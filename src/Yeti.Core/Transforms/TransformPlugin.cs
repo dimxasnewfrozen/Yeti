@@ -18,7 +18,7 @@ public sealed class TransformPlugin : IPlugin
     /// <inheritdoc />
     public void Build(App app)
     {
-        app.AddSystem(Phase.FixedUpdate, new TransformSnapshotSystem(app.World));
-        app.AddSystem(Phase.PostUpdate, new TransformPropagationSystem(app.World, app.Time, app.CreateLogger<TransformPlugin>()));
+        app.AddSystem(Phase.FixedUpdate, new TransformSnapshotSystem(app.World), SystemOrder.Engine);
+        app.AddSystem(Phase.PostUpdate, new TransformPropagationSystem(app.World, app.Time, app.CreateLogger<TransformPlugin>()), SystemOrder.Engine);
     }
 }

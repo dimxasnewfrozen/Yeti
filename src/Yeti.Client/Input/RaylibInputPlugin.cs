@@ -32,7 +32,7 @@ public sealed class RaylibInputPlugin : IPlugin
     public void Build(App app)
     {
         var devices = app.Resources.GetOrInsert(() => new InputDevices());
-        app.AddSystem(Phase.First, new PollRaylibInputSystem(devices));
+        app.AddSystem(Phase.First, new PollRaylibInputSystem(devices), SystemOrder.Engine); // after Core's BeginFrame
     }
 
     /// <summary>Polls raylib and writes <see cref="InputDevices"/>. Allocation-free per frame.</summary>

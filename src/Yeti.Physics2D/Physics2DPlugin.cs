@@ -7,11 +7,12 @@ namespace Yeti.Physics2D;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Ordering:</b> the step system is registered when the plugin is added. Fixed systems added
-/// <b>before</b> the plugin run before the step (apply forces, set velocities, move kinematic/static bodies
-/// there); fixed systems added <b>after</b> it run after the step and see this step's
-/// <see cref="CollisionEvents2D"/> and the updated <see cref="Transforms.Transform2D"/>s. Either way, writes made
-/// in fixed systems after the step are applied at the start of the next step.
+/// <b>Ordering:</b> the step runs at <see cref="SystemOrder.Physics"/> in <see cref="Phase.FixedUpdate"/>, whatever
+/// order plugins are added in. Fixed systems at <see cref="SystemOrder.BeforePhysics"/> run before it (apply forces,
+/// set velocities, move kinematic/static bodies there); systems at <see cref="SystemOrder.Default"/> run after it and
+/// see this step's <see cref="CollisionEvents2D"/> and the updated <see cref="Transforms.Transform2D"/>s. Writes made
+/// after the step are applied at the start of the next step. The resources exist as soon as the plugin is added, so
+/// systems can take them through their constructors.
 /// </para>
 /// <para>
 /// Bodies use the <see cref="Transforms.Transform2D"/> pose as world space: make physics entities roots, or
@@ -52,7 +53,7 @@ public sealed class Physics2DPlugin : IPlugin
             throw new InvalidOperationException("Physics2DPlugin was already added.");
         var events = app.Resources.Insert(new CollisionEvents2D());
         var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, _config, events));
-        app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics));
+        app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics), SystemOrder.Physics);
         app.OnShutdown(_ => physics.Dispose());
     }
 }

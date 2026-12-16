@@ -30,5 +30,6 @@ public sealed class Level
 {
     public Vector2 Size;
     public Vector2 Spawn;
+    public Entity Map;    // the spawned map's root
     public Entity Player;
 }

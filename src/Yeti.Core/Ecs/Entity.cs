@@ -118,6 +118,12 @@ public readonly struct Entity : IEquatable<Entity>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Delete() => Handle.DeleteEntity();
 
+    /// <summary>
+    /// Deletes the entity and all its descendants: the descendants first (deepest first), then the entity itself.
+    /// Allocation-free once warmed up. Like <see cref="Delete"/>, it's a structural change.
+    /// </summary>
+    public void DeleteTree() => EntityTree.Delete(Handle);
+
     // ---- hierarchy ----
 
     /// <summary>The parent entity, or the null entity (not <see cref="IsAlive"/>) for a root.</summary>
