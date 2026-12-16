@@ -1,3 +1,4 @@
+using Yeti.Assets;
 using Yeti.Client.Input;
 using Yeti.Graphics;
 
@@ -30,13 +31,14 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var config = window ?? new WindowConfig();
         app.Resources.Insert(config);
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
-        var textures = app.Resources.Insert(new Textures(win));
-        var fonts = app.Resources.Insert(new Fonts(win));
+        var assets = app.Resources.Get<AssetServer>();
+        var textures = app.Resources.Insert(new Textures(win, assets));
+        var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var draw = app.Resources.Insert(new Draw(fonts));
         var cameras = app.Resources.Insert(new Cameras(app.World, win));
-        var meshes = app.Resources.Insert(new Meshes(win));
-        var models = app.Resources.Insert(new Models(win));
+        var meshes = app.Resources.Insert(new Meshes(win, assets));
+        var models = app.Resources.Insert(new Models(win, assets));
         var lighting = app.Resources.Insert(new Lighting());
         app.Runner = new RaylibRunner(config, win, draw);
         app.AddPlugin(new RaylibInputPlugin());
@@ -52,7 +54,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
-        // Registered here, so it runs after the shutdown callbacks of plugins added later (they may still hold handles).
+        // Registered here, so it runs after the shutdown callbacks of plugins added later (they may still hold handles),
+        // and before AssetsPlugin's (added earlier) disposes the server. The runner closes the window after all of them,
+        // so every GPU asset is freed while the context still exists. AssetServer.Dispose unloads nothing.
         app.OnShutdown(_ =>
         {
             renderer3D.Unload();
