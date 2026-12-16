@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gameplay shared by client and server: Core + Physics3D, no graphics. -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+  </ItemGroup>
+</Project>

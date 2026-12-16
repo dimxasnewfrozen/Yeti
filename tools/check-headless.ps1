@@ -32,7 +32,9 @@ $headless = @(
     'samples/Bounce.Shared/Bounce.Shared.csproj',
     'samples/Bounce.Server/Bounce.Server.csproj',
     'samples/Platformer.Shared/Platformer.Shared.csproj',
-    'samples/Platformer.Server/Platformer.Server.csproj'
+    'samples/Platformer.Server/Platformer.Server.csproj',
+    'samples/Sandbox3D.Shared/Sandbox3D.Shared.csproj',
+    'samples/Sandbox3D.Server/Sandbox3D.Server.csproj'
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')

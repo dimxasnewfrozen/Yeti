@@ -1,0 +1,135 @@
+using System.Numerics;
+using Yeti;
+using Yeti.Input;
+using Yeti.Physics3D;
+using Yeti.Transforms;
+
+namespace Sandbox3D;
+
+/// <summary>A dynamic body the sandbox owns: deleted on reset, respawned when it falls off. Palette picks its color.</summary>
+public struct Prop : IComponent { public int Palette; }
+
+/// <summary>Marks the goal zone (a static trigger box).</summary>
+public struct GoalZone : ITag;
+
+/// <summary>How many bodies are inside the goal zone. A resource kept up to date from trigger events.</summary>
+public sealed class GoalCount { public int Value; }
+
+/// <summary>
+/// The 3D physics sandbox: a ground box, a 30-box pyramid, a few spheres and capsules, and a goal zone that counts
+/// what lands in it. Press R ("reset") to rebuild. Identical on client and server.
+/// </summary>
+public sealed class SandboxPlugin : IPlugin
+{
+    public const int Seed = 1234, PaletteSize = 5;
+    public const float BoxSize = 1f, SphereRadius = 0.5f, CapsuleRadius = 0.3f, CapsuleHeight = 1.4f, KillY = -20f;
+    public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
+    public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
+
+    public void Build(App app)
+    {
+        var reset = app.Resources.Get<InputActions>().Button("reset").Bind(Key.R);
+        var goal = app.Resources.Insert(new GoalCount());
+        app.AddPlugin(new Physics3DPlugin());
+        var physics = app.Resources.Get<PhysicsWorld3D>();
+        var rng = new Random(Seed);
+
+        app.AddSystem(Phase.FixedUpdate, new ResetSystem(reset, rng), SystemOrder.BeforePhysics);
+        app.AddSystem(Phase.FixedUpdate, new GoalCountSystem(goal, app.Resources.Get<CollisionEvents3D>()));
+        app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(physics, rng));
+        app.OnStartup(a =>
+        {
+            // The ground's top sits 1 cm below y = 0, so a client's grid on the XZ plane doesn't z-fight with it.
+            a.World.CreateEntity(new Transform3D(new Vector3(0, -GroundSize.Y / 2 - 0.01f, 0)), RigidBody3D.Static, Collider3D.Box(GroundSize));
+            a.World.CreateEntity(new Transform3D(GoalCenter), RigidBody3D.Static,
+                Collider3D.Box(GoalSize) with { IsTrigger = true }).AddTag<GoalZone>();
+            SpawnProps(a.World, rng);
+        });
+    }
+
+    /// <summary>Spawns the pyramid, spheres and capsules. The layout is fixed; the seeded generator only picks colors and jitter.</summary>
+    public static void SpawnProps(World world, Random rng)
+    {
+        const float gap = 0.04f;
+        // A square pyramid 4 boxes wide: 16 + 9 + 4 + 1 = 30 boxes.
+        for (var level = 0; level < 4; level++)
+        {
+            var n = 4 - level;
+            for (var i = 0; i < n; i++)
+                for (var k = 0; k < n; k++)
+                {
+                    var p = new Vector3(i - (n - 1) / 2f, 0, k - (n - 1) / 2f) * (BoxSize + gap);
+                    p.Y = BoxSize / 2 + level * BoxSize;
+                    Spawn(world, p, Quaternion.Identity, Collider3D.Box(new Vector3(BoxSize)), rng.Next(PaletteSize));
+                }
+        }
+        // Spheres and a capsule drop into the goal; two more capsules tumble beside the pyramid.
+        for (var i = 0; i < 4; i++)
+            Spawn(world, GoalCenter + new Vector3(i % 2 * 1.8f - 0.9f, 2 + Jitter(rng, 0.5f), i / 2 * 1.8f - 0.9f), Quaternion.Identity,
+                Collider3D.Sphere(SphereRadius) with { Restitution = 0.2f }, rng.Next(PaletteSize))
+                .Get<RigidBody3D>().AngularDamping = 3f; // spheres would otherwise roll away forever
+        for (var i = 0; i < 3; i++)
+        {
+            var at = i == 0 ? GoalCenter + new Vector3(0, 8, 0) : new Vector3(-4, 2 + 2 * i, -2 + 4 * (i - 1));
+            Spawn(world, at, Quaternion.CreateFromYawPitchRoll(Jitter(rng, 1.5f), 0.4f, 0.8f),
+                Collider3D.Capsule(CapsuleRadius, CapsuleHeight), rng.Next(PaletteSize));
+        }
+    }
+
+    /// <summary>Spawns one dynamic prop with interpolation, so it renders smoothly between fixed steps.</summary>
+    public static Entity Spawn(World world, Vector3 position, Quaternion rotation, Collider3D collider, int palette) =>
+        world.CreateEntity(new Transform3D(position, rotation), RigidBody3D.Dynamic, collider, new Prop { Palette = palette })
+            .EnableInterpolation();
+
+    internal static float Jitter(Random rng, float range) => (rng.NextSingle() * 2 - 1) * range;
+}
+
+/// <summary>On "reset", deletes every prop (and anything hung under it) and spawns the layout again.</summary>
+public sealed class ResetSystem(InputAction reset, Random rng) : QuerySystem<Prop>
+{
+    private CommandBuffer _commands = null!;
+
+    protected override void OnAttach() => _commands = World.CreateCommandBuffer();
+
+    protected override void OnUpdate()
+    {
+        if (!reset.WasPressedFixed) return;
+        foreach (var chunk in Query.Chunks)
+            foreach (var id in chunk.Entities.Ids)
+                _commands.DeleteTree(id);
+        _commands.Playback();
+        SandboxPlugin.SpawnProps(World, rng);
+    }
+}
+
+/// <summary>Counts bodies entering and leaving the goal zone (runs after the physics step, so it sees this step's events).</summary>
+public sealed class GoalCountSystem(GoalCount goal, CollisionEvents3D events) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        // Deleted bodies still report their exit, so the count never drifts; the trigger itself is never deleted.
+        foreach (var ev in events.TriggerEnter)
+            if (ev.Trigger.HasTag<GoalZone>()) goal.Value++;
+        foreach (var ev in events.TriggerExit)
+            if (ev.Trigger.HasTag<GoalZone>()) goal.Value--;
+    }
+}
+
+/// <summary>A prop that falls below <see cref="SandboxPlugin.KillY"/> drops back in above the pyramid, at rest.</summary>
+public sealed class FallRespawnSystem(PhysicsWorld3D physics, Random rng) : QuerySystem<Transform3D, Prop>
+{
+    protected override void OnUpdate()
+    {
+        foreach (var chunk in Query.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                ref var t = ref chunk.Span1[i];
+                if (t.Position.Y > SandboxPlugin.KillY) continue;
+                var entity = chunk.Entities[i];
+                var at = new Vector3(SandboxPlugin.Jitter(rng, 1f), 9f, SandboxPlugin.Jitter(rng, 1f));
+                entity.Teleport(t with { Position = at, Rotation = Quaternion.Identity }); // keeps the scale
+                physics.SetVelocity(entity, Vector3.Zero);
+                physics.SetAngularVelocity(entity, Vector3.Zero);
+            }
+    }
+}

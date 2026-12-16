@@ -1,0 +1,200 @@
+using System.Globalization;
+using System.Numerics;
+using Sandbox3D;
+using Yeti;
+using Yeti.Client;
+using Yeti.Graphics;
+using Yeti.Input;
+using Yeti.Physics3D;
+using Yeti.Transforms;
+
+var app = new App(new AppConfig { Name = "Sandbox3D" })
+    .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
+#if DEBUG
+    .AddPlugin<Yeti.Editor.DebugOverlayPlugin>()
+#endif
+    .AddPlugin<SandboxPlugin>();
+
+var window = app.Resources.Get<Window>();
+var draw = app.Resources.Get<Draw>();
+var devices = app.Resources.Get<InputDevices>();
+var actions = app.Resources.Get<InputActions>();
+var pan = actions.Vector2("pan").BindKeys(Key.A, Key.D, Key.W, Key.S).BindKeys(Key.Left, Key.Right, Key.Up, Key.Down);
+var shoot = actions.Button("shoot").Bind(MouseButton.Left);
+var sky = new Color(178, 200, 222);
+
+app.OnStartup(a =>
+{
+    var lighting = a.Resources.Get<Lighting>();
+    lighting.Ambient = new AmbientLight(new Color(190, 205, 235), 0.35f);
+    lighting.Fog = new Fog(sky, 30f, 80f);
+
+    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f));
+    // The sun shines down its local -Z: pitched 50° down, turned a little.
+    a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(0.5f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f));
+    a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f));
+    a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f));
+});
+
+app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
+app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
+app.AddSystem(Phase.Update, new ShootSystem(shoot, devices, app.Resources.Get<Cameras>(), app.Resources.Get<Meshes>(), app.Resources.Get<PhysicsWorld3D>()));
+app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
+{
+    // World-space debug drawing is recorded in Update (D-019).
+    draw.Grid(30, 1f);
+    draw.BoxWire(SandboxPlugin.GoalCenter, SandboxPlugin.GoalSize, new Color(40, 200, 90));
+}));
+app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window));
+
+// --smoke <seconds>: save sandbox3d-smoke.png and exit (CI / quick checks).
+var smokeAt = Array.IndexOf(args, "--smoke");
+if (smokeAt >= 0 && smokeAt + 1 < args.Length)
+{
+    var after = double.Parse(args[smokeAt + 1], CultureInfo.InvariantCulture);
+    app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
+    {
+        if (app.Time.RealElapsed < after) return;
+        window.Screenshot("sandbox3d-smoke.png");
+        app.RequestExit();
+    }));
+}
+
+app.Run();
+
+/// <summary>Orbits <see cref="Target"/>: the goal values follow input, the current ones ease towards them.</summary>
+struct OrbitCamera(Vector3 target, float yaw, float pitch, float distance) : IComponent
+{
+    public Vector3 Target = target, GoalTarget = target;
+    public float Yaw = yaw, GoalYaw = yaw;
+    /// <summary>Elevation above the horizon in radians.</summary>
+    public float Pitch = pitch, GoalPitch = pitch;
+    public float Distance = distance, GoalDistance = distance;
+}
+
+struct HasVisuals : ITag;
+
+/// <summary>Gives every collider entity a mesh once: props in palette colors, a gray ground, a see-through goal zone.</summary>
+sealed class AttachVisualsSystem(Meshes meshes) : GameSystem
+{
+    private static readonly Color[] Palette =
+        [new(231, 76, 60), new(241, 196, 15), new(52, 152, 219), new(155, 89, 182), new(236, 240, 241)];
+    private Query<Transform3D, Collider3D> _new = null!;
+    private CommandBuffer _commands = null!;
+
+    protected override void OnAttach()
+    {
+        _new = World.Query<Transform3D, Collider3D>().WithoutTag<HasVisuals>();
+        _commands = World.CreateCommandBuffer();
+    }
+
+    protected override void OnUpdate()
+    {
+        foreach (var chunk in _new.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var entity = chunk.Entities[i];
+                ref var c = ref chunk.Span2[i];
+                var material = entity.TryGet<Prop>(out var prop) ? new Material(Palette[prop.Palette % Palette.Length])
+                    : c.IsTrigger ? new Material(new Color(40, 200, 90, 50)) { Unlit = true }
+                    : new Material(new Color(96, 104, 112));
+                Mesh mesh;
+                switch (c.Shape)
+                {
+                    case Shape3D.Box: // a unit cube scaled to the box (physics ignores scale)
+                        mesh = meshes.Cube(1f);
+                        entity.Teleport(chunk.Span1[i] with { Scale = c.Size });
+                        break;
+                    case Shape3D.Sphere: mesh = meshes.Sphere(c.Radius, 20, 20); break;
+                    default: mesh = meshes.Capsule(c.Radius, c.Height); break;
+                }
+                _commands.Add(entity.Id, new MeshRenderer(mesh, material));
+                _commands.AddTag<HasVisuals>(entity.Id);
+            }
+        _commands.Playback();
+    }
+}
+
+/// <summary>Right-drag orbits, the wheel zooms, WASD/arrows pan the target; everything eases in.</summary>
+sealed class OrbitCameraSystem(InputDevices devices, InputAction pan) : QuerySystem<Transform3D, OrbitCamera>
+{
+    protected override void OnUpdate()
+    {
+        var mouse = devices.Mouse;
+        var free = !devices.MouseCapturedByUI;
+        foreach (var chunk in Query.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                ref var o = ref chunk.Span2[i];
+                if (free && devices.IsMouseDown(MouseButton.Right))
+                {
+                    o.GoalYaw -= mouse.Delta.X * 0.006f;
+                    o.GoalPitch = Math.Clamp(o.GoalPitch + mouse.Delta.Y * 0.006f, 0.05f, 1.5f);
+                }
+                if (free && mouse.Wheel != 0)
+                    o.GoalDistance = Math.Clamp(o.GoalDistance * MathF.Pow(0.88f, mouse.Wheel), 4f, 60f);
+
+                // Pan on the ground plane, relative to where the camera faces (pan is y-down: W gives -1).
+                var forward = new Vector3(-MathF.Sin(o.Yaw), 0, -MathF.Cos(o.Yaw));
+                var right = new Vector3(MathF.Cos(o.Yaw), 0, -MathF.Sin(o.Yaw));
+                o.GoalTarget += (right * pan.Vector.X - forward * pan.Vector.Y) * (0.8f * o.GoalDistance * Delta);
+
+                var ease = 1f - MathF.Exp(-12f * Delta);
+                o.Target = Vector3.Lerp(o.Target, o.GoalTarget, ease);
+                o.Yaw += (o.GoalYaw - o.Yaw) * ease;
+                o.Pitch += (o.GoalPitch - o.Pitch) * ease;
+                o.Distance += (o.GoalDistance - o.Distance) * ease;
+
+                // The camera looks down its local -Z, so sit at +Z of the rotated frame.
+                var rotation = Quaternion.CreateFromYawPitchRoll(o.Yaw, -o.Pitch, 0);
+                ref var t = ref chunk.Span1[i];
+                t.Rotation = rotation;
+                t.Position = o.Target + Vector3.Transform(new Vector3(0, 0, o.Distance), rotation);
+            }
+    }
+}
+
+/// <summary>Left click fires a heavy ball from the camera through the cursor.</summary>
+sealed class ShootSystem(InputAction shoot, InputDevices devices, Cameras cameras, Meshes meshes, PhysicsWorld3D physics) : GameSystem
+{
+    private const float Radius = 0.3f, Speed = 30f;
+
+    protected override void OnUpdate()
+    {
+        if (!shoot.WasPressed || !cameras.Has3D) return;
+        var (origin, direction) = cameras.ScreenRay(devices.Mouse.Position);
+        var ball = SandboxPlugin.Spawn(World, origin + direction, Quaternion.Identity,
+            Collider3D.Sphere(Radius) with { Density = 8f }, palette: 0);
+        ball.Get<RigidBody3D>().Bullet = true; // small and fast: continuous collision against the boxes too
+        ball.Add(new MeshRenderer(meshes.Sphere(Radius, 16, 16), new Material(new Color(40, 44, 52))));
+        ball.AddTag<HasVisuals>();
+        physics.SetVelocity(ball, direction * Speed); // creates the body now, ahead of the next step
+    }
+}
+
+/// <summary>Goal and body counts top-right, controls bottom-left, in screen pixels.</summary>
+sealed class HudSystem(GoalCount goal, Draw draw, Window window) : GameSystem
+{
+    private const string Help = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot   R: reset";
+    private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
+    private Query<Prop> _props = null!;
+    private int _shownGoal = -1, _shownBodies = -1;
+    private string _text = "";
+
+    protected override void OnAttach() => _props = World.Query<Prop>();
+
+    protected override void OnUpdate()
+    {
+        if (goal.Value != _shownGoal || _props.Count != _shownBodies)
+        {
+            (_shownGoal, _shownBodies) = (goal.Value, _props.Count);
+            _text = $"In goal {_shownGoal}   Bodies {_shownBodies}";
+        }
+        var screen = draw.Screen;
+        var width = draw.MeasureText(_text, 28).X;
+        screen.Rect(new Vector2(window.Width - width - 36, 12), new Vector2(width + 24, 42), Panel);
+        screen.Text(_text, new Vector2(window.Width - width - 24, 19), 28, Color.Gold);
+        screen.Rect(new Vector2(0, window.Height - 40), new Vector2(draw.MeasureText(Help, 20).X + 20, 40), Panel);
+        screen.Text(Help, new Vector2(10, window.Height - 30), 20, Color.OffWhite);
+    }
+}
