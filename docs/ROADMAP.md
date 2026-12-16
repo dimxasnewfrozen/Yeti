@@ -45,11 +45,20 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Check that string fields in components (`Text2D`) survive Friflo serialization (relevant for M4 scenes)
 - [ ] Older M1 follow-ups still open: N4 propagation perf, text input, overlay allocations, first GitHub CI run
 
-## M3: 3D
-- [ ] 3D rendering: `Camera3D`, primitive meshes, glTF/OBJ models, simple lit materials (ambient + directional + point lights), 3D `Draw` debug shapes; 2D and 3D cameras coexist (client)
-- [ ] Yeti.Physics3D on BepuPhysics v2, mirroring the Physics2D API (physics; D-020, replaced Box3D/D-018)
-- [ ] 3D physics sandbox sample: shared, client and server (tools)
-- [ ] One qa pass: tests, boundary checks, review (qa)
+## M3: 3D ✅ (branch `m3-3d`, awaiting merge approval)
+- [x] 3D rendering: `Camera3D`, primitive meshes, glTF/OBJ models, lit materials (ambient, directional and point lights, fog), 3D `Draw` debug shapes; 2D and 3D cameras coexist (client; D-019)
+- [x] Yeti.Physics3D on BepuPhysics v2, mirroring the Physics2D API, plus `IsAwake`; verified on Linux (physics; D-020, which replaced Box3D/D-018 because of its glibc 2.43 requirement)
+- [x] 3D physics sandbox sample: shared, client and server (tools)
+- [x] One qa pass: 42 tests, Physics3D boundary checks, a Sandbox3D server smoke test in CI, review fixes (qa)
+
+**M3 follow-ups (not blocking):**
+- [ ] Human check: play Sandbox3D (orbit/pan/zoom, click to shoot, R to reset)
+- [ ] Shadows (the hook is in `Renderer3D.DrawView`/`lit.frag`), instancing, model animation, per-material model overrides
+- [ ] ConvexHull and Mesh colliders (Bepu supports both; they need a mesh asset handle)
+- [ ] 3D `Draw` commands should respect `Camera3D.LayerMask`; compute the frustum once per camera
+- [ ] Move point-light selection into a pure helper so it can be tested
+- [ ] Physics3D: a body sleeping on a static whose mask changes so they no longer collide reports End but stays asleep (wake the bodies overlapping it)
+- [ ] The Sandbox3D client spawns shots in `Update`; netcode samples must use fixed-step commands
 
 ## M4: Assets and scenes
 - [ ] Asset handles, reference-counted caches, async loading, hot reload in Debug (core + client loaders)

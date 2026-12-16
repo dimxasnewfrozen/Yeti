@@ -128,7 +128,14 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Renderables:** `CircleShape`, `RectShape`, `Sprite` (+ `SpriteAnimator` and `SpriteSheet`), `Text2D`, and Tiled layers (automatic). An optional `DrawOrder` sets the layer (0–31, which is also the camera mask bit) and the order.
 - **The pipeline**, for each camera: gather through `RenderMatrix`, cull against the view bounds, sort by layer, then order, then kind and texture (a stable sort with no allocations), draw runs, then replay the world-space `Draw` commands. `Draw.Screen` runs in `RenderUI`, then the editor overlay, then any queued screenshot (D-014).
 - **Adding a renderable kind:** subclass the internal `RenderableKind<T>` and register it in `ClientPlugin`.
-- **3D** (cameras, models, lighting) comes in M3.
+- **3D (built in M3, D-019):**
+  - `Camera3D` (perspective or orthographic) sits on a `Transform3D` entity and looks down its local -Z. 2D and 3D cameras sort together by `Order`, and each 3D camera clears depth inside its viewport.
+  - Renderables: `MeshRenderer` (a `Mesh` from the `Meshes` primitives or `Create`, plus a `Material` with albedo, texture, emissive and an unlit flag) and `ModelRenderer` (glTF, GLB or OBJ through `Models`).
+  - One embedded lit shader: Lambert plus Blinn-Phong, up to 4 `DirectionalLight`s and the 8 strongest visible `PointLight`s, an `AmbientLight` and `Fog` on the `Lighting` resource.
+  - Frustum culling uses exact bounding spheres. Opaque items are sorted by batch; transparent ones (albedo alpha below 255) back to front.
+  - `Draw` has 3D debug commands (lines, boxes, spheres, grid, rays), replayed per 3D camera.
+  - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
+  - Shadows, instancing and model animation come later.
 
 ### Networking (`Yeti.Net`)
 - **Model:** authoritative server, over LiteNetLib UDP.
