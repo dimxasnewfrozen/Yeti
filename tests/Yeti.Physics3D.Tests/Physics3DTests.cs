@@ -361,7 +361,7 @@ public class Physics3DTests
         Assert.Empty(rec.End);
     }
 
-    [Fact(Skip = "BUG: editing any Collider3D field (or RigidBody3D Type/LockRotation/Bullet) rebuilds the collidable under a new serial, reporting a spurious End + Begin (PhysicsWorld3D.SyncSettings)")]
+    [Fact]
     public void Changing_friction_of_a_resting_body_does_not_report_end_and_begin()
     {
         var app = NewApp(out var rec);
@@ -371,7 +371,7 @@ public class Physics3DTests
         Assert.Single(rec.Begin);
         rec.Clear();
 
-        box.Get<Collider3D>().Friction = 0.1f; // rebuilds the collidable
+        box.Get<Collider3D>().Friction = 0.1f; // updated in place, same identity
         Step(app, 5);
         Assert.Empty(rec.End);
         Assert.Empty(rec.Begin);

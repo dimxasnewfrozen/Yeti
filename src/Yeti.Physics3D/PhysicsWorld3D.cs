@@ -112,7 +112,7 @@ public sealed class PhysicsWorld3D : IDisposable
             _sim.Deterministic = true;
     }
 
-    /// <summary>World gravity in m/s² (+Y up).</summary>
+    /// <summary>World gravity in m/s² (+Y up). Setting a new value wakes every dynamic body.</summary>
     public Vector3 Gravity
     {
         get
@@ -123,7 +123,14 @@ public sealed class PhysicsWorld3D : IDisposable
         set
         {
             ThrowIfDisposed();
+            if (_state.Gravity == value) return;
             _state.Gravity = value;
+            for (var i = 0; i < _recordCount; i++)
+            {
+                if (_records[i].RigidBody.Type != BodyType3D.Dynamic) continue;
+                var body = _sim.Bodies[_records[i].Body];
+                body.Awake = true;
+            }
         }
     }
 
@@ -471,14 +478,17 @@ public sealed class PhysicsWorld3D : IDisposable
         _records[last] = default;
     }
 
-    /// <summary>Creates the Bepu static or body for a record, with the entity's world pose.</summary>
-    private void CreateCollidable(ref BodyRecord rec, Vector3 entityPos, Quaternion entityRot, BodyVelocity velocity)
+    /// <summary>
+    /// Creates the Bepu static or body for a record, with the entity's world pose. <paramref name="serial"/> keeps an
+    /// existing identity (a rebuild); 0 assigns a new one.
+    /// </summary>
+    private void CreateCollidable(ref BodyRecord rec, Vector3 entityPos, Quaternion entityRot, BodyVelocity velocity, int serial = 0)
     {
         ref readonly var col = ref rec.Collider;
         ref readonly var rb = ref rec.RigidBody;
         var info = new ColliderInfo
         {
-            Serial = ++_lastSerial,
+            Serial = serial != 0 ? serial : ++_lastSerial,
             Category = col.Category,
             Mask = col.Mask,
             Friction = col.Friction,
@@ -568,13 +578,15 @@ public sealed class PhysicsWorld3D : IDisposable
         _state.Info.Allocate(rec.Body) = info;
     }
 
-    private void DestroyCollidable(ref BodyRecord rec)
+    /// <summary>Removes the Bepu static or body. With <paramref name="retire"/> false the serial lives on (a rebuild).</summary>
+    private void DestroyCollidable(ref BodyRecord rec, bool retire = true)
     {
         if (rec.IsStatic)
             _sim.Statics.Remove(rec.Static);
         else
             _sim.Bodies.Remove(rec.Body);
         _sim.Shapes.Remove(rec.Shape);
+        if (!retire) return;
         // Keep the entity resolvable until this step's events are out.
         ref var entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(_entityBySerial, rec.Serial);
         if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref entry))
@@ -605,32 +617,51 @@ public sealed class PhysicsWorld3D : IDisposable
         if (!bodyChanged && !colliderChanged)
             return false;
 
-        if (colliderChanged || rec.RigidBody.Type != rb.Type || rec.RigidBody.LockRotation != rb.LockRotation
-            || rec.RigidBody.Bullet != rb.Bullet)
+        if (!SameGeometry(rec.Collider, col) || rec.RigidBody.Type != rb.Type
+            || rec.RigidBody.LockRotation != rb.LockRotation || rec.RigidBody.Bullet != rb.Bullet)
         {
-            // Rebuild, keeping the velocity of a moving body.
+            // Rebuild, keeping the velocity of a moving body. The body keeps its identity (serial), so pairs it is
+            // touching don't report End + Begin. Toggling IsTrigger is the exception: solid contacts end and trigger
+            // overlaps begin (or the reverse), so it gets a new identity.
             var velocity = default(BodyVelocity);
             if (!rec.IsStatic && rb.Type != BodyType3D.Static)
                 velocity = _sim.Bodies[rec.Body].Velocity;
-            DestroyCollidable(ref rec);
+            var keep = rec.Collider.IsTrigger == col.IsTrigger;
+            var serial = rec.Serial;
+            DestroyCollidable(ref rec, retire: !keep);
             rec.RigidBody = rb;
             rec.Collider = col;
             rec.Parented = TryGetParentWorld(rec.Entity, out rec.ParentWorld);
             LocalToWorld(t, rec.Parented, rec.ParentWorld, out var worldPos, out var worldRot);
-            CreateCollidable(ref rec, worldPos, worldRot, velocity);
+            CreateCollidable(ref rec, worldPos, worldRot, velocity, keep ? serial : 0);
             rec.SyncedPosition = t.Position;
             rec.SyncedRotation = t.Rotation;
             return true;
         }
 
-        // Only integrator settings changed.
+        // Only material, filtering or integrator settings changed: update in place.
         ref var info = ref _state.Info[Collidable(rec)];
+        info.Friction = col.Friction;
+        info.Restitution = col.Restitution;
+        info.Category = col.Category;
+        info.Mask = col.Mask;
         info.GravityScale = rb.GravityScale;
         info.LinearDamping = rb.LinearDamping;
         info.AngularDamping = rb.AngularDamping;
         rec.RigidBody = rb;
+        rec.Collider = col;
+        if (!rec.IsStatic)
+        {
+            var body = _sim.Bodies[rec.Body];
+            body.Awake = true; // a sleeping body must see the new gravity, damping or filter
+        }
         return false;
     }
+
+    /// <summary>Whether two colliders have the same shape, placement, density and trigger flag (no rebuild needed).</summary>
+    private static bool SameGeometry(in Collider3D a, in Collider3D b) =>
+        a.Shape == b.Shape && a.Size == b.Size && a.Radius.Equals(b.Radius) && a.Height.Equals(b.Height)
+        && a.Offset == b.Offset && a.Rotation == b.Rotation && a.Density.Equals(b.Density) && a.IsTrigger == b.IsTrigger;
 
     private CollidableReference Collidable(in BodyRecord rec) =>
         rec.IsStatic ? new CollidableReference(rec.Static) : _sim.Bodies[rec.Body].CollidableReference;
@@ -732,10 +763,19 @@ public sealed class PhysicsWorld3D : IDisposable
         // pair keeps touching while all its bodies sleep, or while its bounds are within StaySlop of each other.
         foreach (var (key, p) in _touching)
         {
-            if (next.ContainsKey(key) || _separated.Contains(key) || !IsLive(p.SerialA) || !IsLive(p.SerialB))
+            if (next.ContainsKey(key) || _separated.Contains(key)
+                || !TryGetCollidable(p.SerialA, out var a) || !TryGetCollidable(p.SerialB, out var b))
                 continue;
-            if ((!IsAwake(p.A) && !IsAwake(p.B)) || (!p.Trigger && BoundsWithin(p.A, p.B, BepuState.StaySlop)))
-                next.Add(key, p);
+            // A rebuilt body keeps its serial but gets new Bepu handles; refresh them.
+            var pair = p;
+            pair.A = a;
+            pair.B = b;
+            ref var ia = ref _state.Info[a];
+            ref var ib = ref _state.Info[b];
+            if ((ia.Category & ib.Mask) == 0 || (ib.Category & ia.Mask) == 0)
+                continue; // filtered out since
+            if ((!IsAwake(a) && !IsAwake(b)) || (!p.Trigger && BoundsWithin(a, b, BepuState.StaySlop)))
+                next.Add(key, pair);
         }
         _separated.Clear();
 
@@ -780,7 +820,16 @@ public sealed class PhysicsWorld3D : IDisposable
         max = box.Max;
     }
 
-    private bool IsLive(int serial) => _entityBySerial.TryGetValue(serial, out var e) && e.Live;
+    /// <summary>The current Bepu collidable of a live serial.</summary>
+    private bool TryGetCollidable(int serial, out CollidableReference collidable)
+    {
+        collidable = default;
+        if (!_entityBySerial.TryGetValue(serial, out var e) || !e.Live
+            || !_recordByEntityId.TryGetValue(e.Entity.Id, out var index) || _records[index].Serial != serial)
+            return false;
+        collidable = Collidable(_records[index]);
+        return true;
+    }
 
     private bool IsAwake(CollidableReference c) =>
         c.Mobility != CollidableMobility.Static && _sim.Bodies[c.BodyHandle].Awake;
