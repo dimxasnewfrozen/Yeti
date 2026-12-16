@@ -56,7 +56,8 @@ public sealed class AssetLoadContext
     internal AssetLoadContext(string path, bool isReload)
     {
         Path = path;
-        Directory = System.IO.Path.GetDirectoryName(path) ?? "";
+        IsVirtual = AssetServer.IsVirtualPath(path);
+        Directory = IsVirtual ? "" : System.IO.Path.GetDirectoryName(path) ?? "";
         IsReload = isReload;
     }
 
@@ -66,16 +67,22 @@ public sealed class AssetLoadContext
     /// <summary>The directory holding the asset file.</summary>
     public string Directory { get; }
 
+    /// <summary>
+    /// True for a virtual path (<see cref="AssetServer.VirtualScheme"/>): the loader builds the asset from
+    /// <see cref="Path"/> itself; there is no file to read.
+    /// </summary>
+    public bool IsVirtual { get; }
+
     /// <summary>True when this load is a hot reload replacing an already loaded asset.</summary>
     public bool IsReload { get; }
 
     /// <summary>Reads the whole asset file.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    public byte[] ReadAllBytes() => File.ReadAllBytes(Path);
+    public byte[] ReadAllBytes() => IsVirtual ? throw new InvalidOperationException($"'{Path}' is a virtual asset path; there is no file to read.") : File.ReadAllBytes(Path);
 
     /// <summary>Opens the asset file for reading. Dispose the stream.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    public Stream OpenRead() => File.OpenRead(Path);
+    public Stream OpenRead() => IsVirtual ? throw new InvalidOperationException($"'{Path}' is a virtual asset path; there is no file to read.") : File.OpenRead(Path);
 
     /// <summary>
     /// Declares that the asset is built from another file too (a map's tilesets, a model's textures). With hot reload

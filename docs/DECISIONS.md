@@ -84,3 +84,9 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - **Restitution** is approximated with an underdamped contact spring, so bounces run a little high.
 - **Contact Begin/End** use hysteresis: a pair begins within 5 mm and ends past 50 mm. Events arrive one step after the impact.
 - **Verified on Linux:** the Sandbox3D server ran under Ubuntu 22.04 (glibc 2.35).
+
+**D-021: Assets: typed handles over one AssetServer** (2026-12-16, M4)
+- Games keep using typed handle structs per asset kind (`Texture`, `Font`, `Model`, `Mesh`, `TileMapHandle`). There is no generic `Handle<T>`.
+- All of them go through Core's `AssetServer`: paths relative to the asset root, a two-stage loader (decode on a worker, then finish on the main thread for GPU uploads), load states, refcounts and pins, a per-frame event span, and Debug hot reload. The asset swaps in under the same id, and dependencies are tracked.
+- **Lifetime:** `Load` and `LoadNow` each add a reference. Ids are never reused. `Dispose` doesn't unload assets.
+- **Scenes:** handles implement `IAssetHandle<TSelf>`, so scenes save them as paths. Procedural built-ins use virtual `yeti:` paths, e.g. `yeti:mesh/cube?size=1`.

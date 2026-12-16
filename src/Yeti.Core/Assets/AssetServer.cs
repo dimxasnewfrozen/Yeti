@@ -128,8 +128,17 @@ public sealed class AssetServer : IDisposable
     public string ResolvePath(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        return ToKey(Path.GetFullPath(path, Root));
+        return IsVirtualPath(path) ? path : ToKey(Path.GetFullPath(path, Root));
     }
+
+    /// <summary>
+    /// Prefix of virtual asset paths: assets a loader builds from the path itself rather than a file, such as
+    /// <c>yeti:mesh/cube?size=1</c>. They are kept exactly as given, never read from disk and never hot-reloaded.
+    /// </summary>
+    public const string VirtualScheme = "yeti:";
+
+    /// <summary>Whether <paramref name="path"/> is a virtual asset path (starts with <see cref="VirtualScheme"/>).</summary>
+    public static bool IsVirtualPath(string path) => path.StartsWith(VirtualScheme, StringComparison.Ordinal);
 
     /// <summary>Turns an absolute, normalized platform path into a key.</summary>
     internal static string ToKey(string fullPath) =>
@@ -548,7 +557,7 @@ public sealed class AssetServer : IDisposable
         if (byPath.TryGetValue(key, out var id))
             return (Slot<TAsset>)_slots[id];
 
-        var slot = new Slot<TAsset>((IAssetLoader<TAsset>)loader, _slots.Count, key, Path.GetFullPath(path, Root));
+        var slot = new Slot<TAsset>((IAssetLoader<TAsset>)loader, _slots.Count, key, IsVirtualPath(path) ? path : Path.GetFullPath(path, Root));
         _slots.Add(slot);
         byPath[key] = slot.Id;
         AddDependent(key, slot.Id); // its own file
