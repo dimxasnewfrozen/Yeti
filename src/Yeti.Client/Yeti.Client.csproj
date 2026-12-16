@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
-    <PackageReference Include="Raylib-cs" />
+    <PackageReference Include="Raylib-cs" PrivateAssets="compile" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />

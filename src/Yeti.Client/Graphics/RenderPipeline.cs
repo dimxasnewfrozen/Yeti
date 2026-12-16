@@ -1,0 +1,195 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using Raylib_cs;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// One thing to draw this frame, gathered from the world by a <see cref="RenderableKind"/>. Sorting and culling only
+/// look at this struct; the kind keeps whatever it needs to draw the item in its own payload array.
+/// </summary>
+internal struct RenderItem
+{
+    /// <summary>Layer (5 bits) | order (32 bits, float made sortable) | batch key (27 bits: kind 7 | texture 20).</summary>
+    public ulong SortKey;
+
+    /// <summary>Gather index, the tie-breaker that keeps equal keys in a stable order.</summary>
+    public int Sequence;
+
+    /// <summary>Index of the <see cref="RenderableKind"/> in the pipeline.</summary>
+    public int Kind;
+
+    /// <summary>Index into the kind's payload.</summary>
+    public int Payload;
+
+    /// <summary><c>1u &lt;&lt; layer</c>, tested against the camera's layer mask.</summary>
+    public uint LayerBit;
+
+    /// <summary>World-space bounding box, for culling.</summary>
+    public Vector2 Min, Max;
+}
+
+/// <summary>The frame's gathered items. Reused across frames.</summary>
+internal sealed class RenderQueue
+{
+    private RenderItem[] _items = new RenderItem[256];
+
+    public int Count { get; private set; }
+
+    public ReadOnlySpan<RenderItem> Items => _items.AsSpan(0, Count);
+
+    public void Clear() => Count = 0;
+
+    /// <summary>Adds an item. <paramref name="batch"/> groups items that can share GPU state (e.g. a texture id), 0..2^20-1.</summary>
+    public void Add(int kind, int payload, in DrawOrder order, uint batch, Vector2 min, Vector2 max)
+    {
+        if (Count == _items.Length) Array.Resize(ref _items, _items.Length * 2);
+        var layer = Math.Clamp(order.Layer, 0, 31);
+        _items[Count] = new RenderItem
+        {
+            SortKey = MakeSortKey(layer, order.Order, ((uint)kind << 20) | (batch & 0xFFFFF)),
+            Sequence = Count,
+            Kind = kind,
+            Payload = payload,
+            LayerBit = 1u << layer,
+            Min = min,
+            Max = max,
+        };
+        Count++;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static ulong MakeSortKey(int layer, float order, uint batch)
+    {
+        // Map the float's bits so unsigned comparison matches float order (negatives flipped, positives sign-set).
+        var bits = BitConverter.SingleToUInt32Bits(float.IsNaN(order) ? 0f : order + 0f);
+        bits = (bits & 0x80000000u) != 0 ? ~bits : bits | 0x80000000u;
+        return ((ulong)(uint)layer << 59) | ((ulong)bits << 27) | (batch & 0x7FFFFFFu);
+    }
+}
+
+/// <summary>Sorts by key, then by gather order. A struct comparer, so sorting neither boxes nor allocates.</summary>
+internal readonly struct RenderItemComparer : IComparer<RenderItem>
+{
+    public int Compare(RenderItem x, RenderItem y)
+    {
+        var c = x.SortKey.CompareTo(y.SortKey);
+        return c != 0 ? c : x.Sequence.CompareTo(y.Sequence);
+    }
+}
+
+/// <summary>
+/// A kind of renderable (circles, rectangles; later sprites and tile layers). Each frame the pipeline calls
+/// <see cref="Gather"/> once, then, per camera, <see cref="Draw"/> for each run of consecutive sorted items of this kind.
+/// </summary>
+internal abstract class RenderableKind
+{
+    /// <summary>This kind's index in the pipeline, stored in <see cref="RenderItem.Kind"/>. Set on registration.</summary>
+    public int Id { get; internal set; }
+
+    /// <summary>Called once when registered, with the world to create queries on.</summary>
+    public abstract void Attach(World world);
+
+    /// <summary>Appends this frame's items to <paramref name="queue"/> (world space, from <c>RenderMatrix</c>).</summary>
+    public abstract void Gather(RenderQueue queue);
+
+    /// <summary>Draws a sorted run of this kind's items; the camera transform is already applied.</summary>
+    public abstract void Draw(ReadOnlySpan<RenderItem> run);
+}
+
+/// <summary>A <see cref="RenderableKind"/> that keeps a reused payload array of <typeparamref name="TPayload"/>.</summary>
+internal abstract class RenderableKind<TPayload> : RenderableKind
+    where TPayload : struct
+{
+    private TPayload[] _payload = new TPayload[256];
+    private int _count;
+
+    protected ref readonly TPayload Payload(int index) => ref _payload[index];
+
+    protected void ClearPayload() => _count = 0;
+
+    protected int AddPayload(in TPayload payload)
+    {
+        if (_count == _payload.Length) Array.Resize(ref _payload, _payload.Length * 2);
+        _payload[_count] = payload;
+        return _count++;
+    }
+}
+
+/// <summary>
+/// Draws the world through each camera in <see cref="Phase.Render"/>: gathers every registered
+/// <see cref="RenderableKind"/> once, then per camera culls by layer mask and view bounds, sorts, draws, and replays
+/// the world-space <see cref="Graphics.Draw"/> commands.
+/// </summary>
+internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds) : GameSystem
+{
+    private readonly RenderQueue _queue = new();
+    private RenderItem[] _visible = new RenderItem[256];
+    private CameraView[] _views = new CameraView[4];
+    private RenderableKind[] _kinds = [];
+
+    protected override void OnAttach()
+    {
+        _kinds = new RenderableKind[kinds.Count];
+        for (var i = 0; i < _kinds.Length; i++)
+        {
+            _kinds[i] = kinds[i];
+            _kinds[i].Id = i;
+            _kinds[i].Attach(World);
+        }
+    }
+
+    protected override void OnUpdate()
+    {
+        _queue.Clear();
+        foreach (var kind in _kinds)
+            kind.Gather(_queue);
+
+        var viewCount = cameras.Collect(ref _views);
+        for (var v = 0; v < viewCount; v++)
+            DrawView(in _views[v]);
+    }
+
+    private void DrawView(in CameraView view)
+    {
+        if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
+        if (!view.FullWindow) Raylib.BeginScissorMode(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        if (view.ClearColor is { } clear)
+            Raylib.DrawRectangle(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight, clear.ToRaylib());
+        if (!view.IsScreen) Raylib.BeginMode2D(view.ToRaylib());
+
+        // Cull.
+        view.WorldBounds(out var min, out var max);
+        var items = _queue.Items;
+        if (_visible.Length < items.Length) _visible = new RenderItem[Math.Max(items.Length, _visible.Length * 2)];
+        var count = 0;
+        foreach (ref readonly var item in items)
+        {
+            if ((item.LayerBit & view.LayerMask) == 0) continue;
+            if (item.Max.X < min.X || item.Min.X > max.X || item.Max.Y < min.Y || item.Min.Y > max.Y) continue;
+            _visible[count++] = item;
+        }
+
+        // Sort and draw runs of the same kind.
+        var visible = _visible.AsSpan(0, count);
+        visible.Sort(new RenderItemComparer());
+        var start = 0;
+        for (var i = 1; i <= count; i++)
+        {
+            if (i < count && visible[i].Kind == visible[start].Kind) continue;
+            _kinds[visible[start].Kind].Draw(visible[start..i]);
+            start = i;
+        }
+
+        draw.Execute();
+
+        if (!view.IsScreen) Raylib.EndMode2D();
+        if (!view.FullWindow) Raylib.EndScissorMode();
+    }
+}
+
+/// <summary>Replays <see cref="Draw.Screen"/> in <see cref="Phase.RenderUI"/>.</summary>
+internal sealed class ScreenDrawSystem(Draw draw) : GameSystem
+{
+    protected override void OnUpdate() => draw.Screen.Execute();
+}

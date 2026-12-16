@@ -47,12 +47,13 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
         var radius = moons > 0 ? 10f + rng.NextSingle() * 6f : 4f + rng.NextSingle() * 12f;
         var angle = rng.NextSingle() * MathF.Tau;
         var speed = 80f + rng.NextSingle() * 220f;
-        var rgba = 0xFF000000u | (uint)rng.Next(0x404040, 0xFFFFFF);
+        var rgb = rng.Next(0x404040, 0xFFFFFF);
+        var color = new Color((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
         var ball = world.CreateEntity(
             new Transform2D(position),
             new Velocity2D { Value = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * speed },
-            new Ball { Radius = radius, Rgba = rgba });
+            new Ball { Radius = radius, Color = color });
         ball.EnableInterpolation();
         if (moons == 0) return ball;
 
@@ -62,7 +63,7 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
             var offset = new Vector2(radius + 8f + m * 10f, 0f) * (m % 2 == 0 ? 1 : -1);
             var moon = world.CreateEntity(
                 new Transform2D(offset),
-                new Ball { Radius = 4f + m, Rgba = 0xFFF0F0F0u });
+                new Ball { Radius = 4f + m, Color = new Color(240, 240, 240) });
             ball.AddChild(moon);
         }
         return ball;

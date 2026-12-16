@@ -1,12 +1,10 @@
 using System.Globalization;
 using Bounce;
-using Raylib_cs;
+using System.Numerics;
 using Yeti;
 using Yeti.Client;
+using Yeti.Graphics;
 using Yeti.Input;
-using Yeti.Transforms;
-using GamepadButton = Yeti.Input.GamepadButton; // raylib has types with the same names
-using MouseButton = Yeti.Input.MouseButton;
 
 var app = new App(new AppConfig { Name = "Bounce" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
@@ -24,10 +22,11 @@ var controls = new Controls(
     Step: actions.Button("step").Bind(Key.Period),
     Spawn: actions.Button("spawn").Bind(MouseButton.Left));
 
-app.AddSystem(Phase.Update, new FitArenaToWindowSystem(app.Resources.Get<Arena>()));
+var window = app.Resources.Get<Window>();
+app.AddSystem(Phase.Update, new FitArenaToWindowSystem(app.Resources.Get<Arena>(), window));
 app.AddSystem(Phase.Update, new ControlsSystem(controls, app));
-app.AddSystem(Phase.Render, new BallRenderSystem());
-app.AddSystem(Phase.RenderUI, new HudSystem(app.Time));
+app.AddSystem(Phase.Update, new BallVisualsSystem());
+app.AddSystem(Phase.RenderUI, new HudSystem(app.Time, app.Resources.Get<Draw>(), window));
 
 // --smoke <seconds>: save bounce-smoke.png and exit (CI / quick checks).
 // --smoke-pause: also pause at 1 s, to check that paused rendering holds still and the HUD says so.
@@ -36,13 +35,12 @@ if (smokeAt >= 0 && smokeAt + 1 < args.Length)
 {
     var after = double.Parse(args[smokeAt + 1], CultureInfo.InvariantCulture);
     var pauseAtOne = args.Contains("--smoke-pause");
-    app.AddSystem(Phase.RenderUI, new Yeti.Systems.ActionSystem(() =>
+    app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
     {
         var t = app.Time.RealElapsed; // real time: scaled time stops while paused
         if (pauseAtOne && t >= 1.0) app.Time.Paused = true;
         if (t < after) return;
-        Rlgl.DrawRenderBatchActive(); // flush batched draws (e.g. the HUD) so the screenshot includes them
-        Raylib.TakeScreenshot("bounce-smoke.png");
+        window.Screenshot("bounce-smoke.png"); // captured at the end of this frame, HUD and overlay included
         app.RequestExit();
     }));
 }
@@ -53,12 +51,13 @@ record Controls(InputAction Pause, InputAction Slower, InputAction Faster, Input
 
 /// <summary>
 /// Pause, single-step, time scale and click-to-spawn. Buttons go through input actions (so ImGui capture
-/// applies); the spawn point is the raw cursor location from <see cref="InputDevices.Mouse"/>.
+/// applies); the spawn point is the cursor mapped into the world by <see cref="Cameras"/>.
 /// </summary>
 sealed class ControlsSystem(Controls c, App app) : GameSystem
 {
     private readonly Random _rng = new(42);
     private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
+    private readonly Cameras _cameras = app.Resources.Get<Cameras>();
 
     protected override void OnUpdate()
     {
@@ -67,60 +66,73 @@ sealed class ControlsSystem(Controls c, App app) : GameSystem
         if (c.Step.WasPressed && time.Paused) time.StepOnce();
         if (c.Slower.WasPressed) time.Scale = Math.Max(0.125, time.Scale / 2);
         if (c.Faster.WasPressed) time.Scale = Math.Min(4, time.Scale * 2);
-        if (c.Spawn.WasPressed) // no camera yet, so screen space is world space
-            BouncePlugin.SpawnBall(app.World, _devices.Mouse.Position, _rng, moons: _rng.Next(3));
+        if (c.Spawn.WasPressed)
+            BouncePlugin.SpawnBall(app.World, _cameras.ScreenToWorld(_devices.Mouse.Position), _rng, moons: _rng.Next(3));
     }
 }
 
-/// <summary>Keeps the playfield the size of the window.</summary>
-sealed class FitArenaToWindowSystem(Arena arena) : GameSystem
+/// <summary>Keeps the playfield the size of the window. With no camera entity, world units are screen pixels.</summary>
+sealed class FitArenaToWindowSystem(Arena arena, Window window) : GameSystem
 {
     protected override void OnUpdate()
     {
-        arena.Width = Raylib.GetScreenWidth();
-        arena.Height = Raylib.GetScreenHeight();
+        arena.Width = window.Width;
+        arena.Height = window.Height;
     }
 }
 
 /// <summary>
-/// Draws balls and moons from <see cref="RenderMatrix"/>, which the engine interpolates between fixed
-/// steps for interpolated entities (and propagates to children), so motion is smooth at any FPS.
+/// Gives each new <see cref="Ball"/> its look: a <see cref="CircleShape"/>, with moons drawn above balls. The engine's
+/// renderer draws it from <c>RenderMatrix</c>, so interpolated motion stays smooth at any FPS.
 /// </summary>
-sealed class BallRenderSystem : QuerySystem<RenderMatrix, Ball>
+sealed class BallVisualsSystem : QuerySystem<Ball>
 {
+    private CommandBuffer _commands = null!;
+
+    protected override void OnAttach()
+    {
+        Query.Without<CircleShape>();
+        _commands = World.CreateCommandBuffer();
+    }
+
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)
         {
-            var ms = chunk.Span1; var bs = chunk.Span2;
-            for (var i = 0; i < ms.Length; i++)
+            var balls = chunk.Span1;
+            var entities = chunk.Entities;
+            for (var i = 0; i < balls.Length; i++)
             {
-                var p = ms[i].Value.Translation;
-                var c = bs[i].Rgba;
-                Raylib.DrawCircleV(new(p.X, p.Y), bs[i].Radius, new Color((byte)(c >> 16), (byte)(c >> 8), (byte)c, (byte)(c >> 24)));
+                var id = entities.Ids[i];
+                var isMoon = !entities[i].Has<Velocity2D>();
+                _commands.Add(id, new CircleShape(balls[i].Radius, balls[i].Color));
+                _commands.Add(id, new DrawOrder(0, isMoon ? 1 : 0));
             }
         }
+        _commands.Playback();
     }
 }
 
 /// <summary>Controls hint plus pause / time-scale status, bottom-left.</summary>
-sealed class HudSystem(Time time) : GameSystem
+sealed class HudSystem(Time time, Draw draw, Window window) : GameSystem
 {
     private const string Help = "WASD/arrows/stick: push   P: pause   .: step   [ ]: speed   click: spawn";
+    private static readonly Color Panel = Color.Black.WithAlpha((byte)170);
     private double _shownScale = -1;
     private string _scaleText = "";
 
     protected override void OnUpdate()
     {
-        var y = Raylib.GetScreenHeight() - 30;
-        Raylib.DrawRectangle(0, y - 36, Raylib.MeasureText(Help, 20) + 20, 66, new Color(0, 0, 0, 170));
-        Raylib.DrawText(Help, 10, y, 20, Color.RayWhite);
-        var x = 10;
-        if (time.Paused) { Raylib.DrawText("PAUSED", x, y - 28, 20, Color.Gold); x += 100; }
+        var screen = draw.Screen;
+        var y = window.Height - 30f;
+        screen.Rect(new Vector2(0, y - 36), new Vector2(draw.MeasureText(Help, 20).X + 20, 66), Panel);
+        screen.Text(Help, new Vector2(10, y), 20, Color.OffWhite);
+        var x = 10f;
+        if (time.Paused) { screen.Text("PAUSED", new Vector2(x, y - 28), 20, Color.Gold); x += 100; }
         if (time.Scale != 1)
         {
             if (time.Scale != _shownScale) { _shownScale = time.Scale; _scaleText = $"x{time.Scale:0.###}"; }
-            Raylib.DrawText(_scaleText, x, y - 28, 20, Color.SkyBlue);
+            screen.Text(_scaleText, new Vector2(x, y - 28), 20, Color.SkyBlue);
         }
     }
 }
