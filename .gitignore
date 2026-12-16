@@ -9,6 +9,7 @@ artifacts/
 TestResults/
 imgui.ini
 bounce-smoke.png
+bounce-smoke-*.png
 platformer-smoke.png
 sandbox3d-smoke.png
 sandbox-save.scene.json

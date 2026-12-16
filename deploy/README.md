@@ -13,6 +13,26 @@ Everything here works for any `*.Server` project. The default is `samples/Bounce
 | `docker-compose.yml` | Builds and runs one server with the UDP port mapped and a restart policy |
 | `run-server.sh` / `run-server.ps1` | Publishes the server and runs it without Docker |
 
+## Quick start: networked Bounce
+
+Start the server, using any one of these:
+
+```sh
+dotnet run --project samples/Bounce.Server            # add --port P to change the UDP port
+deploy/run-server.ps1                                 # or deploy/run-server.sh
+docker build -f deploy/Dockerfile -t bounce-server . && docker run --rm -p 7777:7777/udp bounce-server
+```
+
+Then connect two clients from another terminal each:
+
+```sh
+cd samples/Bounce.Client
+dotnet run -- --connect localhost
+dotnet run -- --connect localhost --latency 100 --loss 0.05     # simulated bad network
+```
+
+See `samples/Bounce.Client/README.md` for controls and flags.
+
 ## Docker
 
 Run these from the **repo root**, which is the build context:

@@ -5,47 +5,84 @@ using Yeti;
 using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
+using Yeti.Net;
 
+// Default: offline, simulating locally. --connect host[:port]: a networked client of Bounce.Server, which runs no
+// simulation and only mirrors what the server replicates (see Networked.cs). --latency ms / --loss 0..1 simulate a
+// bad network on the client's receive side.
+var connect = Arg("--connect");
 var app = new App(new AppConfig { Name = "Bounce" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
     .AddPlugin<Yeti.Editor.DebugOverlayPlugin>()
 #endif
-    .AddPlugin<BouncePlugin>();
-
-// Client-only controls: time is a client concern here (no netcode yet), so these stay out of Shared.
-var actions = app.Resources.Get<InputActions>();
-var controls = new Controls(
-    Pause: actions.Button("pause").Bind(Key.P).Bind(GamepadButton.MiddleRight),
-    Slower: actions.Button("slower").Bind(Key.LeftBracket).Bind(Key.Minus),
-    Faster: actions.Button("faster").Bind(Key.RightBracket).Bind(Key.Equal),
-    Step: actions.Button("step").Bind(Key.Period),
-    Spawn: actions.Button("spawn").Bind(MouseButton.Left));
+    ;
 
 var window = app.Resources.Get<Window>();
-app.AddSystem(Phase.Update, new FitArenaToWindowSystem(app.Resources.Get<Arena>(), window));
-app.AddSystem(Phase.Update, new ControlsSystem(controls, app));
-app.AddSystem(Phase.Update, new BallVisualsSystem());
-app.AddSystem(Phase.RenderUI, new HudSystem(app.Time, app.Resources.Get<Draw>(), window));
-
-// --smoke <seconds>: save bounce-smoke.png and exit (CI / quick checks).
-// --smoke-pause: also pause at 1 s, to check that paused rendering holds still and the HUD says so.
-var smokeAt = args.ToList().IndexOf("--smoke");
-if (smokeAt >= 0 && smokeAt + 1 < args.Length)
+var draw = app.Resources.Get<Draw>();
+var actions = app.Resources.Get<InputActions>();
+NetClient? client = null;
+if (connect is null)
 {
-    var after = double.Parse(args[smokeAt + 1], CultureInfo.InvariantCulture);
-    var pauseAtOne = args.Contains("--smoke-pause");
+    // Offline controls: time is local here, so pause and time scale exist only offline.
+    app.AddPlugin<BouncePlugin>();
+    var controls = new Controls(
+        Pause: actions.Button("pause").Bind(Key.P).Bind(GamepadButton.MiddleRight),
+        Slower: actions.Button("slower").Bind(Key.LeftBracket).Bind(Key.Minus),
+        Faster: actions.Button("faster").Bind(Key.RightBracket).Bind(Key.Equal),
+        Step: actions.Button("step").Bind(Key.Period),
+        Spawn: actions.Button("spawn").Bind(MouseButton.Left));
+    app.AddSystem(Phase.Update, new FitArenaToWindowSystem(app.Resources.Get<Arena>(), window));
+    app.AddSystem(Phase.Update, new ControlsSystem(controls, app));
+    app.AddSystem(Phase.RenderUI, new HudSystem(app.Time, draw, window));
+}
+else
+{
+    var colon = connect.LastIndexOf(':');
+    var host = colon > 0 ? connect[..colon] : connect;
+    var port = colon > 0 ? int.Parse(connect[(colon + 1)..], CultureInfo.InvariantCulture) : BounceNet.DefaultPort;
+    app.AddPlugin(new NetClientPlugin(new NetClientConfig
+    {
+        GameId = BounceNet.GameId,
+        ProtocolVersion = BounceNet.ProtocolVersion,
+        Address = host,
+        Port = port,
+        SimulateLatencyMs = int.Parse(Arg("--latency") ?? "0", CultureInfo.InvariantCulture),
+        SimulatePacketLoss = double.Parse(Arg("--loss") ?? "0", CultureInfo.InvariantCulture),
+    }));
+    client = app.Resources.Get<NetClient>();
+    BounceNet.Configure(client);
+    app.AddSystem(Phase.FixedUpdate, new SendInputSystem(
+        BounceControls.Push(actions), BounceControls.Brake(actions), app.Resources.Get<NetInput<BounceInput>>()), SystemOrder.BeforePhysics);
+    app.AddSystem(Phase.Update, new HighlightOwnBallSystem(draw));
+    app.AddSystem(Phase.RenderUI, new NetHudSystem(client, app.Time, draw, window));
+}
+app.AddSystem(Phase.Update, new BallVisualsSystem());
+
+// --smoke <seconds>: save bounce-smoke.png (networked: bounce-smoke-<client id>.png) and exit (CI / quick checks).
+// --smoke-pause (offline): also pause at 1 s, to check that paused rendering holds still and the HUD says so.
+var smoke = Arg("--smoke");
+if (smoke is not null)
+{
+    var after = double.Parse(smoke, CultureInfo.InvariantCulture);
+    var pauseAtOne = args.Contains("--smoke-pause") && client is null;
     app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
     {
         var t = app.Time.RealElapsed; // real time: scaled time stops while paused
         if (pauseAtOne && t >= 1.0) app.Time.Paused = true;
         if (t < after) return;
-        window.Screenshot("bounce-smoke.png"); // captured at the end of this frame, HUD and overlay included
+        window.Screenshot(client is null ? "bounce-smoke.png" : $"bounce-smoke-{client.ConnectionId.Value}.png"); // end of this frame, HUD included
         app.RequestExit();
     }));
 }
 
 app.Run();
+
+string? Arg(string name)
+{
+    var at = Array.IndexOf(args, name);
+    return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+}
 
 record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
 
@@ -82,7 +119,8 @@ sealed class FitArenaToWindowSystem(Arena arena, Window window) : GameSystem
 }
 
 /// <summary>
-/// Gives each new <see cref="Ball"/> its look: a <see cref="CircleShape"/>, with moons drawn above balls. The engine's
+/// Gives each new <see cref="Ball"/> its look: a <see cref="CircleShape"/>, with moons and player balls drawn above
+/// balls. Works the same on local balls and on mirrors the network client creates. The engine's
 /// renderer draws it from <c>RenderMatrix</c>, so interpolated motion stays smooth at any FPS.
 /// </summary>
 sealed class BallVisualsSystem : QuerySystem<Ball>
@@ -104,16 +142,17 @@ sealed class BallVisualsSystem : QuerySystem<Ball>
             for (var i = 0; i < balls.Length; i++)
             {
                 var id = entities.Ids[i];
-                var isMoon = !entities[i].Has<Velocity2D>();
+                var entity = entities[i];
+                var layer = entity.Has<NetOwner>() ? 2 : entity.Parent.IsAlive ? 1 : 0; // players, then moons, on top
                 _commands.Add(id, new CircleShape(balls[i].Radius, balls[i].Color));
-                _commands.Add(id, new DrawOrder(0, isMoon ? 1 : 0));
+                _commands.Add(id, new DrawOrder(0, layer));
             }
         }
         _commands.Playback();
     }
 }
 
-/// <summary>Controls hint plus pause / time-scale status, bottom-left.</summary>
+/// <summary>Offline: controls hint plus pause / time-scale status, bottom-left.</summary>
 sealed class HudSystem(Time time, Draw draw, Window window) : GameSystem
 {
     private const string Help = "WASD/arrows/stick: push   P: pause   .: step   [ ]: speed   click: spawn";
