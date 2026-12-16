@@ -36,8 +36,10 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
    - Don't name types after Friflo's built-ins (`Position`, `Rotation`, `Scale3`, `Transform`, ...). Use `Transform2D` and the like.
 5. **Phases:**
    - Simulation that must match between client and server goes in `FixedUpdate` and uses `Tick.deltaTime`.
-   - Code that reads input or the frame clock goes in `PreUpdate`/`Update`.
-   - Drawing goes in `Render`/`RenderUI` and is client only.
+   - Raw devices (`InputDevices`) and the frame clock are read only in `First`/`PreUpdate`/`Update`. Fixed systems may read `InputAction` state; use `WasPressedFixed`/`WasReleasedFixed` for edges there, never `WasPressed` (D-010).
+   - Gameplay moves transforms in `FixedUpdate`. Anything moved outside it renders up to one step late if interpolated; use `Teleport` for jumps and respawns. Reparenting an interpolated entity snaps it for one frame automatically.
+   - Drawing goes in `Render`/`RenderUI` and is client only. Renderers read `RenderMatrix`; gameplay, physics and servers read `WorldMatrix`.
+   - **Hot-path math:** on .NET 10, `Matrix4x4.CreateRotationZ` and the 16-argument `Matrix4x4` constructor cost roughly 100–400 ns each. In per-entity code, set fields on a `default` matrix instead (see `Transform2D.ToMatrix`).
 6. **No allocations per frame** in systems: no LINQ, no closures that capture changing state, no `new` of reference types. Use Friflo queries with `ref` parameters.
 7. **Dependencies:**
    - Package versions live only in `Directory.Packages.props`, which qa-engineer owns, so route version changes through the orchestrator.
@@ -53,7 +55,8 @@ Run these from the repo root. Nothing is done until the relevant ones pass.
 dotnet build Yeti.slnx                                   # 0 warnings, 0 errors (warnings are errors)
 dotnet test                                              # all tests pass
 dotnet run --project samples/Bounce.Server -- --ticks 120   # headless smoke: exits cleanly after 120 ticks
-dotnet run --project samples/Bounce.Client -- --smoke 3     # Windows with a display: writes samples/Bounce.Client/bounce-smoke.png; look at it
+(cd samples/Bounce.Client && dotnet run -- --smoke 3)     # Windows with a display: writes bounce-smoke.png in the working directory; look at it
+pwsh tools/check-headless.ps1                            # server-side projects have no graphics deps (Windows PowerShell: powershell -ExecutionPolicy Bypass -File ...)
 dotnet pack -c Release                                   # engine packages build
 ```
 
