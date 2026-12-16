@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Physics3D</PackageId>
+    <Description>Yeti 3D physics (rigid bodies, colliders, contacts, queries). Headless; runs on servers. Backed by Box3D, which is not exposed.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- D-012/D-018: backend types must not leak to games. -->
+    <PackageReference Include="Box3D" PrivateAssets="compile" />
+  </ItemGroup>
+</Project>

@@ -7,7 +7,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 - **What it is:** Yeti, a C# game engine using an entity component system (ECS), shipped as NuGet packages. The architecture is in `docs/DESIGN.md`, the plan in `docs/ROADMAP.md`, and settled choices in `docs/DECISIONS.md`.
 - **Platform:** .NET 10 (`net10.0`). This machine's SDK may be newer; `global.json` rolls forward. Tests run on xUnit v3 via Microsoft.Testing.Platform.
 - **Targets:** Windows and Linux. Dedicated servers run headless on Linux.
-- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, and System.Numerics. Planned: LiteNetLib, Box2D.NET, BepuPhysics v2. The full list is the stack table in `docs/DESIGN.md`.
+- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, and System.Numerics. Box2D.NET, DotTiled and Box3D (D-018). Planned: LiteNetLib. The full list is the stack table in `docs/DESIGN.md`.
 
 ## Where things go
 
@@ -15,7 +15,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 |---|---|---|
 | `src/Yeti.Core/` | App, phases, loop, resources, transforms, hierarchy, assets core, scenes, serialization | **core-engineer** |
 | `src/Yeti.Client/` | raylib runner, rendering, cameras, sprites, models, shaders, input, audio | **client-engineer** |
-| `src/Yeti.Physics2D/`, `src/Yeti.Physics3D/` | Box2D.NET and Bepu bridges | **physics-engineer** |
+| `src/Yeti.Physics2D/`, `src/Yeti.Physics3D/` | Box2D.NET and Box3D bridges | **physics-engineer** |
 | `src/Yeti.Net/`, `deploy/` | LiteNetLib transport, replication, server hosting (Docker, Linux) | **netcode-engineer** |
 | `src/Yeti.Editor/`, `templates/` | ImGui editor, debug tools, `dotnet new` template | **tools-engineer** |
 | `samples/` | Example games | whoever the brief names (tools-engineer by default) |
@@ -27,7 +27,7 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
 ## Engine rules
 
 1. **Core stays headless.** `Yeti.Core`, physics, networking, and any game's `*.Shared` project must never reference raylib, ImGui or any graphics type. Only `Yeti.Client` and `Yeti.Editor` may. A server build that pulls in raylib counts as a bug.
-2. **Yeti is an SDK (D-012, D-013).** Public Yeti signatures never expose third-party types: raylib, ImGui, Box2D, Bepu, LiteNetLib, DotTiled, or Friflo (other than the base interface behind `Yeti.IComponent`). Wrap them in Yeti types. Engine packages reference backend libraries with `PrivateAssets="compile"`. Samples and games use only `Yeti.*`, System.Numerics and the BCL.
+2. **Yeti is an SDK (D-012, D-013).** Public Yeti signatures never expose third-party types: raylib, ImGui, Box2D, Box3D, LiteNetLib, DotTiled, or Friflo (other than the base interface behind `Yeti.IComponent`). Wrap them in Yeti types. Engine packages reference backend libraries with `PrivateAssets="compile"`. Samples and games use only `Yeti.*`, System.Numerics and the BCL.
 3. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add *behaviour* that only engine code can reach. The one sanctioned exception: engine packages may access the backing libraries, including Friflo's `EntityStore`, through `InternalsVisibleTo`, in order to implement Yeti's public API.
 4. **Public API is deliberate.** Types are `internal` unless they are meant for games. Every public member has XML docs, because the build treats warnings as errors. If you change a public signature another package uses, list it under "Contracts changed" in your hand-off.
 5. **ECS conventions:**

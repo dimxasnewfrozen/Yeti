@@ -61,3 +61,9 @@ Tile layers render automatically once `TiledPlugin` is added and a map is spawne
   - `SystemOrder.Final` (engine render, UI and overlay systems, appended at startup so they always run last)
 
   Plugins insert their resources in `Build`. A game system can therefore take them through its constructor, whatever order the plugins were added in.
+
+**D-018: Box3D for 3D physics, replacing the BepuPhysics plan** (2026-12-16)
+The human chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), through the `Box3D` NuGet bindings by Happypig375. Those target net10.0, track upstream closely, and ship natives for win/linux/osx on x64 and arm64. Concepts and API style match Box2D, which Yeti.Physics2D already uses.
+- **Risk:** Box3D is young (0.1.x) and its API may churn. It is hidden behind `Yeti.Physics3D` (`PrivateAssets="compile"`), so a later swap doesn't affect games.
+- **Native library:** unlike Box2D.NET it isn't pure C#. The Linux server container must have the linux-x64 native (shipped in the package's runtimes folder).
+- **3D conventions:** right-handed, **y-up**, meters. Gravity (0, -9.81, 0). A camera looks down its local -Z.

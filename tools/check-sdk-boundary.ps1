@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Scans every samples/**/*.cs file (bin/ and obj/ excluded) for the namespaces of the libraries Yeti hides:
-    Raylib_cs, Friflo, Box2D, DotTiled, ImGuiNET, rlImGui_cs, BepuPhysics and LiteNetLib. A file fails if it
+    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, rlImGui_cs, BepuPhysics and LiteNetLib. A file fails if it
       1. has a using directive for one of them (plain, static, alias or global), or
       2. uses a qualified name that starts with one of them (Raylib_cs.Raylib.DrawText, global::Friflo.Engine.ECS.Entity).
     Comments are ignored. Samples may use only Yeti.*, System.Numerics and the BCL.
@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = (Resolve-Path $Root).Path.TrimEnd('\', '/')
 
-$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'DotTiled', 'ImGuiNET', 'rlImGui_cs', 'BepuPhysics', 'LiteNetLib')
+$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'rlImGui_cs', 'BepuPhysics', 'LiteNetLib')
 $ns = '(?:' + (($forbidden | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
 
 # using Raylib_cs;  using static Raylib_cs.Raylib;  using Rl = Raylib_cs.Color;  global using Friflo.Engine.ECS;

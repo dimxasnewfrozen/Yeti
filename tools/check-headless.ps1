@@ -27,6 +27,7 @@ if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $headless = @(
     'src/Yeti.Core/Yeti.Core.csproj',
     'src/Yeti.Physics2D/Yeti.Physics2D.csproj',
+    'src/Yeti.Physics3D/Yeti.Physics3D.csproj',
     'src/Yeti.Tiled/Yeti.Tiled.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
     'samples/Bounce.Server/Bounce.Server.csproj',

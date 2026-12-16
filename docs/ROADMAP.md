@@ -46,9 +46,10 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Older M1 follow-ups still open: N4 propagation perf, text input, overlay allocations, first GitHub CI run
 
 ## M3: 3D
-- [ ] 3D cameras, models, materials, basic lighting (client)
-- [ ] Yeti.Physics3D on BepuPhysics v2 (physics)
-- [ ] 3D physics sandbox sample (tools)
+- [ ] 3D rendering: `Camera3D`, primitive meshes, glTF/OBJ models, simple lit materials (ambient + directional + point lights), 3D `Draw` debug shapes; 2D and 3D cameras coexist (client)
+- [ ] Yeti.Physics3D on Box3D, mirroring the Physics2D API (physics; D-018)
+- [ ] 3D physics sandbox sample: shared, client and server (tools)
+- [ ] One qa pass: tests, boundary checks, review (qa)
 
 ## M4: Assets and scenes
 - [ ] Asset handles, reference-counted caches, async loading, hot reload in Debug (core + client loaders)
