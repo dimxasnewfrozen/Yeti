@@ -123,13 +123,4 @@ Render():    Render → RenderUI                       (only rendering runners c
 
 ## Roadmap
 
-| Milestone | Scope | Status |
-|---|---|---|
-| **M0** | Solution, Core/Client/Editor packages, phases, fixed timestep, headless + raylib runners, ImGui overlay, client/server sample, tests, CI | ✅ |
-| **M1** | Transform2D/3D, hierarchy, WorldMatrix propagation, input actions, time scale and pause | |
-| **M2** | 2D: cameras, sprites, atlases, text, Tiled maps, Yeti.Physics2D | |
-| **M3** | 3D: models, materials, lighting, Yeti.Physics3D | |
-| **M4** | Assets (handles, async loading, hot reload), scene and prefab serialization | |
-| **M5** | Yeti.Net: transport, replication, interpolation; Linux server container | |
-| **M6** | Editor: hierarchy, inspector, gizmos, play/stop | |
-| **M7+** | Shadows and post-processing, animation, audio mixing, navigation, `dotnet new` template | |
+See [ROADMAP.md](ROADMAP.md). Settled choices are recorded in [DECISIONS.md](DECISIONS.md).

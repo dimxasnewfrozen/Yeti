@@ -1,0 +1,85 @@
+# AGENTS.md: Yeti
+
+These are the rules for every agent and human working in this repo. Read this file first, then the docs for your area. If this file and a doc disagree, this file wins, and the doc should be fixed.
+
+## Project facts
+
+- **What it is:** Yeti, a C# game engine using an entity component system (ECS), shipped as NuGet packages. The architecture is in `docs/DESIGN.md`, the plan in `docs/ROADMAP.md`, and settled choices in `docs/DECISIONS.md`.
+- **Platform:** .NET 10 (`net10.0`). This machine's SDK may be newer; `global.json` rolls forward. Tests run on xUnit v3 via Microsoft.Testing.Platform.
+- **Targets:** Windows and Linux. Dedicated servers run headless on Linux.
+- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, and System.Numerics. Planned: LiteNetLib, Box2D.NET, BepuPhysics v2. The full list is the stack table in `docs/DESIGN.md`.
+
+## Where things go
+
+| Path | What | Owner |
+|---|---|---|
+| `src/Yeti.Core/` | App, phases, loop, resources, transforms, hierarchy, assets core, scenes, serialization | **core-engineer** |
+| `src/Yeti.Client/` | raylib runner, rendering, cameras, sprites, models, shaders, input, audio | **client-engineer** |
+| `src/Yeti.Physics2D/`, `src/Yeti.Physics3D/` | Box2D.NET and Bepu bridges | **physics-engineer** |
+| `src/Yeti.Net/`, `deploy/` | LiteNetLib transport, replication, server hosting (Docker, Linux) | **netcode-engineer** |
+| `src/Yeti.Editor/`, `templates/` | ImGui editor, debug tools, `dotnet new` template | **tools-engineer** |
+| `samples/` | Example games | whoever the brief names (tools-engineer by default) |
+| `tests/`, `.github/`, `Directory.*.props`, `global.json`, `Yeti.slnx`, `benchmarks/` | Tests infrastructure, CI, build config, central package versions | **qa-engineer** (authors add tests for their own code) |
+| `docs/`, `AGENTS.md`, `CLAUDE.md`, `.claude/` | Design, roadmap, decisions, agent definitions | **orchestrator** |
+
+Stay inside your area. If you need a change somewhere else, make the smallest possible edit and call it out in your hand-off, or ask the orchestrator to route it to the owner.
+
+## Engine rules
+
+1. **Core stays headless.** `Yeti.Core`, physics, networking, and any game's `*.Shared` project must never reference raylib, ImGui or any graphics type. Only `Yeti.Client` and `Yeti.Editor` may. A server build that pulls in raylib counts as a bug.
+2. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add internal back doors that games couldn't use.
+3. **Public API is deliberate.** Types are `internal` unless they are meant for games. Every public member has XML docs, because the build treats warnings as errors. If you change a public signature another package uses, list it under "Contracts changed" in your hand-off.
+4. **ECS conventions:**
+   - Components are `struct`s holding plain data, and don't reference engine services.
+   - Systems hold the logic and get their dependencies through the constructor.
+   - Singletons go in `app.Resources`.
+   - Don't name types after Friflo's built-ins (`Position`, `Rotation`, `Scale3`, `Transform`, ...). Use `Transform2D` and the like.
+5. **Phases:**
+   - Simulation that must match between client and server goes in `FixedUpdate` and uses `Tick.deltaTime`.
+   - Code that reads input or the frame clock goes in `PreUpdate`/`Update`.
+   - Drawing goes in `Render`/`RenderUI` and is client only.
+6. **No allocations per frame** in systems: no LINQ, no closures that capture changing state, no `new` of reference types. Use Friflo queries with `ref` parameters.
+7. **Dependencies:**
+   - Package versions live only in `Directory.Packages.props`, which qa-engineer owns, so route version changes through the orchestrator.
+   - A library that isn't in the DESIGN.md stack table needs the **human's approval** first.
+   - Every dependency must be open source under a permissive license (MIT, BSD, zlib or Apache-2.0).
+8. **Determinism where it's cheap:** seed randomness explicitly in shared simulation code, and never read wall-clock time in `FixedUpdate`.
+
+## Verification commands
+
+Run these from the repo root. Nothing is done until the relevant ones pass.
+
+```sh
+dotnet build Yeti.slnx                                   # 0 warnings, 0 errors (warnings are errors)
+dotnet test                                              # all tests pass
+dotnet run --project samples/Bounce.Server -- --ticks 120   # headless smoke: exits cleanly after 120 ticks
+dotnet run --project samples/Bounce.Client -- --smoke 3     # Windows with a display: writes samples/Bounce.Client/bounce-smoke.png; look at it
+dotnet pack -c Release                                   # engine packages build
+```
+
+Visual work counts as verified only if you looked at a screenshot, either from `--smoke` or `Raylib.TakeScreenshot` in a sample. If you couldn't see it, say so.
+
+## Workflow
+
+- **Roles:** the lead session is the **orchestrator** (`.claude/agents/orchestrator.md`). It plans from `docs/ROADMAP.md`, assigns work, integrates, verifies and keeps the docs up to date. Specialists do the work in their own area.
+- **Builds:** two agents must not run `dotnet build` or `dotnet test` in the same checkout at the same time, because they would collide in `bin/` and `obj/`. Agents running in parallel each get their own git worktree. Serial agents use the main checkout.
+- **Branches:** milestone work happens on a branch named `m<n>-<slug>`. Agents commit on their own branch or worktree branch when the brief says to. Merging to `main` needs the human's OK.
+- **Commit messages:** `<area>: <imperative summary>`, e.g. `core: add Transform2D hierarchy propagation`, with the co-author trailer from the session.
+- **Decisions:** anything that changes the design or architecture gets an entry in `docs/DECISIONS.md`. The orchestrator writes it; specialists propose it in their hand-off.
+
+### Hand-off format (every agent ends its task with this)
+
+```
+## Done
+- what was built, in 1–5 bullets
+## Files
+- paths created/changed
+## Verified
+- exact commands run and their results (build OK 0 warnings; 23/23 tests passed; screenshot checked: ...)
+## Contracts changed
+- public API other packages/agents depend on (or "none")
+## Needs from others / open issues
+- blockers, assumptions, follow-ups, proposed decisions
+```
+
+Report failures plainly. If something compiles but wasn't run or looked at, say so.
