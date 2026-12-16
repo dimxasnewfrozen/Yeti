@@ -67,6 +67,7 @@ dotnet pack -c Release                                   # engine packages build
 - Tests for a milestone are written in **one qa pass at the end**, together with the review.
 - The orchestrator runs the full list above once per integration.
 - Screenshots and benchmarks only when the brief asks for them.
+- **Clean up processes.** Stop every process you start (sample servers, login services, clients) before you hand off. Leftover processes lock `bin/` and break the next build.
 
 ## Workflow
 
