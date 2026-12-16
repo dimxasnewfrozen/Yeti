@@ -25,6 +25,8 @@ jobs:
       - run: dotnet test -c Release --no-build
       - name: Headless server smoke test
         run: dotnet run -c Release --no-build --project samples/Bounce.Server -- --ticks 120
+      - name: Headless 3D physics smoke test
+        run: dotnet run -c Release --no-build --project samples/Sandbox3D.Server -- --ticks 120
       - name: Pack engine packages
         if: matrix.os == 'ubuntu-latest'
         run: dotnet pack -c Release --no-build
