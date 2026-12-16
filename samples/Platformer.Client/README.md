@@ -1,6 +1,6 @@
 # Platformer sample
 
-A small side-scroller showing Yeti's M2 features: a Tiled map, 2D physics, sprites and animation, and a following camera.
+A small side-scroller showing Yeti's M2 features (a Tiled map, 2D physics, sprites and animation, and a following camera) and M4's assets and scenes: the coin is a prefab, asset paths are relative to the asset root, and art hot-reloads.
 
 ## Run
 
@@ -20,6 +20,7 @@ Controls: A/D or arrows to run, Space/W/Up to jump (hold for a higher jump). On 
 | `Program.cs` | Client presentation: sprites, coin bobbing, camera, HUD |
 | `../Platformer.Server/` | Headless server with the same gameplay |
 | `assets/level.tmj`, `assets/tiles.tsj` | The map and its tileset. Platformer.Shared copies these to the output, so the server gets them too |
+| `assets/coin.scene.json` | The coin prefab: a static trigger with the `Coin` tag, plus a visual child (`CircleShape`, `CoinBob`). One copy is spawned under each `coin` object with `Scenes.Spawn`. The server skips the client-only components |
 | `assets/*.png` | Art made by `art-src/generate.py` (Python stdlib only). Re-run it after you edit the script |
 
 ## Editing the map in Tiled
@@ -34,3 +35,9 @@ Open `assets/level.tmj` in [Tiled](https://www.mapeditor.org/) 1.10 or later. Ke
   - points of class `coin`, as many as you like. The HUD counts them.
 
 Save the map and `dotnet run` the game again; the build copies the updated map into the output. The tileset (`tiles.tsj`) has 8 tiles, in this order: grass, dirt, brick, plank, bush, flower, grass tuft, cloud.
+
+## Assets, prefabs and hot reload
+
+Asset paths in the code are relative (`"level.tmj"`, `"player.png"`, `"coin.scene.json"`). They resolve against `AssetServer.Root`, which is `<bin>/assets` by default; the build copies the files there.
+
+In Debug builds, hot reload watches that folder. Run the game, then edit and save `bin/Debug/net10.0/assets/tiles.png` or `player.png`: the new pixels swap in under the same handle, and the console logs `Hot reloaded ...`. Edits to the files in this source folder reach the game only after a rebuild. A changed `coin.scene.json` reloads too, but only affects later spawns.

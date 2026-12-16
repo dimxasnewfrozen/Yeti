@@ -2,6 +2,7 @@ using System.Numerics;
 using Yeti;
 using Yeti.Input;
 using Yeti.Physics2D;
+using Yeti.Scenes;
 using Yeti.Tiled;
 using Yeti.Transforms;
 
@@ -13,7 +14,8 @@ namespace Platformer;
 /// </summary>
 public sealed class PlatformerPlugin : IPlugin
 {
-    public const string MapPath = "assets/level.tmj";
+    /// <summary>Asset paths, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
+    public const string MapPath = "level.tmj", CoinPrefab = "coin.scene.json";
 
     public void Build(App app)
     {
@@ -38,7 +40,7 @@ public sealed class PlatformerPlugin : IPlugin
     {
         var world = app.World;
         var maps = app.Resources.Get<TileMaps>();
-        var handle = maps.Load(Path.Combine(AppContext.BaseDirectory, MapPath));
+        var handle = maps.Load(MapPath);
         var map = maps.Get(handle);
         level.Map = maps.Spawn(world, handle, Vector2.Zero);
         level.Size = map.PixelSize;
@@ -48,18 +50,18 @@ public sealed class PlatformerPlugin : IPlugin
         foreach (var rect in map.BuildCollisionRects(map.FindTileLayer("solid")))
             world.CreateEntity(new Transform2D(rect.Center), RigidBody2D.Static, Collider2D.Box(rect.Size));
 
-        // Tiled objects of class "coin" (spawned as children of the map root) become trigger colliders.
+        // Each Tiled object of class "coin" gets a copy of the coin prefab as its child. The prefab holds the Coin tag and
+        // a static trigger; a client's visual child in it (CircleShape, CoinBob) is skipped on the server.
         var coins = new List<Entity>();
         world.Query<TiledObjectRef>().ForEach((ref TiledObjectRef obj, Entity e) =>
         {
             if (maps.GetObject(obj).Class == "coin") coins.Add(e);
         });
-        foreach (var coin in coins)
-        {
-            coin.AddTag<Coin>();
-            coin.Add(RigidBody2D.Static);
-            coin.Add(Collider2D.Circle(6) with { IsTrigger = true });
-        }
+        var scenes = app.Resources.Get<Scenes>();
+        var coin = scenes.Load(CoinPrefab);
+        foreach (var spot in coins)
+            scenes.Spawn(coin, world, parent: spot);
+        scenes.Release(coin);
         score.Total = coins.Count;
 
         level.Player = world.CreateEntity(
