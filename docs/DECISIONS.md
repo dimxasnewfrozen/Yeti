@@ -173,4 +173,6 @@ The human asked that only authorized clients can connect and that traffic is pro
   - **Play** saves the world to an in-memory scene (D-022) and resumes. **Stop** restores that scene, so changes made during play are thrown away, as in Unity.
 - **Inspector:** built from the same reflection metadata as scenes (`SceneSchema`), so any component a scene can save can also be edited. `Yeti.Name` gives entities readable names.
 - **Saving:** the editor opens and saves `*.scene.json` through `Scenes`.
+- **Play/Stop implementation:** Play/Stop uses an **in-memory copy** of every root entity and its subtree (`WorldSnapshot`), not a JSON scene round trip. A round trip would save code-made asset handles as empty and drop `[Transient]` runtime state, such as `SpriteAnimator`. The copy keeps all components including transient ones, tags, the hierarchy and remapped entity references. It doesn't restore resources, physics velocities or contacts, or audio. Restored entities get new ids, so games should find entities by query or `Name`, not by stored ids.
+- **Leaving edit mode:** F2 starts Play if nothing is playing, so Stop always returns to the edited world.
 - **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
