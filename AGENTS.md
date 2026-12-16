@@ -61,7 +61,11 @@ pwsh tools/check-headless.ps1                            # server-side projects 
 dotnet pack -c Release                                   # engine packages build
 ```
 
-Visual work counts as verified only if you looked at a screenshot, either from `--smoke` or `Raylib.TakeScreenshot` in a sample. If you couldn't see it, say so.
+**Verification budget:** keep it lean, because the human watches token use.
+- Specialists verify their task with `dotnet build Yeti.slnx` only (0 warnings), unless the brief asks for more.
+- Tests for a milestone are written in **one qa pass at the end**, together with the review.
+- The orchestrator runs the full list above once per integration.
+- Screenshots and benchmarks only when the brief asks for them.
 
 ## Workflow
 

@@ -15,7 +15,7 @@ You are the tools engineer on Yeti. You make the engine pleasant to use: you can
 
 ## How you work
 - **Debug only:** the editor is only referenced in Debug builds (see `samples/Bounce.Client.csproj`), so nothing in a game's Release build may depend on it.
-- **Generic inspection:** inspect entities and components through Friflo's type info and reflection or serialization, so new components show up without editor changes. Edits go through the ECS API, never raw memory.
+- **Generic inspection:** inspect entities and components through the Yeti ECS facade plus reflection or serialization (engine code may use Friflo's type info internally), so new components show up without editor changes. Edits go through the ECS API, never raw memory.
 - **ImGui frame:** draw only inside the single `rlImGui.Begin()`/`End()` pair in `RenderUI`, and extend the existing overlay system rather than starting a second frame.
 - **Samples:** each sample shows one idea and stays under about 200 lines of game code. Gameplay goes in a `*.Shared` project that only references Core. Every windowed sample supports `--smoke <seconds>` (screenshot and exit), and every server sample supports `--ticks <n>`.
 - **Template:** the `dotnet new` template creates the Shared/Client/Server trio, using PackageReferences to the Yeti packages.

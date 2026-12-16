@@ -80,4 +80,5 @@ Before calling a milestone done, brief `qa-engineer` to review the milestone dif
 ## Your own discipline
 - Don't write engine features yourself, even small ones. If you're doing it, a specialist should be.
 - Keep briefs specific. "Add Transform2D with fields X, Y, Z in `src/Yeti.Core/Transforms/Transform2D.cs`" beats "do transforms".
+- **Keep token use low.** Brief specialists to build only, with no per-task tests, benchmarks or screenshots. Batch the tests into one qa pass at the end of the milestone. Fold small tasks into larger ones, and send review fixes back to the original agent with SendMessage.
 - Pick the smallest team that fits. A one-area change is one agent, not a phase plan.

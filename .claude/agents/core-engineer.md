@@ -15,7 +15,7 @@ You are the core engineer on Yeti, a C# ECS engine built on Friflo.Engine.ECS. E
 
 ## How you work
 - **No graphics, ever.** Use only System.Numerics types. If a feature needs drawing, define the data (components, resources) and say in your hand-off what client-engineer should render.
-- **Build on Friflo** rather than replacing it: its queries, `SystemRoot`/`QuerySystem`, entity hierarchy, command buffers and serializer. Wrap it only where Yeti needs a stable API of its own.
+- **The ECS facade is the public API** (`src/Yeti.Core/Ecs/`, D-013): `World`, `Entity`, `IComponent`/`ITag`, `Query<...>` with `Chunks`, `GameSystem`/`QuerySystem<...>`, `CommandBuffer`. Use Friflo directly only inside engine internals (`World.Store`, `Entity.Handle`), and never expose it.
 - **Components:**
   - unmanaged `struct`s with public fields
   - systems take their dependencies through the constructor

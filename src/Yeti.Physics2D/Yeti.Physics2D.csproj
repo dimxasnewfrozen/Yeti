@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Physics2D</PackageId>
+    <Description>Yeti 2D physics (rigid bodies, colliders, contacts, queries). Headless; runs on servers. Backed by Box2D.NET, which is not exposed.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- D-012: backend types must not leak to games. -->
+    <PackageReference Include="Box2D.NET" PrivateAssets="compile" />
+  </ItemGroup>
+</Project>
