@@ -102,7 +102,9 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
 ## M6: Editor
-- [ ] Entity hierarchy, component inspector, gizmos, play/stop (tools)
+- [ ] Editor shell (ImGui docking), entity hierarchy (`Name` component), component inspector driven by reflection, add/remove components, play/stop with world snapshot, open/save scenes (tools)
+- [ ] Gizmos (2D and 3D move/rotate/scale), editor camera, undo/redo, asset browser with drag-to-field (tools)
+- [ ] Review pass (qa, review only; no new tests)
 
 ## M7+: Later
 - Shadows and post-processing, skeletal animation, audio mixing, DotRecast navigation, `dotnet new` template, client prediction
