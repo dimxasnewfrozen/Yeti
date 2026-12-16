@@ -16,8 +16,9 @@ public sealed class Physics3DConfig
     public int SubSteps { get; set; } = 4;
 
     /// <summary>
-    /// Threads used by the solver, counting the calling thread. Must be at least 1. Defaults to 1 (single-threaded).
-    /// Above 1, Box3D's built-in scheduler starts <c>WorkerCount - 1</c> threads; use the physical core count at most.
+    /// Threads used by the simulation. Must be at least 1. Defaults to 1 (single-threaded, on the calling thread).
+    /// Above 1, a dedicated pool of that many worker threads steps the simulation; use the physical core count at most.
+    /// Results stay deterministic, but the order of events within a step may vary.
     /// </summary>
     public int WorkerCount { get; set; } = 1;
 

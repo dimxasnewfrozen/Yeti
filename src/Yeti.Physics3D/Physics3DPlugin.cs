@@ -20,8 +20,7 @@ namespace Yeti.Physics3D;
 /// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
 /// </para>
 /// <para>
-/// Box3D is a native library: the app ships <c>box3d.dll</c>/<c>libbox3d.so</c>/<c>libbox3d.dylib</c> for its
-/// runtime (resolved automatically from the package's <c>runtimes</c> folder).
+/// The backend is pure C# (no native libraries), so it runs anywhere .NET runs, including headless Linux servers.
 /// </para>
 /// </remarks>
 public sealed class Physics3DPlugin : IPlugin
@@ -61,7 +60,7 @@ public sealed class Physics3DPlugin : IPlugin
         if (app.Resources.Contains<PhysicsWorld3D>())
             throw new InvalidOperationException("Physics3DPlugin was already added.");
         var events = app.Resources.Insert(new CollisionEvents3D());
-        var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, _config, events));
+        var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics), SystemOrder.Physics);
         app.OnShutdown(_ => physics.Dispose());
     }

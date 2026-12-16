@@ -18,12 +18,13 @@ public enum BodyType3D
     Dynamic,
 }
 
-/// <summary>World axes a dynamic <see cref="RigidBody3D"/> may not rotate about (bit flags).</summary>
+/// <summary>Axes a dynamic <see cref="RigidBody3D"/> may not rotate about (bit flags).</summary>
 /// <remarks>
-/// Supported combinations: <see cref="None"/>, <see cref="All"/> (exact: infinite rotational inertia), and any
-/// <b>two</b> axes, which leaves the body free to spin about the third world axis only (for example
-/// <c>X | Z</c> for an upright character that can turn; enforced by a constraint, so very hard hits can bend it
-/// briefly). A single locked axis isn't supported by the backend and is ignored.
+/// Every combination is supported and exact: a locked axis gets infinite rotational inertia. The axes are the body's
+/// own (the entity's rotation combined with <see cref="Collider3D.Rotation"/>), so for a body spawned unrotated they
+/// are the world axes. With two axes locked the body only spins about the third, which keeps its world direction
+/// (for example <c>X | Z</c> for an upright character that can turn). With one axis locked, the locked axis turns
+/// with the body.
 /// </remarks>
 [Flags]
 public enum RotationLock3D
@@ -85,7 +86,7 @@ public struct RigidBody3D : IComponent
     /// <summary>Multiplier on world gravity for this body. 1 by default.</summary>
     public float GravityScale;
 
-    /// <summary>World axes the body may not rotate about. See <see cref="RotationLock3D"/> for what's supported.</summary>
+    /// <summary>Axes the body may not rotate about. See <see cref="RotationLock3D"/>.</summary>
     public RotationLock3D LockRotation;
 
     /// <summary>Linear velocity damping, per second. 0 by default.</summary>
@@ -95,8 +96,8 @@ public struct RigidBody3D : IComponent
     public float AngularDamping;
 
     /// <summary>
-    /// Enables continuous collision against other dynamic bodies, for small fast objects such as projectiles.
-    /// (Continuous collision against static bodies is always on.)
+    /// Enables continuous collision (swept tests), for small fast objects such as projectiles. Other bodies rely on
+    /// speculative contacts, which catch most fast motion but not thin geometry.
     /// </summary>
     public bool Bullet;
 
@@ -156,13 +157,17 @@ public struct Collider3D : IComponent
     /// </summary>
     public Quaternion Rotation;
 
-    /// <summary>Mass per unit volume, in kg/m³. 1 by default.</summary>
+    /// <summary>Mass per unit volume, in kg/m³. 1 by default. A dynamic body whose mass works out to zero gets 1 kg.</summary>
     public float Density;
 
     /// <summary>Coulomb friction, usually 0 to 1. 0.6 by default.</summary>
     public float Friction;
 
-    /// <summary>Bounciness, 0 (none) to 1 (fully elastic). 0 by default.</summary>
+    /// <summary>
+    /// Bounciness, 0 (none) to 1 (very bouncy). 0 by default. An approximation: the backend has no restitution
+    /// coefficient, so the pair's higher value softens the contact spring and raises its recovery speed; bounce heights
+    /// are plausible but not an exact fraction of the impact speed.
+    /// </summary>
     public float Restitution;
 
     /// <summary>

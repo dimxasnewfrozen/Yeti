@@ -1,13 +1,10 @@
 using System.Numerics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using Box3D;
+using BepuPhysics;
+using BepuPhysics.Collidables;
+using BepuPhysics.CollisionDetection;
+using BepuUtilities;
+using BepuUtilities.Memory;
 using Yeti.Transforms;
-using static Box3D.Box3D;
-
-// The Box3D bindings are built with runtime marshalling disabled (bool is one byte). Match that so the query
-// callbacks below can use the bindings' exact function-pointer signatures. Yeti.Physics3D declares no P/Invokes.
-[assembly: DisableRuntimeMarshalling]
 
 namespace Yeti.Physics3D;
 
@@ -18,7 +15,8 @@ namespace Yeti.Physics3D;
 /// <remarks>
 /// <para>
 /// Units are SI: meters, kilograms (from <see cref="Collider3D.Density"/>, kg/m³), seconds and radians. The world is
-/// right-handed with +Y up. Forces are in newtons, impulses in N·s, torques in N·m.
+/// right-handed with +Y up. Forces are in newtons, impulses in N·s, torques in N·m. A body's velocity is the velocity
+/// of its collider's center (its center of mass).
 /// </para>
 /// <para>
 /// Each fixed step the plugin's system: (1) creates/destroys bodies for entities that gained/lost
@@ -26,7 +24,7 @@ namespace Yeti.Physics3D;
 /// (2) pushes edited <see cref="Transform3D"/>s into the simulation (a teleport, for every body type), and
 /// re-pushes static and kinematic children whose parent chain moved (the parent pose is composed from the
 /// ancestors' current transforms; dynamic bodies should be roots);
-/// (3) steps with the fixed delta; (4) writes dynamic and kinematic bodies back to <see cref="Transform3D"/>;
+/// (3) steps with the fixed delta; (4) writes awake dynamic and kinematic bodies back to <see cref="Transform3D"/>;
 /// (5) fills <see cref="CollisionEvents3D"/>.
 /// </para>
 /// <para>
@@ -36,40 +34,54 @@ namespace Yeti.Physics3D;
 /// three components.
 /// </para>
 /// </remarks>
-public sealed unsafe class PhysicsWorld3D : IDisposable
+public sealed class PhysicsWorld3D : IDisposable
 {
-    private const float MinExtent = 0.001f; // meters; Box3D asserts on degenerate shapes
+    private const float MinExtent = 0.001f; // meters; keeps shapes non-degenerate
 
     private readonly World _world;
+    private readonly Time _time;
     private readonly Query<RigidBody3D, Collider3D, Transform3D> _query;
     private readonly CollisionEvents3D _events;
-    private readonly int _subSteps;
-    private GCHandle _self; // passed to Box3D as the query callback context
-    private b3WorldId _worldId;
-    private b3BodyId _anchor; // static body that rotation-lock joints attach to; created on first use
+    private readonly float _sleepThreshold;
+    private readonly BufferPool _pool;
+    private readonly ThreadDispatcher? _dispatcher;
+    private readonly BepuState _state;
+    private Simulation _sim;
     private bool _disposed;
 
     private BodyRecord[] _records = new BodyRecord[64];
     private int _recordCount;
     private readonly Dictionary<int, int> _recordByEntityId = new();
-    private readonly Dictionary<ulong, Entity> _entityByShape = new();
-    private readonly List<ulong> _retiredShapes = new();
+    private int _lastSerial;
     private int _stamp;
 
-    // Query scratch state (queries are not reentrant).
-    private bool _rayHit;
-    private b3ShapeId _rayShape;
-    private b3Vec3 _rayPoint, _rayNormal;
-    private float _rayFraction;
-    private List<Entity>? _overlapTarget;
+    // Serial -> entity. Retired serials stay until the step's events are collected, so end/exit events still
+    // resolve deleted entities.
+    private readonly Dictionary<int, SerialEntry> _entityBySerial = new();
+    private readonly List<int> _retiredSerials = new();
+    private Dictionary<ulong, PairInfo> _touching = new();     // pairs touching after the last step
+    private Dictionary<ulong, PairInfo> _touchingNext = new(); // scratch for this step
+    private readonly HashSet<ulong> _separated = new();          // previously touching pairs tested apart this step
+
+    // Query scratch (queries are not reentrant).
+    private readonly List<CollidableReference> _candidates = new();
+    private bool[] _candidateHits = new bool[64];
     private readonly List<Entity> _overlapScratch = new();
+
+    private struct SerialEntry
+    {
+        public Entity Entity;
+        public bool Live;
+    }
 
     private struct BodyRecord
     {
         public Entity Entity;
-        public b3BodyId Body;
-        public b3ShapeId Shape;
-        public b3JointId LockJoint; // null unless a dynamic body locks exactly two axes
+        public int Serial;
+        public bool IsStatic;
+        public BodyHandle Body;
+        public StaticHandle Static;
+        public TypedIndex Shape;
         public RigidBody3D RigidBody;
         public Collider3D Collider;
         public Vector3 SyncedPosition;
@@ -80,48 +92,90 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         public Matrix4x4 ParentWorld;
     }
 
-    internal PhysicsWorld3D(World world, Physics3DConfig config, CollisionEvents3D events)
+    internal PhysicsWorld3D(World world, Time time, Physics3DConfig config, CollisionEvents3D events)
     {
         _world = world;
+        _time = time;
         _events = events;
-        _subSteps = config.SubSteps;
         _query = world.Query<RigidBody3D, Collider3D, Transform3D>();
+        _sleepThreshold = config.EnableSleep ? 0.01f : -1f;
 
-        var def = b3DefaultWorldDef();
-        def.gravity = ToB3(config.Gravity);
-        def.workerCount = (uint)config.WorkerCount;
-        def.enableSleep = config.EnableSleep;
-        _worldId = b3CreateWorld(&def);
-        _self = GCHandle.Alloc(this, GCHandleType.Normal);
+        _pool = new BufferPool();
+        var workers = config.WorkerCount;
+        if (workers > 1)
+            _dispatcher = new ThreadDispatcher(workers);
+        _state = new BepuState(_pool, workers, config.Gravity);
+        _state.Touching = _touching;
+        _sim = Simulation.Create(_pool, new NarrowPhaseCallbacks(_state), new PoseIntegratorCallbacks(_state),
+            new SolveDescription(2, config.SubSteps));
+        if (workers > 1)
+            _sim.Deterministic = true;
     }
 
     /// <summary>World gravity in m/s² (+Y up).</summary>
     public Vector3 Gravity
     {
-        get => ToVector(b3World_GetGravity(WorldId));
-        set => b3World_SetGravity(WorldId, ToB3(value));
+        get
+        {
+            ThrowIfDisposed();
+            return _state.Gravity;
+        }
+        set
+        {
+            ThrowIfDisposed();
+            _state.Gravity = value;
+        }
     }
 
     /// <summary>The number of live bodies.</summary>
     public int BodyCount => _recordCount;
 
+    /// <summary>
+    /// The number of awake (simulated) dynamic and kinematic bodies. Resting bodies fall asleep after a short while
+    /// (see <see cref="Physics3DConfig.EnableSleep"/>) and cost almost nothing until touched.
+    /// </summary>
+    public int AwakeBodyCount => _disposed ? 0 : _sim.Bodies.ActiveSet.Count;
+
     /// <summary>Whether <paramref name="entity"/> currently has a physics body.</summary>
     public bool HasBody(Entity entity) =>
         _recordByEntityId.TryGetValue(entity.Id, out var i) && IsSame(_records[i].Entity, entity);
 
-    /// <summary>The body's linear velocity in m/s.</summary>
-    public Vector3 GetVelocity(Entity entity) => ToVector(b3Body_GetLinearVelocity(BodyOf(entity)));
+    /// <summary>Whether the entity's body is awake (being simulated). Always false for static bodies.</summary>
+    public bool IsAwake(Entity entity)
+    {
+        ref var rec = ref RecordOf(entity);
+        return !rec.IsStatic && _sim.Bodies[rec.Body].Awake;
+    }
 
-    /// <summary>Sets the body's linear velocity in m/s. Ignored for static bodies.</summary>
-    public void SetVelocity(Entity entity, Vector3 velocity) =>
-        b3Body_SetLinearVelocity(BodyOf(entity), ToB3(velocity));
+    /// <summary>The body's linear velocity in m/s. Zero for static bodies.</summary>
+    public Vector3 GetVelocity(Entity entity)
+    {
+        ref var rec = ref RecordOf(entity);
+        return rec.IsStatic ? Vector3.Zero : _sim.Bodies[rec.Body].Velocity.Linear;
+    }
+
+    /// <summary>Sets the body's linear velocity in m/s. Wakes the body. Ignored for static bodies.</summary>
+    public void SetVelocity(Entity entity, Vector3 velocity)
+    {
+        if (!TryGetMoving(entity, out var body) || !IsFinite(velocity)) return;
+        body.Awake = true;
+        body.Velocity.Linear = velocity;
+    }
 
     /// <summary>The body's angular velocity in world space, radians/s about each axis (right-hand rule).</summary>
-    public Vector3 GetAngularVelocity(Entity entity) => ToVector(b3Body_GetAngularVelocity(BodyOf(entity)));
+    public Vector3 GetAngularVelocity(Entity entity)
+    {
+        ref var rec = ref RecordOf(entity);
+        return rec.IsStatic ? Vector3.Zero : _sim.Bodies[rec.Body].Velocity.Angular;
+    }
 
-    /// <summary>Sets the body's world-space angular velocity in radians/s. Ignored for static bodies.</summary>
-    public void SetAngularVelocity(Entity entity, Vector3 radiansPerSecond) =>
-        b3Body_SetAngularVelocity(BodyOf(entity), ToB3(radiansPerSecond));
+    /// <summary>Sets the body's world-space angular velocity in radians/s. Wakes the body. Ignored for static bodies.</summary>
+    public void SetAngularVelocity(Entity entity, Vector3 radiansPerSecond)
+    {
+        if (!TryGetMoving(entity, out var body) || !IsFinite(radiansPerSecond)) return;
+        body.Awake = true;
+        body.Velocity.Angular = radiansPerSecond;
+    }
 
     /// <summary>
     /// Applies an instant impulse (N·s) at a world <paramref name="point"/>, or at the center of mass if null.
@@ -129,36 +183,36 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
     /// </summary>
     public void ApplyImpulse(Entity entity, Vector3 impulse, Vector3? point = null)
     {
-        var body = BodyOf(entity);
+        if (!TryGetDynamic(entity, out var body) || !IsFinite(impulse)) return;
+        body.Awake = true;
         if (point is { } p)
-            b3Body_ApplyLinearImpulse(body, ToB3(impulse), ToB3(p), true);
+            body.ApplyImpulse(impulse, p - body.Pose.Position);
         else
-            b3Body_ApplyLinearImpulseToCenter(body, ToB3(impulse), true);
+            body.ApplyLinearImpulse(impulse);
     }
 
     /// <summary>
     /// Applies a force (N) for the next step, at a world <paramref name="point"/>, or at the center of mass if null.
     /// Call it every fixed step for a continuous force. Wakes the body. Only affects dynamic bodies.
     /// </summary>
-    public void ApplyForce(Entity entity, Vector3 force, Vector3? point = null)
-    {
-        var body = BodyOf(entity);
-        if (point is { } p)
-            b3Body_ApplyForce(body, ToB3(force), ToB3(p), true);
-        else
-            b3Body_ApplyForceToCenter(body, ToB3(force), true);
-    }
+    /// <remarks>Applied as an impulse of <c>force * FixedDelta</c>, so it acts over exactly one fixed step.</remarks>
+    public void ApplyForce(Entity entity, Vector3 force, Vector3? point = null) =>
+        ApplyImpulse(entity, force * (float)_time.FixedDelta, point);
 
     /// <summary>
     /// Applies a world-space torque (N·m) for the next step. Call it every fixed step for a continuous torque.
     /// Wakes the body. Only affects dynamic bodies.
     /// </summary>
     public void ApplyTorque(Entity entity, Vector3 torque) =>
-        b3Body_ApplyTorque(BodyOf(entity), ToB3(torque), true);
+        ApplyAngularImpulse(entity, torque * (float)_time.FixedDelta);
 
     /// <summary>Applies an instant world-space angular impulse (N·m·s). Wakes the body. Only affects dynamic bodies.</summary>
-    public void ApplyAngularImpulse(Entity entity, Vector3 impulse) =>
-        b3Body_ApplyAngularImpulse(BodyOf(entity), ToB3(impulse), true);
+    public void ApplyAngularImpulse(Entity entity, Vector3 impulse)
+    {
+        if (!TryGetDynamic(entity, out var body) || !IsFinite(impulse)) return;
+        body.Awake = true;
+        body.ApplyAngularImpulse(impulse);
+    }
 
     /// <summary>Casts a ray against all colliders and returns the closest hit.</summary>
     /// <param name="origin">Ray start in world space.</param>
@@ -170,22 +224,24 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
     /// <remarks>Triggers are ignored. A ray starting inside a collider doesn't hit that collider.</remarks>
     public bool Raycast(Vector3 origin, Vector3 direction, float distance, uint mask, out RaycastHit3D hit)
     {
+        ThrowIfDisposed();
         hit = default;
         var len = direction.Length();
         if (!(len > 0f) || !(distance > 0f) || !float.IsFinite(len) || !float.IsFinite(distance) || !IsFinite(origin))
             return false;
 
-        _rayHit = false;
-        var translation = ToB3(direction * (distance / len));
-        b3World_CastRay(WorldId, ToB3(origin), translation, QueryFilter(mask), &RayCallback, Context);
-        if (!_rayHit || !_entityByShape.TryGetValue(ShapeKey(_rayShape), out var entity))
+        var handler = new ClosestRayHandler(_state, mask);
+        _sim.RayCast(origin, direction / len, distance, _pool, ref handler);
+        if (!handler.Hit || !TryGetEntity(handler.Collidable, out var entity))
             return false;
 
+        var normal = handler.Normal;
+        var nlen = normal.Length();
         hit.Entity = entity;
-        hit.Point = ToVector(_rayPoint);
-        hit.Normal = ToVector(_rayNormal);
-        hit.Fraction = _rayFraction;
-        hit.Distance = _rayFraction * distance;
+        hit.Distance = handler.T;
+        hit.Fraction = handler.T / distance;
+        hit.Point = origin + direction / len * handler.T;
+        hit.Normal = nlen > 0f ? normal / nlen : Vector3.Zero;
         return true;
     }
 
@@ -202,6 +258,7 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
     /// <param name="rotation">Box rotation; null for identity.</param>
     /// <param name="mask">Only colliders whose category intersects this mask are reported.</param>
     /// <returns>The number of entities written.</returns>
+    /// <remarks>The test is exact (shape against shape); touching counts as overlapping.</remarks>
     public int OverlapBox(Vector3 center, Vector3 size, Span<Entity> results, Quaternion? rotation = null, uint mask = uint.MaxValue)
     {
         _overlapScratch.Clear();
@@ -230,6 +287,7 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
     /// <param name="results">Receives the entities, in no particular order.</param>
     /// <param name="mask">Only colliders whose category intersects this mask are reported.</param>
     /// <returns>The number of entities written.</returns>
+    /// <remarks>The test is exact (shape against shape); touching counts as overlapping.</remarks>
     public int OverlapSphere(Vector3 center, float radius, Span<Entity> results, uint mask = uint.MaxValue)
     {
         _overlapScratch.Clear();
@@ -250,19 +308,22 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         return results.Count;
     }
 
-    /// <summary>Destroys the simulation world. Called by the plugin on app shutdown.</summary>
+    /// <summary>Destroys the simulation and frees its memory. Called by the plugin on app shutdown.</summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        b3DestroyWorld(_worldId);
-        _worldId = default;
-        _anchor = default;
-        if (_self.IsAllocated) _self.Free();
+        _sim.Dispose();
+        _state.Info.Dispose();
+        _dispatcher?.Dispose();
+        _pool.Clear();
+        _sim = null!;
         _recordCount = 0;
         _recordByEntityId.Clear();
-        _entityByShape.Clear();
-        _retiredShapes.Clear();
+        _entityBySerial.Clear();
+        _retiredSerials.Clear();
+        _touching.Clear();
+        _touchingNext.Clear();
     }
 
     // ---------------------------------------------------------------- step
@@ -292,9 +353,9 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
                 else
                 {
                     ref var rec = ref _records[index];
-                    SyncSettings(ref rec, bodies[i], colliders[i]);
                     ref readonly var t = ref transforms[i];
-                    if (t.Position != rec.SyncedPosition || t.Rotation != rec.SyncedRotation || ParentMoved(rec))
+                    if (!SyncSettings(ref rec, bodies[i], colliders[i], t)
+                        && (t.Position != rec.SyncedPosition || t.Rotation != rec.SyncedRotation || ParentMoved(rec)))
                         PushTransform(ref rec, t);
                 }
                 _records[index].Stamp = _stamp;
@@ -309,21 +370,25 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         }
 
         // 3: step.
-        b3World_Step(_worldId, dt, _subSteps);
+        for (var w = 0; w < _state.WorkerPairs.Length; w++)
+            _state.WorkerPairs[w].Clear();
+        _sim.Timestep(dt, _dispatcher);
 
         // 4: write moving bodies back.
         for (var i = 0; i < _recordCount; i++)
         {
             ref var rec = ref _records[i];
-            if (rec.RigidBody.Type == BodyType3D.Static) continue;
-            WriteBack(ref rec);
+            if (rec.IsStatic) continue;
+            var body = _sim.Bodies[rec.Body];
+            if (body.Awake)
+                WriteBack(ref rec, body.Pose);
         }
 
         // 5: events.
         CollectEvents();
-        for (var i = 0; i < _retiredShapes.Count; i++)
-            _entityByShape.Remove(_retiredShapes[i]);
-        _retiredShapes.Clear();
+        for (var i = 0; i < _retiredSerials.Count; i++)
+            _entityBySerial.Remove(_retiredSerials[i]);
+        _retiredSerials.Clear();
     }
 
     private int FindRecord(Entity entity)
@@ -340,39 +405,39 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
     private static bool IsSame(Entity a, Entity b) =>
         a.Id == b.Id && a.Handle.Revision == b.Handle.Revision && a.Handle.Store == b.Handle.Store;
 
-    private b3BodyId BodyOf(Entity entity)
+    private ref BodyRecord RecordOf(Entity entity)
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(PhysicsWorld3D));
+        ThrowIfDisposed();
         if (!entity.IsAlive)
             throw new InvalidOperationException("The entity is not alive.");
         var index = FindRecord(entity);
         if (index >= 0)
-            return _records[index].Body;
+            return ref _records[index];
         if (!entity.TryGet<RigidBody3D>(out var rb) || !entity.TryGet<Collider3D>(out var col) || !entity.TryGet<Transform3D>(out var t))
             throw new InvalidOperationException(
                 $"Entity {entity.Id} has no physics body: it needs RigidBody3D, Collider3D and Transform3D.");
         // Created ahead of the next step; that step's sync will mark it as still present.
         index = CreateRecord(entity, rb, col, t);
         _records[index].Stamp = _stamp;
-        return _records[index].Body;
+        return ref _records[index];
+    }
+
+    private bool TryGetMoving(Entity entity, out BodyReference body)
+    {
+        ref var rec = ref RecordOf(entity);
+        body = rec.IsStatic ? default : _sim.Bodies[rec.Body];
+        return !rec.IsStatic;
+    }
+
+    private bool TryGetDynamic(Entity entity, out BodyReference body)
+    {
+        ref var rec = ref RecordOf(entity);
+        body = rec.RigidBody.Type == BodyType3D.Dynamic ? _sim.Bodies[rec.Body] : default;
+        return rec.RigidBody.Type == BodyType3D.Dynamic;
     }
 
     private int CreateRecord(Entity entity, in RigidBody3D rb, in Collider3D col, in Transform3D t)
     {
-        var parented = TryGetParentWorld(entity, out var parentWorld);
-        LocalToWorld(t, parented, parentWorld, out var worldPos, out var worldRot);
-
-        var def = b3DefaultBodyDef();
-        def.type = ToB3(rb.Type);
-        def.position = ToB3(worldPos);
-        def.rotation = ToB3(worldRot);
-        def.gravityScale = rb.GravityScale;
-        def.linearDamping = rb.LinearDamping;
-        def.angularDamping = rb.AngularDamping;
-        def.isBullet = rb.Bullet;
-        def.fixedRotation = rb.LockRotation == RotationLock3D.All;
-        var body = b3CreateBody(_worldId, &def);
-
         if (_recordCount == _records.Length)
             Array.Resize(ref _records, _records.Length * 2);
         var index = _recordCount++;
@@ -380,27 +445,22 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         rec = new BodyRecord
         {
             Entity = entity,
-            Body = body,
             RigidBody = rb,
             Collider = col,
             SyncedPosition = t.Position,
             SyncedRotation = t.Rotation,
-            Parented = parented,
-            ParentWorld = parentWorld,
         };
-        rec.Shape = CreateShape(body, col, entity);
-        RebuildLockJoint(ref rec);
+        rec.Parented = TryGetParentWorld(entity, out rec.ParentWorld);
+        LocalToWorld(t, rec.Parented, rec.ParentWorld, out var worldPos, out var worldRot);
+        CreateCollidable(ref rec, worldPos, worldRot, default);
         _recordByEntityId[entity.Id] = index;
         return index;
     }
 
     private void RemoveRecordAt(int index)
     {
-        ref var rec = ref _records[index];
-        _retiredShapes.Add(ShapeKey(rec.Shape));
-        if (b3Body_IsValid(rec.Body))
-            b3DestroyBody(rec.Body); // also destroys its shape and lock joint
-        _recordByEntityId.Remove(rec.Entity.Id);
+        DestroyCollidable(ref _records[index]);
+        _recordByEntityId.Remove(_records[index].Entity.Id);
 
         var last = --_recordCount;
         if (index != last)
@@ -411,134 +471,169 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         _records[last] = default;
     }
 
-    private void SyncSettings(ref BodyRecord rec, in RigidBody3D rb, in Collider3D col)
+    /// <summary>Creates the Bepu static or body for a record, with the entity's world pose.</summary>
+    private void CreateCollidable(ref BodyRecord rec, Vector3 entityPos, Quaternion entityRot, BodyVelocity velocity)
     {
-        if (!rec.RigidBody.SameAs(rb))
+        ref readonly var col = ref rec.Collider;
+        ref readonly var rb = ref rec.RigidBody;
+        var info = new ColliderInfo
         {
-            var old = rec.RigidBody;
-            if (old.Type != rb.Type) b3Body_SetType(rec.Body, ToB3(rb.Type));
-            if (!old.GravityScale.Equals(rb.GravityScale)) b3Body_SetGravityScale(rec.Body, rb.GravityScale);
-            if (!old.LinearDamping.Equals(rb.LinearDamping)) b3Body_SetLinearDamping(rec.Body, rb.LinearDamping);
-            if (!old.AngularDamping.Equals(rb.AngularDamping)) b3Body_SetAngularDamping(rec.Body, rb.AngularDamping);
-            if (old.Bullet != rb.Bullet) b3Body_SetBullet(rec.Body, rb.Bullet);
-            if ((old.LockRotation == RotationLock3D.All) != (rb.LockRotation == RotationLock3D.All))
-                b3Body_SetFixedRotation(rec.Body, rb.LockRotation == RotationLock3D.All);
-            rec.RigidBody = rb;
-            if (old.Type != rb.Type || old.LockRotation != rb.LockRotation)
-                RebuildLockJoint(ref rec);
-        }
-        if (!rec.Collider.SameAs(col))
-        {
-            _retiredShapes.Add(ShapeKey(rec.Shape));
-            b3DestroyShape(rec.Shape, true);
-            rec.Shape = CreateShape(rec.Body, col, rec.Entity);
-            rec.Collider = col;
-        }
-    }
+            Serial = ++_lastSerial,
+            Category = col.Category,
+            Mask = col.Mask,
+            Friction = col.Friction,
+            Restitution = col.Restitution,
+            IsTrigger = col.IsTrigger,
+            GravityScale = rb.GravityScale,
+            LinearDamping = rb.LinearDamping,
+            AngularDamping = rb.AngularDamping,
+        };
+        rec.Serial = info.Serial;
+        _entityBySerial[info.Serial] = new SerialEntry { Entity = rec.Entity, Live = true };
 
-    private b3ShapeId CreateShape(b3BodyId body, in Collider3D col, Entity entity)
-    {
-        var def = b3DefaultShapeDef();
-        def.density = col.Density;
-        def.baseMaterial.friction = col.Friction;
-        def.baseMaterial.restitution = col.Restitution;
-        def.isSensor = col.IsTrigger;
-        def.enableSensorEvents = true;
-        def.enableContactEvents = true;
-        def.filter.categoryBits = col.Category;
-        def.filter.maskBits = col.Mask;
-
-        var rotation = Normalized(col.Rotation);
-        b3ShapeId shape;
+        var pose = ShapePose(col, entityPos, entityRot);
+        BodyInertia inertia;
         switch (col.Shape)
         {
             case Shape3D.Sphere:
             {
-                var sphere = new b3Sphere { center = ToB3(col.Offset), radius = MathF.Max(col.Radius, MinExtent) };
-                shape = b3CreateSphereShape(body, &def, &sphere);
+                var r = MathF.Max(col.Radius, MinExtent);
+                var sphere = new Sphere(r);
+                info.Kind = ShapeKind.Sphere;
+                info.Dims = new Vector3(r, 0, 0);
+                rec.Shape = _sim.Shapes.Add(sphere);
+                inertia = sphere.ComputeInertia(Mass(col.Density, 4f / 3f * MathF.PI * r * r * r));
                 break;
             }
             case Shape3D.Capsule:
             {
                 var r = MathF.Max(col.Radius, MinExtent);
-                var half = MathF.Max(col.Height * 0.5f - r, 0f);
-                var axis = Vector3.Transform(new Vector3(0, half, 0), rotation);
-                if (half > 0f)
+                var length = MathF.Max(col.Height - 2 * r, 0f);
+                var volume = MathF.PI * r * r * length + 4f / 3f * MathF.PI * r * r * r;
+                if (length > 0f)
                 {
-                    var capsule = new b3Capsule { center1 = ToB3(col.Offset - axis), center2 = ToB3(col.Offset + axis), radius = r };
-                    shape = b3CreateCapsuleShape(body, &def, &capsule);
+                    var capsule = new Capsule(r, length);
+                    info.Kind = ShapeKind.Capsule;
+                    info.Dims = new Vector3(r, length, 0);
+                    rec.Shape = _sim.Shapes.Add(capsule);
+                    inertia = capsule.ComputeInertia(Mass(col.Density, volume));
                 }
                 else
                 {
-                    var sphere = new b3Sphere { center = ToB3(col.Offset), radius = r };
-                    shape = b3CreateSphereShape(body, &def, &sphere);
+                    var sphere = new Sphere(r);
+                    info.Kind = ShapeKind.Sphere;
+                    info.Dims = new Vector3(r, 0, 0);
+                    rec.Shape = _sim.Shapes.Add(sphere);
+                    inertia = sphere.ComputeInertia(Mass(col.Density, volume));
                 }
                 break;
             }
             default:
             {
-                var hx = MathF.Max(MathF.Abs(col.Size.X) * 0.5f, MinExtent);
-                var hy = MathF.Max(MathF.Abs(col.Size.Y) * 0.5f, MinExtent);
-                var hz = MathF.Max(MathF.Abs(col.Size.Z) * 0.5f, MinExtent);
-                var xf = new b3Transform { p = ToB3(col.Offset), q = ToB3(rotation) };
-                var box = b3MakeTransformedBoxHull(hx, hy, hz, xf);
-                shape = b3CreateHullShape(body, &def, &box.@base);
+                var size = Vector3.Max(Vector3.Abs(col.Size), new Vector3(2 * MinExtent));
+                var box = new Box(size.X, size.Y, size.Z);
+                info.Kind = ShapeKind.Box;
+                info.Dims = size;
+                rec.Shape = _sim.Shapes.Add(box);
+                inertia = box.ComputeInertia(Mass(col.Density, size.X * size.Y * size.Z));
                 break;
             }
         }
-        _entityByShape[ShapeKey(shape)] = entity;
-        return shape;
-    }
 
-    /// <summary>
-    /// Creates (or removes) the motion-lock joint that restricts a dynamic body locking exactly two world axes to
-    /// spinning about the third. The joint keeps the body's current orientation about the locked axes.
-    /// </summary>
-    private void RebuildLockJoint(ref BodyRecord rec)
-    {
-        if (B3_IS_NON_NULL(rec.LockJoint) && b3Joint_IsValid(rec.LockJoint))
-            b3DestroyJoint(rec.LockJoint, false);
-        rec.LockJoint = default;
-
-        if (rec.RigidBody.Type != BodyType3D.Dynamic)
+        rec.IsStatic = rb.Type == BodyType3D.Static;
+        if (rec.IsStatic)
+        {
+            var description = new StaticDescription(pose, rec.Shape);
+            rec.Static = _sim.Statics.Add(description);
+            _state.Info.Allocate(rec.Static) = info;
             return;
-        Vector3 freeAxis;
-        switch (rec.RigidBody.LockRotation)
-        {
-            case RotationLock3D.Y | RotationLock3D.Z: freeAxis = Vector3.UnitX; break;
-            case RotationLock3D.X | RotationLock3D.Z: freeAxis = Vector3.UnitY; break;
-            case RotationLock3D.X | RotationLock3D.Y: freeAxis = Vector3.UnitZ; break;
-            default: return; // None, All (fixedRotation) or a single axis (unsupported)
         }
 
-        if (B3_IS_NULL(_anchor))
+        // A minimum speculative margin keeps resting and slowly separating pairs in the narrow phase, so touch
+        // tracking (BepuState.StaySlop) sees them.
+        var collidable = new CollidableDescription(rec.Shape, BepuState.StaySlop, float.MaxValue,
+            rb.Bullet ? ContinuousDetection.Continuous(1e-3f, 1e-3f) : ContinuousDetection.Passive);
+        var activity = new BodyActivityDescription(_sleepThreshold);
+        BodyDescription body;
+        if (rb.Type == BodyType3D.Kinematic)
         {
-            var anchorDef = b3DefaultBodyDef();
-            _anchor = b3CreateBody(_worldId, &anchorDef);
+            body = BodyDescription.CreateKinematic(pose, velocity, collidable, activity);
         }
-
-        // Frame A (world, on the static anchor) has its z-axis on the free axis; frame B is the same frame
-        // expressed in the body's current local space, so the joint starts satisfied.
-        var frameRot = freeAxis == Vector3.UnitZ
-            ? Quaternion.Identity
-            : freeAxis == Vector3.UnitX
-                ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2)   // z -> x
-                : Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2); // z -> y
-        var bodyRot = ToQuaternion(b3Body_GetRotation(rec.Body));
-        var localB = Quaternion.Normalize(Quaternion.Concatenate(frameRot, Quaternion.Conjugate(bodyRot)));
-
-        var def = b3DefaultMotionLockJointDef();
-        def.@base.bodyIdA = _anchor;
-        def.@base.bodyIdB = rec.Body;
-        def.@base.localFrameA = new b3Transform { p = b3Body_GetPosition(rec.Body), q = ToB3(frameRot) };
-        def.@base.localFrameB = new b3Transform { p = default, q = ToB3(localB) };
-        def.@base.collideConnected = false;
-        def.lockLinearX = false;
-        def.lockLinearY = false;
-        def.lockLinearZ = false;
-        def.lockAngularXY = true;
-        rec.LockJoint = b3CreateMotionLockJoint(_worldId, &def);
+        else
+        {
+            LockRotation(ref inertia, rb.LockRotation);
+            body = BodyDescription.CreateDynamic(pose, velocity, inertia, collidable, activity);
+        }
+        rec.Body = _sim.Bodies.Add(body);
+        _state.Info.Allocate(rec.Body) = info;
     }
+
+    private void DestroyCollidable(ref BodyRecord rec)
+    {
+        if (rec.IsStatic)
+            _sim.Statics.Remove(rec.Static);
+        else
+            _sim.Bodies.Remove(rec.Body);
+        _sim.Shapes.Remove(rec.Shape);
+        // Keep the entity resolvable until this step's events are out.
+        ref var entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef(_entityBySerial, rec.Serial);
+        if (!System.Runtime.CompilerServices.Unsafe.IsNullRef(ref entry))
+            entry.Live = false;
+        _retiredSerials.Add(rec.Serial);
+    }
+
+    private static float Mass(float density, float volume)
+    {
+        var mass = density * volume;
+        return mass > 0f && float.IsFinite(mass) ? mass : 1f;
+    }
+
+    /// <summary>Infinite rotational inertia about each locked body axis (zeroes its row and column of the inverse).</summary>
+    private static void LockRotation(ref BodyInertia inertia, RotationLock3D locks)
+    {
+        ref var t = ref inertia.InverseInertiaTensor;
+        if ((locks & RotationLock3D.X) != 0) { t.XX = 0; t.YX = 0; t.ZX = 0; }
+        if ((locks & RotationLock3D.Y) != 0) { t.YX = 0; t.YY = 0; t.ZY = 0; }
+        if ((locks & RotationLock3D.Z) != 0) { t.ZX = 0; t.ZY = 0; t.ZZ = 0; }
+    }
+
+    /// <summary>Applies changed settings. Returns true if the collidable was rebuilt (at the current transform).</summary>
+    private bool SyncSettings(ref BodyRecord rec, in RigidBody3D rb, in Collider3D col, in Transform3D t)
+    {
+        var bodyChanged = !rec.RigidBody.SameAs(rb);
+        var colliderChanged = !rec.Collider.SameAs(col);
+        if (!bodyChanged && !colliderChanged)
+            return false;
+
+        if (colliderChanged || rec.RigidBody.Type != rb.Type || rec.RigidBody.LockRotation != rb.LockRotation
+            || rec.RigidBody.Bullet != rb.Bullet)
+        {
+            // Rebuild, keeping the velocity of a moving body.
+            var velocity = default(BodyVelocity);
+            if (!rec.IsStatic && rb.Type != BodyType3D.Static)
+                velocity = _sim.Bodies[rec.Body].Velocity;
+            DestroyCollidable(ref rec);
+            rec.RigidBody = rb;
+            rec.Collider = col;
+            rec.Parented = TryGetParentWorld(rec.Entity, out rec.ParentWorld);
+            LocalToWorld(t, rec.Parented, rec.ParentWorld, out var worldPos, out var worldRot);
+            CreateCollidable(ref rec, worldPos, worldRot, velocity);
+            rec.SyncedPosition = t.Position;
+            rec.SyncedRotation = t.Rotation;
+            return true;
+        }
+
+        // Only integrator settings changed.
+        ref var info = ref _state.Info[Collidable(rec)];
+        info.GravityScale = rb.GravityScale;
+        info.LinearDamping = rb.LinearDamping;
+        info.AngularDamping = rb.AngularDamping;
+        rec.RigidBody = rb;
+        return false;
+    }
+
+    private CollidableReference Collidable(in BodyRecord rec) =>
+        rec.IsStatic ? new CollidableReference(rec.Static) : _sim.Bodies[rec.Body].CollidableReference;
 
     /// <summary>
     /// Whether a static or kinematic body's parent chain moved (or it was reparented) since the last push.
@@ -554,26 +649,31 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
 
     private void PushTransform(ref BodyRecord rec, in Transform3D t)
     {
-        var parented = TryGetParentWorld(rec.Entity, out var parentWorld);
-        rec.Parented = parented;
-        rec.ParentWorld = parentWorld;
-        LocalToWorld(t, parented, parentWorld, out var worldPos, out var worldRot);
-        b3Body_SetTransform(rec.Body, ToB3(worldPos), ToB3(worldRot));
-        if (rec.RigidBody.Type != BodyType3D.Static)
-            b3Body_SetAwake(rec.Body, true);
-        var rotated = t.Rotation != rec.SyncedRotation;
+        rec.Parented = TryGetParentWorld(rec.Entity, out rec.ParentWorld);
+        LocalToWorld(t, rec.Parented, rec.ParentWorld, out var worldPos, out var worldRot);
+        var pose = ShapePose(rec.Collider, worldPos, worldRot);
+        if (rec.IsStatic)
+        {
+            var description = new StaticDescription(pose, rec.Shape);
+            _sim.Statics.ApplyDescription(rec.Static, description);
+        }
+        else
+        {
+            var body = _sim.Bodies[rec.Body];
+            body.Awake = true;
+            body.Pose = pose;
+            body.UpdateBounds();
+        }
         rec.SyncedPosition = t.Position;
         rec.SyncedRotation = t.Rotation;
-        // A teleport to a new orientation re-anchors the lock at the new orientation.
-        if (rotated && B3_IS_NON_NULL(rec.LockJoint))
-            RebuildLockJoint(ref rec);
     }
 
-    private void WriteBack(ref BodyRecord rec)
+    private void WriteBack(ref BodyRecord rec, in RigidPose pose)
     {
-        var xf = b3Body_GetTransform(rec.Body);
-        var worldPos = ToVector(xf.p);
-        var worldRot = ToQuaternion(xf.q);
+        // The body sits at the collider's center; undo the collider offset/rotation to get the entity's pose.
+        var colRot = Normalized(rec.Collider.Rotation);
+        var worldRot = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Conjugate(colRot), pose.Orientation));
+        var worldPos = pose.Position - Vector3.Transform(rec.Collider.Offset, worldRot);
 
         Vector3 pos;
         Quaternion rot;
@@ -598,87 +698,169 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         rec.SyncedRotation = rot;
     }
 
+    /// <summary>The collider's world pose (where the Bepu body or static sits) for an entity world pose.</summary>
+    private static RigidPose ShapePose(in Collider3D col, Vector3 entityPos, Quaternion entityRot)
+    {
+        entityRot = Normalized(entityRot);
+        var position = entityPos + Vector3.Transform(col.Offset, entityRot);
+        var orientation = Quaternion.Normalize(Quaternion.Concatenate(Normalized(col.Rotation), entityRot));
+        if (!IsFinite(position)) position = Vector3.Zero;
+        return new RigidPose(position, orientation);
+    }
+
+    // ---------------------------------------------------------------- events
+
     private void CollectEvents()
     {
-        var contacts = b3World_GetContactEvents(_worldId);
-        for (var i = 0; i < contacts.beginCount; i++)
+        var next = _touchingNext;
+        next.Clear();
+        for (var w = 0; w < _state.WorkerPairs.Length; w++)
         {
-            ref readonly var e = ref contacts.beginEvents[i];
-            if (!_entityByShape.TryGetValue(ShapeKey(e.shapeIdA), out var a) ||
-                !_entityByShape.TryGetValue(ShapeKey(e.shapeIdB), out var b))
-                continue;
-            var normal = Vector3.Zero;
-            if (b3Contact_IsValid(e.contactId))
+            var pairs = _state.WorkerPairs[w];
+            for (var i = 0; i < pairs.Count; i++)
             {
-                var data = b3Contact_GetData(e.contactId);
-                if (data.manifoldCount > 0 && data.manifolds != null)
-                    normal = ToVector(data.manifolds[0].normal);
+                var p = pairs[i];
+                if (p.Separated)
+                    _separated.Add(p.Key);
+                else
+                    next.TryAdd(p.Key, p);
             }
-            _events.BeginBuffer.Add(new ContactEvent3D(a, b, normal));
         }
-        for (var i = 0; i < contacts.endCount; i++)
+
+        // Pairs the narrow phase didn't test this step: sleeping bodies skip collision detection, and the broad phase
+        // drops a pair whose (velocity-expanded) bounds no longer overlap even if it's only millimeters apart. Such a
+        // pair keeps touching while all its bodies sleep, or while its bounds are within StaySlop of each other.
+        foreach (var (key, p) in _touching)
         {
-            ref readonly var e = ref contacts.endEvents[i];
-            if (_entityByShape.TryGetValue(ShapeKey(e.shapeIdA), out var a) &&
-                _entityByShape.TryGetValue(ShapeKey(e.shapeIdB), out var b))
+            if (next.ContainsKey(key) || _separated.Contains(key) || !IsLive(p.SerialA) || !IsLive(p.SerialB))
+                continue;
+            if ((!IsAwake(p.A) && !IsAwake(p.B)) || (!p.Trigger && BoundsWithin(p.A, p.B, BepuState.StaySlop)))
+                next.Add(key, p);
+        }
+        _separated.Clear();
+
+        foreach (var (key, p) in next)
+        {
+            if (_touching.ContainsKey(key) || !TryGetSerialEntity(p.SerialA, out var a) || !TryGetSerialEntity(p.SerialB, out var b))
+                continue;
+            if (p.Trigger)
+                _events.EnterBuffer.Add(new TriggerEvent3D(a, b));
+            else
+                _events.BeginBuffer.Add(new ContactEvent3D(a, b, p.Normal));
+        }
+        foreach (var (key, p) in _touching)
+        {
+            if (next.ContainsKey(key) || !TryGetSerialEntity(p.SerialA, out var a) || !TryGetSerialEntity(p.SerialB, out var b))
+                continue;
+            if (p.Trigger)
+                _events.ExitBuffer.Add(new TriggerEvent3D(a, b));
+            else
                 _events.EndBuffer.Add(new ContactEvent3D(a, b, Vector3.Zero));
         }
 
-        var sensors = b3World_GetSensorEvents(_worldId);
-        for (var i = 0; i < sensors.beginCount; i++)
-        {
-            ref readonly var e = ref sensors.beginEvents[i];
-            if (_entityByShape.TryGetValue(ShapeKey(e.sensorShapeId), out var trigger) &&
-                _entityByShape.TryGetValue(ShapeKey(e.visitorShapeId), out var other))
-                _events.EnterBuffer.Add(new TriggerEvent3D(trigger, other));
-        }
-        for (var i = 0; i < sensors.endCount; i++)
-        {
-            ref readonly var e = ref sensors.endEvents[i];
-            if (_entityByShape.TryGetValue(ShapeKey(e.sensorShapeId), out var trigger) &&
-                _entityByShape.TryGetValue(ShapeKey(e.visitorShapeId), out var other))
-                _events.ExitBuffer.Add(new TriggerEvent3D(trigger, other));
-        }
+        _touchingNext = _touching;
+        _touching = next;
+        _state.Touching = next;
     }
+
+    private bool BoundsWithin(CollidableReference a, CollidableReference b, float distance)
+    {
+        Bounds(a, out var minA, out var maxA);
+        Bounds(b, out var minB, out var maxB);
+        var gap = Vector3.Max(minA - maxB, minB - maxA);
+        return MathF.Max(gap.X, MathF.Max(gap.Y, gap.Z)) <= distance;
+    }
+
+    private void Bounds(CollidableReference c, out Vector3 min, out Vector3 max)
+    {
+        var box = c.Mobility == CollidableMobility.Static
+            ? _sim.Statics[c.StaticHandle].BoundingBox
+            : _sim.Bodies[c.BodyHandle].BoundingBox;
+        min = box.Min;
+        max = box.Max;
+    }
+
+    private bool IsLive(int serial) => _entityBySerial.TryGetValue(serial, out var e) && e.Live;
+
+    private bool IsAwake(CollidableReference c) =>
+        c.Mobility != CollidableMobility.Static && _sim.Bodies[c.BodyHandle].Awake;
+
+    private bool TryGetSerialEntity(int serial, out Entity entity)
+    {
+        if (_entityBySerial.TryGetValue(serial, out var e))
+        {
+            entity = e.Entity;
+            return true;
+        }
+        entity = default;
+        return false;
+    }
+
+    private bool TryGetEntity(CollidableReference c, out Entity entity) =>
+        TryGetSerialEntity(_state.Info[c].Serial, out entity);
 
     // ---------------------------------------------------------------- queries
 
     private void RunOverlapBox(Vector3 center, Vector3 size, Quaternion rotation, uint mask, List<Entity> target)
     {
-        if (!IsFinite(center)) return;
-        var q = Normalized(rotation);
-        var hx = MathF.Max(MathF.Abs(size.X) * 0.5f, MinExtent);
-        var hy = MathF.Max(MathF.Abs(size.Y) * 0.5f, MinExtent);
-        var hz = MathF.Max(MathF.Abs(size.Z) * 0.5f, MinExtent);
-        // Proxy points are relative to the query origin (the box center).
-        var corners = stackalloc b3Vec3[8];
-        for (var i = 0; i < 8; i++)
-        {
-            var c = new Vector3((i & 1) != 0 ? hx : -hx, (i & 2) != 0 ? hy : -hy, (i & 4) != 0 ? hz : -hz);
-            corners[i] = ToB3(Vector3.Transform(c, q));
-        }
-        var proxy = new b3ShapeProxy { points = corners, count = 8, radius = 0f };
-        RunOverlap(center, &proxy, mask, target);
+        ThrowIfDisposed();
+        if (!IsFinite(center) || !IsFinite(size)) return;
+        size = Vector3.Max(Vector3.Abs(size), new Vector3(2 * MinExtent));
+        var box = new Box(size.X, size.Y, size.Z);
+        RunOverlap(box, center, Normalized(rotation), mask, target);
     }
 
     private void RunOverlapSphere(Vector3 center, float radius, uint mask, List<Entity> target)
     {
+        ThrowIfDisposed();
         if (!IsFinite(center) || !float.IsFinite(radius)) return;
-        var point = default(b3Vec3);
-        var proxy = new b3ShapeProxy { points = &point, count = 1, radius = MathF.Max(radius, MinExtent) };
-        RunOverlap(center, &proxy, mask, target);
+        RunOverlap(new Sphere(MathF.Max(radius, MinExtent)), center, Quaternion.Identity, mask, target);
     }
 
-    private void RunOverlap(Vector3 origin, b3ShapeProxy* proxy, uint mask, List<Entity> target)
+    /// <summary>Broad-phase bounding-box candidates, then an exact shape test for each.</summary>
+    private void RunOverlap<TShape>(TShape shape, Vector3 center, Quaternion rotation, uint mask, List<Entity> target)
+        where TShape : unmanaged, IConvexShape
     {
-        _overlapTarget = target;
-        try
+        shape.ComputeBounds(rotation, out var min, out var max);
+        _candidates.Clear();
+        var collector = new CandidateCollector(_candidates);
+        _sim.BroadPhase.GetOverlaps(center + min, center + max, _pool, ref collector);
+        if (_candidates.Count == 0) return;
+
+        if (_candidateHits.Length < _candidates.Count)
+            _candidateHits = new bool[Math.Max(_candidates.Count, _candidateHits.Length * 2)];
+        Array.Clear(_candidateHits, 0, _candidates.Count);
+
+        var batcher = new CollisionBatcher<OverlapTestCallbacks>(_pool, _sim.Shapes,
+            _sim.NarrowPhase.CollisionTaskRegistry, 0f, new OverlapTestCallbacks(_candidateHits));
+        for (var i = 0; i < _candidates.Count; i++)
         {
-            b3World_OverlapShape(WorldId, ToB3(origin), proxy, QueryFilter(mask), &OverlapCallback, Context);
+            var c = _candidates[i];
+            ref var info = ref _state.Info[c];
+            if ((info.Category & mask) == 0) continue;
+            var pose = c.Mobility == CollidableMobility.Static
+                ? _sim.Statics[c.StaticHandle].Pose
+                : _sim.Bodies[c.BodyHandle].Pose;
+            var offset = pose.Position - center;
+            switch (info.Kind)
+            {
+                case ShapeKind.Sphere:
+                    batcher.Add(shape, new Sphere(info.Dims.X), offset, rotation, pose.Orientation, 0f, i);
+                    break;
+                case ShapeKind.Capsule:
+                    batcher.Add(shape, new Capsule(info.Dims.X, info.Dims.Y), offset, rotation, pose.Orientation, 0f, i);
+                    break;
+                default:
+                    batcher.Add(shape, new Box(info.Dims.X, info.Dims.Y, info.Dims.Z), offset, rotation, pose.Orientation, 0f, i);
+                    break;
+            }
         }
-        finally
+        batcher.Flush();
+
+        for (var i = 0; i < _candidates.Count; i++)
         {
-            _overlapTarget = null;
+            if (_candidateHits[i] && TryGetEntity(_candidates[i], out var entity))
+                target.Add(entity);
         }
     }
 
@@ -691,63 +873,14 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         return n;
     }
 
-    // Native callbacks: must not throw (an exception can't unwind through Box3D).
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static bool OverlapCallback(b3ShapeId shapeId, void* context)
-    {
-        var self = (PhysicsWorld3D)GCHandle.FromIntPtr((nint)context).Target!;
-        if (self._overlapTarget != null && self._entityByShape.TryGetValue(ShapeKey(shapeId), out var entity))
-            self._overlapTarget.Add(entity);
-        return true;
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static float RayCallback(b3ShapeId shapeId, b3Vec3 point, b3Vec3 normal, float fraction,
-        ulong userMaterialId, int triangleIndex, int childIndex, void* context)
-    {
-        if (b3Shape_IsSensor(shapeId))
-            return -1f; // skip triggers
-        var self = (PhysicsWorld3D)GCHandle.FromIntPtr((nint)context).Target!;
-        self._rayHit = true;
-        self._rayShape = shapeId;
-        self._rayPoint = point;
-        self._rayNormal = normal;
-        self._rayFraction = fraction;
-        return fraction; // clip to the closest hit so far
-    }
-
     // ---------------------------------------------------------------- helpers
 
-    private b3WorldId WorldId => _disposed ? throw new ObjectDisposedException(nameof(PhysicsWorld3D)) : _worldId;
-
-    private void* Context => (void*)GCHandle.ToIntPtr(_self);
-
-    private static b3QueryFilter QueryFilter(uint mask) =>
-        new() { categoryBits = ulong.MaxValue, maskBits = mask };
-
-    private static ulong ShapeKey(b3ShapeId id) =>
-        ((ulong)(uint)id.index1 << 32) | ((ulong)id.world0 << 16) | id.generation;
-
-    private static b3BodyType ToB3(BodyType3D type) => type switch
+    private void ThrowIfDisposed()
     {
-        BodyType3D.Dynamic => b3BodyType.b3_dynamicBody,
-        BodyType3D.Kinematic => b3BodyType.b3_kinematicBody,
-        _ => b3BodyType.b3_staticBody,
-    };
-
-    private static b3Vec3 ToB3(Vector3 v) => new() { x = v.X, y = v.Y, z = v.Z };
-
-    private static Vector3 ToVector(b3Vec3 v) => new(v.x, v.y, v.z);
-
-    private static b3Quat ToB3(Quaternion q)
-    {
-        q = Normalized(q);
-        return new b3Quat { v = new b3Vec3 { x = q.X, y = q.Y, z = q.Z }, s = q.W };
+        if (_disposed) throw new ObjectDisposedException(nameof(PhysicsWorld3D));
     }
 
-    private static Quaternion ToQuaternion(b3Quat q) => new(q.v.x, q.v.y, q.v.z, q.s);
-
-    /// <summary>A unit quaternion; identity for a zero or non-finite one (Box3D asserts on non-unit rotations).</summary>
+    /// <summary>A unit quaternion; identity for a zero or non-finite one.</summary>
     private static Quaternion Normalized(Quaternion q)
     {
         var lenSq = q.LengthSquared();
@@ -796,7 +929,7 @@ public sealed unsafe class PhysicsWorld3D : IDisposable
         else
         {
             position = t.Position;
-            rotation = t.Rotation;
+            rotation = Normalized(t.Rotation);
         }
     }
 }
