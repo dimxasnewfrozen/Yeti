@@ -17,13 +17,16 @@ namespace Yeti.Net;
 /// <see cref="NetEndpoint"/> for when messages are received and sent.
 /// <para>
 /// With <see cref="NetServerConfig.Security"/> = <see cref="NetSecurity.Tokens"/> (D-024), a client must also present
-/// a connect token from the game's login service. The token is validated in the connection request, before any
-/// per-connection state exists: its seal (ChaCha20-Poly1305 under the server key), expiry and creation time (10 s
-/// skew allowed), that it names one of this server's addresses, the game id and protocol, and that its id hasn't
-/// connected before (a replay cache of 16384 ids, each kept until its token expires; when full the oldest is
-/// evicted). Any failure rejects the client with only "Invalid or expired connect token."; the precise reason goes
-/// to the server log, at most 10 rejections a second. Accepted sessions are encrypted and authenticated per packet,
-/// and <see cref="GetUser"/> returns the token's user id and data.
+/// a connect token from the game's login service. Connect requests are rate-limited per source IP (about 5 a second,
+/// bursts of 10) and ignored from addresses that already have a session. The token is validated in the connection
+/// request, before any per-connection state exists: its seal (ChaCha20-Poly1305 under the server key), expiry and
+/// creation time (10 s skew allowed), a lifetime of at most <see cref="NetSecurity.MaxTokenLifetime"/>, that the
+/// address the client connected to is one of this server's addresses, the game id and protocol, a non-zero user id,
+/// and that its id hasn't connected before (a replay cache of 16384 ids, each kept until its token expires; when full
+/// the oldest is evicted and a warning logged). Any failure rejects the client with only "Invalid or expired connect
+/// token."; the precise reason goes to the server log, at most 10 rejections a second. Accepted sessions are
+/// encrypted and authenticated per packet with keys derived for this server, and <see cref="GetUser"/> returns the
+/// token's user id and data.
 /// </para>
 /// </remarks>
 public sealed class NetServer : NetEndpoint
@@ -46,6 +49,8 @@ public sealed class NetServer : NetEndpoint
     private int _rejectLogCount;
     private int _rejectLogSuppressed;
     private double _nextPurge;
+    private long _evictionsWarned;
+    private double _nextEvictionWarning = double.NegativeInfinity;
 
     /// <summary>The generic reason a client gets for any token failure; the server log has the precise one.</summary>
     internal const string InvalidTokenReason = "Invalid or expired connect token.";
@@ -86,7 +91,8 @@ public sealed class NetServer : NetEndpoint
 
     /// <summary>
     /// The authenticated identity of a connected client: the user id and user data from its connect token. Without
-    /// tokens (<see cref="NetSecurity.None"/>) the id is 0 and the data empty; also for a client that isn't connected.
+    /// tokens (<see cref="NetSecurity.None"/>) the user is anonymous: id 0 and empty data; also for a client that isn't
+    /// connected. Tokens never carry user id 0.
     /// </summary>
     public NetUser GetUser(ConnectionId connection) =>
         _clients.TryGetValue(connection.Value, out var client) ? client.User : default;
@@ -181,7 +187,7 @@ public sealed class NetServer : NetEndpoint
             if (_config.SimulateLatencyMs > 0 || _config.SimulatePacketLoss > 0)
                 Log.LogWarning("Simulating {Latency} ms latency and {Loss:P0} packet loss", _config.SimulateLatencyMs, _config.SimulatePacketLoss);
             if (_tokens == null)
-                Log.LogWarning("SECURITY IS OFF (NetSecurity.None): any client can connect and traffic is NOT encrypted. Fine for development and LAN; production servers must set NetServerConfig.Security = NetSecurity.Tokens(key, addresses).");
+                Log.LogError("SECURITY IS OFF (NetSecurity.None): connections are unauthenticated and unencrypted; any client can connect and read or forge traffic. Fine for development and LAN; production servers must set NetServerConfig.Security = NetSecurity.Tokens(key, addresses).");
             else
                 Log.LogInformation("Connect tokens required for {Addresses}; sessions are encrypted", string.Join(", ", _config.Security.ServerAddresses));
         }
@@ -332,9 +338,8 @@ public sealed class NetServer : NetEndpoint
             var bytes = Encoding.UTF8.GetBytes(reason);
             if (_tokens != null)
             {
-                // No session for a rejected endpoint, so the reason goes out in the clear; and no reject peer
-                // (RejectForce): a rejected token leaves no per-connection state at all.
-                _net.Secure!.RemoveLingering(request.RemoteEndPoint);
+                // The secure layer only passes requests from endpoints without a session, so the reason goes out in
+                // the clear; and no reject peer (RejectForce): a rejected token leaves no per-connection state at all.
                 request.RejectForce(bytes, 0, bytes.Length);
             }
             else
@@ -348,6 +353,7 @@ public sealed class NetServer : NetEndpoint
         if (grant != null)
         {
             _tokens!.Consume(grant, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            WarnOnReplayEvictions();
             user = new NetUser(grant.UserId, grant.UserData);
             if (_users.TryGetValue(grant.UserId, out var old))
                 Kick(old, DisconnectCause.Local, "Signed in from another connection.");
@@ -356,7 +362,7 @@ public sealed class NetServer : NetEndpoint
         }
 
         // LiteNetLib may raise OnPeerConnected from inside Accept(), before Tag can be set; _accepting bridges that.
-        var client = new Client(new ConnectionId(++_nextId)) { User = user };
+        var client = new Client(new ConnectionId(++_nextId)) { User = user, HasGrant = grant != null };
         _accepted++;
         if (grant != null) _users[grant.UserId] = client;
         _accepting = client;
@@ -364,6 +370,22 @@ public sealed class NetServer : NetEndpoint
         _accepting = null;
         client.Peer = peer;
         peer.Tag = client;
+    }
+
+    /// <summary>
+    /// Warns (at most every 10 s) when the replay cache had to evict token ids that hadn't expired: each one could be
+    /// replayed until it expires. Raise capacity or lower <see cref="NetSecurity.MaxTokenLifetime"/> if this shows up.
+    /// </summary>
+    private void WarnOnReplayEvictions()
+    {
+        var evictions = _tokens!.ReplayEvictions;
+        if (evictions == _evictionsWarned) return;
+        var now = Now;
+        if (now < _nextEvictionWarning) return;
+        Log.LogWarning("The connect-token replay cache is full: evicted {Count} unexpired token ids ({Total} in all), which could be replayed until they expire. Lower NetSecurity.MaxTokenLifetime or token lifetimes.",
+            evictions - _evictionsWarned, evictions);
+        _evictionsWarned = evictions;
+        _nextEvictionWarning = now + 10;
     }
 
     /// <summary>Logs a rejection, at most <see cref="RejectLogsPerSecond"/> a second (a flood can't flood the log).</summary>
@@ -480,9 +502,10 @@ public sealed class NetServer : NetEndpoint
 
     private void Remove(Client client)
     {
+        if (client.Gone) return; // already removed: never count a client out twice
         client.Gone = true;
         _accepted--;
-        if (client.User.UserId != 0 && _users.TryGetValue(client.User.UserId, out var current) && current == client)
+        if (client.HasGrant && _users.TryGetValue(client.User.UserId, out var current) && current == client)
             _users.Remove(client.User.UserId);
         if (!_clients.Remove(client.Id.Value)) return;
         foreach (var t in InputTypes) t.Remove(client.Id);
@@ -499,7 +522,7 @@ public sealed class NetServer : NetEndpoint
             server._config.MaxReliableMessageBytes)
     {
         protected override LiteNetLib.Layers.PacketLayerBase? CreateLayer(double packetLoss) =>
-            server._tokens != null ? new SecureLayer(isServer: true, packetLoss) : base.CreateLayer(packetLoss);
+            server._tokens != null ? new SecureLayer(isServer: true, packetLoss, () => server.Now) : base.CreateLayer(packetLoss);
 
         protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => server.HandlePacket(peer, data);
 
@@ -523,5 +546,6 @@ public sealed class NetServer : NetEndpoint
         public double PingReceivedAt;
         public readonly ClientReplication Replication = new();
         public NetUser User;
+        public bool HasGrant; // connected with a token: tracked in _users
     }
 }

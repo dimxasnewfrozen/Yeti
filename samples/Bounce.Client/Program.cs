@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Net.Http.Json;
 using Bounce;
 using System.Numerics;
@@ -18,6 +18,8 @@ ConnectToken? token = null;
 if (login is not null)
 {
     // Before the window opens: a sign-in failure is a plain error message.
+    if (Uri.TryCreate(login, UriKind.Absolute, out var loginUri) && loginUri.Scheme == Uri.UriSchemeHttp && !loginUri.IsLoopback)
+        Console.Error.WriteLine($"Warning: {login} is plain http to another machine: the password and the connect token (with its session keys) travel unencrypted. Use https.");
     token = await SignIn(login, Arg("--user") ?? "demo", Arg("--password") ?? "demo");
     connect = token.ServerAddresses[0];
 }

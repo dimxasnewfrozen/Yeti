@@ -31,14 +31,17 @@ namespace Yeti.Net;
 /// the clear and seals everything else. Until the first sealed packet from the server verifies, it accepts plain
 /// <c>Disconnect</c> packets from it, which is how a rejection (and its reason) arrives; after that, nothing
 /// plain.</item>
-/// <item>The server, in token mode, accepts only plain connect requests, and sealed packets from endpoints with a
-/// session. It registers the session from the validated token just before accepting, so the accept packet is
-/// already sealed. A rejection goes out in the clear (no session).</item>
+/// <item>The server, in token mode, accepts only plain connect requests from endpoints <i>without</i> a session (live
+/// or lingering), and sealed packets from endpoints with one. Ignoring connect requests from session endpoints keeps a
+/// spoofed request from making LiteNetLib drop the live peer as a "reconnect" (netcode.io does the same). Connect
+/// requests are also rate-limited per source IP (<see cref="ConnectRateLimiter"/>) before LiteNetLib or token
+/// validation sees them. The server registers the session from the validated token just before accepting, so the
+/// accept packet is already sealed. A rejection goes out in the clear (no session).</item>
 /// <item>When a connection ends, the server keeps its session for a while (<see cref="Linger"/>) so the disconnect
 /// handshake still gets through, then forgets it.</item>
 /// </list>
-/// An attacker who can spoof a client's source address can still send a plain connect request in its name; that is
-/// the same exposure as netcode.io's connection request packet.
+/// An attacker who can spoof a client's source address can still send a plain connect request in its name before it
+/// connects (or after its session is forgotten); that is the same exposure as netcode.io's connection request packet.
 /// </para>
 /// <para>
 /// <b>Cost.</b> Sealing and opening work in place in LiteNetLib's packet buffer and allocate nothing; only a packet
@@ -63,15 +66,28 @@ internal sealed class SecureLayer : PacketLayerBase
     private readonly double _loss;
     private readonly Dictionary<EndpointKey, Session> _sessions = new();
     private readonly List<EndpointKey> _expired = new();
+    private readonly ConnectRateLimiter? _limiter;
+    private readonly Func<double>? _clock;
 
-    public SecureLayer(bool isServer, double packetLoss) : base(Overhead)
+    /// <param name="isServer">Server side (rate limits and only admits connect requests in the clear).</param>
+    /// <param name="packetLoss">Debug packet-loss chance.</param>
+    /// <param name="clock">Seconds, for the server's connect rate limit.</param>
+    public SecureLayer(bool isServer, double packetLoss, Func<double>? clock = null) : base(Overhead)
     {
         _isServer = isServer;
         _loss = packetLoss;
+        if (isServer)
+        {
+            _clock = clock ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+            _limiter = new ConnectRateLimiter(ConnectRateLimiter.DefaultCapacity);
+        }
     }
 
     /// <summary>Packets dropped for failing authentication, replay or session checks (for diagnostics and tests).</summary>
     public long Dropped { get; private set; }
+
+    /// <summary>Connect requests dropped by the per-IP rate limit.</summary>
+    public long RateLimited { get; private set; }
 
     public int SessionCount => _sessions.Count;
 
@@ -89,17 +105,6 @@ internal sealed class SecureLayer : PacketLayerBase
     public void Linger(IPEndPoint endPoint, double at)
     {
         if (_sessions.TryGetValue(EndpointKey.From(endPoint), out var s) && double.IsNaN(s.ExpiresAt)) s.ExpiresAt = at;
-    }
-
-    /// <summary>Forgets a lingering session at once, so a rejection to that endpoint goes out in the clear.</summary>
-    public void RemoveLingering(IPEndPoint endPoint)
-    {
-        var key = EndpointKey.From(endPoint);
-        if (_sessions.TryGetValue(key, out var s) && !double.IsNaN(s.ExpiresAt))
-        {
-            _sessions.Remove(key);
-            s.Dispose();
-        }
     }
 
     public void Clear()
@@ -141,7 +146,14 @@ internal sealed class SecureLayer : PacketLayerBase
         var property = data[0] & 0x1F;
         if (_isServer)
         {
-            if (property != ConnectRequest) Drop(ref length); // only the token-carrying request travels in the clear
+            // Only the token-carrying request travels in the clear, and never from an endpoint with a session: LiteNetLib
+            // would treat it as a reconnect and drop the live peer before Yeti sees the token.
+            if (property != ConnectRequest || session != null) Drop(ref length);
+            else if (!_limiter!.Allow(EndpointKey.From(endPoint) with { Port = 0 }, _clock!()))
+            {
+                length = 0;
+                RateLimited++;
+            }
         }
         else if (session != null && (session.Established || property != Disconnect))
         {
@@ -264,5 +276,91 @@ internal sealed class SecureLayer : PacketLayerBase
             _send.Dispose();
             _receive.Dispose();
         }
+    }
+}
+
+/// <summary>
+/// Per-source-IP token buckets for connect requests (about <see cref="Rate"/> a second, bursts of <see cref="Burst"/>),
+/// in a fixed-size table that evicts the least recently seen IP when full. Allocation-free after construction, so a
+/// flood from many addresses costs a dictionary lookup per packet and nothing more.
+/// </summary>
+internal sealed class ConnectRateLimiter
+{
+    public const double Rate = 5;
+    public const double Burst = 10;
+    public const int DefaultCapacity = 4096;
+
+    private readonly Dictionary<EndpointKey, int> _index;
+    private readonly EndpointKey[] _keys;
+    private readonly double[] _tokens;
+    private readonly double[] _stamp;
+    private readonly int[] _prev;
+    private readonly int[] _next;
+    private int _head = -1; // most recently seen
+    private int _tail = -1; // least recently seen
+    private int _count;
+
+    public ConnectRateLimiter(int capacity)
+    {
+        _index = new Dictionary<EndpointKey, int>(capacity);
+        _keys = new EndpointKey[capacity];
+        _tokens = new double[capacity];
+        _stamp = new double[capacity];
+        _prev = new int[capacity];
+        _next = new int[capacity];
+    }
+
+    /// <summary>IPs forgotten because the table was full.</summary>
+    public long Evictions { get; private set; }
+
+    public int Count => _count;
+
+    /// <summary>Takes one request from <paramref name="ip"/>'s bucket; false if it's empty.</summary>
+    public bool Allow(EndpointKey ip, double now)
+    {
+        if (_index.TryGetValue(ip, out var i))
+        {
+            _tokens[i] = Math.Min(Burst, _tokens[i] + Math.Max(now - _stamp[i], 0) * Rate);
+            Unlink(i);
+        }
+        else
+        {
+            if (_count < _keys.Length)
+            {
+                i = _count++;
+            }
+            else
+            {
+                i = _tail;
+                Unlink(i);
+                _index.Remove(_keys[i]);
+                Evictions++;
+            }
+            _keys[i] = ip;
+            _tokens[i] = Burst;
+            _index[ip] = i;
+        }
+        _stamp[i] = now;
+        LinkFront(i);
+        if (_tokens[i] < 1) return false;
+        _tokens[i] -= 1;
+        return true;
+    }
+
+    private void Unlink(int i)
+    {
+        if (_prev[i] >= 0) _next[_prev[i]] = _next[i];
+        else _head = _next[i];
+        if (_next[i] >= 0) _prev[_next[i]] = _prev[i];
+        else _tail = _prev[i];
+    }
+
+    private void LinkFront(int i)
+    {
+        _prev[i] = -1;
+        _next[i] = _head;
+        if (_head >= 0) _prev[_head] = i;
+        _head = i;
+        if (_tail < 0) _tail = i;
     }
 }

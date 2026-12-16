@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Bounce;
 using Microsoft.Extensions.Logging;
 using Yeti;
@@ -6,8 +6,9 @@ using Yeti.Net;
 
 // Dedicated Bounce server (D-023): simulates the balls authoritatively and replicates them to every client.
 // --ticks N exits after N fixed ticks (CI smoke tests); --port P listens on UDP port P (default 7777).
-// --key K turns on connect tokens (D-024): K is the base64 key, env (the YETI_NET_KEY environment variable),
-// env:NAME, or file:PATH (e.g. a Docker secret). --public host:port is the address tokens must name
+// --key K turns on connect tokens (D-024): K is env (the YETI_NET_KEY environment variable), env:NAME, or
+// file:PATH (e.g. a Docker secret), the recommended forms; a raw base64 key also works but shows up in the process
+// list and shell history, so the server warns. --public host:port is the address tokens must name
 // (default 127.0.0.1:<port>; repeat for several).
 long maxTicks = long.MaxValue;
 var port = BounceNet.DefaultPort;
@@ -19,10 +20,11 @@ for (var i = 0; i + 1 < args.Length; i += 2)
     else if (args[i] == "--port") port = int.Parse(args[i + 1], CultureInfo.InvariantCulture);
     else if (args[i] == "--key") keySource = args[i + 1] == "env" ? "env:YETI_NET_KEY" : args[i + 1];
     else if (args[i] == "--public") publicAddresses.Add(args[i + 1]);
-    else throw new ArgumentException($"Unknown argument '{args[i]}'. Usage: [--ticks N] [--port P] [--key base64|env|env:NAME|file:PATH] [--public host:port]");
+    else throw new ArgumentException($"Unknown argument '{args[i]}'. Usage: [--ticks N] [--port P] [--key env|env:NAME|file:PATH|base64] [--public host:port]");
 }
 if (publicAddresses.Count == 0) publicAddresses.Add($"127.0.0.1:{port}");
 var security = keySource is null ? NetSecurity.None : NetSecurity.Tokens(NetSecurityKey.Load(keySource), publicAddresses);
+var rawKeyOnCommandLine = keySource is not null && !keySource.StartsWith("env:", StringComparison.Ordinal) && !keySource.StartsWith("file:", StringComparison.Ordinal);
 
 var app = new App(new AppConfig { Name = "Bounce.Server", FixedHz = 60, HeadlessTickHz = 60 })
     .AddPlugin(new NetServerPlugin(new NetServerConfig
@@ -34,6 +36,9 @@ var app = new App(new AppConfig { Name = "Bounce.Server", FixedHz = 60, Headless
     }))
     .AddPlugin<BouncePlugin>()
     .AddPlugin<BounceServerPlugin>();
+
+if (rawKeyOnCommandLine)
+    app.Log.LogWarning("The network key was passed on the command line, where other users can see it (process list, shell history). Prefer --key env:NAME or --key file:PATH.");
 
 var server = app.Resources.Get<NetServer>();
 var events = app.Resources.Get<NetEvents>();

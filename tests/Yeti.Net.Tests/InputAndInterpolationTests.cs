@@ -175,9 +175,10 @@ public class InterpolationTests
         {
             Assert.True(mirror.IsAlive, "the mirror was recreated (did the client reconnect?)");
             seen.Add(mirror.Get<Transform2D>().Position.X);
-            return seen[^1] == 1000;
+            return MathF.Abs(seen[^1] - 1000) < 0.01f;
         }, "teleport arrives", 15);
-        Assert.All(seen, x => Assert.True(x is 0 or 1000, $"slid through {x}; seen {string.Join(",", seen)}"));
+        // Lerping between two equal samples can round to 999.99994: compare with a tolerance far below any slide.
+        Assert.All(seen, x => Assert.True(MathF.Abs(x) < 0.01f || MathF.Abs(x - 1000) < 0.01f, $"slid through {x}; seen {string.Join(",", seen)}"));
     }
 
     [Fact]

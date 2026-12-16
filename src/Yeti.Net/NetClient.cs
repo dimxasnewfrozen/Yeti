@@ -75,6 +75,9 @@ public sealed class NetClient : NetEndpoint
     private double _lastRenderClock;
     private ConnectToken? _token;
     private int _tokenServer;
+    private bool _tokenAccepted; // a server accepted this token: never fall back to another one
+    private bool _socketAccepted; // a server accepted a connection from this socket (it may still hold a session for it)
+    private readonly Dictionary<UInt128, long> _usedTokens = new(); // header nonce -> expiry (Unix seconds)
 
     internal NetClient(App app, NetClientConfig config)
         : base(app, app.CreateLogger<NetClient>())
@@ -165,8 +168,13 @@ public sealed class NetClient : NetEndpoint
     /// <see cref="NetEvents"/>; if every server fails, the last failure is reported. A server that rejects the token
     /// says only "Invalid or expired connect token." (its log has the precise reason).
     /// </summary>
-    /// <remarks>Tokens are single-use and expire within about a minute: fetch a new one for every connection.</remarks>
-    /// <exception cref="InvalidOperationException">Already connected or connecting; call <see cref="Disconnect"/> first.</exception>
+    /// <remarks>
+    /// Tokens are single-use and expire within about a minute: fetch a new one for every connection. Once a server has
+    /// accepted the token, the client neither falls back to the token's other servers nor connects with it again.
+    /// Each server's session uses keys derived for that server's address (<c>HKDF-SHA256</c>), never the token's own.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Already connected or connecting (call <see cref="Disconnect"/>
+    /// first), or this client already connected with this token.</exception>
     /// <exception cref="ArgumentException">The token was issued for another game id or protocol version, or has an unusable address.</exception>
     /// <exception cref="PlatformNotSupportedException">This OS has no ChaCha20-Poly1305.</exception>
     public void Connect(ConnectToken token)
@@ -177,11 +185,34 @@ public sealed class NetClient : NetEndpoint
         if (token.GameHash != TokenCrypto.GameHash(_config.GameId, _config.ProtocolVersion))
             throw new ArgumentException($"This token was issued for another game id or protocol version (this client is '{_config.GameId}', protocol {_config.ProtocolVersion}).", nameof(token));
         Crypto.EnsureSupported();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        PurgeUsedTokens(now);
+        if (_usedTokens.ContainsKey(TokenKey(token)))
+            throw new InvalidOperationException("This connect token was already used for a connection; get a new one from the login service.");
         if (!NetAddress.TryParse(token.ServerAddresses[0], out var host, out var port))
             throw new ArgumentException($"The token's server address '{token.ServerAddresses[0]}' isn't host:port.", nameof(token));
         _token = token;
         _tokenServer = 0;
+        _tokenAccepted = false;
         StartConnecting(host, port);
+    }
+
+    private static UInt128 TokenKey(ConnectToken token)
+    {
+        Span<byte> b = stackalloc byte[16];
+        b.Clear();
+        token.Nonce.CopyTo(b);
+        return System.Buffers.Binary.BinaryPrimitives.ReadUInt128LittleEndian(b);
+    }
+
+    private void PurgeUsedTokens(long now)
+    {
+        if (_usedTokens.Count == 0) return;
+        List<UInt128>? expired = null;
+        foreach (var (key, expires) in _usedTokens)
+            if (expires < now) (expired ??= []).Add(key);
+        if (expired != null)
+            foreach (var key in expired) _usedTokens.Remove(key);
     }
 
     private void StartConnecting(string address, int port)
@@ -373,18 +404,27 @@ public sealed class NetClient : NetEndpoint
         }
 
         // A token connection needs the secure layer; a plain one runs without (no per-packet copy). Switching
-        // reopens the socket, which only happens when the kind of connection changes.
-        if (_net.UseSecureLayer != (_token != null))
+        // reopens the socket. So does a token connection from a socket a server accepted before: that server keeps
+        // the old session for a while and ignores plain connect requests from its endpoint.
+        if (_net.UseSecureLayer != (_token != null) || (_token != null && _socketAccepted))
         {
             _net.Manager!.Stop();
             _net.UseSecureLayer = _token != null;
+            _socketAccepted = false;
             if (!_net.Start(0)) throw new InvalidOperationException("NetClient couldn't open a UDP socket.");
         }
         // A new connection starts a new session: forget the previous one's keys (its disconnect is long sent).
         _net.Secure?.Clear();
-        if (_token != null) _net.Secure!.SetSession(endPoint, _token.ClientToServerKey, _token.ServerToClientKey);
+        if (_token != null)
+        {
+            // Keys derived for this server's address: a token another server accepted too never reuses a nonce.
+            var canonical = SessionKeys.Canonical(_token.ServerAddresses[_tokenServer]);
+            _net.Secure!.SetSession(endPoint,
+                SessionKeys.Derive(_token.ClientToServerKey, SessionKeys.ClientToServer, canonical),
+                SessionKeys.Derive(_token.ServerToClientKey, SessionKeys.ServerToClient, canonical));
+        }
         var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, ProtocolHash(), ProtocolCount);
-        handshake.Write(SendBuffer, _token);
+        handshake.Write(SendBuffer, _token, _tokenServer);
         _peer = _net.Manager!.Connect(endPoint, SendBuffer.Span);
         if (_peer == null)
         {
@@ -416,6 +456,13 @@ public sealed class NetClient : NetEndpoint
     private void OnPeerConnected(LiteNetPeer peer)
     {
         if (peer != _peer) return;
+        _socketAccepted = true;
+        if (_token != null)
+        {
+            // Accepted: the token is spent, and no other server may get it from this client.
+            _tokenAccepted = true;
+            _usedTokens[TokenKey(_token)] = _token.ExpiresAt.ToUnixTimeSeconds();
+        }
         _nextPingAt = 0; // ping right away so the tick estimate is ready soon after the welcome
     }
 
@@ -434,7 +481,7 @@ public sealed class NetClient : NetEndpoint
     /// <summary>With a token, moves on to its next server after a failed attempt; false when none is left.</summary>
     private bool TryNextTokenServer(string failure)
     {
-        if (_token == null || _tokenServer + 1 >= _token.ServerAddresses.Count) return false;
+        if (_token == null || _tokenAccepted || _tokenServer + 1 >= _token.ServerAddresses.Count) return false;
         var failed = _token.ServerAddresses[_tokenServer++];
         var next = _token.ServerAddresses[_tokenServer];
         if (!NetAddress.TryParse(next, out var host, out var port)) return TryNextTokenServer($"bad address '{next}'");

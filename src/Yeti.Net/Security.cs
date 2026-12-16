@@ -80,17 +80,22 @@ public sealed class NetSecurityKey
 /// <summary>How a <see cref="NetServer"/> admits clients (<see cref="NetServerConfig.Security"/>).</summary>
 public sealed class NetSecurity
 {
-    private NetSecurity(NetSecurityKey? key, string[] addresses)
+    /// <summary>The default <see cref="MaxTokenLifetime"/>: 5 minutes.</summary>
+    public static readonly TimeSpan DefaultMaxTokenLifetime = TimeSpan.FromMinutes(5);
+
+    private NetSecurity(NetSecurityKey? key, string[] addresses, TimeSpan maxTokenLifetime)
     {
         Key = key;
         ServerAddresses = addresses;
+        MaxTokenLifetime = maxTokenLifetime;
     }
 
     /// <summary>
-    /// Development only: any client that passes the handshake connects with a plain address, and traffic is not
-    /// encrypted. The server logs a warning at startup.
+    /// Development only: any client that passes the handshake connects with a plain address; connections are
+    /// unauthenticated and traffic is not encrypted. Every user is anonymous (user id 0). The server logs an error
+    /// at startup.
     /// </summary>
-    public static NetSecurity None { get; } = new(null, []);
+    public static NetSecurity None { get; } = new(null, [], DefaultMaxTokenLifetime);
 
     /// <summary>
     /// Only clients with a valid connect token from the game's login service connect, and every packet of their
@@ -105,7 +110,23 @@ public sealed class NetSecurity
         foreach (var a in serverAddresses)
             if (!NetAddress.TryParse(a, out _, out _))
                 throw new ArgumentException($"'{a}' isn't a host:port address.", nameof(serverAddresses));
-        return new NetSecurity(key, serverAddresses.Select(a => a.Trim()).ToArray());
+        return new NetSecurity(key, serverAddresses.Select(a => a.Trim()).ToArray(), DefaultMaxTokenLifetime);
+    }
+
+    /// <summary>
+    /// The longest token lifetime (expiry minus creation time) this server accepts; longer-lived tokens are rejected,
+    /// since a leaked long-lived token is a long-lived credential. <see cref="DefaultMaxTokenLifetime"/> (5 minutes)
+    /// unless set with <see cref="WithMaxTokenLifetime"/>.
+    /// </summary>
+    public TimeSpan MaxTokenLifetime { get; }
+
+    /// <summary>A copy of these settings with another <see cref="MaxTokenLifetime"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not positive, or more than <see cref="ConnectTokenIssuer.MaxLifetime"/>.</exception>
+    public NetSecurity WithMaxTokenLifetime(TimeSpan maxTokenLifetime)
+    {
+        if (maxTokenLifetime < TimeSpan.FromSeconds(1) || maxTokenLifetime > ConnectTokenIssuer.MaxLifetime)
+            throw new ArgumentOutOfRangeException(nameof(maxTokenLifetime), $"Must be 1 s to {ConnectTokenIssuer.MaxLifetime.TotalMinutes:0} minutes.");
+        return new NetSecurity(Key, (string[])ServerAddresses, maxTokenLifetime);
     }
 
     /// <summary>Whether clients need connect tokens (and sessions are encrypted).</summary>
@@ -140,7 +161,10 @@ public readonly struct NetUser
         UserData = userData;
     }
 
-    /// <summary>The id the login service put in the connect token; 0 without tokens (<see cref="NetSecurity.None"/>).</summary>
+    /// <summary>
+    /// The id the login service put in the connect token. 0 means anonymous: every connection without tokens
+    /// (<see cref="NetSecurity.None"/>) has it, and tokens can't carry it.
+    /// </summary>
     public ulong UserId { get; }
 
     /// <summary>Up to 256 bytes the login service put in the token (e.g. a display name or entitlements); empty without tokens.</summary>
@@ -179,6 +203,13 @@ public sealed class ConnectToken
     internal readonly byte[] ServerToClientKey;
     internal readonly byte[] Sealed;
 
+    /// <summary>The header's AEAD nonce: random per token, so it identifies the token on the client.</summary>
+    internal readonly byte[] Nonce;
+
+    // DateTimeOffset's range (years 1–9999) in Unix seconds.
+    private const long MinUnixSeconds = -62135596800;
+    private const long MaxUnixSeconds = 253402300799;
+
     internal ConnectToken(byte[] header, byte[] c2s, byte[] s2c, byte[] sealedPart)
     {
         Header = header;
@@ -187,8 +218,11 @@ public sealed class ConnectToken
         Sealed = sealedPart;
         var h = TokenHeader.Parse(header);
         GameHash = h.GameHash;
+        if (h.Created is < MinUnixSeconds or > MaxUnixSeconds || h.Expires is < MinUnixSeconds or > MaxUnixSeconds)
+            throw new InvalidDataException("Creation or expiry time out of range.");
         CreatedAt = DateTimeOffset.FromUnixTimeSeconds(h.Created);
         ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(h.Expires);
+        Nonce = header.AsSpan(h.NonceOffset, NonceSize).ToArray();
         ServerAddresses = h.Addresses;
     }
 
@@ -252,13 +286,17 @@ public sealed class ConnectToken
         return FromBytes(Convert.FromBase64String(base64.Trim()));
     }
 
-    /// <summary>What the client sends in its connect request: the public header and the sealed part, no keys.</summary>
-    internal void WriteRequest(ref NetWriter w)
+    /// <summary>
+    /// What the client sends in its connect request: the public header, the sealed part, and the index of the
+    /// token address it is connecting to (the session keys are derived from that address); no keys.
+    /// </summary>
+    internal void WriteRequest(ref NetWriter w, int addressIndex)
     {
-        w.Write((ushort)(Header.Length + 2 + Sealed.Length));
+        w.Write((ushort)(Header.Length + 2 + Sealed.Length + 1));
         w.Write(Header);
         w.Write((ushort)Sealed.Length);
         w.Write(Sealed);
+        w.Write((byte)addressIndex);
     }
 
     /// <summary>Shows the expiry and servers only; never the keys.</summary>
@@ -294,20 +332,6 @@ internal readonly record struct TokenHeader(byte Version, ulong GameHash, long C
             addresses[i] = Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte()));
         return new TokenHeader(version, hash, created, expires, nonceOffset, addresses);
     }
-
-    /// <summary>
-    /// Whether the header (as sent, unparsed) names <paramref name="address"/>; allocation-free. Compares
-    /// ASCII case-insensitively, like host names.
-    /// </summary>
-    public static bool Names(ReadOnlySpan<byte> header, ReadOnlySpan<byte> address)
-    {
-        var r = new NetReader(header);
-        r.ReadBytes(1 + 8 + 8 + 8 + ConnectToken.NonceSize);
-        var count = r.ReadByte();
-        for (var i = 0; i < count; i++)
-            if (Ascii.EqualsIgnoreCase(r.ReadBytes(r.ReadByte()), address)) return true;
-        return false;
-    }
 }
 
 /// <summary>
@@ -318,6 +342,13 @@ public sealed class ConnectTokenIssuer
 {
     /// <summary>The most user data a token carries.</summary>
     public const int MaxUserDataBytes = 256;
+
+    /// <summary>
+    /// The longest lifetime <see cref="Create"/> issues: 10 minutes. Tokens only need to live long enough to connect
+    /// (about 30–60 s), and servers reject tokens that live longer than their <see cref="NetSecurity.MaxTokenLifetime"/>
+    /// (5 minutes by default).
+    /// </summary>
+    public static readonly TimeSpan MaxLifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>The longest a token request may be on the wire (it must fit the unfragmented connect packet).</summary>
     internal const int MaxRequestBytes = 800;
@@ -342,15 +373,32 @@ public sealed class ConnectTokenIssuer
     /// enough to connect) on the servers <paramref name="serverAddresses"/> (public <c>host:port</c>, tried in order).
     /// <paramref name="gameId"/> and <paramref name="protocolVersion"/> must match the servers' config.
     /// </summary>
-    /// <exception cref="ArgumentException">User data over 256 bytes, no or bad addresses (at most 8), a non-positive
-    /// lifetime, a bad game id, or a token too large for the connect packet.</exception>
+    /// <param name="userId">The authenticated user; not 0, which means "anonymous" (<see cref="NetSecurity.None"/>).</param>
+    /// <param name="userData">Up to 256 bytes for <see cref="NetUser.UserData"/>.</param>
+    /// <param name="serverAddresses">1–8 public <c>host:port</c> addresses of the servers the token is valid for.</param>
+    /// <param name="lifetime">How long the token is valid: positive and at most <see cref="MaxLifetime"/>.</param>
+    /// <param name="gameId">The servers' <see cref="NetServerConfig.GameId"/>.</param>
+    /// <param name="protocolVersion">The servers' <see cref="NetServerConfig.ProtocolVersion"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">User id 0, or a lifetime that isn't positive or exceeds
+    /// <see cref="MaxLifetime"/>.</exception>
+    /// <exception cref="ArgumentException">User data over 256 bytes, no or bad addresses (at most 8), a bad game id,
+    /// or a token too large for the connect packet.</exception>
     public ConnectToken Create(ulong userId, ReadOnlySpan<byte> userData, IReadOnlyList<string> serverAddresses, TimeSpan lifetime,
+        string gameId, int protocolVersion)
+    {
+        if (userId == 0) throw new ArgumentOutOfRangeException(nameof(userId), "User id 0 is reserved for anonymous connections (NetSecurity.None).");
+        if (lifetime <= TimeSpan.Zero || lifetime > MaxLifetime)
+            throw new ArgumentOutOfRangeException(nameof(lifetime), $"The lifetime must be positive and at most {MaxLifetime.TotalMinutes:0} minutes.");
+        return Issue(userId, userData, serverAddresses, lifetime, gameId, protocolVersion);
+    }
+
+    /// <summary><see cref="Create"/> without the user id and lifetime checks (tests use it to forge such tokens).</summary>
+    internal ConnectToken Issue(ulong userId, ReadOnlySpan<byte> userData, IReadOnlyList<string> serverAddresses, TimeSpan lifetime,
         string gameId, int protocolVersion)
     {
         ArgumentNullException.ThrowIfNull(serverAddresses);
         if (userData.Length > MaxUserDataBytes) throw new ArgumentException($"User data is {userData.Length} bytes; the most is {MaxUserDataBytes}.", nameof(userData));
         if (serverAddresses.Count is 0 or > ConnectToken.MaxAddresses) throw new ArgumentException($"Give 1–{ConnectToken.MaxAddresses} server addresses.", nameof(serverAddresses));
-        if (lifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lifetime), "The lifetime must be positive.");
         Wire.ValidateGameId(gameId, nameof(gameId));
 
         var now = _time.GetUtcNow().ToUnixTimeSeconds();
@@ -390,16 +438,58 @@ public sealed class ConnectTokenIssuer
         CryptographicOperations.ZeroMemory(plain);
 
         var token = new ConnectToken(headerBytes, c2s, s2c, sealedPart);
-        if (2 + headerBytes.Length + 2 + sealedPart.Length > MaxRequestBytes)
+        if (2 + headerBytes.Length + 2 + sealedPart.Length + 1 > MaxRequestBytes)
             throw new ArgumentException("The token is too large for a connect packet; use fewer or shorter server addresses or less user data.");
         return token;
     }
 }
 
-/// <summary>What a valid token grants a connection.</summary>
+/// <summary>What a valid token grants a connection. The keys are this server's per-server session keys (<see cref="SessionKeys"/>).</summary>
 internal sealed record TokenGrant(ulong TokenId, ulong UserId, byte[] UserData, byte[] ClientToServerKey, byte[] ServerToClientKey, long Expires);
 
+/// <summary>
+/// Per-server session keys (D-024). A token's keys are never used directly: each side derives the keys of one
+/// session with HKDF-SHA256, the token key as input and <c>"yeti-net v1" + direction + server address</c> as info,
+/// the address being the token address the client connects to, canonicalized (trimmed, ASCII lower case). A token
+/// accepted by two servers (whose replay caches are separate) therefore never seals two sessions under one key, so
+/// sequence numbers restarting at 0 never reuse a nonce.
+/// </summary>
+internal static class SessionKeys
+{
+    public const byte ClientToServer = 0;
+    public const byte ServerToClient = 1;
+
+    private static ReadOnlySpan<byte> Label => "yeti-net v1"u8;
+
+    /// <summary>The canonical form of a <c>host:port</c> address: trimmed UTF-8, ASCII letters in lower case.</summary>
+    public static byte[] Canonical(string address)
+    {
+        var bytes = Encoding.UTF8.GetBytes(address.Trim());
+        for (var i = 0; i < bytes.Length; i++)
+            if (bytes[i] is >= (byte)'A' and <= (byte)'Z') bytes[i] |= 0x20;
+        return bytes;
+    }
+
+    /// <summary>The key for one direction of the session with the server at <paramref name="canonicalAddress"/>.</summary>
+    public static byte[] Derive(ReadOnlySpan<byte> tokenKey, byte direction, ReadOnlySpan<byte> canonicalAddress)
+    {
+        if (canonicalAddress.Length > 255) throw new ArgumentException("Server address too long.", nameof(canonicalAddress));
+        Span<byte> info = stackalloc byte[Label.Length + 1 + canonicalAddress.Length];
+        Label.CopyTo(info);
+        info[Label.Length] = direction;
+        canonicalAddress.CopyTo(info[(Label.Length + 1)..]);
+        var key = new byte[ConnectToken.KeySize];
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, tokenKey, key, ReadOnlySpan<byte>.Empty, info);
+        return key;
+    }
+}
+
 /// <summary>Validates connect tokens on a server: allocation-light, before any per-connection state exists.</summary>
+/// <remarks>
+/// The request is <c>[header][sealed length: 2][sealed part][address index: 1]</c>. Every format check runs on the
+/// raw span without exceptions; the only exception on the rejection path is the AEAD tag mismatch, which the BCL
+/// API throws (the server rate-limits connect requests per IP before they get here).
+/// </remarks>
 internal sealed class TokenValidator : IDisposable
 {
     /// <summary>How far a token's creation time may be in the future (clock skew between login service and server).</summary>
@@ -408,9 +498,12 @@ internal sealed class TokenValidator : IDisposable
     /// <summary>Token ids remembered against replay. Each entry is kept until its token expires.</summary>
     public const int ReplayCapacity = 16384;
 
+    private const int FixedHeader = 1 + 8 + 8 + 8 + ConnectToken.NonceSize;
+
     private readonly ChaCha20Poly1305 _aead;
     private readonly ulong _gameHash;
-    private readonly byte[][] _addresses;
+    private readonly byte[][] _addresses; // canonical
+    private readonly long _maxLifetime;
     private readonly ReplayCache _replay = new(ReplayCapacity);
 
     public TokenValidator(NetSecurity security, string gameId, int protocolVersion)
@@ -418,7 +511,8 @@ internal sealed class TokenValidator : IDisposable
         Crypto.EnsureSupported();
         _aead = new ChaCha20Poly1305(security.Key!.Bytes);
         _gameHash = TokenCrypto.GameHash(gameId, protocolVersion);
-        _addresses = security.ServerAddresses.Select(Encoding.UTF8.GetBytes).ToArray();
+        _addresses = security.ServerAddresses.Select(SessionKeys.Canonical).ToArray();
+        _maxLifetime = (long)Math.Ceiling(security.MaxTokenLifetime.TotalSeconds);
     }
 
     /// <summary>Evictions of unexpired token ids because the replay cache was full (each one weakens replay protection).</summary>
@@ -431,25 +525,36 @@ internal sealed class TokenValidator : IDisposable
     public string? Validate(ReadOnlySpan<byte> request, long now, out TokenGrant? grant)
     {
         grant = null;
-        ReadOnlySpan<byte> header, sealedPart;
-        try
+        if (request.Length < FixedHeader + 1) return "malformed token";
+        var count = request[FixedHeader];
+        if (count is 0 or > ConnectToken.MaxAddresses) return "malformed token (address count)";
+        var pos = FixedHeader + 1;
+        for (var i = 0; i < count; i++)
         {
-            var r = new NetReader(request);
-            var headerLength = TokenHeader.Measure(request);
-            header = r.ReadBytes(headerLength);
-            sealedPart = r.ReadBytes(r.ReadUInt16());
-            if (r.Remaining != 0) return "malformed token (trailing bytes)";
+            if (pos >= request.Length) return "malformed token";
+            pos += 1 + request[pos];
         }
-        catch (InvalidDataException)
-        {
-            return "malformed token";
-        }
+        if (pos + 2 > request.Length) return "malformed token";
+        var header = request[..pos];
+        var sealedLength = BinaryPrimitives.ReadUInt16LittleEndian(request[pos..]);
+        pos += 2;
+        var rest = request.Length - pos;
+        if (rest < sealedLength + 1) return "malformed token";
+        if (rest > sealedLength + 1) return "malformed token (trailing bytes)";
+        var sealedPart = request.Slice(pos, sealedLength);
+        var index = request[^1];
+
         if (header[0] != ConnectToken.FormatVersion) return $"unknown token format {header[0]}";
         if (BinaryPrimitives.ReadUInt64LittleEndian(header[1..]) != _gameHash) return "token is for another game id or protocol version";
         var created = BinaryPrimitives.ReadInt64LittleEndian(header[9..]);
         var expires = BinaryPrimitives.ReadInt64LittleEndian(header[17..]);
         if (expires <= now) return $"token expired {now - expires} s ago";
         if (created > now + MaxSkewSeconds) return $"token created {created - now} s in the future (clock skew?)";
+        if (expires <= created) return "malformed token (expires before it was created)";
+        if (expires - created > _maxLifetime) return $"token lifetime {expires - created} s exceeds MaxTokenLifetime ({_maxLifetime} s)";
+        if (index >= count) return "malformed token (address index)";
+        var own = OwnAddress(AddressAt(header, index));
+        if (own < 0) return "token isn't issued for this server's addresses";
         var plainLength = sealedPart.Length - ConnectToken.TagSize;
         if (plainLength < ConnectToken.PrivateFixedSize || plainLength > ConnectToken.PrivateFixedSize + ConnectTokenIssuer.MaxUserDataBytes)
             return "malformed token (sealed length)";
@@ -467,21 +572,19 @@ internal sealed class TokenValidator : IDisposable
 
         try
         {
-            var named = false;
-            foreach (var address in _addresses)
-                named |= TokenHeader.Names(header, address);
-            if (!named) return "token isn't issued for this server's addresses";
-
             var tokenId = BinaryPrimitives.ReadUInt64LittleEndian(plain);
             if (_replay.Contains(tokenId, now)) return "token already used (replay)";
+            var userId = BinaryPrimitives.ReadUInt64LittleEndian(plain[8..]);
+            if (userId == 0) return "token has user id 0 (reserved for anonymous connections)";
             var userDataLength = BinaryPrimitives.ReadUInt16LittleEndian(plain[(16 + ConnectToken.KeySize * 2)..]);
             if (ConnectToken.PrivateFixedSize + userDataLength != plainLength) return "malformed token (user data length)";
+            var address = _addresses[own];
             grant = new TokenGrant(
                 tokenId,
-                BinaryPrimitives.ReadUInt64LittleEndian(plain[8..]),
+                userId,
                 plain[ConnectToken.PrivateFixedSize..].ToArray(),
-                plain.Slice(16, ConnectToken.KeySize).ToArray(),
-                plain.Slice(16 + ConnectToken.KeySize, ConnectToken.KeySize).ToArray(),
+                SessionKeys.Derive(plain.Slice(16, ConnectToken.KeySize), SessionKeys.ClientToServer, address),
+                SessionKeys.Derive(plain.Slice(16 + ConnectToken.KeySize, ConnectToken.KeySize), SessionKeys.ServerToClient, address),
                 expires);
             return null;
         }
@@ -495,6 +598,22 @@ internal sealed class TokenValidator : IDisposable
     public void Consume(TokenGrant grant, long now) => _replay.Add(grant.TokenId, grant.Expires, now);
 
     public void Dispose() => _aead.Dispose();
+
+    /// <summary>The <paramref name="index"/>th address of an already length-checked header.</summary>
+    private static ReadOnlySpan<byte> AddressAt(ReadOnlySpan<byte> header, int index)
+    {
+        var pos = FixedHeader + 1;
+        for (var i = 0; i < index; i++) pos += 1 + header[pos];
+        return header.Slice(pos + 1, header[pos]);
+    }
+
+    /// <summary>Which of this server's addresses <paramref name="address"/> is (ASCII case-insensitively), or -1.</summary>
+    private int OwnAddress(ReadOnlySpan<byte> address)
+    {
+        for (var i = 0; i < _addresses.Length; i++)
+            if (Ascii.EqualsIgnoreCase(address, _addresses[i])) return i;
+        return -1;
+    }
 }
 
 /// <summary>

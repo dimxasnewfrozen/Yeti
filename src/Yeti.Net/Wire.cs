@@ -71,7 +71,7 @@ internal static class Wire
 /// </summary>
 internal readonly record struct Handshake(string GameId, int ProtocolVersion, double FixedHz, uint MessageHash, int MessageCount)
 {
-    public void Write(ByteBuffer buffer, ConnectToken? token)
+    public void Write(ByteBuffer buffer, ConnectToken? token, int tokenAddressIndex = 0)
     {
         buffer.Reset();
         var w = new NetWriter(buffer);
@@ -83,7 +83,7 @@ internal readonly record struct Handshake(string GameId, int ProtocolVersion, do
         w.Write(MessageHash);
         w.Write(MessageCount);
         if (token == null) w.Write((ushort)0);
-        else token.WriteRequest(ref w);
+        else token.WriteRequest(ref w, tokenAddressIndex);
     }
 
     /// <summary>Parses a connect request, or returns a rejection reason. <paramref name="token"/> is empty without a token.</summary>

@@ -75,13 +75,14 @@ internal static class Sec
         return (SecureLayer)transport.GetType().GetProperty("Secure", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(transport)!;
     }
 
-    /// <summary>The token's request form, as the server's validator sees it: header, sealed length, sealed part.</summary>
-    public static byte[] Request(ConnectToken token)
+    /// <summary>The token's request form, as the server's validator sees it: header, sealed length, sealed part, address index.</summary>
+    public static byte[] Request(ConnectToken token, byte addressIndex = 0)
     {
-        var bytes = new byte[token.Header.Length + 2 + token.Sealed.Length];
+        var bytes = new byte[token.Header.Length + 2 + token.Sealed.Length + 1];
         token.Header.CopyTo(bytes, 0);
         BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(token.Header.Length), (ushort)token.Sealed.Length);
         token.Sealed.CopyTo(bytes, token.Header.Length + 2);
+        bytes[^1] = addressIndex;
         return bytes;
     }
 }
@@ -139,7 +140,8 @@ public class SecureConnectionTests
         using var net = new NetHarness();
         var log = new LogCapture();
         net.Server(Proto.Build, logging: log.Configure);
-        Assert.Contains(log.Lines, l => l.StartsWith("Warning:", StringComparison.Ordinal) && l.Contains("SECURITY IS OFF"));
+        // At Error level, so a typical Warning threshold can't filter it away.
+        Assert.Contains(log.Lines, l => l.StartsWith("Error:", StringComparison.Ordinal) && l.Contains("SECURITY IS OFF") && l.Contains("unauthenticated and unencrypted"));
     }
 
     [Fact]
@@ -195,10 +197,9 @@ public class SecureConnectionTests
         Sec.Rejected(net, srv, token, "already used");
         Assert.Equal(0, srv.S.ConnectionCount);
 
-        // The same client object reusing its token is refused too.
-        c1.Connect(token);
-        net.WaitFor(() => c1.State == NetClientState.Disconnected, "reuse by the same client", 10);
-        Assert.Equal(Sec.Generic, c1.DisconnectReason);
+        // The same client object refuses to reuse its token (it would otherwise fall back to another server).
+        Assert.Throws<InvalidOperationException>(() => c1.Connect(token));
+        Assert.Equal(NetClientState.Disconnected, c1.State);
     }
 
     [Fact]
@@ -351,18 +352,26 @@ public class SecureConnectionTests
         Sec.WaitConnected(net, srv.S, c, "c");
     }
 
-    [Fact(Skip = "BUG: NetServer never removes user id 0 from _users (Remove skips UserId 0), so a later token for user 0 kicks the stale client again: _accepted is decremented twice (MaxClients bypass) and a second Disconnected event is raised for the old id. With RejectNew, user 0 is locked out after the first session.")]
+    [Fact]
     public void User_id_zero_reconnecting_keeps_counts_and_events_consistent()
     {
+        // User id 0 means anonymous (NetSecurity.None): the issuer refuses it and a server rejects a token carrying it.
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ConnectTokenIssuer(NetSecurityKey.Generate())
+            .Create(0, default, ["127.0.0.1:7777"], TimeSpan.FromSeconds(30), NetHarness.GameId, 1));
         using var net = new NetHarness();
         EventLog? events = null;
         var srv = Sec.Start(net, extra: c => c with { MaxClients = 1 }, build: a => events = EventLog.Attach(a));
-        var (_, a) = Sec.Connect(net, Sec.Token(srv.Key, srv.Address, user: 0));
+        var zero = new ConnectTokenIssuer(srv.Key).Issue(0, default, [srv.Address], TimeSpan.FromSeconds(30), NetHarness.GameId, 1);
+        Sec.Rejected(net, srv, zero, "user id 0");
+        Assert.Equal(0, srv.S.ConnectionCount);
+
+        // A user reconnecting: tracked by its token grant, so the old connection is counted out exactly once.
+        var (_, a) = Sec.Connect(net, Sec.Token(srv.Key, srv.Address, user: 1));
         Sec.WaitConnected(net, srv.S, a, "a");
         var aId = a.ConnectionId;
         a.Disconnect();
         net.WaitFor(() => srv.S.ConnectionCount == 0, "a gone");
-        var (_, b) = Sec.Connect(net, Sec.Token(srv.Key, srv.Address, user: 0));
+        var (_, b) = Sec.Connect(net, Sec.Token(srv.Key, srv.Address, user: 1));
         Sec.WaitConnected(net, srv.S, b, "b");
         net.Frames(5);
         Assert.Equal(1, events!.Disconnected.Count(e => e.Connection == aId));
@@ -388,7 +397,7 @@ public class SecureConnectionTests
         Assert.Equal(1, srv.S.ConnectionCount);
     }
 
-    [Fact(Skip = "BUG: nonce reuse. Every connection attempt re-registers the token's session keys with the send sequence reset to 0 (NetClient.BeginConnect -> SecureLayer.SetSession). A token naming servers A and B is accepted by A, then (after a disconnect, or after an on-path attacker drops A's Welcome so the client falls back) accepted again by B, whose replay cache is separate: the client seals again from sequence 0 under the same ClientToServerKey, and A and B both seal from 0 under the same ServerToClientKey. ChaCha20-Poly1305 nonce reuse leaks plaintext XORs and allows forgeries.")]
+    [Fact]
     public void A_token_accepted_once_never_opens_a_second_session_with_the_same_keys()
     {
         using var net = new NetHarness();
@@ -398,14 +407,102 @@ public class SecureConnectionTests
         var token = Sec.Token(key, a.Address, addresses: [a.Address, b.Address]);
         var (_, c) = Sec.Connect(net, token);
         Sec.WaitConnected(net, a.S, c, "first session on A");
-        net.Frames(10); // sealed traffic under the token's keys, from sequence 0
+        net.Frames(10); // sealed traffic from sequence 0
         c.Disconnect();
         net.WaitFor(() => a.S.ConnectionCount == 0, "A saw the disconnect");
 
-        c.Connect(token); // A rejects the replay; the client moves on to B with the same keys
-        net.WaitFor(() => c.State != NetClientState.Connecting, "second attempt decided", 15);
+        // The client refuses the spent token (it would otherwise fall back to B after A rejects the replay).
+        Assert.Throws<InvalidOperationException>(() => c.Connect(token));
+        Assert.Throws<InvalidOperationException>(() => c.Connect(ConnectToken.FromBytes(token.ToBytes())));
         Assert.Equal(0, b.S.ConnectionCount);
-        Assert.Equal(NetClientState.Disconnected, c.State);
+
+        // A copy elsewhere (what forwarding the captured request to B amounts to): A rejects the replay and B, with
+        // its own replay cache, accepts. Its session keys are derived for B's address, though, so nothing is sealed
+        // twice under one key and nonce.
+        var (_, copy) = Sec.Connect(net, ConnectToken.FromBytes(token.ToBytes()));
+        Sec.WaitConnected(net, b.S, copy, "the copy on B");
+        Assert.Equal(0, a.S.ConnectionCount);
+
+        byte[] Derived(byte[] tokenKey, byte direction, string address) => SessionKeys.Derive(tokenKey, direction, SessionKeys.Canonical(address));
+        var serverEp = (IPEndPoint)Internals.Field(copy, "_peer")!;
+        var packet = new byte[64];
+        int offset = 0, length = 8;
+        Sec.Layer(copy).ProcessOutBoundPacket(ref serverEp, ref packet, ref offset, ref length);
+        var captured = packet[..length];
+        bool Opens(byte[] c2s, byte[] s2c)
+        {
+            using var probe = new ProbeLayer(c2s, s2c);
+            return probe.Open(captured);
+        }
+        Assert.True(Opens(Derived(token.ClientToServerKey, SessionKeys.ClientToServer, b.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, b.Address)));
+        Assert.False(Opens(token.ClientToServerKey, token.ServerToClientKey)); // never the token's own keys
+        Assert.False(Opens(Derived(token.ClientToServerKey, SessionKeys.ClientToServer, a.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, a.Address)));
+        Assert.NotEqual(Derived(token.ServerToClientKey, SessionKeys.ServerToClient, a.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, b.Address));
+        // Canonical: case and surrounding spaces don't change the keys.
+        Assert.Equal(Derived(token.ClientToServerKey, 0, "Game.Example.COM:7777"), Derived(token.ClientToServerKey, 0, " game.example.com:7777 "));
+    }
+
+    /// <summary>A server-side session layer with chosen keys, to test which keys a captured client packet opens with.</summary>
+    private sealed class ProbeLayer : IDisposable
+    {
+        private readonly SecureLayer _layer = new(isServer: true, 0);
+        private readonly IPEndPoint _ep = new(IPAddress.Loopback, 1);
+
+        public ProbeLayer(byte[] c2s, byte[] s2c) => _layer.SetSession(_ep, c2s, s2c);
+
+        public bool Open(byte[] packet)
+        {
+            var bytes = (byte[])packet.Clone();
+            var ep = _ep;
+            var n = bytes.Length;
+            _layer.ProcessInboundPacket(ref ep, ref bytes, ref n);
+            return n == packet.Length - SecureLayer.Overhead;
+        }
+
+        public void Dispose() => _layer.Clear();
+    }
+
+    [Fact]
+    public void Tokens_living_longer_than_MaxTokenLifetime_are_rejected_and_not_issued()
+    {
+        var key = NetSecurityKey.Generate();
+        var issuer = new ConnectTokenIssuer(key);
+        string[] at = ["127.0.0.1:7777"];
+        ConnectToken Token(TimeSpan lifetime) => issuer.Issue(1, default, at, lifetime, NetHarness.GameId, 1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => issuer.Create(1, default, at, ConnectTokenIssuer.MaxLifetime + TimeSpan.FromSeconds(1), NetHarness.GameId, 1));
+        issuer.Create(1, default, at, ConnectTokenIssuer.MaxLifetime, NetHarness.GameId, 1);
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var security = NetSecurity.Tokens(key, at);
+        Assert.Equal(TimeSpan.FromMinutes(5), security.MaxTokenLifetime);
+        using (var v = new TokenValidator(security, NetHarness.GameId, 1))
+        {
+            Assert.Null(v.Validate(Sec.Request(Token(TimeSpan.FromMinutes(5))), now, out _));
+            Assert.Contains("exceeds MaxTokenLifetime", v.Validate(Sec.Request(Token(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1))), now, out _));
+            Assert.Contains("exceeds MaxTokenLifetime", v.Validate(Sec.Request(Token(TimeSpan.FromDays(365))), now, out _));
+        }
+        using (var v = new TokenValidator(security.WithMaxTokenLifetime(TimeSpan.FromSeconds(30)), NetHarness.GameId, 1))
+        {
+            Assert.Null(v.Validate(Sec.Request(Token(TimeSpan.FromSeconds(30))), now, out _));
+            Assert.Contains("exceeds MaxTokenLifetime", v.Validate(Sec.Request(Token(TimeSpan.FromSeconds(31))), now, out _));
+        }
+        Assert.Throws<ArgumentOutOfRangeException>(() => security.WithMaxTokenLifetime(TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => security.WithMaxTokenLifetime(ConnectTokenIssuer.MaxLifetime + TimeSpan.FromSeconds(1)));
+    }
+
+    [Fact]
+    public void Server_warns_when_the_replay_cache_evicts_unexpired_tokens()
+    {
+        using var net = new NetHarness();
+        var srv = Sec.Start(net);
+        var validator = (TokenValidator)Internals.Field(srv.S, "_tokens")!;
+        var replay = (ReplayCache)Internals.Field(validator, "_replay")!;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        for (ulong i = 1; i <= TokenValidator.ReplayCapacity; i++) replay.Add(i, now + 60, now);
+        var (_, c) = Sec.Connect(net, Sec.Token(srv.Key, srv.Address));
+        Sec.WaitConnected(net, srv.S, c);
+        Assert.Equal(1, validator.ReplayEvictions);
+        Assert.True(srv.Log.Has("Warning:", "replay cache is full"));
     }
 }
 
@@ -556,7 +653,7 @@ public class SecureSessionTests
         Assert.Equal(NetClientState.Connected, c.State);
     }
 
-    [Fact(Skip = "BUG: a plain ConnectRequest from a connected client's endpoint (spoofable) with a newer connection time makes LiteNetLib force-disconnect the live peer (ConnectRequestResult.Reconnection) before OnConnectionRequest sees the token, so a request with a garbage token kicks a legitimate encrypted session. netcode.io ignores connection requests from connected addresses.")]
+    [Fact]
     public void A_spoofed_connect_request_from_a_connected_address_does_not_kick_it()
     {
         using var net = new NetHarness();
@@ -632,6 +729,7 @@ public class TokenFormatTests
         Assert.Throws<ArgumentException>(() => issuer.Create(1, default, ["no-port"], TimeSpan.FromSeconds(30), NetHarness.GameId, 1));
         Assert.Throws<ArgumentException>(() => issuer.Create(1, default, [new string('a', 300) + ":1"], TimeSpan.FromSeconds(30), NetHarness.GameId, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => issuer.Create(1, default, one, TimeSpan.Zero, NetHarness.GameId, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => issuer.Create(0, default, one, TimeSpan.FromSeconds(30), NetHarness.GameId, 1));
         // Too large for the unfragmented connect packet.
         var longNames = Enumerable.Range(0, 8).Select(i => new string('h', 200) + $"{i}:7777").ToArray();
         Assert.Throws<ArgumentException>(() => issuer.Create(1, new byte[256], longNames, TimeSpan.FromSeconds(30), NetHarness.GameId, 1));
@@ -669,7 +767,7 @@ public class TokenFormatTests
         }
     }
 
-    [Fact(Skip = "BUG: ConnectToken.FromBytes lets ArgumentOutOfRangeException escape (DateTimeOffset.FromUnixTimeSeconds in the constructor) for created/expiry times outside year 1-9999; its docs promise only FormatException. A bad login-service response then crashes the client with an undocumented exception.")]
+    [Fact]
     public void Token_with_an_out_of_range_time_throws_FormatException()
     {
         var bytes = Sec.Token(Key, "127.0.0.1:7777").ToBytes();
@@ -723,7 +821,7 @@ public class TokenFormatTests
         valid.CopyTo(hugeSealed, 0);
         Assert.NotNull(Check(hugeSealed));
         var sealedLength = (byte[])valid.Clone(); // the sealed-length field claims 65535 bytes
-        BinaryPrimitives.WriteUInt16LittleEndian(sealedLength.AsSpan(valid.Length - Sec.Token(Key, "127.0.0.1:7777").Sealed.Length - 2), ushort.MaxValue);
+        BinaryPrimitives.WriteUInt16LittleEndian(sealedLength.AsSpan(valid.Length - Sec.Token(Key, "127.0.0.1:7777").Sealed.Length - 3), ushort.MaxValue);
         Assert.NotNull(Check(sealedLength));
         var random = new Random(7);
         for (var i = 0; i < 3000; i++)
@@ -778,6 +876,28 @@ public class TokenFormatTests
         Assert.False(big.Contains(0, 0));
         Assert.False(big.Contains(99, 1000)); // expired entries are purged
         Assert.Equal(0, big.Count);
+    }
+
+    [Fact]
+    public void Connect_rate_limit_allows_a_burst_then_five_a_second_per_ip_in_a_bounded_lru_table()
+    {
+        var l = new ConnectRateLimiter(2);
+        var a = new EndpointKey(0, 1, 0);
+        var b = new EndpointKey(0, 2, 0);
+        var c = new EndpointKey(0, 3, 0);
+        for (var i = 0; i < 10; i++) Assert.True(l.Allow(a, 0));
+        Assert.False(l.Allow(a, 0));
+        Assert.False(l.Allow(a, 0.1));  // half a request refilled
+        Assert.True(l.Allow(a, 0.2));   // one
+        Assert.False(l.Allow(a, 0.2));
+        Assert.True(l.Allow(b, 0.2));   // other IPs have their own bucket
+        Assert.False(l.Allow(a, 0.2));  // touches a: b is now the least recently seen
+        Assert.True(l.Allow(c, 0.2));   // the table is full: b is evicted, not a
+        Assert.Equal(2, l.Count);
+        Assert.Equal(1, l.Evictions);
+        Assert.False(l.Allow(a, 0.2));  // a kept its empty bucket
+        for (ulong i = 10; i < 1000; i++) l.Allow(new EndpointKey(0, i, 0), 1);
+        Assert.Equal(2, l.Count);
     }
 
     [Fact]

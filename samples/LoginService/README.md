@@ -17,8 +17,10 @@ token with `ConnectTokenIssuer.Create` for the servers in `Login:Servers`, valid
 
 **The key.** Set `YETI_NET_KEY` (base64, 32 bytes) as an environment variable, or in Development with
 `dotnet user-secrets set YETI_NET_KEY <base64> --project samples/LoginService`. The game servers need the same key.
-Without one, in Development, the service generates a key, saves it to `yeti-dev-net-key.txt` in the temp folder,
-and logs the path (never the key), so a local server can use `--key file:<path>`. Outside Development a missing key
+Without one, in Development, the service generates a key, saves it to `dev-net-key.txt` under the user profile
+(`%APPDATA%\Yeti` on Windows; `~/.config/yeti`, mode 0600, on Linux and macOS), and logs the path (never the key), so
+a local server can use `--key file:<path>`. On Unix it refuses an existing key file it doesn't own; on Windows it
+relies on the profile folder's default permissions. Outside Development a missing key
 is an error. See `deploy/README.md` for generating keys and passing them as Docker secrets.
 
 **This is a demo.** A real login service checks a user database or a platform ticket (Steam, Epic, ...), rate-limits
