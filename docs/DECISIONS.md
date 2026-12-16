@@ -49,3 +49,14 @@ Yeti's physics sync allocates nothing. Box2D.NET's `b2World_Step` allocates abou
 
 **D-016: Yeti.Client references Yeti.Tiled** (2026-12-16, M2)
 Tile layers render automatically once `TiledPlugin` is added and a map is spawned. Yeti.Tiled stays headless, and servers never reference Yeti.Client, so the headless guarantee still holds. Each tile layer is one sort item: put foreground layers on a higher `DrawOrder` layer.
+
+**D-017: Recursive delete and system ordering** (2026-12-16, M2 review)
+- `Entity.Delete()` keeps its current behaviour: children are detached and become roots. `Entity.DeleteTree()` and `CommandBuffer.DeleteTree(id)` delete the entity and all its descendants.
+- `App.AddSystem(phase, system, order = SystemOrder.Default)` takes an optional order. Systems are sorted stably by order, then by the order they were added. The named anchors are:
+  - `SystemOrder.Engine` (built-ins: transform snapshot, input)
+  - `SystemOrder.BeforePhysics`
+  - `SystemOrder.Physics` (the physics step)
+  - `SystemOrder.Default` (games; runs after physics, so collision events are visible)
+  - `SystemOrder.Late`
+
+  Plugins insert their resources in `Build`. A game system can therefore take them through its constructor, whatever order the plugins were added in.
