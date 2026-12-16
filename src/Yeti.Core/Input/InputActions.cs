@@ -81,6 +81,13 @@ public sealed class InputActions
             _all[i].LatchFixed();
     }
 
+    /// <summary>Drops edges not yet delivered to a fixed step. Run by InputPlugin on paused frames without a step.</summary>
+    internal void DiscardPendingFixed()
+    {
+        for (var i = 0; i < _all.Count; i++)
+            _all[i].DiscardPendingFixed();
+    }
+
     private InputAction Define(string name, InputActionKind kind)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);

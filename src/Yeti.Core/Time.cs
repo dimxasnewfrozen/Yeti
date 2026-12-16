@@ -59,6 +59,9 @@ public sealed class Time
     /// <summary>
     /// When true, <see cref="Delta"/> is 0, no fixed steps run (see <see cref="StepOnce"/>) and
     /// <see cref="FixedAlpha"/> is frozen. Variable phases still run so UI and input keep working.
+    /// Input edges that happen on a paused frame without a step are dropped for fixed-step readers
+    /// (<see cref="Input.InputAction.WasPressedFixed"/>), so pause-menu input never leaks into gameplay;
+    /// the per-frame <see cref="Input.InputAction.WasPressed"/> still reports them.
     /// </summary>
     public bool Paused { get; set; }
 

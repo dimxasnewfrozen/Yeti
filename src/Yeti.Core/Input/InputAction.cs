@@ -73,12 +73,26 @@ public sealed class InputAction
     /// For <see cref="Phase.FixedUpdate"/>: true during the first fixed step that runs after the action
     /// was pressed, even if that press happened in a frame with no fixed steps; false in later steps.
     /// </summary>
+    /// <remarks>
+    /// Edges do not carry across a pause: on a frame where <see cref="Time.Paused"/> is true and no
+    /// <see cref="Time.StepOnce"/> step runs, pending edges are discarded, so a press in a pause menu
+    /// never reaches gameplay after unpausing. On a <see cref="Time.StepOnce"/> frame the press is
+    /// delivered to that one step. The frame that unpauses is not paused, so it behaves normally.
+    /// <see cref="WasPressed"/>/<see cref="WasReleased"/> are unaffected and still work while paused.
+    /// </remarks>
     public bool WasPressedFixed { get; private set; }
 
     /// <summary>
     /// For <see cref="Phase.FixedUpdate"/>: true during the first fixed step that runs after the action
     /// was released, even if that release happened in a frame with no fixed steps; false in later steps.
     /// </summary>
+    /// <remarks>
+    /// Edges do not carry across a pause: on a frame where <see cref="Time.Paused"/> is true and no
+    /// <see cref="Time.StepOnce"/> step runs, pending edges are discarded, so a release in a pause menu
+    /// never reaches gameplay after unpausing. On a <see cref="Time.StepOnce"/> frame the release is
+    /// delivered to that one step. The frame that unpauses is not paused, so it behaves normally.
+    /// <see cref="WasPressed"/>/<see cref="WasReleased"/> are unaffected and still work while paused.
+    /// </remarks>
     public bool WasReleasedFixed { get; private set; }
 
     /// <summary>Button: 0 or 1. Axis: -1..1. Vector2: the vector's length (0..1).</summary>
@@ -216,6 +230,13 @@ public sealed class InputAction
     {
         WasPressedFixed = _pendingPressedFixed;
         WasReleasedFixed = _pendingReleasedFixed;
+        _pendingPressedFixed = false;
+        _pendingReleasedFixed = false;
+    }
+
+    /// <summary>Drops edges not yet delivered to a fixed step (used while paused).</summary>
+    internal void DiscardPendingFixed()
+    {
         _pendingPressedFixed = false;
         _pendingReleasedFixed = false;
     }

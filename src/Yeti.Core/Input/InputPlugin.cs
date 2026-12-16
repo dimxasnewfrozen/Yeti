@@ -15,6 +15,8 @@ namespace Yeti.Input;
 /// <item><see cref="Phase.PreUpdate"/>: every <see cref="InputAction"/> is evaluated from the devices.</item>
 /// <item><see cref="Phase.FixedUpdate"/>: at the start of each step, latched press/release edges
 /// become <see cref="InputAction.WasPressedFixed"/>/<see cref="InputAction.WasReleasedFixed"/>.</item>
+/// <item><see cref="Phase.Update"/>: on a paused frame that ran no fixed step, pending fixed edges are
+/// discarded, so input given while paused (e.g. in a pause menu) never reaches FixedUpdate.</item>
 /// </list>
 /// </remarks>
 public sealed class InputPlugin : IPlugin
@@ -27,6 +29,7 @@ public sealed class InputPlugin : IPlugin
         app.AddSystem(Phase.First, new BeginFrameSystem(devices));
         app.AddSystem(Phase.PreUpdate, new EvaluateActionsSystem(actions, devices));
         app.AddSystem(Phase.FixedUpdate, new LatchFixedSystem(actions));
+        app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time));
     }
 
     private sealed class BeginFrameSystem(InputDevices devices) : BaseSystem
@@ -37,6 +40,15 @@ public sealed class InputPlugin : IPlugin
     private sealed class EvaluateActionsSystem(InputActions actions, InputDevices devices) : BaseSystem
     {
         protected override void OnUpdateGroup() => actions.Evaluate(devices);
+    }
+
+    private sealed class DropPausedEdgesSystem(InputActions actions, Time time) : BaseSystem
+    {
+        protected override void OnUpdateGroup()
+        {
+            if (time.Paused && time.FixedStepsThisFrame == 0)
+                actions.DiscardPendingFixed();
+        }
     }
 
     private sealed class LatchFixedSystem(InputActions actions) : BaseSystem
