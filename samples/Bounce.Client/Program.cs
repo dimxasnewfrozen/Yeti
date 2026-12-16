@@ -52,7 +52,10 @@ app.Run();
 
 record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
 
-/// <summary>Pause, single-step, time scale and click-to-spawn. Reads actions only, never a device API.</summary>
+/// <summary>
+/// Pause, single-step, time scale and click-to-spawn. Buttons go through input actions (so ImGui capture
+/// applies); the spawn point is the raw cursor location from <see cref="InputDevices.Mouse"/>.
+/// </summary>
 sealed class ControlsSystem(Controls c, App app) : BaseSystem
 {
     private readonly Random _rng = new(42);
