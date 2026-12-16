@@ -10,13 +10,21 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [x] Tests, CI for Windows and Linux, design doc
 - [x] Agent team: orchestrator plus 6 specialists (AGENTS.md, `.claude/agents/`)
 
-## M1: Transforms, hierarchy, input
-- [ ] `Transform2D`, `Transform3D`, `WorldMatrix`; parent/child propagation in `PostUpdate` (core)
-- [ ] Previous-state storage so renderers can interpolate (core)
-- [ ] Device-agnostic input actions and bindings in Core; raylib keyboard/mouse/gamepad backend in Client (core → client)
-- [ ] Time scale and pause (core)
-- [ ] Bounce sample moved onto Transform2D and input actions (tools)
-- [ ] Benchmarks for transform propagation (qa)
+## M1: Transforms, hierarchy, input ✅ (branch `m1-transforms-input`, awaiting merge approval)
+- [x] `Transform2D`, `Transform3D`, `WorldMatrix`; parent/child propagation in `PostUpdate`; automatic snap on reparent (core, D-007)
+- [x] Opt-in interpolation through `PreviousTransform*` and `RenderMatrix`; `Teleport` (core)
+- [x] Device-agnostic input actions in Core, fixed-step-safe edges, UI capture; raylib keyboard/mouse/gamepad backend in Client (core → client, D-010)
+- [x] Time scale, pause (also mid-frame) and single-step (core, D-009)
+- [x] Bounce sample moved to Transform2D, a hierarchy demo (moons), input actions and time controls; ImGui captures input (tools)
+- [x] Benchmarks (transforms, input) and a headless dependency check in CI (qa, D-011)
+
+**M1 follow-ups (not blocking):**
+- [ ] Human check with real devices: keyboard, mouse and gamepad controls in Bounce; clicking the ImGui window must not spawn balls; trigger rest value on real pads
+- [ ] Propagation: iterate chunk spans for flat roots, and avoid the per-child ancestor walk (N4; currently about 0.5 ms per 10k entities)
+- [ ] Check that Friflo `CommandBuffer.AddChild` playback, and parent deletion, fire `OnChildEntitiesChanged`, so the reparent snap covers those paths
+- [ ] Text (character) input through `GetCharPressed`
+- [ ] Debug overlay: build its text without per-frame string allocations
+- [ ] First CI run on GitHub (Linux `pwsh` headless check), once a remote exists
 
 ## M2: 2D
 - [ ] Camera entities (2D), sprites, texture atlases, text, draw-order sorting (client)
