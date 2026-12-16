@@ -13,7 +13,7 @@ using Yeti.Transforms;
 var app = new App(new AppConfig { Name = "Sandbox3D" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
-    .AddPlugin<Yeti.Editor.DebugOverlayPlugin>()
+    .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
 #endif
     .AddPlugin<SandboxPlugin>();
 

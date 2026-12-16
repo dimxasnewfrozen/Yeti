@@ -1,0 +1,189 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Yeti.Client;
+using Yeti.Scenes;
+
+namespace Yeti.Editor;
+
+/// <summary>Options for <see cref="EditorPlugin"/>.</summary>
+public sealed class EditorConfig
+{
+    /// <summary>Open in edit mode (paused, editor panels shown) instead of the game view. The <c>--editor</c> command-line flag does the same.</summary>
+    public bool StartInEditMode { get; init; }
+
+    /// <summary>The scene path the toolbar's Open/Save box starts with, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
+    public string ScenePath { get; init; } = "editor.scene.json";
+}
+
+/// <summary>
+/// The in-game editor (D-025): a hierarchy of entities, a component inspector, Play/Pause/Step/Stop and scene
+/// Open/Save, drawn with Dear ImGui over the running game. Add it in Debug builds only, after <see cref="ClientPlugin"/>;
+/// it includes <see cref="DebugOverlayPlugin"/> (whose stats become a panel in edit mode).
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>F2</b> switches between edit mode and the game view. Edit mode pauses the simulation (<see cref="Time.Paused"/>);
+/// rendering and the editor keep running. In the game view only the F1 stats overlay shows. Start in edit mode with
+/// <see cref="EditorConfig.StartInEditMode"/> or the <c>--editor</c> command-line flag. See <see cref="EditorState"/>
+/// for Play/Stop.
+/// </para>
+/// <para>While the mouse is over an editor window, or a text field has focus, game input actions don't fire.</para>
+/// </remarks>
+public sealed class EditorPlugin : IPlugin
+{
+    /// <summary>Creates the plugin with default options.</summary>
+    public EditorPlugin() : this(new EditorConfig()) { }
+
+    /// <summary>Creates the plugin.</summary>
+    public EditorPlugin(EditorConfig config) => Config = config ?? throw new ArgumentNullException(nameof(config));
+
+    /// <summary>The options.</summary>
+    public EditorConfig Config { get; }
+
+    /// <inheritdoc />
+    public void Build(App app)
+    {
+        app.AddPlugin<DebugOverlayPlugin>(); // ignored if already added; requires ClientPlugin
+        var args = Environment.GetCommandLineArgs();
+        var startInEditMode = Config.StartInEditMode || Array.IndexOf(args, "--editor") >= 0;
+        // Hidden check: --editor-playtest <seconds> plays, waits, stops and logs what was restored, then exits.
+        var playtestAt = Array.IndexOf(args, "--editor-playtest");
+        double? playtest = playtestAt >= 0 && playtestAt + 1 < args.Length
+            ? double.Parse(args[playtestAt + 1], CultureInfo.InvariantCulture)
+            : null;
+
+        var state = app.Resources.Insert(new EditorState(app, Config.ScenePath));
+        var layers = app.Resources.Get<ImGuiLayers>();
+        app.OnStartup(a =>
+        {
+            layers.List.Add(new EditorUi(a, state, playtest));
+            if (startInEditMode || playtest != null) state.EditMode = true;
+        });
+    }
+}
+
+/// <summary>
+/// The editor's state: edit mode, the selection, and Play/Stop. A resource added by <see cref="EditorPlugin"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Play</b> copies every root entity, with its subtree, into an in-memory snapshot and unpauses. <b>Stop</b> deletes
+/// every root entity (with <see cref="Entity.DeleteTree"/>), recreates the snapshot and pauses, so changes made while
+/// playing are thrown away (D-025).
+/// </para>
+/// <para>
+/// The snapshot holds every component, including <c>[Transient]</c> ones, and every tag; entity references inside it are
+/// remapped, and asset handles are kept as they are. Entities the engine made (tile-map layers, cameras, physics bodies)
+/// are ordinary entities and are restored like the rest; physics bodies are rebuilt from their components on the next
+/// step. <b>Not restored:</b> resources (scores, level data, handles a game stored to entities, which point at deleted
+/// entities after Stop: look entities up with queries instead), and state outside components, such as physics
+/// velocities and contacts, playing sounds and loaded assets. Restored entities get new ids.
+/// </para>
+/// </remarks>
+public sealed class EditorState
+{
+    private readonly App _app;
+    private readonly ILogger _log;
+    private WorldSnapshot? _snapshot;
+    private SceneHandle _openScene;
+    private bool _editMode;
+
+    internal EditorState(App app, string scenePath)
+    {
+        _app = app;
+        _log = app.CreateLogger<EditorState>();
+        ScenePath = scenePath;
+    }
+
+    /// <summary>
+    /// Whether the editor panels show. Entering edit mode pauses the simulation. Leaving it starts <see cref="Play"/> if
+    /// nothing is playing yet, so the game view always runs and <see cref="Stop"/> can return to the edited world.
+    /// </summary>
+    public bool EditMode
+    {
+        get => _editMode;
+        set
+        {
+            if (value == _editMode) return;
+            _editMode = value;
+            if (value) _app.Time.Paused = true;
+            else if (IsPlaying) _app.Time.Paused = false;
+            else Play();
+        }
+    }
+
+    /// <summary>True between <see cref="Play"/> and <see cref="Stop"/>: a snapshot of the edited world exists.</summary>
+    public bool IsPlaying => _snapshot != null;
+
+    /// <summary>The entity the inspector shows, or the null entity.</summary>
+    public Entity Selected { get; set; }
+
+    /// <summary>The path in the toolbar's Open/Save box, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
+    public string ScenePath { get; set; }
+
+    /// <summary>Snapshots the world (if not already playing) and unpauses.</summary>
+    public void Play()
+    {
+        if (_snapshot == null)
+        {
+            var roots = CollectRoots(_app.World);
+            _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
+            _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
+        }
+        _app.Time.Paused = false;
+    }
+
+    /// <summary>Restores the world saved by <see cref="Play"/> and pauses. Does nothing if not playing.</summary>
+    public void Stop()
+    {
+        if (_snapshot is not { } snapshot) return;
+        _snapshot = null;
+        var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
+        DeleteAll(_app.World);
+        var created = snapshot.Restore(_app.World);
+        Selected = selected >= 0 ? created[selected] : default;
+        _app.Time.Paused = true;
+        _log.LogInformation("Stop: restored {Entities} entities", created.Length);
+    }
+
+    /// <summary>Saves every root entity of the world to a scene file (see <see cref="Scenes.Scenes.Save(World, string)"/>).</summary>
+    /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>
+    public void SaveScene(string path) => _app.Resources.Get<Scenes.Scenes>().Save(_app.World, path);
+
+    /// <summary>
+    /// Replaces the world with a scene file: deletes every root entity, spawns the scene's top-level entities as roots
+    /// and pauses. Ends play mode without restoring. The scene stays loaded until the next open (D-022).
+    /// </summary>
+    /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>
+    public void OpenScene(string path)
+    {
+        var scenes = _app.Resources.Get<Scenes.Scenes>();
+        var handle = scenes.Load(path); // throws before anything is deleted if the file is bad
+        _snapshot = null;
+        DeleteAll(_app.World);
+        if (_openScene.IsValid) scenes.Release(_openScene);
+        _openScene = handle;
+        var roots = new Entity[scenes.Get(handle).RootCount];
+        scenes.SpawnAll(handle, _app.World, roots);
+        Selected = default;
+        _app.Time.Paused = true;
+    }
+
+    internal static List<Entity> CollectRoots(World world)
+    {
+        var roots = new List<Entity>();
+        foreach (var handle in world.Store.Entities)
+        {
+            var entity = new Entity(handle);
+            if (!entity.Parent.IsAlive) roots.Add(entity);
+        }
+        roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        return roots;
+    }
+
+    private static void DeleteAll(World world)
+    {
+        foreach (var root in CollectRoots(world))
+            if (root.IsAlive) root.DeleteTree();
+    }
+}

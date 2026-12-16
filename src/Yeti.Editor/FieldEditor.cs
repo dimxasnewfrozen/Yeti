@@ -1,0 +1,302 @@
+using System.Numerics;
+using System.Reflection;
+using ImGuiNET;
+using Yeti.Assets;
+using Yeti.Scenes;
+
+namespace Yeti.Editor;
+
+/// <summary>
+/// Draws ImGui widgets for scene fields (<see cref="SceneSchema"/> value kinds) and writes edits back into boxed
+/// structs. The caller writes the box to the entity when anything changed.
+/// </summary>
+internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels labels)
+{
+    private readonly Dictionary<Type, (string[] Names, Array Values)> _enums = new();
+    private readonly Dictionary<(int, FieldInfo), (Quaternion Q, Vector3 Euler)> _euler = new();
+    private readonly Dictionary<int, string> _assetPaths = new();
+    private int _entityId;
+
+    /// <summary>The last asset load error, shown by the inspector until the next successful edit.</summary>
+    public string? Error { get; private set; }
+
+    /// <summary>Draws every field of <paramref name="box"/>; returns true if one changed (the box is updated).</summary>
+    public bool DrawStruct(StructMeta meta, object box, int entityId)
+    {
+        _entityId = entityId;
+        var changed = false;
+        foreach (var field in meta.Fields)
+        {
+            var value = field.Field.GetValue(box);
+            if (!DrawValue(field.Name, field.Value, field.Field, ref value)) continue;
+            field.Field.SetValue(box, value);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private unsafe bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
+    {
+        switch (meta.Kind)
+        {
+            case ValueKind.Bool:
+            {
+                var v = (bool)value!;
+                if (!ImGui.Checkbox(label, ref v)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Int32:
+            {
+                var v = (int)value!;
+                if (!ImGui.DragInt(label, ref v, 0.2f)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Byte or ValueKind.SByte or ValueKind.Int16 or ValueKind.UInt16 or ValueKind.UInt32 or ValueKind.Int64:
+            {
+                var v = Convert.ToInt64(value);
+                if (!ImGui.DragScalar(label, ImGuiDataType.S64, (IntPtr)(&v), 0.2f)) return false;
+                return TryConvert(v, meta.Type, ref value);
+            }
+            case ValueKind.UInt64:
+            {
+                var v = (ulong)value!;
+                if (!ImGui.DragScalar(label, ImGuiDataType.U64, (IntPtr)(&v), 0.2f)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Single:
+            {
+                var v = (float)value!;
+                if (!ImGui.DragFloat(label, ref v, 0.1f)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Double or ValueKind.Decimal:
+            {
+                var v = Convert.ToDouble(value);
+                if (!ImGui.DragScalar(label, ImGuiDataType.Double, (IntPtr)(&v), 0.1f)) return false;
+                return TryConvert(v, meta.Type, ref value);
+            }
+            case ValueKind.Char:
+            {
+                var s = value is char c && c != '\0' ? c.ToString() : "";
+                if (!ImGui.InputText(label, ref s, 2) || s.Length == 0) return false;
+                value = s[0];
+                return true;
+            }
+            case ValueKind.String:
+            {
+                var s = (string?)value ?? "";
+                if (!ImGui.InputText(label, ref s, 1024)) return false;
+                value = s;
+                return true;
+            }
+            case ValueKind.Enum: return DrawEnum(label, meta.Type, ref value);
+            case ValueKind.Vector2:
+            {
+                var v = (Vector2)value!;
+                if (!ImGui.DragFloat2(label, ref v, 0.1f)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Vector3:
+            {
+                var v = (Vector3)value!;
+                if (!ImGui.DragFloat3(label, ref v, 0.1f)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Vector4:
+            {
+                var v = (Vector4)value!;
+                if (!ImGui.DragFloat4(label, ref v, 0.1f)) return false;
+                value = v;
+                return true;
+            }
+            case ValueKind.Quaternion: return DrawQuaternion(label, field, ref value);
+            case ValueKind.Color:
+            {
+                var c = (Color)value!;
+                var v = new Vector4(c.R, c.G, c.B, c.A) / 255f;
+                if (!ImGui.ColorEdit4(label, ref v, ImGuiColorEditFlags.AlphaBar)) return false;
+                v = Vector4.Clamp(v, Vector4.Zero, Vector4.One) * 255f + new Vector4(0.5f);
+                value = new Color((byte)v.X, (byte)v.Y, (byte)v.Z, (byte)v.W);
+                return true;
+            }
+            case ValueKind.Entity: return DrawEntity(label, ref value);
+            case ValueKind.AssetHandle: return DrawAsset(label, meta, ref value);
+            case ValueKind.Nullable:
+            {
+                var has = value != null;
+                ImGui.PushID(label);
+                var toggled = ImGui.Checkbox("##has", ref has);
+                ImGui.PopID();
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Has a value");
+                ImGui.SameLine();
+                if (toggled)
+                {
+                    value = has ? Activator.CreateInstance(meta.Inner!.Type) : null;
+                    return true;
+                }
+                if (value == null)
+                {
+                    Ui.Dim(label + ": null");
+                    return false;
+                }
+                return DrawValue(label, meta.Inner!, field, ref value);
+            }
+            case ValueKind.Struct:
+            {
+                if (meta.Type == typeof(Rect))
+                {
+                    var r = (Rect)value!;
+                    var v = new Vector4(r.X, r.Y, r.Width, r.Height);
+                    if (!ImGui.DragFloat4(label + " (x y w h)", ref v, 0.1f)) return false;
+                    value = new Rect(v.X, v.Y, v.Z, v.W);
+                    return true;
+                }
+                if (!ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.DefaultOpen)) return false;
+                var nested = value!; // a boxed copy of the nested struct
+                var changed = false;
+                foreach (var f in meta.Struct!.Fields)
+                {
+                    var inner = f.Field.GetValue(nested);
+                    if (!DrawValue(f.Name, f.Value, f.Field, ref inner)) continue;
+                    f.Field.SetValue(nested, inner);
+                    changed = true;
+                }
+                ImGui.TreePop();
+                if (changed) value = nested;
+                return changed;
+            }
+        }
+        return false;
+    }
+
+    private static bool TryConvert(object v, Type type, ref object? value)
+    {
+        try
+        {
+            value = Convert.ChangeType(v, type, System.Globalization.CultureInfo.InvariantCulture);
+            return true;
+        }
+        catch (OverflowException) { return false; } // out of the field type's range: ignore
+    }
+
+    private bool DrawEnum(string label, Type type, ref object? value)
+    {
+        if (!_enums.TryGetValue(type, out var e))
+            _enums[type] = e = (Enum.GetNames(type), Enum.GetValues(type));
+        var current = Array.IndexOf(e.Values, value);
+        if (!ImGui.BeginCombo(label, current >= 0 ? e.Names[current] : value?.ToString() ?? "")) return false;
+        var changed = false;
+        for (var i = 0; i < e.Names.Length; i++)
+        {
+            if (!ImGui.Selectable(e.Names[i], i == current)) continue;
+            value = e.Values.GetValue(i);
+            changed = true;
+        }
+        ImGui.EndCombo();
+        return changed;
+    }
+
+    /// <summary>Edited as yaw/pitch/roll-style Euler degrees (X pitch, Y yaw, Z roll, as <see cref="Quaternion.CreateFromYawPitchRoll"/>).</summary>
+    private bool DrawQuaternion(string label, FieldInfo field, ref object? value)
+    {
+        var q = (Quaternion)value!;
+        var key = (_entityId, field);
+        // Keep the angles the user typed while the quaternion is the one they produced, so they don't jump around.
+        var euler = _euler.TryGetValue(key, out var cached) && cached.Q == q ? cached.Euler : ToEulerDegrees(q);
+        if (!ImGui.DragFloat3(label + " (deg)", ref euler, 0.5f))
+        {
+            _euler[key] = (q, euler);
+            return false;
+        }
+        const float rad = MathF.PI / 180f;
+        var result = Quaternion.CreateFromYawPitchRoll(euler.Y * rad, euler.X * rad, euler.Z * rad);
+        _euler[key] = (result, euler);
+        value = result;
+        return true;
+    }
+
+    private static Vector3 ToEulerDegrees(Quaternion q)
+    {
+        q = q.LengthSquared() > 0 ? Quaternion.Normalize(q) : Quaternion.Identity;
+        var sinPitch = 2f * (q.W * q.X - q.Y * q.Z);
+        var pitch = MathF.Abs(sinPitch) >= 1f ? MathF.CopySign(MathF.PI / 2, sinPitch) : MathF.Asin(sinPitch);
+        var yaw = MathF.Atan2(2f * (q.W * q.Y + q.X * q.Z), 1f - 2f * (q.X * q.X + q.Y * q.Y));
+        var roll = MathF.Atan2(2f * (q.W * q.Z + q.X * q.Y), 1f - 2f * (q.X * q.X + q.Z * q.Z));
+        return new Vector3(pitch, yaw, roll) * (180f / MathF.PI);
+    }
+
+    private bool DrawEntity(string label, ref object? value)
+    {
+        var target = (Entity)value!;
+        var preview = target.IsAlive ? labels.Label(target) : target == default ? "None" : "(deleted)";
+        if (!ImGui.BeginCombo(label, preview)) return false;
+        var changed = false;
+        if (ImGui.Selectable("None", target == default))
+        {
+            value = default(Entity);
+            changed = true;
+        }
+        foreach (var handle in world.Store.Entities)
+        {
+            var entity = new Entity(handle);
+            ImGui.PushID(entity.Id);
+            if (ImGui.Selectable(labels.Label(entity), entity == target))
+            {
+                value = entity;
+                changed = true;
+            }
+            ImGui.PopID();
+        }
+        ImGui.EndCombo();
+        return changed;
+    }
+
+    /// <summary>Shows the asset's path; typing a path and pressing Enter loads it with the handle's asset type.</summary>
+    private bool DrawAsset(string label, ValueMeta meta, ref object? value)
+    {
+        var ops = meta.Handle!;
+        var id = ops.GetId(value!);
+        var path = PathOf(id);
+        if (!ImGui.InputTextWithHint(label, id == 0 ? "(none)" : "(made in code)", ref path, 512, ImGuiInputTextFlags.EnterReturnsTrue))
+        {
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{ops.AssetType.Name} #{id}. Type a path under the asset root and press Enter.");
+            return false;
+        }
+        path = path.Trim();
+        if (path.Length == 0)
+        {
+            value = ops.FromId(0);
+            Error = null;
+            return true;
+        }
+        try
+        {
+            // Adds a reference that the editor never releases: fine for a debug session.
+            value = ops.FromId(assets.LoadNow(ops.AssetType, path));
+            Error = null;
+            return true;
+        }
+        catch (Exception e)
+        {
+            Error = $"Could not load '{path}' as {ops.AssetType.Name}: {e.Message}";
+            return false;
+        }
+    }
+
+    private string PathOf(int id)
+    {
+        if (id == 0) return "";
+        if (_assetPaths.TryGetValue(id, out var cached)) return cached;
+        var key = assets.GetPath(id) ?? "";
+        var root = AssetServer.ToKey(assets.Root).TrimEnd('/') + "/";
+        if (key.StartsWith(root, AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            key = key[root.Length..];
+        return _assetPaths[id] = key;
+    }
+}

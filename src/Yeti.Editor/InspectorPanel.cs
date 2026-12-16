@@ -1,0 +1,212 @@
+using System.Numerics;
+using System.Reflection;
+using ImGuiNET;
+using Yeti.Assets;
+using Yeti.Scenes;
+
+namespace Yeti.Editor;
+
+/// <summary>The selected entity's name, tags and components, edited live.</summary>
+internal sealed class InspectorPanel
+{
+    private readonly EditorState _state;
+    private readonly EntityLabels _labels;
+    private readonly FieldEditor _fields;
+    private readonly Dictionary<Type, FieldInfo[]> _publicFields = new();
+    private string _search = "";
+    private ComponentInfo? _toAdd, _toRemove;
+
+    public InspectorPanel(App app, EditorState state, EntityLabels labels)
+    {
+        _state = state;
+        _labels = labels;
+        _fields = new FieldEditor(app.Resources.Get<AssetServer>(), app.World, labels);
+    }
+
+    public void Draw()
+    {
+        if (ImGui.Begin(EditorUi.InspectorWindow))
+        {
+            var entity = _state.Selected;
+            if (entity.IsAlive) DrawEntity(entity);
+            else Ui.Dim("Select an entity in the hierarchy.");
+        }
+        ImGui.End();
+
+        // Structural changes after drawing.
+        var entityNow = _state.Selected;
+        if (entityNow.IsAlive)
+        {
+            if (_toAdd is { } add && !add.Has(entityNow)) add.AddDefault(entityNow);
+            if (_toRemove is { } remove) remove.Remove(entityNow);
+        }
+        _toAdd = _toRemove = null;
+    }
+
+    private void DrawEntity(Entity entity)
+    {
+        ImGui.TextUnformatted($"Entity #{entity.Id}");
+        var parent = entity.Parent;
+        if (parent.IsAlive)
+        {
+            ImGui.SameLine();
+            Ui.Dim("child of " + _labels.Label(parent));
+        }
+
+        var name = entity.TryGet<Name>(out var n) ? n.Value ?? "" : "";
+        ImGui.SetNextItemWidth(-60);
+        if (ImGui.InputText("Name", ref name, 128))
+        {
+            if (entity.Has<Name>()) entity.Set(new Name(name));
+            else entity.Add(new Name(name));
+        }
+
+        var info = _labels.Of(entity);
+        DrawTags(info.Tags);
+        ImGui.Separator();
+
+        if (_fields.Error is { } error) { ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), "!"); ImGui.SameLine(); ImGui.TextWrapped(error.Replace("%", "%%")); }
+
+        foreach (var component in info.Components)
+            if (component.Type != typeof(Name)) DrawComponent(entity, component);
+
+        ImGui.Spacing();
+        if (ImGui.Button("Add Component", new Vector2(-1, 0)))
+        {
+            _search = "";
+            ImGui.OpenPopup("add-component");
+        }
+        DrawAddPopup("add-component", entity, TypeCatalog.Components);
+    }
+
+    private void DrawTags(ComponentInfo[] tags)
+    {
+        Ui.Dim("Tags");
+        foreach (var tag in tags)
+        {
+            ImGui.SameLine();
+            ImGui.PushID(tag.Name);
+            if (tag.Addable)
+            {
+                if (ImGui.SmallButton(tag.Name + "  x")) _toRemove = tag;
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove tag " + tag.Type.FullName);
+            }
+            else
+            {
+                ImGui.BeginDisabled();
+                ImGui.SmallButton(tag.Name);
+                ImGui.EndDisabled();
+            }
+            ImGui.PopID();
+        }
+        ImGui.SameLine();
+        if (ImGui.SmallButton("+"))
+        {
+            _search = "";
+            ImGui.OpenPopup("add-tag");
+        }
+        DrawAddPopup("add-tag", _state.Selected, TypeCatalog.Tags);
+    }
+
+    private void DrawComponent(Entity entity, ComponentInfo component)
+    {
+        ImGui.PushID(component.Name);
+        if (component.ReadOnly)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+            var open = ImGui.CollapsingHeader(component.Name);
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(component.Unsupported ?? (component.Meta.Transient ? "[Transient]: runtime or derived state, read-only" : "Engine-managed, read-only"));
+            if (open)
+            {
+                ImGui.BeginDisabled();
+                DrawReadOnly(component.Get!(entity));
+                ImGui.EndDisabled();
+            }
+        }
+        else
+        {
+            var keep = true;
+            if (ImGui.CollapsingHeader(component.Name, ref keep, ImGuiTreeNodeFlags.DefaultOpen))
+            {
+                var box = component.Get!(entity);
+                if (_fields.DrawStruct(component.Struct!, box, entity.Id))
+                    component.Set!(entity, box);
+            }
+            if (!keep) _toRemove = component;
+        }
+        ImGui.PopID();
+    }
+
+    /// <summary>Every public field as text: for transient and unsupported components.</summary>
+    private void DrawReadOnly(object box)
+    {
+        var type = box.GetType();
+        if (!_publicFields.TryGetValue(type, out var fields))
+            _publicFields[type] = fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
+        if (fields.Length == 0) Ui.Dim("(no fields)");
+        foreach (var field in fields)
+            ImGui.TextWrapped($"{field.Name}: {field.GetValue(box)}".Replace("%", "%%"));
+    }
+
+    private void DrawAddPopup(string id, Entity entity, List<ComponentInfo> catalog)
+    {
+        if (!ImGui.BeginPopup(id)) return;
+        if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(280);
+        ImGui.InputTextWithHint("##search", "Search", ref _search, 64);
+        if (ImGui.BeginChild("list", new Vector2(280, 300)))
+        {
+            foreach (var info in catalog)
+            {
+                if (!info.Addable || !entity.IsAlive || info.Has(entity)) continue;
+                if (_search.Length > 0 && !info.Type.FullName!.Contains(_search, StringComparison.OrdinalIgnoreCase)) continue;
+                if (ImGui.Selectable(info.Name))
+                {
+                    _toAdd = info;
+                    ImGui.CloseCurrentPopup();
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(info.Type.FullName);
+            }
+        }
+        ImGui.EndChild();
+        ImGui.EndPopup();
+    }
+}
+
+/// <summary>Every component and tag type in the loaded assemblies that the editor can add. Rescanned when assemblies load.</summary>
+internal static class TypeCatalog
+{
+    private static int _assemblyCount = -1;
+    private static readonly List<ComponentInfo> ComponentList = [], TagList = [];
+
+    public static List<ComponentInfo> Components { get { Refresh(); return ComponentList; } }
+    public static List<ComponentInfo> Tags { get { Refresh(); return TagList; } }
+
+    private static void Refresh()
+    {
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        if (assemblies.Length == _assemblyCount) return;
+        _assemblyCount = assemblies.Length;
+        ComponentList.Clear();
+        TagList.Clear();
+        var core = typeof(IComponent).Assembly;
+        foreach (var assembly in assemblies)
+        {
+            if (assembly != core && !assembly.GetReferencedAssemblies().Any(a => a.Name == core.GetName().Name)) continue;
+            Type?[] types;
+            try { types = assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException e) { types = e.Types; }
+            foreach (var type in types)
+            {
+                if (type is not { IsValueType: true, IsGenericTypeDefinition: false } || type.ContainsGenericParameters) continue;
+                if (!typeof(IComponent).IsAssignableFrom(type) && !typeof(ITag).IsAssignableFrom(type)) continue;
+                if (ComponentInfo.For(type) is not { Addable: true } info) continue;
+                (info.IsTag ? TagList : ComponentList).Add(info);
+            }
+        }
+        ComponentList.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+        TagList.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+    }
+}

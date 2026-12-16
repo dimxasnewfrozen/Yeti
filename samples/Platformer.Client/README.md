@@ -8,9 +8,14 @@ A small side-scroller showing Yeti's M2 features (a Tiled map, 2D physics, sprit
 dotnet run --project samples/Platformer.Client                    # play
 dotnet run --project samples/Platformer.Server -- --ticks 300     # headless: logs tick, coins and player position
 (cd samples/Platformer.Client && dotnet run -- --smoke 3)        # writes platformer-smoke.png and exits
+dotnet run --project samples/Platformer.Client -- --editor        # Debug: start in the editor, paused, player selected
 ```
 
-Controls: A/D or arrows to run, Space/W/Up to jump (hold for a higher jump). On a gamepad, use the left stick and the bottom face button (Xbox A). F1 toggles the debug overlay in Debug builds.
+Controls: A/D or arrows to run, Space/W/Up to jump (hold for a higher jump). On a gamepad, use the left stick and the bottom face button (Xbox A). In Debug builds, F1 toggles the stats overlay and F2 switches to the editor.
+
+## Editor (Debug builds)
+
+Press F2, or start with `--editor`, to open the in-game editor (`EditorPlugin`). The game pauses and shows the hierarchy (left), the inspector (right, with the player selected) and a toolbar. Edit any component live, then press **Play** to run the game and **Stop** to go back to the world as it was before Play. The toolbar's Open/Save box reads and writes `*.scene.json` files under the asset root. F2 again returns to the game view. Stop recreates every entity, so the camera finds the player by query rather than through `Level.Player`; the coin counter (a resource) isn't reset by Stop.
 
 ## Where things are
 

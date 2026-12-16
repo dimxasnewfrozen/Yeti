@@ -2,6 +2,7 @@
   <PropertyGroup>
     <PackageId>Yeti.Editor</PackageId>
     <Description>Yeti editor and debug tooling (Dear ImGui via rlImGui). Development builds only.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
