@@ -1,4 +1,5 @@
 using System.Numerics;
+using Yeti.Assets;
 using DT = DotTiled;
 
 namespace Yeti.Tiled;
@@ -8,7 +9,8 @@ internal static class TiledLoader
 {
     private const uint GidMask = 0x0FFFFFFF;
 
-    public static TileMap Load(string fullPath)
+    /// <summary>Loads the map at <paramref name="fullPath"/>; declares its external tilesets on <paramref name="context"/>.</summary>
+    public static TileMap Load(string fullPath, AssetLoadContext? context = null)
     {
         if (!File.Exists(fullPath))
             throw new FileNotFoundException($"Tiled map not found: {fullPath}", fullPath);
@@ -32,6 +34,11 @@ internal static class TiledLoader
             throw new NotSupportedException($"Only orthogonal Tiled maps are supported; {fullPath} is {map.Orientation}.");
 
         var mapDir = Path.GetDirectoryName(fullPath)!;
+        // External tilesets (.tsx/.tsj) are separate files: changing one reloads the map.
+        if (context != null)
+            foreach (var ts in map.Tilesets)
+                if (ts.Source.HasValue && !string.IsNullOrEmpty(ts.Source.Value))
+                    context.Dependency(Path.Combine(mapDir, ts.Source.Value));
         var tilesets = new Tileset[map.Tilesets.Count];
         for (var i = 0; i < tilesets.Length; i++)
             tilesets[i] = ConvertTileset(map.Tilesets[i], mapDir);
