@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Net/Yeti.Net.csproj" />
+    <!-- The networked Bounce sample's headless half (server gameplay, BounceNet), hosted in-process. -->
+    <ProjectReference Include="../../samples/Bounce.Shared/Bounce.Shared.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <!-- Yeti.Net hides LiteNetLib; the hostile-client tests drive raw peers directly. -->
+    <PackageReference Include="LiteNetLib" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Every test binds sockets and paces frames against the wall clock; one at a time keeps the timing honest. -->
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
+</Project>
