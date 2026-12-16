@@ -2,8 +2,8 @@ namespace Yeti;
 
 /// <summary>
 /// The base class of all systems: logic that runs once per update of the <see cref="Phase"/> it was added to
-/// with <see cref="App.AddSystem"/>. Systems in a phase run in the order they were added; the built-in plugins'
-/// systems run first.
+/// with <see cref="App.AddSystem"/>. Systems in a phase run sorted by their <see cref="SystemOrder"/>, then in the
+/// order they were added.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,6 +30,9 @@ public abstract class GameSystem
 {
     private App? _app;
     private World? _world;
+
+    /// <summary>The order the system was added with (see <see cref="SystemOrder"/>).</summary>
+    public int Order { get; private set; }
 
     /// <summary>Whether the system runs. Disabled systems are skipped but keep their place in the phase.</summary>
     public bool Enabled { get; set; } = true;
@@ -63,12 +66,13 @@ public abstract class GameSystem
     protected abstract void OnUpdate();
 
     /// <summary>Binds the system to an app. Called by <see cref="App.AddSystem"/>.</summary>
-    internal void Attach(App app)
+    internal void Attach(App app, int order)
     {
         if (_app != null)
             throw new InvalidOperationException($"{GetType().Name} was already added to an app; a system instance can only be added once.");
         _app = app;
         _world = app.World;
+        Order = order;
         CreateQuery(app.World);
         OnAttach();
     }

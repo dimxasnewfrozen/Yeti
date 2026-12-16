@@ -101,6 +101,37 @@ public sealed class TileMaps
         Get(objectRef.Map).ObjectLayers[objectRef.LayerIndex].Objects[objectRef.ObjectIndex];
 
     /// <summary>
+    /// Finds the tile-layer entity named <paramref name="layerName"/> among the children of a map root returned by
+    /// <see cref="Spawn"/>. Names are case-sensitive; with duplicates, the first layer in draw order wins.
+    /// </summary>
+    /// <returns>The layer entity, or the null entity (not <see cref="Entity.IsAlive"/>) if there is none.</returns>
+    public Entity FindLayerEntity(Entity mapRoot, string layerName)
+    {
+        foreach (var child in mapRoot.Children)
+            if (child.TryGet<TileLayerRef>(out var layer)
+                && TryGet(layer.Map, out var map)
+                && map.TileLayers[layer.LayerIndex].Name == layerName)
+                return child;
+        return default;
+    }
+
+    /// <summary>
+    /// Finds the object entity named <paramref name="objectName"/> among the children of a map root returned by
+    /// <see cref="Spawn"/>. Names are case-sensitive; with duplicates, the first object (by layer, then object
+    /// order) wins.
+    /// </summary>
+    /// <returns>The object entity, or the null entity (not <see cref="Entity.IsAlive"/>) if there is none.</returns>
+    public Entity FindObjectEntity(Entity mapRoot, string objectName)
+    {
+        foreach (var child in mapRoot.Children)
+            if (child.TryGet<TiledObjectRef>(out var obj)
+                && TryGet(obj.Map, out var map)
+                && map.ObjectLayers[obj.LayerIndex].Objects[obj.ObjectIndex].Name == objectName)
+                return child;
+        return default;
+    }
+
+    /// <summary>
     /// Spawns <paramref name="map"/> into <paramref name="world"/>:
     /// <list type="bullet">
     /// <item>a root with <see cref="Transform2D"/> at <paramref name="position"/> and <see cref="TileMapRoot"/>;</item>
@@ -109,8 +140,9 @@ public sealed class TileMaps
     /// </list>
     /// </summary>
     /// <remarks>
-    /// This makes structural changes; don't call it while iterating a query. Delete the map by deleting the root
-    /// and its children.
+    /// This makes structural changes; don't call it while iterating a query. Delete the map with
+    /// <see cref="Entity.DeleteTree"/> on the root. Find children with <see cref="FindLayerEntity"/> and
+    /// <see cref="FindObjectEntity"/>.
     /// </remarks>
     /// <returns>The root entity.</returns>
     public Entity Spawn(World world, TileMapHandle map, Vector2 position)

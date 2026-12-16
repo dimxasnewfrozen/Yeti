@@ -64,7 +64,16 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Runners:**
   - `HeadlessRunner` is the default. It ticks at `HeadlessTickHz`, paced by deadlines because Windows sleeps in about 15 ms steps, and Ctrl+C exits cleanly.
   - `RaylibRunner` replaces it when `ClientPlugin` is added. It creates the window before `Startup()`, so startup callbacks can already load GPU resources.
-- **Systems** derive from Yeti's `GameSystem` or `QuerySystem<...>` (D-013). Systems in a phase run in the order they were added. Fixed systems get `FixedDelta` as `Delta`, and the other phases get the frame delta.
+- **Systems** derive from Yeti's `GameSystem` or `QuerySystem<...>` (D-013). Fixed systems get `FixedDelta` as `Delta`, and the other phases get the frame delta.
+- **System order (D-017):** `AddSystem(phase, system, order = SystemOrder.Default)`. Within a phase, systems are sorted stably by order, then by the order they were added. The anchors are 1000 apart so games can slot between them (e.g. `SystemOrder.Physics + 10`):
+  - `Engine` (−3000): built-ins such as the transform snapshot and propagation, and input
+  - `BeforePhysics` (−2000): forces and velocities that feed the step
+  - `Physics` (−1000): the physics step
+  - `Default` (0): games; this runs after physics, so collision events are visible
+  - `Late` (1000): e.g. cameras following what gameplay moved
+  - `Final` (2000): the engine's output passes. `ClientPlugin` adds sprite animation, the render pass and the screen-draw replay at `Final` during startup, so they run after everything added while building (D-014); editor overlays follow.
+
+  Plugins insert their resources in `Build`, so systems take them through their constructors whatever order the plugins were added in.
 
 ## ECS conventions
 

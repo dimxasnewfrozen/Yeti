@@ -21,6 +21,8 @@ public sealed class App
     // Indexed by (int)Phase. A plain list per phase: running a phase is one loop with no indirection.
     private readonly List<GameSystem>[] _phases;
     private readonly ReadOnlyCollection<GameSystem>[] _phaseViews;
+    private int _runningPhase = -1; // the phase RunPhase is iterating, or -1
+    private int _runningIndex;      // its current system index
     private readonly HashSet<Type> _pluginTypes = new();
     private readonly List<Action<App>> _startup = new();
     private readonly List<Action<App>> _shutdown = new();
@@ -108,17 +110,28 @@ public sealed class App
     public bool HasPlugin<T>() where T : IPlugin => _pluginTypes.Contains(typeof(T));
 
     /// <summary>
-    /// Adds a system to a phase. Systems in a phase run in the order added; the built-in plugins' systems were
-    /// added in the constructor, so they run before any game system of the same phase.
+    /// Adds a system to a phase. Systems in a phase run sorted by <paramref name="order"/> (see
+    /// <see cref="SystemOrder"/>); systems with the same order run in the order they were added.
     /// </summary>
-    /// <remarks>A system instance can be added only once. Systems may also be added while the app runs; one added
-    /// to the phase that is currently running is appended, so it runs later in that same update.</remarks>
+    /// <param name="phase">The phase to run in.</param>
+    /// <param name="system">The system. An instance can be added only once.</param>
+    /// <param name="order">Where in the phase it runs. Built-in systems use <see cref="SystemOrder.Engine"/>, the
+    /// physics step <see cref="SystemOrder.Physics"/>, and the client's render passes <see cref="SystemOrder.Final"/>.</param>
+    /// <remarks>Systems may also be added while the app runs. One added to the phase that is currently running
+    /// runs later in that same update if its position is after the running system, otherwise from the next update.</remarks>
     /// <exception cref="InvalidOperationException">The system was already added to an app.</exception>
-    public App AddSystem(Phase phase, GameSystem system)
+    public App AddSystem(Phase phase, GameSystem system, int order = SystemOrder.Default)
     {
         ArgumentNullException.ThrowIfNull(system);
-        system.Attach(this);
-        _phases[(int)phase].Add(system);
+        system.Attach(this, order);
+        var systems = _phases[(int)phase];
+        // Stable: insert after every system whose order is <= this one.
+        var index = systems.Count;
+        while (index > 0 && systems[index - 1].Order > order)
+            index--;
+        systems.Insert(index, system);
+        if ((int)phase == _runningPhase && index <= _runningIndex)
+            _runningIndex++; // keep the running loop on the same system
         return this;
     }
 
@@ -272,12 +285,23 @@ public sealed class App
     internal void RunPhase(Phase phase, float delta)
     {
         var systems = _phases[(int)phase];
-        // Indexed (not foreach) so a system may add systems to its own phase while it runs.
-        for (var i = 0; i < systems.Count; i++)
+        var outerPhase = _runningPhase;
+        var outerIndex = _runningIndex;
+        _runningPhase = (int)phase;
+        try
         {
-            var system = systems[i];
-            if (system.Enabled)
-                system.Run(delta);
+            // Indexed through a field (not foreach) so a system may add systems to its own phase while it runs.
+            for (_runningIndex = 0; _runningIndex < systems.Count; _runningIndex++)
+            {
+                var system = systems[_runningIndex];
+                if (system.Enabled)
+                    system.Run(delta);
+            }
+        }
+        finally
+        {
+            _runningPhase = outerPhase;
+            _runningIndex = outerIndex;
         }
     }
 

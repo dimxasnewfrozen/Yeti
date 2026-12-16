@@ -192,6 +192,22 @@ public class TiledTests
     }
 
     [Fact]
+    public void Find_layer_and_object_entities_by_name()
+    {
+        var map = Load("map.tmj", out var maps, out var handle);
+        var root = maps.Spawn(new World(), handle, Vector2.Zero);
+
+        var deco = maps.FindLayerEntity(root, "deco");
+        Assert.Equal(map.FindTileLayer("deco"), deco.Get<TileLayerRef>().LayerIndex);
+        Assert.Equal("coin1", maps.GetObject(maps.FindObjectEntity(root, "coin1").Get<TiledObjectRef>()).Name);
+        Assert.False(maps.FindLayerEntity(root, "nope").IsAlive);
+        Assert.False(maps.FindObjectEntity(root, "deco").IsAlive); // a layer name isn't an object
+
+        root.DeleteTree();
+        Assert.False(deco.IsAlive);
+    }
+
+    [Fact]
     public void Load_returns_the_cached_handle_for_the_same_file()
     {
         var maps = new TileMaps();

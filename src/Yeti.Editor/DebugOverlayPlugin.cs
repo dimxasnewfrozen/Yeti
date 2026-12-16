@@ -28,7 +28,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         app.OnStartup(a =>
         {
             rlImGui.Setup(darkTheme: true);
-            a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a));
+            a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a), SystemOrder.Final); // after the client's screen pass
         });
         app.OnShutdown(_ => rlImGui.Shutdown());
     }

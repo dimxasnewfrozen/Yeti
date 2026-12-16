@@ -26,10 +26,10 @@ public sealed class InputPlugin : IPlugin
     {
         var devices = app.Resources.GetOrInsert(() => new InputDevices());
         var actions = app.Resources.GetOrInsert(() => new InputActions());
-        app.AddSystem(Phase.First, new BeginFrameSystem(devices));
-        app.AddSystem(Phase.PreUpdate, new EvaluateActionsSystem(actions, devices));
-        app.AddSystem(Phase.FixedUpdate, new LatchFixedSystem(actions));
-        app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time));
+        app.AddSystem(Phase.First, new BeginFrameSystem(devices), SystemOrder.Engine);
+        app.AddSystem(Phase.PreUpdate, new EvaluateActionsSystem(actions, devices), SystemOrder.Engine);
+        app.AddSystem(Phase.FixedUpdate, new LatchFixedSystem(actions), SystemOrder.Engine);
+        app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time), SystemOrder.Engine);
     }
 
     private sealed class BeginFrameSystem(InputDevices devices) : GameSystem

@@ -32,17 +32,13 @@ app.OnStartup(a =>
     a.World.CreateEntity(new Transform2D(level.Spawn), new Camera2D { Zoom = 3, ClearColor = new Color(124, 192, 235) });
 
     // The "foreground" tile layer draws over the player (layer 1); the others stay on layer 0.
-    var maps = a.Resources.Get<TileMaps>();
-    var layers = new List<(Entity, TileLayerRef)>();
-    a.World.Query<TileLayerRef>().ForEach((ref TileLayerRef l, Entity e) => layers.Add((e, l)));
-    foreach (var (entity, layer) in layers)
-        if (layer.LayerIndex == maps.Get(layer.Map).FindTileLayer("foreground")) entity.Add(new DrawOrder(2));
+    a.Resources.Get<TileMaps>().FindLayerEntity(level.Map, "foreground").Add(new DrawOrder(2));
 });
 
 app.AddSystem(Phase.Update, new AttachVisualsSystem(art));
-app.AddSystem(Phase.Update, new PlayerAnimationSystem(art));
+app.AddSystem(Phase.Update, new PlayerAnimationSystem(art, app.Resources.Get<PhysicsWorld2D>()));
 app.AddSystem(Phase.Update, new CoinBobSystem(app.Time));
-app.AddSystem(Phase.Update, new CameraFollowSystem(level, window));
+app.AddSystem(Phase.Update, new CameraFollowSystem(level, window), SystemOrder.Late);
 app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<Score>(), app.Resources.Get<Draw>(), window));
 
 // --smoke <seconds>: save platformer-smoke.png and exit (CI / quick checks).
@@ -111,11 +107,10 @@ sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
 }
 
 /// <summary>Idle, run or jump depending on the shared movement state; flips to face the way the player moves.</summary>
-sealed class PlayerAnimationSystem(PlayerArt art) : QuerySystem<Player, Sprite, SpriteAnimator>
+sealed class PlayerAnimationSystem(PlayerArt art, PhysicsWorld2D physics) : QuerySystem<Player, Sprite, SpriteAnimator>
 {
     protected override void OnUpdate()
     {
-        var physics = Resources.Get<PhysicsWorld2D>();
         foreach (var chunk in Query.Chunks)
             for (var i = 0; i < chunk.Length; i++)
             {

@@ -203,6 +203,57 @@ public class EcsFacadeTests
         Assert.False(child.Parent.IsAlive);
     }
 
+    [Fact]
+    public void DeleteTree_deletes_all_descendants_and_nothing_else()
+    {
+        var world = new World();
+        var other = world.CreateEntity();
+        var root = world.CreateEntity();
+        var leaves = new List<Entity>();
+        var mid = world.CreateEntity();
+        root.AddChild(mid);
+        for (var i = 0; i < 3; i++) { var leaf = world.CreateEntity(new Hp()); mid.AddChild(leaf); leaves.Add(leaf); }
+        var deep = root; // a 500-deep chain must not overflow
+        for (var i = 0; i < 500; i++) { var next = world.CreateEntity(); deep.AddChild(next); deep = next; }
+        var parent = world.CreateEntity();
+        parent.AddChild(root); // the tree's own parent survives and loses the child
+
+        root.DeleteTree();
+        Assert.False(root.IsAlive || mid.IsAlive || deep.IsAlive || leaves.Any(l => l.IsAlive));
+        Assert.Equal(2, world.Count);
+        Assert.True(other.IsAlive && parent.IsAlive);
+        Assert.Equal(0, parent.ChildCount);
+
+        // Steady state: same-sized trees delete without allocating.
+        void Build()
+        {
+            var r = world.CreateEntity();
+            for (var i = 0; i < 50; i++) r.AddChild(world.CreateEntity());
+            r.DeleteTree();
+        }
+        Build(); Build();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Build();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    [Fact]
+    public void Command_buffer_DeleteTree_applies_on_playback()
+    {
+        var world = new World();
+        var root = world.CreateEntity();
+        var child = world.CreateEntity();
+        root.AddChild(child);
+        var commands = world.CreateCommandBuffer();
+        commands.DeleteTree(root.Id);
+        commands.DeleteTree(root.Id); // already gone by then: skipped
+        Assert.Equal(2, commands.Count);
+        Assert.True(child.IsAlive);
+        commands.Playback();
+        Assert.False(root.IsAlive || child.IsAlive);
+        Assert.Equal(0, commands.Count);
+    }
+
     // ---------- queries ----------
 
     private static World WorldWithMovers(int count)
@@ -450,6 +501,44 @@ public class EcsFacadeTests
         b.Enabled = false;
         app.Update(0.01);
         Assert.Equal(["a", "b", "a"], runs);
+    }
+
+    [Fact]
+    public void Systems_run_sorted_by_order_then_insertion()
+    {
+        var app = new App();
+        var runs = new List<string>();
+        GameSystem Log(string name) => new ActionSystem(() => runs.Add(name));
+        app.AddSystem(Phase.FixedUpdate, Log("default1"))
+            .AddSystem(Phase.FixedUpdate, Log("late"), SystemOrder.Late)
+            .AddSystem(Phase.FixedUpdate, Log("physics"), SystemOrder.Physics)
+            .AddSystem(Phase.FixedUpdate, Log("default2"))
+            .AddSystem(Phase.FixedUpdate, Log("before"), SystemOrder.BeforePhysics)
+            .AddSystem(Phase.FixedUpdate, Log("physics+1"), SystemOrder.Physics + 1);
+        var phase = app.GetPhase(Phase.FixedUpdate);
+        Assert.All(phase.Take(2), s => Assert.Equal(SystemOrder.Engine, s.Order)); // transform snapshot, input latch
+        app.Startup();
+        app.RunPhase(Phase.FixedUpdate, 0);
+        Assert.Equal(["before", "physics", "physics+1", "default1", "default2", "late"], runs);
+    }
+
+    [Fact]
+    public void A_system_inserted_before_the_running_one_waits_for_the_next_update()
+    {
+        var app = new App();
+        var runs = new List<string>();
+        var added = false;
+        app.AddSystem(Phase.Update, new ActionSystem(() =>
+        {
+            runs.Add("adder");
+            if (added) return;
+            added = true;
+            app.AddSystem(Phase.Update, new ActionSystem(() => runs.Add("early")), SystemOrder.BeforePhysics);
+        }));
+        app.Startup();
+        app.RunPhase(Phase.Update, 0);
+        app.RunPhase(Phase.Update, 0);
+        Assert.Equal(["adder", "early", "adder"], runs);
     }
 
     [Fact]

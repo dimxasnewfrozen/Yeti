@@ -24,11 +24,13 @@ public sealed class PlatformerPlugin : IPlugin
         var score = app.Resources.Insert(new Score());
 
         app.AddPlugin(new TiledPlugin());
-        // Fixed systems added before the physics plugin run before its step, the ones after it see its results.
-        app.AddSystem(Phase.FixedUpdate, new PlayerMovementSystem(move, jump));
         app.AddPlugin(new Physics2DPlugin(new Physics2DConfig { Gravity = new Vector2(0, 1400), PixelsPerMeter = 16 }));
-        app.AddSystem(Phase.FixedUpdate, new CoinPickupSystem(score));
-        app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(level));
+        var physics = app.Resources.Get<PhysicsWorld2D>();
+        var events = app.Resources.Get<CollisionEvents2D>();
+        // Movement feeds the physics step; pickups and respawn run after it and see its collision events.
+        app.AddSystem(Phase.FixedUpdate, new PlayerMovementSystem(move, jump, physics), SystemOrder.BeforePhysics);
+        app.AddSystem(Phase.FixedUpdate, new CoinPickupSystem(score, events));
+        app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(level, physics));
         app.OnStartup(a => LoadLevel(a, level, score));
     }
 
@@ -38,7 +40,7 @@ public sealed class PlatformerPlugin : IPlugin
         var maps = app.Resources.Get<TileMaps>();
         var handle = maps.Load(Path.Combine(AppContext.BaseDirectory, MapPath));
         var map = maps.Get(handle);
-        maps.Spawn(world, handle, Vector2.Zero);
+        level.Map = maps.Spawn(world, handle, Vector2.Zero);
         level.Size = map.PixelSize;
         level.Spawn = map.ObjectLayers[map.FindObjectLayer("objects")].FindByName("spawn")!.Position;
 
@@ -70,15 +72,12 @@ public sealed class PlatformerPlugin : IPlugin
 }
 
 /// <summary>Runs, jumps (with coyote time, jump buffering and variable height) by setting the body's velocity.</summary>
-public sealed class PlayerMovementSystem(InputAction move, InputAction jump) : QuerySystem<Transform2D, Player>
+public sealed class PlayerMovementSystem(InputAction move, InputAction jump, PhysicsWorld2D physics) : QuerySystem<Transform2D, Player>
 {
     public const float RunSpeed = 120f, GroundAccel = 1400f, AirAccel = 800f;
     public const float JumpSpeed = 450f, JumpCutSpeed = 160f, CoyoteTime = 0.1f, JumpBufferTime = 0.12f;
-    private PhysicsWorld2D? _physics;
-
     protected override void OnUpdate()
     {
-        var physics = _physics ??= Resources.Get<PhysicsWorld2D>(); // inserted by the physics plugin, after this system
         foreach (var chunk in Query.Chunks)
         {
             var ts = chunk.Span1; var ps = chunk.Span2;
@@ -118,30 +117,21 @@ public sealed class PlayerMovementSystem(InputAction move, InputAction jump) : Q
 }
 
 /// <summary>Collects coins the player touched this step (trigger events are valid after the physics step).</summary>
-public sealed class CoinPickupSystem(Score score) : GameSystem
+public sealed class CoinPickupSystem(Score score, CollisionEvents2D events) : GameSystem
 {
-    private CollisionEvents2D? _events;
-
     protected override void OnUpdate()
     {
-        var events = _events ??= Resources.Get<CollisionEvents2D>();
         foreach (var ev in events.TriggerEnter)
         {
             if (!ev.Trigger.IsAlive || !ev.Trigger.HasTag<Coin>() || !ev.Other.Has<Player>()) continue;
-            DeleteWithChildren(ev.Trigger); // clients may hang visuals under the coin
+            ev.Trigger.DeleteTree(); // clients may hang visuals under the coin
             score.Collected++;
         }
-    }
-
-    private static void DeleteWithChildren(Entity entity)
-    {
-        while (entity.ChildCount > 0) DeleteWithChildren(entity.Children[0]);
-        entity.Delete();
     }
 }
 
 /// <summary>Falling below the map puts the player back at the spawn point, without interpolation smear.</summary>
-public sealed class FallRespawnSystem(Level level) : QuerySystem<Transform2D, Player>
+public sealed class FallRespawnSystem(Level level, PhysicsWorld2D physics) : QuerySystem<Transform2D, Player>
 {
     protected override void OnUpdate()
     {
@@ -151,7 +141,7 @@ public sealed class FallRespawnSystem(Level level) : QuerySystem<Transform2D, Pl
                 if (chunk.Span1[i].Position.Y < level.Size.Y + 32) continue;
                 var entity = chunk.Entities[i];
                 entity.Teleport(new Transform2D(level.Spawn));
-                Resources.Get<PhysicsWorld2D>().SetVelocity(entity, Vector2.Zero);
+                physics.SetVelocity(entity, Vector2.Zero);
             }
     }
 }

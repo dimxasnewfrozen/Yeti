@@ -38,11 +38,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         RenderableKind[] kinds = [new TileLayerKind(), new RectKind(), new CircleKind(), new SpriteKind(), new TextKind()];
+        // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
+        // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>
         {
-            a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations));
-            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds));
-            a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw));
+            a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations), SystemOrder.Final);
+            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds), SystemOrder.Final);
+            a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
         // Registered here, so it runs after the shutdown callbacks of plugins added later (they may still hold handles).
         app.OnShutdown(_ =>
