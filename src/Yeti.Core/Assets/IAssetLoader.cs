@@ -76,6 +76,13 @@ public sealed class AssetLoadContext
     /// <summary>True when this load is a hot reload replacing an already loaded asset.</summary>
     public bool IsReload { get; }
 
+    /// <summary>
+    /// True when the load runs inside <see cref="AssetServer.LoadNow{TAsset}"/>. A loader that loads other assets in
+    /// <see cref="IAssetLoader{TAsset}.FinishOnMainThread"/> should then load them with <c>LoadNow</c> too, so they are
+    /// ready together; otherwise <c>Load</c> keeps the frame from stalling.
+    /// </summary>
+    public bool IsSynchronous { get; internal set; }
+
     /// <summary>Reads the whole asset file.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     public byte[] ReadAllBytes() => IsVirtual ? throw new InvalidOperationException($"'{Path}' is a virtual asset path; there is no file to read.") : File.ReadAllBytes(Path);
