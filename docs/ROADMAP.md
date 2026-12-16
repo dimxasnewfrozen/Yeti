@@ -89,7 +89,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] A single replicated entity bigger than `MaxReliableMessageBytes` throws during snapshot send; it should be logged and skipped instead
 - [ ] Linux CI run of the networking tests (first run happens on merge)
 
-## M5.5: Secure connections ✅ (branch `m5.5-secure-net`, awaiting merge approval)
+## M5.5: Secure connections ✅ (merged 2026-12-16)
 - [x] Connect tokens (the netcode.io pattern), validated before the server allocates anything: seal, expiry, server address, replay cache, lifetime cap, per-IP rate limit (net; D-024)
 - [x] Every packet encrypted and authenticated (ChaCha20-Poly1305) with per-server HKDF keys and a replay window (net)
 - [x] `NetServer.GetUser`; dev mode `None` (logged at Error); `ConnectTokenIssuer` (net)
@@ -98,7 +98,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 **M5.5 follow-ups:**
 - [ ] A random salt from the server, mixed into the session keys at accept time, so a replay to a restarted server can't reuse keys and sequence numbers (D-024 known limit)
-- [ ] A LoginService HTTP test (needs the `Microsoft.AspNetCore.Mvc.Testing` package; not approved)
+- [ ] A LoginService HTTP test: deferred to the final testing milestone
 - [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
 ## M6: Editor
