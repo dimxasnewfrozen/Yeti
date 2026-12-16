@@ -118,4 +118,11 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
   - Clients mirror the replicated entities, and **interpolate** the `Transform2D`/`3D` of entities they don't own, about 100 ms behind.
 - **Messages:** custom reliable or unreliable messages are registered struct types, for events and RPC-like calls.
 - **Out of scope for M5:** client-side prediction and reconciliation for owned entities (planned next), lag compensation, relays and NAT punch-through, encryption. Owned entities render at the server's position, slightly delayed, until prediction lands.
+- **Phase 1 notes:**
+  - `FixedHz` and a hash of the registered message types are part of the handshake.
+  - Message type ids come from registration order, which must match on both sides.
+  - Wire ids below 32 are reserved for the engine.
+  - LiteNetLib runs in manual mode on the game thread.
+  - Latency and packet-loss simulation is Yeti-side, because LiteNetLib's is compiled out of its release package.
+  - `HeadlessRunner` exits cleanly on SIGTERM as well as Ctrl+C.
 - **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.
