@@ -16,10 +16,7 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
     public void Build(App app)
     {
         var arena = app.Resources.GetOrInsert(() => new Arena(1280, 720));
-        var push = app.Resources.Get<InputActions>().Vector2("push")
-            .BindKeys(Key.A, Key.D, Key.W, Key.S)
-            .BindKeys(Key.Left, Key.Right, Key.Up, Key.Down)
-            .BindStick(GamepadStick.Left);
+        var push = BounceControls.Push(app.Resources.Get<InputActions>());
 
         app.AddSystem(Phase.FixedUpdate, new PushSystem(push));
         app.AddSystem(Phase.FixedUpdate, new MovementSystem(arena));
@@ -68,6 +65,19 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
         }
         return ball;
     }
+}
+
+/// <summary>The input actions shared by the offline and the networked client (the server defines them too, unbound to anything).</summary>
+public static class BounceControls
+{
+    /// <summary>Defines the "push" action: WASD, arrows or the left stick.</summary>
+    public static InputAction Push(InputActions actions) => actions.Vector2("push")
+        .BindKeys(Key.A, Key.D, Key.W, Key.S)
+        .BindKeys(Key.Left, Key.Right, Key.Up, Key.Down)
+        .BindStick(GamepadStick.Left);
+
+    /// <summary>Defines the "brake" action (networked player ball only): Space or the bottom face button.</summary>
+    public static InputAction Brake(InputActions actions) => actions.Button("brake").Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
 }
 
 /// <summary>Adds the "push" action to every ball's velocity, capped at <see cref="MaxSpeed"/>.</summary>

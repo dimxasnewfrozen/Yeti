@@ -19,7 +19,8 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
   │     │              rendering, meshes/models/lighting, Draw API, GPU asset loaders,
   │     │              input backend                    (client only; references Yeti.Tiled)
   │     └── Yeti.Editor   debug overlay and editor tooling                      (Debug builds only)
-  ├── Yeti.Net         transport, replication                         (planned; client + server)
+  ├── Yeti.Net         authoritative server/client, messages, input commands,
+  │                    snapshot replication, interpolation (LiteNetLib)  (client + server)
   └── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
 ```
 
@@ -45,7 +46,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
 | Window, rendering, input, audio | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Client |
 | Editor UI | ImGui.NET + [rlImGui-cs](https://github.com/raylib-extras/rlImGui-cs) | MIT / zlib | Editor |
-| Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net *(M5)* |
+| Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net (D-023) |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |
 | 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
 | Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | Tiled |
@@ -141,15 +142,25 @@ Each section says which milestone built it; anything not marked built is still p
   - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
   - Shadows, instancing and model animation come later.
 
-### Networking (`Yeti.Net`)
-- **Model:** authoritative server, over LiteNetLib UDP.
-- **Ticks:** the server and clients share `FixedHz`. Messages are stamped with `Time.FixedTick`.
-- **Replication:** a `Replicated` component marks an entity for sync. The server sends snapshots of selected components, either in full or as deltas. Clients interpolate other players' entities. Prediction and reconciliation for the local player come later.
+### Networking (built in M5, `Yeti.Net`, D-023)
+- **Model:** an authoritative server over LiteNetLib UDP, hidden behind Yeti types. An app runs either `NetServerPlugin` or `NetClientPlugin`. A dedicated server is `HeadlessRunner` + `NetServerPlugin`.
+- **Connections:**
+  - The handshake checks `GameId`, `ProtocolVersion`, `FixedHz` and a hash of the registered message, input and replicated types. A mismatch is rejected with a reason the client can read.
+  - `ConnectionId`s are never reused. `NetEvents` reports Connected/Disconnected per frame.
+- **Messages:** registered struct types, either unmanaged (memory copy) or with a `NetWriter`/`NetReader` serializer. Each has a `Delivery` mode, and they're received as a per-frame span. Reliable messages are capped at `MaxReliableMessageBytes`.
+- **Ticks:** both sides share `FixedHz`, and `Time.FixedTick` is the network tick. The client keeps a smooth `ServerTick` estimate from ping/pong that never goes backwards.
+- **Input:** `RegisterInput<T>()`. Clients write `NetInput<T>.Current` each fixed tick, and it's sent redundantly. The server reads `ServerInputs<T>` (oldest unapplied first, repeating the last when one is missing).
+- **Replication:**
+  - The `Replicated` tag marks an entity, and the server assigns its `NetId`. Component types opt in with `Replicate<T>()`. `NetOwner` is always replicated, and the client tags its own entities `LocallyOwned`.
+  - Snapshots go out at `SnapshotHz` as deltas against each client's last ack, split into parts by NetId range. They carry entity references (as NetIds), asset paths (through a string table) and parent links.
+  - Late joiners get the full state. A client that stops acking is dropped after `AckTimeout`.
+- **Interpolation:** the client renders replicated transforms at `RenderTick = ServerTick − (Rtt/2 + InterpolationDelay)`, with bounded extrapolation and `SnapDistance`.
+- **Not yet:** client-side prediction and reconciliation (owned entities lag by a round trip), quantization and per-field deltas (bandwidth), lag compensation, relays, encryption.
 - **Phases:**
-  - receive in `First`
-  - apply in `PreUpdate`
-  - simulate in `FixedUpdate`
-  - send in `PostUpdate`
+  - client: apply snapshots and interpolate in `PreUpdate` at `Engine`; send inputs in `FixedUpdate` at `Final`
+  - server: apply inputs in `FixedUpdate` at `Engine`; gather snapshots in `PostUpdate` at `Final − 100`
+  - both: poll in `First` and flush in `PostUpdate` at `Final`
+- **Deployment:** `deploy/` has a multi-stage Dockerfile (any `*.Server` project), a compose file and run scripts. `HeadlessRunner` exits cleanly on SIGINT and SIGTERM.
 
 ### Physics
 - **2D (built in M2, `Yeti.Physics2D`):**

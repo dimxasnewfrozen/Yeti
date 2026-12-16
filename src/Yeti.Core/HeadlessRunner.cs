@@ -4,7 +4,7 @@ namespace Yeti;
 
 /// <summary>
 /// Runs the app without a window at <see cref="AppConfig.HeadlessTickHz"/>. Used for
-/// dedicated servers and tools. Ctrl+C requests a clean exit.
+/// dedicated servers and tools. Ctrl+C and SIGTERM (e.g. <c>docker stop</c>) request a clean exit.
 /// </summary>
 public sealed class HeadlessRunner : IAppRunner
 {
@@ -19,6 +19,9 @@ public sealed class HeadlessRunner : IAppRunner
             app.RequestExit();
         };
         Console.CancelKeyPress += onCancel;
+        // Containers and service managers stop processes with SIGTERM (docker stop, systemd); treat it like Ctrl+C.
+        using var onTerm = System.Runtime.InteropServices.PosixSignalRegistration.Create(
+            System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx => { ctx.Cancel = true; app.RequestExit(); });
 
         try
         {

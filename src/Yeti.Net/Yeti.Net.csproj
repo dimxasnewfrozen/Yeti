@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Net</PackageId>
+    <Description>Yeti networking: authoritative server, client connections, input commands, snapshot replication and interpolation. Headless; used by servers and clients. Backed by LiteNetLib, which is not exposed.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- D-012: backend types must not leak to games. -->
+    <PackageReference Include="LiteNetLib" PrivateAssets="compile" />
+  </ItemGroup>
+</Project>

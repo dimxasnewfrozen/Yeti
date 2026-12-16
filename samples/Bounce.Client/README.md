@@ -1,0 +1,60 @@
+# Bounce
+
+Hundreds of bouncing balls, some with orbiting moons, simulated at a fixed rate. It runs offline on its own, or
+networked: a dedicated server plus any number of clients, each steering its own player ball.
+
+| Project | What |
+|---|---|
+| `Bounce.Shared` | Gameplay (`BouncePlugin`), the network contract (`BounceNet.Configure`: replicated `Transform2D` and `Ball`, the `BounceInput` command) and the server gameplay (`BounceServerPlugin`: player balls, input, replication tags). Core + Net only, no graphics. |
+| `Bounce.Server` | Headless dedicated server: `NetServerPlugin` + `BouncePlugin` + `BounceServerPlugin`. Logs connections, entities and traffic every second. |
+| `Bounce.Client` | The window. Offline it simulates locally; with `--connect` it only mirrors what the server replicates. |
+
+## Offline
+
+```sh
+cd samples/Bounce.Client
+dotnet run
+```
+
+WASD / arrows / left stick push every ball. P pauses, `.` single-steps while paused, `[` `]` change the time scale,
+clicking spawns a ball.
+
+## Networked
+
+Start the server, using any of these:
+
+```sh
+dotnet run --project samples/Bounce.Server                 # UDP port 7777; add --port P for another
+deploy/run-server.ps1                                      # or deploy/run-server.sh: publish + run
+docker build -f deploy/Dockerfile -t bounce-server . && docker run --rm -p 7777:7777/udp bounce-server
+```
+
+Then start two (or more) clients:
+
+```sh
+cd samples/Bounce.Client
+dotnet run -- --connect localhost
+dotnet run -- --connect localhost:7777 --latency 100 --loss 0.05
+```
+
+Each client gets a bigger player ball in its own colour; yours has a gold ring. WASD / arrows / left stick push it,
+Space (or the bottom face button) brakes. The HUD shows the connection state, round trip, traffic and player count.
+
+- The networked client runs **no simulation**: the server is authoritative, and the client renders the replicated
+  balls about 100 ms behind (interpolated). Your own ball is shown at the server's position too, so it reacts after
+  a round trip; client-side prediction is planned after M5 (D-023).
+- **Pause, single-step, time scale and click-to-spawn are offline only**, because time belongs to the server.
+- `--latency ms` and `--loss 0..1` simulate a bad network on the client's receive side (`NetClientConfig.SimulateLatencyMs` / `SimulatePacketLoss`).
+- The full world (about 540 entities) costs roughly 270 KB/s per client at 20 snapshots/s. That is fine on a LAN;
+  it's a stress demo, not a bandwidth budget.
+
+## Command line
+
+| Flag | Where | What |
+|---|---|---|
+| `--smoke <s>` | client | Screenshot after `s` seconds, then exit: `bounce-smoke.png` offline, `bounce-smoke-<client id>.png` networked |
+| `--smoke-pause` | client, offline | Also pause at 1 s |
+| `--connect host[:port]` | client | Play networked against a server |
+| `--latency <ms>`, `--loss <0..1>` | client, networked | Simulated latency / packet loss |
+| `--ticks <n>` | server | Exit after `n` fixed ticks |
+| `--port <p>` | server | UDP port (default 7777) |

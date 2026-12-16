@@ -1,0 +1,12 @@
+# Used by BuildKit for `docker build -f deploy/Dockerfile .` (context = repo root).
+**/bin/
+**/obj/
+artifacts/
+.git/
+.vs/
+.vscode/
+.idea/
+**/*.user
+**/TestResults/
+BenchmarkDotNet.Artifacts/
+*.png
