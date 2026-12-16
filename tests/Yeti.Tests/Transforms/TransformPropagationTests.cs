@@ -402,4 +402,93 @@ public class TransformPropagationTests
         }
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+
+    // ---------- QA review follow-ups (N2, N3, N10) ----------
+
+    [Fact]
+    public void Removing_the_transform_removes_stale_matrices()
+    {
+        var app = NewApp();
+        var e2 = Spawn2D(app, 5, 5);
+        var e3 = app.World.CreateEntity(new Transform3D(Vector3.One));
+        var both = app.World.CreateEntity(new Transform2D(new Vector2(1, 1)), new Transform3D(new Vector3(2, 2, 2)));
+        app.Startup();
+        app.Update(Step);
+        Assert.True(e2.HasComponent<RenderMatrix>() && e3.HasComponent<RenderMatrix>());
+
+        e2.RemoveComponent<Transform2D>();
+        e3.RemoveComponent<Transform3D>();
+        both.RemoveComponent<Transform3D>(); // still has a 2D transform: keeps its matrices, now from 2D
+        app.Update(Step);
+
+        Assert.False(e2.HasComponent<WorldMatrix>());
+        Assert.False(e2.HasComponent<RenderMatrix>());
+        Assert.False(e3.HasComponent<WorldMatrix>());
+        Assert.False(e3.HasComponent<RenderMatrix>());
+        Assert.Equal(new Vector2(1, 1), World2D(both));
+        Assert.Equal(new Vector2(1, 1), Render2D(both));
+    }
+
+    [Fact]
+    public void Removing_previous_transform_stops_interpolation()
+    {
+        var app = NewApp();
+        app.AddSystem(Phase.FixedUpdate, new Mover(app.World));
+        var e = Spawn2D(app, 0, 0).EnableInterpolation();
+        app.Startup();
+        app.Update(Step);
+        app.Update(Step / 2);
+        Assert.NotEqual(e.GetComponent<WorldMatrix>().Value, e.GetComponent<RenderMatrix>().Value);
+
+        e.RemoveComponent<PreviousTransform2D>();
+        app.Update(Step / 4); // still mid-step (alpha .75), no fixed step
+        Assert.Equal(e.GetComponent<WorldMatrix>().Value, e.GetComponent<RenderMatrix>().Value);
+    }
+
+    [Fact]
+    public void Reparenting_an_interpolated_entity_does_not_smear()
+    {
+        var app = NewApp();
+        var a = Spawn2D(app, 0, 0);
+        var b = Spawn2D(app, 1000, 0);
+        var child = Spawn2D(app, 1, 0).EnableInterpolation();
+        a.AddChild(child);
+        app.AddSystem(Phase.Update, new ActionSystem(() =>
+        {
+            if (app.Time.Frame != 2) return;
+            // Move under b while keeping the world pose; the local transform is set after AddChild.
+            b.AddChild(child);
+            child.GetComponent<Transform2D>().Position = new Vector2(-999, 0);
+        }));
+        app.Startup();
+        app.Update(Step);
+        app.Update(Step / 2); // frame 2: no fixed step, alpha 0.5
+
+        AssertNear(new Vector2(1, 0), World2D(child));
+        AssertNear(new Vector2(1, 0), Render2D(child)); // without the snap: 1000 + lerp(1, -999, .5) = 501
+        Assert.Equal(new Vector2(-999, 0), child.GetComponent<PreviousTransform2D>().Value.Position);
+    }
+
+    [Fact]
+    public void Double_transform_warnings_are_forgotten_when_the_entity_is_deleted()
+    {
+        var warnings = new WarningCounter();
+        var app = NewApp(b => b.AddProvider(warnings));
+        var system = app.GetPhase(Phase.PostUpdate).ChildSystems.OfType<TransformPropagationSystem>().Single();
+        app.Startup();
+
+        var first = app.World.CreateEntity(new Transform2D(), new Transform3D());
+        app.Update(Step);
+        app.Update(Step);
+        Assert.Equal(1, warnings.Count);
+        Assert.Equal(1, system.WarnedCount);
+
+        first.DeleteEntity();
+        Assert.Equal(0, system.WarnedCount);
+
+        app.World.CreateEntity(new Transform2D(), new Transform3D()); // may reuse the id: must warn again
+        app.Update(Step);
+        Assert.Equal(2, warnings.Count);
+        Assert.Equal(1, system.WarnedCount);
+    }
 }

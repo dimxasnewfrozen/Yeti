@@ -3,6 +3,14 @@ using Friflo.Engine.ECS;
 namespace Yeti.Transforms;
 
 /// <summary>Transform helpers for Friflo entities.</summary>
+/// <remarks>
+/// <b>Reparenting interpolated entities:</b> <see cref="PreviousTransform2D"/>/<see cref="PreviousTransform3D"/> are
+/// local to the parent, so after <c>AddChild</c>/<c>RemoveChild</c> the old snapshot no longer matches the new
+/// parent space. <see cref="TransformPlugin"/> detects parent changes and snaps Previous* to the current transform
+/// in the next <see cref="Phase.PostUpdate"/>, so the entity jumps for one frame instead of smearing. Call
+/// <see cref="Teleport(Entity, Transform2D)"/> yourself after reparenting if you rely on Previous* before then
+/// or run propagation without the plugin.
+/// </remarks>
 public static class TransformExtensions
 {
     /// <summary>
@@ -34,6 +42,10 @@ public static class TransformExtensions
     /// Sets (or adds) the entity's <see cref="Transform2D"/> and, if present, its <see cref="PreviousTransform2D"/>,
     /// so an interpolated entity jumps instead of smearing across the next frames.
     /// </summary>
+    /// <remarks>
+    /// Use it for any discontinuous move: spawning at a position, respawning, or after reparenting
+    /// (see the remarks on <see cref="TransformExtensions"/>).
+    /// </remarks>
     /// <returns>The same entity, for chaining.</returns>
     public static Entity Teleport(this Entity entity, Transform2D transform)
     {
@@ -50,6 +62,10 @@ public static class TransformExtensions
     /// Sets (or adds) the entity's <see cref="Transform3D"/> and, if present, its <see cref="PreviousTransform3D"/>,
     /// so an interpolated entity jumps instead of smearing across the next frames.
     /// </summary>
+    /// <remarks>
+    /// Use it for any discontinuous move: spawning at a position, respawning, or after reparenting
+    /// (see the remarks on <see cref="TransformExtensions"/>).
+    /// </remarks>
     /// <returns>The same entity, for chaining.</returns>
     public static Entity Teleport(this Entity entity, Transform3D transform)
     {
