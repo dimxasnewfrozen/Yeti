@@ -145,4 +145,12 @@ The human asked that only authorized clients can connect and that traffic is pro
 - **Encryption:** after the handshake, every packet is encrypted and authenticated with the session keys (ChaCha20-Poly1305 from System.Security.Cryptography, inside LiteNetLib's packet layer), with a per-packet sequence nonce and a replay window. There are no new dependencies.
 - **Identity:** `NetServer.GetUser(ConnectionId)` exposes the authenticated user id and user data.
 - **Dev mode:** with `Security = None`, plain connections work (LAN, tests and samples by default) and the server logs a loud warning. Production servers must set a key.
+- **Implementation:**
+  - **Packets:** `[0xFF][seq u64][ciphertext][16 B tag]`, 25 B of overhead; LiteNetLib's MTU shrinks by that much.
+  - **Nonces:** a direction prefix plus the sequence number, and separate keys per direction. The replay window covers 256 sequence numbers and only moves after the tag checks out.
+  - **Handshake:** only the connect request travels in plain text, and it carries the sealed token. The server registers the session before accepting, so the accept packet is already sealed.
+  - **Rejections:** token rejections use `RejectForce`, which allocates nothing for the peer. The client is told only "Invalid or expired connect token."; the server log, rate-limited, records the exact reason.
+  - **Replay cache:** 16,384 token ids, kept until each expires.
+  - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` is 3.
+  - **Known limits:** a forged packet on an existing session allocates one exception, which needs a spoofed source address. The plain connect request is spoofable, the same exposure as netcode.io.
 - **Out of scope:** anti-cheat (handled by server authority and input validation), volumetric DDoS (host or relay level), and integration with specific platform auth SDKs (the login service decides).
