@@ -51,6 +51,10 @@ public sealed class App
         Resources.Insert(Time);
         Resources.Insert(World);
         Resources.Insert(_loggerFactory);
+
+        // Every app has input, client or server. On a server nothing writes the devices,
+        // so all actions stay neutral.
+        AddPlugin<Input.InputPlugin>();
     }
 
     /// <summary>Settings this app was created with.</summary>
@@ -139,15 +143,28 @@ public sealed class App
     }
 
     /// <summary>
-    /// Advances one frame by <paramref name="realDelta"/> seconds: runs the simulation phases,
-    /// with <see cref="Phase.FixedUpdate"/> repeated as many times as the accumulated time allows.
-    /// Called by runners; also handy in tests.
+    /// Advances one frame by <paramref name="realDelta"/> wall-clock seconds and runs the simulation
+    /// phases, with <see cref="Phase.FixedUpdate"/> repeated as many times as the accumulated scaled
+    /// time allows. Called by runners; also handy in tests.
     /// </summary>
+    /// <remarks>
+    /// The real delta is clamped to <see cref="AppConfig.MaxFrameDelta"/>, then scaled by
+    /// <see cref="Yeti.Time.Scale"/> (or zeroed while <see cref="Yeti.Time.Paused"/>) to give
+    /// <see cref="Yeti.Time.Delta"/>. Variable phases always run and get the scaled delta as
+    /// <c>Tick.deltaTime</c>; fixed steps get <see cref="Yeti.Time.FixedDelta"/>. While paused no fixed
+    /// steps run unless <see cref="Yeti.Time.StepOnce"/> was called, which runs exactly one.
+    /// </remarks>
     public void Update(double realDelta)
     {
         if (_state != State.Running) throw new InvalidOperationException("Call Startup() before Update().");
 
-        var delta = Math.Clamp(realDelta, 0, Config.MaxFrameDelta);
+        var real = double.IsNaN(realDelta) ? 0 : Math.Clamp(realDelta, 0, Config.MaxFrameDelta);
+        var paused = Time.Paused;
+        var stepRequested = Time.ConsumeStep();
+        var delta = paused ? 0 : real * Time.Scale;
+
+        Time.RealDelta = real;
+        Time.RealElapsed += real;
         Time.Delta = delta;
         Time.Elapsed += delta;
         Time.Frame++;
@@ -156,30 +173,50 @@ public sealed class App
         RunPhase(Phase.First, frameTick);
         RunPhase(Phase.PreUpdate, frameTick);
 
-        _accumulator += delta;
         var steps = 0;
-        while (_accumulator >= Time.FixedDelta && steps < Config.MaxFixedStepsPerFrame)
+        if (paused)
         {
-            _accumulator -= Time.FixedDelta;
-            Time.FixedElapsed += Time.FixedDelta;
-            Time.FixedTick++;
-            steps++;
-            RunPhase(Phase.FixedUpdate, new UpdateTick((float)Time.FixedDelta, (float)Time.FixedElapsed));
+            // The accumulator and FixedAlpha stay frozen; a requested step runs on top of them.
+            if (stepRequested)
+            {
+                RunFixedStep();
+                steps = 1;
+            }
         }
-        if (steps == Config.MaxFixedStepsPerFrame && _accumulator >= Time.FixedDelta)
+        else
         {
-            if (Time.Frame > 1) // the first frame includes startup/loading time; not a real hitch
-                Log.LogWarning("Simulation fell behind; dropped {Seconds:F3}s", _accumulator);
-            _accumulator %= Time.FixedDelta;
+            _accumulator += delta;
+            while (_accumulator >= Time.FixedDelta && steps < Config.MaxFixedStepsPerFrame)
+            {
+                _accumulator -= Time.FixedDelta;
+                RunFixedStep();
+                steps++;
+            }
+            if (steps == Config.MaxFixedStepsPerFrame && _accumulator >= Time.FixedDelta)
+            {
+                if (Time.Frame > 1) // the first frame includes startup/loading time; not a real hitch
+                    Log.LogWarning("Simulation fell behind; dropped {Seconds:F3}s", _accumulator);
+                _accumulator %= Time.FixedDelta;
+            }
+            Time.FixedAlpha = _accumulator / Time.FixedDelta;
         }
         Time.FixedStepsThisFrame = steps;
-        Time.FixedAlpha = _accumulator / Time.FixedDelta;
 
         RunPhase(Phase.Update, frameTick);
         RunPhase(Phase.PostUpdate, frameTick);
     }
 
-    /// <summary>Runs the render phases. Called by rendering runners between begin/end of frame.</summary>
+    private void RunFixedStep()
+    {
+        Time.FixedElapsed += Time.FixedDelta;
+        Time.FixedTick++;
+        RunPhase(Phase.FixedUpdate, new UpdateTick((float)Time.FixedDelta, (float)Time.FixedElapsed));
+    }
+
+    /// <summary>
+    /// Runs the render phases with the frame's scaled <see cref="Yeti.Time.Delta"/>. They run while
+    /// paused too. Called by rendering runners between begin/end of frame.
+    /// </summary>
     public void Render()
     {
         var tick = new UpdateTick((float)Time.Delta, (float)Time.Elapsed);
