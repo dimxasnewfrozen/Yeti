@@ -1,0 +1,268 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Security.Cryptography;
+using LiteNetLib.Layers;
+
+namespace Yeti.Net;
+
+/// <summary>
+/// The encrypted session layer (D-024): a LiteNetLib packet layer that seals every packet of a token session with
+/// ChaCha20-Poly1305 and drops anything forged, tampered with or replayed before LiteNetLib parses it. It also
+/// applies the debug packet-loss simulation, so both stack.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Packet format.</b> <c>[0xFF][sequence: 8 bytes LE][ciphertext][tag: 16 bytes]</c>, 25 bytes of overhead
+/// (<see cref="Overhead"/>, reported to LiteNetLib as <c>ExtraPacketSizeForLayer</c>, so its MTU and fragment sizes
+/// shrink to match). A LiteNetLib packet never starts with 0xFF (its low 5 bits are the packet type, at most 18), so
+/// sealed and plain packets can't be confused. The nonce is a 4-byte direction (0 client→server, 1 server→client)
+/// and the sequence; the directions also use different keys, so no nonce is ever reused under one key. The
+/// associated data is the 0xFF marker.
+/// </para>
+/// <para>
+/// <b>Replay window.</b> Per session and direction, the highest sequence seen and a 256-bit bitmap: a packet older
+/// than 256 sequences, or already seen, is dropped. A sequence is recorded only after its tag verifies.
+/// </para>
+/// <para>
+/// <b>Handshake.</b> The connect request is the one packet sent in the clear: it carries the connect token, which
+/// is already sealed (and replay-checked by the server). Sessions are keyed by remote endpoint.
+/// <list type="bullet">
+/// <item>The client registers its session (keys from the token) before connecting. It sends the connect request in
+/// the clear and seals everything else. Until the first sealed packet from the server verifies, it accepts plain
+/// <c>Disconnect</c> packets from it, which is how a rejection (and its reason) arrives; after that, nothing
+/// plain.</item>
+/// <item>The server, in token mode, accepts only plain connect requests, and sealed packets from endpoints with a
+/// session. It registers the session from the validated token just before accepting, so the accept packet is
+/// already sealed. A rejection goes out in the clear (no session).</item>
+/// <item>When a connection ends, the server keeps its session for a while (<see cref="Linger"/>) so the disconnect
+/// handshake still gets through, then forgets it.</item>
+/// </list>
+/// An attacker who can spoof a client's source address can still send a plain connect request in its name; that is
+/// the same exposure as netcode.io's connection request packet.
+/// </para>
+/// <para>
+/// <b>Cost.</b> Sealing and opening work in place in LiteNetLib's packet buffer and allocate nothing; only a packet
+/// that fails authentication allocates (the exception .NET throws for a tag mismatch), and only for endpoints that
+/// have a session.
+/// </para>
+/// </remarks>
+internal sealed class SecureLayer : PacketLayerBase
+{
+    public const byte Marker = 0xFF;
+    public const int HeaderSize = 1 + 8;
+    public const int TagSize = 16;
+    public const int Overhead = HeaderSize + TagSize;
+
+    // LiteNetLib's PacketProperty values (internal there).
+    private const int ConnectRequest = 6;
+    private const int Disconnect = 8;
+
+    private static ReadOnlySpan<byte> AssociatedData => [Marker];
+
+    private readonly bool _isServer;
+    private readonly double _loss;
+    private readonly Dictionary<EndpointKey, Session> _sessions = new();
+    private readonly List<EndpointKey> _expired = new();
+
+    public SecureLayer(bool isServer, double packetLoss) : base(Overhead)
+    {
+        _isServer = isServer;
+        _loss = packetLoss;
+    }
+
+    /// <summary>Packets dropped for failing authentication, replay or session checks (for diagnostics and tests).</summary>
+    public long Dropped { get; private set; }
+
+    public int SessionCount => _sessions.Count;
+
+    /// <summary>Registers (or replaces) the session with <paramref name="endPoint"/>.</summary>
+    public void SetSession(IPEndPoint endPoint, byte[] clientToServerKey, byte[] serverToClientKey)
+    {
+        var key = EndpointKey.From(endPoint);
+        if (_sessions.Remove(key, out var old)) old.Dispose();
+        _sessions[key] = _isServer
+            ? new Session(serverToClientKey, clientToServerKey, sendDirection: 1)
+            : new Session(clientToServerKey, serverToClientKey, sendDirection: 0);
+    }
+
+    /// <summary>Lets the session with <paramref name="endPoint"/> finish its disconnect, then forgets it at <paramref name="at"/>.</summary>
+    public void Linger(IPEndPoint endPoint, double at)
+    {
+        if (_sessions.TryGetValue(EndpointKey.From(endPoint), out var s) && double.IsNaN(s.ExpiresAt)) s.ExpiresAt = at;
+    }
+
+    /// <summary>Forgets a lingering session at once, so a rejection to that endpoint goes out in the clear.</summary>
+    public void RemoveLingering(IPEndPoint endPoint)
+    {
+        var key = EndpointKey.From(endPoint);
+        if (_sessions.TryGetValue(key, out var s) && !double.IsNaN(s.ExpiresAt))
+        {
+            _sessions.Remove(key);
+            s.Dispose();
+        }
+    }
+
+    public void Clear()
+    {
+        foreach (var s in _sessions.Values) s.Dispose();
+        _sessions.Clear();
+    }
+
+    /// <summary>Forgets lingering sessions whose time is up.</summary>
+    public void Purge(double now)
+    {
+        _expired.Clear();
+        foreach (var (key, s) in _sessions)
+            if (s.ExpiresAt <= now) _expired.Add(key);
+        foreach (var key in _expired)
+        {
+            _sessions.Remove(key, out var s);
+            s!.Dispose();
+        }
+    }
+
+    public override void ProcessInboundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int length)
+    {
+        if (_loss > 0 && Random.Shared.NextDouble() < _loss)
+        {
+            length = 0; // LiteNetLib drops empty packets
+            return;
+        }
+        if (length <= 0) return;
+        if (_sessions.Count == 0 && !_isServer) return; // a plain (NetSecurity.None) connection: nothing to do
+        _sessions.TryGetValue(EndpointKey.From(endPoint), out var session);
+
+        if (data[0] == Marker)
+        {
+            if (session == null || length <= Overhead || !session.TryOpen(data, ref length)) Drop(ref length);
+            return;
+        }
+
+        var property = data[0] & 0x1F;
+        if (_isServer)
+        {
+            if (property != ConnectRequest) Drop(ref length); // only the token-carrying request travels in the clear
+        }
+        else if (session != null && (session.Established || property != Disconnect))
+        {
+            Drop(ref length); // a token session: only a rejection may come in the clear, and only before it's established
+        }
+    }
+
+    public override void ProcessOutBoundPacket(ref IPEndPoint endPoint, ref byte[] data, ref int offset, ref int length)
+    {
+        if (endPoint == null || length <= 0 || _sessions.Count == 0) return;
+        if (!_sessions.TryGetValue(EndpointKey.From(endPoint), out var session)) return;
+        if ((data[offset] & 0x1F) == ConnectRequest) return; // carries the sealed token
+        if (data.Length - offset < length + Overhead)
+        {
+            length = 0; // LiteNetLib always reserves the layer's overhead; never send a packet unsealed
+            return;
+        }
+        session.Seal(data, offset, ref length);
+    }
+
+    private void Drop(ref int length)
+    {
+        length = 0;
+        Dropped++;
+    }
+
+    /// <summary>One endpoint's keys, send sequence and receive replay window.</summary>
+    private sealed class Session : IDisposable
+    {
+        private const int Window = 256;
+
+        private readonly ChaCha20Poly1305 _send;
+        private readonly ChaCha20Poly1305 _receive;
+        private readonly uint _sendDirection;
+        private readonly ulong[] _seen = new ulong[Window / 64];
+        private ulong _nextSend;
+        private ulong _highest;
+        private bool _any;
+
+        public Session(byte[] sendKey, byte[] receiveKey, uint sendDirection)
+        {
+            _send = new ChaCha20Poly1305(sendKey);
+            _receive = new ChaCha20Poly1305(receiveKey);
+            _sendDirection = sendDirection;
+        }
+
+        /// <summary>Whether a sealed packet from the peer has verified.</summary>
+        public bool Established;
+
+        /// <summary>When a lingering session is forgotten; NaN while the connection lives.</summary>
+        public double ExpiresAt = double.NaN;
+
+        public void Seal(byte[] data, int offset, ref int length)
+        {
+            var n = length;
+            Buffer.BlockCopy(data, offset, data, offset + HeaderSize, n); // overlapping move is fine
+            data[offset] = Marker;
+            var seq = _nextSend++;
+            BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(offset + 1, 8), seq);
+            Span<byte> nonce = stackalloc byte[12];
+            BinaryPrimitives.WriteUInt32LittleEndian(nonce, _sendDirection);
+            BinaryPrimitives.WriteUInt64LittleEndian(nonce[4..], seq);
+            var text = data.AsSpan(offset + HeaderSize, n);
+            _send.Encrypt(nonce, text, text, data.AsSpan(offset + HeaderSize + n, TagSize), AssociatedData);
+            length = n + Overhead;
+        }
+
+        public bool TryOpen(byte[] data, ref int length)
+        {
+            var seq = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(1, 8));
+            if (!Fresh(seq)) return false;
+            var n = length - Overhead;
+            Span<byte> nonce = stackalloc byte[12];
+            BinaryPrimitives.WriteUInt32LittleEndian(nonce, 1 - _sendDirection);
+            BinaryPrimitives.WriteUInt64LittleEndian(nonce[4..], seq);
+            var text = data.AsSpan(HeaderSize, n);
+            try
+            {
+                _receive.Decrypt(nonce, text, data.AsSpan(HeaderSize + n, TagSize), text, AssociatedData);
+            }
+            catch (AuthenticationTagMismatchException)
+            {
+                return false;
+            }
+            Record(seq);
+            Buffer.BlockCopy(data, HeaderSize, data, 0, n);
+            length = n;
+            Established = true;
+            return true;
+        }
+
+        private bool Fresh(ulong seq)
+        {
+            if (!_any || seq > _highest) return true;
+            if (_highest - seq >= Window) return false;
+            var bit = (int)(seq % Window);
+            return (_seen[bit >> 6] & (1UL << (bit & 63))) == 0;
+        }
+
+        private void Record(ulong seq)
+        {
+            if (!_any || seq > _highest)
+            {
+                if (!_any || seq - _highest >= Window) Array.Clear(_seen);
+                else
+                    for (var s = _highest + 1; s < seq; s++)
+                    {
+                        var b = (int)(s % Window);
+                        _seen[b >> 6] &= ~(1UL << (b & 63));
+                    }
+                _highest = seq;
+                _any = true;
+            }
+            var bit = (int)(seq % Window);
+            _seen[bit >> 6] |= 1UL << (bit & 63);
+        }
+
+        public void Dispose()
+        {
+            _send.Dispose();
+            _receive.Dispose();
+        }
+    }
+}

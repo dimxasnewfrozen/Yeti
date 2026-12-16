@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using LiteNetLib;
+using LiteNetLib.Layers;
 using LnlDisconnectReason = LiteNetLib.DisconnectReason;
 
 namespace Yeti.Net;
@@ -21,11 +22,12 @@ internal abstract class Transport : ILiteNetEventListener
     private double _lastManualUpdate;
 
     /// <summary>
-    /// The smallest payload a reliable fragment carries: LiteNetLib's smallest MTU (508 bytes) minus its fragment
-    /// header, rounded down. Deriving the fragment cap from it means a message of the configured size always fits,
-    /// whatever MTU the connection discovered.
+    /// The smallest payload a reliable fragment carries: LiteNetLib's smallest MTU (1024 bytes) minus the secure
+    /// layer's overhead (<see cref="SecureLayer.Overhead"/>, 25) and the fragment header (10), rounded down.
+    /// Deriving the fragment cap from it means a message of the configured size always fits, whatever MTU the
+    /// connection discovered and whether or not the session is encrypted.
     /// </summary>
-    private const int MinFragmentPayload = 480;
+    private const int MinFragmentPayload = 960;
 
     protected Transport(Func<double> clock, double disconnectTimeout, int latencyMs, double packetLoss, int maxReliableBytes)
     {
@@ -38,10 +40,20 @@ internal abstract class Transport : ILiteNetEventListener
 
     public LiteNetManager? Manager { get; private set; }
 
+    /// <summary>The packet layer (encryption and/or loss simulation), if any.</summary>
+    public PacketLayerBase? Layer { get; private set; }
+
+    /// <summary>The secure session layer, if this side uses one.</summary>
+    public SecureLayer? Secure => Layer as SecureLayer;
+
+    /// <summary>The packet layer to install: by default only the loss simulation, when enabled.</summary>
+    protected virtual PacketLayerBase? CreateLayer(double packetLoss) => packetLoss > 0 ? new PacketLossLayer(packetLoss) : null;
+
     /// <summary>Creates and starts the manager in manual mode: all socket work happens on the game thread.</summary>
     public bool Start(int port)
     {
-        Manager = new LiteNetManager(this, _packetLoss > 0 ? new PacketLossLayer(_packetLoss) : null)
+        Layer = CreateLayer(_packetLoss);
+        Manager = new LiteNetManager(this, Layer)
         {
             AutoRecycle = true,
             EnableStatistics = true,

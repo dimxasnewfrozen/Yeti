@@ -15,7 +15,7 @@ internal static class Wire
     public const uint Magic = 0x49544559;
 
     /// <summary>Version of Yeti's own wire format (handshake, engine messages). Bump on incompatible changes.</summary>
-    public const ushort Version = 2;
+    public const ushort Version = 3;
 
     /// <summary>Server → client, reliable, first message: the assigned <see cref="ConnectionId"/>.</summary>
     public const ushort Welcome = 0;
@@ -65,10 +65,13 @@ internal static class Wire
     }
 }
 
-/// <summary>What a client sends in its connect request.</summary>
+/// <summary>
+/// What a client sends in its connect request. Ends with the connect token's request form (public header and
+/// sealed part, D-024), or a zero length without a token.
+/// </summary>
 internal readonly record struct Handshake(string GameId, int ProtocolVersion, double FixedHz, uint MessageHash, int MessageCount)
 {
-    public void Write(ByteBuffer buffer)
+    public void Write(ByteBuffer buffer, ConnectToken? token)
     {
         buffer.Reset();
         var w = new NetWriter(buffer);
@@ -79,12 +82,15 @@ internal readonly record struct Handshake(string GameId, int ProtocolVersion, do
         w.Write(FixedHz);
         w.Write(MessageHash);
         w.Write(MessageCount);
+        if (token == null) w.Write((ushort)0);
+        else token.WriteRequest(ref w);
     }
 
-    /// <summary>Parses a connect request, or returns a rejection reason.</summary>
-    public static string? TryRead(ReadOnlySpan<byte> data, out Handshake handshake)
+    /// <summary>Parses a connect request, or returns a rejection reason. <paramref name="token"/> is empty without a token.</summary>
+    public static string? TryRead(ReadOnlySpan<byte> data, out Handshake handshake, out ReadOnlySpan<byte> token)
     {
         handshake = default;
+        token = default;
         try
         {
             var r = new NetReader(data);
@@ -94,7 +100,8 @@ internal readonly record struct Handshake(string GameId, int ProtocolVersion, do
             if (version != Wire.Version)
                 return $"Yeti network version mismatch: server {Wire.Version}, client {version}. Update the client.";
             handshake = new Handshake(r.ReadString(), r.ReadInt32(), r.ReadDouble(), r.ReadUInt32(), r.ReadInt32());
-            return null;
+            token = r.ReadBytes(r.ReadUInt16());
+            return r.Remaining == 0 ? null : "Malformed connect request.";
         }
         catch (InvalidDataException)
         {

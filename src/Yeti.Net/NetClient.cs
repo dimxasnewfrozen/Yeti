@@ -24,11 +24,17 @@ public enum NetClientState : byte
 /// <remarks>
 /// <para>
 /// The client connects on the first frame if <see cref="NetClientConfig.Address"/> is set, or when
-/// <see cref="Connect"/> is called. <see cref="State"/> becomes <see cref="NetClientState.Connected"/> once the
+/// <see cref="Connect(string, int)"/> is called. <see cref="State"/> becomes <see cref="NetClientState.Connected"/> once the
 /// server accepted the handshake and assigned a <see cref="ConnectionId"/>; <see cref="NetEvents.Connected"/>
 /// reports it that frame. When the connection ends or fails, <see cref="NetEvents.Disconnected"/> reports it and
 /// <see cref="DisconnectCause"/>/<see cref="DisconnectReason"/> say why (e.g. the server's rejection message).
 /// See <see cref="NetEndpoint"/> for when messages are received and sent.
+/// </para>
+/// <para>
+/// <b>Secure servers.</b> A server with <see cref="NetSecurity.Tokens"/> only admits clients that connect with
+/// <see cref="Connect(ConnectToken)"/>, using a connect token from the game's login service; the session is then
+/// encrypted and authenticated. <see cref="Connect(string, int)"/> (and <see cref="NetClientConfig.Address"/>) is for
+/// servers without security (<see cref="NetSecurity.None"/>): a secure server rejects it with a clear reason.
 /// </para>
 /// <para>
 /// <b>Server tick.</b> The client pings the server several times a second and estimates the server's current
@@ -67,6 +73,8 @@ public sealed class NetClient : NetEndpoint
     private uint _lastAckSent;
     private double _renderLag = -1;
     private double _lastRenderClock;
+    private ConnectToken? _token;
+    private int _tokenServer;
 
     internal NetClient(App app, NetClientConfig config)
         : base(app, app.CreateLogger<NetClient>())
@@ -147,6 +155,37 @@ public sealed class NetClient : NetEndpoint
             throw new InvalidOperationException($"NetClient is already {State}. Call Disconnect() first.");
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port), "Port must be 1–65535.");
+        _token = null;
+        StartConnecting(address, port);
+    }
+
+    /// <summary>
+    /// Starts connecting with a connect token from the game's login service (D-024): tries the token's servers in
+    /// order until one accepts, and encrypts the session with the token's keys. The outcome arrives in
+    /// <see cref="NetEvents"/>; if every server fails, the last failure is reported. A server that rejects the token
+    /// says only "Invalid or expired connect token." (its log has the precise reason).
+    /// </summary>
+    /// <remarks>Tokens are single-use and expire within about a minute: fetch a new one for every connection.</remarks>
+    /// <exception cref="InvalidOperationException">Already connected or connecting; call <see cref="Disconnect"/> first.</exception>
+    /// <exception cref="ArgumentException">The token was issued for another game id or protocol version, or has an unusable address.</exception>
+    /// <exception cref="PlatformNotSupportedException">This OS has no ChaCha20-Poly1305.</exception>
+    public void Connect(ConnectToken token)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        if (State != NetClientState.Disconnected)
+            throw new InvalidOperationException($"NetClient is already {State}. Call Disconnect() first.");
+        if (token.GameHash != TokenCrypto.GameHash(_config.GameId, _config.ProtocolVersion))
+            throw new ArgumentException($"This token was issued for another game id or protocol version (this client is '{_config.GameId}', protocol {_config.ProtocolVersion}).", nameof(token));
+        Crypto.EnsureSupported();
+        if (!NetAddress.TryParse(token.ServerAddresses[0], out var host, out var port))
+            throw new ArgumentException($"The token's server address '{token.ServerAddresses[0]}' isn't host:port.", nameof(token));
+        _token = token;
+        _tokenServer = 0;
+        StartConnecting(host, port);
+    }
+
+    private void StartConnecting(string address, int port)
+    {
         _pendingConnect = (address, port);
         State = NetClientState.Connecting;
         ConnectionId = ConnectionId.None;
@@ -310,6 +349,7 @@ public sealed class NetClient : NetEndpoint
             _net.Flush();
         }
         _net.Manager.Stop();
+        _net.Secure?.Clear();
         State = NetClientState.Disconnected;
     }
 
@@ -327,12 +367,24 @@ public sealed class NetClient : NetEndpoint
         }
         catch (Exception e) when (e is ArgumentException or System.Net.Sockets.SocketException)
         {
+            if (TryNextTokenServer($"couldn't resolve '{address}'")) return;
             EndConnection(DisconnectCause.ConnectionFailed, $"Couldn't resolve '{address}'.", deferEvent: false);
             return;
         }
 
+        // A token connection needs the secure layer; a plain one runs without (no per-packet copy). Switching
+        // reopens the socket, which only happens when the kind of connection changes.
+        if (_net.UseSecureLayer != (_token != null))
+        {
+            _net.Manager!.Stop();
+            _net.UseSecureLayer = _token != null;
+            if (!_net.Start(0)) throw new InvalidOperationException("NetClient couldn't open a UDP socket.");
+        }
+        // A new connection starts a new session: forget the previous one's keys (its disconnect is long sent).
+        _net.Secure?.Clear();
+        if (_token != null) _net.Secure!.SetSession(endPoint, _token.ClientToServerKey, _token.ServerToClientKey);
         var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, ProtocolHash(), ProtocolCount);
-        handshake.Write(SendBuffer);
+        handshake.Write(SendBuffer, _token);
         _peer = _net.Manager!.Connect(endPoint, SendBuffer.Span);
         if (_peer == null)
         {
@@ -375,7 +427,21 @@ public sealed class NetClient : NetEndpoint
             cause = DisconnectCause.ConnectionFailed;
         var reason = Transport.DecodeReason(info);
         if (reason.Length == 0) reason = DefaultReason(cause, server: false);
+        if (ConnectionId == ConnectionId.None && TryNextTokenServer(reason)) return;
         EndConnection(cause, reason, deferEvent: false);
+    }
+
+    /// <summary>With a token, moves on to its next server after a failed attempt; false when none is left.</summary>
+    private bool TryNextTokenServer(string failure)
+    {
+        if (_token == null || _tokenServer + 1 >= _token.ServerAddresses.Count) return false;
+        var failed = _token.ServerAddresses[_tokenServer++];
+        var next = _token.ServerAddresses[_tokenServer];
+        if (!NetAddress.TryParse(next, out var host, out var port)) return TryNextTokenServer($"bad address '{next}'");
+        Log.LogInformation("Couldn't connect to {Failed} ({Reason}); trying {Next}", failed, failure, next);
+        _peer = null;
+        _pendingConnect = (host, port);
+        return true;
     }
 
     private void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data)
@@ -427,6 +493,12 @@ public sealed class NetClient : NetEndpoint
         : Transport(() => client.Now, client._config.DisconnectTimeout, client._config.SimulateLatencyMs, client._config.SimulatePacketLoss,
             client._config.MaxReliableMessageBytes)
     {
+        /// <summary>Whether the socket is (re)opened with the secure layer: for token connections only.</summary>
+        public bool UseSecureLayer;
+
+        protected override LiteNetLib.Layers.PacketLayerBase? CreateLayer(double packetLoss) =>
+            UseSecureLayer ? new SecureLayer(isServer: false, packetLoss) : base.CreateLayer(packetLoss);
+
         protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => client.HandlePacket(peer, data);
 
         public override void OnConnectionRequest(LiteConnectionRequest request) => client.OnConnectionRequest(request);

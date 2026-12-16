@@ -1,0 +1,610 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Yeti.Net;
+
+/// <summary>
+/// The 32-byte private key shared by a game's login service and its game servers (D-024). Connect tokens are sealed
+/// with it, so anyone holding it can mint tokens: keep it out of source control, logs and client builds.
+/// </summary>
+/// <remarks>
+/// <see cref="ToString"/> never shows the key. Provision it with <see cref="Generate"/> + <see cref="ToBase64"/> once,
+/// then load it on every server from an environment variable or a secret file with <see cref="Load"/>.
+/// </remarks>
+public sealed class NetSecurityKey
+{
+    /// <summary>Key length in bytes.</summary>
+    public const int Size = 32;
+
+    private readonly byte[] _bytes;
+
+    private NetSecurityKey(byte[] bytes) => _bytes = bytes;
+
+    internal ReadOnlySpan<byte> Bytes => _bytes;
+
+    /// <summary>A new random key from the OS's cryptographic random number generator.</summary>
+    public static NetSecurityKey Generate() => new(RandomNumberGenerator.GetBytes(Size));
+
+    /// <summary>Parses a key written by <see cref="ToBase64"/>.</summary>
+    /// <exception cref="FormatException">Not base64, or not 32 bytes.</exception>
+    public static NetSecurityKey FromBase64(string base64)
+    {
+        ArgumentNullException.ThrowIfNull(base64);
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(base64.Trim());
+        }
+        catch (FormatException)
+        {
+            throw new FormatException("The network key isn't valid base64.");
+        }
+        if (bytes.Length != Size) throw new FormatException($"The network key must be {Size} bytes; this one is {bytes.Length}.");
+        return new NetSecurityKey(bytes);
+    }
+
+    /// <summary>
+    /// Loads a key from <paramref name="source"/>: <c>env:NAME</c> reads the environment variable NAME,
+    /// <c>file:PATH</c> reads a file (e.g. a Docker secret at <c>/run/secrets/...</c>), anything else is the base64
+    /// key itself. Error messages never contain the key.
+    /// </summary>
+    /// <exception cref="FormatException">The variable or file is missing or doesn't hold a valid key.</exception>
+    public static NetSecurityKey Load(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source.StartsWith("env:", StringComparison.Ordinal))
+        {
+            var name = source[4..];
+            var value = Environment.GetEnvironmentVariable(name);
+            if (string.IsNullOrWhiteSpace(value)) throw new FormatException($"Environment variable {name} isn't set.");
+            return FromBase64(value);
+        }
+        if (source.StartsWith("file:", StringComparison.Ordinal))
+        {
+            var path = source[5..];
+            if (!File.Exists(path)) throw new FormatException($"Key file '{path}' doesn't exist.");
+            return FromBase64(File.ReadAllText(path));
+        }
+        return FromBase64(source);
+    }
+
+    /// <summary>The key as base64, for provisioning secrets. Never log it.</summary>
+    public string ToBase64() => Convert.ToBase64String(_bytes);
+
+    /// <summary>Always "NetSecurityKey(redacted)": the key never ends up in logs by accident.</summary>
+    public override string ToString() => "NetSecurityKey(redacted)";
+}
+
+/// <summary>How a <see cref="NetServer"/> admits clients (<see cref="NetServerConfig.Security"/>).</summary>
+public sealed class NetSecurity
+{
+    private NetSecurity(NetSecurityKey? key, string[] addresses)
+    {
+        Key = key;
+        ServerAddresses = addresses;
+    }
+
+    /// <summary>
+    /// Development only: any client that passes the handshake connects with a plain address, and traffic is not
+    /// encrypted. The server logs a warning at startup.
+    /// </summary>
+    public static NetSecurity None { get; } = new(null, []);
+
+    /// <summary>
+    /// Only clients with a valid connect token from the game's login service connect, and every packet of their
+    /// session is encrypted and authenticated. <paramref name="serverAddresses"/> are this server's public
+    /// <c>host:port</c> addresses, compared (case-insensitively) with the addresses in each token.
+    /// </summary>
+    public static NetSecurity Tokens(NetSecurityKey key, params IReadOnlyList<string> serverAddresses)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(serverAddresses);
+        if (serverAddresses.Count == 0) throw new ArgumentException("Give at least one public host:port address of this server.", nameof(serverAddresses));
+        foreach (var a in serverAddresses)
+            if (!NetAddress.TryParse(a, out _, out _))
+                throw new ArgumentException($"'{a}' isn't a host:port address.", nameof(serverAddresses));
+        return new NetSecurity(key, serverAddresses.Select(a => a.Trim()).ToArray());
+    }
+
+    /// <summary>Whether clients need connect tokens (and sessions are encrypted).</summary>
+    public bool RequiresTokens => Key != null;
+
+    /// <summary>The public addresses tokens must name; empty for <see cref="None"/>.</summary>
+    public IReadOnlyList<string> ServerAddresses { get; }
+
+    internal NetSecurityKey? Key { get; }
+
+    /// <inheritdoc />
+    public override string ToString() => RequiresTokens ? $"Tokens({string.Join(", ", ServerAddresses)})" : "None";
+}
+
+/// <summary>What <see cref="NetServer"/> does when a user connects while already connected.</summary>
+public enum DuplicateUserPolicy : byte
+{
+    /// <summary>Accept the new connection and disconnect the old one ("Signed in from another connection.").</summary>
+    KickOld,
+
+    /// <summary>Reject the new connection ("This account is already connected.").</summary>
+    RejectNew,
+}
+
+/// <summary>The authenticated identity of a connection (<see cref="NetServer.GetUser"/>).</summary>
+public readonly struct NetUser
+{
+    /// <summary>Creates a user.</summary>
+    public NetUser(ulong userId, ReadOnlyMemory<byte> userData)
+    {
+        UserId = userId;
+        UserData = userData;
+    }
+
+    /// <summary>The id the login service put in the connect token; 0 without tokens (<see cref="NetSecurity.None"/>).</summary>
+    public ulong UserId { get; }
+
+    /// <summary>Up to 256 bytes the login service put in the token (e.g. a display name or entitlements); empty without tokens.</summary>
+    public ReadOnlyMemory<byte> UserData { get; }
+}
+
+/// <summary>
+/// A connect token (D-024): issued by a login service with <see cref="ConnectTokenIssuer"/>, handed to the client over
+/// HTTPS, and passed to <see cref="NetClient.Connect(ConnectToken)"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Layout</b> (little-endian). Public header: format version (1 byte), game/protocol hash (8), created and expiry
+/// times (Unix seconds, 8 + 8), AEAD nonce (12), server address count (1) and addresses (length-prefixed UTF-8).
+/// Then the client-to-server and server-to-client session keys (32 + 32), and the private part: ChaCha20-Poly1305
+/// under the server key, with the public header as associated data, sealing the token id (8), user id (8), both
+/// session keys (64) and the user data (2 + ≤256), followed by the 16-byte tag.
+/// </para>
+/// <para>
+/// <b>Secrecy.</b> <see cref="ToBytes"/> contains the session keys in the clear, so the token is a secret of its
+/// client: deliver it only over HTTPS and never log it. The client sends the server only the public header and the
+/// sealed part, never the keys.
+/// </para>
+/// </remarks>
+public sealed class ConnectToken
+{
+    internal const byte FormatVersion = 1;
+    internal const int KeySize = 32;
+    internal const int NonceSize = 12;
+    internal const int TagSize = 16;
+    internal const int MaxAddresses = 8;
+    internal const int PrivateFixedSize = 8 + 8 + KeySize * 2 + 2;
+
+    internal readonly byte[] Header;
+    internal readonly byte[] ClientToServerKey;
+    internal readonly byte[] ServerToClientKey;
+    internal readonly byte[] Sealed;
+
+    internal ConnectToken(byte[] header, byte[] c2s, byte[] s2c, byte[] sealedPart)
+    {
+        Header = header;
+        ClientToServerKey = c2s;
+        ServerToClientKey = s2c;
+        Sealed = sealedPart;
+        var h = TokenHeader.Parse(header);
+        GameHash = h.GameHash;
+        CreatedAt = DateTimeOffset.FromUnixTimeSeconds(h.Created);
+        ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(h.Expires);
+        ServerAddresses = h.Addresses;
+    }
+
+    /// <summary>When the login service issued the token.</summary>
+    public DateTimeOffset CreatedAt { get; }
+
+    /// <summary>When servers stop accepting the token.</summary>
+    public DateTimeOffset ExpiresAt { get; }
+
+    /// <summary>The servers the token is valid for, as <c>host:port</c>, in the order the client tries them.</summary>
+    public IReadOnlyList<string> ServerAddresses { get; }
+
+    internal ulong GameHash { get; }
+
+    /// <summary>Serializes the whole token, session keys included: a secret of the client.</summary>
+    public byte[] ToBytes()
+    {
+        var bytes = new byte[Header.Length + KeySize * 2 + 2 + Sealed.Length];
+        var span = bytes.AsSpan();
+        Header.CopyTo(span);
+        span = span[Header.Length..];
+        ClientToServerKey.CopyTo(span);
+        ServerToClientKey.CopyTo(span[KeySize..]);
+        span = span[(KeySize * 2)..];
+        BinaryPrimitives.WriteUInt16LittleEndian(span, (ushort)Sealed.Length);
+        Sealed.CopyTo(span[2..]);
+        return bytes;
+    }
+
+    /// <summary><see cref="ToBytes"/> as base64, e.g. for a JSON response.</summary>
+    public string ToBase64() => Convert.ToBase64String(ToBytes());
+
+    /// <summary>Parses a token written by <see cref="ToBytes"/>. Doesn't check the seal (only servers can).</summary>
+    /// <exception cref="FormatException">Not a connect token.</exception>
+    public static ConnectToken FromBytes(ReadOnlySpan<byte> bytes)
+    {
+        try
+        {
+            var headerLength = TokenHeader.Measure(bytes);
+            var r = new NetReader(bytes[headerLength..]);
+            var c2s = r.ReadBytes(KeySize).ToArray();
+            var s2c = r.ReadBytes(KeySize).ToArray();
+            var sealedLength = r.ReadUInt16();
+            if (sealedLength < PrivateFixedSize + TagSize || sealedLength > PrivateFixedSize + ConnectTokenIssuer.MaxUserDataBytes + TagSize)
+                throw new InvalidDataException("Bad sealed length.");
+            var sealedPart = r.ReadBytes(sealedLength).ToArray();
+            if (r.Remaining != 0) throw new InvalidDataException("Trailing bytes.");
+            return new ConnectToken(bytes[..headerLength].ToArray(), c2s, s2c, sealedPart);
+        }
+        catch (InvalidDataException e)
+        {
+            throw new FormatException("Not a valid connect token: " + e.Message);
+        }
+    }
+
+    /// <summary>Parses <see cref="ToBase64"/>.</summary>
+    /// <exception cref="FormatException">Not base64, or not a connect token.</exception>
+    public static ConnectToken FromBase64(string base64)
+    {
+        ArgumentNullException.ThrowIfNull(base64);
+        return FromBytes(Convert.FromBase64String(base64.Trim()));
+    }
+
+    /// <summary>What the client sends in its connect request: the public header and the sealed part, no keys.</summary>
+    internal void WriteRequest(ref NetWriter w)
+    {
+        w.Write((ushort)(Header.Length + 2 + Sealed.Length));
+        w.Write(Header);
+        w.Write((ushort)Sealed.Length);
+        w.Write(Sealed);
+    }
+
+    /// <summary>Shows the expiry and servers only; never the keys.</summary>
+    public override string ToString() => $"ConnectToken(expires {ExpiresAt:u}, servers {string.Join(", ", ServerAddresses)})";
+}
+
+/// <summary>The parsed public header of a connect token.</summary>
+internal readonly record struct TokenHeader(byte Version, ulong GameHash, long Created, long Expires, int NonceOffset, string[] Addresses)
+{
+    public static int Measure(ReadOnlySpan<byte> bytes)
+    {
+        var r = new NetReader(bytes);
+        r.ReadBytes(1 + 8 + 8 + 8 + ConnectToken.NonceSize);
+        var count = r.ReadByte();
+        if (count is 0 or > ConnectToken.MaxAddresses) throw new InvalidDataException("Bad server address count.");
+        for (var i = 0; i < count; i++) r.ReadBytes(r.ReadByte());
+        return bytes.Length - r.Remaining;
+    }
+
+    public static TokenHeader Parse(ReadOnlySpan<byte> header)
+    {
+        var r = new NetReader(header);
+        var version = r.ReadByte();
+        var hash = r.ReadUInt64();
+        var created = r.ReadInt64();
+        var expires = r.ReadInt64();
+        var nonceOffset = header.Length - r.Remaining;
+        r.ReadBytes(ConnectToken.NonceSize);
+        var count = r.ReadByte();
+        if (count is 0 or > ConnectToken.MaxAddresses) throw new InvalidDataException("Bad server address count.");
+        var addresses = new string[count];
+        for (var i = 0; i < count; i++)
+            addresses[i] = Encoding.UTF8.GetString(r.ReadBytes(r.ReadByte()));
+        return new TokenHeader(version, hash, created, expires, nonceOffset, addresses);
+    }
+
+    /// <summary>
+    /// Whether the header (as sent, unparsed) names <paramref name="address"/>; allocation-free. Compares
+    /// ASCII case-insensitively, like host names.
+    /// </summary>
+    public static bool Names(ReadOnlySpan<byte> header, ReadOnlySpan<byte> address)
+    {
+        var r = new NetReader(header);
+        r.ReadBytes(1 + 8 + 8 + 8 + ConnectToken.NonceSize);
+        var count = r.ReadByte();
+        for (var i = 0; i < count; i++)
+            if (Ascii.EqualsIgnoreCase(r.ReadBytes(r.ReadByte()), address)) return true;
+        return false;
+    }
+}
+
+/// <summary>
+/// Issues connect tokens (D-024). For login services: it uses only the BCL (ChaCha20-Poly1305 from
+/// System.Security.Cryptography), no transport, and is safe to call from concurrent requests.
+/// </summary>
+public sealed class ConnectTokenIssuer
+{
+    /// <summary>The most user data a token carries.</summary>
+    public const int MaxUserDataBytes = 256;
+
+    /// <summary>The longest a token request may be on the wire (it must fit the unfragmented connect packet).</summary>
+    internal const int MaxRequestBytes = 800;
+
+    private readonly NetSecurityKey _key;
+    private readonly TimeProvider _time;
+
+    /// <summary>Creates an issuer that seals tokens with <paramref name="key"/>.</summary>
+    /// <param name="key">The key the game servers are configured with.</param>
+    /// <param name="time">The clock for creation and expiry times; the system clock by default.</param>
+    /// <exception cref="PlatformNotSupportedException">This OS has no ChaCha20-Poly1305.</exception>
+    public ConnectTokenIssuer(NetSecurityKey key, TimeProvider? time = null)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        Crypto.EnsureSupported();
+        _key = key;
+        _time = time ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    /// Issues a token for <paramref name="userId"/>, valid for <paramref name="lifetime"/> (about 30–60 s: just long
+    /// enough to connect) on the servers <paramref name="serverAddresses"/> (public <c>host:port</c>, tried in order).
+    /// <paramref name="gameId"/> and <paramref name="protocolVersion"/> must match the servers' config.
+    /// </summary>
+    /// <exception cref="ArgumentException">User data over 256 bytes, no or bad addresses (at most 8), a non-positive
+    /// lifetime, a bad game id, or a token too large for the connect packet.</exception>
+    public ConnectToken Create(ulong userId, ReadOnlySpan<byte> userData, IReadOnlyList<string> serverAddresses, TimeSpan lifetime,
+        string gameId, int protocolVersion)
+    {
+        ArgumentNullException.ThrowIfNull(serverAddresses);
+        if (userData.Length > MaxUserDataBytes) throw new ArgumentException($"User data is {userData.Length} bytes; the most is {MaxUserDataBytes}.", nameof(userData));
+        if (serverAddresses.Count is 0 or > ConnectToken.MaxAddresses) throw new ArgumentException($"Give 1–{ConnectToken.MaxAddresses} server addresses.", nameof(serverAddresses));
+        if (lifetime <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(lifetime), "The lifetime must be positive.");
+        Wire.ValidateGameId(gameId, nameof(gameId));
+
+        var now = _time.GetUtcNow().ToUnixTimeSeconds();
+        var header = new ByteBuffer();
+        var w = new NetWriter(header);
+        w.Write(ConnectToken.FormatVersion);
+        w.Write(TokenCrypto.GameHash(gameId, protocolVersion));
+        w.Write(now);
+        w.Write(now + (long)Math.Ceiling(lifetime.TotalSeconds));
+        RandomNumberGenerator.Fill(header.Reserve(ConnectToken.NonceSize));
+        w.Write((byte)serverAddresses.Count);
+        foreach (var address in serverAddresses)
+        {
+            if (!NetAddress.TryParse(address, out _, out _)) throw new ArgumentException($"'{address}' isn't a host:port address.", nameof(serverAddresses));
+            var bytes = Encoding.UTF8.GetBytes(address.Trim());
+            if (bytes.Length > 255) throw new ArgumentException($"'{address}' is too long.", nameof(serverAddresses));
+            w.Write((byte)bytes.Length);
+            w.Write(bytes);
+        }
+        var headerBytes = header.Span.ToArray();
+
+        var c2s = RandomNumberGenerator.GetBytes(ConnectToken.KeySize);
+        var s2c = RandomNumberGenerator.GetBytes(ConnectToken.KeySize);
+        var plain = new byte[ConnectToken.PrivateFixedSize + userData.Length];
+        var p = plain.AsSpan();
+        BinaryPrimitives.WriteUInt64LittleEndian(p, BinaryPrimitives.ReadUInt64LittleEndian(RandomNumberGenerator.GetBytes(8))); // token id
+        BinaryPrimitives.WriteUInt64LittleEndian(p[8..], userId);
+        c2s.CopyTo(p[16..]);
+        s2c.CopyTo(p[(16 + ConnectToken.KeySize)..]);
+        BinaryPrimitives.WriteUInt16LittleEndian(p[(16 + ConnectToken.KeySize * 2)..], (ushort)userData.Length);
+        userData.CopyTo(p[ConnectToken.PrivateFixedSize..]);
+
+        var sealedPart = new byte[plain.Length + ConnectToken.TagSize];
+        var nonce = headerBytes.AsSpan(1 + 8 + 8 + 8, ConnectToken.NonceSize);
+        using (var aead = new ChaCha20Poly1305(_key.Bytes))
+            aead.Encrypt(nonce, plain, sealedPart.AsSpan(0, plain.Length), sealedPart.AsSpan(plain.Length), headerBytes);
+        CryptographicOperations.ZeroMemory(plain);
+
+        var token = new ConnectToken(headerBytes, c2s, s2c, sealedPart);
+        if (2 + headerBytes.Length + 2 + sealedPart.Length > MaxRequestBytes)
+            throw new ArgumentException("The token is too large for a connect packet; use fewer or shorter server addresses or less user data.");
+        return token;
+    }
+}
+
+/// <summary>What a valid token grants a connection.</summary>
+internal sealed record TokenGrant(ulong TokenId, ulong UserId, byte[] UserData, byte[] ClientToServerKey, byte[] ServerToClientKey, long Expires);
+
+/// <summary>Validates connect tokens on a server: allocation-light, before any per-connection state exists.</summary>
+internal sealed class TokenValidator : IDisposable
+{
+    /// <summary>How far a token's creation time may be in the future (clock skew between login service and server).</summary>
+    public const long MaxSkewSeconds = 10;
+
+    /// <summary>Token ids remembered against replay. Each entry is kept until its token expires.</summary>
+    public const int ReplayCapacity = 16384;
+
+    private readonly ChaCha20Poly1305 _aead;
+    private readonly ulong _gameHash;
+    private readonly byte[][] _addresses;
+    private readonly ReplayCache _replay = new(ReplayCapacity);
+
+    public TokenValidator(NetSecurity security, string gameId, int protocolVersion)
+    {
+        Crypto.EnsureSupported();
+        _aead = new ChaCha20Poly1305(security.Key!.Bytes);
+        _gameHash = TokenCrypto.GameHash(gameId, protocolVersion);
+        _addresses = security.ServerAddresses.Select(Encoding.UTF8.GetBytes).ToArray();
+    }
+
+    /// <summary>Evictions of unexpired token ids because the replay cache was full (each one weakens replay protection).</summary>
+    public long ReplayEvictions => _replay.Evictions;
+
+    /// <summary>
+    /// Checks a token request. Returns null and the grant if valid; otherwise the precise reason, for the server
+    /// log only. Doesn't record the token: call <see cref="Consume"/> once the connection is accepted.
+    /// </summary>
+    public string? Validate(ReadOnlySpan<byte> request, long now, out TokenGrant? grant)
+    {
+        grant = null;
+        ReadOnlySpan<byte> header, sealedPart;
+        try
+        {
+            var r = new NetReader(request);
+            var headerLength = TokenHeader.Measure(request);
+            header = r.ReadBytes(headerLength);
+            sealedPart = r.ReadBytes(r.ReadUInt16());
+            if (r.Remaining != 0) return "malformed token (trailing bytes)";
+        }
+        catch (InvalidDataException)
+        {
+            return "malformed token";
+        }
+        if (header[0] != ConnectToken.FormatVersion) return $"unknown token format {header[0]}";
+        if (BinaryPrimitives.ReadUInt64LittleEndian(header[1..]) != _gameHash) return "token is for another game id or protocol version";
+        var created = BinaryPrimitives.ReadInt64LittleEndian(header[9..]);
+        var expires = BinaryPrimitives.ReadInt64LittleEndian(header[17..]);
+        if (expires <= now) return $"token expired {now - expires} s ago";
+        if (created > now + MaxSkewSeconds) return $"token created {created - now} s in the future (clock skew?)";
+        var plainLength = sealedPart.Length - ConnectToken.TagSize;
+        if (plainLength < ConnectToken.PrivateFixedSize || plainLength > ConnectToken.PrivateFixedSize + ConnectTokenIssuer.MaxUserDataBytes)
+            return "malformed token (sealed length)";
+
+        Span<byte> plain = stackalloc byte[ConnectToken.PrivateFixedSize + ConnectTokenIssuer.MaxUserDataBytes];
+        plain = plain[..plainLength];
+        try
+        {
+            _aead.Decrypt(header.Slice(25, ConnectToken.NonceSize), sealedPart[..plainLength], sealedPart[plainLength..], plain, header);
+        }
+        catch (AuthenticationTagMismatchException)
+        {
+            return "token failed authentication (forged, tampered with, or sealed with another key)";
+        }
+
+        try
+        {
+            var named = false;
+            foreach (var address in _addresses)
+                named |= TokenHeader.Names(header, address);
+            if (!named) return "token isn't issued for this server's addresses";
+
+            var tokenId = BinaryPrimitives.ReadUInt64LittleEndian(plain);
+            if (_replay.Contains(tokenId, now)) return "token already used (replay)";
+            var userDataLength = BinaryPrimitives.ReadUInt16LittleEndian(plain[(16 + ConnectToken.KeySize * 2)..]);
+            if (ConnectToken.PrivateFixedSize + userDataLength != plainLength) return "malformed token (user data length)";
+            grant = new TokenGrant(
+                tokenId,
+                BinaryPrimitives.ReadUInt64LittleEndian(plain[8..]),
+                plain[ConnectToken.PrivateFixedSize..].ToArray(),
+                plain.Slice(16, ConnectToken.KeySize).ToArray(),
+                plain.Slice(16 + ConnectToken.KeySize, ConnectToken.KeySize).ToArray(),
+                expires);
+            return null;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
+    }
+
+    /// <summary>Marks the token as used, so it can't connect again before it expires.</summary>
+    public void Consume(TokenGrant grant, long now) => _replay.Add(grant.TokenId, grant.Expires, now);
+
+    public void Dispose() => _aead.Dispose();
+}
+
+/// <summary>
+/// Token ids seen recently, each kept until its token expires. Fixed capacity: when full, the oldest entry is
+/// evicted (and counted), so memory never grows however many tokens arrive.
+/// </summary>
+internal sealed class ReplayCache(int capacity)
+{
+    private readonly Dictionary<ulong, long> _expiry = new(capacity);
+    private readonly ulong[] _order = new ulong[capacity]; // insertion order, a ring
+    private int _head;
+    private int _count;
+
+    public long Evictions { get; private set; }
+
+    public int Count => _count;
+
+    public bool Contains(ulong tokenId, long now)
+    {
+        Purge(now);
+        return _expiry.ContainsKey(tokenId);
+    }
+
+    public void Add(ulong tokenId, long expires, long now)
+    {
+        Purge(now);
+        if (_expiry.ContainsKey(tokenId)) return;
+        if (_count == capacity)
+        {
+            _expiry.Remove(_order[_head]);
+            _head = (_head + 1) % capacity;
+            _count--;
+            Evictions++;
+        }
+        _order[(_head + _count) % capacity] = tokenId;
+        _count++;
+        _expiry[tokenId] = expires;
+    }
+
+    /// <summary>Drops expired entries from the oldest end (tokens expire roughly in insertion order).</summary>
+    private void Purge(long now)
+    {
+        while (_count > 0 && (!_expiry.TryGetValue(_order[_head], out var expires) || expires <= now))
+        {
+            _expiry.Remove(_order[_head]);
+            _head = (_head + 1) % capacity;
+            _count--;
+        }
+    }
+}
+
+internal static class TokenCrypto
+{
+    /// <summary>FNV-1a 64 over the UTF-8 game id, a zero byte and the protocol version: binds a token to one game build.</summary>
+    public static ulong GameHash(string gameId, int protocolVersion)
+    {
+        var hash = 14695981039346656037UL;
+        foreach (var b in Encoding.UTF8.GetBytes(gameId)) hash = (hash ^ b) * 1099511628211UL;
+        hash = (hash ^ 0) * 1099511628211UL;
+        for (var i = 0; i < 4; i++) hash = (hash ^ (byte)(protocolVersion >> (8 * i))) * 1099511628211UL;
+        return hash;
+    }
+}
+
+internal static class Crypto
+{
+    public static void EnsureSupported()
+    {
+        if (!ChaCha20Poly1305.IsSupported)
+            throw new PlatformNotSupportedException("Secure connections need ChaCha20-Poly1305, which this OS's crypto library doesn't provide (Windows 10+, or OpenSSL 1.1+ on Linux).");
+    }
+}
+
+/// <summary><c>host:port</c> parsing (<c>[v6]:port</c> for IPv6 literals).</summary>
+internal static class NetAddress
+{
+    public static bool TryParse(string? text, out string host, out int port)
+    {
+        host = "";
+        port = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        text = text.Trim();
+        var colon = text.LastIndexOf(':');
+        if (colon <= 0 || !int.TryParse(text.AsSpan(colon + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535)
+            return false;
+        host = text[..colon];
+        if (host.StartsWith('[') && host.EndsWith(']')) host = host[1..^1];
+        else if (host.Contains(':')) return false; // an IPv6 literal needs brackets
+        return host.Length > 0;
+    }
+}
+
+/// <summary>An endpoint as a value: IPv4 is mapped into IPv6 form, so both families compare equal.</summary>
+internal readonly record struct EndpointKey(ulong Hi, ulong Lo, int Port)
+{
+    public static EndpointKey From(IPEndPoint endPoint)
+    {
+        Span<byte> b = stackalloc byte[16];
+        b.Clear();
+        var address = endPoint.Address;
+        if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            b[10] = 0xFF;
+            b[11] = 0xFF;
+            address.TryWriteBytes(b[12..], out _);
+        }
+        else
+        {
+            address.TryWriteBytes(b, out _);
+        }
+        return new EndpointKey(BinaryPrimitives.ReadUInt64BigEndian(b), BinaryPrimitives.ReadUInt64BigEndian(b[8..]), endPoint.Port);
+    }
+}

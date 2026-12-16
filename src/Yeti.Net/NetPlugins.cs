@@ -52,7 +52,7 @@ public sealed class NetServerPlugin : IPlugin
 /// </summary>
 /// <remarks>
 /// With <see cref="NetClientConfig.Address"/> set, the client connects on the first frame; otherwise call
-/// <see cref="NetClient.Connect"/>. On app shutdown the client disconnects politely, so the server sees
+/// <see cref="NetClient.Connect(string, int)"/>. On app shutdown the client disconnects politely, so the server sees
 /// <see cref="DisconnectCause.Remote"/> at once instead of a timeout. An app can't be both server and client.
 /// </remarks>
 public sealed class NetClientPlugin : IPlugin

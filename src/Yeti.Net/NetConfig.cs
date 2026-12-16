@@ -48,6 +48,20 @@ public sealed record NetServerConfig
     public int MaxReliableMessageBytes { get; init; } = NetLimits.DefaultMaxReliableMessageBytes;
 
     /// <summary>
+    /// Who may connect (D-024). <see cref="NetSecurity.None"/> (the default, for development and LAN) accepts any
+    /// client with a plain address and doesn't encrypt; the server logs a warning. Production servers use
+    /// <see cref="NetSecurity.Tokens"/>: only clients with a valid connect token from the game's login service
+    /// connect, and every packet of their session is encrypted and authenticated.
+    /// </summary>
+    public NetSecurity Security { get; init; } = NetSecurity.None;
+
+    /// <summary>
+    /// What happens when a user id (from a connect token) connects while already connected. Default
+    /// <see cref="DuplicateUserPolicy.KickOld"/>. Ignored without tokens, where every user id is 0.
+    /// </summary>
+    public DuplicateUserPolicy DuplicateUserPolicy { get; init; } = DuplicateUserPolicy.KickOld;
+
+    /// <summary>
     /// Debugging only: extra milliseconds before each message this side receives becomes visible (0 = off). The delay
     /// adds to the round trip, so it shows up in <see cref="NetClient.Rtt"/> and <see cref="NetServer.GetRtt"/>.
     /// Order is preserved. The connection handshake itself isn't delayed.
@@ -66,7 +80,7 @@ public sealed record NetClientConfig
 {
     /// <summary>
     /// The server to connect to on the first frame (a host name or IP address), or null to stay disconnected until
-    /// <see cref="NetClient.Connect"/> is called.
+    /// <see cref="NetClient.Connect(string, int)"/> is called.
     /// </summary>
     public string? Address { get; init; }
 

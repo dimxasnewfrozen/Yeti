@@ -18,6 +18,7 @@
     <Project Path="samples/Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <Project Path="samples/Sandbox3D.Client/Sandbox3D.Client.csproj" />
     <Project Path="samples/Sandbox3D.Server/Sandbox3D.Server.csproj" />
+    <Project Path="samples/LoginService/LoginService.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Yeti.Benchmarks/Yeti.Benchmarks.csproj" />

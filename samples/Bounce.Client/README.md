@@ -48,13 +48,33 @@ Space (or the bottom face button) brakes. The HUD shows the connection state, ro
 - The full world (about 540 entities) costs roughly 270 KB/s per client at 20 snapshots/s. That is fine on a LAN;
   it's a stress demo, not a bandwidth budget.
 
+## Secure: login service and connect tokens
+
+A server started with `--key` only admits clients with a connect token from the login service (D-024), and encrypts
+every packet. Locally, with one key for both:
+
+```sh
+export YETI_NET_KEY=$(openssl rand -base64 32)       # PowerShell: see deploy/README.md
+dotnet run --project samples/LoginService             # http://localhost:5000, users demo/demo and demo2/demo2
+dotnet run --project samples/Bounce.Server -- --key env
+cd samples/Bounce.Client
+dotnet run -- --login http://localhost:5000 --user demo --password demo
+```
+
+Without `YETI_NET_KEY`, the login service generates a development key, saves it in the temp folder and logs the
+path: start the server with `--key file:<that path>`. `--connect` against a secure server is rejected with "This
+server requires a connect token from the game's login service."; the server log names each player's user id.
+
 ## Command line
 
 | Flag | Where | What |
 |---|---|---|
 | `--smoke <s>` | client | Screenshot after `s` seconds, then exit: `bounce-smoke.png` offline, `bounce-smoke-<client id>.png` networked |
 | `--smoke-pause` | client, offline | Also pause at 1 s |
-| `--connect host[:port]` | client | Play networked against a server |
+| `--connect host[:port]` | client | Play networked against a server without security |
+| `--login <url>`, `--user <u>`, `--password <p>` | client | Sign in at a login service and connect with its token (default user demo/demo) |
 | `--latency <ms>`, `--loss <0..1>` | client, networked | Simulated latency / packet loss |
 | `--ticks <n>` | server | Exit after `n` fixed ticks |
 | `--port <p>` | server | UDP port (default 7777) |
+| `--key <base64\|env\|env:NAME\|file:PATH>` | server | Require connect tokens sealed with this key; `env` reads `YETI_NET_KEY` |
+| `--public <host:port>` | server, with `--key` | The address tokens must name (default `127.0.0.1:<port>`; repeatable) |
