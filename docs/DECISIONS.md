@@ -97,4 +97,4 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - **Unknown names** are skipped and logged once, so servers can load scenes saved by clients.
 - **Spawned instances don't track their scene:** a hot reload only affects later spawns.
 - **Not saved:** `WorldMatrix` and `RenderMatrix` are transient. `PreviousTransform*` is saved as a marker and reset on spawn. `SpriteAnimator` is transient, because clip ids exist only at runtime; saving clips by name is a follow-up.
-- **Asset lifetime (M4 review):** a loaded scene holds references to its assets. Instances don't. Keep a prefab or scene loaded (don't `Release` it) for as long as its instances exist, the way Unity and Godot hold prefab assets. `SpawnAll` spawns a multi-root scene without a wrapping root.
+- **Asset lifetime (M4 review):** a loaded scene holds references to its assets. Instances don't. Keep a prefab or scene loaded (don't `Release` it) for as long as its instances exist, the way Unity and Godot hold prefab assets. `SpawnAll` spawns a multi-root scene without a wrapping root. Two scenes that refer to each other keep each other loaded; that cycle isn't detected.

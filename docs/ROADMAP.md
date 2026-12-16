@@ -60,9 +60,19 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Physics3D: a body sleeping on a static whose mask changes so they no longer collide reports End but stays asleep (wake the bodies overlapping it)
 - [ ] The Sandbox3D client spawns shots in `Update`; netcode samples must use fixed-step commands
 
-## M4: Assets and scenes
-- [ ] Asset handles, reference-counted caches, async loading, hot reload in Debug (core + client loaders)
-- [ ] Scene and prefab JSON serialization (core)
+## M4: Assets and scenes ✅ (branch `m4-assets-scenes`, awaiting merge approval)
+- [x] `AssetServer`: async two-stage loading, refcounts and pins, events, Debug hot reload with dependencies, virtual `yeti:` paths; Tiled on it (core; D-021)
+- [x] Client textures, fonts, models and meshes on it; missing-texture checker; hot reload of PNG and glTF (client)
+- [x] Scenes and prefabs as JSON: asset references stored as paths, entity references remapped, unknown names skipped, `Spawn`/`SpawnAll` (core; D-022)
+- [x] Samples: Platformer coin prefab and relative asset paths; Sandbox3D save (F5) / load (F9) and ball prefab (tools)
+- [x] One qa pass: 66 tests, plus review fixes (self-referencing scenes, the asset-lifetime rule, `InvalidDataException`, tile texture leak, canonical mesh paths) (qa)
+
+**M4 follow-ups (not blocking):**
+- [ ] Human check: edit `player.png` or `tiles.png` while the Platformer runs (Debug) and watch it swap in; press F5/F9 in Sandbox3D
+- [ ] Save sprite clips by name in scenes, so `SpriteAnimator` can be saved
+- [ ] Arrays/lists in scene components
+- [ ] Hot reload watches `<bin>/assets`; add a dev-time Root override pointing at the source folder
+- [ ] A map that is released without being reloaded keeps its tile-texture references until shutdown
 
 ## M5: Networking
 - [ ] Yeti.Net: LiteNetLib transport, handshake and protocol version, tick sync (net)
