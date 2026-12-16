@@ -142,11 +142,12 @@ internal abstract class RenderableKind<TPayload> : RenderableKind
 }
 
 /// <summary>
-/// Draws the world through each camera in <see cref="Phase.Render"/>: gathers every registered
-/// <see cref="RenderableKind"/> once, then per camera culls by layer mask and view bounds, sorts, draws, and replays
-/// the world-space <see cref="Graphics.Draw"/> commands.
+/// Draws the world through each camera, 2D and 3D in one order, in <see cref="Phase.Render"/>: gathers every registered
+/// <see cref="RenderableKind"/> once, then per 2D camera culls by layer mask and view bounds, sorts, draws, and replays
+/// the world-space <see cref="Graphics.Draw"/> commands. 3D cameras are drawn by <see cref="Renderer3D"/>, which gathers
+/// once per frame if any 3D camera exists.
 /// </summary>
-internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds) : GameSystem
+internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D renderer3D) : GameSystem
 {
     private readonly RenderQueue _queue = new();
     private RenderItem[] _visible = new RenderItem[256];
@@ -162,6 +163,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             _kinds[i].Id = i;
             _kinds[i].Attach(App);
         }
+        renderer3D.Attach(App);
     }
 
     protected override void OnUpdate()
@@ -171,8 +173,21 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             kind.Gather(_queue);
 
         var viewCount = cameras.Collect(ref _views);
+        var gathered3D = false;
         for (var v = 0; v < viewCount; v++)
-            DrawView(in _views[v]);
+        {
+            if (!_views[v].Is3D)
+            {
+                DrawView(in _views[v]);
+                continue;
+            }
+            if (!gathered3D)
+            {
+                renderer3D.Gather();
+                gathered3D = true;
+            }
+            renderer3D.DrawView(in _views[v], draw);
+        }
     }
 
     private void DrawView(in CameraView view)

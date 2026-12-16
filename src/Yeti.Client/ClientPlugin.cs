@@ -9,11 +9,13 @@ namespace Yeti.Client;
 /// </summary>
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
-/// <see cref="Textures"/>, <see cref="Fonts"/> and <see cref="SpriteAnimations"/>, and the keyboard/mouse/gamepad backend
+/// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>
+/// and <see cref="Lighting"/>, and the keyboard/mouse/gamepad backend
 /// (<see cref="RaylibInputPlugin"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
 /// animation is last in <see cref="Phase.Update"/>, the camera
-/// pass (renderables plus world-space <see cref="Draw"/>) is last in <see cref="Phase.Render"/>, and
+/// pass (2D and 3D cameras in one order, each drawing its renderables plus world-space <see cref="Draw"/>) is last in
+/// <see cref="Phase.Render"/>, and
 /// <see cref="Draw.Screen"/> is replayed last in <see cref="Phase.RenderUI"/>, before overlays that are also appended
 /// at startup by plugins added later (such as the editor's).</para>
 /// </remarks>
@@ -33,22 +35,29 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var animations = app.Resources.Insert(new SpriteAnimations());
         var draw = app.Resources.Insert(new Draw(fonts));
         var cameras = app.Resources.Insert(new Cameras(app.World, win));
+        var meshes = app.Resources.Insert(new Meshes(win));
+        var models = app.Resources.Insert(new Models(win));
+        var lighting = app.Resources.Insert(new Lighting());
         app.Runner = new RaylibRunner(config, win, draw);
         app.AddPlugin(new RaylibInputPlugin());
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         RenderableKind[] kinds = [new TileLayerKind(), new RectKind(), new CircleKind(), new SpriteKind(), new TextKind()];
+        var renderer3D = new Renderer3D(lighting, [new MeshRendererKind(), new ModelRendererKind()]);
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations), SystemOrder.Final);
-            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds), SystemOrder.Final);
+            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
         // Registered here, so it runs after the shutdown callbacks of plugins added later (they may still hold handles).
         app.OnShutdown(_ =>
         {
+            renderer3D.Unload();
+            models.UnloadAll();
+            meshes.UnloadAll();
             fonts.UnloadAll();
             textures.UnloadAll();
         });

@@ -8,23 +8,83 @@ namespace Yeti.Graphics;
 /// Converts between screen and world coordinates. A resource added by <see cref="Client.ClientPlugin"/>.
 /// </summary>
 /// <remarks>
-/// The overloads without a camera use the main camera: the <see cref="Camera2D"/> entity with the lowest
+/// <para>The 2D overloads without a camera use the main 2D camera: the <see cref="Camera2D"/> entity with the lowest
 /// <see cref="Camera2D.Order"/>, or the default screen-space camera (an identity mapping) when there is none.
-/// Conversions use the cameras' <see cref="RenderMatrix"/>, i.e. what was last drawn.
+/// The 3D overloads (<see cref="ScreenRay(Vector2)"/>, <see cref="WorldToScreen(Vector3)"/>) use the main 3D camera: the
+/// <see cref="Camera3D"/> entity with the lowest <see cref="Camera3D.Order"/>, or, when there is none (or it has no
+/// <see cref="RenderMatrix"/> yet, before its first frame), a default <c>new Camera3D()</c> at the origin looking down -Z.</para>
+/// <para>Conversions use the cameras' <see cref="RenderMatrix"/>, i.e. what was last drawn.</para>
 /// </remarks>
 public sealed class Cameras
 {
     private readonly Window _window;
     private readonly Query<Camera2D, RenderMatrix> _query;
+    private readonly Query<Camera3D, RenderMatrix> _query3D;
 
     internal Cameras(World world, Window window)
     {
         _window = window;
         _query = world.Query<Camera2D, RenderMatrix>();
+        _query3D = world.Query<Camera3D, RenderMatrix>();
     }
 
-    /// <summary>The number of camera entities (entities with a <see cref="Camera2D"/> and a transform).</summary>
-    public int Count => _query.Count;
+    /// <summary>The number of camera entities, 2D and 3D (entities with a <see cref="Camera2D"/> or <see cref="Camera3D"/> and a transform).</summary>
+    public int Count => _query.Count + _query3D.Count;
+
+    /// <summary>Whether there is a 3D camera entity, so the 3D conversions can be used.</summary>
+    public bool Has3D => _query3D.Count > 0;
+
+    /// <summary>
+    /// The world-space ray through a screen point (pixels, top-left origin) of the main 3D camera, for picking. The
+    /// origin lies on the near plane; the direction is normalized.
+    /// </summary>
+    public (Vector3 Origin, Vector3 Direction) ScreenRay(Vector2 screen) => MainView3D().ScreenRay(screen);
+
+    /// <summary>The world-space ray through a screen point of <paramref name="camera"/>.</summary>
+    /// <exception cref="ArgumentException">The entity has no <see cref="Camera3D"/> and <see cref="RenderMatrix"/>.</exception>
+    public (Vector3 Origin, Vector3 Direction) ScreenRay(Entity camera, Vector2 screen) => ViewOf3D(camera).ScreenRay(screen);
+
+    /// <summary>
+    /// Maps a world point to screen pixels through the main 3D camera. A point behind the camera has no screen
+    /// position and gives <c>(NaN, NaN)</c>; use <see cref="TryWorldToScreen(Vector3, out Vector2)"/> to check.
+    /// </summary>
+    public Vector2 WorldToScreen(Vector3 world) =>
+        MainView3D().TryWorldToScreen(world, out var screen) ? screen : new Vector2(float.NaN);
+
+    /// <summary>Maps a world point to screen pixels through the main 3D camera; false if it is behind the camera.</summary>
+    public bool TryWorldToScreen(Vector3 world, out Vector2 screen) => MainView3D().TryWorldToScreen(world, out screen);
+
+    /// <summary>Maps a world point to screen pixels through <paramref name="camera"/>; <c>(NaN, NaN)</c> if behind it.</summary>
+    /// <exception cref="ArgumentException">The entity has no <see cref="Camera3D"/> and <see cref="RenderMatrix"/>.</exception>
+    public Vector2 WorldToScreen(Entity camera, Vector3 world) =>
+        ViewOf3D(camera).TryWorldToScreen(world, out var screen) ? screen : new Vector2(float.NaN);
+
+    private CameraView ViewOf3D(Entity camera)
+    {
+        if (!camera.IsAlive || !camera.Has<Camera3D>() || !camera.Has<RenderMatrix>())
+            throw new ArgumentException("The entity is not a 3D camera (it needs a Camera3D and a Transform3D).", nameof(camera));
+        return CameraView.From3D(camera, camera.Get<Camera3D>(), camera.Get<RenderMatrix>().Value, _window.Width, _window.Height);
+    }
+
+    private CameraView MainView3D()
+    {
+        var found = false;
+        var best = default(CameraView);
+        foreach (var chunk in _query3D.Chunks)
+        {
+            var cams = chunk.Span1;
+            var mats = chunk.Span2;
+            var entities = chunk.Entities;
+            for (var i = 0; i < cams.Length; i++)
+            {
+                var id = entities.Ids[i];
+                if (found && (cams[i].Order > best.Order || (cams[i].Order == best.Order && id > best.Entity.Id))) continue;
+                best = CameraView.From3D(entities[i], cams[i], mats[i].Value, _window.Width, _window.Height);
+                found = true;
+            }
+        }
+        return found ? best : CameraView.From3D(default, new Camera3D(), Matrix4x4.Identity, _window.Width, _window.Height);
+    }
 
     /// <summary>Maps a screen point (pixels, top-left origin) to the main camera's world.</summary>
     public Vector2 ScreenToWorld(Vector2 screen) => MainView().ScreenToWorld(screen);
@@ -68,8 +128,8 @@ public sealed class Cameras
     }
 
     /// <summary>
-    /// Fills <paramref name="views"/> with every camera, sorted by order (then entity id), growing it if needed.
-    /// Returns the count; with no camera entity, one default screen-space view.
+    /// Fills <paramref name="views"/> with every camera, 2D and 3D, sorted by order (then entity id), growing it if
+    /// needed. Returns the count; with no camera entity, one default screen-space view.
     /// </summary>
     internal int Collect(ref CameraView[] views)
     {
@@ -81,21 +141,31 @@ public sealed class Cameras
             var mats = chunk.Span2;
             var entities = chunk.Entities;
             for (var i = 0; i < cams.Length; i++)
-            {
-                if (count == views.Length) Array.Resize(ref views, views.Length * 2);
-                var view = CameraView.From(entities[i], cams[i], mats[i].Value, width, height);
-                // Insertion sort: there are only a handful of cameras.
-                var j = count++;
-                while (j > 0 && Before(view, views[j - 1]))
-                {
-                    views[j] = views[j - 1];
-                    j--;
-                }
-                views[j] = view;
-            }
+                Insert(ref views, ref count, CameraView.From(entities[i], cams[i], mats[i].Value, width, height));
+        }
+        foreach (var chunk in _query3D.Chunks)
+        {
+            var cams = chunk.Span1;
+            var mats = chunk.Span2;
+            var entities = chunk.Entities;
+            for (var i = 0; i < cams.Length; i++)
+                Insert(ref views, ref count, CameraView.From3D(entities[i], cams[i], mats[i].Value, width, height));
         }
         if (count == 0) views[count++] = CameraView.Screen(width, height);
         return count;
+    }
+
+    /// <summary>Insertion sort: there are only a handful of cameras.</summary>
+    private static void Insert(ref CameraView[] views, ref int count, in CameraView view)
+    {
+        if (count == views.Length) Array.Resize(ref views, views.Length * 2);
+        var j = count++;
+        while (j > 0 && Before(view, views[j - 1]))
+        {
+            views[j] = views[j - 1];
+            j--;
+        }
+        views[j] = view;
     }
 
     private static bool Before(in CameraView a, in CameraView b) =>
@@ -128,6 +198,17 @@ internal struct CameraView
 
     public float Zoom;
 
+    // --- 3D cameras only ---
+
+    /// <summary>Whether this is a <see cref="Camera3D"/> (the 2D fields above are unused).</summary>
+    public bool Is3D;
+
+    /// <summary>Camera position, forward (-Z) and up (+Y) axes, normalized.</summary>
+    public Vector3 Position, Forward, Up;
+
+    /// <summary>View, OpenGL-style projection (clip z in -1..1) and their product, in System.Numerics row-vector order.</summary>
+    public Matrix4x4 View, Projection, ViewProjection;
+
     /// <summary>The default camera: screen space, identity mapping, all layers, full window.</summary>
     public static CameraView Screen(int width, int height) => new()
     {
@@ -139,14 +220,120 @@ internal struct CameraView
         Zoom = 1f,
     };
 
+    private static void PixelViewport(Rect vp, int width, int height, out int x, out int y, out int w, out int h)
+    {
+        if (vp.Width <= 0 || vp.Height <= 0) vp = Rect.Unit;
+        x = (int)MathF.Round(vp.X * width);
+        y = (int)MathF.Round(vp.Y * height);
+        w = Math.Max(0, (int)MathF.Round((vp.X + vp.Width) * width) - x);
+        h = Math.Max(0, (int)MathF.Round((vp.Y + vp.Height) * height) - y);
+    }
+
+    public static CameraView From3D(Entity entity, in Camera3D camera, in Matrix4x4 m, int width, int height)
+    {
+        PixelViewport(camera.Viewport, width, height, out var x, out var y, out var w, out var h);
+        var position = m.Translation;
+        var forward = -new Vector3(m.M31, m.M32, m.M33);
+        var up = new Vector3(m.M21, m.M22, m.M23);
+        forward = forward.LengthSquared() > 1e-12f ? Vector3.Normalize(forward) : -Vector3.UnitZ;
+        up = up.LengthSquared() > 1e-12f ? Vector3.Normalize(up) : Vector3.UnitY;
+
+        var near = camera.Near > 0 ? camera.Near : 0.1f;
+        var far = camera.Far > near ? camera.Far : near + 1000f;
+        var aspect = w > 0 && h > 0 ? (float)w / h : 1f;
+        var view = Matrix4x4.CreateLookAt(position, position + forward, up);
+        Matrix4x4 projection;
+        if (camera.Projection == ProjectionMode.Orthographic)
+        {
+            var halfHeight = (camera.OrthoSize > 0 ? camera.OrthoSize : 10f) * 0.5f;
+            projection = GlOrthographic(halfHeight * aspect, halfHeight, near, far);
+        }
+        else
+        {
+            var fov = Math.Clamp(float.IsFinite(camera.FieldOfView) ? camera.FieldOfView : 60f, 1f, 179f) * (MathF.PI / 180f);
+            projection = GlPerspective(fov, aspect, near, far);
+        }
+        return new CameraView
+        {
+            Entity = entity,
+            Order = camera.Order,
+            LayerMask = camera.LayerMask,
+            ClearColor = camera.ClearColor,
+            ViewportX = x,
+            ViewportY = y,
+            ViewportWidth = w,
+            ViewportHeight = h,
+            FullWindow = x == 0 && y == 0 && w == width && h == height,
+            Zoom = 1f,
+            Is3D = true,
+            Position = position,
+            Forward = forward,
+            Up = up,
+            View = view,
+            Projection = projection,
+            ViewProjection = view * projection,
+        };
+    }
+
+    /// <summary>OpenGL perspective (clip z -1..1), row-vector order; its memory layout is what rlgl expects.</summary>
+    internal static Matrix4x4 GlPerspective(float fovY, float aspect, float near, float far)
+    {
+        var f = 1f / MathF.Tan(fovY * 0.5f);
+        var m = default(Matrix4x4);
+        m.M11 = f / aspect;
+        m.M22 = f;
+        m.M33 = (far + near) / (near - far);
+        m.M34 = -1f;
+        m.M43 = 2f * far * near / (near - far);
+        return m;
+    }
+
+    /// <summary>Symmetric OpenGL orthographic projection (clip z -1..1), row-vector order.</summary>
+    internal static Matrix4x4 GlOrthographic(float halfWidth, float halfHeight, float near, float far)
+    {
+        var m = default(Matrix4x4);
+        m.M11 = 1f / halfWidth;
+        m.M22 = 1f / halfHeight;
+        m.M33 = -2f / (far - near);
+        m.M43 = -(far + near) / (far - near);
+        m.M44 = 1f;
+        return m;
+    }
+
+    /// <summary>The world ray through a screen point: origin on the near plane, normalized direction.</summary>
+    public readonly (Vector3 Origin, Vector3 Direction) ScreenRay(Vector2 screen)
+    {
+        var ndcX = (screen.X - ViewportX) / Math.Max(1, ViewportWidth) * 2f - 1f;
+        var ndcY = 1f - (screen.Y - ViewportY) / Math.Max(1, ViewportHeight) * 2f;
+        Matrix4x4.Invert(ViewProjection, out var inverse);
+        var n = Vector4.Transform(new Vector4(ndcX, ndcY, -1f, 1f), inverse);
+        var f = Vector4.Transform(new Vector4(ndcX, ndcY, 1f, 1f), inverse);
+        var a = new Vector3(n.X, n.Y, n.Z) / n.W;
+        var b = new Vector3(f.X, f.Y, f.Z) / f.W;
+        var d = b - a;
+        return (a, d.LengthSquared() > 0 ? Vector3.Normalize(d) : Forward);
+    }
+
+    /// <summary>Projects a world point to screen pixels; false if it is behind the camera.</summary>
+    public readonly bool TryWorldToScreen(Vector3 world, out Vector2 screen)
+    {
+        var clip = Vector4.Transform(new Vector4(world, 1f), ViewProjection);
+        if (!(clip.W > 1e-6f))
+        {
+            screen = new Vector2(float.NaN);
+            return false;
+        }
+        var ndcX = clip.X / clip.W;
+        var ndcY = clip.Y / clip.W;
+        screen = new Vector2(
+            ViewportX + (ndcX + 1f) * 0.5f * ViewportWidth,
+            ViewportY + (1f - ndcY) * 0.5f * ViewportHeight);
+        return true;
+    }
+
     public static CameraView From(Entity entity, in Camera2D camera, in Matrix4x4 m, int width, int height)
     {
-        var vp = camera.Viewport;
-        if (vp.Width <= 0 || vp.Height <= 0) vp = Rect.Unit;
-        var x = (int)MathF.Round(vp.X * width);
-        var y = (int)MathF.Round(vp.Y * height);
-        var w = Math.Max(0, (int)MathF.Round((vp.X + vp.Width) * width) - x);
-        var h = Math.Max(0, (int)MathF.Round((vp.Y + vp.Height) * height) - y);
+        PixelViewport(camera.Viewport, width, height, out var x, out var y, out var w, out var h);
         var offset = camera.Offset ?? new Vector2(w * 0.5f, h * 0.5f);
         return new CameraView
         {
