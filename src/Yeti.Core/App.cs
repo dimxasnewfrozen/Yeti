@@ -156,6 +156,8 @@ public sealed class App
     /// <see cref="Yeti.Time.Delta"/>. Variable phases always run and get the scaled delta as
     /// <c>Tick.deltaTime</c>; fixed steps get <see cref="Yeti.Time.FixedDelta"/>. While paused no fixed
     /// steps run unless <see cref="Yeti.Time.StepOnce"/> was called, which runs exactly one.
+    /// <see cref="Yeti.Time.Paused"/> is also honoured mid-frame: pausing in First/PreUpdate skips this
+    /// frame's fixed steps, and pausing from a fixed system stops the remaining steps of the frame.
     /// </remarks>
     public void Update(double realDelta)
     {
@@ -176,11 +178,14 @@ public sealed class App
         RunPhase(Phase.First, frameTick);
         RunPhase(Phase.PreUpdate, frameTick);
 
+        // A PreUpdate system (e.g. a pause menu) may have paused this frame; treat it as paused from here.
+        paused |= Time.Paused;
+
         var steps = 0;
         if (paused)
         {
             // The accumulator and FixedAlpha stay frozen; a requested step runs on top of them.
-            if (stepRequested)
+            if (stepRequested && Time.Paused)
             {
                 RunFixedStep();
                 steps = 1;
@@ -189,7 +194,8 @@ public sealed class App
         else
         {
             _accumulator += delta;
-            while (_accumulator >= Time.FixedDelta && steps < Config.MaxFixedStepsPerFrame)
+            // Re-check Paused so a fixed system that pauses stops the remaining steps of this frame.
+            while (_accumulator >= Time.FixedDelta && steps < Config.MaxFixedStepsPerFrame && !Time.Paused)
             {
                 _accumulator -= Time.FixedDelta;
                 RunFixedStep();
@@ -201,9 +207,12 @@ public sealed class App
                     Log.LogWarning("Simulation fell behind; dropped {Seconds:F3}s", _accumulator);
                 _accumulator %= Time.FixedDelta;
             }
-            Time.FixedAlpha = _accumulator / Time.FixedDelta;
+            // Paused mid-frame, the leftover can exceed one step; it is kept for after unpausing.
+            Time.FixedAlpha = Math.Min(_accumulator / Time.FixedDelta, 1.0);
+            paused |= Time.Paused;
         }
         Time.FixedStepsThisFrame = steps;
+        Time.PausedThisFrame = paused;
 
         RunPhase(Phase.Update, frameTick);
         RunPhase(Phase.PostUpdate, frameTick);

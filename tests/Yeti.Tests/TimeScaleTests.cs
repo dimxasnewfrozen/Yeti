@@ -150,6 +150,41 @@ public class TimeScaleTests
         Assert.Equal(0, counts.Fixed);
     }
 
+    [Fact]
+    public void Pausing_from_a_fixed_system_stops_the_remaining_steps()
+    {
+        var (app, counts) = Started();
+        var pauseOnce = true;
+        app.AddSystem(Phase.FixedUpdate, new ActionSystem(() =>
+        {
+            if (pauseOnce) app.Time.Paused = true;
+            pauseOnce = false;
+        }));
+        app.Update(0.061);                      // 3 steps' worth
+
+        Assert.Equal(1, counts.Fixed);
+        Assert.Equal(1, app.Time.FixedStepsThisFrame);
+        Assert.InRange(app.Time.FixedAlpha, 0, 1);
+        Assert.Equal(1, counts.Update);         // variable phases still finish the frame
+
+        app.Update(0.1);
+        Assert.Equal(1, counts.Fixed);
+
+        app.Time.Paused = false;
+        app.Update(0);                          // the frozen leftover (2 steps) is kept for after unpausing
+        Assert.Equal(3, counts.Fixed);
+    }
+
+    [Fact]
+    public void Pausing_in_pre_update_skips_this_frames_fixed_steps()
+    {
+        var (app, counts) = Started();
+        app.AddSystem(Phase.PreUpdate, new ActionSystem(() => app.Time.Paused = true));
+        app.Update(0.05);
+        Assert.Equal(0, counts.Fixed);
+        Assert.Equal(1, counts.Update);
+    }
+
     private sealed class Counts { public int Fixed, Update; }
 
     private sealed class DeltaProbe : BaseSystem

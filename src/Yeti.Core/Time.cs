@@ -101,6 +101,13 @@ public sealed class Time
     /// <summary>Number of fixed steps simulated. Doubles as the network tick.</summary>
     public long FixedTick { get; internal set; }
 
+    /// <summary>
+    /// Whether the current frame counted as paused: <see cref="Paused"/> was true at its start, became
+    /// true before its fixed steps, or became true during them. Set before <see cref="Phase.Update"/>.
+    /// Input uses it to drop fixed-step edges from paused frames, even if a menu unpauses mid-frame.
+    /// </summary>
+    internal bool PausedThisFrame { get; set; }
+
     /// <summary>Fixed steps run during the current frame.</summary>
     public int FixedStepsThisFrame { get; internal set; }
 }
