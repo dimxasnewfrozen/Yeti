@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Physics3D</PackageId>
+    <Description>Yeti 3D physics (rigid bodies, colliders, contacts, queries). Headless; runs on servers. Backed by BepuPhysics v2 (pure C#), which is not exposed.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- D-012/D-020: backend types must not leak to games. -->
+    <PackageReference Include="BepuPhysics" PrivateAssets="compile" />
+    <PackageReference Include="BepuUtilities" PrivateAssets="compile" />
+  </ItemGroup>
+</Project>

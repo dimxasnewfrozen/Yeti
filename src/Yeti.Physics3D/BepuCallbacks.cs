@@ -1,0 +1,277 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using BepuPhysics;
+using BepuPhysics.Collidables;
+using BepuPhysics.CollisionDetection;
+using BepuPhysics.Constraints;
+using BepuPhysics.Trees;
+using BepuUtilities;
+using BepuUtilities.Memory;
+
+namespace Yeti.Physics3D;
+
+/// <summary>The geometry of a Bepu collidable, kept so queries can rebuild the shape without touching Yeti data.</summary>
+internal enum ShapeKind : byte { Box, Sphere, Capsule }
+
+/// <summary>Per-collidable data the callbacks read (possibly from worker threads). Indexed by Bepu handle.</summary>
+internal struct ColliderInfo
+{
+    public int Serial; // unique per created collidable, never reused (Bepu reuses handles immediately)
+    public uint Category;
+    public uint Mask;
+    public float Friction;
+    public float Restitution;
+    public bool IsTrigger;
+    public ShapeKind Kind;
+    public Vector3 Dims; // box: full size; sphere: X = radius; capsule: X = radius, Y = segment length
+    public float GravityScale;
+    public float LinearDamping;
+    public float AngularDamping;
+}
+
+/// <summary>A touching (or overlapping, for triggers) pair seen during a step.</summary>
+internal struct PairInfo
+{
+    public int SerialA; // the trigger, for trigger pairs
+    public int SerialB;
+    public CollidableReference A;
+    public CollidableReference B;
+    public Vector3 Normal; // from A to B
+    public bool Trigger;
+    public bool Separated; // tested this step and found apart (only recorded for previously touching pairs)
+
+    public readonly ulong Key =>
+        SerialA < SerialB ? ((ulong)(uint)SerialA << 32) | (uint)SerialB : ((ulong)(uint)SerialB << 32) | (uint)SerialA;
+}
+
+/// <summary>State shared by the Bepu callbacks and <see cref="PhysicsWorld3D"/>.</summary>
+internal sealed class BepuState
+{
+    /// <summary>A solid pair starts touching when its separation drops to this (meters).</summary>
+    public const float BeginSlop = 0.005f;
+
+    /// <summary>
+    /// A touching solid pair keeps touching until its separation exceeds this (meters). The hysteresis stops the small
+    /// hop of a soft contact settling after impact from reporting End/Begin flicker.
+    /// </summary>
+    public const float StaySlop = 0.05f;
+
+    public readonly CollidableProperty<ColliderInfo> Info;
+    public readonly List<PairInfo>[] WorkerPairs;
+    public Simulation Simulation = null!;
+    public Vector3 Gravity;
+
+    /// <summary>Pairs touching after the previous step. Only read during a step (safe from worker threads).</summary>
+    public Dictionary<ulong, PairInfo> Touching = new();
+
+    public BepuState(BufferPool pool, int workerCount, Vector3 gravity)
+    {
+        Info = new CollidableProperty<ColliderInfo>(pool);
+        WorkerPairs = new List<PairInfo>[workerCount];
+        for (var i = 0; i < workerCount; i++)
+            WorkerPairs[i] = new List<PairInfo>(64);
+        Gravity = gravity;
+    }
+}
+
+/// <summary>Filtering, materials, triggers and touch tracking.</summary>
+internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
+{
+    public readonly void Initialize(Simulation simulation)
+    {
+        state.Simulation = simulation;
+        state.Info.Initialize(simulation);
+    }
+
+    public readonly bool AllowContactGeneration(int workerIndex, CollidableReference a, CollidableReference b, ref float speculativeMargin)
+    {
+        ref var ia = ref state.Info[a];
+        ref var ib = ref state.Info[b];
+        if ((ia.Category & ib.Mask) == 0 || (ib.Category & ia.Mask) == 0)
+            return false;
+        if (ia.IsTrigger || ib.IsTrigger)
+            return !(ia.IsTrigger && ib.IsTrigger); // triggers don't detect triggers
+        // Bounce comes from the contact spring pushing out of penetration; speculative contacts would prevent the
+        // penetration, so bouncy pairs only get contacts once they actually touch.
+        if (ia.Restitution > 0f || ib.Restitution > 0f)
+            speculativeMargin = 0f;
+        return a.Mobility == CollidableMobility.Dynamic || b.Mobility == CollidableMobility.Dynamic;
+    }
+
+    public readonly bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB) => true;
+
+    public readonly bool ConfigureContactManifold<TManifold>(int workerIndex, CollidablePair pair, ref TManifold manifold, out PairMaterialProperties pairMaterial)
+        where TManifold : unmanaged, IContactManifold<TManifold>
+    {
+        ref var ia = ref state.Info[pair.A];
+        ref var ib = ref state.Info[pair.B];
+        var maxDepth = float.MinValue;
+        for (var i = 0; i < manifold.Count; i++)
+            maxDepth = MathF.Max(maxDepth, manifold.GetDepth(i));
+
+        if (ia.IsTrigger || ib.IsTrigger)
+        {
+            pairMaterial = default;
+            if (manifold.Count > 0 && maxDepth >= 0f)
+            {
+                var aIsTrigger = ia.IsTrigger;
+                state.WorkerPairs[workerIndex].Add(new PairInfo
+                {
+                    SerialA = aIsTrigger ? ia.Serial : ib.Serial,
+                    SerialB = aIsTrigger ? ib.Serial : ia.Serial,
+                    A = aIsTrigger ? pair.A : pair.B,
+                    B = aIsTrigger ? pair.B : pair.A,
+                    Trigger = true,
+                });
+            }
+            return false; // overlap only, no response
+        }
+
+        // Box2D/Box3D-style mixing: geometric mean of friction, max of restitution.
+        var restitution = MathF.Max(ia.Restitution, ib.Restitution);
+        pairMaterial.FrictionCoefficient = MathF.Sqrt(MathF.Max(ia.Friction, 0f) * MathF.Max(ib.Friction, 0f));
+        // Bepu has no restitution coefficient. Approximate it: bouncy pairs penetrate (no speculative margin, see
+        // AllowContactGeneration) and an underdamped contact spring with no recovery-speed cap pushes them back out.
+        var r = Math.Clamp(restitution, 0f, 1f);
+        if (r > 0f)
+        {
+            pairMaterial.MaximumRecoveryVelocity = float.MaxValue;
+            pairMaterial.SpringSettings = new SpringSettings(30f, 1f - r);
+        }
+        else
+        {
+            pairMaterial.MaximumRecoveryVelocity = 2f;
+            pairMaterial.SpringSettings = new SpringSettings(30f, 1f);
+        }
+
+        var serialA = ia.Serial;
+        var serialB = ib.Serial;
+        var key = serialA < serialB ? ((ulong)(uint)serialA << 32) | (uint)serialB : ((ulong)(uint)serialB << 32) | (uint)serialA;
+        var wasTouching = state.Touching.ContainsKey(key);
+        var touching = manifold.Count > 0 && maxDepth >= -(wasTouching ? BepuState.StaySlop : BepuState.BeginSlop);
+        if (touching || wasTouching)
+        {
+            // A previously touching pair is recorded even when apart, so the step knows it was tested.
+            state.WorkerPairs[workerIndex].Add(new PairInfo
+            {
+                SerialA = ia.Serial,
+                SerialB = ib.Serial,
+                A = pair.A,
+                B = pair.B,
+                Normal = touching ? -manifold.GetNormal(0) : default, // Bepu's normal points from B to A
+                Separated = !touching,
+            });
+        }
+        return true;
+    }
+
+    public readonly bool ConfigureContactManifold(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB, ref ConvexContactManifold manifold) => true;
+
+    public readonly void Dispose() { }
+}
+
+/// <summary>Gravity (scaled per body) and Box-style velocity damping.</summary>
+internal struct PoseIntegratorCallbacks(BepuState state) : IPoseIntegratorCallbacks
+{
+    private Vector3Wide _gravity;
+
+    public readonly AngularIntegrationMode AngularIntegrationMode => AngularIntegrationMode.Nonconserving;
+    public readonly bool AllowSubstepsForUnconstrainedBodies => false;
+    public readonly bool IntegrateVelocityForKinematics => false;
+
+    public readonly void Initialize(Simulation simulation) { }
+
+    public void PrepareForIntegration(float dt) => _gravity = Vector3Wide.Broadcast(state.Gravity);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly void IntegrateVelocity(Vector<int> bodyIndices, Vector3Wide position, QuaternionWide orientation,
+        BodyInertiaWide localInertia, Vector<int> integrationMask, int workerIndex, Vector<float> dt, ref BodyVelocityWide velocity)
+    {
+        Span<float> gravityScale = stackalloc float[Vector<float>.Count];
+        Span<float> linearDamping = stackalloc float[Vector<float>.Count];
+        Span<float> angularDamping = stackalloc float[Vector<float>.Count];
+        var handles = state.Simulation.Bodies.ActiveSet.IndexToHandle;
+        for (var lane = 0; lane < Vector<float>.Count; lane++)
+        {
+            if (integrationMask[lane] == 0 || bodyIndices[lane] < 0)
+            {
+                gravityScale[lane] = 0f;
+                linearDamping[lane] = 0f;
+                angularDamping[lane] = 0f;
+                continue;
+            }
+            ref var info = ref state.Info[handles[bodyIndices[lane]]];
+            gravityScale[lane] = info.GravityScale;
+            linearDamping[lane] = MathF.Max(info.LinearDamping, 0f);
+            angularDamping[lane] = MathF.Max(info.AngularDamping, 0f);
+        }
+        var g = new Vector<float>(gravityScale) * dt;
+        var one = Vector<float>.One;
+        var linearFactor = one / (one + dt * new Vector<float>(linearDamping));
+        var angularFactor = one / (one + dt * new Vector<float>(angularDamping));
+
+        velocity.Linear.X = (velocity.Linear.X + _gravity.X * g) * linearFactor;
+        velocity.Linear.Y = (velocity.Linear.Y + _gravity.Y * g) * linearFactor;
+        velocity.Linear.Z = (velocity.Linear.Z + _gravity.Z * g) * linearFactor;
+        velocity.Angular.X *= angularFactor;
+        velocity.Angular.Y *= angularFactor;
+        velocity.Angular.Z *= angularFactor;
+    }
+}
+
+/// <summary>Closest-hit ray handler that skips triggers and filters by category.</summary>
+internal struct ClosestRayHandler(BepuState state, uint mask) : IRayHitHandler
+{
+    public bool Hit;
+    public float T;
+    public Vector3 Normal;
+    public CollidableReference Collidable;
+
+    public readonly bool AllowTest(CollidableReference collidable)
+    {
+        ref var info = ref state.Info[collidable];
+        return !info.IsTrigger && (info.Category & mask) != 0;
+    }
+
+    public readonly bool AllowTest(CollidableReference collidable, int childIndex) => true;
+
+    public void OnRayHit(in RayData ray, ref float maximumT, float t, Vector3 normal, CollidableReference collidable, int childIndex)
+    {
+        if (t <= 0f || t >= maximumT) return; // a ray starting inside a collider doesn't hit it
+        maximumT = t;
+        Hit = true;
+        T = t;
+        Normal = normal;
+        Collidable = collidable;
+    }
+}
+
+/// <summary>Collects broad-phase candidates whose bounding boxes overlap a query box.</summary>
+internal struct CandidateCollector(List<CollidableReference> target) : IBreakableForEach<CollidableReference>
+{
+    public readonly bool LoopBody(CollidableReference collidable)
+    {
+        target.Add(collidable);
+        return true;
+    }
+}
+
+/// <summary>Marks the pairs of an overlap query whose exact shapes touch.</summary>
+internal struct OverlapTestCallbacks(bool[] hits) : ICollisionCallbacks
+{
+    public readonly void OnPairCompleted<TManifold>(int pairId, ref TManifold manifold) where TManifold : unmanaged, IContactManifold<TManifold>
+    {
+        for (var i = 0; i < manifold.Count; i++)
+        {
+            if (manifold.GetDepth(i) >= 0f)
+            {
+                hits[pairId] = true;
+                return;
+            }
+        }
+    }
+
+    public readonly void OnChildPairCompleted(int pairId, int childA, int childB, ref ConvexContactManifold manifold) { }
+
+    public readonly bool AllowCollisionTesting(int pairId, int childA, int childB) => true;
+}

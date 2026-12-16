@@ -1,0 +1,73 @@
+namespace Yeti.Physics3D;
+
+/// <summary>
+/// Adds 3D rigid-body physics: the <see cref="PhysicsWorld3D"/> and <see cref="CollisionEvents3D"/> resources and a
+/// <see cref="Phase.FixedUpdate"/> system that syncs <see cref="RigidBody3D"/>/<see cref="Collider3D"/> entities
+/// with the simulation and steps it with the fixed delta. Headless; runs on servers.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Ordering:</b> the step runs at <see cref="SystemOrder.Physics"/> in <see cref="Phase.FixedUpdate"/>, whatever
+/// order plugins are added in. Fixed systems at <see cref="SystemOrder.BeforePhysics"/> run before it (apply forces,
+/// set velocities, move kinematic/static bodies there); systems at <see cref="SystemOrder.Default"/> run after it and
+/// see this step's <see cref="CollisionEvents3D"/> and the updated <see cref="Transforms.Transform3D"/>s. Writes made
+/// after the step are applied at the start of the next step. The resources exist as soon as the plugin is added, so
+/// systems can take them through their constructors.
+/// </para>
+/// <para>
+/// Dynamic bodies should be root entities. Static and kinematic bodies may be children: they follow their
+/// parent's current world pose. Enable interpolation on dynamic bodies
+/// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
+/// </para>
+/// <para>
+/// The backend is pure C# (no native libraries), so it runs anywhere .NET runs, including headless Linux servers.
+/// </para>
+/// </remarks>
+public sealed class Physics3DPlugin : IPlugin
+{
+    private readonly Physics3DConfig _config;
+
+    /// <summary>Creates the plugin with default settings.</summary>
+    public Physics3DPlugin() : this(null) { }
+
+    /// <summary>Creates the plugin.</summary>
+    /// <param name="config">Settings; null for defaults.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// SubSteps or WorkerCount is below 1, or Gravity isn't finite.
+    /// </exception>
+    public Physics3DPlugin(Physics3DConfig? config)
+    {
+        config ??= new Physics3DConfig();
+        if (config.SubSteps < 1)
+            throw new ArgumentOutOfRangeException(nameof(config), "SubSteps must be at least 1.");
+        if (config.WorkerCount < 1)
+            throw new ArgumentOutOfRangeException(nameof(config), "WorkerCount must be at least 1.");
+        if (!float.IsFinite(config.Gravity.X) || !float.IsFinite(config.Gravity.Y) || !float.IsFinite(config.Gravity.Z))
+            throw new ArgumentOutOfRangeException(nameof(config), "Gravity must be finite.");
+        // Copy so later edits to the caller's config don't half-apply.
+        _config = new Physics3DConfig
+        {
+            Gravity = config.Gravity,
+            SubSteps = config.SubSteps,
+            WorkerCount = config.WorkerCount,
+            EnableSleep = config.EnableSleep,
+        };
+    }
+
+    /// <inheritdoc />
+    public void Build(App app)
+    {
+        if (app.Resources.Contains<PhysicsWorld3D>())
+            throw new InvalidOperationException("Physics3DPlugin was already added.");
+        var events = app.Resources.Insert(new CollisionEvents3D());
+        var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
+        app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics), SystemOrder.Physics);
+        app.OnShutdown(_ => physics.Dispose());
+    }
+}
+
+/// <summary>Runs the physics sync and step once per fixed update.</summary>
+internal sealed class Physics3DSystem(PhysicsWorld3D physics) : GameSystem
+{
+    protected override void OnUpdate() => physics.Step(Delta);
+}

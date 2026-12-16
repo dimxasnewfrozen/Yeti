@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dedicated server: Core + Physics3D via Sandbox3D.Shared, no graphics. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
+  </ItemGroup>
+</Project>

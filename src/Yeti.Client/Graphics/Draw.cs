@@ -110,12 +110,103 @@ public abstract class DrawList
 }
 
 /// <summary>
-/// World-space immediate drawing: shapes and text drawn through every camera, on top of that camera's renderables.
+/// World-space immediate drawing: shapes and text drawn through every 2D camera, on top of that camera's renderables.
 /// A resource added by <see cref="Client.ClientPlugin"/>. Use <see cref="Screen"/> for UI in screen pixels.
 /// </summary>
+/// <remarks>
+/// The 3D commands (<see cref="Line3D"/>, <see cref="Box"/>, <see cref="Sphere"/>, <see cref="Grid"/>, ...) are in
+/// meters and drawn through every <see cref="Camera3D"/> after its meshes, depth-tested against them. The 2D commands
+/// are drawn only by 2D cameras (or the default screen camera).
+/// </remarks>
 public sealed class Draw : DrawList
 {
     private readonly Fonts _fonts;
+    private DrawCommand3D[] _commands3D = new DrawCommand3D[64];
+    private int _count3D;
+
+    /// <summary>The number of 3D commands recorded this frame.</summary>
+    public int Count3D => _count3D;
+
+    /// <summary>Draws a 3D line segment.</summary>
+    public void Line3D(Vector3 from, Vector3 to, Color color) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Line, A = from, B = to, Color = color });
+
+    /// <summary>Draws a solid box, optionally rotated around its center.</summary>
+    public void Box(Vector3 center, Vector3 size, Color color, Quaternion? rotation = null) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Box, A = center, B = size, Rotation = rotation ?? Quaternion.Identity, Color = color });
+
+    /// <summary>Draws a box's edges, optionally rotated around its center.</summary>
+    public void BoxWire(Vector3 center, Vector3 size, Color color, Quaternion? rotation = null) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.BoxWire, A = center, B = size, Rotation = rotation ?? Quaternion.Identity, Color = color });
+
+    /// <summary>Draws a solid sphere.</summary>
+    public void Sphere(Vector3 center, float radius, Color color) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Sphere, A = center, F = radius, Color = color });
+
+    /// <summary>Draws a wireframe sphere.</summary>
+    public void SphereWire(Vector3 center, float radius, Color color) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.SphereWire, A = center, F = radius, Color = color });
+
+    /// <summary>
+    /// Draws a reference grid on the XZ plane centered on the origin: <paramref name="slices"/> cells per side, each
+    /// <paramref name="spacing"/> meters wide.
+    /// </summary>
+    public void Grid(int slices = 10, float spacing = 1f) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Grid, I = slices, F = spacing });
+
+    /// <summary>Draws a ray from <paramref name="origin"/> along <paramref name="direction"/> for <paramref name="length"/> meters.</summary>
+    public void Ray(Vector3 origin, Vector3 direction, Color color, float length = 100f)
+    {
+        var d = direction.LengthSquared() > 0 ? Vector3.Normalize(direction) : Vector3.Zero;
+        Line3D(origin, origin + d * length, color);
+    }
+
+    private void Add3D(in DrawCommand3D command)
+    {
+        if (_count3D == _commands3D.Length) Array.Resize(ref _commands3D, _commands3D.Length * 2);
+        _commands3D[_count3D++] = command;
+    }
+
+    /// <summary>Replays the 3D commands; called inside a 3D camera's mode.</summary>
+    internal unsafe void Execute3D()
+    {
+        for (var i = 0; i < _count3D; i++)
+        {
+            ref readonly var c = ref _commands3D[i];
+            var color = c.Color.ToRaylib();
+            switch (c.Op)
+            {
+                case DrawOp3D.Line:
+                    Raylib.DrawLine3D(c.A, c.B, color);
+                    break;
+                case DrawOp3D.Box:
+                case DrawOp3D.BoxWire:
+                    var rotated = !c.Rotation.IsIdentity;
+                    var center = c.A;
+                    if (rotated)
+                    {
+                        var m = Matrix4x4.CreateFromQuaternion(c.Rotation);
+                        m.Translation = c.A;
+                        Rlgl.PushMatrix();
+                        Rlgl.MultMatrixf((float*)&m); // System.Numerics row-vector memory = rlgl's float layout
+                        center = Vector3.Zero;
+                    }
+                    if (c.Op == DrawOp3D.Box) Raylib.DrawCubeV(center, c.B, color);
+                    else Raylib.DrawCubeWiresV(center, c.B, color);
+                    if (rotated) Rlgl.PopMatrix();
+                    break;
+                case DrawOp3D.Sphere:
+                    Raylib.DrawSphereEx(c.A, c.F, 16, 16, color);
+                    break;
+                case DrawOp3D.SphereWire:
+                    Raylib.DrawSphereWires(c.A, c.F, 12, 16, color);
+                    break;
+                case DrawOp3D.Grid:
+                    Raylib.DrawGrid(c.I, c.F);
+                    break;
+            }
+        }
+    }
 
     internal Draw(Fonts fonts) : base(fonts)
     {
@@ -138,6 +229,7 @@ public sealed class Draw : DrawList
     {
         Clear();
         Screen.Clear();
+        _count3D = 0;
     }
 }
 
@@ -157,6 +249,18 @@ internal struct DrawCommand
     public Color Color;
     public string? Text;
     public Font Font;
+}
+
+internal enum DrawOp3D : byte { Line, Box, BoxWire, Sphere, SphereWire, Grid }
+
+internal struct DrawCommand3D
+{
+    public DrawOp3D Op;
+    public Vector3 A, B;
+    public Quaternion Rotation;
+    public float F;
+    public int I;
+    public Color Color;
 }
 
 internal static class GraphicsConversions

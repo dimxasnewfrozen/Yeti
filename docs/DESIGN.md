@@ -18,7 +18,7 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, tran
   │     │              rendering, Draw API, input backend   (client only; references Yeti.Tiled)
   │     └── Yeti.Editor   debug overlay and editor tooling                      (Debug builds only)
   ├── Yeti.Net         transport, replication                         (planned; client + server)
-  └── Yeti.Physics3D   3D physics                                     (planned; client + server)
+  └── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
 ```
 
 **Rules:**
@@ -45,7 +45,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Editor UI | ImGui.NET + [rlImGui-cs](https://github.com/raylib-extras/rlImGui-cs) | MIT / zlib | Editor |
 | Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net *(planned)* |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D *(planned)* |
-| 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D *(planned)* |
+| 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
 | Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | *(planned)* |
 | Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | *(planned)* |
 | Tests | xUnit v3 on Microsoft.Testing.Platform | Apache-2.0 | tests |
@@ -128,7 +128,14 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Renderables:** `CircleShape`, `RectShape`, `Sprite` (+ `SpriteAnimator` and `SpriteSheet`), `Text2D`, and Tiled layers (automatic). An optional `DrawOrder` sets the layer (0–31, which is also the camera mask bit) and the order.
 - **The pipeline**, for each camera: gather through `RenderMatrix`, cull against the view bounds, sort by layer, then order, then kind and texture (a stable sort with no allocations), draw runs, then replay the world-space `Draw` commands. `Draw.Screen` runs in `RenderUI`, then the editor overlay, then any queued screenshot (D-014).
 - **Adding a renderable kind:** subclass the internal `RenderableKind<T>` and register it in `ClientPlugin`.
-- **3D** (cameras, models, lighting) comes in M3.
+- **3D (built in M3, D-019):**
+  - `Camera3D` (perspective or orthographic) sits on a `Transform3D` entity and looks down its local -Z. 2D and 3D cameras sort together by `Order`, and each 3D camera clears depth inside its viewport.
+  - Renderables: `MeshRenderer` (a `Mesh` from the `Meshes` primitives or `Create`, plus a `Material` with albedo, texture, emissive and an unlit flag) and `ModelRenderer` (glTF, GLB or OBJ through `Models`).
+  - One embedded lit shader: Lambert plus Blinn-Phong, up to 4 `DirectionalLight`s and the 8 strongest visible `PointLight`s, an `AmbientLight` and `Fog` on the `Lighting` resource.
+  - Frustum culling uses exact bounding spheres. Opaque items are sorted by batch; transparent ones (albedo alpha below 255) back to front.
+  - `Draw` has 3D debug commands (lines, boxes, spheres, grid, rays), replayed per 3D camera.
+  - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
+  - Shadows, instancing and model animation come later.
 
 ### Networking (`Yeti.Net`)
 - **Model:** authoritative server, over LiteNetLib UDP.
@@ -147,7 +154,7 @@ Render():    Render → RenderUI                       (only rendering runners c
   - **Units:** pixels and y-down in the API, converted to meters internally (`PixelsPerMeter`).
   - **The step** runs at `SystemOrder.Physics` in `FixedUpdate`. Game systems at `Default` run after it and see that step's events; `BeforePhysics` runs before it.
   - **Parenting:** dynamic bodies should be root entities. Static and kinematic children follow their parent's current world pose.
-- **3D (M3):** the same pattern on BepuPhysics v2.
+- **3D (M3, D-020):** the same pattern on BepuPhysics v2, in meters, y-up. Triggers and contact events are built from Bepu narrow-phase callbacks.
 - **Servers:** both libraries are pure C#, so physics runs headless.
 
 ### Tiled maps (built in M2, `Yeti.Tiled`)

@@ -61,3 +61,26 @@ Tile layers render automatically once `TiledPlugin` is added and a map is spawne
   - `SystemOrder.Final` (engine render, UI and overlay systems, appended at startup so they always run last)
 
   Plugins insert their resources in `Build`. A game system can therefore take them through its constructor, whatever order the plugins were added in.
+
+**D-018: Box3D for 3D physics, replacing the BepuPhysics plan** (2026-12-16)
+The human chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), through the `Box3D` NuGet bindings by Happypig375. Those target net10.0, track upstream closely, and ship natives for win/linux/osx on x64 and arm64. Concepts and API style match Box2D, which Yeti.Physics2D already uses.
+- **Risk:** Box3D is young (0.1.x) and its API may churn. It is hidden behind `Yeti.Physics3D` (`PrivateAssets="compile"`), so a later swap doesn't affect games.
+- **Native library:** unlike Box2D.NET it isn't pure C#. The Linux server container must have the linux-x64 native (shipped in the package's runtimes folder).
+- **3D conventions:** right-handed, **y-up**, meters. Gravity (0, -9.81, 0). A camera looks down its local -Z.
+
+**D-019: 3D rendering conventions** (2026-12-16, M3)
+- 3D cameras use Yeti's own OpenGL-style view and projection matrices, overriding raylib's, so that picking (`ScreenRay`, `WorldToScreen`) matches what's drawn exactly.
+- 2D and 3D cameras sort together by `Order`.
+- Primitive meshes are centered on the origin. `OrthoSize` is the full visible height.
+- Record `Draw` world and 3D commands in `Update`; `RenderUI` is too late for them.
+- Box3D's Debug builds load the asserting native library (`box3dd`).
+
+**D-020: BepuPhysics v2 for 3D physics, superseding D-018** (2026-12-16, M3)
+Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images, Ubuntu 24.04 and the CI runners, so it breaks D-004 (Linux servers). The human chose **BepuPhysics v2** (`2.5.0-beta.33`, Apache-2.0), following Stride's pattern.
+- It's pure C# with no native libraries, so it runs anywhere .NET runs, uses SIMD, and keeps its own pools, so the GC sees nothing per step.
+- The public `Yeti.Physics3D` API stays as built on Box3D. Only the internals are rewritten.
+- The 3D conventions from D-018 still apply: right-handed, y-up, meters, gravity (0, -9.81, 0).
+- Bepu has no built-in triggers or contact events, so Yeti builds them from narrow-phase callbacks.
+- **Restitution** is approximated with an underdamped contact spring, so bounces run a little high.
+- **Contact Begin/End** use hysteresis: a pair begins within 5 mm and ends past 50 mm. Events arrive one step after the impact.
+- **Verified on Linux:** the Sandbox3D server ran under Ubuntu 22.04 (glibc 2.35).
