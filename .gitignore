@@ -9,3 +9,4 @@ artifacts/
 TestResults/
 imgui.ini
 bounce-smoke.png
+BenchmarkDotNet.Artifacts/
