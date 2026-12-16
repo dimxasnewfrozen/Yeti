@@ -1,8 +1,6 @@
-using Friflo.Engine.ECS;
-
 namespace Yeti.Transforms;
 
-/// <summary>Transform helpers for Friflo entities.</summary>
+/// <summary>Transform helpers for entities.</summary>
 /// <remarks>
 /// <b>Reparenting interpolated entities:</b> <see cref="PreviousTransform2D"/>/<see cref="PreviousTransform3D"/> are
 /// local to the parent, so after <c>AddChild</c>/<c>RemoveChild</c> the old snapshot no longer matches the new
@@ -23,14 +21,14 @@ public static class TransformExtensions
     public static Entity EnableInterpolation(this Entity entity)
     {
         var any = false;
-        if (entity.TryGetComponent<Transform3D>(out var t3))
+        if (entity.TryGet<Transform3D>(out var t3))
         {
-            entity.AddComponent(new PreviousTransform3D { Value = t3 });
+            entity.Add(new PreviousTransform3D { Value = t3 });
             any = true;
         }
-        if (entity.TryGetComponent<Transform2D>(out var t2))
+        if (entity.TryGet<Transform2D>(out var t2))
         {
-            entity.AddComponent(new PreviousTransform2D { Value = t2 });
+            entity.Add(new PreviousTransform2D { Value = t2 });
             any = true;
         }
         if (!any)
@@ -49,12 +47,12 @@ public static class TransformExtensions
     /// <returns>The same entity, for chaining.</returns>
     public static Entity Teleport(this Entity entity, Transform2D transform)
     {
-        if (entity.HasComponent<Transform2D>())
-            entity.GetComponent<Transform2D>() = transform;
+        if (entity.Has<Transform2D>())
+            entity.Get<Transform2D>() = transform;
         else
-            entity.AddComponent(transform);
-        if (entity.HasComponent<PreviousTransform2D>())
-            entity.GetComponent<PreviousTransform2D>().Value = transform;
+            entity.Add(transform);
+        if (entity.Has<PreviousTransform2D>())
+            entity.Get<PreviousTransform2D>().Value = transform;
         return entity;
     }
 
@@ -69,12 +67,12 @@ public static class TransformExtensions
     /// <returns>The same entity, for chaining.</returns>
     public static Entity Teleport(this Entity entity, Transform3D transform)
     {
-        if (entity.HasComponent<Transform3D>())
-            entity.GetComponent<Transform3D>() = transform;
+        if (entity.Has<Transform3D>())
+            entity.Get<Transform3D>() = transform;
         else
-            entity.AddComponent(transform);
-        if (entity.HasComponent<PreviousTransform3D>())
-            entity.GetComponent<PreviousTransform3D>().Value = transform;
+            entity.Add(transform);
+        if (entity.Has<PreviousTransform3D>())
+            entity.Get<PreviousTransform3D>().Value = transform;
         return entity;
     }
 }

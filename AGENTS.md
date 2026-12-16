@@ -28,7 +28,7 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
 
 1. **Core stays headless.** `Yeti.Core`, physics, networking, and any game's `*.Shared` project must never reference raylib, ImGui or any graphics type. Only `Yeti.Client` and `Yeti.Editor` may. A server build that pulls in raylib counts as a bug.
 2. **Yeti is an SDK (D-012, D-013).** Public Yeti signatures never expose third-party types: raylib, ImGui, Box2D, Bepu, LiteNetLib, DotTiled, or Friflo (other than the base interface behind `Yeti.IComponent`). Wrap them in Yeti types. Engine packages reference backend libraries with `PrivateAssets="compile"`. Samples and games use only `Yeti.*`, System.Numerics and the BCL.
-3. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add internal back doors that games couldn't use.
+3. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add *behaviour* that only engine code can reach. The one sanctioned exception: engine packages may access the backing libraries, including Friflo's `EntityStore`, through `InternalsVisibleTo`, in order to implement Yeti's public API.
 4. **Public API is deliberate.** Types are `internal` unless they are meant for games. Every public member has XML docs, because the build treats warnings as errors. If you change a public signature another package uses, list it under "Contracts changed" in your hand-off.
 5. **ECS conventions:**
    - Components are `struct`s holding plain data, and don't reference engine services.
@@ -36,12 +36,12 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
    - Singletons go in `app.Resources`.
    - Don't name types after Friflo's built-ins (`Position`, `Rotation`, `Scale3`, `Transform`, ...). Use `Transform2D` and the like.
 6. **Phases:**
-   - Simulation that must match between client and server goes in `FixedUpdate` and uses `Tick.deltaTime`.
+   - Simulation that must match between client and server goes in `FixedUpdate` and uses the system's `Delta` (the fixed step there).
    - Raw devices (`InputDevices`) and the frame clock are read only in `First`/`PreUpdate`/`Update`. Fixed systems may read `InputAction` state; use `WasPressedFixed`/`WasReleasedFixed` for edges there, never `WasPressed` (D-010).
    - Gameplay moves transforms in `FixedUpdate`. Anything moved outside it renders up to one step late if interpolated; use `Teleport` for jumps and respawns. Reparenting an interpolated entity snaps it for one frame automatically.
    - Drawing goes in `Render`/`RenderUI` and is client only. Renderers read `RenderMatrix`; gameplay, physics and servers read `WorldMatrix`.
    - **Hot-path math:** on .NET 10, `Matrix4x4.CreateRotationZ` and the 16-argument `Matrix4x4` constructor cost roughly 100–400 ns each. In per-entity code, set fields on a `default` matrix instead (see `Transform2D.ToMatrix`).
-7. **No allocations per frame** in systems: no LINQ, no closures that capture changing state, no `new` of reference types. Use Friflo queries with `ref` parameters.
+7. **No allocations per frame** in systems: no LINQ, no closures that capture changing state, no `new` of reference types. Iterate with Yeti queries (chunk spans or `ref` parameters).
 8. **Dependencies:**
    - Package versions live only in `Directory.Packages.props`, which qa-engineer owns, so route version changes through the orchestrator.
    - A library that isn't in the DESIGN.md stack table needs the **human's approval** first.
@@ -61,7 +61,11 @@ pwsh tools/check-headless.ps1                            # server-side projects 
 dotnet pack -c Release                                   # engine packages build
 ```
 
-Visual work counts as verified only if you looked at a screenshot, either from `--smoke` or `Raylib.TakeScreenshot` in a sample. If you couldn't see it, say so.
+**Verification budget:** keep it lean, because the human watches token use.
+- Specialists verify their task with `dotnet build Yeti.slnx` only (0 warnings), unless the brief asks for more.
+- Tests for a milestone are written in **one qa pass at the end**, together with the review.
+- The orchestrator runs the full list above once per integration.
+- Screenshots and benchmarks only when the brief asks for them.
 
 ## Workflow
 

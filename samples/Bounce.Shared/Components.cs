@@ -1,5 +1,5 @@
 using System.Numerics;
-using Friflo.Engine.ECS;
+using Yeti;
 
 namespace Bounce;
 
@@ -12,8 +12,8 @@ public struct Spin : IComponent { public float Value; }
 public struct Ball : IComponent
 {
     public float Radius;
-    /// <summary>Packed ARGB, so shared code stays independent of the renderer.</summary>
-    public uint Rgba;
+    /// <summary><see cref="Yeti.Color"/> is headless, so shared code can pick colors without depending on the renderer.</summary>
+    public Color Color;
 }
 
 /// <summary>Playfield bounds. A resource.</summary>

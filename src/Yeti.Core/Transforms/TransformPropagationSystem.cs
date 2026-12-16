@@ -1,15 +1,18 @@
 using System.Numerics;
 using Friflo.Engine.ECS;
-using Friflo.Engine.ECS.Systems;
 using Microsoft.Extensions.Logging;
+// Engine-internal: this system runs directly on the ECS storage for its hierarchy walk and change events.
+using FEntity = Friflo.Engine.ECS.Entity;
+using FCommandBuffer = Friflo.Engine.ECS.CommandBuffer;
+using FChunkEntities = Friflo.Engine.ECS.ChunkEntities;
 
 namespace Yeti.Transforms;
 
 /// <summary>
 /// Computes <see cref="WorldMatrix"/> and <see cref="RenderMatrix"/> for every entity with a transform,
-/// walking Friflo's parent/child tree depth-first. Allocation-free in steady state.
+/// walking the parent/child tree depth-first. Allocation-free in steady state.
 /// </summary>
-internal sealed class TransformPropagationSystem : BaseSystem
+internal sealed class TransformPropagationSystem : GameSystem
 {
     private struct Frame
     {
@@ -18,7 +21,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
         public Matrix4x4 ParentRender;
     }
 
-    private readonly EntityStore _world;
+    private readonly EntityStore _world; // the storage of the app's World
     private readonly Time _time;
     private readonly ILogger _log;
 
@@ -30,7 +33,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
     private readonly ArchetypeQuery<WorldMatrix> _staleWorld;    // matrices left behind by a removed transform
     private readonly ArchetypeQuery<RenderMatrix> _staleRender;
 
-    private readonly CommandBuffer _commands;
+    private readonly FCommandBuffer _commands;
     // Ids already warned about. Bounded by live entities: ids are dropped when their entity is deleted,
     // so a recycled id warns again.
     private readonly HashSet<int> _warnedBoth = new();
@@ -39,8 +42,9 @@ internal sealed class TransformPropagationSystem : BaseSystem
     private Frame[] _stack = new Frame[64];
     private float _alpha;
 
-    public TransformPropagationSystem(EntityStore world, Time time, ILogger log)
+    public TransformPropagationSystem(World appWorld, Time time, ILogger log)
     {
+        var world = appWorld.Store;
         _world = world;
         _time = time;
         _log = log;
@@ -75,7 +79,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
             _warnedBoth.Remove(delete.Entity.Id);
     }
 
-    protected override void OnUpdateGroup()
+    protected override void OnUpdate()
     {
         _alpha = Math.Clamp((float)_time.FixedAlpha, 0f, 1f);
         SyncMatrixComponents();
@@ -150,7 +154,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
     }
 
     /// <summary>Starts a traversal at every entity that has no transform-carrying ancestor.</summary>
-    private void ProcessCandidates(ChunkEntities entities)
+    private void ProcessCandidates(FChunkEntities entities)
     {
         // TODO(perf, N4): children are looked up by id and walk their ancestors every frame (O(N * depth))
         // only to be skipped; flat roots read/write components per entity instead of through chunk spans.
@@ -175,7 +179,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
         }
     }
 
-    private static bool HasTransformAncestor(Entity ancestor)
+    private static bool HasTransformAncestor(FEntity ancestor)
     {
         while (!ancestor.IsNull)
         {
@@ -186,7 +190,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
         return false;
     }
 
-    private void UpdateFlat(Entity entity)
+    private void UpdateFlat(FEntity entity)
     {
         if (!TryGetLocal(entity, out var local, out var localRender))
             return;
@@ -230,7 +234,7 @@ internal sealed class TransformPropagationSystem : BaseSystem
     }
 
     /// <summary>Gets the current local matrix and the (possibly interpolated) local render matrix.</summary>
-    private bool TryGetLocal(Entity entity, out Matrix4x4 local, out Matrix4x4 localRender)
+    private bool TryGetLocal(FEntity entity, out Matrix4x4 local, out Matrix4x4 localRender)
     {
         if (entity.TryGetComponent<Transform3D>(out var t3))
         {

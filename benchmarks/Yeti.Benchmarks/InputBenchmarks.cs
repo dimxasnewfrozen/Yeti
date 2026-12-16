@@ -1,6 +1,4 @@
 using BenchmarkDotNet.Attributes;
-using Friflo.Engine.ECS;
-using Friflo.Engine.ECS.Systems;
 using Yeti.Input;
 
 namespace Yeti.Benchmarks;
@@ -15,8 +13,7 @@ public class InputBenchmarks
     private const int ActionCount = 64;
 
     private App _app = null!;
-    private SystemGroup _preUpdate = null!;
-    private UpdateTick _tick;
+    private float _delta;
 
     /// <summary>Defines the actions, sets some device state and runs one frame.</summary>
     [GlobalSetup]
@@ -62,8 +59,7 @@ public class InputBenchmarks
 
         _app.Startup();
         _app.Update(_app.Time.FixedDelta * 0.5);
-        _preUpdate = _app.GetPhase(Phase.PreUpdate);
-        _tick = new UpdateTick((float)_app.Time.Delta, (float)_app.Time.Elapsed);
+        _delta = (float)_app.Time.Delta;
     }
 
     /// <summary>Releases the app.</summary>
@@ -72,5 +68,5 @@ public class InputBenchmarks
 
     /// <summary>Runs the PreUpdate phase once (evaluates all 64 actions).</summary>
     [Benchmark]
-    public void PreUpdate() => _preUpdate.Update(_tick);
+    public void PreUpdate() => _app.RunPhase(Phase.PreUpdate, _delta);
 }

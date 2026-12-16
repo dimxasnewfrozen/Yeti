@@ -26,18 +26,24 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Debug overlay: build its text without per-frame string allocations
 - [ ] First CI run on GitHub (Linux `pwsh` headless check), once a remote exists
 
-## M2: SDK boundary + 2D
+## M2: SDK boundary + 2D ✅ (branch `m2-sdk-2d`, awaiting merge approval)
 **Part A: SDK boundary (D-012, D-013)**
-- [ ] ECS facade over Friflo: `Yeti.World`, `Entity`, `IComponent`, queries, systems, hierarchy, command buffers; engine and samples migrated (core)
-- [ ] Graphics SDK: `Color`, `Window`, `Camera2D`, shape and sprite renderables, draw order, `Draw` debug/HUD API, screenshots; raylib hidden with `PrivateAssets="compile"` (client)
-- [ ] ImGui hidden behind Yeti.Editor (tools)
-- [ ] Boundary enforcement: a test fails if any public Yeti signature exposes a third-party type, and a CI check fails if samples use backend namespaces (qa)
+- [x] ECS facade over Friflo: `World`, `Entity`, `IComponent`/`ITag`, queries with chunks, `GameSystem`/`QuerySystem`, `CommandBuffer`, `DeleteTree`, `SystemOrder` (core; D-017)
+- [x] Graphics SDK: `Color`, `Rect`, `Window`, `Camera2D`, shapes, `DrawOrder`, `Draw`/`Draw.Screen`, screenshots; raylib hidden (client; D-014)
+- [x] ImGui, Box2D and DotTiled hidden; boundary enforced by a reflection test and `tools/check-sdk-boundary.ps1` in CI (qa)
 
 **Part B: 2D**
-- [ ] Textures, sprite atlases and animation frames, fonts and text (client)
-- [ ] Tiled maps via DotTiled: headless map data (core) + tile rendering (client)
-- [ ] Yeti.Physics2D on Box2D.NET, with Box2D hidden (physics)
-- [ ] Bounce rewritten on Yeti-only APIs; 2D platformer sample (tools)
+- [x] Textures, sprite sheets, sprite animation, fonts and `Text2D` (client)
+- [x] Tiled maps: headless data, spawning and collision rects (core) + tile rendering with flips, opacity and animation (client; D-016)
+- [x] Yeti.Physics2D on Box2D.NET (physics; D-015)
+- [x] Bounce on Yeti-only APIs; Platformer sample (tools)
+
+**M2 follow-ups (not blocking):**
+- [ ] Human check: play the Platformer (jump feel, coyote time and buffering, animation flips, coin pickup, respawn)
+- [ ] Tile layers ignore their entity's rotation (documented)
+- [ ] A static or kinematic child of a body that physics moves trails it by one step
+- [ ] Check that string fields in components (`Text2D`) survive Friflo serialization (relevant for M4 scenes)
+- [ ] Older M1 follow-ups still open: N4 propagation perf, text input, overlay allocations, first GitHub CI run
 
 ## M3: 3D
 - [ ] 3D cameras, models, materials, basic lighting (client)

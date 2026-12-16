@@ -1,0 +1,30 @@
+{
+ "columns": 3,
+ "image": "tiles.png",
+ "imageheight": 37,
+ "imagewidth": 54,
+ "margin": 2,
+ "name": "tiles",
+ "spacing": 1,
+ "tilecount": 6,
+ "tiledversion": "1.11.0",
+ "tileheight": 16,
+ "tilewidth": 16,
+ "tiles": [
+  {
+   "id": 1,
+   "properties": [
+    { "name": "solid", "type": "bool", "value": false }
+   ]
+  },
+  {
+   "id": 2,
+   "animation": [
+    { "duration": 100, "tileid": 2 },
+    { "duration": 150, "tileid": 3 }
+   ]
+  }
+ ],
+ "type": "tileset",
+ "version": "1.10"
+}

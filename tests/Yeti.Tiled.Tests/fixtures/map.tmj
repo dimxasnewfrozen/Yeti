@@ -1,0 +1,124 @@
+{
+ "compressionlevel": -1,
+ "height": 3,
+ "infinite": false,
+ "layers": [
+  {
+   "data": [1, 1, 0, 0,
+            1, 1, 2, 1,
+            0, 0, 1, 1],
+   "height": 3,
+   "id": 1,
+   "name": "solid",
+   "opacity": 1,
+   "type": "tilelayer",
+   "visible": true,
+   "width": 4,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "id": 2,
+   "name": "grp",
+   "offsetx": 10,
+   "offsety": 20,
+   "opacity": 0.5,
+   "type": "group",
+   "visible": true,
+   "x": 0,
+   "y": 0,
+   "layers": [
+    {
+     "data": [2147483649, 1610612738, 3, 0,
+              0, 0, 0, 0,
+              0, 0, 0, 4],
+     "height": 3,
+     "id": 3,
+     "name": "deco",
+     "offsetx": 1,
+     "offsety": 2,
+     "opacity": 0.5,
+     "type": "tilelayer",
+     "visible": true,
+     "width": 4,
+     "x": 0,
+     "y": 0
+    }
+   ]
+  },
+  {
+   "draworder": "topdown",
+   "id": 4,
+   "name": "objects",
+   "objects": [
+    {
+     "height": 0,
+     "id": 1,
+     "name": "spawn",
+     "point": true,
+     "rotation": 0,
+     "type": "",
+     "visible": true,
+     "width": 0,
+     "x": 8,
+     "y": 24
+    },
+    {
+     "height": 16,
+     "id": 2,
+     "name": "coin1",
+     "rotation": 90,
+     "type": "coin",
+     "visible": true,
+     "width": 16,
+     "x": 32,
+     "y": 16,
+     "properties": [
+      { "name": "value", "type": "int", "value": 5 },
+      { "name": "tint", "type": "color", "value": "#ff00ff00" }
+     ]
+    },
+    {
+     "gid": 2147483651,
+     "height": 16,
+     "id": 3,
+     "name": "crate",
+     "rotation": 0,
+     "type": "",
+     "visible": true,
+     "width": 16,
+     "x": 48,
+     "y": 48
+    }
+   ],
+   "opacity": 1,
+   "type": "objectgroup",
+   "visible": true,
+   "x": 0,
+   "y": 0
+  }
+ ],
+ "nextlayerid": 5,
+ "nextobjectid": 4,
+ "orientation": "orthogonal",
+ "properties": [
+  { "name": "dark", "type": "bool", "value": true },
+  { "name": "level", "type": "int", "value": 3 },
+  { "name": "gravity", "type": "float", "value": 9.5 },
+  { "name": "title", "type": "string", "value": "Test" },
+  { "name": "sky", "type": "color", "value": "#80336699" }
+ ],
+ "renderorder": "right-down",
+ "tiledversion": "1.11.0",
+ "tileheight": 16,
+ "tilesets": [
+  {
+   "firstgid": 1,
+   "source": "tiles.tsj"
+  }
+ ],
+ "tilewidth": 16,
+ "type": "map",
+ "version": "1.10",
+ "width": 4
+}

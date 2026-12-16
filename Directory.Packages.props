@@ -7,6 +7,9 @@
     <PackageVersion Include="Friflo.Engine.ECS" Version="3.6.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16" />
+    <!-- Physics / maps (hidden behind Yeti APIs, D-012) -->
+    <PackageVersion Include="Box2D.NET" Version="3.1.654" />
+    <PackageVersion Include="DotTiled" Version="1.0.0" />
     <!-- Client -->
     <PackageVersion Include="Raylib-cs" Version="8.1.0" />
     <!-- Editor -->

@@ -77,7 +77,7 @@ public class RaylibInputMappingTests
         var app = new App();
         app.AddPlugin(new ClientPlugin());   // Build doesn't open a window
 
-        var names = app.GetPhase(Phase.First).ChildSystems.Select(s => s.GetType().FullName).ToList();
+        var names = app.GetPhase(Phase.First).Select(s => s.GetType().FullName).ToList();
         var beginFrame = names.IndexOf("Yeti.Input.InputPlugin+BeginFrameSystem");
         var poll = names.IndexOf(typeof(RaylibInputPlugin.PollRaylibInputSystem).FullName);
 

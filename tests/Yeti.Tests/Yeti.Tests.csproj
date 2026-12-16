@@ -6,4 +6,8 @@
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
 </Project>

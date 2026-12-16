@@ -24,7 +24,7 @@ public sealed class Time
 
     /// <summary>
     /// Scaled seconds since the previous frame: the clamped real delta × <see cref="Scale"/>,
-    /// or 0 while <see cref="Paused"/>. Variable-rate phases receive it as <c>Tick.deltaTime</c>.
+    /// or 0 while <see cref="Paused"/>. Variable-rate systems receive it as <see cref="GameSystem.Delta"/>.
     /// </summary>
     public double Delta { get; internal set; }
 

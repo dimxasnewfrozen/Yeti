@@ -1,7 +1,5 @@
 using System.Numerics;
 using BenchmarkDotNet.Attributes;
-using Friflo.Engine.ECS;
-using Friflo.Engine.ECS.Systems;
 using Yeti.Transforms;
 
 namespace Yeti.Benchmarks;
@@ -55,7 +53,7 @@ internal static class Scenes
         }
     }
 
-    private static void AddChildren(EntityStore world, Entity parent, int level, bool interpolate)
+    private static void AddChildren(World world, Entity parent, int level, bool interpolate)
     {
         if (level >= Branching.Length) return;
         for (var i = 0; i < Branching[level]; i++)
@@ -76,8 +74,7 @@ internal static class Scenes
 public class TransformPropagationBenchmarks
 {
     private App _app = null!;
-    private SystemGroup _postUpdate = null!;
-    private UpdateTick _tick;
+    private float _delta;
 
     /// <summary>The scene to propagate.</summary>
     [Params(TransformScene.Flat2D, TransformScene.Flat3D, TransformScene.Trees2D, TransformScene.Trees2DInterpolated)]
@@ -92,8 +89,7 @@ public class TransformPropagationBenchmarks
         _app.Startup();
         // 1.5 fixed steps: runs one fixed step, leaves FixedAlpha at 0.5 so interpolation does real work.
         _app.Update(_app.Time.FixedDelta * 1.5);
-        _postUpdate = _app.GetPhase(Phase.PostUpdate);
-        _tick = new UpdateTick((float)_app.Time.Delta, (float)_app.Time.Elapsed);
+        _delta = (float)_app.Time.Delta;
     }
 
     /// <summary>Releases the app.</summary>
@@ -102,7 +98,7 @@ public class TransformPropagationBenchmarks
 
     /// <summary>Runs the PostUpdate phase once.</summary>
     [Benchmark]
-    public void PostUpdate() => _postUpdate.Update(_tick);
+    public void PostUpdate() => _app.RunPhase(Phase.PostUpdate, _delta);
 }
 
 /// <summary>One <see cref="Phase.FixedUpdate"/> with 10k interpolated Transform2D entities (the snapshot copy).</summary>
@@ -110,8 +106,7 @@ public class TransformPropagationBenchmarks
 public class TransformSnapshotBenchmarks
 {
     private App _app = null!;
-    private SystemGroup _fixedUpdate = null!;
-    private UpdateTick _tick;
+    private float _delta;
 
     /// <summary>Creates 10k flat interpolated entities and runs one frame.</summary>
     [GlobalSetup]
@@ -122,8 +117,7 @@ public class TransformSnapshotBenchmarks
             _app.World.CreateEntity(new Transform2D(new Vector2(i, 0), i * 0.001f)).EnableInterpolation();
         _app.Startup();
         _app.Update(_app.Time.FixedDelta * 1.5);
-        _fixedUpdate = _app.GetPhase(Phase.FixedUpdate);
-        _tick = new UpdateTick((float)_app.Time.FixedDelta, (float)_app.Time.FixedElapsed);
+        _delta = (float)_app.Time.FixedDelta;
     }
 
     /// <summary>Releases the app.</summary>
@@ -132,5 +126,5 @@ public class TransformSnapshotBenchmarks
 
     /// <summary>Runs the FixedUpdate phase once (transform snapshot + input latch).</summary>
     [Benchmark]
-    public void FixedStep() => _fixedUpdate.Update(_tick);
+    public void FixedStep() => _app.RunPhase(Phase.FixedUpdate, _delta);
 }

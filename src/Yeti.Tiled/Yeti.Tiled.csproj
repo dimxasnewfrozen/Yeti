@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Tiled</PackageId>
+    <Description>Yeti tilemaps from the Tiled editor (.tmx/.tmj). Headless map data, so servers can use collision and objects. Backed by DotTiled, which is not exposed.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <PackageReference Include="DotTiled" PrivateAssets="compile" />
+  </ItemGroup>
+</Project>

@@ -40,3 +40,24 @@ The human decided this after M1. Game code uses only `Yeti.*` APIs, plus System.
 
 **D-013: Yeti's ECS is a facade over Friflo** (2026-12-16)
 The human chose this. Games write `Yeti.IComponent`, `Yeti.World`, `Yeti.Entity` and Yeti system and query types. Friflo stays the storage engine underneath. `Yeti.IComponent` derives from Friflo's interface, so the assembly is still a transitive reference, but Friflo names never appear in game code, docs or public signatures. The wrappers must be zero-cost. Engine packages reach Friflo internally through `InternalsVisibleTo`.
+
+**D-014: Engine render systems run after game systems** (2026-12-16, M2)
+`ClientPlugin` appends the camera pass as the last `Render` system, and the `Draw.Screen` replay as the last `RenderUI` system, both at startup. Editor overlays append after those. At the end of the frame: flush, then any queued screenshot, then present.
+
+**D-015: Box2D's internal per-step allocations are accepted** (2026-12-16, M2)
+Yeti's physics sync allocates nothing. Box2D.NET's `b2World_Step` allocates about 0.3–1.4 KB per step while bodies are awake, and about 0 once they sleep. This is accepted and documented, and we'll recheck it on Box2D.NET upgrades. The resource is named `PhysicsWorld2D`, because a class named `Physics2D` inside the `Yeti.Physics2D` namespace is ambiguous.
+
+**D-016: Yeti.Client references Yeti.Tiled** (2026-12-16, M2)
+Tile layers render automatically once `TiledPlugin` is added and a map is spawned. Yeti.Tiled stays headless, and servers never reference Yeti.Client, so the headless guarantee still holds. Each tile layer is one sort item: put foreground layers on a higher `DrawOrder` layer.
+
+**D-017: Recursive delete and system ordering** (2026-12-16, M2 review)
+- `Entity.Delete()` keeps its current behaviour: children are detached and become roots. `Entity.DeleteTree()` and `CommandBuffer.DeleteTree(id)` delete the entity and all its descendants.
+- `App.AddSystem(phase, system, order = SystemOrder.Default)` takes an optional order. Systems are sorted stably by order, then by the order they were added. The named anchors are:
+  - `SystemOrder.Engine` (built-ins: transform snapshot, input)
+  - `SystemOrder.BeforePhysics`
+  - `SystemOrder.Physics` (the physics step)
+  - `SystemOrder.Default` (games; runs after physics, so collision events are visible)
+  - `SystemOrder.Late`
+  - `SystemOrder.Final` (engine render, UI and overlay systems, appended at startup so they always run last)
+
+  Plugins insert their resources in `Build`. A game system can therefore take them through its constructor, whatever order the plugins were added in.

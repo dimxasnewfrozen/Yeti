@@ -9,4 +9,6 @@ artifacts/
 TestResults/
 imgui.ini
 bounce-smoke.png
+platformer-smoke.png
 BenchmarkDotNet.Artifacts/
+__pycache__/

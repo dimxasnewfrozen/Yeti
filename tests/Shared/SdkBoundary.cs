@@ -1,0 +1,123 @@
+using System.Reflection;
+
+namespace Yeti.Testing;
+
+/// <summary>
+/// Finds public API surface that mentions third-party types (D-012/D-013: Yeti is an SDK). Linked into each test
+/// project that checks an engine assembly.
+/// </summary>
+/// <remarks>
+/// Checks every public type of an assembly and each of its public and protected members: base types, interfaces,
+/// generic constraints, fields, properties (and indexer parameters), events, method and constructor parameters
+/// and return types. Types are inspected recursively (generic arguments, arrays, by-ref, pointers).
+/// </remarks>
+internal static class SdkBoundary
+{
+    /// <summary>Third-party namespaces games must never see in a Yeti signature.</summary>
+    public static readonly string[] ForbiddenNamespaces =
+        ["Friflo", "Raylib_cs", "Box2D", "DotTiled", "ImGuiNET", "rlImGui_cs", "BepuPhysics", "BepuUtilities", "LiteNetLib"];
+
+    /// <summary>
+    /// The only sanctioned leaks: the storage marker interfaces that <c>Yeti.IComponent</c> and <c>Yeti.ITag</c> derive
+    /// from (the storage requires them). Each is allowed only in the interface list of a type that also implements
+    /// the Yeti interface it comes with, i.e. only when inherited through it.
+    /// </summary>
+    public static readonly (Type Backend, Type Yeti)[] AllowedInterfaces =
+    [
+        (typeof(IComponent).GetInterfaces().Single(), typeof(IComponent)),
+        (typeof(ITag).GetInterfaces().Single(), typeof(ITag)),
+    ];
+
+    private const BindingFlags Declared =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+
+    /// <summary>Violations in all exported types of <paramref name="assembly"/>.</summary>
+    public static List<string> FindViolations(Assembly assembly, params string[] forbiddenNamespaces) =>
+        FindViolations(assembly.GetExportedTypes(), forbiddenNamespaces);
+
+    /// <summary>Violations in <paramref name="types"/>, each described as "<c>Type.Member: mentions X</c>".</summary>
+    public static List<string> FindViolations(IEnumerable<Type> types, params string[] forbiddenNamespaces)
+    {
+        if (forbiddenNamespaces.Length == 0) forbiddenNamespaces = ForbiddenNamespaces;
+        var violations = new List<string>();
+
+        foreach (var type in types)
+        {
+            void Check(string where, Type? mentioned)
+            {
+                if (mentioned != null && FindForbidden(mentioned, forbiddenNamespaces, new HashSet<Type>()) is { } bad)
+                    violations.Add($"{type.FullName}{where}: mentions {bad.FullName ?? bad.Name}");
+            }
+
+            void CheckGenericParameters(string where, Type[] parameters)
+            {
+                foreach (var p in parameters)
+                    foreach (var constraint in p.GetGenericParameterConstraints())
+                        Check($"{where} constraint on {p.Name}", constraint);
+            }
+
+            Check(" base type", type.BaseType);
+            foreach (var iface in type.GetInterfaces())
+                if (!AllowedInterfaces.Any(a => a.Backend == iface && a.Yeti.IsAssignableFrom(type)))
+                    Check(" interface", iface);
+            if (type.IsGenericTypeDefinition)
+                CheckGenericParameters("", type.GetGenericArguments());
+
+            foreach (var member in type.GetMembers(Declared))
+            {
+                switch (member)
+                {
+                    case FieldInfo f when IsVisible(f.IsPublic, f.IsFamily, f.IsFamilyOrAssembly):
+                        Check($".{f.Name}", f.FieldType);
+                        break;
+                    case PropertyInfo p:
+                        var accessors = p.GetAccessors(nonPublic: true);
+                        if (!accessors.Any(a => IsVisible(a.IsPublic, a.IsFamily, a.IsFamilyOrAssembly))) break;
+                        Check($".{p.Name}", p.PropertyType);
+                        foreach (var index in p.GetIndexParameters())
+                            Check($".{p.Name}[{index.Name}]", index.ParameterType);
+                        break;
+                    case EventInfo e:
+                        var add = e.GetAddMethod(nonPublic: true);
+                        if (add == null || !IsVisible(add.IsPublic, add.IsFamily, add.IsFamilyOrAssembly)) break;
+                        Check($".{e.Name}", e.EventHandlerType);
+                        break;
+                    // Property and event accessors are covered above; operators (op_*) are checked as methods.
+                    case MethodInfo { IsSpecialName: true } accessor when !accessor.Name.StartsWith("op_", StringComparison.Ordinal):
+                        break;
+                    case MethodBase m when IsVisible(m.IsPublic, m.IsFamily, m.IsFamilyOrAssembly):
+                        if (m is MethodInfo mi)
+                        {
+                            Check($".{m.Name} return", mi.ReturnType);
+                            if (mi.IsGenericMethodDefinition)
+                                CheckGenericParameters($".{m.Name}", mi.GetGenericArguments());
+                        }
+                        foreach (var parameter in m.GetParameters())
+                            Check($".{m.Name}({parameter.Name})", parameter.ParameterType);
+                        break;
+                }
+            }
+        }
+        return violations;
+    }
+
+    private static bool IsVisible(bool isPublic, bool isFamily, bool isFamilyOrAssembly) =>
+        isPublic || isFamily || isFamilyOrAssembly;
+
+    /// <summary>The first forbidden type reachable from <paramref name="type"/>, or null.</summary>
+    private static Type? FindForbidden(Type type, string[] forbiddenNamespaces, HashSet<Type> seen)
+    {
+        if (!seen.Add(type)) return null;
+        if (type.HasElementType)
+            return FindForbidden(type.GetElementType()!, forbiddenNamespaces, seen);
+        if (type.IsGenericParameter)
+            return null; // constraints are checked where the parameter is declared
+        if (type.Namespace is { } ns && forbiddenNamespaces.Any(f => ns == f || ns.StartsWith(f + ".", StringComparison.Ordinal)))
+            return type;
+        if (type.IsGenericType)
+            foreach (var argument in type.GetGenericArguments())
+                if (FindForbidden(argument, forbiddenNamespaces, seen) is { } bad)
+                    return bad;
+        return null;
+    }
+}

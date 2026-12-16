@@ -26,8 +26,12 @@ if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 # Projects that must stay headless. Add new physics/net/*.Shared/*.Server projects here.
 $headless = @(
     'src/Yeti.Core/Yeti.Core.csproj',
+    'src/Yeti.Physics2D/Yeti.Physics2D.csproj',
+    'src/Yeti.Tiled/Yeti.Tiled.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
-    'samples/Bounce.Server/Bounce.Server.csproj'
+    'samples/Bounce.Server/Bounce.Server.csproj',
+    'samples/Platformer.Shared/Platformer.Shared.csproj',
+    'samples/Platformer.Server/Platformer.Server.csproj'
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')

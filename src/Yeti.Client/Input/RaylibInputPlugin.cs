@@ -1,4 +1,3 @@
-using Friflo.Engine.ECS.Systems;
 using Raylib_cs;
 using Yeti.Input;
 using RlGamepadAxis = Raylib_cs.GamepadAxis;
@@ -33,17 +32,17 @@ public sealed class RaylibInputPlugin : IPlugin
     public void Build(App app)
     {
         var devices = app.Resources.GetOrInsert(() => new InputDevices());
-        app.AddSystem(Phase.First, new PollRaylibInputSystem(devices));
+        app.AddSystem(Phase.First, new PollRaylibInputSystem(devices), SystemOrder.Engine); // after Core's BeginFrame
     }
 
     /// <summary>Polls raylib and writes <see cref="InputDevices"/>. Allocation-free per frame.</summary>
-    internal sealed class PollRaylibInputSystem(InputDevices devices) : BaseSystem
+    internal sealed class PollRaylibInputSystem(InputDevices devices) : GameSystem
     {
         private static readonly Key[] Keys = RaylibInputMapping.PollableKeys();
         private static readonly Yeti.Input.MouseButton[] MouseButtons = Enum.GetValues<Yeti.Input.MouseButton>();
         private static readonly Yeti.Input.GamepadAxis[] Axes = Enum.GetValues<Yeti.Input.GamepadAxis>();
 
-        protected override void OnUpdateGroup()
+        protected override void OnUpdate()
         {
             foreach (var key in Keys)
                 devices.SetKey(key, Raylib.IsKeyDown((KeyboardKey)(int)key));
