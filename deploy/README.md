@@ -84,13 +84,12 @@ output. That box then needs only the .NET 10 runtime. Add `--self-contained` to 
 
 - **The game port is UDP.** Open it in the host firewall and the cloud security group: `ufw allow 7777/udp`, or an
   inbound UDP rule. TCP rules don't help.
-- **Shutting down cleanly.** `HeadlessRunner` exits cleanly on Ctrl+C (SIGINT), and connected clients get "The
-  server shut down." right away instead of timing out. The image sets `STOPSIGNAL SIGINT`, so `docker stop` and
-  `docker compose down` do the same. A plain SIGTERM skips the clean shutdown, and clients then time out after
-  `DisconnectTimeout`.
+- **Shutting down cleanly.** `HeadlessRunner` exits cleanly on both Ctrl+C (SIGINT) and SIGTERM, so `docker stop`,
+  `docker compose down` and systemd all shut it down properly. Connected clients get "The server shut down." right
+  away instead of timing out. The image still sets `STOPSIGNAL SIGINT`, which is harmless.
 - **Client and server must match.** They must agree on `GameId`, `ProtocolVersion`, `FixedHz` and the list of
   registered message types (D-023). Deploy the server whenever you ship a client that changes any of these, and bump
   `ProtocolVersion` when you change messages. Mismatched clients are rejected with a reason that says what differs.
 - **Logs** go to stdout, one line each (`docker logs`, `journalctl`).
-- **systemd.** Run `dotnet /opt/<game>/<Name>.dll` as the service's `ExecStart`, and set `KillSignal=SIGINT` for a
-  clean shutdown.
+- **systemd.** Run `dotnet /opt/<game>/<Name>.dll` as the service's `ExecStart`. The default SIGTERM shuts it down
+  cleanly.

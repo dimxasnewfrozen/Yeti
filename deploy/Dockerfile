@@ -42,8 +42,8 @@ ENV DOTNET_gcServer=0 \
 # Run as the image's unprivileged user.
 USER $APP_UID
 
-# HeadlessRunner shuts down cleanly on Ctrl+C (SIGINT): clients are told the server shut down.
-# `docker stop` sends STOPSIGNAL, so make it SIGINT rather than SIGTERM.
+# HeadlessRunner shuts down cleanly on SIGINT and SIGTERM: clients are told the server shut down.
+# SIGINT kept explicitly; either works.
 STOPSIGNAL SIGINT
 
 # exec makes dotnet PID 1 so it receives the stop signal; extra `docker run` args are passed to the server.
