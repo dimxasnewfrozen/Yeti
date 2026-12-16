@@ -18,7 +18,7 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, tran
   │     │              rendering, Draw API, input backend   (client only; references Yeti.Tiled)
   │     └── Yeti.Editor   debug overlay and editor tooling                      (Debug builds only)
   ├── Yeti.Net         transport, replication                         (planned; client + server)
-  └── Yeti.Physics3D   3D physics on Box3D                            (client + server)
+  └── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
 ```
 
 **Rules:**
@@ -45,7 +45,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Editor UI | ImGui.NET + [rlImGui-cs](https://github.com/raylib-extras/rlImGui-cs) | MIT / zlib | Editor |
 | Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net *(planned)* |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D *(planned)* |
-| 3D physics | [Box3D](https://github.com/erincatto/box3d) via the [Box3D](https://github.com/Happypig375/Box3D) bindings | MIT | Physics3D (D-018) |
+| 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
 | Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | *(planned)* |
 | Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | *(planned)* |
 | Tests | xUnit v3 on Microsoft.Testing.Platform | Apache-2.0 | tests |
@@ -147,7 +147,7 @@ Render():    Render → RenderUI                       (only rendering runners c
   - **Units:** pixels and y-down in the API, converted to meters internally (`PixelsPerMeter`).
   - **The step** runs at `SystemOrder.Physics` in `FixedUpdate`. Game systems at `Default` run after it and see that step's events; `BeforePhysics` runs before it.
   - **Parenting:** dynamic bodies should be root entities. Static and kinematic children follow their parent's current world pose.
-- **3D (M3, D-018):** the same pattern on Box3D, in meters, y-up.
+- **3D (M3, D-020):** the same pattern on BepuPhysics v2, in meters, y-up. Triggers and contact events are built from Bepu narrow-phase callbacks.
 - **Servers:** both libraries are pure C#, so physics runs headless.
 
 ### Tiled maps (built in M2, `Yeti.Tiled`)

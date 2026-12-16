@@ -74,3 +74,10 @@ The human chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), throu
 - Primitive meshes are centered on the origin. `OrthoSize` is the full visible height.
 - Record `Draw` world and 3D commands in `Update`; `RenderUI` is too late for them.
 - Box3D's Debug builds load the asserting native library (`box3dd`).
+
+**D-020: BepuPhysics v2 for 3D physics, superseding D-018** (2026-12-16, M3)
+Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images, Ubuntu 24.04 and the CI runners, so it breaks D-004 (Linux servers). The human chose **BepuPhysics v2** (`2.5.0-beta.33`, Apache-2.0), following Stride's pattern.
+- It's pure C# with no native libraries, so it runs anywhere .NET runs, uses SIMD, and keeps its own pools, so the GC sees nothing per step.
+- The public `Yeti.Physics3D` API stays as built on Box3D. Only the internals are rewritten.
+- The 3D conventions from D-018 still apply: right-handed, y-up, meters, gravity (0, -9.81, 0).
+- Bepu has no built-in triggers or contact events, so Yeti builds them from narrow-phase callbacks.

@@ -47,7 +47,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 ## M3: 3D
 - [ ] 3D rendering: `Camera3D`, primitive meshes, glTF/OBJ models, simple lit materials (ambient + directional + point lights), 3D `Draw` debug shapes; 2D and 3D cameras coexist (client)
-- [ ] Yeti.Physics3D on Box3D, mirroring the Physics2D API (physics; D-018)
+- [ ] Yeti.Physics3D on BepuPhysics v2, mirroring the Physics2D API (physics; D-020, replaced Box3D/D-018)
 - [ ] 3D physics sandbox sample: shared, client and server (tools)
 - [ ] One qa pass: tests, boundary checks, review (qa)
 

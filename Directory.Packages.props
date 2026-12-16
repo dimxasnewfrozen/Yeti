@@ -10,7 +10,8 @@
     <!-- Physics / maps (hidden behind Yeti APIs, D-012) -->
     <PackageVersion Include="Box2D.NET" Version="3.1.654" />
     <PackageVersion Include="DotTiled" Version="1.0.0" />
-    <PackageVersion Include="Box3D" Version="0.1.0.20261216" />
+    <PackageVersion Include="BepuPhysics" Version="2.5.0-beta.33" />
+    <PackageVersion Include="BepuUtilities" Version="2.5.0-beta.33" />
     <!-- Client -->
     <PackageVersion Include="Raylib-cs" Version="8.1.0" />
     <!-- Editor -->

@@ -7,7 +7,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 - **What it is:** Yeti, a C# game engine using an entity component system (ECS), shipped as NuGet packages. The architecture is in `docs/DESIGN.md`, the plan in `docs/ROADMAP.md`, and settled choices in `docs/DECISIONS.md`.
 - **Platform:** .NET 10 (`net10.0`). This machine's SDK may be newer; `global.json` rolls forward. Tests run on xUnit v3 via Microsoft.Testing.Platform.
 - **Targets:** Windows and Linux. Dedicated servers run headless on Linux.
-- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, and System.Numerics. Box2D.NET, DotTiled and Box3D (D-018). Planned: LiteNetLib. The full list is the stack table in `docs/DESIGN.md`.
+- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, and System.Numerics. Box2D.NET, DotTiled and BepuPhysics v2 (D-020). Planned: LiteNetLib. The full list is the stack table in `docs/DESIGN.md`.
 
 ## Where things go
 
@@ -15,7 +15,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 |---|---|---|
 | `src/Yeti.Core/` | App, phases, loop, resources, transforms, hierarchy, assets core, scenes, serialization | **core-engineer** |
 | `src/Yeti.Client/` | raylib runner, rendering, cameras, sprites, models, shaders, input, audio | **client-engineer** |
-| `src/Yeti.Physics2D/`, `src/Yeti.Physics3D/` | Box2D.NET and Box3D bridges | **physics-engineer** |
+| `src/Yeti.Physics2D/`, `src/Yeti.Physics3D/` | Box2D.NET and BepuPhysics bridges | **physics-engineer** |
 | `src/Yeti.Net/`, `deploy/` | LiteNetLib transport, replication, server hosting (Docker, Linux) | **netcode-engineer** |
 | `src/Yeti.Editor/`, `templates/` | ImGui editor, debug tools, `dotnet new` template | **tools-engineer** |
 | `samples/` | Example games | whoever the brief names (tools-engineer by default) |
