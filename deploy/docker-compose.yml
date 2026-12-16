@@ -1,0 +1,21 @@
+# Runs a dedicated server in Docker. From the repo root:
+#   docker compose -f deploy/docker-compose.yml up --build -d
+# Another server project or port:
+#   SERVER_PROJECT=samples/Platformer.Server SERVER_PORT=7778 docker compose -f deploy/docker-compose.yml up --build -d
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        PROJECT: ${SERVER_PROJECT:-samples/Bounce.Server}
+    image: yeti-server:${SERVER_TAG:-latest}
+    ports:
+      # host:container. The container port is the server's NetServerConfig.Port (7777 by default).
+      - "${SERVER_PORT:-7777}:7777/udp"
+    restart: unless-stopped
+    # Give the server time to tell clients it is shutting down.
+    stop_signal: SIGINT
+    stop_grace_period: 10s
+    # Uncomment to pass arguments to the server, e.g. a tick limit for a smoke test.
+    # command: ["--ticks", "600"]

@@ -1,0 +1,326 @@
+﻿using System.Text;
+using LiteNetLib;
+using Microsoft.Extensions.Logging;
+
+namespace Yeti.Net;
+
+/// <summary>
+/// The server side of the network: accepts clients, tracks their connections, sends and receives messages. A
+/// resource added by <see cref="NetServerPlugin"/>; also available as <see cref="NetEndpoint"/>.
+/// </summary>
+/// <remarks>
+/// The server starts listening on the first frame (<see cref="Phase.First"/>). A connecting client is checked
+/// against <see cref="NetServerConfig.GameId"/>, <see cref="NetServerConfig.ProtocolVersion"/>, the app's
+/// <see cref="AppConfig.FixedHz"/>, the registered message types and <see cref="NetServerConfig.MaxClients"/>;
+/// a mismatch is rejected with a reason the client reads from <see cref="NetClient.DisconnectReason"/>. Accepted
+/// clients get a fresh <see cref="ConnectionId"/> and appear in <see cref="NetEvents.Connected"/>. See
+/// <see cref="NetEndpoint"/> for when messages are received and sent.
+/// </remarks>
+public sealed class NetServer : NetEndpoint
+{
+    private readonly NetServerConfig _config;
+    private readonly Dictionary<int, Client> _clients = new();
+    private ConnectionId[] _ids = [];
+    private int _nextId;
+    private Client? _accepting;
+    private readonly ServerTransport _net;
+    private int _accepted; // accepted peers not yet gone, connected or still completing the handshake
+    private bool _started;
+    private double _frameStart;
+
+    internal NetServer(App app, NetServerConfig config)
+        : base(app, app.CreateLogger<NetServer>())
+    {
+        _config = config;
+        Validate();
+        _net = new ServerTransport(this);
+    }
+
+    /// <inheritdoc />
+    public override bool IsServer => true;
+
+    /// <summary>Whether the server is listening.</summary>
+    public bool IsRunning => _net.Manager?.IsRunning == true;
+
+    /// <summary>The UDP port the server listens on (the actual port when configured with 0); 0 before it starts.</summary>
+    public int Port => IsRunning ? _net.Manager!.LocalPort : 0;
+
+    /// <summary>Clients connected now.</summary>
+    public int ConnectionCount => _ids.Length;
+
+    /// <summary>
+    /// The connected clients, oldest first. Allocation-free. The span stays valid while you iterate, even if you
+    /// call <see cref="Disconnect"/> in the loop; a disconnected client is removed from later calls immediately.
+    /// </summary>
+    public ReadOnlySpan<ConnectionId> Connections => _ids;
+
+    /// <summary>Whether <paramref name="connection"/> is a currently connected client.</summary>
+    public bool IsConnected(ConnectionId connection) => _clients.ContainsKey(connection.Value);
+
+    /// <summary>
+    /// Disconnects a client. It receives <paramref name="reason"/> as its <see cref="NetClient.DisconnectReason"/>
+    /// (cause <see cref="DisconnectCause.Remote"/>); the server reports <see cref="DisconnectCause.Local"/> in the next
+    /// frame's <see cref="NetEvents.Disconnected"/>. Does nothing if the client isn't connected.
+    /// </summary>
+    public void Disconnect(ConnectionId connection, string reason = "Disconnected by the server.")
+    {
+        if (_clients.TryGetValue(connection.Value, out var client))
+            Kick(client, DisconnectCause.Local, reason ?? "");
+    }
+
+    /// <summary>
+    /// The smoothed round-trip time to a client in seconds, measured with the engine's ping messages (so it includes
+    /// both sides' frame timing and simulated latency). 0 if the client isn't connected.
+    /// </summary>
+    public double GetRtt(ConnectionId connection)
+    {
+        if (!_clients.TryGetValue(connection.Value, out var client)) return 0;
+        return client.RttSampled ? client.Rtt : client.Peer.RoundTripTime / 1000.0;
+    }
+
+    /// <summary>
+    /// Queues a message to one client; it goes out at the end of the frame (see <see cref="NetEndpoint"/>).
+    /// Returns false, sending nothing, if the client isn't connected (e.g. it just left).
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is too
+    /// large for an unreliable delivery.</exception>
+    public bool Send<T>(ConnectionId connection, in T message, Delivery delivery) where T : struct
+    {
+        if (!_clients.TryGetValue(connection.Value, out var client)) return false;
+        Serialize(in message);
+        Transport.Send(client.Peer, SendBuffer, delivery);
+        return true;
+    }
+
+    /// <summary>
+    /// Queues a message to every connected client, except <paramref name="except"/> if given. The message is
+    /// serialized once. Returns the number of clients it was sent to.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is too
+    /// large for an unreliable delivery.</exception>
+    public int Broadcast<T>(in T message, Delivery delivery, ConnectionId? except = null) where T : struct
+    {
+        Serialize(in message);
+        var skip = except ?? ConnectionId.None;
+        var sent = 0;
+        foreach (var id in _ids)
+        {
+            if (id == skip) continue;
+            Transport.Send(_clients[id.Value].Peer, SendBuffer, delivery);
+            sent++;
+        }
+        return sent;
+    }
+
+    private void Validate()
+    {
+        if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0â€“65535.");
+        if (_config.MaxClients < 1) throw new ArgumentOutOfRangeException(nameof(_config.MaxClients), "MaxClients must be at least 1.");
+        if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
+        if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
+        if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
+        Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
+    }
+
+    internal override void Poll()
+    {
+        _frameStart = Now;
+        BeginFrame();
+        if (!_started)
+        {
+            _started = true;
+            Registry.Locked = true;
+            if (!_net.Start(_config.Port))
+                throw new InvalidOperationException($"NetServer couldn't listen on UDP port {_config.Port}. Is it in use?");
+            Log.LogInformation("Listening on UDP port {Port} (game {GameId}, protocol {Protocol}, max {Max} clients)",
+                Port, _config.GameId, _config.ProtocolVersion, _config.MaxClients);
+            if (_config.SimulateLatencyMs > 0 || _config.SimulatePacketLoss > 0)
+                Log.LogWarning("Simulating {Latency} ms latency and {Loss:P0} packet loss", _config.SimulateLatencyMs, _config.SimulatePacketLoss);
+        }
+        _net.Receive();
+    }
+
+    internal override void Flush()
+    {
+        if (_net.Manager == null) return;
+        var now = Now;
+        // Clock sync: answer the latest ping of each client. The tick is the server's continuous tick position now:
+        // the frame start's tick (FixedTick + FixedAlpha) plus the time spent in this frame since.
+        var tick = App.Time.FixedTick + App.Time.FixedAlpha + (now - _frameStart) * FixedHz;
+        foreach (var id in _ids)
+        {
+            var client = _clients[id.Value];
+            if (!client.PongPending) continue;
+            client.PongPending = false;
+            var w = BeginEngineMessage(Wire.Pong);
+            w.Write(client.PingClientTime);
+            w.Write(now - client.PingReceivedAt);
+            w.Write(tick);
+            w.Write(now);
+            Transport.Send(client.Peer, SendBuffer, Delivery.Unreliable);
+        }
+        _net.Flush();
+    }
+
+    internal override void Shutdown()
+    {
+        if (_net.Manager == null) return;
+        var bytes = Encoding.UTF8.GetBytes("The server shut down.");
+        foreach (var id in _ids)
+        {
+            var client = _clients[id.Value];
+            client.Gone = true;
+            _net.Manager.DisconnectPeer(client.Peer, bytes);
+        }
+        _clients.Clear();
+        _ids = [];
+        _net.Flush();
+        _net.Manager.Stop();
+        Log.LogInformation("Stopped");
+    }
+
+    private void OnConnectionRequest(LiteConnectionRequest request)
+    {
+        var reason = Handshake.TryRead(request.Data.GetRemainingBytesSpan(), out var hs);
+        if (reason == null)
+        {
+            if (hs.GameId != _config.GameId)
+                reason = $"Wrong game: this server runs '{_config.GameId}', the client is '{hs.GameId}'.";
+            else if (hs.ProtocolVersion != _config.ProtocolVersion)
+                reason = $"Protocol version mismatch: server {_config.ProtocolVersion}, client {hs.ProtocolVersion}. Update the {(hs.ProtocolVersion < _config.ProtocolVersion ? "client" : "server")}.";
+            else if (Math.Abs(hs.FixedHz - FixedHz) > 1e-6)
+                reason = $"Tick rate mismatch: server {FixedHz:0.###} Hz, client {hs.FixedHz:0.###} Hz.";
+            else if (hs.MessageCount != Registry.Count || hs.MessageHash != Registry.ComputeHash())
+                reason = $"Message types differ: server registers {Registry.Count}, client {hs.MessageCount}. Register the same message types in the same order on both sides.";
+            else if (_accepted >= _config.MaxClients)
+                reason = $"Server is full ({_config.MaxClients} players).";
+        }
+        if (reason != null)
+        {
+            Log.LogInformation("Rejected {Endpoint}: {Reason}", request.RemoteEndPoint, reason);
+            request.Reject(Encoding.UTF8.GetBytes(reason));
+            return;
+        }
+
+        // LiteNetLib may raise OnPeerConnected from inside Accept(), before Tag can be set; _accepting bridges that.
+        var client = new Client(new ConnectionId(++_nextId));
+        _accepted++;
+        _accepting = client;
+        var peer = request.Accept();
+        _accepting = null;
+        client.Peer = peer;
+        peer.Tag = client;
+    }
+
+    private void OnPeerConnected(LiteNetPeer peer)
+    {
+        var client = peer.Tag as Client ?? _accepting;
+        if (client == null || client.Gone) return;
+        client.Peer = peer;
+        peer.Tag = client;
+        _clients.Add(client.Id.Value, client);
+        var ids = new ConnectionId[_ids.Length + 1]; // copy-on-write keeps spans handed out earlier valid
+        _ids.CopyTo(ids, 0);
+        ids[^1] = client.Id;
+        _ids = ids;
+
+        var w = BeginEngineMessage(Wire.Welcome);
+        w.Write(client.Id.Value);
+        Transport.Send(peer, SendBuffer, Delivery.ReliableOrdered);
+
+        Events.ConnectedBuffer.Add(new NetConnectedEvent(client.Id));
+        Log.LogInformation("Client {Id} connected from {Endpoint} ({Count}/{Max})", client.Id, peer, _ids.Length, _config.MaxClients);
+    }
+
+    private void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo info)
+    {
+        if (peer.Tag is not Client client || client.Gone) return; // kicked locally: already reported
+        var cause = Transport.MapCause(info.Reason);
+        var reason = Transport.DecodeReason(info);
+        if (reason.Length == 0) reason = DefaultReason(cause, server: true);
+        Remove(client);
+        Events.DisconnectedBuffer.Add(new NetDisconnectedEvent(client.Id, cause, reason));
+        Log.LogInformation("Client {Id} disconnected: {Cause} ({Reason})", client.Id, cause, reason);
+    }
+
+    private void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data)
+    {
+        if (peer.Tag is not Client client || client.Gone || !_clients.ContainsKey(client.Id.Value)) return;
+        try
+        {
+            var r = new NetReader(data);
+            var id = r.ReadUInt16();
+            if (id == Wire.Ping)
+            {
+                var clientTime = r.ReadDouble();
+                var echo = r.ReadDouble();
+                var clientHold = r.ReadDouble();
+                var now = Now;
+                if (echo >= 0)
+                {
+                    var rtt = Math.Max(now - echo - clientHold, 0);
+                    client.Rtt = client.RttSampled ? client.Rtt + (rtt - client.Rtt) * 0.1 : rtt;
+                    client.RttSampled = true;
+                }
+                client.PingClientTime = clientTime;
+                client.PingReceivedAt = now;
+                client.PongPending = true;
+            }
+            else if (!ReceiveUserMessage(id, client.Id, ref r))
+            {
+                throw new InvalidDataException($"Unknown message id {id}.");
+            }
+        }
+        catch (InvalidDataException e)
+        {
+            Log.LogWarning("Client {Id} sent a malformed message ({Error}); disconnecting it", client.Id, e.Message);
+            Kick(client, DisconnectCause.Error, "Malformed message.");
+        }
+    }
+
+    private void Kick(Client client, DisconnectCause cause, string reason)
+    {
+        Remove(client);
+        _net.Manager!.DisconnectPeer(client.Peer, Encoding.UTF8.GetBytes(reason));
+        DeferDisconnectEvent(new NetDisconnectedEvent(client.Id, cause, reason));
+        Log.LogInformation("Disconnected client {Id}: {Reason}", client.Id, reason);
+    }
+
+    private void Remove(Client client)
+    {
+        client.Gone = true;
+        _accepted--;
+        if (!_clients.Remove(client.Id.Value)) return;
+        var ids = new ConnectionId[_ids.Length - 1];
+        var j = 0;
+        foreach (var id in _ids)
+            if (id != client.Id) ids[j++] = id;
+        _ids = ids;
+    }
+
+    /// <summary>Routes LiteNetLib callbacks to the server's private handlers.</summary>
+    private sealed class ServerTransport(NetServer server)
+        : Transport(() => server.Now, server._config.DisconnectTimeout, server._config.SimulateLatencyMs, server._config.SimulatePacketLoss)
+    {
+        protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => server.HandlePacket(peer, data);
+
+        public override void OnConnectionRequest(LiteConnectionRequest request) => server.OnConnectionRequest(request);
+
+        public override void OnPeerConnected(LiteNetPeer peer) => server.OnPeerConnected(peer);
+
+        public override void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo disconnectInfo) => server.OnPeerDisconnected(peer, disconnectInfo);
+    }
+
+    /// <summary>Per-connection state, stored in the LiteNetLib peer's <c>Tag</c>.</summary>
+    private sealed class Client(ConnectionId id)
+    {
+        public readonly ConnectionId Id = id;
+        public LiteNetPeer Peer = null!;
+        public bool Gone;
+        public double Rtt;
+        public bool RttSampled;
+        public bool PongPending;
+        public double PingClientTime;
+        public double PingReceivedAt;
+    }
+}

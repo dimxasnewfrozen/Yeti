@@ -1,0 +1,328 @@
+﻿using System.Net;
+using LiteNetLib;
+using Microsoft.Extensions.Logging;
+
+namespace Yeti.Net;
+
+/// <summary>The connection state of a <see cref="NetClient"/>.</summary>
+public enum NetClientState : byte
+{
+    /// <summary>Not connected. <see cref="NetClient.DisconnectReason"/> says why, after a connection ended.</summary>
+    Disconnected,
+
+    /// <summary>Connecting: waiting for the server to accept the handshake.</summary>
+    Connecting,
+
+    /// <summary>Connected, with a <see cref="NetClient.ConnectionId"/> assigned by the server.</summary>
+    Connected,
+}
+
+/// <summary>
+/// The client side of the network: one connection to a server. A resource added by <see cref="NetClientPlugin"/>;
+/// also available as <see cref="NetEndpoint"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The client connects on the first frame if <see cref="NetClientConfig.Address"/> is set, or when
+/// <see cref="Connect"/> is called. <see cref="State"/> becomes <see cref="NetClientState.Connected"/> once the
+/// server accepted the handshake and assigned a <see cref="ConnectionId"/>; <see cref="NetEvents.Connected"/>
+/// reports it that frame. When the connection ends or fails, <see cref="NetEvents.Disconnected"/> reports it and
+/// <see cref="DisconnectCause"/>/<see cref="DisconnectReason"/> say why (e.g. the server's rejection message).
+/// See <see cref="NetEndpoint"/> for when messages are received and sent.
+/// </para>
+/// <para>
+/// <b>Server tick.</b> The client pings the server several times a second and estimates the server's current
+/// tick in <see cref="ServerTick"/>. The estimate is smooth: it advances at the local clock's rate, nudged by at
+/// most 5% toward new measurements, and only snaps on the first measurement or after a large disruption.
+/// </para>
+/// </remarks>
+public sealed class NetClient : NetEndpoint
+{
+    private const double FastPingInterval = 0.05;
+    private const double PingInterval = 0.2;
+    private const int FastPings = 10;
+
+    private readonly NetClientConfig _config;
+    private readonly TickEstimator _tick;
+    private readonly ClientTransport _net;
+    private LiteNetPeer? _peer;
+    private (string Address, int Port)? _pendingConnect;
+    private bool _started;
+    private double _nextPingAt;
+    private int _pingsSent;
+    private double _lastPongServerTime = -1;
+    private double _lastPongReceivedAt;
+
+    internal NetClient(App app, NetClientConfig config)
+        : base(app, app.CreateLogger<NetClient>())
+    {
+        _config = config;
+        Validate();
+        _net = new ClientTransport(this);
+        _tick = new TickEstimator(FixedHz);
+        if (!string.IsNullOrEmpty(config.Address))
+            Connect(config.Address, config.Port);
+    }
+
+    /// <inheritdoc />
+    public override bool IsServer => false;
+
+    /// <summary>The connection state.</summary>
+    public NetClientState State { get; private set; }
+
+    /// <summary>The id the server assigned to this client; <see cref="ConnectionId.None"/> unless connected.</summary>
+    public ConnectionId ConnectionId { get; private set; }
+
+    /// <summary>
+    /// The smoothed round-trip time to the server in seconds, measured with the engine's ping messages; 0 when not
+    /// connected.
+    /// </summary>
+    public double Rtt => State == NetClientState.Disconnected ? 0
+        : _tick.Rtt > 0 ? _tick.Rtt
+        : (_peer?.RoundTripTime ?? 0) / 1000.0;
+
+    /// <summary>Why the last connection ended; <see cref="DisconnectCause.None"/> while connecting or connected.</summary>
+    public DisconnectCause DisconnectCause { get; private set; }
+
+    /// <summary>
+    /// A readable reason for the last disconnect, e.g. "Protocol version mismatch: server 3, client 2. Update the
+    /// client." Null while connecting or connected, or if never connected.
+    /// </summary>
+    public string? DisconnectReason { get; private set; }
+
+    /// <summary>
+    /// The estimated tick the server is simulating right now (its <see cref="Time.FixedTick"/> plus the fraction
+    /// towards the next tick), corrected for half the round trip. Updated once per frame in <see cref="Phase.First"/>.
+    /// 0 until <see cref="IsServerTickSynced"/>.
+    /// </summary>
+    public double ServerTick { get; private set; }
+
+    /// <summary>Whether <see cref="ServerTick"/> has an estimate (the first pong arrived on this connection).</summary>
+    public bool IsServerTickSynced => _tick.Synced;
+
+    /// <summary>
+    /// Starts connecting to a server. The attempt begins in the next <see cref="Phase.First"/>; the outcome arrives
+    /// in <see cref="NetEvents"/>. Unreachable servers fail with <see cref="DisconnectCause.ConnectionFailed"/> after
+    /// a few seconds.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Already connected or connecting; call <see cref="Disconnect"/> first.</exception>
+    /// <exception cref="ArgumentException">The address is empty or the port is out of range.</exception>
+    public void Connect(string address, int port)
+    {
+        if (State != NetClientState.Disconnected)
+            throw new InvalidOperationException($"NetClient is already {State}. Call Disconnect() first.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(address);
+        if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port), "Port must be 1â€“65535.");
+        _pendingConnect = (address, port);
+        State = NetClientState.Connecting;
+        ConnectionId = ConnectionId.None;
+        DisconnectCause = DisconnectCause.None;
+        DisconnectReason = null;
+    }
+
+    /// <summary>
+    /// Disconnects politely: the server is told at once instead of waiting for a timeout. <see cref="State"/> becomes
+    /// <see cref="NetClientState.Disconnected"/> immediately, and the next frame's <see cref="NetEvents.Disconnected"/>
+    /// reports it with <see cref="DisconnectCause.Local"/>. Does nothing when already disconnected.
+    /// </summary>
+    public void Disconnect()
+    {
+        if (State == NetClientState.Disconnected) return;
+        // Detach first: LiteNetLib reports the disconnect synchronously, and that callback must see an old peer.
+        var peer = _peer;
+        EndConnection(DisconnectCause.Local, DefaultReason(DisconnectCause.Local, server: false), deferEvent: true);
+        if (peer != null)
+            _net.Manager?.DisconnectPeer(peer);
+    }
+
+    /// <summary>
+    /// Queues a message to the server; it goes out at the end of the frame (see <see cref="NetEndpoint"/>).
+    /// Returns false, sending nothing, unless <see cref="State"/> is <see cref="NetClientState.Connected"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is too
+    /// large for an unreliable delivery.</exception>
+    public bool Send<T>(in T message, Delivery delivery) where T : struct
+    {
+        if (State != NetClientState.Connected || _peer == null) return false;
+        Serialize(in message);
+        Transport.Send(_peer, SendBuffer, delivery);
+        return true;
+    }
+
+    private void Validate()
+    {
+        if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0â€“65535.");
+        if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
+        if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
+        if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
+        Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
+    }
+
+    internal override void Poll()
+    {
+        BeginFrame();
+        if (!_started)
+        {
+            _started = true;
+            Registry.Locked = true;
+            if (!_net.Start(0))
+                throw new InvalidOperationException("NetClient couldn't open a UDP socket.");
+            if (_config.SimulateLatencyMs > 0 || _config.SimulatePacketLoss > 0)
+                Log.LogWarning("Simulating {Latency} ms latency and {Loss:P0} packet loss", _config.SimulateLatencyMs, _config.SimulatePacketLoss);
+        }
+        if (_pendingConnect is { } target)
+        {
+            _pendingConnect = null;
+            BeginConnect(target.Address, target.Port);
+        }
+        _net.Receive();
+        if (_tick.HasSamples)
+            ServerTick = _tick.Update(Now);
+    }
+
+    internal override void Flush()
+    {
+        if (_net.Manager == null) return;
+        var now = Now;
+        if (_peer is { ConnectionState: ConnectionState.Connected } && now >= _nextPingAt)
+        {
+            var w = BeginEngineMessage(Wire.Ping);
+            w.Write(now);
+            w.Write(_lastPongServerTime);
+            w.Write(_lastPongServerTime >= 0 ? now - _lastPongReceivedAt : 0.0);
+            Transport.Send(_peer, SendBuffer, Delivery.Unreliable);
+            _pingsSent++;
+            _nextPingAt = now + (_pingsSent < FastPings ? FastPingInterval : PingInterval);
+        }
+        _net.Flush();
+    }
+
+    internal override void Shutdown()
+    {
+        if (_net.Manager == null) return;
+        if (_peer != null)
+        {
+            var peer = _peer;
+            _peer = null;
+            _net.Manager.DisconnectPeer(peer);
+            _net.Flush();
+        }
+        _net.Manager.Stop();
+        State = NetClientState.Disconnected;
+    }
+
+    private void BeginConnect(string address, int port)
+    {
+        _tick.Reset();
+        _pingsSent = 0;
+        _lastPongServerTime = -1;
+        ServerTick = 0;
+
+        IPEndPoint endPoint;
+        try
+        {
+            endPoint = NetUtils.MakeEndPoint(address, port);
+        }
+        catch (Exception e) when (e is ArgumentException or System.Net.Sockets.SocketException)
+        {
+            EndConnection(DisconnectCause.ConnectionFailed, $"Couldn't resolve '{address}'.", deferEvent: false);
+            return;
+        }
+
+        var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, Registry.ComputeHash(), Registry.Count);
+        handshake.Write(SendBuffer);
+        _peer = _net.Manager!.Connect(endPoint, SendBuffer.Span);
+        if (_peer == null)
+        {
+            EndConnection(DisconnectCause.ConnectionFailed, $"Couldn't start a connection to {endPoint}.", deferEvent: false);
+            return;
+        }
+        Log.LogInformation("Connecting to {EndPoint}", endPoint);
+    }
+
+    private void EndConnection(DisconnectCause cause, string reason, bool deferEvent)
+    {
+        var e = new NetDisconnectedEvent(ConnectionId, cause, reason);
+        if (deferEvent) DeferDisconnectEvent(e);
+        else Events.DisconnectedBuffer.Add(e);
+        State = NetClientState.Disconnected;
+        DisconnectCause = cause;
+        DisconnectReason = reason;
+        ConnectionId = ConnectionId.None;
+        _peer = null;
+        _pendingConnect = null;
+        Log.LogInformation("Disconnected: {Cause} ({Reason})", cause, reason);
+    }
+
+    private void OnConnectionRequest(LiteConnectionRequest request) => request.RejectForce();
+
+    private void OnPeerConnected(LiteNetPeer peer)
+    {
+        if (peer != _peer) return;
+        _nextPingAt = 0; // ping right away so the tick estimate is ready soon after the welcome
+    }
+
+    private void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo info)
+    {
+        if (peer != _peer) return; // an older connection we already left
+        var cause = Transport.MapCause(info.Reason);
+        if (cause == DisconnectCause.Error && ConnectionId == ConnectionId.None)
+            cause = DisconnectCause.ConnectionFailed;
+        var reason = Transport.DecodeReason(info);
+        if (reason.Length == 0) reason = DefaultReason(cause, server: false);
+        EndConnection(cause, reason, deferEvent: false);
+    }
+
+    private void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data)
+    {
+        if (peer != _peer) return;
+        try
+        {
+            var r = new NetReader(data);
+            var id = r.ReadUInt16();
+            switch (id)
+            {
+                case Wire.Welcome:
+                    ConnectionId = new ConnectionId(r.ReadInt32());
+                    State = NetClientState.Connected;
+                    Events.ConnectedBuffer.Add(new NetConnectedEvent(ConnectionId));
+                    Log.LogInformation("Connected as client {Id}", ConnectionId);
+                    break;
+                case Wire.Pong:
+                {
+                    var clientTime = r.ReadDouble();
+                    var serverHold = r.ReadDouble();
+                    var serverTick = r.ReadDouble();
+                    var serverTime = r.ReadDouble();
+                    var now = Now;
+                    _tick.AddSample(now, serverTick, now - clientTime - serverHold);
+                    _lastPongServerTime = serverTime;
+                    _lastPongReceivedAt = now;
+                    break;
+                }
+                default:
+                    if (!ReceiveUserMessage(id, ConnectionId.Server, ref r))
+                        throw new InvalidDataException($"Unknown message id {id}.");
+                    break;
+            }
+        }
+        catch (InvalidDataException e)
+        {
+            // The server is trusted; a bad packet means mismatched builds. Drop it and say so.
+            Log.LogWarning("Dropped a malformed message from the server: {Error}", e.Message);
+        }
+    }
+
+    /// <summary>Routes LiteNetLib callbacks to the client's private handlers.</summary>
+    private sealed class ClientTransport(NetClient client)
+        : Transport(() => client.Now, client._config.DisconnectTimeout, client._config.SimulateLatencyMs, client._config.SimulatePacketLoss)
+    {
+        protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => client.HandlePacket(peer, data);
+
+        public override void OnConnectionRequest(LiteConnectionRequest request) => client.OnConnectionRequest(request);
+
+        public override void OnPeerConnected(LiteNetPeer peer) => client.OnPeerConnected(peer);
+
+        public override void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo disconnectInfo) => client.OnPeerDisconnected(peer, disconnectInfo);
+    }
+}
