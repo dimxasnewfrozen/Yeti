@@ -130,4 +130,9 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
   - Snapshots are deltas against each client's last acknowledged snapshot, with 32 kept as history.
   - Interpolation renders at `ServerTick − (Rtt/2 + InterpolationDelay)·FixedHz`, slew-limited; the delay counts from when the state arrives. It extrapolates for at most `MaxExtrapolation`, then holds.
   - The server applies the oldest unapplied input command each tick, repeating the last one when nothing new has arrived and skipping when more than `MaxBuffered` are waiting.
+- **Review notes:**
+  - Reliable messages are capped at `MaxReliableMessageBytes` (64 KiB default), which also bounds LiteNetLib's fragment buffering.
+  - A client that stays a full history behind on acks is dropped after `AckTimeout`.
+  - `ServerTick` and `RenderTick` never go backwards.
+  - The client releases its asset references on despawn and on disconnect.
 - **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.

@@ -11,7 +11,7 @@ public sealed record NetServerConfig
 
     /// <summary>
     /// Names the game. A client whose <see cref="NetClientConfig.GameId"/> differs is rejected, so different games
-    /// (or a stray scanner) can't connect to this server. 1â€“64 characters.
+    /// (or a stray scanner) can't connect to this server. 1–64 characters.
     /// </summary>
     public required string GameId { get; init; }
 
@@ -55,7 +55,7 @@ public sealed record NetServerConfig
     public int SimulateLatencyMs { get; init; }
 
     /// <summary>
-    /// Debugging only: the chance (0â€“1) that each UDP packet this side receives is dropped. Reliable messages are
+    /// Debugging only: the chance (0–1) that each UDP packet this side receives is dropped. Reliable messages are
     /// resent by the transport, so they arrive late; unreliable ones are lost.
     /// </summary>
     public double SimulatePacketLoss { get; init; }

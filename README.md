@@ -5,6 +5,7 @@ Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component
 - [raylib](https://www.raylib.com/) for the window, rendering and input
 - [Box2D.NET](https://github.com/ikpil/Box2D.NET) and [BepuPhysics v2](https://github.com/bepu/bepuphysics2) for physics
 - [DotTiled](https://github.com/dcronqvist/DotTiled) for Tiled maps
+- [LiteNetLib](https://github.com/RevenantX/LiteNetLib) for networking
 
 The same game code runs in a window or as a **headless dedicated server** on Windows and Linux.
 
@@ -21,6 +22,7 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 | `Yeti.Physics2D` | 2D rigid bodies, colliders, triggers, contacts, raycasts (pixels, y-down) | ✅ |
 | `Yeti.Physics3D` | 3D rigid bodies, colliders, triggers, contacts, raycasts (meters, y-up) | ✅ |
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
+| `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication, interpolation | ✅ |
 | `Yeti.Client` | window; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models and lighting; debug `Draw`; textures, fonts and models; keyboard, mouse and gamepad | ❌ |
 | `Yeti.Editor` | debug overlay and tooling (Debug builds) | ❌ |
 
@@ -64,7 +66,7 @@ To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and an
 
 | Sample | Shows |
 |---|---|
-| `samples/Bounce.*` | ECS basics, hierarchy (orbiting moons), input actions, pause, time scale and step |
+| `samples/Bounce.*` | ECS basics, hierarchy (orbiting moons), input actions, pause, time scale and step; **networked mode**: a dedicated server plus clients that each steer a player ball (`--connect host`) |
 | `samples/Platformer.*` | Tiled map, 2D physics, sprites and animation, follow camera, coin prefab, hot reload |
 | `samples/Sandbox3D.*` | 3D rendering and lighting, BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9) |
 
@@ -78,7 +80,9 @@ dotnet test
 dotnet run --project samples/Platformer.Client           # windowed; F1 toggles the debug overlay
 dotnet run --project samples/Platformer.Server           # same game, headless; Ctrl+C to stop
 dotnet run --project samples/Sandbox3D.Client
+dotnet run --project samples/Bounce.Server               # then, in two terminals:
+dotnet run --project samples/Bounce.Client -- --connect localhost
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg
 ```
 
-This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu.
+This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).

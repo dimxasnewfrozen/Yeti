@@ -146,7 +146,7 @@ public sealed class NetClient : NetEndpoint
         if (State != NetClientState.Disconnected)
             throw new InvalidOperationException($"NetClient is already {State}. Call Disconnect() first.");
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port), "Port must be 1â€“65535.");
+        if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port), "Port must be 1–65535.");
         _pendingConnect = (address, port);
         State = NetClientState.Connecting;
         ConnectionId = ConnectionId.None;
@@ -186,7 +186,7 @@ public sealed class NetClient : NetEndpoint
 
     private void Validate()
     {
-        if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0â€“65535.");
+        if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0–65535.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
         if (!(_config.InterpolationDelay >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.InterpolationDelay));
         if (!(_config.MaxExtrapolation >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.MaxExtrapolation));
@@ -194,7 +194,7 @@ public sealed class NetClient : NetEndpoint
         if (_config.InputRedundancy is < 1 or > 16) throw new ArgumentOutOfRangeException(nameof(_config.InputRedundancy), "Must be 1–16.");
         NetLimits.ValidateReliableBytes(_config.MaxReliableMessageBytes, nameof(_config.MaxReliableMessageBytes));
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
-        if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
+        if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0–1.");
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
     }
 

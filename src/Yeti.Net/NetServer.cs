@@ -122,14 +122,14 @@ public sealed class NetServer : NetEndpoint
 
     private void Validate()
     {
-        if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0â€“65535.");
+        if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0–65535.");
         if (_config.MaxClients < 1) throw new ArgumentOutOfRangeException(nameof(_config.MaxClients), "MaxClients must be at least 1.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
         if (!(_config.SnapshotHz > 0) || _config.SnapshotHz > FixedHz) throw new ArgumentOutOfRangeException(nameof(_config.SnapshotHz), "SnapshotHz must be positive and at most FixedHz.");
         if (!(_config.AckTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.AckTimeout), "AckTimeout must be positive.");
         NetLimits.ValidateReliableBytes(_config.MaxReliableMessageBytes, nameof(_config.MaxReliableMessageBytes));
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
-        if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
+        if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0–1.");
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
     }
 

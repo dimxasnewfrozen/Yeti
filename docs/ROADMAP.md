@@ -74,11 +74,20 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Hot reload watches `<bin>/assets`; add a dev-time Root override pointing at the source folder
 - [ ] A map that is released without being reloaded keeps its tile-texture references until shutdown
 
-## M5: Networking
-- [ ] Yeti.Net: LiteNetLib transport, handshake and protocol version, tick sync (net)
-- [ ] Snapshot replication + interpolation (net)
-- [ ] Linux server container and run scripts (net)
-- [ ] Networked Bounce sample (tools)
+## M5: Networking ✅ (branch `m5-networking`, awaiting merge approval)
+- [x] Yeti.Net transport on LiteNetLib: handshake (game id, protocol, tick rate, message hash), messages, server-tick sync, events, latency and loss simulation (net; D-023)
+- [x] Input commands, delta snapshot replication (NetId, owners, entity references, asset paths, parents, late join), client interpolation (net)
+- [x] `deploy/`: Dockerfile, compose file, run scripts; `HeadlessRunner` handles SIGTERM (net, core)
+- [x] Networked Bounce: a dedicated server, and clients that each steer a player ball (tools)
+- [x] One qa pass: 66 networking tests including hostile clients, plus fixes (memory when a client never acks, reliable message size cap, pooled snapshots, monotonic ticks) (qa)
+
+**M5 follow-ups (not blocking):**
+- [ ] Human check: run `Bounce.Server` and two `Bounce.Client --connect localhost` clients; try `--latency 150 --loss 0.05`
+- [ ] Build and run the Docker image (the engine wasn't running during M5)
+- [ ] Client-side prediction and reconciliation for owned entities (right now the local ball reacts after a full round trip)
+- [ ] Bandwidth: quantize transforms and use per-field deltas (Bounce's 540 moving balls use about 265 KB/s per client)
+- [ ] A single replicated entity bigger than `MaxReliableMessageBytes` throws during snapshot send; it should be logged and skipped instead
+- [ ] Linux CI run of the networking tests (first run happens on merge)
 
 ## M6: Editor
 - [ ] Entity hierarchy, component inspector, gizmos, play/stop (tools)

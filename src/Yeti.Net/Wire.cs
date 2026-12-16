@@ -17,13 +17,13 @@ internal static class Wire
     /// <summary>Version of Yeti's own wire format (handshake, engine messages). Bump on incompatible changes.</summary>
     public const ushort Version = 2;
 
-    /// <summary>Server â†’ client, reliable, first message: the assigned <see cref="ConnectionId"/>.</summary>
+    /// <summary>Server → client, reliable, first message: the assigned <see cref="ConnectionId"/>.</summary>
     public const ushort Welcome = 0;
 
-    /// <summary>Client â†’ server, unreliable: clock sync request.</summary>
+    /// <summary>Client → server, unreliable: clock sync request.</summary>
     public const ushort Ping = 1;
 
-    /// <summary>Server â†’ client, unreliable: clock sync reply.</summary>
+    /// <summary>Server → client, unreliable: clock sync reply.</summary>
     public const ushort Pong = 2;
 
     /// <summary>Server → client, unreliable (reliable if huge): one part of a snapshot.</summary>
@@ -61,7 +61,7 @@ internal static class Wire
     public static void ValidateGameId(string gameId, string paramName)
     {
         if (string.IsNullOrEmpty(gameId) || gameId.Length > MaxGameIdLength)
-            throw new ArgumentException($"GameId must be 1â€“{MaxGameIdLength} characters.", paramName);
+            throw new ArgumentException($"GameId must be 1–{MaxGameIdLength} characters.", paramName);
     }
 }
 
