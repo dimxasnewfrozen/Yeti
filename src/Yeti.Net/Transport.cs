@@ -1,5 +1,4 @@
-using System.Buffers;
-using System.Text;
+﻿using System.Text;
 using LiteNetLib;
 using LnlDisconnectReason = LiteNetLib.DisconnectReason;
 
@@ -17,6 +16,7 @@ internal abstract class Transport : ILiteNetEventListener
     private readonly double _packetLoss;
     private readonly double _disconnectTimeout;
     private readonly Queue<DelayedPacket> _delayed = new();
+    private readonly BytePool _bytes = new();
     private double _lastManualUpdate;
 
     protected Transport(Func<double> clock, double disconnectTimeout, int latencyMs, double packetLoss)
@@ -35,6 +35,7 @@ internal abstract class Transport : ILiteNetEventListener
         Manager = new LiteNetManager(this, _packetLoss > 0 ? new PacketLossLayer(_packetLoss) : null)
         {
             AutoRecycle = true,
+            EnableStatistics = true,
             DisconnectTimeout = (int)Math.Round(_disconnectTimeout * 1000),
             UnconnectedMessagesEnabled = false,
         };
@@ -58,7 +59,7 @@ internal abstract class Transport : ILiteNetEventListener
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(packet.Data);
+                _bytes.Return(packet.Data);
             }
         }
     }
@@ -70,6 +71,16 @@ internal abstract class Transport : ILiteNetEventListener
         var now = _clock();
         Manager.ManualUpdate((float)((now - _lastManualUpdate) * 1000));
         _lastManualUpdate = now;
+    }
+
+    /// <summary>Cumulative traffic counters of the socket (0 before it starts).</summary>
+    public void GetTraffic(out long bytesIn, out long bytesOut, out long packetsIn, out long packetsOut)
+    {
+        var s = Manager?.Statistics;
+        bytesIn = s?.BytesReceived ?? 0;
+        bytesOut = s?.BytesSent ?? 0;
+        packetsIn = s?.PacketsReceived ?? 0;
+        packetsOut = s?.PacketsSent ?? 0;
     }
 
     /// <summary>Sends a packet to one peer, checking the unreliable size limit with a clear message.</summary>
@@ -127,7 +138,7 @@ internal abstract class Transport : ILiteNetEventListener
             HandlePacket(peer, data);
             return;
         }
-        var copy = ArrayPool<byte>.Shared.Rent(Math.Max(data.Length, 1));
+        var copy = _bytes.Rent(Math.Max(data.Length, 1));
         data.CopyTo(copy);
         _delayed.Enqueue(new DelayedPacket(_clock() + _latencyMs / 1000.0, peer, copy, data.Length));
     }

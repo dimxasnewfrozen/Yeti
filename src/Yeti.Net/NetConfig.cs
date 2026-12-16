@@ -1,4 +1,4 @@
-namespace Yeti.Net;
+﻿namespace Yeti.Net;
 
 /// <summary>Settings for <see cref="NetServerPlugin"/>.</summary>
 public sealed record NetServerConfig
@@ -11,7 +11,7 @@ public sealed record NetServerConfig
 
     /// <summary>
     /// Names the game. A client whose <see cref="NetClientConfig.GameId"/> differs is rejected, so different games
-    /// (or a stray scanner) can't connect to this server. 1–64 characters.
+    /// (or a stray scanner) can't connect to this server. 1â€“64 characters.
     /// </summary>
     public required string GameId { get; init; }
 
@@ -25,6 +25,13 @@ public sealed record NetServerConfig
     public double DisconnectTimeout { get; init; } = 5;
 
     /// <summary>
+    /// Snapshots per second sent to each client. Snapshots are taken every <c>round(FixedHz / SnapshotHz)</c>
+    /// fixed ticks, so the effective rate is a divisor of <see cref="AppConfig.FixedHz"/> (60 Hz → 20 Hz every 3
+    /// ticks). Higher costs bandwidth; lower needs a longer <see cref="NetClientConfig.InterpolationDelay"/>.
+    /// </summary>
+    public double SnapshotHz { get; init; } = 20;
+
+    /// <summary>
     /// Debugging only: extra milliseconds before each message this side receives becomes visible (0 = off). The delay
     /// adds to the round trip, so it shows up in <see cref="NetClient.Rtt"/> and <see cref="NetServer.GetRtt"/>.
     /// Order is preserved. The connection handshake itself isn't delayed.
@@ -32,7 +39,7 @@ public sealed record NetServerConfig
     public int SimulateLatencyMs { get; init; }
 
     /// <summary>
-    /// Debugging only: the chance (0–1) that each UDP packet this side receives is dropped. Reliable messages are
+    /// Debugging only: the chance (0â€“1) that each UDP packet this side receives is dropped. Reliable messages are
     /// resent by the transport, so they arrive late; unreliable ones are lost.
     /// </summary>
     public double SimulatePacketLoss { get; init; }
@@ -58,6 +65,29 @@ public sealed record NetClientConfig
 
     /// <summary>Seconds without hearing from the server before the client gives up with <see cref="DisconnectCause.Timeout"/>.</summary>
     public double DisconnectTimeout { get; init; } = 5;
+
+    /// <summary>
+    /// Seconds that replicated transforms are shown behind the newest server state the client can have, so there
+    /// are usually two snapshots to interpolate between (<see cref="NetClient.RenderTick"/>). It counts from arrival:
+    /// network latency is added on top automatically. Keep it at least one snapshot interval plus jitter, two to
+    /// ride out a lost snapshot: 0.1 s suits 20 Hz snapshots.
+    /// </summary>
+    public double InterpolationDelay { get; init; } = 0.1;
+
+    /// <summary>
+    /// Seconds a transform may be extrapolated past the newest snapshot when snapshots are late; after that it
+    /// holds still until the next one arrives.
+    /// </summary>
+    public double MaxExtrapolation { get; init; } = 0.1;
+
+    /// <summary>
+    /// When two consecutive transform samples are farther apart than this (world units), the transform snaps instead
+    /// of sliding: respawns and teleports. 0 turns snapping off.
+    /// </summary>
+    public float SnapDistance { get; init; }
+
+    /// <summary>How many recent input commands each input packet repeats, so a lost packet is covered. 1–16.</summary>
+    public int InputRedundancy { get; init; } = 4;
 
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulateLatencyMs"/>.</summary>
     public int SimulateLatencyMs { get; init; }

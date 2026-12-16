@@ -1,3 +1,5 @@
+﻿using Yeti.Systems;
+
 namespace Yeti.Net;
 
 /// <summary>
@@ -35,6 +37,8 @@ public sealed class NetServerPlugin : IPlugin
         app.Resources.Insert<NetEndpoint>(server);
         app.Resources.Insert(server.Events);
         app.AddSystem(Phase.First, new NetReceiveSystem(server), SystemOrder.Engine);
+        app.AddSystem(Phase.FixedUpdate, new ActionSystem(server.AdvanceInputs), SystemOrder.Engine);
+        app.AddSystem(Phase.PostUpdate, new ActionSystem(server.SendSnapshots), SystemOrder.Final - 100);
         app.AddSystem(Phase.PostUpdate, new NetSendSystem(server), SystemOrder.Final);
         app.OnShutdown(_ => server.Shutdown());
     }
@@ -75,6 +79,8 @@ public sealed class NetClientPlugin : IPlugin
         app.Resources.Insert<NetEndpoint>(client);
         app.Resources.Insert(client.Events);
         app.AddSystem(Phase.First, new NetReceiveSystem(client), SystemOrder.Engine);
+        app.AddSystem(Phase.PreUpdate, new ActionSystem(client.ApplySnapshots), SystemOrder.Engine);
+        app.AddSystem(Phase.FixedUpdate, new ActionSystem(client.SendInputs), SystemOrder.Final);
         app.AddSystem(Phase.PostUpdate, new NetSendSystem(client), SystemOrder.Final);
         app.OnShutdown(_ => client.Shutdown());
     }

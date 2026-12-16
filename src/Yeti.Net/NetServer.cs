@@ -27,6 +27,9 @@ public sealed class NetServer : NetEndpoint
     private int _accepted; // accepted peers not yet gone, connected or still completing the handshake
     private bool _started;
     private double _frameStart;
+    private readonly ServerReplicator _replicator;
+    private readonly int _snapshotInterval;
+    private long _nextSnapshotTick;
 
     internal NetServer(App app, NetServerConfig config)
         : base(app, app.CreateLogger<NetServer>())
@@ -34,6 +37,9 @@ public sealed class NetServer : NetEndpoint
         _config = config;
         Validate();
         _net = new ServerTransport(this);
+        app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
+        _replicator = new ServerReplicator(this, app.World, assets);
+        _snapshotInterval = Math.Max(1, (int)Math.Round(FixedHz / config.SnapshotHz));
     }
 
     /// <inheritdoc />
@@ -117,6 +123,7 @@ public sealed class NetServer : NetEndpoint
         if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0â€“65535.");
         if (_config.MaxClients < 1) throw new ArgumentOutOfRangeException(nameof(_config.MaxClients), "MaxClients must be at least 1.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
+        if (!(_config.SnapshotHz > 0) || _config.SnapshotHz > FixedHz) throw new ArgumentOutOfRangeException(nameof(_config.SnapshotHz), "SnapshotHz must be positive and at most FixedHz.");
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
@@ -160,6 +167,56 @@ public sealed class NetServer : NetEndpoint
             Transport.Send(client.Peer, SendBuffer, Delivery.Unreliable);
         }
         _net.Flush();
+
+        _net.GetTraffic(out var bytesIn, out var bytesOut, out var packetsIn, out var packetsOut);
+        long repeats = 0, skips = 0;
+        foreach (var t in InputTypes)
+        {
+            repeats += t.Repeats;
+            skips += t.Skips;
+        }
+        InputRepeatTotal = repeats;
+        InputSkipTotal = skips;
+        UpdateStats(bytesIn, bytesOut, packetsIn, packetsOut, _replicator.Current.Count);
+    }
+
+    /// <summary>
+    /// PostUpdate, after gameplay: when a snapshot is due, gathers the replicated world and sends every client its
+    /// delta.
+    /// </summary>
+    internal void SendSnapshots()
+    {
+        if (_net.Manager == null || _ids.Length == 0) return;
+        var tick = App.Time.FixedTick;
+        if (tick < _nextSnapshotTick) return;
+        _nextSnapshotTick = tick + _snapshotInterval;
+
+        _replicator.Gather((uint)tick);
+        var largest = 0;
+        foreach (var id in _ids)
+        {
+            var client = _clients[id.Value];
+            var maxPart = client.Peer.GetMaxSinglePacketSize(LiteNetLib.DeliveryMethod.Unreliable);
+            var parts = _replicator.Encode(client.Replication, maxPart);
+            var total = 0;
+            for (var i = 0; i < parts; i++)
+            {
+                var part = _replicator.Parts[i];
+                Transport.Send(client.Peer, part, part.Length <= maxPart ? Delivery.Unreliable : Delivery.ReliableUnordered);
+                total += part.Length;
+            }
+            largest = Math.Max(largest, total);
+            SnapshotCount++;
+            SnapshotByteTotal += total;
+        }
+        Stats.LastSnapshotBytes = largest;
+    }
+
+    /// <summary>FixedUpdate, first: advances every client's input commands to the tick being simulated.</summary>
+    internal void AdvanceInputs()
+    {
+        foreach (var t in InputTypes)
+            t.Advance();
     }
 
     internal override void Shutdown()
@@ -190,8 +247,8 @@ public sealed class NetServer : NetEndpoint
                 reason = $"Protocol version mismatch: server {_config.ProtocolVersion}, client {hs.ProtocolVersion}. Update the {(hs.ProtocolVersion < _config.ProtocolVersion ? "client" : "server")}.";
             else if (Math.Abs(hs.FixedHz - FixedHz) > 1e-6)
                 reason = $"Tick rate mismatch: server {FixedHz:0.###} Hz, client {hs.FixedHz:0.###} Hz.";
-            else if (hs.MessageCount != Registry.Count || hs.MessageHash != Registry.ComputeHash())
-                reason = $"Message types differ: server registers {Registry.Count}, client {hs.MessageCount}. Register the same message types in the same order on both sides.";
+            else if (hs.MessageCount != ProtocolCount || hs.MessageHash != ProtocolHash())
+                reason = $"Registered types differ: server has {ProtocolCount} messages, replicated components and inputs, client {hs.MessageCount}. Register the same messages, Replicate<T>() types and inputs in the same order on both sides.";
             else if (_accepted >= _config.MaxClients)
                 reason = $"Server is full ({_config.MaxClients} players).";
         }
@@ -250,7 +307,18 @@ public sealed class NetServer : NetEndpoint
         {
             var r = new NetReader(data);
             var id = r.ReadUInt16();
-            if (id == Wire.Ping)
+            if (id == Wire.Input)
+            {
+                var index = r.ReadByte();
+                if (index >= InputTypes.Count) throw new InvalidDataException($"Unknown input type {index}.");
+                InputTypes[index].Receive(client.Id, ref r);
+            }
+            else if (id == Wire.Ack)
+            {
+                var seq = r.ReadUInt32();
+                if (seq <= _replicator.Seq) client.Replication.Ack(seq);
+            }
+            else if (id == Wire.Ping)
             {
                 var clientTime = r.ReadDouble();
                 var echo = r.ReadDouble();
@@ -291,6 +359,7 @@ public sealed class NetServer : NetEndpoint
         client.Gone = true;
         _accepted--;
         if (!_clients.Remove(client.Id.Value)) return;
+        foreach (var t in InputTypes) t.Remove(client.Id);
         var ids = new ConnectionId[_ids.Length - 1];
         var j = 0;
         foreach (var id in _ids)
@@ -322,5 +391,6 @@ public sealed class NetServer : NetEndpoint
         public bool PongPending;
         public double PingClientTime;
         public double PingReceivedAt;
+        public readonly ClientReplication Replication = new();
     }
 }

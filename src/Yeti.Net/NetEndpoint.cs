@@ -39,7 +39,14 @@ public abstract class NetEndpoint
     private protected readonly App App;
     private protected readonly double FixedHz;
 
+    internal readonly List<ReplicatedType> ReplicatedTypes = new();
+    internal readonly List<InputType> InputTypes = new();
+
     private readonly long _clockStart = Stopwatch.GetTimestamp();
+    private double _statsAt = -1;
+    private long _bytesIn, _bytesOut, _packetsIn, _packetsOut;
+    private protected long SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal;
+    private long _lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated;
     private readonly List<NetDisconnectedEvent> _pendingDisconnects = new();
 
     private protected NetEndpoint(App app, ILogger log)
@@ -76,6 +83,51 @@ public abstract class NetEndpoint
         Registry.Add(new CustomMessageType<T>(write, read));
     }
 
+    /// <summary>
+    /// Opts component type <typeparamref name="T"/> into replication: entities tagged <see cref="Replicated"/> on the
+    /// server send it to clients, delta-compressed. Fields follow the scene rules (public fields not marked
+    /// <c>[Transient]</c>; primitives, enums, strings, vectors, quaternions, <c>Color</c>, <c>Entity</c>, asset handles,
+    /// nullables and plain structs of these). <c>Entity</c> fields travel as <see cref="NetId"/>s (the null entity if
+    /// the target isn't replicated); asset handles travel as their path, sent once per client. Replicated
+    /// <c>Transform2D</c>/<c>Transform3D</c> are interpolated on clients (see <see cref="NetClient"/>). Call it on
+    /// both sides, in the same order as each other; the list is part of the handshake. Up to 62 types.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
+    /// <exception cref="NotSupportedException">A field has a type replication can't encode; the message names it.</exception>
+    public void Replicate<T>() where T : struct, IComponent
+    {
+        EnsureNotLocked(typeof(T));
+        if (typeof(T) == typeof(NetId) || typeof(T) == typeof(NetOwner))
+            throw new InvalidOperationException($"{typeof(T).Name} is replicated automatically; don't register it.");
+        foreach (var t in ReplicatedTypes)
+            if (t.Type == typeof(T)) throw new InvalidOperationException($"{typeof(T).Name} is already replicated.");
+        if (ReplicatedTypes.Count >= SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot)
+            throw new InvalidOperationException($"At most {SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot} component types can be replicated.");
+        Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
+        ReplicatedTypes.Add(new ReplicatedType<T> { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
+    }
+
+    /// <summary>
+    /// Registers an input command type. On the client this adds the <see cref="NetInput{TCommand}"/> resource (write
+    /// each fixed tick's command into it); on the server, <see cref="ServerInputs{TCommand}"/> (read each client's
+    /// command for the tick being simulated). Call it on both sides, in the same order; it is part of the handshake.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
+    public void RegisterInput<TCommand>() where TCommand : unmanaged
+    {
+        EnsureNotLocked(typeof(TCommand));
+        foreach (var t in InputTypes)
+            if (t is InputType<TCommand>) throw new InvalidOperationException($"{typeof(TCommand).Name} is already registered as an input.");
+        if (InputTypes.Count >= byte.MaxValue) throw new InvalidOperationException("Too many input types.");
+        var type = new InputType<TCommand> { Index = (byte)InputTypes.Count };
+        if (IsServer) type.Server = App.Resources.Insert(new ServerInputs<TCommand>());
+        else type.Client = App.Resources.Insert(new NetInput<TCommand>());
+        InputTypes.Add(type);
+    }
+
+    /// <summary>Traffic statistics, updated once per second.</summary>
+    public NetStats Stats { get; } = new();
+
     /// <summary>Whether <typeparamref name="T"/> is a registered message type.</summary>
     public bool IsMessageRegistered<T>() where T : struct => Registry.Find<T>() != null;
 
@@ -88,6 +140,59 @@ public abstract class NetEndpoint
 
     /// <summary>Seconds on this endpoint's monotonic clock (wall time, unaffected by pausing or time scale).</summary>
     internal double Now => Stopwatch.GetElapsedTime(_clockStart).TotalSeconds;
+
+    private void EnsureNotLocked(Type type)
+    {
+        if (Registry.Locked)
+            throw new InvalidOperationException(
+                $"Can't register {type.Name}: the network has started. Register while building the app (in a plugin's Build or before Run).");
+    }
+
+    /// <summary>The handshake hash over messages, replicated types and inputs, in registration order.</summary>
+    internal uint ProtocolHash()
+    {
+        var hash = Registry.ComputeHash();
+        foreach (var t in ReplicatedTypes) hash = Fnv(hash, t.Signature);
+        foreach (var t in InputTypes) hash = Fnv(hash, t.Signature);
+        return hash;
+    }
+
+    internal int ProtocolCount => Registry.Count + ReplicatedTypes.Count + InputTypes.Count;
+
+    private static uint Fnv(uint hash, string s)
+    {
+        foreach (var c in s) hash = (hash ^ c) * 16777619u;
+        return (hash ^ '|') * 16777619u;
+    }
+
+    /// <summary>Updates <see cref="Stats"/> once per second from the transport's cumulative counters.</summary>
+    private protected void UpdateStats(long bytesIn, long bytesOut, long packetsIn, long packetsOut, int entities)
+    {
+        var now = Now;
+        if (_statsAt < 0)
+        {
+            _statsAt = now;
+            (_bytesIn, _bytesOut, _packetsIn, _packetsOut) = (bytesIn, bytesOut, packetsIn, packetsOut);
+            return;
+        }
+        var dt = now - _statsAt;
+        if (dt < 1) return;
+        Stats.BytesInPerSecond = (bytesIn - _bytesIn) / dt;
+        Stats.BytesOutPerSecond = (bytesOut - _bytesOut) / dt;
+        Stats.PacketsInPerSecond = (packetsIn - _packetsIn) / dt;
+        Stats.PacketsOutPerSecond = (packetsOut - _packetsOut) / dt;
+        var snapshots = SnapshotCount - _lastSnapshotCount;
+        Stats.SnapshotsPerSecond = snapshots / dt;
+        Stats.AverageSnapshotBytes = snapshots > 0 ? (double)(SnapshotByteTotal - _lastSnapshotBytes) / snapshots : 0;
+        Stats.InputRepeatsPerSecond = (InputRepeatTotal - _lastRepeats) / dt;
+        Stats.InputSkipsPerSecond = (InputSkipTotal - _lastSkips) / dt;
+        Stats.ExtrapolatedFramesPerSecond = (ExtrapolatedTotal - _lastExtrapolated) / dt;
+        Stats.ReplicatedEntities = entities;
+        (_bytesIn, _bytesOut, _packetsIn, _packetsOut) = (bytesIn, bytesOut, packetsIn, packetsOut);
+        (_lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated) =
+            (SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal);
+        _statsAt = now;
+    }
 
     /// <summary>Start of the frame: clears last frame's events and messages and reports deferred local disconnects.</summary>
     private protected void BeginFrame()

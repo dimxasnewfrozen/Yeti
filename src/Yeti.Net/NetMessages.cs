@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Yeti.Net;
@@ -118,7 +118,7 @@ internal sealed class MessageRegistry
     {
         if (Locked)
             throw new InvalidOperationException(
-                $"Can't register {typeof(T).Name}: the network has started. Register messages while building the app (in a plugin's Build or before Run).");
+                $"Can't register {typeof(T).Name}: the network has started. Register while building the app (in a plugin's Build or before Run).");
         if (Find<T>() != null)
             throw new InvalidOperationException($"Message type {typeof(T).Name} is already registered.");
         if (_types.Count >= ushort.MaxValue - Wire.FirstUserId)

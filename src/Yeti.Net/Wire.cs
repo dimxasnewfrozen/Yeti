@@ -15,7 +15,7 @@ internal static class Wire
     public const uint Magic = 0x49544559;
 
     /// <summary>Version of Yeti's own wire format (handshake, engine messages). Bump on incompatible changes.</summary>
-    public const ushort Version = 1;
+    public const ushort Version = 2;
 
     /// <summary>Server â†’ client, reliable, first message: the assigned <see cref="ConnectionId"/>.</summary>
     public const ushort Welcome = 0;
@@ -25,6 +25,15 @@ internal static class Wire
 
     /// <summary>Server â†’ client, unreliable: clock sync reply.</summary>
     public const ushort Pong = 2;
+
+    /// <summary>Server → client, unreliable (reliable if huge): one part of a snapshot.</summary>
+    public const ushort Snapshot = 3;
+
+    /// <summary>Client → server, unreliable: the newest complete snapshot.</summary>
+    public const ushort Ack = 4;
+
+    /// <summary>Client → server, unreliable: the latest input commands of one input type.</summary>
+    public const ushort Input = 5;
 
     /// <summary>The first id of game messages. Ids up to here are reserved for the engine (phase 2 adds more).</summary>
     public const ushort FirstUserId = 32;

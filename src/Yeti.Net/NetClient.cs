@@ -35,6 +35,17 @@ public enum NetClientState : byte
 /// tick in <see cref="ServerTick"/>. The estimate is smooth: it advances at the local clock's rate, nudged by at
 /// most 5% toward new measurements, and only snaps on the first measurement or after a large disruption.
 /// </para>
+/// <para>
+/// <b>Replication.</b> Snapshot parts received in <see cref="Phase.First"/> are applied in
+/// <see cref="Phase.PreUpdate"/> (<see cref="SystemOrder.Engine"/>): the client creates, updates and deletes mirror
+/// entities (with <see cref="NetId"/>, the replicated components, <see cref="NetOwner"/> and the parent link; never
+/// touching other components, so the game can add visuals). Replicated <c>Transform2D</c>/<c>Transform3D</c> are
+/// then interpolated at <see cref="RenderTick"/> (lerp, shortest-path angle, slerp), extrapolated for up to
+/// <see cref="NetClientConfig.MaxExtrapolation"/> when snapshots are late, and snapped across jumps longer than
+/// <see cref="NetClientConfig.SnapDistance"/>. The transform and its <c>PreviousTransform2D/3D</c> are both set,
+/// like <c>Teleport</c>, so <c>RenderMatrix</c> shows exactly the interpolated value. Owned entities are interpolated
+/// too (no prediction yet). On disconnect all mirrors are deleted.
+/// </para>
 /// </remarks>
 public sealed class NetClient : NetEndpoint
 {
@@ -52,6 +63,10 @@ public sealed class NetClient : NetEndpoint
     private int _pingsSent;
     private double _lastPongServerTime = -1;
     private double _lastPongReceivedAt;
+    private readonly ClientReplicator _replicator;
+    private uint _lastAckSent;
+    private double _renderLag = -1;
+    private double _lastRenderClock;
 
     internal NetClient(App app, NetClientConfig config)
         : base(app, app.CreateLogger<NetClient>())
@@ -60,6 +75,8 @@ public sealed class NetClient : NetEndpoint
         Validate();
         _net = new ClientTransport(this);
         _tick = new TickEstimator(FixedHz);
+        app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
+        _replicator = new ClientReplicator(this, app.World, assets, config);
         if (!string.IsNullOrEmpty(config.Address))
             Connect(config.Address, config.Port);
     }
@@ -97,8 +114,25 @@ public sealed class NetClient : NetEndpoint
     /// </summary>
     public double ServerTick { get; private set; }
 
+    /// <summary>
+    /// The server tick replicated transforms are shown at this frame:
+    /// <c>ServerTick − (Rtt / 2 + InterpolationDelay) × FixedHz</c>. Rtt / 2 is how old the server's state is when
+    /// it arrives, so <see cref="NetClientConfig.InterpolationDelay"/> is a buffer on top of the network latency
+    /// (covering the snapshot interval and a lost snapshot), and the client interpolates between received states
+    /// instead of extrapolating whatever the latency. Updated once per frame in <see cref="Phase.PreUpdate"/>.
+    /// </summary>
+    public double RenderTick { get; private set; }
+
     /// <summary>Whether <see cref="ServerTick"/> has an estimate (the first pong arrived on this connection).</summary>
     public bool IsServerTickSynced => _tick.Synced;
+
+    /// <summary>
+    /// The mirror entity of the replicated server entity <paramref name="netId"/>, if this client has it.
+    /// </summary>
+    public bool TryGetEntity(NetId netId, out Entity entity) => _replicator.TryGetEntity(netId.Value, out entity);
+
+    /// <summary>Whether <paramref name="entity"/> is a mirror owned by this client (it has <see cref="LocallyOwned"/>).</summary>
+    public bool IsOwned(Entity entity) => entity.IsAlive && entity.HasTag<LocallyOwned>();
 
     /// <summary>
     /// Starts connecting to a server. The attempt begins in the next <see cref="Phase.First"/>; the outcome arrives
@@ -153,6 +187,10 @@ public sealed class NetClient : NetEndpoint
     {
         if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0â€“65535.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
+        if (!(_config.InterpolationDelay >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.InterpolationDelay));
+        if (!(_config.MaxExtrapolation >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.MaxExtrapolation));
+        if (!(_config.SnapDistance >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.SnapDistance));
+        if (_config.InputRedundancy is < 1 or > 16) throw new ArgumentOutOfRangeException(nameof(_config.InputRedundancy), "Must be 1–16.");
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
@@ -194,7 +232,64 @@ public sealed class NetClient : NetEndpoint
             _pingsSent++;
             _nextPingAt = now + (_pingsSent < FastPings ? FastPingInterval : PingInterval);
         }
+        if (State == NetClientState.Connected && _peer != null && _replicator.NewestComplete != _lastAckSent)
+        {
+            _lastAckSent = _replicator.NewestComplete;
+            var w = BeginEngineMessage(Wire.Ack);
+            w.Write(_lastAckSent);
+            Transport.Send(_peer, SendBuffer, Delivery.Unreliable);
+        }
         _net.Flush();
+
+        SnapshotCount = _replicator.SnapshotsCompleted;
+        SnapshotByteTotal = _replicator.SnapshotBytes;
+        ExtrapolatedTotal = _replicator.ExtrapolatedFrames;
+        Stats.LastSnapshotBytes = _replicator.LastSnapshotBytes;
+        _net.GetTraffic(out var bytesIn, out var bytesOut, out var packetsIn, out var packetsOut);
+        UpdateStats(bytesIn, bytesOut, packetsIn, packetsOut, _replicator.MirrorCount);
+    }
+
+    /// <summary>
+    /// PreUpdate, first: applies the snapshot parts received this frame, then writes interpolated transforms for
+    /// render tick <c>ServerTick - InterpolationDelay</c>.
+    /// </summary>
+    internal void ApplySnapshots()
+    {
+        try
+        {
+            _replicator.Apply();
+        }
+        catch (InvalidDataException e)
+        {
+            Log.LogWarning("Dropped a malformed snapshot: {Error}", e.Message);
+        }
+        if (!_tick.Synced) return;
+        // The lag behind ServerTick follows Rtt, slewed like ServerTick itself (at most 5% of real time) so render
+        // time never jumps or runs backwards while the RTT estimate settles or drifts.
+        var now = Now;
+        var target = (Rtt * 0.5 + _config.InterpolationDelay) * FixedHz;
+        if (_renderLag < 0) _renderLag = target;
+        else
+        {
+            var maxStep = 0.05 * Math.Max(now - _lastRenderClock, 0) * FixedHz;
+            _renderLag += Math.Clamp(target - _renderLag, -maxStep, maxStep);
+        }
+        _lastRenderClock = now;
+        RenderTick = ServerTick - _renderLag;
+        _replicator.Interpolate(RenderTick, _config.MaxExtrapolation * FixedHz, _config.SnapDistance);
+    }
+
+    /// <summary>FixedUpdate, last: stamps and sends this tick's input commands.</summary>
+    internal void SendInputs()
+    {
+        if (State != NetClientState.Connected || _peer == null || InputTypes.Count == 0) return;
+        var tick = (uint)App.Time.FixedTick;
+        foreach (var t in InputTypes)
+        {
+            SendBuffer.Reset();
+            t.WritePacket(tick, SendBuffer, _config.InputRedundancy);
+            Transport.Send(_peer, SendBuffer, Delivery.Unreliable);
+        }
     }
 
     internal override void Shutdown()
@@ -229,7 +324,7 @@ public sealed class NetClient : NetEndpoint
             return;
         }
 
-        var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, Registry.ComputeHash(), Registry.Count);
+        var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, ProtocolHash(), ProtocolCount);
         handshake.Write(SendBuffer);
         _peer = _net.Manager!.Connect(endPoint, SendBuffer.Span);
         if (_peer == null)
@@ -251,6 +346,9 @@ public sealed class NetClient : NetEndpoint
         ConnectionId = ConnectionId.None;
         _peer = null;
         _pendingConnect = null;
+        _replicator.Reset();
+        _lastAckSent = 0;
+        _renderLag = -1;
         Log.LogInformation("Disconnected: {Cause} ({Reason})", cause, reason);
     }
 
@@ -286,6 +384,7 @@ public sealed class NetClient : NetEndpoint
                     ConnectionId = new ConnectionId(r.ReadInt32());
                     State = NetClientState.Connected;
                     Events.ConnectedBuffer.Add(new NetConnectedEvent(ConnectionId));
+                    _replicator.RefreshOwnership();
                     Log.LogInformation("Connected as client {Id}", ConnectionId);
                     break;
                 case Wire.Pong:
@@ -300,6 +399,9 @@ public sealed class NetClient : NetEndpoint
                     _lastPongReceivedAt = now;
                     break;
                 }
+                case Wire.Snapshot:
+                    _replicator.Enqueue(data);
+                    break;
                 default:
                     if (!ReceiveUserMessage(id, ConnectionId.Server, ref r))
                         throw new InvalidDataException($"Unknown message id {id}.");
