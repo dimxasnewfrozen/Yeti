@@ -37,6 +37,13 @@ namespace Yeti.Scenes;
 /// scene keeps one reference to each until it is unloaded.
 /// </para>
 /// <para>
+/// <b>Lifetime (D-022).</b> A loaded scene holds references to the assets it names; spawned instances hold none.
+/// Keep a prefab or scene loaded (don't <see cref="Release"/> it) for as long as its instances exist, the way Unity and
+/// Godot keep prefab assets: releasing the last reference also releases those assets, and an instance whose textures
+/// or meshes nobody else holds would then draw nothing. Release it only when every asset it names is held elsewhere
+/// too, or when its instances are gone.
+/// </para>
+/// <para>
 /// <b>Hot reload.</b> Saving the file reloads the <see cref="Scene"/> and raises <see cref="AssetEventKind.Reloaded"/>.
 /// Later spawns use the new version; instances already spawned are not changed (despawn and spawn again to update them).
 /// </para>
@@ -46,7 +53,7 @@ public sealed class Scenes
     private readonly AssetServer _assets;
     private readonly ILogger _log;
     private readonly ConcurrentDictionary<string, byte> _warned = new(StringComparer.Ordinal);
-    private readonly Action<string> _warnOnce;
+    private readonly Action<string, bool> _warnOnce;
 
     /// <summary>Creates the resource on <paramref name="assets"/>, registering the <see cref="Scene"/> loader if it isn't yet.</summary>
     /// <param name="assets">The asset server scenes load through.</param>
@@ -122,7 +129,11 @@ public sealed class Scenes
     public LoadState GetState(SceneHandle scene) => _assets.GetState(scene.Id);
 
     /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>. At none, the scene and its asset references are released.</summary>
-    /// <remarks>Spawned instances are unaffected; they hold no reference to the scene.</remarks>
+    /// <remarks>
+    /// Spawned instances hold no references, neither to the scene nor to its assets (D-022). Releasing the scene while
+    /// its instances live can therefore unload assets they still show; keep it loaded until they are gone, unless every
+    /// asset it names is also held elsewhere.
+    /// </remarks>
     /// <exception cref="ArgumentException">The handle is invalid.</exception>
     public void Release(SceneHandle scene) => _assets.Release(scene.Id);
 
@@ -151,6 +162,8 @@ public sealed class Scenes
     /// <see cref="TransformExtensions.Teleport(Entity, Transform2D)"/>.</item>
     /// <item>If <paramref name="parent"/> is alive, the root becomes its child.</item>
     /// </list>
+    /// The instance holds no asset references: keep the scene loaded while it exists (see <see cref="Release"/>, D-022).
+    /// Use <see cref="SpawnAll"/> to get several top-level entities without a wrapping root.
     /// This makes structural changes; don't call it while iterating a query.
     /// </remarks>
     /// <exception cref="ArgumentException">The scene isn't loaded.</exception>
@@ -158,6 +171,68 @@ public sealed class Scenes
     {
         ArgumentNullException.ThrowIfNull(world);
         var data = Get(scene);
+        var entities = data.Entities;
+        var created = Instantiate(data, world);
+
+        var rootCount = 0;
+        var lastRoot = -1;
+        for (var i = 0; i < entities.Length; i++)
+            if (entities[i].ParentIndex < 0) { rootCount++; lastRoot = i; }
+
+        Entity root;
+        if (rootCount == 1)
+        {
+            root = created[lastRoot];
+        }
+        else
+        {
+            bool all2D = rootCount > 0, all3D = rootCount > 0;
+            for (var i = 0; i < entities.Length; i++)
+            {
+                if (entities[i].ParentIndex >= 0) continue;
+                all2D &= created[i].Has<Transform2D>();
+                all3D &= created[i].Has<Transform3D>();
+            }
+            root = all2D ? world.CreateEntity(new Transform2D())
+                : all3D ? world.CreateEntity(new Transform3D())
+                : world.CreateEntity();
+            for (var i = 0; i < entities.Length; i++)
+                if (entities[i].ParentIndex < 0) root.AddChild(created[i]);
+        }
+
+        if (parent.IsAlive) parent.AddChild(root);
+        return root;
+    }
+
+    /// <summary>
+    /// Like <see cref="Spawn"/>, but without a wrapping root: writes the scene's top-level entities, in file order, to
+    /// the start of <paramref name="roots"/> and returns how many there are (<see cref="Scene.RootCount"/>). For
+    /// restoring a saved world, whose roots should stay roots.
+    /// </summary>
+    /// <remarks>If <paramref name="parent"/> is alive, each top-level entity becomes its child. The same lifetime rule as
+    /// <see cref="Spawn"/> applies (D-022).</remarks>
+    /// <exception cref="ArgumentException">The scene isn't loaded, or <paramref name="roots"/> is shorter than <see cref="Scene.RootCount"/>.</exception>
+    public int SpawnAll(SceneHandle scene, World world, Span<Entity> roots, Entity parent = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var data = Get(scene);
+        if (roots.Length < data.RootCount)
+            throw new ArgumentException($"The scene has {data.RootCount} top-level entities but {nameof(roots)} holds only {roots.Length}.", nameof(roots));
+        var entities = data.Entities;
+        var created = Instantiate(data, world);
+        var n = 0;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            if (entities[i].ParentIndex >= 0) continue;
+            roots[n++] = created[i];
+            if (parent.IsAlive) parent.AddChild(created[i]);
+        }
+        return n;
+    }
+
+    /// <summary>Creates the scene's entities with their components, references and hierarchy; returns them by scene index.</summary>
+    private static Entity[] Instantiate(Scene data, World world)
+    {
         var entities = data.Entities;
         var created = new Entity[entities.Length];
 
@@ -187,38 +262,12 @@ public sealed class Scenes
             if (marker) ResetInterpolation(created[i]); // after the transform is set
         }
 
-        var rootCount = 0;
-        var lastRoot = -1;
         for (var i = 0; i < entities.Length; i++)
         {
             var p = entities[i].ParentIndex;
             if (p >= 0) created[p].AddChild(created[i]);
-            else { rootCount++; lastRoot = i; }
         }
-
-        Entity root;
-        if (rootCount == 1)
-        {
-            root = created[lastRoot];
-        }
-        else
-        {
-            bool all2D = rootCount > 0, all3D = rootCount > 0;
-            for (var i = 0; i < entities.Length; i++)
-            {
-                if (entities[i].ParentIndex >= 0) continue;
-                all2D &= created[i].Has<Transform2D>();
-                all3D &= created[i].Has<Transform3D>();
-            }
-            root = all2D ? world.CreateEntity(new Transform2D())
-                : all3D ? world.CreateEntity(new Transform3D())
-                : world.CreateEntity();
-            for (var i = 0; i < entities.Length; i++)
-                if (entities[i].ParentIndex < 0) root.AddChild(created[i]);
-        }
-
-        if (parent.IsAlive) parent.AddChild(root);
-        return root;
+        return created;
     }
 
     private static void ResetInterpolation(Entity entity)
@@ -239,9 +288,12 @@ public sealed class Scenes
         return Path.GetFullPath(path, _assets.Root);
     }
 
-    private void WarnUnknown(string name)
+    private void WarnUnknown(string name, bool transient)
     {
-        if (_warned.TryAdd(name, 0))
+        if (!_warned.TryAdd(name, 0)) return;
+        if (transient)
+            _log.LogWarning("Scene data contains '{Name}', which is [Transient] (runtime-only); it is skipped", name);
+        else
             _log.LogWarning("Scene data names '{Name}', which no loaded type matches; it is skipped (this is expected on a server for client-only components)", name);
     }
 

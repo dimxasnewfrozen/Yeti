@@ -10,7 +10,7 @@ namespace Yeti.Scenes;
 /// Parses scene JSON into a <see cref="Scene"/>: entities with boxed component templates, entity references as
 /// scene indices, and asset references to load on the main thread. Runs on an asset worker.
 /// </summary>
-internal sealed class SceneReader(string path, ILogger log, Action<string> warnOnce)
+internal sealed class SceneReader(string path, ILogger log, Action<string, bool> warnOnce)
 {
     private readonly List<FieldInfo> _fieldPath = [];
     private readonly List<(EntityRef Ref, int LocalId)> _entityRefs = [];
@@ -18,11 +18,29 @@ internal sealed class SceneReader(string path, ILogger log, Action<string> warnO
     private ComponentTemplate _current = null!;
     private string _where = "";
 
+    /// <summary>Parses a scene file.</summary>
+    /// <exception cref="InvalidDataException">The JSON is malformed or doesn't have the scene structure; the message names the file.</exception>
+    /// <exception cref="NotSupportedException">The format version is too new, or a component has an unsupported field type.</exception>
     public Scene Read(byte[] utf8)
+    {
+        try
+        {
+            return ReadDocument(utf8);
+        }
+        catch (Exception e) when (e is JsonException or FormatException or InvalidOperationException or OverflowException
+                                      or KeyNotFoundException or ArgumentException or IndexOutOfRangeException)
+        {
+            // System.Text.Json reports a wrong element kind as InvalidOperationException; keep the documented contract.
+            throw new InvalidDataException($"{path} is not a valid scene file: {e.Message}", e);
+        }
+    }
+
+    private Scene ReadDocument(byte[] utf8)
     {
         using var doc = JsonDocument.Parse(utf8, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out var versionElement) || !versionElement.TryGetInt32(out var version))
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("version", out var versionElement)
+            || versionElement.ValueKind != JsonValueKind.Number || !versionElement.TryGetInt32(out var version))
             throw new InvalidDataException($"{path} is not a scene file: expected an object with a \"version\" number.");
         if (version < 1 || version > SceneFormat.Version)
             throw new NotSupportedException($"{path} is scene format version {version}; this engine reads up to {SceneFormat.Version}.");
@@ -37,22 +55,31 @@ internal sealed class SceneReader(string path, ILogger log, Action<string> warnO
         var index = 0;
         foreach (var element in list.EnumerateArray())
         {
+            if (element.ValueKind != JsonValueKind.Object)
+                throw new InvalidDataException($"{path}: entity #{index + 1} is not an object.");
             var entity = entities[index] = new SceneEntity();
-            if (!element.TryGetProperty("id", out var idElement) || !idElement.TryGetInt32(out entity.LocalId) || entity.LocalId <= 0)
-                throw new InvalidDataException($"{path}: entity #{index + 1} needs a positive \"id\".");
+            if (!element.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.Number
+                || !idElement.TryGetInt32(out entity.LocalId) || entity.LocalId <= 0)
+                throw new InvalidDataException($"{path}: entity #{index + 1} needs a positive integer \"id\".");
             if (!indexById.TryAdd(entity.LocalId, index))
                 throw new InvalidDataException($"{path}: entity id {entity.LocalId} is used twice.");
-            parentIds[index] = element.TryGetProperty("parent", out var p) && p.ValueKind == JsonValueKind.Number ? p.GetInt32() : 0;
+            if (element.TryGetProperty("parent", out var p) && p.ValueKind != JsonValueKind.Null)
+            {
+                if (p.ValueKind != JsonValueKind.Number || !p.TryGetInt32(out parentIds[index]) || parentIds[index] < 0)
+                    throw new InvalidDataException($"{path}: entity {entity.LocalId} has a \"parent\" that isn't an entity id or 0.");
+            }
 
             templates.Clear();
-            if (element.TryGetProperty("components", out var components))
+            if (element.TryGetProperty("components", out var components) && components.ValueKind != JsonValueKind.Null)
             {
+                if (components.ValueKind != JsonValueKind.Object)
+                    throw new InvalidDataException($"{path}: entity {entity.LocalId}: \"components\" must be an object of name: fields.");
                 foreach (var property in components.EnumerateObject())
                 {
                     var meta = SceneSchema.Find(property.Name);
-                    if (meta == null || meta.IsTag)
+                    if (meta == null || meta.IsTag || meta.Transient)
                     {
-                        warnOnce(property.Name);
+                        warnOnce(property.Name, meta is { Transient: true });
                         continue;
                     }
                     entity.Types.Add(meta.ComponentTypes);
@@ -61,15 +88,19 @@ internal sealed class SceneReader(string path, ILogger log, Action<string> warnO
             }
             entity.Components = templates.ToArray();
 
-            if (element.TryGetProperty("tags", out var tags))
+            if (element.TryGetProperty("tags", out var tags) && tags.ValueKind != JsonValueKind.Null)
             {
+                if (tags.ValueKind != JsonValueKind.Array)
+                    throw new InvalidDataException($"{path}: entity {entity.LocalId}: \"tags\" must be an array of names.");
                 foreach (var tag in tags.EnumerateArray())
                 {
-                    var name = tag.GetString() ?? "";
+                    if (tag.ValueKind != JsonValueKind.String)
+                        throw new InvalidDataException($"{path}: entity {entity.LocalId}: every tag must be a name string.");
+                    var name = tag.GetString()!;
                     var meta = SceneSchema.Find(name);
-                    if (meta is not { IsTag: true })
+                    if (meta is not { IsTag: true } || meta.Transient)
                     {
-                        warnOnce(name);
+                        warnOnce(name, meta is { Transient: true });
                         continue;
                     }
                     entity.Tags.Add(meta.Tags);
@@ -154,7 +185,7 @@ internal sealed class SceneReader(string path, ILogger log, Action<string> warnO
         {
             if (!meta.ByName.TryGetValue(property.Name, out var field))
             {
-                warnOnce($"{meta.Type.FullName}.{property.Name}");
+                warnOnce($"{meta.Type.FullName}.{property.Name}", false);
                 continue;
             }
             _fieldPath.Add(field.Field);

@@ -69,6 +69,13 @@ public sealed class Scene
                 continue;
             }
             int id;
+            if (type == typeof(Scene) && IsSelf(server, asset.AssetPath, out var selfId))
+            {
+                // A scene that names itself: point the handle at it without a reference, which would otherwise keep
+                // the scene loaded forever (and, loaded synchronously, recurse).
+                SceneSchema.SetPath(asset.Target.Box, asset.FieldPath, 0, asset.Ops.FromId(selfId));
+                continue;
+            }
             try
             {
                 id = synchronous ? server.LoadNow(type, asset.AssetPath) : server.Load(type, asset.AssetPath);
@@ -81,6 +88,15 @@ public sealed class Scene
             asset.LoadedId = id;
             SceneSchema.SetPath(asset.Target.Box, asset.FieldPath, 0, asset.Ops.FromId(id));
         }
+    }
+
+    private bool IsSelf(AssetServer server, string assetPath, out int id)
+    {
+        id = 0;
+        string key;
+        try { key = server.ResolvePath(assetPath); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+        return AssetServer.PathComparer.Equals(key, server.ResolvePath(Path)) && server.TryGetId<Scene>(Path, out id);
     }
 
     /// <summary>Drops the references <see cref="ResolveAssets"/> added. Main thread.</summary>

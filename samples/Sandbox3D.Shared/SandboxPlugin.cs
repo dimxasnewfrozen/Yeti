@@ -61,7 +61,9 @@ public sealed class SandboxPlugin : IPlugin
             a.World.CreateEntity(new Transform3D(GoalCenter), RigidBody3D.Static,
                 Collider3D.Box(GoalSize) with { IsTrigger = true }).AddTag<GoalZone>();
             SpawnProps(a.World, rng);
-            prefabs.Ball = scenes.Load(BallPrefab); // kept loaded: the client spawns one per shot
+            // Kept loaded for the whole run: the client spawns one per shot, and the loaded prefab is what holds the
+            // ball's assets (its mesh) while balls exist (D-022).
+            prefabs.Ball = scenes.Load(BallPrefab);
         });
     }
 
@@ -156,16 +158,17 @@ public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes sc
                 commands.DeleteTree(id);
         commands.Playback();
 
-        // Load, spawn, release: the file is outside the asset root (no hot reload), so a cached copy would go stale.
         var scene = scenes.Load(SandboxPlugin.SavePath);
-        var root = scenes.Spawn(scene, world);
+        // SpawnAll keeps the props top-level instead of wrapping several of them in a new root.
+        var roots = new Entity[scenes.Get(scene).RootCount];
+        scenes.SpawnAll(scene, world, roots);
+        // Released right away, which D-022 allows only because everything the file names is held elsewhere for the whole
+        // run: prop meshes by the client's Meshes cache (the same yeti:mesh/... paths AttachVisualsSystem creates), and
+        // the shot balls' mesh by the ball prefab in Prefabs, which is never released. The file has no other assets.
+        // Releasing matters here: the file is outside the asset root (no hot reload), so a cached copy would go stale
+        // after the next F5. If props ever reference assets nobody else holds (e.g. a loaded texture), keep this handle
+        // until the next load instead.
         scenes.Release(scene);
-        // Several top-level props come back under one new root; put them back at the top level.
-        if (!root.Has<Prop>())
-        {
-            while (root.ChildCount > 0) root.RemoveChild(root.Children[root.ChildCount - 1]);
-            root.Delete();
-        }
         return true;
     }
 }

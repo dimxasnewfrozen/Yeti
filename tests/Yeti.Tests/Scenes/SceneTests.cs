@@ -75,6 +75,32 @@ public struct Marked : ITag;
 [Transient]
 public struct RuntimeOnly : IComponent { public int N; }
 
+[Transient, SceneName("test.runtime-tag")]
+public struct RuntimeTag : ITag;
+
+[SceneName("test.self")]
+public struct SelfRef : IComponent { public SceneHandle Scene; public int N; }
+
+/// <summary>An asset whose loader asks for itself again from inside its own <c>LoadNow</c>.</summary>
+internal sealed class Reentrant;
+
+internal sealed class ReentrantLoader(AssetServer server) : IAssetLoader<Reentrant>
+{
+    public int Depth, MaxDepth, InnerId;
+    public IReadOnlyList<string> Extensions => [];
+    public Reentrant LoadOnWorker(AssetLoadContext context) => new();
+
+    public bool FinishOnMainThread(Reentrant asset, AssetLoadContext context)
+    {
+        // Bounded on purpose: if the guard regresses this throws instead of overflowing the stack and killing the host.
+        if (++Depth > 3) throw new InvalidOperationException("LoadNow recursed into itself.");
+        MaxDepth = Math.Max(MaxDepth, Depth);
+        try { InnerId = server.LoadNow<Reentrant>(context.Path); }
+        finally { Depth--; }
+        return true;
+    }
+}
+
 public class SceneTests
 {
     private static (TempDir Dir, AssetServer Server, global::Yeti.Scenes.Scenes Scenes, ListLogger Log) Setup(bool hotReload = false)
@@ -387,12 +413,14 @@ public class SceneTests
         Assert.Throws<InvalidDataException>(() => scenes.Load("bad.scene.json"));
     }
 
-    [Theory(Skip = "BUG: structural JSON errors escape as InvalidOperationException/FormatException from System.Text.Json instead of the documented InvalidDataException (SceneReader.Read doesn't check element kinds)")]
+    [Theory]
     [InlineData("components not an object", """{ "version": 1, "entities": [ { "id": 1, "components": [] } ] }""")]
     [InlineData("tags not an array", """{ "version": 1, "entities": [ { "id": 1, "tags": 5 } ] }""")]
     [InlineData("tag not a string", """{ "version": 1, "entities": [ { "id": 1, "tags": [5] } ] }""")]
     [InlineData("fractional parent", """{ "version": 1, "entities": [ { "id": 1 }, { "id": 2, "parent": 1.5 } ] }""")]
     [InlineData("entity not an object", """{ "version": 1, "entities": [ 5 ] }""")]
+    [InlineData("malformed JSON", """{ "version": 1, "entities": [ { "id": 1, }""")]
+    [InlineData("component not an object", """{ "version": 1, "entities": [ { "id": 1, "components": { "test.value": 5 } } ] }""")]
     public void Structurally_invalid_scenes_are_rejected_with_InvalidDataException(string name, string json) =>
         Invalid_scenes_are_rejected_with_InvalidDataException(name, json);
 
@@ -447,5 +475,105 @@ public class SceneTests
         var other = new World().CreateEntity();
         Assert.Throws<ArgumentException>(() => scenes.Save(world, "x.scene.json", [other]));
         Assert.Throws<ArgumentException>(() => scenes.Save(world, "yeti:scene/x"));
+    }
+
+    /// <summary>
+    /// The server-level guard the scene self-reference relies on, checked with a loader whose recursion is bounded, so
+    /// a regression fails here instead of overflowing the stack.
+    /// </summary>
+    private static void AssertLoadNowIsNotReentrant()
+    {
+        using var server = new AssetServer(new AssetConfig { HotReload = false });
+        var loader = new ReentrantLoader(server);
+        server.Register(loader);
+        var id = server.LoadNow<Reentrant>("yeti:test/reentrant");
+        Assert.Equal(1, loader.MaxDepth);
+        Assert.Equal(id, loader.InnerId);
+        Assert.Equal(LoadState.Loaded, server.GetState(id));
+        Assert.Equal(2, server.GetRefCount(id)); // the outer LoadNow and the nested request
+    }
+
+    [Fact]
+    public void A_nested_LoadNow_of_an_asset_being_loaded_returns_its_id_instead_of_recursing() => AssertLoadNowIsNotReentrant();
+
+    [Fact]
+    public void A_scene_that_refers_to_itself_loads_without_recursing_or_keeping_itself_alive()
+    {
+        AssertLoadNowIsNotReentrant(); // if that guard were broken, the loads below could overflow the stack
+        var (dir, server, scenes, _) = Setup();
+        using var _d = dir;
+        using var _s = server;
+        const string sync = """{ "version": 1, "entities": [ { "id": 1, "components": { "test.self": { "Scene": "self.scene.json", "N": 1 } } } ] }""";
+        dir.Write("self.scene.json", sync);
+        dir.Write("self-async.scene.json", sync.Replace("self.scene.json", "self-async.scene.json"));
+
+        var scene = scenes.Load("self.scene.json");
+        Assert.Equal(1, server.GetRefCount(scene.Id)); // only the caller's; the self-reference adds none
+        var copy = scenes.Spawn(scene, new World());
+        Assert.Equal(scene, copy.Get<SelfRef>().Scene);
+        scenes.Release(scene);
+        Assert.Equal(LoadState.NotLoaded, scenes.GetState(scene));
+
+        var later = scenes.LoadAsync("self-async.scene.json");
+        Assert.True(Pump(server, () => scenes.GetState(later) == LoadState.Loaded));
+        Assert.Equal(1, server.GetRefCount(later.Id));
+        Assert.Equal(later, scenes.Spawn(later, new World()).Get<SelfRef>().Scene);
+        scenes.Release(later);
+        Assert.Equal(LoadState.NotLoaded, scenes.GetState(later));
+    }
+
+    [Fact]
+    public void SpawnAll_returns_the_top_level_entities_without_a_wrapping_root()
+    {
+        var (dir, server, scenes, _) = Setup();
+        using var _d = dir;
+        using var _s = server;
+        var world = new World();
+        var a = world.CreateEntity(new Value { N = 1 });
+        var b = world.CreateEntity(new Value { N = 2 });
+        a.AddChild(world.CreateEntity(new Value { N = 3 }));
+        scenes.Save(world, "many.scene.json", [a, b]);
+        var scene = scenes.Load("many.scene.json");
+        Assert.Equal(2, scenes.Get(scene).RootCount);
+
+        var into = new World();
+        var parent = into.CreateEntity();
+        Span<Entity> roots = new Entity[3];
+        Assert.Equal(2, scenes.SpawnAll(scene, into, roots, parent));
+        Assert.Equal(1, roots[0].Get<Value>().N);
+        Assert.Equal(2, roots[1].Get<Value>().N);
+        Assert.Equal(default, roots[2]);
+        Assert.Equal(parent, roots[0].Parent);
+        Assert.Equal(parent, roots[1].Parent);
+        Assert.Equal(3, roots[0].Children[0].Get<Value>().N);
+        Assert.Equal(4, into.Count); // the parent plus three spawned entities: no wrapping root
+
+        var top = new World();
+        Assert.Equal(2, scenes.SpawnAll(scene, top, new Entity[2]));
+        Assert.Equal(3, top.Count);
+        Assert.Throws<ArgumentException>(() => scenes.SpawnAll(scene, top, new Entity[1]));
+    }
+
+    [Fact]
+    public void Transient_types_found_in_a_file_are_skipped_and_warned_about_once()
+    {
+        var (dir, server, scenes, log) = Setup();
+        using var _d = dir;
+        using var _s = server;
+        dir.Write("transient.scene.json", """
+            { "version": 1, "entities": [
+              { "id": 1, "components": { "Yeti.Tests.SceneFiles.RuntimeOnly": { "N": 4 }, "test.value": { "N": 1 } }, "tags": ["test.runtime-tag"] },
+              { "id": 2, "components": { "Yeti.Tests.SceneFiles.RuntimeOnly": { "N": 5 } }, "tags": ["test.runtime-tag"] } ] }
+            """);
+        var scene = scenes.Load("transient.scene.json");
+        var root = scenes.Spawn(scene, new World());
+        foreach (var e in root.Children)
+        {
+            Assert.False(e.Has<RuntimeOnly>());
+            Assert.False(e.HasTag<RuntimeTag>());
+        }
+        Assert.Equal(1, root.Children[0].Get<Value>().N);
+        Assert.Single(log.Warnings, w => w.Contains("RuntimeOnly"));
+        Assert.Single(log.Warnings, w => w.Contains("test.runtime-tag"));
     }
 }
