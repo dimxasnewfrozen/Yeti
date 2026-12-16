@@ -3,17 +3,16 @@ using Friflo.Engine.ECS;
 
 namespace Bounce;
 
-public struct Position2D : IComponent { public Vector2 Value; }
-
-/// <summary>Position2D at the previous fixed step, for render interpolation.</summary>
-public struct PreviousPosition2D : IComponent { public Vector2 Value; }
-
+/// <summary>Linear velocity in pixels per second. Only free balls have one; moons ride on their parent.</summary>
 public struct Velocity2D : IComponent { public Vector2 Value; }
+
+/// <summary>Angular speed in radians per second, applied to <c>Transform2D.Rotation</c>.</summary>
+public struct Spin : IComponent { public float Value; }
 
 public struct Ball : IComponent
 {
     public float Radius;
-    /// <summary>Packed RGBA, so shared code stays independent of the renderer.</summary>
+    /// <summary>Packed ARGB, so shared code stays independent of the renderer.</summary>
     public uint Rgba;
 }
 

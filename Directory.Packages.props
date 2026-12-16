@@ -14,5 +14,7 @@
     <PackageVersion Include="rlImgui-cs" Version="3.2.0" />
     <!-- Tests (Microsoft.Testing.Platform runner, see global.json) -->
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <!-- Benchmarks (dev-only, benchmarks/) -->
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
   </ItemGroup>
 </Project>

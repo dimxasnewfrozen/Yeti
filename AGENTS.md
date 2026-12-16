@@ -27,23 +27,26 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
 ## Engine rules
 
 1. **Core stays headless.** `Yeti.Core`, physics, networking, and any game's `*.Shared` project must never reference raylib, ImGui or any graphics type. Only `Yeti.Client` and `Yeti.Editor` may. A server build that pulls in raylib counts as a bug.
-2. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add internal back doors that games couldn't use.
-3. **Public API is deliberate.** Types are `internal` unless they are meant for games. Every public member has XML docs, because the build treats warnings as errors. If you change a public signature another package uses, list it under "Contracts changed" in your hand-off.
-4. **ECS conventions:**
+2. **Yeti is an SDK (D-012, D-013).** Public Yeti signatures never expose third-party types: raylib, ImGui, Box2D, Bepu, LiteNetLib, DotTiled, or Friflo (other than the base interface behind `Yeti.IComponent`). Wrap them in Yeti types. Engine packages reference backend libraries with `PrivateAssets="compile"`. Samples and games use only `Yeti.*`, System.Numerics and the BCL.
+3. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add internal back doors that games couldn't use.
+4. **Public API is deliberate.** Types are `internal` unless they are meant for games. Every public member has XML docs, because the build treats warnings as errors. If you change a public signature another package uses, list it under "Contracts changed" in your hand-off.
+5. **ECS conventions:**
    - Components are `struct`s holding plain data, and don't reference engine services.
    - Systems hold the logic and get their dependencies through the constructor.
    - Singletons go in `app.Resources`.
    - Don't name types after Friflo's built-ins (`Position`, `Rotation`, `Scale3`, `Transform`, ...). Use `Transform2D` and the like.
-5. **Phases:**
+6. **Phases:**
    - Simulation that must match between client and server goes in `FixedUpdate` and uses `Tick.deltaTime`.
-   - Code that reads input or the frame clock goes in `PreUpdate`/`Update`.
-   - Drawing goes in `Render`/`RenderUI` and is client only.
-6. **No allocations per frame** in systems: no LINQ, no closures that capture changing state, no `new` of reference types. Use Friflo queries with `ref` parameters.
-7. **Dependencies:**
+   - Raw devices (`InputDevices`) and the frame clock are read only in `First`/`PreUpdate`/`Update`. Fixed systems may read `InputAction` state; use `WasPressedFixed`/`WasReleasedFixed` for edges there, never `WasPressed` (D-010).
+   - Gameplay moves transforms in `FixedUpdate`. Anything moved outside it renders up to one step late if interpolated; use `Teleport` for jumps and respawns. Reparenting an interpolated entity snaps it for one frame automatically.
+   - Drawing goes in `Render`/`RenderUI` and is client only. Renderers read `RenderMatrix`; gameplay, physics and servers read `WorldMatrix`.
+   - **Hot-path math:** on .NET 10, `Matrix4x4.CreateRotationZ` and the 16-argument `Matrix4x4` constructor cost roughly 100–400 ns each. In per-entity code, set fields on a `default` matrix instead (see `Transform2D.ToMatrix`).
+7. **No allocations per frame** in systems: no LINQ, no closures that capture changing state, no `new` of reference types. Use Friflo queries with `ref` parameters.
+8. **Dependencies:**
    - Package versions live only in `Directory.Packages.props`, which qa-engineer owns, so route version changes through the orchestrator.
    - A library that isn't in the DESIGN.md stack table needs the **human's approval** first.
    - Every dependency must be open source under a permissive license (MIT, BSD, zlib or Apache-2.0).
-8. **Determinism where it's cheap:** seed randomness explicitly in shared simulation code, and never read wall-clock time in `FixedUpdate`.
+9. **Determinism where it's cheap:** seed randomness explicitly in shared simulation code, and never read wall-clock time in `FixedUpdate`.
 
 ## Verification commands
 
@@ -53,7 +56,8 @@ Run these from the repo root. Nothing is done until the relevant ones pass.
 dotnet build Yeti.slnx                                   # 0 warnings, 0 errors (warnings are errors)
 dotnet test                                              # all tests pass
 dotnet run --project samples/Bounce.Server -- --ticks 120   # headless smoke: exits cleanly after 120 ticks
-dotnet run --project samples/Bounce.Client -- --smoke 3     # Windows with a display: writes samples/Bounce.Client/bounce-smoke.png; look at it
+(cd samples/Bounce.Client && dotnet run -- --smoke 3)     # Windows with a display: writes bounce-smoke.png in the working directory; look at it
+pwsh tools/check-headless.ps1                            # server-side projects have no graphics deps (Windows PowerShell: powershell -ExecutionPolicy Bypass -File ...)
 dotnet pack -c Release                                   # engine packages build
 ```
 

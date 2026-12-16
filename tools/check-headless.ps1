@@ -1,0 +1,100 @@
+<#
+.SYNOPSIS
+    Fails if a headless project depends on graphics (AGENTS.md rule 1: core stays headless).
+
+.DESCRIPTION
+    For each headless project, checks
+      1. its resolved NuGet packages, transitive included (dotnet list package --include-transitive),
+         for any forbidden graphics package, and
+      2. its transitive project references (from obj/project.assets.json) for Yeti.Client or Yeti.Editor.
+    Exits 0 when every project is clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7
+    (Windows and Linux). The projects are restored first; in CI it runs after the build, so that is a no-op.
+
+.EXAMPLE
+    pwsh tools/check-headless.ps1
+#>
+[CmdletBinding()]
+param(
+    # Repo root; defaults to the parent of this script's folder.
+    [string]$Root = ''
+)
+
+$ErrorActionPreference = 'Stop'
+# Resolved here, not in the param default: Windows PowerShell 5.1 leaves $PSScriptRoot empty there.
+if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
+
+# Projects that must stay headless. Add new physics/net/*.Shared/*.Server projects here.
+$headless = @(
+    'src/Yeti.Core/Yeti.Core.csproj',
+    'samples/Bounce.Shared/Bounce.Shared.csproj',
+    'samples/Bounce.Server/Bounce.Server.csproj'
+)
+$forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
+$forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')
+
+$failures = New-Object System.Collections.Generic.List[string]
+
+foreach ($rel in $headless) {
+    $proj = Join-Path $Root $rel
+    if (-not (Test-Path $proj)) {
+        $failures.Add("${rel}: project not found")
+        continue
+    }
+    Write-Host "Checking $rel"
+
+    & dotnet restore $proj --verbosity quiet | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        $failures.Add("${rel}: dotnet restore failed (exit $LASTEXITCODE)")
+        continue
+    }
+
+    # 1. Packages, direct and transitive.
+    $json = (& dotnet list $proj package --include-transitive --format json) -join "`n"
+    if ($LASTEXITCODE -ne 0) {
+        $failures.Add("${rel}: dotnet list package failed (exit $LASTEXITCODE)")
+        continue
+    }
+    $report = $json | ConvertFrom-Json
+    foreach ($p in $report.projects) {
+        foreach ($fw in $p.frameworks) {
+            $all = @()
+            if ($fw.topLevelPackages) { $all += $fw.topLevelPackages | ForEach-Object { @{ Id = $_.id; Version = $_.resolvedVersion; Kind = 'direct' } } }
+            if ($fw.transitivePackages) { $all += $fw.transitivePackages | ForEach-Object { @{ Id = $_.id; Version = $_.resolvedVersion; Kind = 'transitive' } } }
+            foreach ($pkg in $all) {
+                foreach ($bad in $forbiddenPackages) {
+                    if ($pkg.Id -ieq $bad) {
+                        $failures.Add("${rel} ($($fw.framework)): references graphics package $($pkg.Id) $($pkg.Version) ($($pkg.Kind), via $(Split-Path -Leaf $p.path))")
+                    }
+                }
+            }
+        }
+    }
+
+    # 2. Project references, transitive: every project in the restore graph is a 'project' library.
+    $assetsPath = Join-Path (Split-Path -Parent $proj) 'obj/project.assets.json'
+    if (-not (Test-Path $assetsPath)) {
+        $failures.Add("${rel}: $assetsPath not found after restore")
+        continue
+    }
+    $assets = Get-Content -Raw $assetsPath | ConvertFrom-Json
+    foreach ($lib in $assets.libraries.PSObject.Properties) {
+        if ($lib.Value.type -ne 'project') { continue }
+        $name = ($lib.Name -split '/')[0]
+        foreach ($bad in $forbiddenProjects) {
+            if ($name -ieq $bad) {
+                $failures.Add("${rel}: references project $name ($($lib.Value.path))")
+            }
+        }
+    }
+}
+
+if ($failures.Count -gt 0) {
+    Write-Host ''
+    Write-Host "Headless check FAILED ($($failures.Count) problem(s)):" -ForegroundColor Red
+    foreach ($f in $failures) { Write-Host "  - $f" -ForegroundColor Red }
+    exit 1
+}
+
+Write-Host ''
+Write-Host "Headless check passed: $($headless.Count) project(s) have no graphics packages or client/editor references." -ForegroundColor Green
+exit 0

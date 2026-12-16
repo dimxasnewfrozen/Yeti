@@ -15,7 +15,28 @@ The engine is a library: the game owns `Main`, and both engine features and game
 Because of the server requirement, `Yeti.Core` (and physics, net and game `*.Shared` projects) must never depend on raylib. Servers use `HeadlessRunner`.
 
 **D-005: Raylib-cs 8.1 with rlImGui-cs 3.2** (2026-12-16)
-rlImGui-cs declares a dependency on Raylib-cs 7.0.1. Running it on 8.1 was verified by a client smoke run with the overlay rendering. If an incompatibility shows up, fall back to Raylib-cs 7.0.2.
+rlImGui-cs declares a dependency on Raylib-cs 7.0.1. Running it on 8.1 was verified by a client smoke run with the overlay rendering. If an incompatibility shows up, fall back to Raylib-cs 7.0.2. (M1 note: Raylib-cs 8.1.0 bundles raylib **6.0**. Its `GetGamepadAxisMovement` applies no deadzone of its own; raylib 5.0 did. Recheck this whenever the Raylib-cs version changes.)
 
 **D-006: Agent team** (2026-12-16)
 The work is done by an orchestrator, which runs as the main session, plus six specialists: core, client, physics, netcode, tools and qa. Their ownership is set in AGENTS.md. Agents running in parallel each use a git worktree. Milestone branches merge to `main` only after the human approves.
+
+**D-007: Yeti's own transform components; interpolation is opt-in** (2026-12-16, M1)
+Yeti uses `Transform2D` (y-down, radians) and `Transform3D`, not Friflo's built-in `Position`/`Rotation`/`Scale3`. `WorldMatrix` is the current state, for simulation. `RenderMatrix` is interpolated, for drawing. Interpolation is turned on per entity by `PreviousTransform*` (`EnableInterpolation()`). Draw order (z) belongs to render components, not transforms. `WorldMatrix`/`RenderMatrix` exist only on entities that have a transform: the plugin adds them and removes them.
+
+**D-008: Built-in plugins are registered in `App`'s constructor** (2026-12-16, M1)
+`TransformPlugin` is registered first, then `InputPlugin`. Their systems therefore run before any game system in each phase: transform snapshot, then input latch, at the start of FixedUpdate; propagation first in PostUpdate.
+
+**D-009: Pause and time scale semantics** (2026-12-16, M1)
+Pause stops fixed steps, including the remaining steps of the current frame, freezes the accumulator and `FixedAlpha`, and keeps the variable phases running with `Delta = 0`. `StepOnce()` runs one step while paused.
+
+**D-010: Input edges for fixed steps** (2026-12-16, M1)
+Fixed systems read `WasPressedFixed`/`WasReleasedFixed`. These hold an edge until the next fixed step and are dropped if the game is paused at the start of the frame and no step runs. So a key pressed in a pause menu never reaches gameplay. Raw devices are read only in variable phases.
+
+**D-011: BenchmarkDotNet for performance tracking** (2026-12-16, M1)
+BenchmarkDotNet is a dev-only tool, MIT-licensed. Benchmarks are in `benchmarks/` and don't run in CI. `tools/check-headless.ps1` runs in CI and fails if a server-side project pulls in raylib, ImGui or the client or editor packages.
+
+**D-012: Yeti is an SDK; third-party libraries are hidden** (2026-12-16)
+The human decided this after M1. Game code uses only `Yeti.*` APIs, plus System.Numerics and the BCL. No public Yeti signature may expose a raylib, ImGui, Box2D, Bepu, LiteNetLib or DotTiled type. Engine packages reference those libraries with `PrivateAssets="compile"`: the native and runtime assets still reach games, but their types don't compile in game code.
+
+**D-013: Yeti's ECS is a facade over Friflo** (2026-12-16)
+The human chose this. Games write `Yeti.IComponent`, `Yeti.World`, `Yeti.Entity` and Yeti system and query types. Friflo stays the storage engine underneath. `Yeti.IComponent` derives from Friflo's interface, so the assembly is still a transitive reference, but Friflo names never appear in game code, docs or public signatures. The wrappers must be zero-cost. Engine packages reach Friflo internally through `InternalsVisibleTo`.

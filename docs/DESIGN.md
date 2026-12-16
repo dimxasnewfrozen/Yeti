@@ -44,6 +44,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | *(planned)* |
 | Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | *(planned)* |
 | Tests | xUnit v3 on Microsoft.Testing.Platform | Apache-2.0 | tests |
+| Benchmarks | [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) | MIT | benchmarks (dev only) |
 
 Versions are pinned centrally in `Directory.Packages.props`. The target is .NET 10 (LTS).
 
@@ -74,12 +75,35 @@ Render():    Render → RenderUI                       (only rendering runners c
 
 ## Planned designs
 
-### Transforms and hierarchy (M1)
-- **2D:** `Transform2D` holds a position (`Vector2`), a rotation in radians, a scale (`Vector2`) and a z-order.
-- **3D:** `Transform3D` holds a position (`Vector3`), a rotation (`Quaternion`) and a scale (`Vector3`).
-- **World matrix:** a `PostUpdate` system computes `WorldMatrix` (`Matrix4x4`) from either transform. It follows Friflo's built-in parent/child tree.
-- **Rendering** only reads `WorldMatrix`, so 2D and 3D content can share a scene.
-- **Open question:** whether `Transform3D` should reuse Friflo's built-in `Position`/`Rotation`/`Scale3`. Decided in M1.
+### Transforms and hierarchy (built in M1, `Yeti.Transforms`)
+- **Components:**
+  - `Transform2D`: position, rotation (radians, about +Z), scale. **y-down**, matching raylib's Camera2D.
+  - `Transform3D`: position, quaternion rotation, scale.
+  - These are Yeti's own types and don't reuse Friflo's `Position`/`Rotation`/`Scale3` (D-007). Draw order (z) will belong to render components in M2, not to the transform.
+- **Matrices:** `TransformPlugin` (built in) adds `WorldMatrix` and `RenderMatrix` to every transformed entity automatically, and removes them when the transform goes away.
+  - **Propagation** runs first in `PostUpdate` and follows Friflo's parent/child tree: `world = local × parentWorld`.
+  - An entity without a transform passes its parent's matrices through.
+  - Transform3D wins if an entity has both.
+- **Interpolation** is opt-in: `entity.EnableInterpolation()` adds `PreviousTransform2D/3D`.
+  - A snapshot system, first in `FixedUpdate`, copies current → previous before each step.
+  - `RenderMatrix` blends previous and current local transforms with `Time.FixedAlpha` (lerp, shortest-angle lerp, slerp), multiplied by the parent's `RenderMatrix`.
+  - `Teleport()` moves an entity without a smear. A reparented interpolated entity snaps automatically for one frame, using Friflo's `OnChildEntitiesChanged`.
+- **Who reads which matrix:** `WorldMatrix` is the current simulation state, for gameplay, physics and servers. `RenderMatrix` is for drawing only.
+
+### Time (built in M1)
+- `Time.Scale` scales the frame delta and the fixed accumulator.
+- `Time.Paused` stops fixed steps (it is also checked between steps) and sets `Delta` to 0, while the variable phases keep running for UI.
+- `Time.StepOnce()` runs exactly one fixed step while paused.
+- `RealDelta`/`RealElapsed` are unscaled.
+
+### Input (built in M1, `Yeti.Input`)
+- **Raw state:** `InputDevices` is a headless resource holding keyboard, mouse and 4-pad state, with previous-frame edges. Its enums have raylib-equal values.
+  - Backends write it in `First`, after the built-in `BeginFrame`. `RaylibInputPlugin` is added automatically by `ClientPlugin`.
+  - Triggers are 0..1 (0 at rest). Sticks and `Vector2` actions are y-down (up = -1).
+- **Actions:** `InputActions` defines named Button/Axis/Vector2 actions with bindings to keys, mouse buttons, pad buttons, axes and sticks (any pad or a specific one), with deadzones. They are evaluated in `PreUpdate`.
+- **Fixed-step edges:** `WasPressedFixed`/`WasReleasedFixed` hold an edge until the next fixed step consumes it, so a fixed system never misses a press or sees it twice. Edges that happen while paused are dropped, except on a `StepOnce` frame (D-010).
+- **UI capture:** UI sets `InputDevices.MouseCapturedByUI`/`KeyboardCapturedByUI`, and actions then ignore that device. The ImGui overlay sets them from `WantCaptureMouse`/`WantCaptureKeyboard`.
+- **Servers:** nothing writes the devices, so every action stays neutral. Networked input (commands per player and tick) comes with `Yeti.Net`.
 
 ### Rendering (client)
 - **Cameras** are entities with a `Camera` component: 2D or 3D, a viewport, a layer mask and an optional render target.
