@@ -175,4 +175,12 @@ The human asked that only authorized clients can connect and that traffic is pro
 - **Saving:** the editor opens and saves `*.scene.json` through `Scenes`.
 - **Play/Stop implementation:** Play/Stop uses an **in-memory copy** of every root entity and its subtree (`WorldSnapshot`), not a JSON scene round trip. A round trip would save code-made asset handles as empty and drop `[Transient]` runtime state, such as `SpriteAnimator`. The copy keeps all components including transient ones, tags, the hierarchy and remapped entity references. It doesn't restore resources, physics velocities or contacts, or audio. Restored entities get new ids, so games should find entities by query or `Name`, not by stored ids.
 - **Leaving edit mode:** F2 starts Play if nothing is playing, so Stop always returns to the edited world.
+- **Review notes:**
+  - Entity references are remapped by handle (id and revision) on Stop and on undo-delete.
+  - Pause, Resume and Step only apply after Play; Step before Play takes the snapshot first.
+  - No undo history is recorded during play.
+  - **Networked apps** (with a `NetClient` or `NetServer`): Play/Stop is disabled, replicated entities are read-only, and edit mode doesn't pause, so the connection keeps running.
+  - Edit view captures keyboard, mouse **and gamepads** (`InputDevices.GamepadCapturedByUI`).
+  - Asset-field undo commands hold their own references until they leave the stack.
+- **Known limits:** gizmo snapping applies to the change, not the absolute value; 2D rotation is mirrored under a mirrored parent; 3D picking uses bounding spheres; physics bodies are stale for one step after Stop; editor labels allocate. `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
 - **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
