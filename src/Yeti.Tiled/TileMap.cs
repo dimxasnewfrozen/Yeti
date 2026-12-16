@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Numerics;
 
 namespace Yeti.Tiled;
@@ -99,7 +98,7 @@ public sealed class TileMap
     /// <returns>Rectangles in map pixels (+Y down), relative to the map origin; the layer offset is included.
     /// Physics-agnostic: turn them into colliders in your game.</returns>
     /// <exception cref="ArgumentOutOfRangeException">No tile layer has that index.</exception>
-    public IReadOnlyList<RectangleF> BuildCollisionRects(int layerIndex, Func<TileRef, bool>? isSolid = null)
+    public IReadOnlyList<Rect> BuildCollisionRects(int layerIndex, Func<TileRef, bool>? isSolid = null)
     {
         var layer = TileLayerAt(layerIndex);
         int w = layer.Width, h = layer.Height;
@@ -111,7 +110,7 @@ public sealed class TileMap
         for (var i = 0; i < open.Length; i++)
             open[i] = !tiles[i].IsEmpty && isSolid(tiles[i]);
 
-        var rects = new List<RectangleF>();
+        var rects = new List<Rect>();
         for (var y = 0; y < h; y++)
         {
             for (var x = 0; x < w; x++)
@@ -127,7 +126,7 @@ public sealed class TileMap
                 for (var yy = y; yy < bottom; yy++)
                     Array.Fill(open, false, yy * w + x, runEnd - x);
 
-                rects.Add(new RectangleF(
+                rects.Add(new Rect(
                     layer.Offset.X + x * TileWidth,
                     layer.Offset.Y + y * TileHeight,
                     (runEnd - x) * TileWidth,

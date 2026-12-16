@@ -50,11 +50,9 @@ public sealed class TiledProperties
             ? v.Text
             : defaultValue;
 
-    /// <summary>
-    /// Reads a color property as packed RGBA: <c>0xRRGGBBAA</c> (red in the high byte, alpha in the low byte).
-    /// </summary>
-    public uint GetColor(string name, uint defaultValue = 0) =>
-        _values.TryGetValue(name, out var v) && v.Kind == Kind.Color ? (uint)v.Number : defaultValue;
+    /// <summary>Reads a color property, or <paramref name="defaultValue"/> if missing. A color left unset in Tiled reads as transparent.</summary>
+    public Color GetColor(string name, Color defaultValue = default) =>
+        _values.TryGetValue(name, out var v) && v.Kind == Kind.Color ? Color.FromRgba((uint)v.Number) : defaultValue;
 
     /// <summary>Reads a class-typed property's members, or <see cref="Empty"/> if missing.</summary>
     public TiledProperties GetClass(string name) =>

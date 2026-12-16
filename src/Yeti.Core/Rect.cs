@@ -1,8 +1,8 @@
 using System.Numerics;
 
-namespace Yeti.Graphics;
+namespace Yeti;
 
-/// <summary>An axis-aligned rectangle: a top-left corner and a size.</summary>
+/// <summary>An axis-aligned rectangle: a top-left corner and a size (+Y down). Headless, so shared code can use it.</summary>
 public struct Rect : IEquatable<Rect>
 {
     /// <summary>Left edge.</summary>
@@ -35,12 +35,25 @@ public struct Rect : IEquatable<Rect>
     /// <summary>The size.</summary>
     public readonly Vector2 Size => new(Width, Height);
 
+    /// <summary>The right edge (<see cref="X"/> + <see cref="Width"/>).</summary>
+    public readonly float Right => X + Width;
+
+    /// <summary>The bottom edge (<see cref="Y"/> + <see cref="Height"/>).</summary>
+    public readonly float Bottom => Y + Height;
+
+    /// <summary>Whether the rectangle has no area.</summary>
+    public readonly bool IsEmpty => !(Width > 0) || !(Height > 0);
+
     /// <summary>The center point.</summary>
     public readonly Vector2 Center => new(X + Width * 0.5f, Y + Height * 0.5f);
 
     /// <summary>Whether <paramref name="point"/> lies inside (left/top edges inclusive, right/bottom exclusive).</summary>
     public readonly bool Contains(Vector2 point) =>
         point.X >= X && point.Y >= Y && point.X < X + Width && point.Y < Y + Height;
+
+    /// <summary>Whether the two rectangles overlap (touching edges don't count).</summary>
+    public readonly bool Overlaps(Rect other) =>
+        X < other.Right && other.X < Right && Y < other.Bottom && other.Y < Bottom;
 
     /// <inheritdoc />
     public readonly bool Equals(Rect other) => X == other.X && Y == other.Y && Width == other.Width && Height == other.Height;

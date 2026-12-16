@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Numerics;
 
 namespace Yeti.Tiled;
@@ -21,7 +20,7 @@ public sealed class Tileset
         public TiledProperties Properties = TiledProperties.Empty;
         public TileFrame[] Animation = [];
         public string ImagePath = "";
-        public RectangleF Rect;
+        public Rect Rect;
         public bool HasOwnImage;
     }
 
@@ -98,14 +97,14 @@ public sealed class Tileset
     /// image collection in <see cref="GetTileImagePath"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The tile is not in this tileset.</exception>
-    public RectangleF SourceRect(int localId)
+    public Rect SourceRect(int localId)
     {
         if (!ContainsTile(localId))
             throw new ArgumentOutOfRangeException(nameof(localId), localId, $"Tileset '{Name}' has no tile {localId}.");
         if (_tiles.TryGetValue(localId, out var tile) && tile.HasOwnImage)
             return tile.Rect;
         var columns = Math.Max(1, Columns);
-        return new RectangleF(
+        return new Rect(
             Margin + localId % columns * (TileWidth + Spacing),
             Margin + localId / columns * (TileHeight + Spacing),
             TileWidth,

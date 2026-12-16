@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Numerics;
 using DT = DotTiled;
 
@@ -177,7 +176,7 @@ internal static class TiledLoader
                 data.ImagePath = ResolveImage(baseDir, image);
                 var iw = image.Width.HasValue ? image.Width.Value : 0;
                 var ih = image.Height.HasValue ? image.Height.Value : 0;
-                data.Rect = new RectangleF(t.X, t.Y, t.Width > 0 ? t.Width : iw, t.Height > 0 ? t.Height : ih);
+                data.Rect = new Rect(t.X, t.Y, t.Width > 0 ? t.Width : iw, t.Height > 0 ? t.Height : ih);
             }
             tiles[(int)t.ID] = data;
         }
