@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http.Json;
 using Bounce;
 using System.Numerics;
 using Yeti;
@@ -8,9 +9,20 @@ using Yeti.Input;
 using Yeti.Net;
 
 // Default: offline, simulating locally. --connect host[:port]: a networked client of Bounce.Server, which runs no
-// simulation and only mirrors what the server replicates (see Networked.cs). --latency ms / --loss 0..1 simulate a
-// bad network on the client's receive side.
+// simulation and only mirrors what the server replicates (see Networked.cs). --login URL --user U --password P: sign
+// in at the login service (samples/LoginService) and connect with its connect token instead, for a server started
+// with --key (D-024). --latency ms / --loss 0..1 simulate a bad network on the client's receive side.
 var connect = Arg("--connect");
+var login = Arg("--login");
+ConnectToken? token = null;
+if (login is not null)
+{
+    // Before the window opens: a sign-in failure is a plain error message.
+    if (Uri.TryCreate(login, UriKind.Absolute, out var loginUri) && loginUri.Scheme == Uri.UriSchemeHttp && !loginUri.IsLoopback)
+        Console.Error.WriteLine($"Warning: {login} is plain http to another machine: the password and the connect token (with its session keys) travel unencrypted. Use https.");
+    token = await SignIn(login, Arg("--user") ?? "demo", Arg("--password") ?? "demo");
+    connect = token.ServerAddresses[0];
+}
 var app = new App(new AppConfig { Name = "Bounce" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
@@ -45,13 +57,14 @@ else
     {
         GameId = BounceNet.GameId,
         ProtocolVersion = BounceNet.ProtocolVersion,
-        Address = host,
+        Address = token is null ? host : null, // with a token, Connect(token) below picks the servers
         Port = port,
         SimulateLatencyMs = int.Parse(Arg("--latency") ?? "0", CultureInfo.InvariantCulture),
         SimulatePacketLoss = double.Parse(Arg("--loss") ?? "0", CultureInfo.InvariantCulture),
     }));
     client = app.Resources.Get<NetClient>();
     BounceNet.Configure(client);
+    if (token is not null) client.Connect(token);
     app.AddSystem(Phase.FixedUpdate, new SendInputSystem(
         BounceControls.Push(actions), BounceControls.Brake(actions), app.Resources.Get<NetInput<BounceInput>>()), SystemOrder.BeforePhysics);
     app.AddSystem(Phase.Update, new HighlightOwnBallSystem(draw));
@@ -78,11 +91,25 @@ if (smoke is not null)
 
 app.Run();
 
+static async Task<ConnectToken> SignIn(string loginUrl, string user, string password)
+{
+    using var http = new HttpClient { BaseAddress = new Uri(loginUrl), Timeout = TimeSpan.FromSeconds(10) };
+    using var response = await http.PostAsJsonAsync("/token", new { username = user, password });
+    if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        throw new InvalidOperationException($"The login service at {loginUrl} rejected user '{user}'.");
+    response.EnsureSuccessStatusCode();
+    var body = await response.Content.ReadFromJsonAsync<TokenResponse>()
+        ?? throw new InvalidOperationException("The login service returned no token.");
+    return ConnectToken.FromBase64(body.Token);
+}
+
 string? Arg(string name)
 {
     var at = Array.IndexOf(args, name);
     return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }
+
+record TokenResponse(string Token);
 
 record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
 

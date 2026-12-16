@@ -74,7 +74,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Hot reload watches `<bin>/assets`; add a dev-time Root override pointing at the source folder
 - [ ] A map that is released without being reloaded keeps its tile-texture references until shutdown
 
-## M5: Networking ✅ (branch `m5-networking`, awaiting merge approval)
+## M5: Networking ✅ (merged 2026-12-16)
 - [x] Yeti.Net transport on LiteNetLib: handshake (game id, protocol, tick rate, message hash), messages, server-tick sync, events, latency and loss simulation (net; D-023)
 - [x] Input commands, delta snapshot replication (NetId, owners, entity references, asset paths, parents, late join), client interpolation (net)
 - [x] `deploy/`: Dockerfile, compose file, run scripts; `HeadlessRunner` handles SIGTERM (net, core)
@@ -88,6 +88,18 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Bandwidth: quantize transforms and use per-field deltas (Bounce's 540 moving balls use about 265 KB/s per client)
 - [ ] A single replicated entity bigger than `MaxReliableMessageBytes` throws during snapshot send; it should be logged and skipped instead
 - [ ] Linux CI run of the networking tests (first run happens on merge)
+
+## M5.5: Secure connections ✅ (merged 2026-12-16)
+- [x] Connect tokens (the netcode.io pattern), validated before the server allocates anything: seal, expiry, server address, replay cache, lifetime cap, per-IP rate limit (net; D-024)
+- [x] Every packet encrypted and authenticated (ChaCha20-Poly1305) with per-server HKDF keys and a replay window (net)
+- [x] `NetServer.GetUser`; dev mode `None` (logged at Error); `ConnectTokenIssuer` (net)
+- [x] Sample login service; Bounce `--key` / `--login` (tools)
+- [x] One qa pass: 37 security tests plus a review that found a nonce-reuse blocker and a spoofed-kick bug, both fixed (qa)
+
+**M5.5 follow-ups:**
+- [ ] A random salt from the server, mixed into the session keys at accept time, so a replay to a restarted server can't reuse keys and sequence numbers (D-024 known limit)
+- [ ] A LoginService HTTP test: deferred to the final testing milestone
+- [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
 ## M6: Editor
 - [ ] Entity hierarchy, component inspector, gizmos, play/stop (tools)

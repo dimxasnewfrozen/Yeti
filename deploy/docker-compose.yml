@@ -19,3 +19,9 @@ services:
     stop_grace_period: 10s
     # Uncomment to pass arguments to the server, e.g. a tick limit for a smoke test.
     # command: ["--ticks", "600"]
+    # Production: require connect tokens (D-024), with the key from a Docker secret (see deploy/README.md).
+    # command: ["--key", "file:/run/secrets/yeti_net_key", "--public", "play.example.com:7777"]
+    # secrets: [yeti_net_key]
+# secrets:
+#   yeti_net_key:
+#     file: ./yeti_net_key.txt

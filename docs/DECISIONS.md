@@ -136,3 +136,32 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
   - `ServerTick` and `RenderTick` never go backwards.
   - The client releases its asset references on despawn and on disconnect.
 - **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.
+
+**D-024: Secure connections with connect tokens** (2026-12-16, M5.5)
+The human asked that only authorized clients can connect and that traffic is protected. The design follows the netcode.io pattern:
+- **Login:** players authenticate outside the game server, with a login service over HTTPS (custom accounts, or platform tickets from Steam, Epic or similar). Game servers never handle credentials.
+- **Connect tokens:** the login service issues a **connect token**, sealed with AEAD under a private key shared only by the login service and the game servers. It holds the protocol and game id, the user id (plus optional user data), the allowed server addresses, creation and expiry times (about 30–60 s), a token id (nonce), and random client-to-server and server-to-client session keys. The client also gets the keys and a timeout, outside the sealed part.
+- **Validation:** the server validates the token **before allocating any per-connection state**: it decrypts and checks the AEAD tag, checks expiry, checks that its own address is in the allowed list, and checks the token id against a replay cache kept until expiry. A token can only be used once.
+- **Encryption:** after the handshake, every packet is encrypted and authenticated with the session keys (ChaCha20-Poly1305 from System.Security.Cryptography, inside LiteNetLib's packet layer), with a per-packet sequence nonce and a replay window. There are no new dependencies.
+- **Identity:** `NetServer.GetUser(ConnectionId)` exposes the authenticated user id and user data.
+- **Dev mode:** with `Security = None`, plain connections work (LAN, tests and samples by default) and the server logs a loud warning. Production servers must set a key.
+- **Implementation:**
+  - **Packets:** `[0xFF][seq u64][ciphertext][16 B tag]`, 25 B of overhead; LiteNetLib's MTU shrinks by that much.
+  - **Nonces:** a direction prefix plus the sequence number, and separate keys per direction. The replay window covers 256 sequence numbers and only moves after the tag checks out.
+  - **Handshake:** only the connect request travels in plain text, and it carries the sealed token. The server registers the session before accepting, so the accept packet is already sealed.
+  - **Rejections:** token rejections use `RejectForce`, which allocates nothing for the peer. The client is told only "Invalid or expired connect token."; the server log, rate-limited, records the exact reason.
+  - **Replay cache:** 16,384 token ids, kept until each expires.
+  - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` is 3.
+  - **Review fixes:**
+    - **Per-server session keys:** derived with HKDF-SHA256 from the token keys. The info is "yeti-net v1" + direction + the canonical server address, and the client sends the index of the address it chose.
+    - **One use per token:** a token accepted once can't be reused by the client, and the client doesn't fall back to another server after one has accepted.
+    - **Spoofed requests:** the server drops plain connect requests from endpoints that already have a session, so a spoofed request can't kick a player.
+    - **Rate limit:** connect requests are limited per source IP (5/s, burst 10, a bounded table) before any crypto.
+    - **Lifetime cap:** `MaxTokenLifetime` defaults to 5 minutes; the issuer allows at most 10.
+    - **User id 0** means anonymous (`None` mode); the issuer and validator reject it.
+    - **Dev-mode notice:** `None` mode logs at Error level.
+  - **Known limits:**
+    - A server that restarts loses its replay cache. Within a token's lifetime (≤ 5 min), replaying a captured connect request to the restarted server makes it reuse that token's server-to-client keys and sequence numbers. The planned fix is a random salt from the server, mixed into the keys at accept time.
+    - The AEAD tag-mismatch exception is still thrown, but it sits behind the rate limit.
+    - Volumetric DDoS protection belongs to the host or a relay.
+- **Out of scope:** anti-cheat (handled by server authority and input validation), volumetric DDoS (host or relay level), and integration with specific platform auth SDKs (the login service decides).

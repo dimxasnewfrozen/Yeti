@@ -64,9 +64,10 @@ dotnet pack -c Release                                   # engine packages build
 
 **Verification budget:** keep it lean, because the human watches token use.
 - Specialists verify their task with `dotnet build Yeti.slnx` only (0 warnings), unless the brief asks for more.
-- Tests for a milestone are written in **one qa pass at the end**, together with the review.
+- **No new tests until every milestone is complete** (the human decided this after M5.5). A milestone's qa pass is a **review only**, and a dedicated testing milestone comes at the end. Existing tests must keep passing.
 - The orchestrator runs the full list above once per integration.
 - Screenshots and benchmarks only when the brief asks for them.
+- **Clean up processes.** Stop every process you start (sample servers, login services, clients) before you hand off. Leftover processes lock `bin/` and break the next build.
 
 ## Workflow
 

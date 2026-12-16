@@ -80,6 +80,71 @@ deploy/run-server.ps1 samples/Platformer.Server --ticks 600
 To run on a box without the SDK, publish once with `dotnet publish <project> -c Release -r linux-x64` and copy the
 output. That box then needs only the .NET 10 runtime. Add `--self-contained` to drop the runtime requirement too.
 
+## Security: connect tokens (D-024)
+
+By default a server runs with `NetSecurity.None`: anyone who can reach the port connects, traffic isn't encrypted,
+and the server logs a loud warning. That's fine for development and a LAN. **Production servers turn on connect
+tokens**: players sign in at a login service (HTTPS), which hands them a short-lived connect token sealed with a
+private key. Only the login service and the game servers know that key. The server accepts only valid, unexpired,
+unused tokens issued for its own address, and encrypts and authenticates every packet of the session.
+
+**1. Generate a key once** (32 random bytes, base64). Keep it in your secret store, never in git or a client build:
+
+```sh
+openssl rand -base64 32
+```
+
+```powershell
+$b = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+(or in code: `NetSecurityKey.Generate().ToBase64()`).
+
+**2. Give it to the login service and every game server.** In code, `NetSecurityKey.Load(source)` reads
+`env:NAME` (an environment variable), `file:PATH` (a file, such as a Docker secret) or the base64 itself, and the
+key never appears in logs (`ToString()` is redacted). The server also needs its **public** `host:port`: tokens
+name the servers they're valid for.
+
+```csharp
+Security = NetSecurity.Tokens(NetSecurityKey.Load("env:YETI_NET_KEY"), "play.example.com:7777"),
+```
+
+For Bounce: `--key env` (reads `YETI_NET_KEY`), `--key env:NAME`, `--key file:PATH` or `--key <base64>`, plus
+`--public host:port` (default `127.0.0.1:<port>`):
+
+```sh
+YETI_NET_KEY=... dotnet run --project samples/Bounce.Server -- --key env --public play.example.com:7777
+docker run --rm -p 7777:7777/udp -e YETI_NET_KEY bounce-server --key env --public play.example.com:7777
+```
+
+With Docker secrets (Compose or Swarm), the key is a file under `/run/secrets/`, not an environment variable that
+`docker inspect` would show:
+
+```yaml
+services:
+  server:
+    command: ["--key", "file:/run/secrets/yeti_net_key", "--public", "play.example.com:7777"]
+    secrets: [yeti_net_key]
+secrets:
+  yeti_net_key:
+    file: ./yeti_net_key.txt      # or `external: true` with `docker secret create yeti_net_key -`
+```
+
+**3. Run a login service.** `samples/LoginService` is a minimal ASP.NET Core example (`POST /token` with a demo
+username and password); a real one checks your accounts or a platform ticket. It reads the key from `YETI_NET_KEY`
+(environment variable, or user secrets in Development) and must be served over **HTTPS**, because a token carries its
+session keys. Tokens live about 45 s and can be used once, so clients fetch a new one for every connection.
+
+Things to know:
+- **Rotating the key** means restarting the login service and the servers with the new key; tokens issued with the
+  old key stop working at once (they expire within a minute anyway).
+- **Clocks** must be roughly in sync (NTP): servers reject tokens that have expired or that were created more than
+  10 s in the future.
+- **Rejections** tell the client only "Invalid or expired connect token."; the server log has the precise reason
+  (forged, expired, replayed, wrong server, ...), at most 10 lines a second.
+- **Not covered:** volumetric DDoS (use your host's or a relay's protection) and cheating (the server is
+  authoritative; validate inputs).
+
 ## Things to know
 
 - **The game port is UDP.** Open it in the host firewall and the cloud security group: `ufw allow 7777/udp`, or an

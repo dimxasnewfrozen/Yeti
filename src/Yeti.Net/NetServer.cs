@@ -15,6 +15,19 @@ namespace Yeti.Net;
 /// a mismatch is rejected with a reason the client reads from <see cref="NetClient.DisconnectReason"/>. Accepted
 /// clients get a fresh <see cref="ConnectionId"/> and appear in <see cref="NetEvents.Connected"/>. See
 /// <see cref="NetEndpoint"/> for when messages are received and sent.
+/// <para>
+/// With <see cref="NetServerConfig.Security"/> = <see cref="NetSecurity.Tokens"/> (D-024), a client must also present
+/// a connect token from the game's login service. Connect requests are rate-limited per source IP (about 5 a second,
+/// bursts of 10) and ignored from addresses that already have a session. The token is validated in the connection
+/// request, before any per-connection state exists: its seal (ChaCha20-Poly1305 under the server key), expiry and
+/// creation time (10 s skew allowed), a lifetime of at most <see cref="NetSecurity.MaxTokenLifetime"/>, that the
+/// address the client connected to is one of this server's addresses, the game id and protocol, a non-zero user id,
+/// and that its id hasn't connected before (a replay cache of 16384 ids, each kept until its token expires; when full
+/// the oldest is evicted and a warning logged). Any failure rejects the client with only "Invalid or expired connect
+/// token."; the precise reason goes to the server log, at most 10 rejections a second. Accepted sessions are
+/// encrypted and authenticated per packet with keys derived for this server, and <see cref="GetUser"/> returns the
+/// token's user id and data.
+/// </para>
 /// </remarks>
 public sealed class NetServer : NetEndpoint
 {
@@ -30,12 +43,28 @@ public sealed class NetServer : NetEndpoint
     private readonly ServerReplicator _replicator;
     private readonly int _snapshotInterval;
     private long _nextSnapshotTick;
+    private readonly TokenValidator? _tokens;
+    private readonly Dictionary<ulong, Client> _users = new();
+    private double _rejectLogWindow = double.NegativeInfinity;
+    private int _rejectLogCount;
+    private int _rejectLogSuppressed;
+    private double _nextPurge;
+    private long _evictionsWarned;
+    private double _nextEvictionWarning = double.NegativeInfinity;
+
+    /// <summary>The generic reason a client gets for any token failure; the server log has the precise one.</summary>
+    internal const string InvalidTokenReason = "Invalid or expired connect token.";
+
+    /// <summary>Rejections logged per second at most; the rest are counted and summarized.</summary>
+    private const int RejectLogsPerSecond = 10;
 
     internal NetServer(App app, NetServerConfig config)
         : base(app, app.CreateLogger<NetServer>())
     {
         _config = config;
         Validate();
+        if (config.Security.RequiresTokens)
+            _tokens = new TokenValidator(config.Security, config.GameId, config.ProtocolVersion);
         _net = new ServerTransport(this);
         app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
         _replicator = new ServerReplicator(this, app.World, assets);
@@ -59,6 +88,14 @@ public sealed class NetServer : NetEndpoint
     /// call <see cref="Disconnect"/> in the loop; a disconnected client is removed from later calls immediately.
     /// </summary>
     public ReadOnlySpan<ConnectionId> Connections => _ids;
+
+    /// <summary>
+    /// The authenticated identity of a connected client: the user id and user data from its connect token. Without
+    /// tokens (<see cref="NetSecurity.None"/>) the user is anonymous: id 0 and empty data; also for a client that isn't
+    /// connected. Tokens never carry user id 0.
+    /// </summary>
+    public NetUser GetUser(ConnectionId connection) =>
+        _clients.TryGetValue(connection.Value, out var client) ? client.User : default;
 
     /// <summary>Whether <paramref name="connection"/> is a currently connected client.</summary>
     public bool IsConnected(ConnectionId connection) => _clients.ContainsKey(connection.Value);
@@ -130,6 +167,8 @@ public sealed class NetServer : NetEndpoint
         NetLimits.ValidateReliableBytes(_config.MaxReliableMessageBytes, nameof(_config.MaxReliableMessageBytes));
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0–1.");
+        ArgumentNullException.ThrowIfNull(_config.Security, nameof(_config.Security));
+        if (!Enum.IsDefined(_config.DuplicateUserPolicy)) throw new ArgumentOutOfRangeException(nameof(_config.DuplicateUserPolicy));
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
     }
 
@@ -147,6 +186,10 @@ public sealed class NetServer : NetEndpoint
                 Port, _config.GameId, _config.ProtocolVersion, _config.MaxClients);
             if (_config.SimulateLatencyMs > 0 || _config.SimulatePacketLoss > 0)
                 Log.LogWarning("Simulating {Latency} ms latency and {Loss:P0} packet loss", _config.SimulateLatencyMs, _config.SimulatePacketLoss);
+            if (_tokens == null)
+                Log.LogError("SECURITY IS OFF (NetSecurity.None): connections are unauthenticated and unencrypted; any client can connect and read or forge traffic. Fine for development and LAN; production servers must set NetServerConfig.Security = NetSecurity.Tokens(key, addresses).");
+            else
+                Log.LogInformation("Connect tokens required for {Addresses}; sessions are encrypted", string.Join(", ", _config.Security.ServerAddresses));
         }
         _net.Receive();
     }
@@ -171,6 +214,11 @@ public sealed class NetServer : NetEndpoint
             _net.Send(client.Peer, SendBuffer, Delivery.Unreliable);
         }
         _net.Flush();
+        if (_net.Secure is { } secure && now >= _nextPurge)
+        {
+            _nextPurge = now + 1;
+            secure.Purge(now);
+        }
 
         _net.GetTraffic(out var bytesIn, out var bytesOut, out var packetsIn, out var packetsOut);
         long repeats = 0, skips = 0;
@@ -252,12 +300,17 @@ public sealed class NetServer : NetEndpoint
         _ids = [];
         _net.Flush();
         _net.Manager.Stop();
+        _net.Secure?.Clear();
+        _tokens?.Dispose();
         Log.LogInformation("Stopped");
     }
 
     private void OnConnectionRequest(LiteConnectionRequest request)
     {
-        var reason = Handshake.TryRead(request.Data.GetRemainingBytesSpan(), out var hs);
+        // Everything here runs before any per-connection state exists: a rejected request leaves nothing behind.
+        var reason = Handshake.TryRead(request.Data.GetRemainingBytesSpan(), out var hs, out var token);
+        string? detail = null;
+        TokenGrant? grant = null;
         if (reason == null)
         {
             if (hs.GameId != _config.GameId)
@@ -268,24 +321,87 @@ public sealed class NetServer : NetEndpoint
                 reason = $"Tick rate mismatch: server {FixedHz:0.###} Hz, client {hs.FixedHz:0.###} Hz.";
             else if (hs.MessageCount != ProtocolCount || hs.MessageHash != ProtocolHash())
                 reason = $"Registered types differ: server has {ProtocolCount} messages, replicated components and inputs, client {hs.MessageCount}. Register the same messages, Replicate<T>() types and inputs in the same order on both sides.";
-            else if (_accepted >= _config.MaxClients)
+            else if (_tokens == null && !token.IsEmpty)
+                reason = "This server doesn't use connect tokens; connect with its address instead.";
+            else if (_tokens != null && token.IsEmpty)
+                reason = "This server requires a connect token from the game's login service.";
+            else if (_tokens != null && (detail = _tokens.Validate(token, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), out grant)) != null)
+                reason = InvalidTokenReason; // the precise reason is for the server log only
+            else if (grant != null && _config.DuplicateUserPolicy == DuplicateUserPolicy.RejectNew && _users.ContainsKey(grant.UserId))
+                reason = "This account is already connected.";
+            else if (_accepted >= _config.MaxClients && !(grant != null && _config.DuplicateUserPolicy == DuplicateUserPolicy.KickOld && _users.ContainsKey(grant.UserId)))
                 reason = $"Server is full ({_config.MaxClients} players).";
         }
         if (reason != null)
         {
-            Log.LogInformation("Rejected {Endpoint}: {Reason}", request.RemoteEndPoint, reason);
-            request.Reject(Encoding.UTF8.GetBytes(reason));
+            LogRejection(request.RemoteEndPoint, detail ?? reason);
+            var bytes = Encoding.UTF8.GetBytes(reason);
+            if (_tokens != null)
+            {
+                // The secure layer only passes requests from endpoints without a session, so the reason goes out in
+                // the clear; and no reject peer (RejectForce): a rejected token leaves no per-connection state at all.
+                request.RejectForce(bytes, 0, bytes.Length);
+            }
+            else
+            {
+                request.Reject(bytes);
+            }
             return;
         }
 
+        var user = default(NetUser);
+        if (grant != null)
+        {
+            _tokens!.Consume(grant, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            WarnOnReplayEvictions();
+            user = new NetUser(grant.UserId, grant.UserData);
+            if (_users.TryGetValue(grant.UserId, out var old))
+                Kick(old, DisconnectCause.Local, "Signed in from another connection.");
+            // Before Accept(): the accept packet itself is already sealed with the session keys.
+            _net.Secure!.SetSession(request.RemoteEndPoint, grant.ClientToServerKey, grant.ServerToClientKey);
+        }
+
         // LiteNetLib may raise OnPeerConnected from inside Accept(), before Tag can be set; _accepting bridges that.
-        var client = new Client(new ConnectionId(++_nextId));
+        var client = new Client(new ConnectionId(++_nextId)) { User = user, HasGrant = grant != null };
         _accepted++;
+        if (grant != null) _users[grant.UserId] = client;
         _accepting = client;
         var peer = request.Accept();
         _accepting = null;
         client.Peer = peer;
         peer.Tag = client;
+    }
+
+    /// <summary>
+    /// Warns (at most every 10 s) when the replay cache had to evict token ids that hadn't expired: each one could be
+    /// replayed until it expires. Raise capacity or lower <see cref="NetSecurity.MaxTokenLifetime"/> if this shows up.
+    /// </summary>
+    private void WarnOnReplayEvictions()
+    {
+        var evictions = _tokens!.ReplayEvictions;
+        if (evictions == _evictionsWarned) return;
+        var now = Now;
+        if (now < _nextEvictionWarning) return;
+        Log.LogWarning("The connect-token replay cache is full: evicted {Count} unexpired token ids ({Total} in all), which could be replayed until they expire. Lower NetSecurity.MaxTokenLifetime or token lifetimes.",
+            evictions - _evictionsWarned, evictions);
+        _evictionsWarned = evictions;
+        _nextEvictionWarning = now + 10;
+    }
+
+    /// <summary>Logs a rejection, at most <see cref="RejectLogsPerSecond"/> a second (a flood can't flood the log).</summary>
+    private void LogRejection(System.Net.IPEndPoint endPoint, string reason)
+    {
+        var now = Now;
+        if (now - _rejectLogWindow >= 1)
+        {
+            if (_rejectLogSuppressed > 0)
+                Log.LogWarning("{Count} more connection attempts were rejected in the last second (not logged individually)", _rejectLogSuppressed);
+            _rejectLogWindow = now;
+            _rejectLogCount = 0;
+            _rejectLogSuppressed = 0;
+        }
+        if (_rejectLogCount++ < RejectLogsPerSecond) Log.LogInformation("Rejected {Endpoint}: {Reason}", endPoint, reason);
+        else _rejectLogSuppressed++;
     }
 
     private void OnPeerConnected(LiteNetPeer peer)
@@ -315,6 +431,7 @@ public sealed class NetServer : NetEndpoint
         var reason = Transport.DecodeReason(info);
         if (reason.Length == 0) reason = DefaultReason(cause, server: true);
         Remove(client);
+        _net.Secure?.Linger(peer, Now + _config.DisconnectTimeout + 1);
         Events.DisconnectedBuffer.Add(new NetDisconnectedEvent(client.Id, cause, reason));
         Log.LogInformation("Client {Id} disconnected: {Cause} ({Reason})", client.Id, cause, reason);
     }
@@ -378,14 +495,18 @@ public sealed class NetServer : NetEndpoint
     {
         Remove(client);
         _net.Manager!.DisconnectPeer(client.Peer, Encoding.UTF8.GetBytes(reason));
+        _net.Secure?.Linger(client.Peer, Now + _config.DisconnectTimeout + 1);
         DeferDisconnectEvent(new NetDisconnectedEvent(client.Id, cause, reason));
         Log.LogInformation("Disconnected client {Id}: {Reason}", client.Id, reason);
     }
 
     private void Remove(Client client)
     {
+        if (client.Gone) return; // already removed: never count a client out twice
         client.Gone = true;
         _accepted--;
+        if (client.HasGrant && _users.TryGetValue(client.User.UserId, out var current) && current == client)
+            _users.Remove(client.User.UserId);
         if (!_clients.Remove(client.Id.Value)) return;
         foreach (var t in InputTypes) t.Remove(client.Id);
         var ids = new ConnectionId[_ids.Length - 1];
@@ -400,6 +521,9 @@ public sealed class NetServer : NetEndpoint
         : Transport(() => server.Now, server._config.DisconnectTimeout, server._config.SimulateLatencyMs, server._config.SimulatePacketLoss,
             server._config.MaxReliableMessageBytes)
     {
+        protected override LiteNetLib.Layers.PacketLayerBase? CreateLayer(double packetLoss) =>
+            server._tokens != null ? new SecureLayer(isServer: true, packetLoss, () => server.Now) : base.CreateLayer(packetLoss);
+
         protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => server.HandlePacket(peer, data);
 
         public override void OnConnectionRequest(LiteConnectionRequest request) => server.OnConnectionRequest(request);
@@ -421,5 +545,7 @@ public sealed class NetServer : NetEndpoint
         public double PingClientTime;
         public double PingReceivedAt;
         public readonly ClientReplication Replication = new();
+        public NetUser User;
+        public bool HasGrant; // connected with a token: tracked in _users
     }
 }

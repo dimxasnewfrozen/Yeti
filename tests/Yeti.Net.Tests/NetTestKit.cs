@@ -24,9 +24,10 @@ internal sealed class NetHarness : IDisposable
 
     public static void Quiet(ILoggingBuilder b) => b.SetMinimumLevel(LogLevel.None);
 
-    public App Server(Action<App>? build = null, Func<NetServerConfig, NetServerConfig>? config = null, double fixedHz = 60)
+    public App Server(Action<App>? build = null, Func<NetServerConfig, NetServerConfig>? config = null, double fixedHz = 60,
+        Action<ILoggingBuilder>? logging = null)
     {
-        var app = new App(new AppConfig { Name = "server", FixedHz = fixedHz, ConfigureLogging = Quiet });
+        var app = new App(new AppConfig { Name = "server", FixedHz = fixedHz, ConfigureLogging = logging ?? Quiet });
         var cfg = new NetServerConfig { GameId = GameId, Port = 0 };
         if (config != null) cfg = config(cfg);
         app.AddPlugin(new NetServerPlugin(cfg));

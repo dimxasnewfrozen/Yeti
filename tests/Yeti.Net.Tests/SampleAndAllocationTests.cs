@@ -71,22 +71,27 @@ public class AllocationTests(ITestOutputHelper output)
 
         // A frame that runs late steps several fixed ticks and receives more at once, which can still raise a
         // high-water mark (a pooled buffer, a list); steady state means frames on time, so a window with a hitch
-        // is measured again.
+        // is measured again. A per-frame allocation shows in every window; a rare one-off (LiteNetLib's packet pool
+        // missing once, ~1.5 KB on the client) shows in one, so any clean on-time window passes.
+        string? failure = null;
         for (var window = 0; window < 5; window++)
         {
             long server = 0, client = 0;
             var hitched = false;
+            var frames = new List<string>();
             for (var i = 0; i < 120; i++)
             {
                 var bytes = net.MeasuredFrame();
                 server += bytes[0];
                 client += bytes[1];
+                if (bytes[0] + bytes[1] > 0) frames.Add($"#{window * 120 + i}: {bytes[0]}/{bytes[1]} B");
                 hitched |= net.LastFrameHitched;
             }
             if (hitched) continue;
-            Assert.True(server == 0 && client == 0, $"allocated over 120 on-time frames: server {server} B, client {client} B");
-            return;
+            if (server == 0 && client == 0) return;
+            failure = $"allocated over 120 on-time frames: server {server} B, client {client} B ({string.Join(", ", frames)})";
         }
+        Assert.True(failure == null, failure);
         Assert.Skip("The machine was too busy for 120 on-time frames in a row; steady state wasn't measured.");
     }
 
