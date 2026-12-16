@@ -9,13 +9,13 @@ namespace Yeti.Graphics;
 /// be made from any phase. The buffers are emptied after every frame; draw again each frame to keep something visible.
 /// Recording allocates nothing once the buffers have grown (strings are stored by reference, not copied).
 /// </summary>
-/// <remarks>Uses the default font for text; custom fonts come later.</remarks>
 public abstract class DrawList
 {
+    private readonly Fonts _fonts;
     private DrawCommand[] _commands = new DrawCommand[64];
     private int _count;
 
-    private protected DrawList() { }
+    private protected DrawList(Fonts fonts) => _fonts = fonts;
 
     /// <summary>The number of commands recorded this frame.</summary>
     public int Count => _count;
@@ -50,10 +50,16 @@ public abstract class DrawList
     /// Draws single- or multi-line text with its top-left corner at <paramref name="position"/>. <paramref name="size"/>
     /// is the line height. Pass strings you keep (literals, cached fields) to avoid per-frame allocations.
     /// </summary>
-    public void Text(string text, Vector2 position, float size, Color color)
+    public void Text(string text, Vector2 position, float size, Color color) => Text(default, text, position, size, color);
+
+    /// <summary>
+    /// Draws text in <paramref name="font"/> with its top-left corner at <paramref name="position"/>.
+    /// <paramref name="size"/> is the line height in pixels (world units for world-space drawing).
+    /// </summary>
+    public void Text(Font font, string text, Vector2 position, float size, Color color)
     {
         ArgumentNullException.ThrowIfNull(text);
-        Add(new DrawCommand { Op = DrawOp.Text, A = position, F = size, Text = text, Color = color });
+        Add(new DrawCommand { Op = DrawOp.Text, A = position, F = size, Text = text, Color = color, Font = font });
     }
 
     private void Add(in DrawCommand command)
@@ -88,7 +94,8 @@ public abstract class DrawList
                     Raylib.DrawRectangleLinesEx(new Rectangle(c.A.X, c.A.Y, c.B.X, c.B.Y), c.F, color);
                     break;
                 case DrawOp.Text:
-                    Raylib.DrawTextEx(Raylib.GetFontDefault(), c.Text!, c.A, c.F, TextSpacing(c.F), color);
+                    var font = _fonts.Native(c.Font);
+                    Raylib.DrawTextEx(font, c.Text!, c.A, c.F, Fonts.Spacing(c.Font, c.F), color);
                     break;
             }
         }
@@ -100,9 +107,6 @@ public abstract class DrawList
         Array.Clear(_commands, 0, _count);
         _count = 0;
     }
-
-    /// <summary>Letter spacing raylib's own <c>DrawText</c> uses with the default font.</summary>
-    internal static float TextSpacing(float size) => MathF.Floor(MathF.Max(size, 10f) / 10f);
 }
 
 /// <summary>
@@ -111,18 +115,23 @@ public abstract class DrawList
 /// </summary>
 public sealed class Draw : DrawList
 {
-    internal Draw() { }
+    private readonly Fonts _fonts;
+
+    internal Draw(Fonts fonts) : base(fonts)
+    {
+        _fonts = fonts;
+        Screen = new ScreenDraw(fonts);
+    }
 
     /// <summary>Screen-space drawing (pixels, top-left origin), drawn in <see cref="Phase.RenderUI"/> after all cameras.</summary>
-    public ScreenDraw Screen { get; } = new();
+    public ScreenDraw Screen { get; }
 
-    /// <summary>The size in pixels of <paramref name="text"/> drawn with <see cref="DrawList.Text"/> at <paramref name="size"/>.</summary>
+    /// <summary>The size of <paramref name="text"/> drawn in the default font at <paramref name="size"/>.</summary>
     /// <remarks>Needs the window, so call it from startup callbacks or systems, not while building the app.</remarks>
-    public Vector2 MeasureText(string text, float size)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        return Raylib.MeasureTextEx(Raylib.GetFontDefault(), text, size, TextSpacing(size));
-    }
+    public Vector2 MeasureText(string text, float size) => _fonts.Measure(default, text, size);
+
+    /// <summary>The size of <paramref name="text"/> drawn in <paramref name="font"/> at <paramref name="size"/>.</summary>
+    public Vector2 MeasureText(Font font, string text, float size) => _fonts.Measure(font, text, size);
 
     /// <summary>Empties both buffers. Called by the runner at the end of every frame.</summary>
     internal void EndFrame()
@@ -135,7 +144,7 @@ public sealed class Draw : DrawList
 /// <summary>Screen-space immediate drawing, in pixels from the window's top-left corner. Get it from <see cref="Draw.Screen"/>.</summary>
 public sealed class ScreenDraw : DrawList
 {
-    internal ScreenDraw() { }
+    internal ScreenDraw(Fonts fonts) : base(fonts) { }
 }
 
 internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text }
@@ -147,6 +156,7 @@ internal struct DrawCommand
     public float F, G;
     public Color Color;
     public string? Text;
+    public Font Font;
 }
 
 internal static class GraphicsConversions

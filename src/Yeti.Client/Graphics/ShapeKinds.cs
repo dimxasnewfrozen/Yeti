@@ -18,8 +18,9 @@ internal sealed class CircleKind : RenderableKind<CircleKind.Item>
     private Query<RenderMatrix, CircleShape> _plain = null!;
     private Query<RenderMatrix, CircleShape, DrawOrder> _ordered = null!;
 
-    public override void Attach(World world)
+    public override void Attach(App app)
     {
+        var world = app.World;
         _plain = world.Query<RenderMatrix, CircleShape>().Without<DrawOrder>();
         _ordered = world.Query<RenderMatrix, CircleShape, DrawOrder>();
     }
@@ -52,7 +53,7 @@ internal sealed class CircleKind : RenderableKind<CircleKind.Item>
         queue.Add(Id, payload, order, 0, center - extent, center + extent);
     }
 
-    public override void Draw(ReadOnlySpan<RenderItem> run)
+    public override void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context)
     {
         foreach (ref readonly var item in run)
         {
@@ -76,8 +77,9 @@ internal sealed class RectKind : RenderableKind<RectKind.Item>
     private Query<RenderMatrix, RectShape> _plain = null!;
     private Query<RenderMatrix, RectShape, DrawOrder> _ordered = null!;
 
-    public override void Attach(World world)
+    public override void Attach(App app)
     {
+        var world = app.World;
         _plain = world.Query<RenderMatrix, RectShape>().Without<DrawOrder>();
         _ordered = world.Query<RenderMatrix, RectShape, DrawOrder>();
     }
@@ -130,7 +132,7 @@ internal sealed class RectKind : RenderableKind<RectKind.Item>
             Vector2.Max(Vector2.Max(c0, c1), Vector2.Max(c2, c3)));
     }
 
-    public override void Draw(ReadOnlySpan<RenderItem> run)
+    public override void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context)
     {
         foreach (ref readonly var item in run)
         {

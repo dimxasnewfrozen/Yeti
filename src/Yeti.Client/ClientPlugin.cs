@@ -8,9 +8,11 @@ namespace Yeti.Client;
 /// dedicated-server builds.
 /// </summary>
 /// <remarks>
-/// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/> and
-/// <see cref="Draw"/>, and the keyboard/mouse/gamepad backend (<see cref="RaylibInputPlugin"/>).</para>
-/// <para>Rendering systems are appended at startup, so they run after every system added while building: the camera
+/// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
+/// <see cref="Textures"/>, <see cref="Fonts"/> and <see cref="SpriteAnimations"/>, and the keyboard/mouse/gamepad backend
+/// (<see cref="RaylibInputPlugin"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
+/// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
+/// animation is last in <see cref="Phase.Update"/>, the camera
 /// pass (renderables plus world-space <see cref="Draw"/>) is last in <see cref="Phase.Render"/>, and
 /// <see cref="Draw.Screen"/> is replayed last in <see cref="Phase.RenderUI"/>, before overlays that are also appended
 /// at startup by plugins added later (such as the editor's).</para>
@@ -26,16 +28,27 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var config = window ?? new WindowConfig();
         app.Resources.Insert(config);
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
-        var draw = app.Resources.Insert(new Draw());
+        var textures = app.Resources.Insert(new Textures(win));
+        var fonts = app.Resources.Insert(new Fonts(win));
+        var animations = app.Resources.Insert(new SpriteAnimations());
+        var draw = app.Resources.Insert(new Draw(fonts));
         var cameras = app.Resources.Insert(new Cameras(app.World, win));
         app.Runner = new RaylibRunner(config, win, draw);
         app.AddPlugin(new RaylibInputPlugin());
 
-        RenderableKind[] kinds = [new CircleKind(), new RectKind()];
+        // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
+        RenderableKind[] kinds = [new TileLayerKind(), new RectKind(), new CircleKind(), new SpriteKind(), new TextKind()];
         app.OnStartup(a =>
         {
+            a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations));
             a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds));
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw));
+        });
+        // Registered here, so it runs after the shutdown callbacks of plugins added later (they may still hold handles).
+        app.OnShutdown(_ =>
+        {
+            fonts.UnloadAll();
+            textures.UnloadAll();
         });
     }
 }

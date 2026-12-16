@@ -78,23 +78,43 @@ internal readonly struct RenderItemComparer : IComparer<RenderItem>
     }
 }
 
+/// <summary>Per-camera state passed to <see cref="RenderableKind.Draw"/>.</summary>
+internal readonly struct RenderContext
+{
+    /// <summary>World-space bounds of the camera's viewport, for kinds that cull inside an item (tile layers).</summary>
+    public readonly Vector2 ViewMin, ViewMax;
+
+    /// <summary>Scaled seconds since start (<see cref="Time.Elapsed"/>), for animated content.</summary>
+    public readonly double Time;
+
+    public RenderContext(Vector2 viewMin, Vector2 viewMax, double time)
+    {
+        ViewMin = viewMin;
+        ViewMax = viewMax;
+        Time = time;
+    }
+}
+
 /// <summary>
-/// A kind of renderable (circles, rectangles; later sprites and tile layers). Each frame the pipeline calls
+/// A kind of renderable (tile layers, rectangles, circles, sprites, text). Each frame the pipeline calls
 /// <see cref="Gather"/> once, then, per camera, <see cref="Draw"/> for each run of consecutive sorted items of this kind.
 /// </summary>
+/// <remarks>
+/// The kind's id is part of the batch key, so at equal layer and order, kinds draw in registration order.
+/// </remarks>
 internal abstract class RenderableKind
 {
     /// <summary>This kind's index in the pipeline, stored in <see cref="RenderItem.Kind"/>. Set on registration.</summary>
     public int Id { get; internal set; }
 
-    /// <summary>Called once when registered, with the world to create queries on.</summary>
-    public abstract void Attach(World world);
+    /// <summary>Called once when registered (at startup, the window exists), to create queries and find resources.</summary>
+    public abstract void Attach(App app);
 
     /// <summary>Appends this frame's items to <paramref name="queue"/> (world space, from <c>RenderMatrix</c>).</summary>
     public abstract void Gather(RenderQueue queue);
 
     /// <summary>Draws a sorted run of this kind's items; the camera transform is already applied.</summary>
-    public abstract void Draw(ReadOnlySpan<RenderItem> run);
+    public abstract void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context);
 }
 
 /// <summary>A <see cref="RenderableKind"/> that keeps a reused payload array of <typeparamref name="TPayload"/>.</summary>
@@ -106,7 +126,12 @@ internal abstract class RenderableKind<TPayload> : RenderableKind
 
     protected ref readonly TPayload Payload(int index) => ref _payload[index];
 
-    protected void ClearPayload() => _count = 0;
+    /// <summary>Forgets last frame's payload (and drops its references, if it has any).</summary>
+    protected void ClearPayload()
+    {
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPayload>()) Array.Clear(_payload, 0, _count);
+        _count = 0;
+    }
 
     protected int AddPayload(in TPayload payload)
     {
@@ -135,7 +160,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         {
             _kinds[i] = kinds[i];
             _kinds[i].Id = i;
-            _kinds[i].Attach(World);
+            _kinds[i].Attach(App);
         }
     }
 
@@ -171,13 +196,14 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         }
 
         // Sort and draw runs of the same kind.
+        var context = new RenderContext(min, max, App.Time.Elapsed);
         var visible = _visible.AsSpan(0, count);
         visible.Sort(new RenderItemComparer());
         var start = 0;
         for (var i = 1; i <= count; i++)
         {
             if (i < count && visible[i].Kind == visible[start].Kind) continue;
-            _kinds[visible[start].Kind].Draw(visible[start..i]);
+            _kinds[visible[start].Kind].Draw(visible[start..i], context);
             start = i;
         }
 

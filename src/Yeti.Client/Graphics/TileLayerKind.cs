@@ -1,0 +1,292 @@
+using System.Numerics;
+using Microsoft.Extensions.Logging;
+using Raylib_cs;
+using Yeti.Tiled;
+using Yeti.Transforms;
+using RlColor = Raylib_cs.Color;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// Draws the tile layers spawned by <see cref="TileMaps.Spawn"/> (entities with <see cref="TileLayerRef"/>). Active
+/// whenever such entities exist; the <see cref="TileMaps"/> resource is looked up on first use.
+/// </summary>
+/// <remarks>
+/// <para>Each layer is one render item (one sort key), so a layer draws as a whole: with the same
+/// <see cref="DrawOrder"/>, a map's layers keep their Tiled order (the batch key holds map and layer index) and draw
+/// beneath other kinds. Only the cells inside the camera's view are drawn.</para>
+/// <para>The layer entity's <c>RenderMatrix</c> gives the position (which already includes the layer offset) and
+/// scale; rotation is ignored. Tiles larger than the grid are bottom-aligned to their cell, as in Tiled, and the
+/// tileset's tile offset is applied. Flips (including diagonal), layer opacity and visibility, and tile animations
+/// (on scaled time) are supported.</para>
+/// </remarks>
+internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
+{
+    internal struct Item
+    {
+        public MapCache Map;
+        public TileLayer Layer;
+        public Vector2 Position;
+        public Vector2 Scale;
+        public RlColor Tint;
+    }
+
+    /// <summary>Resolved drawing data for one tile, filled lazily on first draw.</summary>
+    internal struct TileInfo
+    {
+        public bool Ready;
+        public bool Missing;
+        public int TextureId;
+        public Rectangle Source;
+        public TileFrame[]? Animation;
+        public int AnimationMs;
+    }
+
+    internal sealed class TilesetCache(Tileset tileset)
+    {
+        public readonly Tileset Tileset = tileset;
+        // Atlas tilesets index by local id; image collections (sparse ids) use the dictionary.
+        public readonly TileInfo[]? ByIndex = tileset.ImagePath.Length > 0 ? new TileInfo[Math.Max(0, tileset.TileCount)] : null;
+        public readonly Dictionary<int, TileInfo>? ById = tileset.ImagePath.Length > 0 ? null : new();
+    }
+
+    internal sealed class MapCache(TileMap map, int id)
+    {
+        public readonly TileMap Map = map;
+        public readonly int Id = id;
+        public readonly TilesetCache[] Tilesets = CreateTilesets(map);
+        /// <summary>The largest tileset tile, in grid cells beyond one, for culling bottom-aligned oversized tiles.</summary>
+        public readonly Vector2 Overhang = ComputeOverhang(map);
+
+        private static TilesetCache[] CreateTilesets(TileMap map)
+        {
+            var sets = new TilesetCache[map.Tilesets.Count];
+            for (var i = 0; i < sets.Length; i++) sets[i] = new TilesetCache(map.Tilesets[i]);
+            return sets;
+        }
+
+        private static Vector2 ComputeOverhang(TileMap map)
+        {
+            var extra = Vector2.Zero;
+            foreach (var ts in map.Tilesets)
+                extra = Vector2.Max(extra, new Vector2(
+                    ts.TileWidth + MathF.Abs(ts.TileOffset.X),
+                    ts.TileHeight + MathF.Abs(ts.TileOffset.Y)));
+            return extra;
+        }
+    }
+
+    private App _app = null!;
+    private Textures _textures = null!;
+    private TileMaps? _maps;
+    private readonly Dictionary<int, MapCache> _cache = new();
+    private Query<RenderMatrix, TileLayerRef> _plain = null!;
+    private Query<RenderMatrix, TileLayerRef, DrawOrder> _ordered = null!;
+
+    public override void Attach(App app)
+    {
+        _app = app;
+        _textures = app.Resources.Get<Textures>();
+        _plain = app.World.Query<RenderMatrix, TileLayerRef>().Without<DrawOrder>();
+        _ordered = app.World.Query<RenderMatrix, TileLayerRef, DrawOrder>();
+    }
+
+    public override void Gather(RenderQueue queue)
+    {
+        ClearPayload();
+        if (_plain.Count == 0 && _ordered.Count == 0) return;
+        if (_maps == null && !_app.Resources.TryGet(out _maps)) return;
+
+        var none = default(DrawOrder);
+        foreach (var chunk in _plain.Chunks)
+        {
+            var ms = chunk.Span1; var ls = chunk.Span2;
+            for (var i = 0; i < ms.Length; i++)
+                Add(queue, ms[i].Value, ls[i], none);
+        }
+        foreach (var chunk in _ordered.Chunks)
+        {
+            var ms = chunk.Span1; var ls = chunk.Span2; var os = chunk.Span3;
+            for (var i = 0; i < ms.Length; i++)
+                Add(queue, ms[i].Value, ls[i], os[i]);
+        }
+    }
+
+    private void Add(RenderQueue queue, in Matrix4x4 m, in TileLayerRef layerRef, in DrawOrder order)
+    {
+        if (!_maps!.TryGet(layerRef.Map, out var map)) return;
+        if ((uint)layerRef.LayerIndex >= (uint)map.TileLayers.Count) return;
+        var layer = map.TileLayers[layerRef.LayerIndex];
+        if (!layer.Visible || !(layer.Opacity > 0)) return;
+
+        if (!_cache.TryGetValue(layerRef.Map.Id, out var cache) || cache.Map != map)
+            _cache[layerRef.Map.Id] = cache = new MapCache(map, layerRef.Map.Id);
+
+        var position = new Vector2(m.M41, m.M42);
+        var scale = RenderMath.Scale(m);
+        var cell = new Vector2(map.TileWidth, map.TileHeight);
+        // Bottom-aligned oversized tiles reach up and right of their cell; tile offsets reach either way.
+        var min = position - cache.Overhang * scale;
+        var max = position + (new Vector2(layer.Width, layer.Height) * cell + cache.Overhang) * scale;
+
+        var alpha = (byte)Math.Clamp(MathF.Round(layer.Opacity * 255f), 0f, 255f);
+        var payload = AddPayload(new Item
+        {
+            Map = cache,
+            Layer = layer,
+            Position = position,
+            Scale = scale,
+            Tint = new RlColor((byte)255, (byte)255, (byte)255, alpha),
+        });
+        queue.Add(Id, payload, order, (uint)(((layerRef.Map.Id & 0xFFF) << 8) | (layerRef.LayerIndex & 0xFF)), min, max);
+    }
+
+    public override void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context)
+    {
+        var timeMs = (long)(context.Time * 1000.0);
+        foreach (ref readonly var item in run)
+            DrawLayer(Payload(item.Payload), context.ViewMin, context.ViewMax, timeMs);
+    }
+
+    private void DrawLayer(in Item item, Vector2 viewMin, Vector2 viewMax, long timeMs)
+    {
+        var map = item.Map.Map;
+        var layer = item.Layer;
+        var cell = new Vector2(map.TileWidth, map.TileHeight);
+        var scaledCell = cell * item.Scale;
+        if (!(scaledCell.X > 0) || !(scaledCell.Y > 0)) return;
+
+        // Visible cell range, widened by the overhang of oversized or offset tiles.
+        var pad = item.Map.Overhang / cell;
+        var lo = (viewMin - item.Position) / scaledCell - pad;
+        var hi = (viewMax - item.Position) / scaledCell + pad;
+        var x0 = Math.Max(0, (int)MathF.Floor(lo.X));
+        var y0 = Math.Max(0, (int)MathF.Floor(lo.Y));
+        var x1 = Math.Min(layer.Width - 1, (int)MathF.Ceiling(hi.X));
+        var y1 = Math.Min(layer.Height - 1, (int)MathF.Ceiling(hi.Y));
+        if (x0 > x1 || y0 > y1) return;
+
+        var tiles = layer.Tiles;
+        for (var y = y0; y <= y1; y++)
+        {
+            var row = y * layer.Width;
+            for (var x = x0; x <= x1; x++)
+            {
+                var tile = tiles[row + x];
+                if (tile.IsEmpty) continue;
+                var set = item.Map.Tilesets[tile.TilesetIndex];
+                ref readonly var info = ref Resolve(set, tile.LocalId);
+                if (info.Missing) continue;
+
+                ref readonly var shown = ref info;
+                if (info.Animation != null)
+                {
+                    var t = (int)(timeMs % info.AnimationMs);
+                    var frameId = info.Animation[^1].LocalId;
+                    foreach (var frame in info.Animation)
+                    {
+                        if (t < frame.DurationMs) { frameId = frame.LocalId; break; }
+                        t -= frame.DurationMs;
+                    }
+                    shown = ref Resolve(set, frameId);
+                    if (shown.Missing) continue;
+                }
+
+                var texture = _textures.Native(shown.TextureId);
+                if (texture.Id == 0) continue;
+                DrawTile(texture, shown.Source, tile, set.Tileset.TileOffset, item, x, y, cell);
+            }
+        }
+    }
+
+    private static void DrawTile(Texture2D texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
+        int x, int y, Vector2 cell)
+    {
+        // Layer-local placement: bottom-left of the image on the bottom-left of the cell, plus the tileset offset.
+        var w = source.Width;
+        var h = source.Height;
+        var center = new Vector2(x * cell.X + w * 0.5f, (y + 1) * cell.Y - h * 0.5f) + tileOffset;
+        var world = item.Position + center * item.Scale;
+        var size = new Vector2(w, h) * item.Scale;
+
+        // Tiled applies diagonal (transpose), then horizontal, then vertical flips. Expressed as raylib's
+        // "mirror the source, then rotate clockwise" around the tile center:
+        //   D      → rotate 90, mirror Y     D+H → rotate 90
+        //   D+V    → rotate 270              D+H+V → rotate 90, mirror X
+        bool flipX, flipY;
+        var rotation = 0f;
+        if (tile.FlipD)
+        {
+            rotation = 90f;
+            (flipX, flipY) = (tile.FlipH, tile.FlipV) switch
+            {
+                (false, false) => (false, true),
+                (true, false) => (false, false),
+                (false, true) => (false, false),
+                _ => (true, false),
+            };
+            if (!tile.FlipH && tile.FlipV) rotation = 270f;
+        }
+        else
+        {
+            flipX = tile.FlipH;
+            flipY = tile.FlipV;
+        }
+
+        var src = new Rectangle(source.X, source.Y, flipX ? -w : w, flipY ? -h : h);
+        var dest = new Rectangle(world.X, world.Y, size.X, size.Y);
+        Raylib.DrawTexturePro(texture, src, dest, size * 0.5f, rotation, item.Tint);
+    }
+
+    /// <summary>Gets (resolving and caching on first use) how to draw tile <paramref name="localId"/>.</summary>
+    private ref TileInfo Resolve(TilesetCache set, int localId)
+    {
+        if (set.ByIndex != null)
+        {
+            if ((uint)localId >= (uint)set.ByIndex.Length) return ref MissingTile;
+            ref var slot = ref set.ByIndex[localId];
+            if (!slot.Ready) slot = Load(set.Tileset, localId);
+            return ref slot;
+        }
+
+        ref var entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(set.ById!, localId, out _);
+        if (!entry.Ready) entry = Load(set.Tileset, localId);
+        return ref entry;
+    }
+
+    private static TileInfo _missing = new() { Ready = true, Missing = true };
+
+    private static ref TileInfo MissingTile => ref _missing;
+
+    private TileInfo Load(Tileset tileset, int localId)
+    {
+        var info = new TileInfo { Ready = true };
+        if (!tileset.ContainsTile(localId)) { info.Missing = true; return info; }
+        var path = tileset.GetTileImagePath(localId);
+        try
+        {
+            info.TextureId = path.Length > 0 ? _textures.Load(path).Id : 0;
+        }
+        catch (Exception e) when (e is FileNotFoundException or InvalidDataException)
+        {
+            _app.Log.LogWarning("Could not load tile image {Path}: {Reason}", path, e.Message);
+            info.TextureId = 0;
+        }
+        if (info.TextureId == 0) { info.Missing = true; return info; }
+
+        var r = tileset.SourceRect(localId);
+        info.Source = new Rectangle(r.X, r.Y, r.Width, r.Height);
+        var animation = tileset.GetAnimation(localId);
+        if (!animation.IsEmpty)
+        {
+            var total = 0;
+            foreach (var f in animation) total += Math.Max(0, f.DurationMs);
+            if (total > 0)
+            {
+                info.Animation = animation.ToArray();
+                info.AnimationMs = total;
+            }
+        }
+        return info;
+    }
+}

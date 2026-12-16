@@ -2,9 +2,12 @@
   <PropertyGroup>
     <PackageId>Yeti.Client</PackageId>
     <Description>Yeti client: raylib window, rendering, input and audio.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- Renders tile layers spawned by Yeti.Tiled (headless map data). -->
+    <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
     <PackageReference Include="Raylib-cs" PrivateAssets="compile" />
   </ItemGroup>
   <ItemGroup>

@@ -15,6 +15,9 @@ public sealed class Window
 {
     private string _title;
     private bool _open;
+
+    /// <summary>Whether the native window (and so the GPU context) exists.</summary>
+    internal bool IsOpen => _open;
     private string? _pendingScreenshot;
 
     internal Window(string title, int width, int height)
