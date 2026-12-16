@@ -46,3 +46,6 @@ The human chose this. Games write `Yeti.IComponent`, `Yeti.World`, `Yeti.Entity`
 
 **D-015: Box2D's internal per-step allocations are accepted** (2026-12-16, M2)
 Yeti's physics sync allocates nothing. Box2D.NET's `b2World_Step` allocates about 0.3–1.4 KB per step while bodies are awake, and about 0 once they sleep. This is accepted and documented, and we'll recheck it on Box2D.NET upgrades. The resource is named `PhysicsWorld2D`, because a class named `Physics2D` inside the `Yeti.Physics2D` namespace is ambiguous.
+
+**D-016: Yeti.Client references Yeti.Tiled** (2026-12-16, M2)
+Tile layers render automatically once `TiledPlugin` is added and a map is spawned. Yeti.Tiled stays headless, and servers never reference Yeti.Client, so the headless guarantee still holds. Each tile layer is one sort item: put foreground layers on a higher `DrawOrder` layer.
