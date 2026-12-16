@@ -52,6 +52,9 @@ public sealed class App
         Resources.Insert(World);
         Resources.Insert(_loggerFactory);
 
+        // Built-in plugins, added first so their systems run before any game system in each phase.
+        // Transforms: the FixedUpdate snapshot must precede gameplay; propagation leads PostUpdate.
+        AddPlugin<Transforms.TransformPlugin>();
         // Every app has input, client or server. On a server nothing writes the devices,
         // so all actions stay neutral.
         AddPlugin<Input.InputPlugin>();
