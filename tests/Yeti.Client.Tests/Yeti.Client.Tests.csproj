@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- For the editor SDK-boundary check. -->
+    <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
     <PackageReference Include="xunit.v3" />
     <!-- Yeti.Client hides raylib from its consumers; the enum-parity tests need it directly. -->
     <PackageReference Include="Raylib-cs" />

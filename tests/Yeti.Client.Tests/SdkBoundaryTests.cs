@@ -20,3 +20,14 @@ public class SdkBoundaryTests
         Assert.True(violations.Count == 0, "Friflo types in Yeti.Client's public API:\n" + string.Join("\n", violations));
     }
 }
+
+/// <summary>Yeti.Editor hides ImGui, rlImGui and raylib from games the same way (D-012).</summary>
+public class EditorSdkBoundaryTests
+{
+    [Fact]
+    public void Editor_public_api_exposes_no_third_party_types()
+    {
+        var violations = SdkBoundary.FindViolations(typeof(Yeti.Editor.DebugOverlayPlugin).Assembly);
+        Assert.True(violations.Count == 0, "Third-party types in Yeti.Editor's public API:\n" + string.Join("\n", violations));
+    }
+}

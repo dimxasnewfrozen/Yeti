@@ -19,6 +19,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
+    <Project Path="tests/Yeti.Physics2D.Tests/Yeti.Physics2D.Tests.csproj" />
+    <Project Path="tests/Yeti.Tiled.Tests/Yeti.Tiled.Tests.csproj" />
     <Project Path="tests/Yeti.Tests/Yeti.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">

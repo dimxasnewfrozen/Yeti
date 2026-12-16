@@ -14,7 +14,8 @@ namespace Yeti.Testing;
 internal static class SdkBoundary
 {
     /// <summary>Third-party namespaces games must never see in a Yeti signature.</summary>
-    public static readonly string[] ForbiddenNamespaces = ["Friflo", "Raylib_cs"];
+    public static readonly string[] ForbiddenNamespaces =
+        ["Friflo", "Raylib_cs", "Box2D", "DotTiled", "ImGuiNET", "rlImGui_cs", "BepuPhysics", "BepuUtilities", "LiteNetLib"];
 
     /// <summary>
     /// The only sanctioned leaks: the storage marker interfaces that <c>Yeti.IComponent</c> and <c>Yeti.ITag</c> derive

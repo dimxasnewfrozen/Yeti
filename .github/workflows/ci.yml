@@ -20,6 +20,8 @@ jobs:
       - run: dotnet build -c Release
       - name: Headless dependency check
         run: pwsh tools/check-headless.ps1
+      - name: SDK boundary check (samples use only Yeti APIs)
+        run: pwsh tools/check-sdk-boundary.ps1
       - run: dotnet test -c Release --no-build
       - name: Headless server smoke test
         run: dotnet run -c Release --no-build --project samples/Bounce.Server -- --ticks 120
