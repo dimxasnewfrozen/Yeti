@@ -70,6 +70,7 @@ public sealed class App
         AddPlugin<Input.InputPlugin>();
         // Every app has the asset server; client packages register GPU loaders on it, servers only data loaders.
         AddPlugin<Assets.AssetsPlugin>();
+        AddPlugin<Scenes.ScenesPlugin>();
     }
 
     /// <summary>Settings this app was created with.</summary>

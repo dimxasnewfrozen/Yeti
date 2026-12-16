@@ -1,0 +1,277 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Yeti.Assets;
+using Yeti.Transforms;
+
+namespace Yeti.Scenes;
+
+/// <summary>
+/// Saves entities to scene files and spawns them back: scenes and prefabs are the same thing. A resource added by
+/// <see cref="ScenesPlugin"/>; headless.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Format.</b> Versioned, indented JSON, written the same way every time so it diffs well:
+/// <code>
+/// { "version": 1, "entities": [
+///   { "id": 1, "parent": 0, "components": { "Yeti.Transforms.Transform2D": { "Position": [0, 0], ... } }, "tags": ["Game.Enemy"] } ] }
+/// </code>
+/// Ids are local to the file; parents come before their children. Components are sorted by name and fields keep
+/// declaration order. The recommended extension is <c>.scene.json</c> (<c>.scene</c> also works).
+/// </para>
+/// <para>
+/// <b>What is saved.</b> Every <see cref="IComponent"/> and <see cref="ITag"/>, named by <see cref="SceneNameAttribute"/>
+/// or else the type's full name, except types and fields marked <see cref="TransientAttribute"/>. Components save their
+/// public instance fields: primitives, enums, strings, vectors, quaternions, <see cref="Color"/>, nullables and plain
+/// structs of these, <see cref="Entity"/> (as a file-local id, remapped on spawn) and asset handles
+/// (<see cref="IAssetHandle{TSelf}"/>, as the asset's path, relative to <see cref="AssetServer.Root"/> when under it).
+/// Any other field type throws <see cref="NotSupportedException"/> naming the field. Unknown component, tag and field
+/// names in a file are skipped and logged once, so a server can load scenes that contain client-only components.
+/// </para>
+/// <para>
+/// <b>Loading.</b> Scenes are <see cref="AssetServer"/> assets of type <see cref="Scene"/>: cached, reference counted
+/// and hot-reloaded. A file is parsed once; <see cref="Spawn"/> only copies. Asset handles in a scene are loaded when
+/// the scene loads (with <c>LoadNow</c> for <see cref="Load"/>, in the background for <see cref="LoadAsync"/>), and the
+/// scene keeps one reference to each until it is unloaded.
+/// </para>
+/// <para>
+/// <b>Hot reload.</b> Saving the file reloads the <see cref="Scene"/> and raises <see cref="AssetEventKind.Reloaded"/>.
+/// Later spawns use the new version; instances already spawned are not changed (despawn and spawn again to update them).
+/// </para>
+/// </remarks>
+public sealed class Scenes
+{
+    private readonly AssetServer _assets;
+    private readonly ILogger _log;
+    private readonly ConcurrentDictionary<string, byte> _warned = new(StringComparer.Ordinal);
+    private readonly Action<string> _warnOnce;
+
+    /// <summary>Creates the resource on <paramref name="assets"/>, registering the <see cref="Scene"/> loader if it isn't yet.</summary>
+    /// <param name="assets">The asset server scenes load through.</param>
+    /// <param name="log">Where warnings go; <c>null</c> discards them.</param>
+    public Scenes(AssetServer assets, ILogger? log = null)
+    {
+        ArgumentNullException.ThrowIfNull(assets);
+        _assets = assets;
+        _log = log ?? NullLogger.Instance;
+        _warnOnce = WarnUnknown;
+        if (!assets.HasLoader<Scene>())
+            assets.Register(new SceneLoader(this));
+    }
+
+    // ---------------------------------------------------------------- saving
+
+    /// <summary>
+    /// Saves <paramref name="roots"/>, each with its whole subtree, to <paramref name="path"/> (relative paths resolve
+    /// against <see cref="AssetServer.Root"/>). Overwrites the file and creates its directory.
+    /// </summary>
+    /// <remarks>
+    /// An <see cref="Entity"/> field pointing outside the saved entities is saved as null, and an asset handle without a
+    /// path (made in code) as empty; both log a warning. Roots inside another root's subtree are saved once.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">A component has a field type scenes can't store; the message names it.</exception>
+    /// <exception cref="InvalidOperationException">Two component types are saved under the same name.</exception>
+    public void Save(World world, string path, ReadOnlySpan<Entity> roots)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var fullPath = ResolveFile(path);
+        foreach (var root in roots)
+            if (root.IsAlive && root.World != world)
+                throw new ArgumentException($"Entity {root.Id} belongs to another world.", nameof(roots));
+        var bytes = new SceneWriter(_assets, _log).Write(roots, fullPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        File.WriteAllBytes(fullPath, bytes);
+    }
+
+    /// <summary>Saves every root entity of <paramref name="world"/> (those without a parent), in id order, with their subtrees.</summary>
+    /// <inheritdoc cref="Save(World, string, ReadOnlySpan{Entity})"/>
+    public void Save(World world, string path)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var roots = new List<Entity>();
+        foreach (var handle in world.Store.Entities)
+        {
+            var entity = new Entity(handle);
+            if (!entity.Parent.IsAlive) roots.Add(entity);
+        }
+        roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        Save(world, path, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
+    }
+
+    // ---------------------------------------------------------------- loading
+
+    /// <summary>
+    /// Loads the scene at <paramref name="path"/> now, with the assets it refers to, or returns the cached handle.
+    /// Adds a reference.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="InvalidDataException">The file isn't a valid scene; the message says where.</exception>
+    /// <exception cref="NotSupportedException">The file's format version is newer than this engine, or a component has an unsupported field type.</exception>
+    public SceneHandle Load(string path) => new(_assets.LoadNow<Scene>(path));
+
+    /// <summary>
+    /// Starts loading the scene at <paramref name="path"/> in the background and returns its handle at once. Adds a
+    /// reference. <see cref="TryGet"/> succeeds once <see cref="GetState"/> is <see cref="LoadState.Loaded"/>; its assets
+    /// may still be loading then.
+    /// </summary>
+    public SceneHandle LoadAsync(string path) => new(_assets.Load<Scene>(path));
+
+    /// <summary>The scene's load state.</summary>
+    public LoadState GetState(SceneHandle scene) => _assets.GetState(scene.Id);
+
+    /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>. At none, the scene and its asset references are released.</summary>
+    /// <remarks>Spawned instances are unaffected; they hold no reference to the scene.</remarks>
+    /// <exception cref="ArgumentException">The handle is invalid.</exception>
+    public void Release(SceneHandle scene) => _assets.Release(scene.Id);
+
+    /// <summary>Gets the scene behind <paramref name="scene"/>, if it is loaded.</summary>
+    public bool TryGet(SceneHandle scene, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Scene? data) =>
+        _assets.TryGet<Scene>(scene.Id, out data);
+
+    /// <summary>The scene behind <paramref name="scene"/>.</summary>
+    /// <exception cref="ArgumentException">The handle is invalid or the scene isn't loaded.</exception>
+    public Scene Get(SceneHandle scene) =>
+        TryGet(scene, out var data) ? data : throw new ArgumentException($"Scene {scene.Id} is not loaded.", nameof(scene));
+
+    // ---------------------------------------------------------------- spawning
+
+    /// <summary>
+    /// Creates a copy of the scene's entities in <paramref name="world"/>, with their hierarchy, and returns the root.
+    /// Spawn the same scene any number of times: it is a prefab.
+    /// </summary>
+    /// <remarks>
+    /// <list type="bullet">
+    /// <item>With one top-level entity, that entity is the root. With several (or none), a new root is created and they
+    /// become its children: it gets an identity <see cref="Transform2D"/> if every top-level entity has one, an identity
+    /// <see cref="Transform3D"/> if every one has that, and no components otherwise.</item>
+    /// <item><see cref="Entity"/> fields that pointed inside the scene point at the matching new entities.</item>
+    /// <item>Interpolated entities start with their previous transform equal to the spawned one, as after
+    /// <see cref="TransformExtensions.Teleport(Entity, Transform2D)"/>.</item>
+    /// <item>If <paramref name="parent"/> is alive, the root becomes its child.</item>
+    /// </list>
+    /// This makes structural changes; don't call it while iterating a query.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The scene isn't loaded.</exception>
+    public Entity Spawn(SceneHandle scene, World world, Entity parent = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var data = Get(scene);
+        var entities = data.Entities;
+        var created = new Entity[entities.Length];
+
+        // Each entity is created directly in its final archetype, so there are no per-component moves.
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var archetype = world.Store.GetArchetype(in entities[i].Types, in entities[i].Tags);
+            created[i] = new Entity(archetype.CreateEntity());
+        }
+
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var handle = created[i].Handle;
+            var marker = false;
+            foreach (var template in entities[i].Components)
+            {
+                var value = template.Box;
+                if (template.EntityRefs != null)
+                {
+                    value = RuntimeHelpers.GetObjectValue(value)!; // a copy of the box, patched for this spawn
+                    foreach (var reference in template.EntityRefs)
+                        SceneSchema.SetPath(value, reference.Path, 0, reference.TargetIndex >= 0 ? created[reference.TargetIndex] : default(Entity));
+                }
+                template.Meta.Set!(handle, value);
+                marker |= template.Meta.Marker;
+            }
+            if (marker) ResetInterpolation(created[i]); // after the transform is set
+        }
+
+        var rootCount = 0;
+        var lastRoot = -1;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            var p = entities[i].ParentIndex;
+            if (p >= 0) created[p].AddChild(created[i]);
+            else { rootCount++; lastRoot = i; }
+        }
+
+        Entity root;
+        if (rootCount == 1)
+        {
+            root = created[lastRoot];
+        }
+        else
+        {
+            bool all2D = rootCount > 0, all3D = rootCount > 0;
+            for (var i = 0; i < entities.Length; i++)
+            {
+                if (entities[i].ParentIndex >= 0) continue;
+                all2D &= created[i].Has<Transform2D>();
+                all3D &= created[i].Has<Transform3D>();
+            }
+            root = all2D ? world.CreateEntity(new Transform2D())
+                : all3D ? world.CreateEntity(new Transform3D())
+                : world.CreateEntity();
+            for (var i = 0; i < entities.Length; i++)
+                if (entities[i].ParentIndex < 0) root.AddChild(created[i]);
+        }
+
+        if (parent.IsAlive) parent.AddChild(root);
+        return root;
+    }
+
+    private static void ResetInterpolation(Entity entity)
+    {
+        if (entity.Has<PreviousTransform2D>() && entity.TryGet<Transform2D>(out var t2))
+            entity.Get<PreviousTransform2D>().Value = t2;
+        if (entity.Has<PreviousTransform3D>() && entity.TryGet<Transform3D>(out var t3))
+            entity.Get<PreviousTransform3D>().Value = t3;
+    }
+
+    // ---------------------------------------------------------------- internals
+
+    private string ResolveFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (AssetServer.IsVirtualPath(path))
+            throw new ArgumentException($"Can't save a scene to the virtual path '{path}'.", nameof(path));
+        return Path.GetFullPath(path, _assets.Root);
+    }
+
+    private void WarnUnknown(string name)
+    {
+        if (_warned.TryAdd(name, 0))
+            _log.LogWarning("Scene data names '{Name}', which no loaded type matches; it is skipped (this is expected on a server for client-only components)", name);
+    }
+
+    internal Scene Parse(byte[] utf8, string path) => new SceneReader(path, _log, _warnOnce).Read(utf8);
+
+    private sealed class SceneLoader(Scenes scenes) : IAssetLoader<Scene>
+    {
+        private static readonly string[] SceneExtensions = [".json", ".scene"];
+
+        public IReadOnlyList<string> Extensions => SceneExtensions;
+
+        public Scene? LoadOnWorker(AssetLoadContext context) => scenes.Parse(context.ReadAllBytes(), context.Path);
+
+        public bool FinishOnMainThread(Scene asset, AssetLoadContext context)
+        {
+            asset.ResolveAssets(scenes._assets, context.IsSynchronous, scenes._log);
+            return true;
+        }
+
+        public void Unload(Scene asset) => asset.ReleaseAssets(scenes._assets);
+    }
+}
+
+/// <summary>
+/// Adds the <see cref="Scenes"/> resource and registers the <see cref="Scene"/> asset loader. <see cref="App"/> adds it
+/// automatically; it is headless and runs on servers.
+/// </summary>
+public sealed class ScenesPlugin : IPlugin
+{
+    /// <inheritdoc />
+    public void Build(App app) =>
+        app.Resources.GetOrInsert(() => new Scenes(app.Resources.Get<AssetServer>(), app.CreateLogger<Scenes>()));
+}

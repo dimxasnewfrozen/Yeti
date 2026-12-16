@@ -5,7 +5,7 @@ using Yeti.Transforms;
 namespace Yeti.Tiled;
 
 /// <summary>A handle to a <see cref="TileMap"/> loaded by <see cref="TileMaps"/>. <c>default</c> is invalid.</summary>
-public readonly record struct TileMapHandle
+public readonly record struct TileMapHandle : IAssetHandle<TileMapHandle>
 {
     internal TileMapHandle(int id) => Id = id;
 
@@ -14,6 +14,15 @@ public readonly record struct TileMapHandle
 
     /// <summary>True if the handle came from <see cref="TileMaps.Load"/> or <see cref="TileMaps.LoadAsync"/> (the map may not be loaded).</summary>
     public bool IsValid => Id > 0;
+
+    /// <inheritdoc />
+    public int AssetId => Id;
+
+    /// <inheritdoc />
+    public static Type AssetType => typeof(TileMap);
+
+    /// <inheritdoc />
+    public static TileMapHandle FromAssetId(int id) => new(id);
 }
 
 /// <summary>On the root entity of a spawned map (see <see cref="TileMaps.Spawn"/>).</summary>

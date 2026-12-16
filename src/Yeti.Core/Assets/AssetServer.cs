@@ -56,6 +56,7 @@ public sealed class AssetServer : IDisposable
     private readonly int _maxConcurrent;
     private readonly long _budgetTicks;
     private readonly Dictionary<Type, object> _loaders = new();
+    private readonly Dictionary<Type, (Func<string, int> Load, Func<string, int> LoadNow)> _untyped = new();
     private readonly List<Slot> _slots = [null!]; // index 0 = invalid id
     private readonly Dictionary<Type, Dictionary<string, int>> _ids = new();
     private readonly Dictionary<string, List<int>> _dependents = new(PathComparer); // file key -> ids built from it
@@ -116,10 +117,34 @@ public sealed class AssetServer : IDisposable
         ArgumentNullException.ThrowIfNull(loader);
         if (!_loaders.TryAdd(typeof(TAsset), loader))
             throw new InvalidOperationException($"A loader for {typeof(TAsset).Name} is already registered.");
+        _untyped[typeof(TAsset)] = (Load<TAsset>, LoadNow<TAsset>);
     }
 
     /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered.</summary>
     public bool HasLoader<TAsset>() where TAsset : class => _loaders.ContainsKey(typeof(TAsset));
+
+    /// <summary>Whether a loader for <paramref name="assetType"/> is registered.</summary>
+    public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType);
+
+    /// <summary>
+    /// <see cref="Load{TAsset}"/> for an asset type known only at run time, e.g. an <see cref="IAssetHandle{TSelf}.AssetType"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No loader is registered for <paramref name="assetType"/>.</exception>
+    public int Load(Type assetType, string path) => Untyped(assetType).Load(path);
+
+    /// <summary>
+    /// <see cref="LoadNow{TAsset}"/> for an asset type known only at run time, e.g. an <see cref="IAssetHandle{TSelf}.AssetType"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No loader is registered for <paramref name="assetType"/>.</exception>
+    public int LoadNow(Type assetType, string path) => Untyped(assetType).LoadNow(path);
+
+    private (Func<string, int> Load, Func<string, int> LoadNow) Untyped(Type assetType)
+    {
+        ArgumentNullException.ThrowIfNull(assetType);
+        return _untyped.TryGetValue(assetType, out var ops)
+            ? ops
+            : throw new InvalidOperationException($"No asset loader is registered for {assetType.Name}. Is its plugin added?");
+    }
 
     /// <summary>
     /// Resolves <paramref name="path"/> to the key assets are cached under: absolute (relative paths resolve against
@@ -183,6 +208,7 @@ public sealed class AssetServer : IDisposable
         slot.Generation++; // any queued or running load of this asset is now stale
         slot.State = LoadState.Loading;
         var request = new Request<TAsset>(this, slot, reload: false);
+        request.Context.IsSynchronous = true;
         request.Run();
         if (request.Error == null)
             while (!request.Finish()) { }
