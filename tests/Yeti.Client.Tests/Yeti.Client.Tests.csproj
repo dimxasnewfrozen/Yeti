@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <PackageReference Include="xunit.v3" />
+    <!-- Yeti.Client hides raylib from its consumers; the enum-parity tests need it directly. -->
+    <PackageReference Include="Raylib-cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->

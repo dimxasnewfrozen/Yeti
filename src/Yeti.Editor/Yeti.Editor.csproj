@@ -5,7 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
-    <PackageReference Include="ImGui.NET" />
-    <PackageReference Include="rlImgui-cs" />
+    <!-- Backends are hidden from games (D-012): runtime assets flow, types don't. -->
+    <PackageReference Include="Raylib-cs" PrivateAssets="compile" />
+    <PackageReference Include="ImGui.NET" PrivateAssets="compile" />
+    <PackageReference Include="rlImgui-cs" PrivateAssets="compile" />
   </ItemGroup>
 </Project>

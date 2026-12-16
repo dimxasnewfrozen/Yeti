@@ -1,4 +1,3 @@
-using Raylib_cs;
 
 namespace Yeti.Client;
 
@@ -26,7 +25,7 @@ public sealed record WindowConfig
     /// <summary>Enable 4x MSAA.</summary>
     public bool Msaa { get; init; } = true;
 
-    /// <summary>Color the backbuffer is cleared to each frame.</summary>
+    /// <summary>Color the window is cleared to each frame, before any camera draws.</summary>
     public Color ClearColor { get; init; } = new(24, 26, 33, 255);
 
     /// <summary>Exit when Escape is pressed (raylib default). Off by default; games usually use Escape for menus.</summary>

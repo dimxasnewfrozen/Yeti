@@ -1,12 +1,19 @@
+using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Graphics;
 
 namespace Yeti.Client;
 
 /// <summary>
 /// Runs one simulation update and one render per displayed frame. The window exists before
-/// <see cref="App.Startup"/>, so startup callbacks can load textures, fonts and shaders.
+/// <see cref="App.Startup"/>, so startup callbacks can load GPU resources.
 /// </summary>
-public sealed class RaylibRunner(WindowConfig config) : IAppRunner
+/// <remarks>
+/// Frame order: sample <see cref="Window"/> → <see cref="App.Update"/> → begin drawing, clear →
+/// <see cref="App.Render"/> (cameras, then UI and overlays) → flush and take any queued screenshot → present →
+/// clear the <see cref="Draw"/> buffers.
+/// </remarks>
+internal sealed class RaylibRunner(WindowConfig config, Window window, Draw draw) : IAppRunner
 {
     /// <inheritdoc />
     public void Run(App app)
@@ -18,29 +25,54 @@ public sealed class RaylibRunner(WindowConfig config) : IAppRunner
         Raylib.SetConfigFlags(flags);
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
 
-        Raylib.InitWindow(config.Width, config.Height, config.Title ?? app.Config.Name);
+        Raylib.InitWindow(config.Width, config.Height, window.Title);
         if (!config.ExitOnEscape) Raylib.SetExitKey(KeyboardKey.Null);
         if (config.TargetFps > 0) Raylib.SetTargetFPS(config.TargetFps);
         Raylib.InitAudioDevice();
+        window.Opened();
 
         try
         {
             app.Startup();
+            var clear = config.ClearColor.ToRaylib();
             while (app.IsRunning && !Raylib.WindowShouldClose())
             {
+                window.Refresh();
                 app.Update(Raylib.GetFrameTime());
 
                 Raylib.BeginDrawing();
-                Raylib.ClearBackground(config.ClearColor);
+                Raylib.ClearBackground(clear);
                 app.Render();
+                if (window.TakeScreenshotRequest() is { } path)
+                    SaveScreenshot(app, path);
                 Raylib.EndDrawing();
+                draw.EndFrame();
             }
         }
         finally
         {
             app.Shutdown();
+            window.Closed();
             Raylib.CloseAudioDevice();
             Raylib.CloseWindow();
+        }
+    }
+
+    private static void SaveScreenshot(App app, string path)
+    {
+        Rlgl.DrawRenderBatchActive(); // flush batched draws so the capture includes everything drawn this frame
+        var full = Path.GetFullPath(path);
+        var dir = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var image = Raylib.LoadImageFromScreen();
+        try
+        {
+            if (!Raylib.ExportImage(image, full))
+                app.Log.LogWarning("Could not save screenshot to {Path}", full);
+        }
+        finally
+        {
+            Raylib.UnloadImage(image);
         }
     }
 }
