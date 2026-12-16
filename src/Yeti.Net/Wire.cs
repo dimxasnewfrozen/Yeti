@@ -124,7 +124,9 @@ internal sealed class PacketLossLayer(double chance) : PacketLayerBase(0)
 /// round trip) minus the local clock in ticks. The target offset is the sample with the lowest round trip among the
 /// last <see cref="Window"/> samples, since queueing delay only ever adds to a round trip and skews it. The published
 /// offset slews toward the target by at most <see cref="MaxSlew"/> (5% speed change), so the estimate never jumps or
-/// runs backwards; it snaps only on the first sample or when it is more than <see cref="SnapTicks"/> off.
+/// runs backwards. When the target is more than <see cref="SnapTicks"/> ahead (first sample, or the client stalled)
+/// it snaps forward; when it is that far behind (the server stalled) the estimate holds still until the target
+/// catches up, never moving backwards.
 /// </remarks>
 internal sealed class TickEstimator(double fixedHz)
 {
@@ -137,6 +139,7 @@ internal sealed class TickEstimator(double fixedHz)
     private int _samples;
     private double _offset;
     private double _lastClock;
+    private double _lastTick = double.NegativeInfinity;
 
     public bool Synced { get; private set; }
 
@@ -166,24 +169,32 @@ internal sealed class TickEstimator(double fixedHz)
         var target = _offsets[best];
 
         var error = target - _offset;
-        if (!Synced || Math.Abs(error) > SnapTicks)
+        var elapsedTicks = Math.Max(clock - _lastClock, 0) * fixedHz;
+        if (!Synced || error > SnapTicks)
         {
             _offset = target;
             Synced = true;
         }
+        else if (error < -SnapTicks)
+        {
+            // Far ahead of the server (it stalled): hold the tick where it is until the target catches up.
+            _offset = Math.Max(target, _offset - elapsedTicks);
+        }
         else
         {
-            var maxStep = MaxSlew * Math.Max(clock - _lastClock, 0) * fixedHz;
+            var maxStep = MaxSlew * elapsedTicks;
             _offset += Math.Clamp(error, -maxStep, maxStep);
         }
         _lastClock = clock;
-        return clock * fixedHz + _offset;
+        _lastTick = Math.Max(_lastTick, clock * fixedHz + _offset);
+        return _lastTick;
     }
 
     public void Reset()
     {
         _samples = 0;
         _offset = 0;
+        _lastTick = double.NegativeInfinity;
         Synced = false;
         Rtt = 0;
     }

@@ -190,8 +190,12 @@ internal static class Internals
         return Field(clients[id.Value]!, "Replication")!;
     }
 
-    public static int PendingStrings(NetServer server, ConnectionId id) =>
-        ((System.Collections.ICollection)Field(Replication(server, id), "PendingStrings")!).Count;
+    /// <summary>Entries the server tracks per string table entry for a client (fixed by the table's size).</summary>
+    public static int TrackedStrings(NetServer server, ConnectionId id)
+    {
+        var replication = Replication(server, id);
+        return (int)replication.GetType().GetProperty("TrackedStrings")!.GetValue(replication)!;
+    }
 
     public static uint ProtocolHash(NetEndpoint endpoint) =>
         (uint)typeof(NetEndpoint).GetMethod("ProtocolHash", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(endpoint, null)!;

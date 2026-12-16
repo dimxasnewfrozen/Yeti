@@ -29,6 +29,35 @@ public class ServerTickTests
         Assert.True(c.Rtt is > 0 and < 0.25, $"RTT {c.Rtt}");
         Assert.True(server.Resources.Get<NetServer>().GetRtt(c.ConnectionId) is > 0 and < 0.25);
     }
+
+    /// <summary>
+    /// After a server stall, pongs say the server is far behind the estimate. The estimate holds until the server
+    /// catches up instead of snapping back (the internal TickEstimator, driven directly with a synthetic clock).
+    /// </summary>
+    [Fact]
+    public void ServerTick_holds_instead_of_going_back_after_a_server_stall()
+    {
+        var type = typeof(NetClient).Assembly.GetType("Yeti.Net.TickEstimator")!;
+        var estimator = Activator.CreateInstance(type, 60.0)!;
+        var add = type.GetMethod("AddSample")!;
+        var update = type.GetMethod("Update")!;
+        const double rtt = 0.05;
+        double Server(double clock, double stall) => (clock - stall) * 60; // the server's tick at a time
+
+        var last = double.NegativeInfinity;
+        var stall = 0.0;
+        for (var frame = 0; frame < 60 * 12; frame++)
+        {
+            var clock = frame / 60.0;
+            if (frame == 60 * 2) stall = 1.0; // the server froze for a second; every later pong is 60 ticks lower
+            if (frame % 6 == 0) add.Invoke(estimator, [clock, Server(clock - rtt / 2, stall), rtt]);
+            var tick = (double)update.Invoke(estimator, [clock])!;
+            Assert.True(tick >= last, $"frame {frame}: ServerTick went back from {last} to {tick}");
+            last = tick;
+        }
+        // Long after the stall the estimate tracks the (now later) server again.
+        Assert.True(Math.Abs(last - Server(11.98, stall)) < 2, $"estimate {last}, server {Server(11.98, stall)}");
+    }
 }
 
 public class ReplicationTests
@@ -203,6 +232,45 @@ public class ReplicationTests
 
         b.Get<Skin>().Handle = blue;
         net.WaitFor(() => clientAssets.GetPath(Proto.Mirror(client, b).Get<Skin>().Handle.AssetId) == "yeti:skin/blue", "changed handle");
+    }
+
+    [Fact]
+    public void Client_releases_asset_references_when_the_last_user_goes()
+    {
+        var (net, server, client, c) = Setup();
+        using var __ = net;
+        var serverAssets = server.Resources.Get<AssetServer>();
+        var red = new SkinHandle(serverAssets.LoadNow<SkinAsset>("yeti:skin/red"));
+        var blue = new SkinHandle(serverAssets.LoadNow<SkinAsset>("yeti:skin/blue"));
+        var a = Replicated(server, new Health());
+        a.Add(new Skin { Handle = red });
+        var b = Replicated(server, new Health());
+        b.Add(new Skin { Handle = red });
+
+        var clientAssets = client.Resources.Get<AssetServer>();
+        net.WaitFor(() => Proto.TryGet<Skin>(client, a, out var s) && s.Handle.AssetId > 0
+            && Proto.TryGet<Skin>(client, b, out var t) && t.Handle.AssetId > 0, "asset handles");
+        var redId = Proto.Mirror(client, a).Get<Skin>().Handle.AssetId;
+        Assert.Equal(1, clientAssets.GetRefCount(redId)); // two users share the client's one reference
+
+        b.Get<Skin>().Handle = blue;
+        net.WaitFor(() => clientAssets.GetPath(Proto.Mirror(client, b).Get<Skin>().Handle.AssetId) == "yeti:skin/blue", "changed handle");
+        var blueId = Proto.Mirror(client, b).Get<Skin>().Handle.AssetId;
+        Assert.Equal(1, clientAssets.GetRefCount(redId));
+        Assert.Equal(1, clientAssets.GetRefCount(blueId));
+
+        a.Delete();
+        net.WaitFor(() => clientAssets.GetRefCount(redId) == 0, "red released on despawn");
+        Assert.Equal(1, clientAssets.GetRefCount(blueId));
+
+        b.Remove<Skin>();
+        net.WaitFor(() => clientAssets.GetRefCount(blueId) == 0, "blue released when the slot goes");
+
+        b.Add(new Skin { Handle = blue });
+        net.WaitFor(() => clientAssets.GetRefCount(blueId) == 1, "blue referenced again");
+        c.Disconnect();
+        net.Frame();
+        Assert.Equal(0, clientAssets.GetRefCount(blueId));
     }
 
     [Fact]

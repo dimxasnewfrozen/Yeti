@@ -89,12 +89,13 @@ public sealed class NetServer : NetEndpoint
     /// Returns false, sending nothing, if the client isn't connected (e.g. it just left).
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is too
-    /// large for an unreliable delivery.</exception>
+    /// large: more than one packet (about 1.2 KB) for an unreliable delivery, more than
+    /// <see cref="NetServerConfig.MaxReliableMessageBytes"/> (default 64 KiB) for a reliable one.</exception>
     public bool Send<T>(ConnectionId connection, in T message, Delivery delivery) where T : struct
     {
         if (!_clients.TryGetValue(connection.Value, out var client)) return false;
         Serialize(in message);
-        Transport.Send(client.Peer, SendBuffer, delivery);
+        _net.Send(client.Peer, SendBuffer, delivery);
         return true;
     }
 
@@ -103,7 +104,8 @@ public sealed class NetServer : NetEndpoint
     /// serialized once. Returns the number of clients it was sent to.
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is too
-    /// large for an unreliable delivery.</exception>
+    /// large: more than one packet (about 1.2 KB) for an unreliable delivery, more than
+    /// <see cref="NetServerConfig.MaxReliableMessageBytes"/> (default 64 KiB) for a reliable one.</exception>
     public int Broadcast<T>(in T message, Delivery delivery, ConnectionId? except = null) where T : struct
     {
         Serialize(in message);
@@ -112,7 +114,7 @@ public sealed class NetServer : NetEndpoint
         foreach (var id in _ids)
         {
             if (id == skip) continue;
-            Transport.Send(_clients[id.Value].Peer, SendBuffer, delivery);
+            _net.Send(_clients[id.Value].Peer, SendBuffer, delivery);
             sent++;
         }
         return sent;
@@ -124,6 +126,8 @@ public sealed class NetServer : NetEndpoint
         if (_config.MaxClients < 1) throw new ArgumentOutOfRangeException(nameof(_config.MaxClients), "MaxClients must be at least 1.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
         if (!(_config.SnapshotHz > 0) || _config.SnapshotHz > FixedHz) throw new ArgumentOutOfRangeException(nameof(_config.SnapshotHz), "SnapshotHz must be positive and at most FixedHz.");
+        if (!(_config.AckTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.AckTimeout), "AckTimeout must be positive.");
+        NetLimits.ValidateReliableBytes(_config.MaxReliableMessageBytes, nameof(_config.MaxReliableMessageBytes));
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
@@ -164,7 +168,7 @@ public sealed class NetServer : NetEndpoint
             w.Write(now - client.PingReceivedAt);
             w.Write(tick);
             w.Write(now);
-            Transport.Send(client.Peer, SendBuffer, Delivery.Unreliable);
+            _net.Send(client.Peer, SendBuffer, Delivery.Unreliable);
         }
         _net.Flush();
 
@@ -193,16 +197,31 @@ public sealed class NetServer : NetEndpoint
 
         _replicator.Gather((uint)tick);
         var largest = 0;
-        foreach (var id in _ids)
+        var now = Now;
+        foreach (var id in _ids) // _ids is copy-on-write, so kicking inside the loop is safe
         {
             var client = _clients[id.Value];
+            if (_replicator.IsBehind(client.Replication))
+            {
+                if (double.IsNaN(client.Replication.BehindSince)) client.Replication.BehindSince = now;
+                else if (now - client.Replication.BehindSince > _config.AckTimeout)
+                {
+                    Log.LogWarning("Client {Id} hasn't acknowledged a snapshot in {Seconds:0.#} s; disconnecting it", client.Id, now - client.Replication.BehindSince);
+                    Kick(client, DisconnectCause.Local, "Stopped acknowledging snapshots.");
+                    continue;
+                }
+            }
+            else
+            {
+                client.Replication.BehindSince = double.NaN;
+            }
             var maxPart = client.Peer.GetMaxSinglePacketSize(LiteNetLib.DeliveryMethod.Unreliable);
             var parts = _replicator.Encode(client.Replication, maxPart);
             var total = 0;
             for (var i = 0; i < parts; i++)
             {
                 var part = _replicator.Parts[i];
-                Transport.Send(client.Peer, part, part.Length <= maxPart ? Delivery.Unreliable : Delivery.ReliableUnordered);
+                _net.Send(client.Peer, part, part.Length <= maxPart ? Delivery.Unreliable : Delivery.ReliableUnordered);
                 total += part.Length;
             }
             largest = Math.Max(largest, total);
@@ -242,10 +261,10 @@ public sealed class NetServer : NetEndpoint
         if (reason == null)
         {
             if (hs.GameId != _config.GameId)
-                reason = $"Wrong game: this server runs '{_config.GameId}', the client is '{hs.GameId}'.";
+                reason = $"Wrong game: this server runs '{_config.GameId}', the client is '{Truncate(hs.GameId, Wire.MaxGameIdLength)}'.";
             else if (hs.ProtocolVersion != _config.ProtocolVersion)
                 reason = $"Protocol version mismatch: server {_config.ProtocolVersion}, client {hs.ProtocolVersion}. Update the {(hs.ProtocolVersion < _config.ProtocolVersion ? "client" : "server")}.";
-            else if (Math.Abs(hs.FixedHz - FixedHz) > 1e-6)
+            else if (!(Math.Abs(hs.FixedHz - FixedHz) <= 1e-6)) // NaN fails too
                 reason = $"Tick rate mismatch: server {FixedHz:0.###} Hz, client {hs.FixedHz:0.###} Hz.";
             else if (hs.MessageCount != ProtocolCount || hs.MessageHash != ProtocolHash())
                 reason = $"Registered types differ: server has {ProtocolCount} messages, replicated components and inputs, client {hs.MessageCount}. Register the same messages, Replicate<T>() types and inputs in the same order on both sides.";
@@ -283,7 +302,7 @@ public sealed class NetServer : NetEndpoint
 
         var w = BeginEngineMessage(Wire.Welcome);
         w.Write(client.Id.Value);
-        Transport.Send(peer, SendBuffer, Delivery.ReliableOrdered);
+        _net.Send(peer, SendBuffer, Delivery.ReliableOrdered);
 
         Events.ConnectedBuffer.Add(new NetConnectedEvent(client.Id));
         Log.LogInformation("Client {Id} connected from {Endpoint} ({Count}/{Max})", client.Id, peer, _ids.Length, _config.MaxClients);
@@ -324,6 +343,8 @@ public sealed class NetServer : NetEndpoint
                 var echo = r.ReadDouble();
                 var clientHold = r.ReadDouble();
                 var now = Now;
+                if (!double.IsFinite(clientTime) || !double.IsFinite(echo) || !double.IsFinite(clientHold) || clientHold < 0)
+                    throw new InvalidDataException("Ping with non-finite or negative times.");
                 if (echo >= 0)
                 {
                     var rtt = Math.Max(now - echo - clientHold, 0);
@@ -345,6 +366,13 @@ public sealed class NetServer : NetEndpoint
             Kick(client, DisconnectCause.Error, "Malformed message.");
         }
     }
+
+    /// <summary>
+    /// Shortens client-supplied text echoed in a rejection, so the reason fits the single packet LiteNetLib allows for
+    /// it (a longer one is silently dropped and the client sees no reason at all).
+    /// </summary>
+    private static string Truncate(string text, int maxChars) =>
+        text.Length <= maxChars ? text : string.Concat(text.AsSpan(0, maxChars), "...");
 
     private void Kick(Client client, DisconnectCause cause, string reason)
     {
@@ -369,7 +397,8 @@ public sealed class NetServer : NetEndpoint
 
     /// <summary>Routes LiteNetLib callbacks to the server's private handlers.</summary>
     private sealed class ServerTransport(NetServer server)
-        : Transport(() => server.Now, server._config.DisconnectTimeout, server._config.SimulateLatencyMs, server._config.SimulatePacketLoss)
+        : Transport(() => server.Now, server._config.DisconnectTimeout, server._config.SimulateLatencyMs, server._config.SimulatePacketLoss,
+            server._config.MaxReliableMessageBytes)
     {
         protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => server.HandlePacket(peer, data);
 

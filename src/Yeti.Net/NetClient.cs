@@ -174,12 +174,13 @@ public sealed class NetClient : NetEndpoint
     /// Returns false, sending nothing, unless <see cref="State"/> is <see cref="NetClientState.Connected"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is too
-    /// large for an unreliable delivery.</exception>
+    /// large: more than one packet (about 1.2 KB) for an unreliable delivery, more than
+    /// <see cref="NetClientConfig.MaxReliableMessageBytes"/> (default 64 KiB) for a reliable one.</exception>
     public bool Send<T>(in T message, Delivery delivery) where T : struct
     {
         if (State != NetClientState.Connected || _peer == null) return false;
         Serialize(in message);
-        Transport.Send(_peer, SendBuffer, delivery);
+        _net.Send(_peer, SendBuffer, delivery);
         return true;
     }
 
@@ -191,6 +192,7 @@ public sealed class NetClient : NetEndpoint
         if (!(_config.MaxExtrapolation >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.MaxExtrapolation));
         if (!(_config.SnapDistance >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.SnapDistance));
         if (_config.InputRedundancy is < 1 or > 16) throw new ArgumentOutOfRangeException(nameof(_config.InputRedundancy), "Must be 1–16.");
+        NetLimits.ValidateReliableBytes(_config.MaxReliableMessageBytes, nameof(_config.MaxReliableMessageBytes));
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0â€“1.");
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
@@ -228,7 +230,7 @@ public sealed class NetClient : NetEndpoint
             w.Write(now);
             w.Write(_lastPongServerTime);
             w.Write(_lastPongServerTime >= 0 ? now - _lastPongReceivedAt : 0.0);
-            Transport.Send(_peer, SendBuffer, Delivery.Unreliable);
+            _net.Send(_peer, SendBuffer, Delivery.Unreliable);
             _pingsSent++;
             _nextPingAt = now + (_pingsSent < FastPings ? FastPingInterval : PingInterval);
         }
@@ -237,7 +239,7 @@ public sealed class NetClient : NetEndpoint
             _lastAckSent = _replicator.NewestComplete;
             var w = BeginEngineMessage(Wire.Ack);
             w.Write(_lastAckSent);
-            Transport.Send(_peer, SendBuffer, Delivery.Unreliable);
+            _net.Send(_peer, SendBuffer, Delivery.Unreliable);
         }
         _net.Flush();
 
@@ -268,14 +270,19 @@ public sealed class NetClient : NetEndpoint
         // time never jumps or runs backwards while the RTT estimate settles or drifts.
         var now = Now;
         var target = (Rtt * 0.5 + _config.InterpolationDelay) * FixedHz;
-        if (_renderLag < 0) _renderLag = target;
+        if (_renderLag < 0)
+        {
+            _renderLag = target;
+            RenderTick = ServerTick - _renderLag;
+        }
         else
         {
             var maxStep = 0.05 * Math.Max(now - _lastRenderClock, 0) * FixedHz;
             _renderLag += Math.Clamp(target - _renderLag, -maxStep, maxStep);
+            // ServerTick may hold still (after a server stall) while the lag grows: never render backwards.
+            RenderTick = Math.Max(RenderTick, ServerTick - _renderLag);
         }
         _lastRenderClock = now;
-        RenderTick = ServerTick - _renderLag;
         _replicator.Interpolate(RenderTick, _config.MaxExtrapolation * FixedHz, _config.SnapDistance);
     }
 
@@ -288,7 +295,7 @@ public sealed class NetClient : NetEndpoint
         {
             SendBuffer.Reset();
             t.WritePacket(tick, SendBuffer, _config.InputRedundancy);
-            Transport.Send(_peer, SendBuffer, Delivery.Unreliable);
+            _net.Send(_peer, SendBuffer, Delivery.Unreliable);
         }
     }
 
@@ -417,7 +424,8 @@ public sealed class NetClient : NetEndpoint
 
     /// <summary>Routes LiteNetLib callbacks to the client's private handlers.</summary>
     private sealed class ClientTransport(NetClient client)
-        : Transport(() => client.Now, client._config.DisconnectTimeout, client._config.SimulateLatencyMs, client._config.SimulatePacketLoss)
+        : Transport(() => client.Now, client._config.DisconnectTimeout, client._config.SimulateLatencyMs, client._config.SimulatePacketLoss,
+            client._config.MaxReliableMessageBytes)
     {
         protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => client.HandlePacket(peer, data);
 

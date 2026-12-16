@@ -32,6 +32,22 @@ public sealed record NetServerConfig
     public double SnapshotHz { get; init; } = 20;
 
     /// <summary>
+    /// Seconds a client may stay more than 32 snapshots behind in its acknowledgements before it is disconnected
+    /// ("Stopped acknowledging snapshots."). A client that far behind gets a full snapshot every time, so one that
+    /// stops acknowledging (stalled, or hostile) costs full-state bandwidth until it is dropped. Must be positive;
+    /// <see cref="double.PositiveInfinity"/> never drops. Default 10.
+    /// </summary>
+    public double AckTimeout { get; init; } = 10;
+
+    /// <summary>
+    /// The largest reliable message, in serialized bytes, this side sends or accepts (default 64 KiB, 1 KiB–16 MiB).
+    /// It caps what a peer can make the server buffer for one message. Sending a larger reliable message throws;
+    /// set the same value on <see cref="NetClientConfig.MaxReliableMessageBytes"/>. Unreliable messages are limited
+    /// to one packet (about 1.2 KB) regardless.
+    /// </summary>
+    public int MaxReliableMessageBytes { get; init; } = NetLimits.DefaultMaxReliableMessageBytes;
+
+    /// <summary>
     /// Debugging only: extra milliseconds before each message this side receives becomes visible (0 = off). The delay
     /// adds to the round trip, so it shows up in <see cref="NetClient.Rtt"/> and <see cref="NetServer.GetRtt"/>.
     /// Order is preserved. The connection handshake itself isn't delayed.
@@ -89,9 +105,28 @@ public sealed record NetClientConfig
     /// <summary>How many recent input commands each input packet repeats, so a lost packet is covered. 1–16.</summary>
     public int InputRedundancy { get; init; } = 4;
 
+    /// <summary>
+    /// The largest reliable message, in serialized bytes, this side sends or accepts; see
+    /// <see cref="NetServerConfig.MaxReliableMessageBytes"/>. Set it to the same value as the server.
+    /// </summary>
+    public int MaxReliableMessageBytes { get; init; } = NetLimits.DefaultMaxReliableMessageBytes;
+
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulateLatencyMs"/>.</summary>
     public int SimulateLatencyMs { get; init; }
 
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulatePacketLoss"/>.</summary>
     public double SimulatePacketLoss { get; init; }
+}
+
+internal static class NetLimits
+{
+    public const int DefaultMaxReliableMessageBytes = 64 * 1024;
+    public const int MinReliableMessageBytes = 1024;
+    public const int MaxReliableMessageBytes = 16 * 1024 * 1024;
+
+    public static void ValidateReliableBytes(int value, string paramName)
+    {
+        if (value is < MinReliableMessageBytes or > MaxReliableMessageBytes)
+            throw new ArgumentOutOfRangeException(paramName, value, "MaxReliableMessageBytes must be 1 KiB to 16 MiB.");
+    }
 }

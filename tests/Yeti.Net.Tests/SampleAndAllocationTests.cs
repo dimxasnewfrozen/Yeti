@@ -91,18 +91,15 @@ public class AllocationTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// With simulated latency and loss the client occasionally allocates a large burst (tens of KB with this world; the
-    /// author saw ~3.8 KB with a smaller one). Source: ClientReplicator keeps 32 history + 7 pooled SnapshotStates
-    /// and swaps them on every completed snapshot (ClientReplicator.Complete pushes the replaced history state into
-    /// the LIFO pool). The 32 history states start empty, so a never-used state can sit deep in the pool until a loss
-    /// burst needs many builders at once; GetBuilder pops it and SnapshotState.Add/AddCopy grow its Records and Data
-    /// arrays to the world's size (Array.Resize). It is a one-off per state (39 in all), but it can happen minutes in.
-    /// This test pins that down: every client allocation above 4 KB coincides with snapshot-state capacity growth,
-    /// and the server never allocates more than a packet's worth in a frame (0 in every run seen). Rarer small client allocations (80–1456 B; 1456 B matches one MTU-sized
-    /// LiteNetLib packet, so probably its packet pool missing under loss) are not characterized.
+    /// With simulated latency and loss, a loss burst needs many snapshot builders at once. ClientReplicator used to
+    /// pop never-used pooled SnapshotStates then and grow them to world size mid-session (tens of KB in one frame).
+    /// It now pre-sizes every state (history, pool, builders) when a complete snapshot outgrows them, so after the
+    /// first snapshot of a static world no state grows and no client frame allocates a burst. Small allocations
+    /// (80–1456 B; 1456 B matches one MTU-sized LiteNetLib packet, probably its packet pool missing under loss) are
+    /// not characterized; the server never allocates more than a packet's worth in a frame.
     /// </summary>
     [Fact]
-    public void Latency_and_loss_bursts_come_from_cold_pooled_snapshot_states()
+    public void Latency_and_loss_bursts_do_not_grow_pooled_snapshot_states()
     {
         var (net, _, client) = World(300,
             s => s with { SimulateLatencyMs = 40, SimulatePacketLoss = 0.1 },
@@ -112,7 +109,7 @@ public class AllocationTests(ITestOutputHelper output)
         for (var i = 0; i < 150; i++) net.MeasuredFrame();
 
         long server = 0;
-        var unexplained = new List<string>();
+        var bursts = new List<string>();
         var capacity = StateCapacity(replicator);
         for (var i = 0; i < 300; i++)
         {
@@ -120,11 +117,12 @@ public class AllocationTests(ITestOutputHelper output)
             server = Math.Max(server, bytes[0]);
             var now = StateCapacity(replicator);
             if (bytes[1] > 0) output.WriteLine($"frame {i}: client {bytes[1]} B, snapshot-state capacity {capacity} -> {now}");
-            if (bytes[1] > 4096 && now <= capacity) unexplained.Add($"frame {i}: {bytes[1]} B");
+            if (now != capacity) bursts.Add($"frame {i}: snapshot-state capacity {capacity} -> {now}");
+            else if (bytes[1] > 4096) bursts.Add($"frame {i}: client allocated {bytes[1]} B");
             capacity = now;
         }
         Assert.True(server <= 4096, $"server allocated {server} B in one frame");
-        Assert.True(unexplained.Count == 0, "client bursts not explained by snapshot-state growth: " + string.Join(", ", unexplained));
+        Assert.True(bursts.Count == 0, "client bursts: " + string.Join(", ", bursts));
     }
 
     /// <summary>Total array capacity of every SnapshotState the client replicator owns (history, pool, builders).</summary>

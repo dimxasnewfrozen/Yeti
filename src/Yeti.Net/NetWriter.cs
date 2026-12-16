@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -221,6 +221,12 @@ internal sealed class ByteBuffer
     public ReadOnlySpan<byte> Span => new(Data, 0, Length);
 
     public void Reset() => Length = 0;
+
+    /// <summary>Grows <see cref="Data"/> to at least <paramref name="capacity"/> bytes, keeping its contents.</summary>
+    public void EnsureCapacity(int capacity)
+    {
+        if (Data.Length < capacity) Array.Resize(ref Data, capacity);
+    }
 
     public Span<byte> Reserve(int count)
     {

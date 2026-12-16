@@ -42,6 +42,13 @@ internal sealed class SnapshotState
         Data.Reset();
     }
 
+    /// <summary>Grows the record and byte arrays to hold at least this much, keeping the contents.</summary>
+    public void EnsureCapacity(int records, int bytes)
+    {
+        if (Records.Length < records) Array.Resize(ref Records, records);
+        Data.EnsureCapacity(bytes);
+    }
+
     public ReadOnlySpan<byte> Block(in EntityRecord r) => new(Data.Data, r.Start, r.Length);
 
     public void Add(uint netId, ulong mask, int start, int length)

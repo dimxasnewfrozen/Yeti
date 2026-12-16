@@ -6,27 +6,56 @@ using FTags = Friflo.Engine.ECS.Tags;
 namespace Yeti.Net;
 
 /// <summary>Per-client replication state on the server.</summary>
+/// <remarks>
+/// String definitions (asset paths) ride in part 0 of every snapshot until the client acknowledges a snapshot that
+/// carried them. Per string, the client keeps the run of consecutive snapshots it was sent in: <c>RunStart</c> to
+/// <c>LastSent</c>. An ack of a snapshot inside that run proves the client has the string. The state is a fixed
+/// pair of numbers per string table entry, so a client that never acks can't grow server memory.
+/// </remarks>
 internal sealed class ClientReplication
 {
     public uint AckedSeq;
-    public bool[] ConfirmedStrings = new bool[16];
-    public readonly List<(uint Seq, int Index)> PendingStrings = new();
+
+    /// <summary>The first snapshot sequence encoded for this client (0 = none yet).</summary>
+    public uint FirstSeq;
+
+    /// <summary>Since when (endpoint clock) the client's acks have been a full history behind; NaN while not behind.</summary>
+    public double BehindSince = double.NaN;
+
+    private bool[] _confirmed = [];
+    private uint[] _runStart = [];
+    private uint[] _lastSent = [];
+
+    /// <summary>Entries tracked per string; grows with the server's string table only.</summary>
+    public int TrackedStrings => _confirmed.Length;
 
     public void Ack(uint seq)
     {
         if (seq <= AckedSeq) return;
         AckedSeq = seq;
-        for (var i = PendingStrings.Count - 1; i >= 0; i--)
+        for (var i = 0; i < _confirmed.Length; i++)
         {
-            var (s, index) = PendingStrings[i];
-            if (s > seq) continue;
-            if (index >= ConfirmedStrings.Length) Array.Resize(ref ConfirmedStrings, Math.Max(index + 1, ConfirmedStrings.Length * 2));
-            ConfirmedStrings[index] = true;
-            PendingStrings.RemoveAt(i);
+            if (_confirmed[i] || _runStart[i] == 0) continue;
+            if (_runStart[i] <= seq && seq <= _lastSent[i]) _confirmed[i] = true;
         }
     }
 
-    public bool IsConfirmed(int index) => index < ConfirmedStrings.Length && ConfirmedStrings[index];
+    public bool IsConfirmed(int index) => index < _confirmed.Length && _confirmed[index];
+
+    /// <summary>Records that string <paramref name="index"/> was defined in snapshot <paramref name="seq"/>.</summary>
+    public void Sent(int index, uint seq, int tableSize)
+    {
+        if (index >= _confirmed.Length)
+        {
+            var size = Math.Max(tableSize, Math.Max(16, _confirmed.Length * 2));
+            Array.Resize(ref _confirmed, size);
+            Array.Resize(ref _runStart, size);
+            Array.Resize(ref _lastSent, size);
+        }
+        if (_lastSent[index] == seq) return;
+        if (_runStart[index] == 0 || _lastSent[index] + 1 != seq) _runStart[index] = seq; // a gap starts a new run
+        _lastSent[index] = seq;
+    }
 }
 
 /// <summary>
@@ -86,6 +115,13 @@ internal sealed class ServerReplicator
     public List<ByteBuffer> Parts => _parts;
 
     public uint Seq => _seq;
+
+    /// <summary>
+    /// Whether <paramref name="client"/>'s newest ack is a full history behind the current snapshot, so it can only be
+    /// sent full states. A new client counts from its first snapshot.
+    /// </summary>
+    public bool IsBehind(ClientReplication client) =>
+        client.FirstSeq != 0 && _seq - Math.Max(client.AckedSeq, client.FirstSeq) >= HistorySize;
 
     /// <summary>Assigns NetIds to newly replicated entities and records the current state as a new snapshot.</summary>
     public SnapshotState Gather(uint tick)
@@ -150,6 +186,7 @@ internal sealed class ServerReplicator
     /// </summary>
     public int Encode(ClientReplication client, int maxPartSize)
     {
+        if (client.FirstSeq == 0) client.FirstSeq = _seq;
         var current = _history[_seq % HistorySize];
         SnapshotState? baseline = null;
         if (client.AckedSeq != 0 && _seq - client.AckedSeq < HistorySize)
@@ -239,7 +276,7 @@ internal sealed class ServerReplicator
             if (client.IsConfirmed(i)) continue;
             Varint.Write(part, (uint)i);
             w.Write(_strings.Strings[i]);
-            client.PendingStrings.Add((seq, i));
+            client.Sent(i, seq, _strings.Strings.Count);
             count++;
         }
         BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(part.Data, countAt, 2), count);

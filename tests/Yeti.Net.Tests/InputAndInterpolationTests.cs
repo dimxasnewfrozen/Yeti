@@ -76,6 +76,16 @@ public class InputTests
     }
 
     [Fact]
+    public void MaxBuffered_rejects_negative_values()
+    {
+        var (net, _, _, _, inputs) = Setup();
+        using var __ = net;
+        Assert.Throws<ArgumentOutOfRangeException>(() => inputs.MaxBuffered = -1);
+        inputs.MaxBuffered = 0;
+        Assert.Equal(0, inputs.MaxBuffered);
+    }
+
+    [Fact]
     public void Commands_beyond_MaxBuffered_are_skipped()
     {
         var (net, server, clientApp, log, inputs) = Setup();
@@ -151,18 +161,23 @@ public class InterpolationTests
         var c = clientApp.Resources.Get<NetClient>();
         var e = server.World.CreateEntity(new Transform2D(), new Health());
         e.AddTag<Replicated>();
-        net.WaitFor(() => c.IsServerTickSynced && Proto.Mirror(clientApp, e).IsAlive, "mirror");
+        // Generous timeouts: under a full parallel test run frames can lag far behind the wall clock. The checks
+        // are on values, never on how many frames something takes.
+        net.WaitFor(() => c.IsServerTickSynced && Proto.Mirror(clientApp, e).IsAlive, "mirror", 15);
         var mirror = Proto.Mirror(clientApp, e);
-        net.Frames(20);
+        // Interpolating the resting entity (render time past its first sample), not a fixed frame count.
+        var spawnTick = (double)server.Time.FixedTick;
+        net.WaitFor(() => c.RenderTick > spawnTick, "render time past the spawn", 15);
 
         e.Get<Transform2D>().Position = new Vector2(1000, 0);
         var seen = new List<float>();
         net.WaitFor(() =>
         {
+            Assert.True(mirror.IsAlive, "the mirror was recreated (did the client reconnect?)");
             seen.Add(mirror.Get<Transform2D>().Position.X);
             return seen[^1] == 1000;
-        }, "teleport arrives");
-        Assert.All(seen, x => Assert.True(x is 0 or 1000, $"slid through {x}"));
+        }, "teleport arrives", 15);
+        Assert.All(seen, x => Assert.True(x is 0 or 1000, $"slid through {x}; seen {string.Join(",", seen)}"));
     }
 
     [Fact]

@@ -148,21 +148,23 @@ public class HostileClientTests
         Assert.Equal(NetClientState.Connected, c.State);
     }
 
-    [Fact(Skip = "BUG: ServerReplicator.WriteStringDefinitions (ServerReplicator.cs:443) appends (seq, index) to ClientReplication.PendingStrings for every unconfirmed string on every snapshot, and only an ack trims it (ServerReplicator.cs:220-227). A client that never acks grows server memory without bound: 5 asset paths gave 100 entries after 1 s, 200 after 2 s.")]
+    private static void NeverAck(App app)
+    {
+        Proto.Build(app);
+        // Hostile: suppress every ack by pretending the newest one was already sent.
+        var client = app.Resources.Get<NetClient>();
+        var replicator = Internals.Field(client, "_replicator")!;
+        var newest = replicator.GetType().GetProperty("NewestComplete")!;
+        var lastAck = typeof(NetClient).GetField("_lastAckSent", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        app.AddSystem(Phase.PostUpdate, new ActionSystem(() => lastAck.SetValue(client, newest.GetValue(replicator))), SystemOrder.Final - 1);
+    }
+
+    [Fact]
     public void Client_that_never_acks_cannot_grow_server_memory()
     {
         using var net = new NetHarness();
         var server = net.Server(Proto.Build);
-        var clientApp = net.ConnectedClient(server, app =>
-        {
-            Proto.Build(app);
-            // Hostile: suppress every ack by pretending the newest one was already sent.
-            var client = app.Resources.Get<NetClient>();
-            var replicator = Internals.Field(client, "_replicator")!;
-            var newest = replicator.GetType().GetProperty("NewestComplete")!;
-            var lastAck = typeof(NetClient).GetField("_lastAckSent", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            app.AddSystem(Phase.PostUpdate, new ActionSystem(() => lastAck.SetValue(client, newest.GetValue(replicator))), SystemOrder.Final - 1);
-        });
+        var clientApp = net.ConnectedClient(server, NeverAck);
         var c = clientApp.Resources.Get<NetClient>();
         var s = server.Resources.Get<NetServer>();
         var assets = server.Resources.Get<AssetServer>();
@@ -172,11 +174,26 @@ public class HostileClientTests
             e.AddTag<Replicated>();
         }
         net.Frames(60);
-        var afterOneSecond = Internals.PendingStrings(s, c.ConnectionId);
+        var afterOneSecond = Internals.TrackedStrings(s, c.ConnectionId);
         net.Frames(60);
-        var afterTwoSeconds = Internals.PendingStrings(s, c.ConnectionId);
-        Assert.True(afterTwoSeconds <= Math.Max(afterOneSecond, 5),
-            $"PendingStrings grew from {afterOneSecond} to {afterTwoSeconds} entries in a second");
+        var afterTwoSeconds = Internals.TrackedStrings(s, c.ConnectionId);
+        Assert.True(afterTwoSeconds == afterOneSecond && afterTwoSeconds <= 64,
+            $"per-string tracking grew from {afterOneSecond} to {afterTwoSeconds} entries in a second");
+        Assert.Equal(NetClientState.Connected, c.State); // well within AckTimeout
+    }
+
+    [Fact]
+    public void Client_that_stops_acking_is_dropped_after_AckTimeout()
+    {
+        using var net = new NetHarness();
+        var server = net.Server(Proto.Build, c => c with { AckTimeout = 0.5 });
+        var clientApp = net.ConnectedClient(server, NeverAck);
+        var c = clientApp.Resources.Get<NetClient>();
+        var e = server.World.CreateEntity(new Health());
+        e.AddTag<Replicated>();
+        // 32 snapshots at 20 Hz to fall a full history behind, then AckTimeout.
+        net.WaitFor(() => c.State == NetClientState.Disconnected, "client dropped", 10);
+        Assert.Equal("Stopped acknowledging snapshots.", c.DisconnectReason);
     }
 
     /// <summary>Guards against a flood stalling a frame: LiteNetLib's manual receive must stop after a bounded number of packets.</summary>
@@ -189,13 +206,29 @@ public class HostileClientTests
         Assert.True(max is > 0 and <= 10000, $"MaxPacketPerManualReceive is {max}");
     }
 
-    [Fact(Skip = "BUG: Transport.Start (Transport.cs:35-41) leaves LiteNetLib's MaxFragmentsCount at 65535, so a client may announce reliable messages of up to ~65535 x MTU (~90 MB) and the server buffers their fragments until complete. Set a cap sized to the largest legitimate message.")]
+    [Fact]
     public void Server_bounds_reliable_message_size()
     {
         using var net = new NetHarness();
         var server = net.Server();
         var manager = Internals.Manager(server.Resources.Get<NetServer>());
         Assert.True(manager.MaxFragmentsCount <= 1024, $"MaxFragmentsCount is {manager.MaxFragmentsCount}");
+    }
+
+    [Fact]
+    public void Reliable_messages_up_to_the_limit_arrive_and_larger_ones_throw()
+    {
+        using var net = new NetHarness();
+        var server = net.Server(Proto.Build);
+        var c = net.ConnectedClient(server, Proto.Build).Resources.Get<NetClient>();
+        var s = server.Resources.Get<NetServer>();
+        var limit = new NetServerConfig { GameId = "x" }.MaxReliableMessageBytes;
+        // Chat: id (2) + From (4) + string length (2) + text.
+        var fits = new string('x', limit - 8);
+        Assert.True(c.Send(new Chat { From = 1, Text = fits }, Delivery.ReliableOrdered));
+        net.WaitFor(() => s.Received<Chat>().Length == 1, "the largest allowed message", 10);
+        Assert.Equal(fits.Length, s.Received<Chat>()[0].Message.Text.Length);
+        Assert.Throws<InvalidOperationException>(() => c.Send(new Chat { From = 1, Text = fits + "x" }, Delivery.ReliableOrdered));
     }
 
     [Fact]

@@ -17,6 +17,9 @@ internal sealed class Mirror(uint netId, Entity entity)
     public int Seen;
     public int ListIndex;
 
+    /// <summary>The assets the mirror's replicated slots reference now, one entry per use.</summary>
+    public List<(int Slot, int AssetId)>? Assets;
+
     // Transform samples, oldest first, ticks strictly increasing.
     public Transform2D[]? Samples2D;
     public Transform3D[]? Samples3D;
@@ -80,11 +83,15 @@ internal sealed class ClientReplicator
     private readonly List<Mirror> _scratch = new();
     private readonly List<string?> _strings = new();
     private readonly Dictionary<(uint, Type), int> _assetIds = new();
+    private readonly Dictionary<int, (int Uses, (uint, Type) Key)> _assetUses = new();
+    private readonly List<int> _resolved = new();
     private readonly List<(byte[] Data, int Length)> _pending = new();
     private readonly BytePool _bytes = new();
     private readonly FieldReader _reader;
     private readonly ByteBuffer _block = new();
     private int _stamp;
+    private int _presizedRecords;
+    private int _presizedBytes;
     private uint _newestLiveSeq;
 
     public ClientReplicator(NetClient client, World world, AssetServer? assets, NetClientConfig config)
@@ -153,6 +160,10 @@ internal sealed class ClientReplicator
     {
         foreach (var m in _mirrorList)
             if (m.Entity.IsAlive) m.Entity.Delete();
+        if (_assets != null)
+            foreach (var id in _assetUses.Keys)
+                _assets.Release(id);
+        _assetUses.Clear();
         _mirrors.Clear();
         _mirrorList.Clear();
         foreach (var b in _builders) Release(b);
@@ -336,6 +347,7 @@ internal sealed class ClientReplicator
         _pool.Push(_history[slot]);
         _history[slot] = state;
         if (state.Seq > NewestComplete) NewestComplete = state.Seq;
+        Presize(state);
         SnapshotsCompleted++;
         SnapshotBytes += builder.Bytes;
         LastSnapshotBytes = builder.Bytes;
@@ -348,6 +360,22 @@ internal sealed class ClientReplicator
                 _builders.RemoveAt(i);
             }
         }
+    }
+
+    /// <summary>
+    /// Grows every snapshot state (history, pool, builders) to the size of the world plus headroom when a completed
+    /// snapshot outgrows them. Without it, a state that has never been used can sit deep in the pool and grow to
+    /// world size in the middle of a session (a loss burst needing many builders at once). Now that happens in one
+    /// go on the first complete snapshot, and again only when the world grows past the headroom.
+    /// </summary>
+    private void Presize(SnapshotState state)
+    {
+        if (state.Count <= _presizedRecords && state.Data.Length <= _presizedBytes) return;
+        _presizedRecords = Math.Max(_presizedRecords, state.Count + state.Count / 2 + 16);
+        _presizedBytes = Math.Max(_presizedBytes, state.Data.Length + state.Data.Length / 2 + 256);
+        foreach (var h in _history) h.EnsureCapacity(_presizedRecords, _presizedBytes);
+        foreach (var p in _pool) p.EnsureCapacity(_presizedRecords, _presizedBytes);
+        foreach (var b in _builders) b.State.EnsureCapacity(_presizedRecords, _presizedBytes);
     }
 
     private void ApplyLive(SnapshotState state, int first, uint lo, uint hi, uint tick)
@@ -389,6 +417,7 @@ internal sealed class ClientReplicator
         last.ListIndex = m.ListIndex;
         _mirrorList.RemoveAt(_mirrorList.Count - 1);
         if (m.Entity.IsAlive) m.Entity.Delete();
+        ReleaseAssets(m, slot: -1);
     }
 
     private void ApplyMirror(Mirror m, ulong mask, ReadOnlySpan<byte> block, uint tick)
@@ -455,7 +484,17 @@ internal sealed class ClientReplicator
                 UpdateOwnership(entity);
                 break;
             default:
-                type!.Apply(entity, _reader);
+                _resolved.Clear();
+                try
+                {
+                    type!.Apply(entity, _reader);
+                }
+                finally
+                {
+                    // Take the new references before dropping the old ones, so an asset both use stays loaded.
+                    foreach (var id in _resolved) AcquireAsset(m, slot, id);
+                    ReleaseAssets(m, slot, keepLast: _resolved.Count);
+                }
                 break;
         }
     }
@@ -475,6 +514,7 @@ internal sealed class ClientReplicator
                 break;
             default:
                 type!.Remove(entity);
+                ReleaseAssets(m, slot);
                 if (type is ReplicatedType<Transform2D>) m.Samples2D = null;
                 if (type is ReplicatedType<Transform3D>) m.Samples3D = null;
                 if (m.Samples2D == null && m.Samples3D == null) m.Count = 0;
@@ -520,16 +560,60 @@ internal sealed class ClientReplicator
     private Entity ResolveEntity(uint netId) =>
         _mirrors.TryGetValue(netId, out var m) ? m.Entity : default;
 
+    /// <remarks>
+    /// Asset references: the client holds one <see cref="AssetServer"/> reference per asset while any mirror slot
+    /// uses it, counting uses itself (<see cref="_assetUses"/>), so entities sharing a path share the reference and
+    /// the asset unloads when the last one despawns, drops the slot, or changes to another asset, or on disconnect.
+    /// </remarks>
     private int ResolveAsset(uint index, Type assetType)
     {
         if (index >= _strings.Count || _strings[(int)index] is not { } path) return -1;
         if (_assets == null || !_assets.HasLoader(assetType)) return 0;
         if (!_assetIds.TryGetValue((index, assetType), out var id))
         {
-            id = _assets.Load(assetType, path);
-            _assetIds.Add((index, assetType), id);
+            id = _assets.Load(assetType, path); // the client's one reference, dropped when the last use goes
+            if (_assetUses.ContainsKey(id))
+                _assets.Release(id); // another string resolved to the same asset: it already holds the reference
+            else
+            {
+                _assetIds.Add((index, assetType), id);
+                _assetUses.Add(id, (0, (index, assetType)));
+            }
         }
+        _resolved.Add(id);
         return id;
+    }
+
+    private void AcquireAsset(Mirror m, int slot, int id)
+    {
+        if (!_assetUses.TryGetValue(id, out var use)) return;
+        _assetUses[id] = (use.Uses + 1, use.Key);
+        (m.Assets ??= new List<(int, int)>()).Add((slot, id));
+    }
+
+    /// <summary>
+    /// Drops the mirror's uses of <paramref name="slot"/> (every slot if -1), except the last
+    /// <paramref name="keepLast"/> entries (just acquired).
+    /// </summary>
+    private void ReleaseAssets(Mirror m, int slot, int keepLast = 0)
+    {
+        if (m.Assets is not { Count: > 0 } list) return;
+        var end = list.Count - keepLast;
+        for (var i = end - 1; i >= 0; i--)
+        {
+            var (s, id) = list[i];
+            if (slot != -1 && s != slot) continue;
+            list.RemoveAt(i);
+            if (!_assetUses.TryGetValue(id, out var use)) continue;
+            if (use.Uses > 1)
+            {
+                _assetUses[id] = (use.Uses - 1, use.Key);
+                continue;
+            }
+            _assetUses.Remove(id);
+            _assetIds.Remove(use.Key);
+            _assets!.Release(id);
+        }
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 
 namespace Yeti.Net;
 
@@ -55,8 +55,19 @@ public sealed class ServerInputs<TCommand> where TCommand : unmanaged
 
     internal ServerInputs() { }
 
-    /// <summary>Commands kept waiting at most after advancing; older ones are skipped. Default 2.</summary>
-    public int MaxBuffered { get; set; } = 2;
+    /// <summary>Commands kept waiting at most after advancing; older ones are skipped. Default 2; 0 or more.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Set to a negative value.</exception>
+    public int MaxBuffered
+    {
+        get => _maxBuffered;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxBuffered = value;
+        }
+    }
+
+    private int _maxBuffered = 2;
 
     /// <summary>
     /// The command <paramref name="connection"/> applies on the current fixed tick. False if it hasn't sent any yet
