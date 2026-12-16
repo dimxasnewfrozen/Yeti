@@ -1,5 +1,4 @@
-using Friflo.Engine.ECS;
-using Friflo.Engine.ECS.Systems;
+using System.Collections.ObjectModel;
 using Microsoft.Extensions.Logging;
 
 namespace Yeti;
@@ -17,7 +16,11 @@ public sealed class App
 {
     private enum State { Building, Running, Stopped }
 
-    private readonly Dictionary<Phase, SystemRoot> _phases = new();
+    private static readonly int PhaseCount = Enum.GetValues<Phase>().Length;
+
+    // Indexed by (int)Phase. A plain list per phase: running a phase is one loop with no indirection.
+    private readonly List<GameSystem>[] _phases;
+    private readonly ReadOnlyCollection<GameSystem>[] _phaseViews;
     private readonly HashSet<Type> _pluginTypes = new();
     private readonly List<Action<App>> _startup = new();
     private readonly List<Action<App>> _shutdown = new();
@@ -31,7 +34,7 @@ public sealed class App
         Config = config ?? new AppConfig();
         if (Config.FixedHz <= 0) throw new ArgumentOutOfRangeException(nameof(config), "FixedHz must be positive.");
 
-        World = new EntityStore();
+        World = new World();
         Time = new Time(1.0 / Config.FixedHz);
 
         _loggerFactory = LoggerFactory.Create(builder =>
@@ -45,8 +48,13 @@ public sealed class App
         });
         Log = _loggerFactory.CreateLogger(Config.Name);
 
-        foreach (var phase in Enum.GetValues<Phase>())
-            _phases[phase] = new SystemRoot(World, phase.ToString());
+        _phases = new List<GameSystem>[PhaseCount];
+        _phaseViews = new ReadOnlyCollection<GameSystem>[PhaseCount];
+        for (var i = 0; i < PhaseCount; i++)
+        {
+            _phases[i] = new List<GameSystem>();
+            _phaseViews[i] = _phases[i].AsReadOnly();
+        }
 
         Resources.Insert(Time);
         Resources.Insert(World);
@@ -64,7 +72,7 @@ public sealed class App
     public AppConfig Config { get; }
 
     /// <summary>The ECS world.</summary>
-    public EntityStore World { get; }
+    public World World { get; }
 
     /// <summary>Shared singletons.</summary>
     public Resources Resources { get; } = new();
@@ -99,15 +107,23 @@ public sealed class App
     /// <summary>Whether a plugin of type <typeparamref name="T"/> was added.</summary>
     public bool HasPlugin<T>() where T : IPlugin => _pluginTypes.Contains(typeof(T));
 
-    /// <summary>Adds a system to a phase. Systems in a phase run in the order added.</summary>
-    public App AddSystem(Phase phase, BaseSystem system)
+    /// <summary>
+    /// Adds a system to a phase. Systems in a phase run in the order added; the built-in plugins' systems were
+    /// added in the constructor, so they run before any game system of the same phase.
+    /// </summary>
+    /// <remarks>A system instance can be added only once. Systems may also be added while the app runs; one added
+    /// to the phase that is currently running is appended, so it runs later in that same update.</remarks>
+    /// <exception cref="InvalidOperationException">The system was already added to an app.</exception>
+    public App AddSystem(Phase phase, GameSystem system)
     {
-        _phases[phase].Add(system);
+        ArgumentNullException.ThrowIfNull(system);
+        system.Attach(this);
+        _phases[(int)phase].Add(system);
         return this;
     }
 
-    /// <summary>The system group of a phase, for inspection or advanced ordering.</summary>
-    public SystemGroup GetPhase(Phase phase) => _phases[phase];
+    /// <summary>The systems of a phase, in run order. Read-only; for inspection and tools.</summary>
+    public IReadOnlyList<GameSystem> GetPhase(Phase phase) => _phaseViews[(int)phase];
 
     /// <summary>Registers a callback that runs once before the first update.</summary>
     public App OnStartup(Action<App> action)
@@ -154,7 +170,7 @@ public sealed class App
     /// The real delta is clamped to <see cref="AppConfig.MaxFrameDelta"/>, then scaled by
     /// <see cref="Yeti.Time.Scale"/> (or zeroed while <see cref="Yeti.Time.Paused"/>) to give
     /// <see cref="Yeti.Time.Delta"/>. Variable phases always run and get the scaled delta as
-    /// <c>Tick.deltaTime</c>; fixed steps get <see cref="Yeti.Time.FixedDelta"/>. While paused no fixed
+    /// <see cref="GameSystem.Delta"/>; fixed steps get <see cref="Yeti.Time.FixedDelta"/>. While paused no fixed
     /// steps run unless <see cref="Yeti.Time.StepOnce"/> was called, which runs exactly one.
     /// <see cref="Yeti.Time.Paused"/> is also honoured mid-frame: pausing in First/PreUpdate skips this
     /// frame's fixed steps, and pausing from a fixed system stops the remaining steps of the frame.
@@ -174,9 +190,9 @@ public sealed class App
         Time.Elapsed += delta;
         Time.Frame++;
 
-        var frameTick = new UpdateTick((float)delta, (float)Time.Elapsed);
-        RunPhase(Phase.First, frameTick);
-        RunPhase(Phase.PreUpdate, frameTick);
+        var frameDelta = (float)delta;
+        RunPhase(Phase.First, frameDelta);
+        RunPhase(Phase.PreUpdate, frameDelta);
 
         // A PreUpdate system (e.g. a pause menu) may have paused this frame; treat it as paused from here.
         paused |= Time.Paused;
@@ -214,15 +230,15 @@ public sealed class App
         Time.FixedStepsThisFrame = steps;
         Time.PausedThisFrame = paused;
 
-        RunPhase(Phase.Update, frameTick);
-        RunPhase(Phase.PostUpdate, frameTick);
+        RunPhase(Phase.Update, frameDelta);
+        RunPhase(Phase.PostUpdate, frameDelta);
     }
 
     private void RunFixedStep()
     {
         Time.FixedElapsed += Time.FixedDelta;
         Time.FixedTick++;
-        RunPhase(Phase.FixedUpdate, new UpdateTick((float)Time.FixedDelta, (float)Time.FixedElapsed));
+        RunPhase(Phase.FixedUpdate, (float)Time.FixedDelta);
     }
 
     /// <summary>
@@ -231,9 +247,9 @@ public sealed class App
     /// </summary>
     public void Render()
     {
-        var tick = new UpdateTick((float)Time.Delta, (float)Time.Elapsed);
-        RunPhase(Phase.Render, tick);
-        RunPhase(Phase.RenderUI, tick);
+        var delta = (float)Time.Delta;
+        RunPhase(Phase.Render, delta);
+        RunPhase(Phase.RenderUI, delta);
     }
 
     /// <summary>Runs shutdown callbacks in reverse order. Called by runners.</summary>
@@ -248,11 +264,21 @@ public sealed class App
         _loggerFactory.Dispose();
     }
 
-    private void RunPhase(Phase phase, UpdateTick tick)
+    /// <summary>
+    /// Runs every enabled system of <paramref name="phase"/> once with <paramref name="delta"/> as
+    /// <see cref="GameSystem.Delta"/>. Engine-internal: the loop calls it, and benchmarks and tests use it to run
+    /// a single phase.
+    /// </summary>
+    internal void RunPhase(Phase phase, float delta)
     {
-        var root = _phases[phase];
-        if (root.ChildSystems.Count > 0)
-            root.Update(tick);
+        var systems = _phases[(int)phase];
+        // Indexed (not foreach) so a system may add systems to its own phase while it runs.
+        for (var i = 0; i < systems.Count; i++)
+        {
+            var system = systems[i];
+            if (system.Enabled)
+                system.Run(delta);
+        }
     }
 
     private void EnsureBuilding()

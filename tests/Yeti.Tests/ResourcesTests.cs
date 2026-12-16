@@ -25,6 +25,6 @@ public class ResourcesTests
     {
         var app = new App();
         Assert.Same(app.Time, app.Resources.Get<Time>());
-        Assert.Same(app.World, app.Resources.Get<Friflo.Engine.ECS.EntityStore>());
+        Assert.Same(app.World, app.Resources.Get<World>());
     }
 }

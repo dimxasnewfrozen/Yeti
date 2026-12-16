@@ -1,5 +1,3 @@
-using Friflo.Engine.ECS.Systems;
-
 namespace Yeti.Input;
 
 /// <summary>
@@ -34,31 +32,31 @@ public sealed class InputPlugin : IPlugin
         app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time));
     }
 
-    private sealed class BeginFrameSystem(InputDevices devices) : BaseSystem
+    private sealed class BeginFrameSystem(InputDevices devices) : GameSystem
     {
-        protected override void OnUpdateGroup() => devices.BeginFrame();
+        protected override void OnUpdate() => devices.BeginFrame();
     }
 
-    private sealed class EvaluateActionsSystem(InputActions actions, InputDevices devices) : BaseSystem
+    private sealed class EvaluateActionsSystem(InputActions actions, InputDevices devices) : GameSystem
     {
-        protected override void OnUpdateGroup()
+        protected override void OnUpdate()
         {
             devices.UpdateCapture();
             actions.Evaluate(devices);
         }
     }
 
-    private sealed class DropPausedEdgesSystem(InputActions actions, Time time) : BaseSystem
+    private sealed class DropPausedEdgesSystem(InputActions actions, Time time) : GameSystem
     {
-        protected override void OnUpdateGroup()
+        protected override void OnUpdate()
         {
             if (time.PausedThisFrame && time.FixedStepsThisFrame == 0)
                 actions.DiscardPendingFixed();
         }
     }
 
-    private sealed class LatchFixedSystem(InputActions actions) : BaseSystem
+    private sealed class LatchFixedSystem(InputActions actions) : GameSystem
     {
-        protected override void OnUpdateGroup() => actions.LatchFixed();
+        protected override void OnUpdate() => actions.LatchFixed();
     }
 }

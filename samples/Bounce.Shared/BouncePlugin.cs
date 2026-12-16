@@ -1,6 +1,4 @@
 using System.Numerics;
-using Friflo.Engine.ECS;
-using Friflo.Engine.ECS.Systems;
 using Yeti;
 using Yeti.Input;
 using Yeti.Transforms;
@@ -29,7 +27,7 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
         app.OnStartup(a => Spawn(a.World, arena, ballCount));
     }
 
-    private static void Spawn(EntityStore world, Arena arena, int count)
+    private static void Spawn(World world, Arena arena, int count)
     {
         var rng = new Random(1234); // deterministic: client and server spawn the same world
         for (var i = 0; i < count; i++)
@@ -44,7 +42,7 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
     /// it also spins and gets that many small children at fixed local offsets, so they orbit purely
     /// through transform propagation.
     /// </summary>
-    public static Entity SpawnBall(EntityStore world, Vector2 position, Random rng, int moons = 0)
+    public static Entity SpawnBall(World world, Vector2 position, Random rng, int moons = 0)
     {
         var radius = moons > 0 ? 10f + rng.NextSingle() * 6f : 4f + rng.NextSingle() * 12f;
         var angle = rng.NextSingle() * MathF.Tau;
@@ -58,7 +56,7 @@ public sealed class BouncePlugin(int ballCount = 500) : IPlugin
         ball.EnableInterpolation();
         if (moons == 0) return ball;
 
-        ball.AddComponent(new Spin { Value = (rng.Next(2) == 0 ? -1 : 1) * (1f + rng.NextSingle() * 2f) });
+        ball.Add(new Spin { Value = (rng.Next(2) == 0 ? -1 : 1) * (1f + rng.NextSingle() * 2f) });
         for (var m = 0; m < moons; m++)
         {
             var offset = new Vector2(radius + 8f + m * 10f, 0f) * (m % 2 == 0 ? 1 : -1);
@@ -78,10 +76,10 @@ public sealed class PushSystem(InputAction push) : QuerySystem<Velocity2D>
 
     protected override void OnUpdate()
     {
-        var dv = push.Vector * (Accel * Tick.deltaTime);
+        var dv = push.Vector * (Accel * Delta);
         if (dv == Vector2.Zero) return;
-        foreach (var (velocities, _) in Query.Chunks)
-            foreach (ref var vel in velocities.Span)
+        foreach (var chunk in Query.Chunks)
+            foreach (ref var vel in chunk.Span1)
             {
                 vel.Value += dv;
                 if (vel.Value.LengthSquared() > MaxSpeed * MaxSpeed)
@@ -95,10 +93,10 @@ public sealed class MovementSystem(Arena arena) : QuerySystem<Transform2D, Veloc
 {
     protected override void OnUpdate()
     {
-        var dt = Tick.deltaTime;
-        foreach (var (transforms, velocities, balls, _) in Query.Chunks)
+        var dt = Delta;
+        foreach (var chunk in Query.Chunks)
         {
-            var ts = transforms.Span; var vs = velocities.Span; var bs = balls.Span;
+            var ts = chunk.Span1; var vs = chunk.Span2; var bs = chunk.Span3;
             for (var i = 0; i < ts.Length; i++)
             {
                 ref var pos = ref ts[i].Position;
@@ -117,10 +115,10 @@ public sealed class SpinSystem : QuerySystem<Transform2D, Spin>
 {
     protected override void OnUpdate()
     {
-        var dt = Tick.deltaTime;
-        foreach (var (transforms, spins, _) in Query.Chunks)
+        var dt = Delta;
+        foreach (var chunk in Query.Chunks)
         {
-            var ts = transforms.Span; var ss = spins.Span;
+            var ts = chunk.Span1; var ss = chunk.Span2;
             for (var i = 0; i < ts.Length; i++)
                 ts[i].Rotation = (ts[i].Rotation + ss[i].Value * dt) % MathF.Tau;
         }

@@ -1,5 +1,4 @@
 using System.Numerics;
-using Friflo.Engine.ECS;
 
 namespace Yeti.Transforms;
 
@@ -12,8 +11,7 @@ namespace Yeti.Transforms;
 /// which appears clockwise on screen.
 /// <para>
 /// <c>new Transform2D()</c> and the other constructors give a scale of <see cref="Vector2.One"/>,
-/// but <c>default(Transform2D)</c> (and Friflo's <c>AddComponent&lt;Transform2D&gt;()</c> without a value)
-/// has a <b>zero scale</b>, which collapses the entity and its children. Prefer <see cref="Identity"/>.
+/// but <c>default(Transform2D)</c> has a <b>zero scale</b>, which collapses the entity and its children. Prefer <see cref="Identity"/>.
 /// </para>
 /// </remarks>
 public struct Transform2D : IComponent

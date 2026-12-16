@@ -10,7 +10,7 @@ namespace Yeti.Transforms;
 /// into <see cref="PreviousTransform2D"/>/<see cref="PreviousTransform3D"/> for entities that have them.
 /// Add this plugin before any fixed system that moves entities.</item>
 /// <item><see cref="Phase.PostUpdate"/>: a propagation system that adds missing <see cref="WorldMatrix"/>/<see cref="RenderMatrix"/>
-/// components and computes them down Friflo's entity hierarchy.</item>
+/// components and computes them down the entity hierarchy.</item>
 /// </list>
 /// </remarks>
 public sealed class TransformPlugin : IPlugin

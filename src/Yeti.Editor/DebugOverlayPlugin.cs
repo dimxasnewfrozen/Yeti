@@ -1,4 +1,3 @@
-using Friflo.Engine.ECS.Systems;
 using ImGuiNET;
 using rlImGui_cs;
 using Yeti.Client;
@@ -28,12 +27,12 @@ public sealed class DebugOverlayPlugin : IPlugin
         app.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(app));
     }
 
-    private sealed class ImGuiFrameSystem(App app) : BaseSystem
+    private sealed class ImGuiFrameSystem(App app) : GameSystem
     {
         private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
         private bool _visible = true;
 
-        protected override void OnUpdateGroup()
+        protected override void OnUpdate()
         {
             if (_devices.WasKeyPressed(Key.F1))
                 _visible = !_visible;

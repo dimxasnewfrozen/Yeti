@@ -1,4 +1,3 @@
-using Friflo.Engine.ECS.Systems;
 using Yeti.Systems;
 
 namespace Yeti.Tests;
@@ -60,7 +59,7 @@ public class AppLoopTests
         var seen = new DeltaProbe();
         app.AddSystem(Phase.FixedUpdate, seen);
         app.Update(0.033);
-        Assert.Equal(0.02f, seen.Delta, 5);
+        Assert.Equal(0.02f, seen.Seen, 5);
     }
 
     [Fact]
@@ -101,9 +100,9 @@ public class AppLoopTests
         public void Build(App app) => app.Resources.GetOrInsert(() => new Counter()).Value++;
     }
 
-    private sealed class DeltaProbe : BaseSystem
+    private sealed class DeltaProbe : GameSystem
     {
-        public float Delta;
-        protected override void OnUpdateGroup() => Delta = Tick.deltaTime;
+        public float Seen;
+        protected override void OnUpdate() => Seen = Delta;
     }
 }

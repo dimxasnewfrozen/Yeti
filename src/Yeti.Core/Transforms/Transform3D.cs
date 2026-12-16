@@ -1,5 +1,4 @@
 using System.Numerics;
-using Friflo.Engine.ECS;
 
 namespace Yeti.Transforms;
 
@@ -8,8 +7,7 @@ namespace Yeti.Transforms;
 /// </summary>
 /// <remarks>
 /// <c>new Transform3D()</c> and the other constructors give an identity rotation and a scale of
-/// <see cref="Vector3.One"/>, but <c>default(Transform3D)</c> (and Friflo's <c>AddComponent&lt;Transform3D&gt;()</c>
-/// without a value) has a <b>zero scale</b> and a zero quaternion. Prefer <see cref="Identity"/>.
+/// <see cref="Vector3.One"/>, but <c>default(Transform3D)</c> has a <b>zero scale</b> and a zero quaternion. Prefer <see cref="Identity"/>.
 /// If an entity has both <see cref="Transform2D"/> and <see cref="Transform3D"/>, the 3D one is used.
 /// </remarks>
 public struct Transform3D : IComponent

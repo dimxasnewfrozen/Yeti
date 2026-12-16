@@ -1,6 +1,5 @@
 using System.Globalization;
 using Bounce;
-using Friflo.Engine.ECS.Systems;
 using Raylib_cs;
 using Yeti;
 using Yeti.Client;
@@ -56,12 +55,12 @@ record Controls(InputAction Pause, InputAction Slower, InputAction Faster, Input
 /// Pause, single-step, time scale and click-to-spawn. Buttons go through input actions (so ImGui capture
 /// applies); the spawn point is the raw cursor location from <see cref="InputDevices.Mouse"/>.
 /// </summary>
-sealed class ControlsSystem(Controls c, App app) : BaseSystem
+sealed class ControlsSystem(Controls c, App app) : GameSystem
 {
     private readonly Random _rng = new(42);
     private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
 
-    protected override void OnUpdateGroup()
+    protected override void OnUpdate()
     {
         var time = app.Time;
         if (c.Pause.WasPressed) time.Paused = !time.Paused;
@@ -74,9 +73,9 @@ sealed class ControlsSystem(Controls c, App app) : BaseSystem
 }
 
 /// <summary>Keeps the playfield the size of the window.</summary>
-sealed class FitArenaToWindowSystem(Arena arena) : BaseSystem
+sealed class FitArenaToWindowSystem(Arena arena) : GameSystem
 {
-    protected override void OnUpdateGroup()
+    protected override void OnUpdate()
     {
         arena.Width = Raylib.GetScreenWidth();
         arena.Height = Raylib.GetScreenHeight();
@@ -91,9 +90,9 @@ sealed class BallRenderSystem : QuerySystem<RenderMatrix, Ball>
 {
     protected override void OnUpdate()
     {
-        foreach (var (matrices, balls, _) in Query.Chunks)
+        foreach (var chunk in Query.Chunks)
         {
-            var ms = matrices.Span; var bs = balls.Span;
+            var ms = chunk.Span1; var bs = chunk.Span2;
             for (var i = 0; i < ms.Length; i++)
             {
                 var p = ms[i].Value.Translation;
@@ -105,13 +104,13 @@ sealed class BallRenderSystem : QuerySystem<RenderMatrix, Ball>
 }
 
 /// <summary>Controls hint plus pause / time-scale status, bottom-left.</summary>
-sealed class HudSystem(Time time) : BaseSystem
+sealed class HudSystem(Time time) : GameSystem
 {
     private const string Help = "WASD/arrows/stick: push   P: pause   .: step   [ ]: speed   click: spawn";
     private double _shownScale = -1;
     private string _scaleText = "";
 
-    protected override void OnUpdateGroup()
+    protected override void OnUpdate()
     {
         var y = Raylib.GetScreenHeight() - 30;
         Raylib.DrawRectangle(0, y - 36, Raylib.MeasureText(Help, 20) + 20, 66, new Color(0, 0, 0, 170));

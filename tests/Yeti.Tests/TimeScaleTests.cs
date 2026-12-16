@@ -1,4 +1,3 @@
-using Friflo.Engine.ECS.Systems;
 using Yeti.Systems;
 
 namespace Yeti.Tests;
@@ -31,7 +30,7 @@ public class TimeScaleTests
         Assert.Equal(1, counts.Fixed);
         Assert.Equal(11, counts.Update);
         Assert.Equal(0, app.Time.Delta);
-        Assert.Equal(0f, probe.Delta);
+        Assert.Equal(0f, probe.Seen);
         Assert.Equal(0, app.Time.FixedStepsThisFrame);
         Assert.Equal(alpha, app.Time.FixedAlpha);
         Assert.Equal(elapsed, app.Time.Elapsed);
@@ -54,7 +53,7 @@ public class TimeScaleTests
 
         Assert.Equal(5, counts.Fixed);
         Assert.Equal(0.01, app.Time.Delta, 9);
-        Assert.Equal(0.01f, probe.Delta, 6);
+        Assert.Equal(0.01f, probe.Seen, 6);
         Assert.Equal(0.02, app.Time.RealDelta, 9);
         Assert.Equal(0.1, app.Time.Elapsed, 9);
         Assert.Equal(0.2, app.Time.RealElapsed, 9);
@@ -71,7 +70,7 @@ public class TimeScaleTests
 
         Assert.Equal(20, counts.Fixed);
         Assert.Equal(0.04, app.Time.Delta, 9);
-        Assert.Equal(0.02f, fixedProbe.Delta, 6);
+        Assert.Equal(0.02f, fixedProbe.Seen, 6);
     }
 
     [Fact]
@@ -187,9 +186,9 @@ public class TimeScaleTests
 
     private sealed class Counts { public int Fixed, Update; }
 
-    private sealed class DeltaProbe : BaseSystem
+    private sealed class DeltaProbe : GameSystem
     {
-        public float Delta = -1;
-        protected override void OnUpdateGroup() => Delta = Tick.deltaTime;
+        public float Seen = -1;
+        protected override void OnUpdate() => Seen = Delta;
     }
 }
