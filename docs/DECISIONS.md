@@ -136,3 +136,13 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
   - `ServerTick` and `RenderTick` never go backwards.
   - The client releases its asset references on despawn and on disconnect.
 - **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.
+
+**D-024: Secure connections with connect tokens** (2026-12-16, M5.5)
+The human asked that only authorized clients can connect and that traffic is protected. The design follows the netcode.io pattern:
+- **Login:** players authenticate outside the game server, with a login service over HTTPS (custom accounts, or platform tickets from Steam, Epic or similar). Game servers never handle credentials.
+- **Connect tokens:** the login service issues a **connect token**, sealed with AEAD under a private key shared only by the login service and the game servers. It holds the protocol and game id, the user id (plus optional user data), the allowed server addresses, creation and expiry times (about 30–60 s), a token id (nonce), and random client-to-server and server-to-client session keys. The client also gets the keys and a timeout, outside the sealed part.
+- **Validation:** the server validates the token **before allocating any per-connection state**: it decrypts and checks the AEAD tag, checks expiry, checks that its own address is in the allowed list, and checks the token id against a replay cache kept until expiry. A token can only be used once.
+- **Encryption:** after the handshake, every packet is encrypted and authenticated with the session keys (ChaCha20-Poly1305 from System.Security.Cryptography, inside LiteNetLib's packet layer), with a per-packet sequence nonce and a replay window. There are no new dependencies.
+- **Identity:** `NetServer.GetUser(ConnectionId)` exposes the authenticated user id and user data.
+- **Dev mode:** with `Security = None`, plain connections work (LAN, tests and samples by default) and the server logs a loud warning. Production servers must set a key.
+- **Out of scope:** anti-cheat (handled by server authority and input validation), volumetric DDoS (host or relay level), and integration with specific platform auth SDKs (the login service decides).

@@ -74,7 +74,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Hot reload watches `<bin>/assets`; add a dev-time Root override pointing at the source folder
 - [ ] A map that is released without being reloaded keeps its tile-texture references until shutdown
 
-## M5: Networking ✅ (branch `m5-networking`, awaiting merge approval)
+## M5: Networking ✅ (merged 2026-12-16)
 - [x] Yeti.Net transport on LiteNetLib: handshake (game id, protocol, tick rate, message hash), messages, server-tick sync, events, latency and loss simulation (net; D-023)
 - [x] Input commands, delta snapshot replication (NetId, owners, entity references, asset paths, parents, late join), client interpolation (net)
 - [x] `deploy/`: Dockerfile, compose file, run scripts; `HeadlessRunner` handles SIGTERM (net, core)
@@ -88,6 +88,13 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Bandwidth: quantize transforms and use per-field deltas (Bounce's 540 moving balls use about 265 KB/s per client)
 - [ ] A single replicated entity bigger than `MaxReliableMessageBytes` throws during snapshot send; it should be logged and skipped instead
 - [ ] Linux CI run of the networking tests (first run happens on merge)
+
+## M5.5: Secure connections
+- [ ] Connect tokens (the netcode.io pattern): a login service issues short-lived encrypted tokens carrying the user id, allowed servers, expiry and session keys; the server rejects forged, expired, replayed or wrong-server tokens before allocating anything (net; D-024)
+- [ ] Every packet encrypted and authenticated after the handshake (ChaCha20-Poly1305 from .NET, through LiteNetLib's packet layer), with anti-replay (net)
+- [ ] `NetServer.GetUser(ConnectionId)`; a dev/no-auth mode for LAN and testing; `ConnectTokenIssuer` for login services (net)
+- [ ] Sample login service (ASP.NET minimal API); Bounce connects with a token (tools)
+- [ ] One qa pass: forged, expired, replayed, tampered and wrong-key tokens and packets (qa)
 
 ## M6: Editor
 - [ ] Entity hierarchy, component inspector, gizmos, play/stop (tools)
