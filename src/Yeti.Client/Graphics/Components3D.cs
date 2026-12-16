@@ -77,7 +77,7 @@ public struct Camera3D : IComponent
 /// </summary>
 /// <remarks>
 /// <c>new Material()</c> is opaque white; <c>default(Material)</c> has a transparent black <see cref="Albedo"/> and draws
-/// nothing visible. Albedo alpha below 255 draws the object in the transparent pass (sorted back to front).
+/// nothing visible. Albedo alpha below 255 draws the object in the transparent pass (sorted back to front). Texture alpha alone does not: a textured material with an opaque albedo is drawn in the opaque pass, unsorted, so give it an albedo alpha of 254 or less when its texture has transparency.
 /// </remarks>
 public struct Material
 {
@@ -216,8 +216,10 @@ public struct Fog
     public float End;
 
     /// <summary>Creates a fog setting.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="end"/> is not greater than <paramref name="start"/>.</exception>
     public Fog(Color color, float start, float end)
     {
+        if (!(end > start)) throw new ArgumentOutOfRangeException(nameof(end), "Fog end must be greater than start.");
         Color = color;
         Start = start;
         End = end;

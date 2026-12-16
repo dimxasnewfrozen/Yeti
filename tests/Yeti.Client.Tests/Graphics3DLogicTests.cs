@@ -210,7 +210,7 @@ public class Graphics3DLogicTests
         Assert.Equal(3f, RenderQueue3D.MaxScale(m), 1e-4f);
     }
 
-    [Fact(Skip = "BUG: RenderQueue3D.MaxScale (max row length) underestimates the stretch of a rotated child under a non-uniformly scaled parent; partly visible meshes get culled")]
+    [Fact]
     public void Culling_radius_covers_a_rotated_child_of_a_non_uniformly_scaled_parent()
     {
         var child = Matrix4x4.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 4);
