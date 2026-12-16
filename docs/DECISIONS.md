@@ -58,5 +58,6 @@ Tile layers render automatically once `TiledPlugin` is added and a map is spawne
   - `SystemOrder.Physics` (the physics step)
   - `SystemOrder.Default` (games; runs after physics, so collision events are visible)
   - `SystemOrder.Late`
+  - `SystemOrder.Final` (engine render, UI and overlay systems, appended at startup so they always run last)
 
   Plugins insert their resources in `Build`. A game system can therefore take them through its constructor, whatever order the plugins were added in.
