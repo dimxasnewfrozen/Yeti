@@ -34,3 +34,9 @@ Fixed systems read `WasPressedFixed`/`WasReleasedFixed`. These hold an edge unti
 
 **D-011: BenchmarkDotNet for performance tracking** (2026-12-16, M1)
 BenchmarkDotNet is a dev-only tool, MIT-licensed. Benchmarks are in `benchmarks/` and don't run in CI. `tools/check-headless.ps1` runs in CI and fails if a server-side project pulls in raylib, ImGui or the client or editor packages.
+
+**D-012: Yeti is an SDK; third-party libraries are hidden** (2026-12-16)
+The human decided this after M1. Game code uses only `Yeti.*` APIs, plus System.Numerics and the BCL. No public Yeti signature may expose a raylib, ImGui, Box2D, Bepu, LiteNetLib or DotTiled type. Engine packages reference those libraries with `PrivateAssets="compile"`: the native and runtime assets still reach games, but their types don't compile in game code.
+
+**D-013: Yeti's ECS is a facade over Friflo** (2026-12-16)
+The human chose this. Games write `Yeti.IComponent`, `Yeti.World`, `Yeti.Entity` and Yeti system and query types. Friflo stays the storage engine underneath. `Yeti.IComponent` derives from Friflo's interface, so the assembly is still a transitive reference, but Friflo names never appear in game code, docs or public signatures. The wrappers must be zero-cost. Engine packages reach Friflo internally through `InternalsVisibleTo`.
