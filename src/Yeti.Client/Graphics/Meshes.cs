@@ -71,7 +71,11 @@ internal sealed class MeshAsset
 
 internal enum MeshShape : byte { Cube, Sphere, Plane, Cylinder, Capsule }
 
-/// <summary>A primitive's shape and parameters; <see cref="Path"/> is its canonical virtual path.</summary>
+/// <summary>
+/// A primitive's shape and parameters; <see cref="Path"/> is its canonical virtual path: the shape name, then every
+/// parameter in a fixed order with defaults written out, floats in invariant round-trip form. Equal keys are the same
+/// primitive however their paths were spelled.
+/// </summary>
 internal readonly record struct MeshKey(MeshShape Shape, float A, float B, int I, int J)
 {
     private const string Prefix = AssetServer.VirtualScheme + "mesh/";
@@ -84,6 +88,9 @@ internal readonly record struct MeshKey(MeshShape Shape, float A, float B, int I
         MeshShape.Cylinder => $"{Prefix}cylinder?radius={F(A)}&height={F(B)}&slices={I}",
         _ => $"{Prefix}capsule?radius={F(A)}&height={F(B)}&rings={I}&slices={J}",
     };
+
+    /// <summary>The canonical form of a mesh path (see <see cref="Path"/>); throws like <see cref="Parse"/>.</summary>
+    public static string Canonicalize(string path) => Parse(path).Path;
 
     private static string F(float value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -179,9 +186,16 @@ internal readonly record struct MeshKey(MeshShape Shape, float A, float B, int I
             : throw new ArgumentException($"'{value}' is not an integer in '{path}'.", nameof(path));
 }
 
-/// <summary>Builds primitive meshes from their virtual paths. No file I/O.</summary>
+/// <summary>
+/// Builds primitive meshes from their virtual paths. No file I/O. Paths are normalized to a <see cref="MeshKey"/>, and
+/// assets with equal keys share one GPU mesh, so differently spelled paths for the same primitive (e.g.
+/// <c>yeti:mesh/cube</c> and <c>yeti:mesh/cube?size=1.0</c>) don't upload it twice even though the server keeps them
+/// under separate ids.
+/// </summary>
 internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
 {
+    private readonly Dictionary<MeshKey, (RlMesh Native, BoundingSphere Bounds, int Users)> _shared = []; // main thread only
+
     public IReadOnlyList<string> Extensions => [];
 
     public MeshAsset LoadOnWorker(AssetLoadContext context) => new() { Key = MeshKey.Parse(context.Path) };
@@ -191,6 +205,13 @@ internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
         if (!window.IsOpen)
             throw new InvalidOperationException("Meshes need the window: create them in app.OnStartup or in a system, not while building the app.");
         var k = asset.Key;
+        if (_shared.TryGetValue(k, out var shared))
+        {
+            _shared[k] = shared with { Users = shared.Users + 1 };
+            asset.Native = shared.Native;
+            asset.Bounds = shared.Bounds;
+            return true;
+        }
         var native = k.Shape switch
         {
             MeshShape.Cube => Raylib.GenMeshCube(k.A, k.A, k.A),
@@ -202,12 +223,27 @@ internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
         if (native.VaoId == 0) throw new InvalidOperationException($"Could not create the mesh '{context.Path}'.");
         asset.Native = native;
         asset.Bounds = Meshes.ComputeBounds(native);
+        _shared[k] = (native, asset.Bounds, 1);
         return true;
     }
 
     public void Unload(MeshAsset asset)
     {
-        if (asset.Native.VaoId != 0) Raylib.UnloadMesh(asset.Native);
+        if (asset.Native.VaoId == 0) return; // never finished: nothing uploaded, nothing shared
+        if (_shared.TryGetValue(asset.Key, out var shared) && shared.Native.VaoId == asset.Native.VaoId)
+        {
+            if (shared.Users > 1)
+                _shared[asset.Key] = shared with { Users = shared.Users - 1 };
+            else
+            {
+                _shared.Remove(asset.Key);
+                Raylib.UnloadMesh(asset.Native);
+            }
+        }
+        else
+        {
+            Raylib.UnloadMesh(asset.Native);
+        }
         asset.Native = default;
     }
 }
@@ -333,7 +369,10 @@ public sealed class Meshes
         if (mesh.Id > 0)
         {
             if (_assets.GetPath(mesh.Id) is not { } path) return;
-            if (AssetServer.IsVirtualPath(path)) _cache.Remove(MeshKey.Parse(path));
+            // Normalize: the handle may come from a differently spelled path (a scene's), and only the cache entry
+            // that is this very handle may be dropped.
+            if (AssetServer.IsVirtualPath(path) && _cache.TryGetValue(MeshKey.Parse(path), out var cached) && cached == mesh)
+                _cache.Remove(MeshKey.Parse(path));
             while (_assets.GetRefCount(mesh.Id) > 0) _assets.Release(mesh.Id);
             _assets.Unpin(mesh.Id);
             return;

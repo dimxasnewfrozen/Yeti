@@ -39,6 +39,20 @@ public class AssetLoaderLogicTests
     }
 
     [Theory]
+    [InlineData("yeti:mesh/cube", "yeti:mesh/cube?size=1")]
+    [InlineData("yeti:mesh/cube?size=1.0", "yeti:mesh/cube?size=1")]
+    [InlineData("yeti:mesh/cube?size=1e0&", "yeti:mesh/cube?size=1")]
+    [InlineData("yeti:mesh/sphere?slices=16&radius=.5", "yeti:mesh/sphere?radius=0.5&rings=16&slices=16")]
+    [InlineData("yeti:mesh/plane?resZ=2&width=3.50", "yeti:mesh/plane?width=3.5&depth=1&resX=1&resZ=2")]
+    [InlineData("yeti:mesh/capsule?height=+3&rings=08", "yeti:mesh/capsule?radius=0.5&height=3&rings=8&slices=16")]
+    public void Mesh_paths_canonicalize(string path, string canonical)
+    {
+        Assert.Equal(canonical, MeshKey.Canonicalize(path));
+        Assert.Equal(MeshKey.Parse(canonical), MeshKey.Parse(path));
+        Assert.Equal(canonical, MeshKey.Canonicalize(canonical));
+    }
+
+    [Theory]
     [InlineData("yeti:model/cube", typeof(NotSupportedException))]
     [InlineData("yeti:mesh/torus", typeof(NotSupportedException))]
     [InlineData("yeti:mesh/cube?radius=1", typeof(ArgumentException))]
