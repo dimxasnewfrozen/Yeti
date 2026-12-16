@@ -1,0 +1,659 @@
+using System.Numerics;
+using Box2D.NET;
+using Yeti.Transforms;
+using static Box2D.NET.B2Bodies;
+using static Box2D.NET.B2Contacts;
+using static Box2D.NET.B2Distances;
+using static Box2D.NET.B2Geometries;
+using static Box2D.NET.B2MathFunction;
+using static Box2D.NET.B2Shapes;
+using static Box2D.NET.B2Types;
+using static Box2D.NET.B2Worlds;
+
+namespace Yeti.Physics2D;
+
+/// <summary>
+/// The 2D physics world: velocities, forces, raycasts and overlap queries. A resource added by
+/// <see cref="Physics2DPlugin"/>; get it with <c>app.Resources.Get&lt;Physics2D&gt;()</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// All positions, sizes and velocities are in <b>pixels</b> (+Y down) and radians. Forces are in kg·px/s² and
+/// impulses in kg·px/s, where mass comes from <see cref="Collider2D.Density"/> (kg per square simulation meter).
+/// </para>
+/// <para>
+/// Each fixed step the plugin's system: (1) creates/destroys bodies for entities that gained/lost
+/// <see cref="RigidBody2D"/> + <see cref="Collider2D"/> + <see cref="Transform2D"/>, and applies changed settings;
+/// (2) pushes edited <see cref="Transform2D"/>s into the simulation (a teleport, for every body type);
+/// (3) steps with the fixed delta; (4) writes dynamic and kinematic bodies back to <see cref="Transform2D"/>;
+/// (5) fills <see cref="CollisionEvents2D"/>.
+/// </para>
+/// <para>
+/// Call these methods from systems (not from another thread). An entity whose body doesn't exist yet (spawned
+/// since the last step) gets its body created on first use, so spawning and immediately setting a velocity works.
+/// Methods taking an entity throw <see cref="InvalidOperationException"/> if it isn't alive or lacks any of the
+/// three components.
+/// </para>
+/// </remarks>
+public sealed class Physics2D : IDisposable
+{
+    private const float MinExtent = 0.001f; // meters; Box2D asserts on degenerate shapes
+
+    private static readonly b2CastResultFcn s_rayFcn = RayCallback;
+    private static readonly b2OverlapResultFcn s_overlapFcn = OverlapCallback;
+
+    private readonly World _world;
+    private readonly Query<RigidBody2D, Collider2D, Transform2D> _query;
+    private readonly CollisionEvents2D _events;
+    private readonly float _ppm;
+    private readonly float _mpp;
+    private readonly int _subSteps;
+    private B2WorldId _worldId;
+    private bool _disposed;
+
+    private BodyRecord[] _records = new BodyRecord[64];
+    private int _recordCount;
+    private readonly Dictionary<int, int> _recordByEntityId = new();
+    private readonly Dictionary<ulong, Entity> _entityByShape = new();
+    private readonly List<ulong> _retiredShapes = new();
+    private int _stamp;
+
+    // Query scratch state (queries are not reentrant).
+    private bool _rayHit;
+    private B2ShapeId _rayShape;
+    private B2Vec2 _rayPoint, _rayNormal;
+    private float _rayFraction;
+    private List<Entity>? _overlapTarget;
+    private readonly List<Entity> _overlapScratch = new();
+
+    private struct BodyRecord
+    {
+        public Entity Entity;
+        public B2BodyId Body;
+        public B2ShapeId Shape;
+        public RigidBody2D RigidBody;
+        public Collider2D Collider;
+        public Vector2 SyncedPosition;
+        public float SyncedRotation;
+        public int Stamp;
+    }
+
+    internal Physics2D(World world, Physics2DConfig config, CollisionEvents2D events)
+    {
+        _world = world;
+        _events = events;
+        _ppm = config.PixelsPerMeter;
+        _mpp = 1f / _ppm;
+        _subSteps = config.SubSteps;
+        _query = world.Query<RigidBody2D, Collider2D, Transform2D>();
+
+        var def = b2DefaultWorldDef();
+        def.gravity = ToMeters(config.Gravity);
+        _worldId = b2CreateWorld(def);
+    }
+
+    /// <summary>World gravity in px/s², +Y down.</summary>
+    public Vector2 Gravity
+    {
+        get => ToPixels(b2World_GetGravity(WorldId));
+        set => b2World_SetGravity(WorldId, ToMeters(value));
+    }
+
+    /// <summary>The pixels-per-meter scale from <see cref="Physics2DConfig.PixelsPerMeter"/>.</summary>
+    public float PixelsPerMeter => _ppm;
+
+    /// <summary>The number of live bodies.</summary>
+    public int BodyCount => _recordCount;
+
+    /// <summary>Whether <paramref name="entity"/> currently has a physics body.</summary>
+    public bool HasBody(Entity entity) =>
+        _recordByEntityId.TryGetValue(entity.Id, out var i) && IsSame(_records[i].Entity, entity);
+
+    /// <summary>The body's linear velocity in px/s.</summary>
+    public Vector2 GetVelocity(Entity entity) => ToPixels(b2Body_GetLinearVelocity(BodyOf(entity)));
+
+    /// <summary>Sets the body's linear velocity in px/s. Ignored for static bodies.</summary>
+    public void SetVelocity(Entity entity, Vector2 velocity) =>
+        b2Body_SetLinearVelocity(BodyOf(entity), ToMeters(velocity));
+
+    /// <summary>The body's angular velocity in radians/s (positive turns +X towards +Y, clockwise on screen).</summary>
+    public float GetAngularVelocity(Entity entity) => b2Body_GetAngularVelocity(BodyOf(entity));
+
+    /// <summary>Sets the body's angular velocity in radians/s. Ignored for static and fixed-rotation bodies.</summary>
+    public void SetAngularVelocity(Entity entity, float radiansPerSecond) =>
+        b2Body_SetAngularVelocity(BodyOf(entity), radiansPerSecond);
+
+    /// <summary>
+    /// Applies an instant impulse (kg·px/s) at a world <paramref name="point"/> in pixels, or at the center of
+    /// mass if null. Wakes the body. Only affects dynamic bodies.
+    /// </summary>
+    public void ApplyImpulse(Entity entity, Vector2 impulse, Vector2? point = null)
+    {
+        var body = BodyOf(entity);
+        if (point is { } p)
+            b2Body_ApplyLinearImpulse(body, ToMeters(impulse), ToMeters(p), true);
+        else
+            b2Body_ApplyLinearImpulseToCenter(body, ToMeters(impulse), true);
+    }
+
+    /// <summary>
+    /// Applies a force (kg·px/s²) for the next step, at a world <paramref name="point"/> in pixels, or at the center
+    /// of mass if null. Call it every fixed step for a continuous force. Wakes the body. Only affects dynamic bodies.
+    /// </summary>
+    public void ApplyForce(Entity entity, Vector2 force, Vector2? point = null)
+    {
+        var body = BodyOf(entity);
+        if (point is { } p)
+            b2Body_ApplyForce(body, ToMeters(force), ToMeters(p), true);
+        else
+            b2Body_ApplyForceToCenter(body, ToMeters(force), true);
+    }
+
+    /// <summary>Casts a ray against all colliders and returns the closest hit.</summary>
+    /// <param name="origin">Ray start in world pixels.</param>
+    /// <param name="direction">Ray direction; need not be normalized.</param>
+    /// <param name="distance">Ray length in pixels.</param>
+    /// <param name="mask">Only colliders whose <see cref="Collider2D.Category"/> intersects this mask are hit.</param>
+    /// <param name="hit">The closest hit, if any.</param>
+    /// <returns>True if something was hit.</returns>
+    /// <remarks>Triggers are ignored. A ray starting inside a collider doesn't hit that collider.</remarks>
+    public bool Raycast(Vector2 origin, Vector2 direction, float distance, uint mask, out RaycastHit2D hit)
+    {
+        hit = default;
+        var len = direction.Length();
+        if (!(len > 0f) || !(distance > 0f) || !float.IsFinite(len) || !float.IsFinite(distance))
+            return false;
+
+        _rayHit = false;
+        var translation = ToMeters(direction * (distance / len));
+        b2World_CastRay(WorldId, ToMeters(origin), translation, QueryFilter(mask), s_rayFcn, this);
+        if (!_rayHit || !_entityByShape.TryGetValue(ShapeKey(_rayShape), out var entity))
+            return false;
+
+        hit.Entity = entity;
+        hit.Point = ToPixels(_rayPoint);
+        hit.Normal = new Vector2(_rayNormal.X, _rayNormal.Y);
+        hit.Fraction = _rayFraction;
+        return true;
+    }
+
+    /// <summary>Casts a ray against colliders in every category. See <see cref="Raycast(Vector2, Vector2, float, uint, out RaycastHit2D)"/>.</summary>
+    public bool Raycast(Vector2 origin, Vector2 direction, float distance, out RaycastHit2D hit) =>
+        Raycast(origin, direction, distance, uint.MaxValue, out hit);
+
+    /// <summary>
+    /// Finds the entities whose colliders (triggers included) overlap a box, writing up to
+    /// <c>results.Length</c> of them.
+    /// </summary>
+    /// <param name="center">Box center in world pixels.</param>
+    /// <param name="size">Box full width x height in pixels.</param>
+    /// <param name="results">Receives the entities, in no particular order.</param>
+    /// <param name="rotation">Box rotation in radians.</param>
+    /// <param name="mask">Only colliders whose category intersects this mask are reported.</param>
+    /// <returns>The number of entities written.</returns>
+    public int OverlapBox(Vector2 center, Vector2 size, Span<Entity> results, float rotation = 0, uint mask = uint.MaxValue)
+    {
+        _overlapScratch.Clear();
+        RunOverlapBox(center, size, rotation, mask, _overlapScratch);
+        return CopyScratch(results);
+    }
+
+    /// <summary>
+    /// Clears <paramref name="results"/> and fills it with the entities whose colliders (triggers included)
+    /// overlap a box. See <see cref="OverlapBox(Vector2, Vector2, Span{Entity}, float, uint)"/>.
+    /// </summary>
+    /// <returns>The number of entities found.</returns>
+    public int OverlapBox(Vector2 center, Vector2 size, List<Entity> results, float rotation = 0, uint mask = uint.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        results.Clear();
+        RunOverlapBox(center, size, rotation, mask, results);
+        return results.Count;
+    }
+
+    /// <summary>
+    /// Finds the entities whose colliders (triggers included) overlap a circle, writing up to
+    /// <c>results.Length</c> of them.
+    /// </summary>
+    /// <param name="center">Circle center in world pixels.</param>
+    /// <param name="radius">Radius in pixels.</param>
+    /// <param name="results">Receives the entities, in no particular order.</param>
+    /// <param name="mask">Only colliders whose category intersects this mask are reported.</param>
+    /// <returns>The number of entities written.</returns>
+    public int OverlapCircle(Vector2 center, float radius, Span<Entity> results, uint mask = uint.MaxValue)
+    {
+        _overlapScratch.Clear();
+        RunOverlapCircle(center, radius, mask, _overlapScratch);
+        return CopyScratch(results);
+    }
+
+    /// <summary>
+    /// Clears <paramref name="results"/> and fills it with the entities whose colliders (triggers included)
+    /// overlap a circle. See <see cref="OverlapCircle(Vector2, float, Span{Entity}, uint)"/>.
+    /// </summary>
+    /// <returns>The number of entities found.</returns>
+    public int OverlapCircle(Vector2 center, float radius, List<Entity> results, uint mask = uint.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        results.Clear();
+        RunOverlapCircle(center, radius, mask, results);
+        return results.Count;
+    }
+
+    /// <summary>Destroys the simulation world. Called by the plugin on app shutdown.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        b2DestroyWorld(_worldId);
+        _worldId = default;
+        _recordCount = 0;
+        _recordByEntityId.Clear();
+        _entityByShape.Clear();
+        _retiredShapes.Clear();
+    }
+
+    // ---------------------------------------------------------------- step
+
+    /// <summary>Runs one full sync + step. Called by <see cref="Physics2DSystem"/> in FixedUpdate.</summary>
+    internal void Step(float dt)
+    {
+        if (_disposed) return;
+        _events.Clear();
+        _stamp++;
+
+        // 1 + 2: create bodies, apply changed settings, push edited transforms.
+        foreach (var chunk in _query.Chunks)
+        {
+            var bodies = chunk.Span1;
+            var colliders = chunk.Span2;
+            var transforms = chunk.Span3;
+            var entities = chunk.Entities;
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var entity = entities[i];
+                var index = FindRecord(entity);
+                if (index < 0)
+                {
+                    index = CreateRecord(entity, bodies[i], colliders[i], transforms[i]);
+                }
+                else
+                {
+                    ref var rec = ref _records[index];
+                    SyncSettings(ref rec, bodies[i], colliders[i]);
+                    ref readonly var t = ref transforms[i];
+                    if (t.Position != rec.SyncedPosition || t.Rotation != rec.SyncedRotation)
+                        PushTransform(ref rec, t);
+                }
+                _records[index].Stamp = _stamp;
+            }
+        }
+
+        // 1b: destroy bodies whose entity is gone or lost a component.
+        for (var i = _recordCount - 1; i >= 0; i--)
+        {
+            if (_records[i].Stamp != _stamp)
+                RemoveRecordAt(i);
+        }
+
+        // 3: step.
+        b2World_Step(_worldId, dt, _subSteps);
+
+        // 4: write moving bodies back.
+        for (var i = 0; i < _recordCount; i++)
+        {
+            ref var rec = ref _records[i];
+            if (rec.RigidBody.Type == BodyType2D.Static) continue;
+            WriteBack(ref rec);
+        }
+
+        // 5: events.
+        CollectEvents();
+        for (var i = 0; i < _retiredShapes.Count; i++)
+            _entityByShape.Remove(_retiredShapes[i]);
+        _retiredShapes.Clear();
+    }
+
+    private int FindRecord(Entity entity)
+    {
+        if (!_recordByEntityId.TryGetValue(entity.Id, out var index))
+            return -1;
+        if (IsSame(_records[index].Entity, entity))
+            return index;
+        // The id was recycled by a new entity before we noticed the old one was deleted.
+        RemoveRecordAt(index);
+        return -1;
+    }
+
+    private static bool IsSame(Entity a, Entity b) =>
+        a.Id == b.Id && a.Handle.Revision == b.Handle.Revision && a.Handle.Store == b.Handle.Store;
+
+    private B2BodyId BodyOf(Entity entity)
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(Physics2D));
+        if (!entity.IsAlive)
+            throw new InvalidOperationException("The entity is not alive.");
+        var index = FindRecord(entity);
+        if (index >= 0)
+            return _records[index].Body;
+        if (!entity.TryGet<RigidBody2D>(out var rb) || !entity.TryGet<Collider2D>(out var col) || !entity.TryGet<Transform2D>(out var t))
+            throw new InvalidOperationException(
+                $"Entity {entity.Id} has no physics body: it needs RigidBody2D, Collider2D and Transform2D.");
+        // Created ahead of the next step; that step's sync will mark it as still present.
+        index = CreateRecord(entity, rb, col, t);
+        _records[index].Stamp = _stamp;
+        return _records[index].Body;
+    }
+
+    private int CreateRecord(Entity entity, in RigidBody2D rb, in Collider2D col, in Transform2D t)
+    {
+        LocalToWorld(entity, t, out var worldPos, out var worldRot);
+
+        var def = b2DefaultBodyDef();
+        def.type = ToB2(rb.Type);
+        def.position = ToMeters(worldPos);
+        def.rotation = b2MakeRot(worldRot);
+        def.gravityScale = rb.GravityScale;
+        def.linearDamping = rb.LinearDamping;
+        def.angularDamping = rb.AngularDamping;
+        def.isBullet = rb.Bullet;
+        def.motionLocks = new B2MotionLocks(false, false, rb.FixedRotation);
+        def.userData = B2UserData.Signed(entity.Id);
+        var body = b2CreateBody(_worldId, def);
+
+        if (_recordCount == _records.Length)
+            Array.Resize(ref _records, _records.Length * 2);
+        var index = _recordCount++;
+        ref var rec = ref _records[index];
+        rec = new BodyRecord
+        {
+            Entity = entity,
+            Body = body,
+            RigidBody = rb,
+            Collider = col,
+            SyncedPosition = t.Position,
+            SyncedRotation = t.Rotation,
+        };
+        rec.Shape = CreateShape(body, col, entity);
+        _recordByEntityId[entity.Id] = index;
+        return index;
+    }
+
+    private void RemoveRecordAt(int index)
+    {
+        ref var rec = ref _records[index];
+        _retiredShapes.Add(ShapeKey(rec.Shape));
+        if (b2Body_IsValid(rec.Body))
+            b2DestroyBody(rec.Body);
+        _recordByEntityId.Remove(rec.Entity.Id);
+
+        var last = --_recordCount;
+        if (index != last)
+        {
+            _records[index] = _records[last];
+            _recordByEntityId[_records[index].Entity.Id] = index;
+        }
+        _records[last] = default;
+    }
+
+    private void SyncSettings(ref BodyRecord rec, in RigidBody2D rb, in Collider2D col)
+    {
+        if (!rec.RigidBody.SameAs(rb))
+        {
+            var old = rec.RigidBody;
+            if (old.Type != rb.Type) b2Body_SetType(rec.Body, ToB2(rb.Type));
+            if (!old.GravityScale.Equals(rb.GravityScale)) b2Body_SetGravityScale(rec.Body, rb.GravityScale);
+            if (!old.LinearDamping.Equals(rb.LinearDamping)) b2Body_SetLinearDamping(rec.Body, rb.LinearDamping);
+            if (!old.AngularDamping.Equals(rb.AngularDamping)) b2Body_SetAngularDamping(rec.Body, rb.AngularDamping);
+            if (old.Bullet != rb.Bullet) b2Body_SetBullet(rec.Body, rb.Bullet);
+            if (old.FixedRotation != rb.FixedRotation)
+                b2Body_SetMotionLocks(rec.Body, new B2MotionLocks(false, false, rb.FixedRotation));
+            rec.RigidBody = rb;
+        }
+        if (!rec.Collider.SameAs(col))
+        {
+            _retiredShapes.Add(ShapeKey(rec.Shape));
+            b2DestroyShape(rec.Shape, true);
+            rec.Shape = CreateShape(rec.Body, col, rec.Entity);
+            rec.Collider = col;
+        }
+    }
+
+    private B2ShapeId CreateShape(B2BodyId body, in Collider2D col, Entity entity)
+    {
+        var def = b2DefaultShapeDef();
+        def.density = col.Density;
+        def.material.friction = col.Friction;
+        def.material.restitution = col.Restitution;
+        def.isSensor = col.IsTrigger;
+        def.enableSensorEvents = true;
+        def.enableContactEvents = true;
+        def.filter.categoryBits = col.Category;
+        def.filter.maskBits = col.Mask;
+        def.userData = B2UserData.Signed(entity.Id);
+
+        var offset = ToMeters(col.Offset);
+        B2ShapeId shape;
+        switch (col.Shape)
+        {
+            case Shape2D.Circle:
+                shape = b2CreateCircleShape(body, def, new B2Circle(offset, MathF.Max(col.Radius * _mpp, MinExtent)));
+                break;
+            case Shape2D.Capsule:
+            {
+                var w = MathF.Max(col.Size.X * _mpp, 2 * MinExtent);
+                var h = MathF.Max(col.Size.Y * _mpp, 2 * MinExtent);
+                var r = MathF.Min(w, h) * 0.5f;
+                var half = MathF.Max(w, h) * 0.5f - r;
+                var axis = h > w ? new B2Vec2(0, half) : new B2Vec2(half, 0);
+                shape = b2CreateCapsuleShape(body, def, new B2Capsule(offset - axis, offset + axis, r));
+                break;
+            }
+            default:
+            {
+                var hw = MathF.Max(col.Size.X * 0.5f * _mpp, MinExtent);
+                var hh = MathF.Max(col.Size.Y * 0.5f * _mpp, MinExtent);
+                var box = b2MakeOffsetBox(hw, hh, offset, b2Rot_identity);
+                shape = b2CreatePolygonShape(body, def, box);
+                break;
+            }
+        }
+        _entityByShape[ShapeKey(shape)] = entity;
+        return shape;
+    }
+
+    private void PushTransform(ref BodyRecord rec, in Transform2D t)
+    {
+        LocalToWorld(rec.Entity, t, out var worldPos, out var worldRot);
+        b2Body_SetTransform(rec.Body, ToMeters(worldPos), b2MakeRot(worldRot));
+        if (rec.RigidBody.Type != BodyType2D.Static)
+            b2Body_SetAwake(rec.Body, true);
+        rec.SyncedPosition = t.Position;
+        rec.SyncedRotation = t.Rotation;
+    }
+
+    private void WriteBack(ref BodyRecord rec)
+    {
+        var xf = b2Body_GetTransform(rec.Body);
+        var worldPos = ToPixels(xf.p);
+        var worldRot = b2Rot_GetAngle(xf.q);
+
+        Vector2 pos;
+        float rot;
+        if (TryGetParentWorld(rec.Entity, out var parent, out var parentRot) && Matrix4x4.Invert(parent, out var inv))
+        {
+            pos = Vector2.Transform(worldPos, inv);
+            rot = worldRot - parentRot;
+        }
+        else
+        {
+            pos = worldPos;
+            rot = worldRot;
+        }
+        // Keep rotation continuous (Box2D reports [-pi, pi]) so interpolation doesn't spin the long way round.
+        rot = rec.SyncedRotation + WrapPi(rot - rec.SyncedRotation);
+
+        ref var t = ref rec.Entity.Get<Transform2D>();
+        t.Position = pos;
+        t.Rotation = rot;
+        rec.SyncedPosition = pos;
+        rec.SyncedRotation = rot;
+    }
+
+    private void CollectEvents()
+    {
+        var contacts = b2World_GetContactEvents(_worldId);
+        for (var i = 0; i < contacts.beginCount; i++)
+        {
+            ref readonly var e = ref contacts.beginEvents[i];
+            if (!_entityByShape.TryGetValue(ShapeKey(e.shapeIdA), out var a) ||
+                !_entityByShape.TryGetValue(ShapeKey(e.shapeIdB), out var b))
+                continue;
+            var normal = Vector2.Zero;
+            if (b2Contact_IsValid(e.contactId))
+            {
+                var n = b2Contact_GetData(e.contactId).manifold.normal;
+                normal = new Vector2(n.X, n.Y);
+            }
+            _events.BeginBuffer.Add(new ContactEvent2D(a, b, normal));
+        }
+        for (var i = 0; i < contacts.endCount; i++)
+        {
+            ref readonly var e = ref contacts.endEvents[i];
+            if (_entityByShape.TryGetValue(ShapeKey(e.shapeIdA), out var a) &&
+                _entityByShape.TryGetValue(ShapeKey(e.shapeIdB), out var b))
+                _events.EndBuffer.Add(new ContactEvent2D(a, b, Vector2.Zero));
+        }
+
+        var sensors = b2World_GetSensorEvents(_worldId);
+        for (var i = 0; i < sensors.beginCount; i++)
+        {
+            ref readonly var e = ref sensors.beginEvents[i];
+            if (_entityByShape.TryGetValue(ShapeKey(e.sensorShapeId), out var trigger) &&
+                _entityByShape.TryGetValue(ShapeKey(e.visitorShapeId), out var other))
+                _events.EnterBuffer.Add(new TriggerEvent2D(trigger, other));
+        }
+        for (var i = 0; i < sensors.endCount; i++)
+        {
+            ref readonly var e = ref sensors.endEvents[i];
+            if (_entityByShape.TryGetValue(ShapeKey(e.sensorShapeId), out var trigger) &&
+                _entityByShape.TryGetValue(ShapeKey(e.visitorShapeId), out var other))
+                _events.ExitBuffer.Add(new TriggerEvent2D(trigger, other));
+        }
+    }
+
+    // ---------------------------------------------------------------- queries
+
+    private void RunOverlapBox(Vector2 center, Vector2 size, float rotation, uint mask, List<Entity> target)
+    {
+        var hw = MathF.Max(MathF.Abs(size.X) * 0.5f * _mpp, MinExtent);
+        var hh = MathF.Max(MathF.Abs(size.Y) * 0.5f * _mpp, MinExtent);
+        Span<B2Vec2> corners = stackalloc B2Vec2[4];
+        corners[0] = new B2Vec2(-hw, -hh);
+        corners[1] = new B2Vec2(hw, -hh);
+        corners[2] = new B2Vec2(hw, hh);
+        corners[3] = new B2Vec2(-hw, hh);
+        var proxy = b2MakeOffsetProxy(corners, 4, 0f, ToMeters(center), b2MakeRot(rotation));
+        RunOverlap(ref proxy, mask, target);
+    }
+
+    private void RunOverlapCircle(Vector2 center, float radius, uint mask, List<Entity> target)
+    {
+        var proxy = b2MakeProxy(ToMeters(center), 1, MathF.Max(radius * _mpp, MinExtent));
+        RunOverlap(ref proxy, mask, target);
+    }
+
+    private void RunOverlap(ref B2ShapeProxy proxy, uint mask, List<Entity> target)
+    {
+        _overlapTarget = target;
+        try
+        {
+            b2World_OverlapShape(WorldId, ref proxy, QueryFilter(mask), s_overlapFcn, this);
+        }
+        finally
+        {
+            _overlapTarget = null;
+        }
+    }
+
+    private int CopyScratch(Span<Entity> results)
+    {
+        var n = Math.Min(results.Length, _overlapScratch.Count);
+        for (var i = 0; i < n; i++)
+            results[i] = _overlapScratch[i];
+        _overlapScratch.Clear();
+        return n;
+    }
+
+    private static bool OverlapCallback(B2ShapeId shapeId, object context)
+    {
+        var self = (Physics2D)context;
+        if (self._entityByShape.TryGetValue(ShapeKey(shapeId), out var entity))
+            self._overlapTarget!.Add(entity);
+        return true;
+    }
+
+    private static float RayCallback(B2ShapeId shapeId, B2Vec2 point, B2Vec2 normal, float fraction, object context)
+    {
+        if (b2Shape_IsSensor(shapeId))
+            return -1f; // skip triggers
+        var self = (Physics2D)context;
+        self._rayHit = true;
+        self._rayShape = shapeId;
+        self._rayPoint = point;
+        self._rayNormal = normal;
+        self._rayFraction = fraction;
+        return fraction; // clip to the closest hit so far
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private B2WorldId WorldId => _disposed ? throw new ObjectDisposedException(nameof(Physics2D)) : _worldId;
+
+    private static B2QueryFilter QueryFilter(uint mask) => new(ulong.MaxValue, mask);
+
+    private static ulong ShapeKey(B2ShapeId id) =>
+        ((ulong)(uint)id.index1 << 32) | ((ulong)id.world0 << 16) | id.generation;
+
+    private static B2BodyType ToB2(BodyType2D type) => type switch
+    {
+        BodyType2D.Dynamic => B2BodyType.b2_dynamicBody,
+        BodyType2D.Kinematic => B2BodyType.b2_kinematicBody,
+        _ => B2BodyType.b2_staticBody,
+    };
+
+    private B2Vec2 ToMeters(Vector2 px) => new(px.X * _mpp, px.Y * _mpp);
+
+    private Vector2 ToPixels(B2Vec2 m) => new(m.X * _ppm, m.Y * _ppm);
+
+    private static float WrapPi(float a) => MathF.IEEERemainder(a, MathF.Tau);
+
+    /// <summary>The parent's world matrix and rotation, if the entity has a parent with a <see cref="WorldMatrix"/>.</summary>
+    private static bool TryGetParentWorld(Entity entity, out Matrix4x4 matrix, out float rotation)
+    {
+        var parent = entity.Parent;
+        if (parent.IsAlive && parent.TryGet<WorldMatrix>(out var wm))
+        {
+            matrix = wm.Value;
+            rotation = MathF.Atan2(matrix.M12, matrix.M11);
+            return true;
+        }
+        matrix = default;
+        rotation = 0;
+        return false;
+    }
+
+    private static void LocalToWorld(Entity entity, in Transform2D t, out Vector2 position, out float rotation)
+    {
+        if (TryGetParentWorld(entity, out var parent, out var parentRot))
+        {
+            position = Vector2.Transform(t.Position, parent);
+            rotation = t.Rotation + parentRot;
+        }
+        else
+        {
+            position = t.Position;
+            rotation = t.Rotation;
+        }
+    }
+}
