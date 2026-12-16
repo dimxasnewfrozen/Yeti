@@ -6,7 +6,12 @@ namespace Yeti.Graphics;
 /// Draws a texture (or part of one) at the entity's <c>Transform2D</c>, rotated and scaled with it. Sprites with the
 /// same texture are batched together.
 /// </summary>
-/// <remarks>Create it with a constructor: <c>default(Sprite)</c> has a transparent tint and draws nothing.</remarks>
+/// <remarks>
+/// <para>Create it with a constructor: <c>default(Sprite)</c> has a transparent tint and draws nothing.</para>
+/// <para>To mirror, use <see cref="FlipX"/>/<see cref="FlipY"/>, not a negative <c>Transform2D.Scale</c>: renderers use
+/// the scale's magnitude, so a negative X scale draws as a 180 degree rotation (upside down) and a negative Y scale is
+/// ignored. The same applies to <see cref="RectShape"/>, <see cref="CircleShape"/> and <see cref="Text2D"/>.</para>
+/// </remarks>
 public struct Sprite : IComponent
 {
     /// <summary>The texture to draw from.</summary>
