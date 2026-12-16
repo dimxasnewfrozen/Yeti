@@ -125,4 +125,9 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
   - LiteNetLib runs in manual mode on the game thread.
   - Latency and packet-loss simulation is Yeti-side, because LiteNetLib's is compiled out of its release package.
   - `HeadlessRunner` exits cleanly on SIGTERM as well as Ctrl+C.
+- **Phase 2 notes:**
+  - Unreliable snapshots are split into parts by NetId range, and each part applies on its own; a part too big for one packet goes reliably.
+  - Snapshots are deltas against each client's last acknowledged snapshot, with 32 kept as history.
+  - Interpolation renders at `ServerTick − (Rtt/2 + InterpolationDelay)·FixedHz`, slew-limited; the delay counts from when the state arrives. It extrapolates for at most `MaxExtrapolation`, then holds.
+  - The server applies the oldest unapplied input command each tick, repeating the last one when nothing new has arrived and skipping when more than `MaxBuffered` are waiting.
 - **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.
