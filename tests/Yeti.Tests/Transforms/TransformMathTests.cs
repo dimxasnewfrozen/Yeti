@@ -55,6 +55,25 @@ public class TransformMathTests
     }
 
     [Fact]
+    public void Transform2D_hand_built_matrix_matches_composition()
+    {
+        var rng = new Random(1234);
+        float Next(float range) => (float)(rng.NextDouble() * 2 - 1) * range;
+        for (var i = 0; i < 200; i++)
+        {
+            var t = new Transform2D(new Vector2(Next(1000), Next(1000)), Next(4 * MathF.PI), new Vector2(Next(10), Next(10)));
+            var expected = Matrix4x4.CreateScale(t.Scale.X, t.Scale.Y, 1f)
+                * Matrix4x4.CreateRotationZ(t.Rotation)
+                * Matrix4x4.CreateTranslation(t.Position.X, t.Position.Y, 0f);
+            var actual = t.ToMatrix();
+            for (var r = 0; r < 4; r++)
+                for (var c = 0; c < 4; c++)
+                    Assert.True(MathF.Abs(expected[r, c] - actual[r, c]) <= 1e-5f * MathF.Max(1f, MathF.Abs(expected[r, c])),
+                        $"{t}: M{r + 1}{c + 1} expected {expected[r, c]}, got {actual[r, c]}");
+        }
+    }
+
+    [Fact]
     public void Transform3D_matrix_matches_components()
     {
         var rot = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
