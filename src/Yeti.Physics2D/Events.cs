@@ -41,7 +41,7 @@ public readonly struct TriggerEvent2D
     }
 }
 
-/// <summary>The closest hit of <see cref="Physics2D.Raycast(Vector2, Vector2, float, uint, out RaycastHit2D)"/>.</summary>
+/// <summary>The closest hit of <see cref="PhysicsWorld2D.Raycast(Vector2, Vector2, float, uint, out RaycastHit2D)"/>.</summary>
 public struct RaycastHit2D
 {
     /// <summary>The entity hit.</summary>

@@ -1,7 +1,7 @@
 namespace Yeti.Physics2D;
 
 /// <summary>
-/// Adds 2D rigid-body physics: the <see cref="Physics2D"/> and <see cref="CollisionEvents2D"/> resources and a
+/// Adds 2D rigid-body physics: the <see cref="PhysicsWorld2D"/> and <see cref="CollisionEvents2D"/> resources and a
 /// <see cref="Phase.FixedUpdate"/> system that syncs <see cref="RigidBody2D"/>/<see cref="Collider2D"/> entities
 /// with the simulation and steps it with the fixed delta. Headless; runs on servers.
 /// </summary>
@@ -48,17 +48,17 @@ public sealed class Physics2DPlugin : IPlugin
     /// <inheritdoc />
     public void Build(App app)
     {
-        if (app.Resources.Contains<Physics2D>())
+        if (app.Resources.Contains<PhysicsWorld2D>())
             throw new InvalidOperationException("Physics2DPlugin was already added.");
         var events = app.Resources.Insert(new CollisionEvents2D());
-        var physics = app.Resources.Insert(new Physics2D(app.World, _config, events));
+        var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, _config, events));
         app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics));
         app.OnShutdown(_ => physics.Dispose());
     }
 }
 
 /// <summary>Runs the physics sync and step once per fixed update.</summary>
-internal sealed class Physics2DSystem(Physics2D physics) : GameSystem
+internal sealed class Physics2DSystem(PhysicsWorld2D physics) : GameSystem
 {
     protected override void OnUpdate() => physics.Step(Delta);
 }

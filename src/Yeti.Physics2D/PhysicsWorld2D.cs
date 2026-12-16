@@ -14,7 +14,7 @@ namespace Yeti.Physics2D;
 
 /// <summary>
 /// The 2D physics world: velocities, forces, raycasts and overlap queries. A resource added by
-/// <see cref="Physics2DPlugin"/>; get it with <c>app.Resources.Get&lt;Physics2D&gt;()</c>.
+/// <see cref="Physics2DPlugin"/>; get it with <c>app.Resources.Get&lt;PhysicsWorld2D&gt;()</c>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -35,7 +35,7 @@ namespace Yeti.Physics2D;
 /// three components.
 /// </para>
 /// </remarks>
-public sealed class Physics2D : IDisposable
+public sealed class PhysicsWorld2D : IDisposable
 {
     private const float MinExtent = 0.001f; // meters; Box2D asserts on degenerate shapes
 
@@ -78,7 +78,7 @@ public sealed class Physics2D : IDisposable
         public int Stamp;
     }
 
-    internal Physics2D(World world, Physics2DConfig config, CollisionEvents2D events)
+    internal PhysicsWorld2D(World world, Physics2DConfig config, CollisionEvents2D events)
     {
         _world = world;
         _events = events;
@@ -330,7 +330,7 @@ public sealed class Physics2D : IDisposable
 
     private B2BodyId BodyOf(Entity entity)
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(Physics2D));
+        if (_disposed) throw new ObjectDisposedException(nameof(PhysicsWorld2D));
         if (!entity.IsAlive)
             throw new InvalidOperationException("The entity is not alive.");
         var index = FindRecord(entity);
@@ -587,7 +587,7 @@ public sealed class Physics2D : IDisposable
 
     private static bool OverlapCallback(B2ShapeId shapeId, object context)
     {
-        var self = (Physics2D)context;
+        var self = (PhysicsWorld2D)context;
         if (self._entityByShape.TryGetValue(ShapeKey(shapeId), out var entity))
             self._overlapTarget!.Add(entity);
         return true;
@@ -597,7 +597,7 @@ public sealed class Physics2D : IDisposable
     {
         if (b2Shape_IsSensor(shapeId))
             return -1f; // skip triggers
-        var self = (Physics2D)context;
+        var self = (PhysicsWorld2D)context;
         self._rayHit = true;
         self._rayShape = shapeId;
         self._rayPoint = point;
@@ -608,7 +608,7 @@ public sealed class Physics2D : IDisposable
 
     // ---------------------------------------------------------------- helpers
 
-    private B2WorldId WorldId => _disposed ? throw new ObjectDisposedException(nameof(Physics2D)) : _worldId;
+    private B2WorldId WorldId => _disposed ? throw new ObjectDisposedException(nameof(PhysicsWorld2D)) : _worldId;
 
     private static B2QueryFilter QueryFilter(uint mask) => new(ulong.MaxValue, mask);
 

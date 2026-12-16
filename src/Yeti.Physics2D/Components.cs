@@ -9,7 +9,7 @@ public enum BodyType2D
     Static,
 
     /// <summary>
-    /// Moved by its velocity (<see cref="Physics2D.SetVelocity"/>), not by forces or collisions. Pushes dynamic
+    /// Moved by its velocity (<see cref="PhysicsWorld2D.SetVelocity"/>), not by forces or collisions. Pushes dynamic
     /// bodies. Writing its <see cref="Transforms.Transform2D"/> teleports it.
     /// </summary>
     Kinematic,
