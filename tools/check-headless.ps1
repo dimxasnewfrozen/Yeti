@@ -27,7 +27,9 @@ if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $headless = @(
     'src/Yeti.Core/Yeti.Core.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
-    'samples/Bounce.Server/Bounce.Server.csproj'
+    'samples/Bounce.Server/Bounce.Server.csproj',
+    'samples/Platformer.Shared/Platformer.Shared.csproj',
+    'samples/Platformer.Server/Platformer.Server.csproj'
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')

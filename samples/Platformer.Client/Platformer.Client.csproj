@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Platformer.Shared/Platformer.Shared.csproj" />
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- The editor/debug overlay is only referenced in Debug builds. -->
+    <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The images; the map and tileset come with Platformer.Shared. -->
+    <None Include="assets/*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

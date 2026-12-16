@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gameplay shared by client and server: Core + Physics2D + Tiled, no graphics. -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Tiled/Yeti.Tiled.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Map data lives next to the art in Platformer.Client/assets (so Tiled finds tiles.png); the server needs only these two. -->
+    <None Include="../Platformer.Client/assets/level.tmj" Link="assets/level.tmj" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Platformer.Client/assets/tiles.tsj" Link="assets/tiles.tsj" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

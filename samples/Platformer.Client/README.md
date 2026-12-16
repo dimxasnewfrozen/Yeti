@@ -1,0 +1,36 @@
+# Platformer sample
+
+A small side-scroller showing Yeti's M2 features: a Tiled map, 2D physics, sprites and animation, and a following camera.
+
+## Run
+
+```sh
+dotnet run --project samples/Platformer.Client                    # play
+dotnet run --project samples/Platformer.Server -- --ticks 300     # headless: logs tick, coins and player position
+(cd samples/Platformer.Client && dotnet run -- --smoke 3)        # writes platformer-smoke.png and exits
+```
+
+Controls: A/D or arrows to run, Space/W/Up to jump (hold for a higher jump). On a gamepad, use the left stick and the bottom face button (Xbox A). F1 toggles the debug overlay in Debug builds.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `../Platformer.Shared/` | Gameplay, which runs on both client and server: loading the map, colliders, player movement, coins, respawn |
+| `Program.cs` | Client presentation: sprites, coin bobbing, camera, HUD |
+| `../Platformer.Server/` | Headless server with the same gameplay |
+| `assets/level.tmj`, `assets/tiles.tsj` | The map and its tileset. Platformer.Shared copies these to the output, so the server gets them too |
+| `assets/*.png` | Art made by `art-src/generate.py` (Python stdlib only). Re-run it after you edit the script |
+
+## Editing the map in Tiled
+
+Open `assets/level.tmj` in [Tiled](https://www.mapeditor.org/) 1.10 or later. Keep the layer and object names, because the code looks them up by name:
+
+- **decor**: tiles drawn behind everything, with no collision.
+- **solid**: every tile on this layer collides. Neighbouring tiles are merged into a few static boxes (`TileMap.BuildCollisionRects`).
+- **foreground**: tiles drawn in front of the player, with no collision.
+- **objects**:
+  - one point named `spawn`, which is where the player starts and respawns after falling off the map;
+  - points of class `coin`, as many as you like. The HUD counts them.
+
+Save the map and `dotnet run` the game again; the build copies the updated map into the output. The tileset (`tiles.tsj`) has 8 tiles, in this order: grass, dirt, brick, plank, bush, flower, grass tuft, cloud.

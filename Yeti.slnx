@@ -10,6 +10,9 @@
     <Project Path="samples/Bounce.Shared/Bounce.Shared.csproj" />
     <Project Path="samples/Bounce.Client/Bounce.Client.csproj" />
     <Project Path="samples/Bounce.Server/Bounce.Server.csproj" />
+    <Project Path="samples/Platformer.Shared/Platformer.Shared.csproj" />
+    <Project Path="samples/Platformer.Client/Platformer.Client.csproj" />
+    <Project Path="samples/Platformer.Server/Platformer.Server.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Yeti.Benchmarks/Yeti.Benchmarks.csproj" />
