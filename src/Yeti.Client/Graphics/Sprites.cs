@@ -205,6 +205,11 @@ public sealed class SpriteAnimations
 /// <see cref="Time"/> and sets <see cref="Sprite.Source"/>. Presentation only; it runs at the end of
 /// <see cref="Phase.Update"/> on scaled time, so it pauses with the game.
 /// </summary>
+/// <remarks>
+/// Not saved in scenes: <see cref="SpriteClip"/>s are registered in code at runtime, so their ids mean nothing in
+/// another run. Add the animator after spawning a prefab.
+/// </remarks>
+[Yeti.Scenes.Transient]
 public struct SpriteAnimator : IComponent
 {
     /// <summary>The clip playing.</summary>

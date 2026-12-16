@@ -90,3 +90,10 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - All of them go through Core's `AssetServer`: paths relative to the asset root, a two-stage loader (decode on a worker, then finish on the main thread for GPU uploads), load states, refcounts and pins, a per-frame event span, and Debug hot reload. The asset swaps in under the same id, and dependencies are tracked.
 - **Lifetime:** `Load` and `LoadNow` each add a reference. Ids are never reused. `Dispose` doesn't unload assets.
 - **Scenes:** handles implement `IAssetHandle<TSelf>`, so scenes save them as paths. Procedural built-ins use virtual `yeti:` paths, e.g. `yeti:mesh/cube?size=1`.
+
+**D-022: Scenes and prefabs** (2026-12-16, M4)
+- **Format:** versioned JSON (`*.scene.json`), loaded through `AssetServer`, so scenes get caching, refcounts and hot reload. Spawning copies a template parsed once, so every scene works as a prefab.
+- **What's saved:** all `IComponent`s and `ITag`s, named by `[SceneName]` or the full type name; `[Transient]` excludes a type. Asset handles are saved as paths relative to the asset root, and `Entity` fields as scene-local ids that are remapped on spawn.
+- **Unknown names** are skipped and logged once, so servers can load scenes saved by clients.
+- **Spawned instances don't track their scene:** a hot reload only affects later spawns.
+- **Not saved:** `WorldMatrix` and `RenderMatrix` are transient. `PreviousTransform*` is saved as a marker and reset on spawn. `SpriteAnimator` is transient, because clip ids exist only at runtime; saving clips by name is a follow-up.
