@@ -1,6 +1,7 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Assets;
 using Yeti.Tiled;
 using Yeti.Transforms;
 using RlColor = Raylib_cs.Color;
@@ -193,7 +194,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
                     if (shown.Missing) continue;
                 }
 
-                var texture = _textures.Native(shown.TextureId);
+                var texture = _textures.Resolve(shown.TextureId); // per draw, so hot reloads apply; the missing texture while failed
                 if (texture.Id == 0) continue;
                 DrawTile(texture, shown.Source, tile, set.Tileset.TileOffset, item, x, y, cell);
             }
@@ -262,9 +263,11 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
 
     /// <summary>
     /// Whether a cached tile points at a texture that has since been unloaded (<see cref="Textures.Unload"/>). Such
-    /// entries are resolved again, which reloads the image through <see cref="Textures.Load"/> and picks up the new id.
+    /// entries are resolved again, which loads the image again under the same id. The cache holds only the asset id
+    /// and the tileset's source rectangle, and resolves the GPU texture through the asset server on every draw, so a
+    /// hot reload of the image needs nothing here; a reload of the map itself replaces the whole map cache.
     /// </summary>
-    private bool IsStale(in TileInfo info) => !info.Missing && _textures.Native(info.TextureId).Id == 0;
+    private bool IsStale(in TileInfo info) => !info.Missing && _textures.Assets.GetState(info.TextureId) == LoadState.NotLoaded;
 
     private static TileInfo _missing = new() { Ready = true, Missing = true };
 
@@ -279,10 +282,13 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         {
             info.TextureId = path.Length > 0 ? _textures.Load(path).Id : 0;
         }
-        catch (Exception e) when (e is FileNotFoundException or InvalidDataException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or InvalidDataException or NotSupportedException)
         {
+            // Keep the failed asset referenced: it draws as the missing texture, and hot reload retries it when the
+            // file is fixed.
             _app.Log.LogWarning("Could not load tile image {Path}: {Reason}", path, e.Message);
-            info.TextureId = 0;
+            info.TextureId = _textures.Assets.TryGetId<TextureAsset>(path, out var failed) ? failed : 0;
+            if (info.TextureId != 0) _textures.Assets.AddRef(info.TextureId);
         }
         if (info.TextureId == 0) { info.Missing = true; return info; }
 

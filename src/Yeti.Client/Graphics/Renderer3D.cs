@@ -243,8 +243,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
 
     private void Add(RenderQueue3D queue, in Matrix4x4 m, in MeshRenderer r, int layer)
     {
-        if (r.Material.Albedo.A == 0 || !_meshes.IsLoaded(r.Mesh)) return;
-        var bounds = _meshes.Bounds(r.Mesh.Id);
+        if (r.Material.Albedo.A == 0 || !_meshes.TryGet(r.Mesh.Id, out _, out var bounds)) return;
         var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material });
         var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((ulong)((uint)r.Material.Texture.Id & 0xFFFFF) << 37)
                     | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 17);
@@ -257,9 +256,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         foreach (ref readonly var item in run)
         {
             ref readonly var p = ref Payload(item.Payload);
-            var mesh = _meshes.Native(p.Mesh);
-            if (mesh.VaoId == 0) continue;
-            var texture = p.Material.Texture.IsValid ? _textures.Native(p.Material.Texture.Id) : default;
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out _)) continue;
+            var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             _shader.SetSurface(p.Material.Emissive, p.Material.Unlit);
             var material = _shader.Material(p.Material.Albedo.ToRaylib(), texture);
             Raylib.DrawMesh(mesh, material, p.Transform);
@@ -310,10 +308,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
 
     private void Add(RenderQueue3D queue, in Matrix4x4 m, in ModelRenderer r, int layer)
     {
-        if (r.Tint.A == 0 || !_models.IsLoaded(r.Model)) return;
         var id = r.Model.Id;
-        var bounds = _models.Bounds(id);
-        var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(_models.Transform(id) * m), Model = id, Tint = r.Tint });
+        if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;
+        var bounds = model.Bounds;
+        var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint });
         queue.Add(Id, payload, layer, (ulong)((uint)id & 0xFFFFF) << 37, r.Tint.A < 255,
             Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m));
     }
@@ -324,7 +322,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         foreach (ref readonly var item in run)
         {
             ref readonly var p = ref Payload(item.Payload);
-            var model = _models.Native(p.Model);
+            if (!_models.TryGet(p.Model, out var asset)) continue;
+            var model = asset.Native;
             for (var i = 0; i < model.MeshCount; i++)
             {
                 var index = model.MeshMaterial != null ? model.MeshMaterial[i] : 0;

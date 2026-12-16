@@ -51,7 +51,9 @@ public struct Sprite : IComponent
 }
 
 /// <summary>Slices a texture laid out as a grid of equal frames (a sprite sheet or atlas).</summary>
-/// <remarks>Frames are numbered row by row from the top-left, starting at 0.</remarks>
+/// <remarks>Frames are numbered row by row from the top-left, starting at 0. The grid is sized from the handle's
+/// <see cref="Texture.Width"/> and <see cref="Texture.Height"/>, so make sheets from <see cref="Textures.Load"/> handles,
+/// not from <see cref="Textures.LoadAsync"/> ones (whose size is 0).</remarks>
 public readonly struct SpriteSheet
 {
     /// <summary>Creates a sheet over <paramref name="texture"/> with frames of <paramref name="frameWidth"/> x <paramref name="frameHeight"/> pixels.</summary>
