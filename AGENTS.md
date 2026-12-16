@@ -7,7 +7,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 - **What it is:** Yeti, a C# game engine using an entity component system (ECS), shipped as NuGet packages. The architecture is in `docs/DESIGN.md`, the plan in `docs/ROADMAP.md`, and settled choices in `docs/DECISIONS.md`.
 - **Platform:** .NET 10 (`net10.0`). This machine's SDK may be newer; `global.json` rolls forward. Tests run on xUnit v3 via Microsoft.Testing.Platform.
 - **Targets:** Windows and Linux. Dedicated servers run headless on Linux.
-- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, and System.Numerics. Box2D.NET, DotTiled and BepuPhysics v2 (D-020). Planned: LiteNetLib. The full list is the stack table in `docs/DESIGN.md`.
+- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, System.Numerics, System.Text.Json, Box2D.NET, DotTiled and BepuPhysics v2 (D-020). LiteNetLib arrives in M5. The full list is the stack table in `docs/DESIGN.md`.
 
 ## Where things go
 
@@ -55,9 +55,10 @@ Run these from the repo root. Nothing is done until the relevant ones pass.
 ```sh
 dotnet build Yeti.slnx                                   # 0 warnings, 0 errors (warnings are errors)
 dotnet test                                              # all tests pass
-dotnet run --project samples/Bounce.Server -- --ticks 120   # headless smoke: exits cleanly after 120 ticks
-(cd samples/Bounce.Client && dotnet run -- --smoke 3)     # Windows with a display: writes bounce-smoke.png in the working directory; look at it
-pwsh tools/check-headless.ps1                            # server-side projects have no graphics deps (Windows PowerShell: powershell -ExecutionPolicy Bypass -File ...)
+dotnet run --project samples/Bounce.Server -- --ticks 120       # headless smoke (also Platformer.Server, Sandbox3D.Server)
+(cd samples/Bounce.Client && dotnet run -- --smoke 3)         # Windows with a display: writes <sample>-smoke.png in the working directory; look at it
+pwsh tools/check-headless.ps1                                # server-side projects have no graphics deps
+pwsh tools/check-sdk-boundary.ps1                            # samples use no backend library (Windows PowerShell: powershell -ExecutionPolicy Bypass -File ...)
 dotnet pack -c Release                                   # engine packages build
 ```
 

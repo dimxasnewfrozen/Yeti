@@ -1,17 +1,27 @@
 # Yeti
 
-Yeti is a 2D and 3D game engine for C#/.NET 10 that uses an entity component system (ECS). It's an SDK: games use only `Yeti.*` APIs, while [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) and [raylib](https://www.raylib.com/) do the work underneath. It supports headless dedicated servers on Windows and Linux.
+Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component system (ECS). It's an **SDK**: games use only `Yeti.*` APIs, while proven open-source libraries do the work underneath:
+- [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) for the ECS
+- [raylib](https://www.raylib.com/) for the window, rendering and input
+- [Box2D.NET](https://github.com/ikpil/Box2D.NET) and [BepuPhysics v2](https://github.com/bepu/bepuphysics2) for physics
+- [DotTiled](https://github.com/dcronqvist/DotTiled) for Tiled maps
 
-See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and roadmap.
+The same game code runs in a window or as a **headless dedicated server** on Windows and Linux.
+
+- Architecture: [docs/DESIGN.md](docs/DESIGN.md)
+- Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
+- Decisions: [docs/DECISIONS.md](docs/DECISIONS.md)
+- Contributor and agent rules: [AGENTS.md](AGENTS.md)
 
 ## Packages
 
 | Package | What | Servers? |
 |---|---|---|
-| `Yeti.Core` | ECS world, app loop, phases, fixed timestep, plugins | ✅ |
-| `Yeti.Physics2D` | 2D rigid bodies, colliders, contacts, raycasts | ✅ |
+| `Yeti.Core` | ECS (`World`, `Entity`, queries, systems), app loop and phases, fixed timestep, transforms and hierarchy, input actions, asset server (async, refcounted, hot reload), scenes and prefabs (JSON) | ✅ |
+| `Yeti.Physics2D` | 2D rigid bodies, colliders, triggers, contacts, raycasts (pixels, y-down) | ✅ |
+| `Yeti.Physics3D` | 3D rigid bodies, colliders, triggers, contacts, raycasts (meters, y-up) | ✅ |
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
-| `Yeti.Client` | window, cameras, shapes, sprites, animation, text, tilemaps, input | ❌ |
+| `Yeti.Client` | window; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models and lighting; debug `Draw`; textures, fonts and models; keyboard, mouse and gamepad | ❌ |
 | `Yeti.Editor` | debug overlay and tooling (Debug builds) | ❌ |
 
 ## Hello Yeti
@@ -19,6 +29,8 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and roadmap.
 ```csharp
 using Yeti;
 using Yeti.Client;
+using Yeti.Graphics;
+using Yeti.Transforms;
 
 var app = new App(new AppConfig { Name = "My Game" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
@@ -29,23 +41,44 @@ class MyGamePlugin : IPlugin
 {
     public void Build(App app)
     {
-        app.AddSystem(Phase.FixedUpdate, new MovementSystem());   // a Yeti QuerySystem<...>
-        app.OnStartup(a => a.World.CreateEntity(new Transform2D(new(100, 100))));
+        app.AddSystem(Phase.FixedUpdate, new SpinSystem());
+        app.OnStartup(a => a.World.CreateEntity(
+            new Transform2D(new(640, 360)),
+            new RectShape(new(80, 80), Color.SkyBlue)));
+    }
+}
+
+class SpinSystem : QuerySystem<Transform2D>
+{
+    protected override void OnUpdate()
+    {
+        foreach (var chunk in Query.Chunks)
+            foreach (ref var t in chunk.Span1) t.Rotation += 2f * Delta;
     }
 }
 ```
 
-To run the same game as a dedicated server, leave out `ClientPlugin`. The app then runs headless.
+To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and any rendering components). The app then runs headless.
+
+## Samples
+
+| Sample | Shows |
+|---|---|
+| `samples/Bounce.*` | ECS basics, hierarchy (orbiting moons), input actions, pause, time scale and step |
+| `samples/Platformer.*` | Tiled map, 2D physics, sprites and animation, follow camera, coin prefab, hot reload |
+| `samples/Sandbox3D.*` | 3D rendering and lighting, BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9) |
+
+Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server`.
 
 ## Build and run
 
 ```sh
 dotnet build
 dotnet test
-dotnet run --project samples/Bounce.Client               # windowed; F1 toggles the debug overlay
-dotnet run --project samples/Bounce.Server               # headless server; Ctrl+C to stop
-dotnet run --project samples/Platformer.Client           # 2D platformer: Tiled map, physics, sprites, camera
+dotnet run --project samples/Platformer.Client           # windowed; F1 toggles the debug overlay
+dotnet run --project samples/Platformer.Server           # same game, headless; Ctrl+C to stop
+dotnet run --project samples/Sandbox3D.Client
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg
 ```
 
-The .NET 10 SDK or newer is required.
+This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu.

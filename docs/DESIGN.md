@@ -10,12 +10,14 @@ We build on standard open-source libraries wherever one fits, and only write eng
 ## Packages
 
 ```
-Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, transforms,
-                 time, input actions, Color/Rect, resources, logging                  (no graphics)
+Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, SystemOrder,
+                 transforms, time, input actions, AssetServer, scenes/prefabs,
+                 Color/Rect, resources, logging                                       (no graphics)
   ├── Yeti.Tiled       Tiled maps: headless map data, spawning, collision rects  (client + server)
   ├── Yeti.Physics2D   2D rigid bodies, colliders, events, queries               (client + server)
-  ├── Yeti.Client      window, cameras, shapes, sprites, animation, text, tile
-  │     │              rendering, Draw API, input backend   (client only; references Yeti.Tiled)
+  ├── Yeti.Client      window, 2D/3D cameras, shapes, sprites, animation, text, tile
+  │     │              rendering, meshes/models/lighting, Draw API, GPU asset loaders,
+  │     │              input backend                    (client only; references Yeti.Tiled)
   │     └── Yeti.Editor   debug overlay and editor tooling                      (Debug builds only)
   ├── Yeti.Net         transport, replication                         (planned; client + server)
   └── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
@@ -40,13 +42,13 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | ECS | [Friflo.Engine.ECS](https://github.com/friflo/Friflo.Engine.ECS) | MIT | Core |
 | Math | System.Numerics | MIT | Core |
 | Logging | Microsoft.Extensions.Logging | MIT | Core |
-| Serialization | System.Text.Json (source-generated) | MIT | Core *(M4)* |
+| Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
 | Window, rendering, input, audio | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Client |
 | Editor UI | ImGui.NET + [rlImGui-cs](https://github.com/raylib-extras/rlImGui-cs) | MIT / zlib | Editor |
-| Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net *(planned)* |
-| 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D *(planned)* |
+| Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net *(M5)* |
+| 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |
 | 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
-| Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | *(planned)* |
+| Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | Tiled |
 | Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | *(planned)* |
 | Tests | xUnit v3 on Microsoft.Testing.Platform | Apache-2.0 | tests |
 | Benchmarks | [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) | MIT | benchmarks (dev only) |
@@ -82,12 +84,14 @@ Render():    Render → RenderUI                       (only rendering runners c
 
 ## ECS conventions
 
-- Components are `struct`s implementing `IComponent`. They hold plain data, with no references to engine services and no graphics types in shared code. For example, a color is a packed `uint`, not `Raylib_cs.Color`.
+- Components are `struct`s implementing `IComponent`. They hold plain data, with no references to engine services and no graphics types in shared code. Use Yeti's own types (`Yeti.Color`, `Yeti.Rect`, asset handles), never a backend library's (D-012).
 - Systems hold the logic. They get the resources they need through their constructor.
 - Resources are app-wide singletons (`Time`, `World`, config objects, asset caches), keyed by type.
 - **Naming:** Friflo includes its own `Position`, `Rotation`, `Scale3` and `Transform` (3D) components. Yeti's own types are named so they can't clash, e.g. `Transform2D` and `Transform3D`.
 
-## Planned designs
+## Feature designs
+
+Each section says which milestone built it; anything not marked built is still planned.
 
 ### Transforms and hierarchy (built in M1, `Yeti.Transforms`)
 - **Components:**
@@ -181,8 +185,9 @@ Render():    Render → RenderUI                       (only rendering runners c
 
 ## Distribution
 
-- **Repo:** private Git repo. `dotnet pack` writes packages to `artifacts/packages`.
-- **Sharing packages:** to start, a local folder feed or GitHub Packages (private).
+- **Repo:** https://github.com/dimxasnewfrozen/Yeti. Milestone branches `m<n>-<slug>` merge to `main` after the human approves.
+- **CI:** GitHub Actions on `windows-latest` and `ubuntu-latest`, for pushes to `main` and for pull requests. It runs the build, the tests, the headless and SDK-boundary checks, headless server smoke runs and `dotnet pack`.
+- **Packages:** `dotnet pack` writes them to `artifacts/packages`, and CI uploads them as artifacts. To share them: a local folder feed, or GitHub Packages.
 - **Versioning:** SemVer. Once the API settles, the public surface is tracked with `Microsoft.CodeAnalysis.PublicApiAnalyzers`.
 - **While the engine is under active development**, games can use a `ProjectReference` to the engine source instead of the package.
 
