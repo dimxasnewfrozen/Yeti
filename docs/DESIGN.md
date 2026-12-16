@@ -163,15 +163,21 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Collision:** `BuildCollisionRects` merges solid tiles into rectangles, which games turn into colliders.
 - **Limits:** only orthogonal, finite maps are supported.
 
-### Assets
-- Assets are typed handles (`Handle<Texture>`, `Handle<Model>`) into reference-counted caches.
-- Debug builds hot-reload assets when files change.
-- The engine's own assets (default font, missing-texture image) are embedded resources inside the packages.
-- Servers only load data assets (scenes, tilemaps, collision), never GPU assets.
+### Assets (built in M4, `Yeti.Assets`, D-021)
+- **Handles:** games use typed handle structs (`Texture`, `Font`, `Model`, `Mesh`, `TileMapHandle`, `SceneHandle`), each implementing `IAssetHandle<T>`. Behind them is one `AssetServer`, a built-in resource.
+- **Paths** are relative to `AssetConfig.Root` (default `<bin>/assets`). Virtual `yeti:` paths, e.g. `yeti:mesh/cube?size=1`, are built from the path itself rather than a file.
+- **Loading** has two stages: `LoadOnWorker` decodes on the thread pool, then `FinishOnMainThread` runs in `First` under a per-frame budget for GPU uploads. `Load` is async and `LoadNow` synchronous; both add a reference. `Release`/`Pin` control unloading, and ids are never reused.
+- **Events:** a per-frame `AssetServer.Events` span reports Loaded/Failed/Reloaded.
+- **Hot reload** (on in Debug): a watcher on Root reloads a changed asset and anything that depends on it, and swaps the result in under the same id. A failed reload keeps the old version.
+- **Missing assets:** a missing or loading texture draws as a magenta checker.
+- **Servers:** they register only data loaders (maps, scenes), never GPU loaders.
 
-### Scenes
-- Scenes and prefabs are saved as JSON, using Friflo's serializer and System.Text.Json source generation.
-- The editor's inspector is generated from the component types.
+### Scenes and prefabs (built in M4, `Yeti.Scenes`, D-022)
+- **Format:** versioned JSON (`*.scene.json`), loaded through `AssetServer`. A scene works as a prefab: `Spawn` copies a template that was parsed once, and `SpawnAll` spawns without a wrapping root.
+- **What's saved:** all components and tags, named by `[SceneName]` or the full type name; `[Transient]` excludes a type. Asset handles are saved as paths, and `Entity` fields as scene-local ids that are remapped on spawn.
+- **Unknown names** are skipped, so a server can load a client's scene.
+- **Lifetime:** a loaded scene holds its assets. Keep it loaded while its instances live. Spawned instances don't track their scene.
+- **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved) and arrays/lists in components. Two scenes that refer to each other keep each other loaded.
 
 ## Distribution
 

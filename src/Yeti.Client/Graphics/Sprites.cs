@@ -51,7 +51,9 @@ public struct Sprite : IComponent
 }
 
 /// <summary>Slices a texture laid out as a grid of equal frames (a sprite sheet or atlas).</summary>
-/// <remarks>Frames are numbered row by row from the top-left, starting at 0.</remarks>
+/// <remarks>Frames are numbered row by row from the top-left, starting at 0. The grid is sized from the handle's
+/// <see cref="Texture.Width"/> and <see cref="Texture.Height"/>, so make sheets from <see cref="Textures.Load"/> handles,
+/// not from <see cref="Textures.LoadAsync"/> ones (whose size is 0).</remarks>
 public readonly struct SpriteSheet
 {
     /// <summary>Creates a sheet over <paramref name="texture"/> with frames of <paramref name="frameWidth"/> x <paramref name="frameHeight"/> pixels.</summary>
@@ -203,6 +205,11 @@ public sealed class SpriteAnimations
 /// <see cref="Time"/> and sets <see cref="Sprite.Source"/>. Presentation only; it runs at the end of
 /// <see cref="Phase.Update"/> on scaled time, so it pauses with the game.
 /// </summary>
+/// <remarks>
+/// Not saved in scenes: <see cref="SpriteClip"/>s are registered in code at runtime, so their ids mean nothing in
+/// another run. Add the animator after spawning a prefab.
+/// </remarks>
+[Yeti.Scenes.Transient]
 public struct SpriteAnimator : IComponent
 {
     /// <summary>The clip playing.</summary>

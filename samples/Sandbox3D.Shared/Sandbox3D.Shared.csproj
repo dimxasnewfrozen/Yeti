@@ -4,4 +4,8 @@
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Prefabs: client and server load the same files (the server skips the render components). -->
+    <None Include="assets/*.scene.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

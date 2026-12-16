@@ -2,6 +2,7 @@ using System.Numerics;
 using Yeti;
 using Yeti.Input;
 using Yeti.Physics3D;
+using Yeti.Scenes;
 using Yeti.Transforms;
 
 namespace Sandbox3D;
@@ -15,9 +16,13 @@ public struct GoalZone : ITag;
 /// <summary>How many bodies are inside the goal zone. A resource kept up to date from trigger events.</summary>
 public sealed class GoalCount { public int Value; }
 
+/// <summary>Prefabs loaded at startup. A resource; on a server the render components in them are skipped.</summary>
+public sealed class Prefabs { public SceneHandle Ball; }
+
 /// <summary>
 /// The 3D physics sandbox: a ground box, a 30-box pyramid, a few spheres and capsules, and a goal zone that counts
-/// what lands in it. Press R ("reset") to rebuild. Identical on client and server.
+/// what lands in it. Press R ("reset") to rebuild, F5 ("save") to save the props and F9 ("load") to load them back.
+/// Identical on client and server.
 /// </summary>
 public sealed class SandboxPlugin : IPlugin
 {
@@ -26,15 +31,27 @@ public sealed class SandboxPlugin : IPlugin
     public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
     public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
 
+    /// <summary>The ball prefab, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
+    public const string BallPrefab = "ball.scene.json";
+
+    /// <summary>Where F5 saves the props: the working directory, not the asset root, so saving never triggers a hot reload.</summary>
+    public static string SavePath => Path.GetFullPath("sandbox-save.scene.json");
+
     public void Build(App app)
     {
-        var reset = app.Resources.Get<InputActions>().Button("reset").Bind(Key.R);
+        var actions = app.Resources.Get<InputActions>();
+        var reset = actions.Button("reset").Bind(Key.R);
+        var save = actions.Button("save").Bind(Key.F5);
+        var load = actions.Button("load").Bind(Key.F9);
+        var prefabs = app.Resources.Insert(new Prefabs());
+        var scenes = app.Resources.Get<Scenes>();
         var goal = app.Resources.Insert(new GoalCount());
         app.AddPlugin(new Physics3DPlugin());
         var physics = app.Resources.Get<PhysicsWorld3D>();
         var rng = new Random(Seed);
 
         app.AddSystem(Phase.FixedUpdate, new ResetSystem(reset, rng), SystemOrder.BeforePhysics);
+        app.AddSystem(Phase.FixedUpdate, new SaveLoadSystem(save, load, scenes), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new GoalCountSystem(goal, app.Resources.Get<CollisionEvents3D>()));
         app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(physics, rng));
         app.OnStartup(a =>
@@ -44,6 +61,9 @@ public sealed class SandboxPlugin : IPlugin
             a.World.CreateEntity(new Transform3D(GoalCenter), RigidBody3D.Static,
                 Collider3D.Box(GoalSize) with { IsTrigger = true }).AddTag<GoalZone>();
             SpawnProps(a.World, rng);
+            // Kept loaded for the whole run: the client spawns one per shot, and the loaded prefab is what holds the
+            // ball's assets (its mesh) while balls exist (D-022).
+            prefabs.Ball = scenes.Load(BallPrefab);
         });
     }
 
@@ -99,6 +119,57 @@ public sealed class ResetSystem(InputAction reset, Random rng) : QuerySystem<Pro
                 _commands.DeleteTree(id);
         _commands.Playback();
         SandboxPlugin.SpawnProps(World, rng);
+    }
+}
+
+/// <summary>
+/// F5 saves every <see cref="Prop"/> (with its subtree) to <see cref="SandboxPlugin.SavePath"/>; F9 deletes the props
+/// and spawns that file. Velocities live in the physics engine, not in components, so loaded props start at rest.
+/// </summary>
+public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes scenes) : GameSystem
+{
+    private CommandBuffer _commands = null!;
+
+    protected override void OnAttach() => _commands = World.CreateCommandBuffer();
+
+    protected override void OnUpdate()
+    {
+        if (save.WasPressedFixed) Save(World, scenes);
+        if (load.WasPressedFixed) Load(World, scenes, _commands);
+    }
+
+    /// <summary>Saves the props; returns how many.</summary>
+    public static int Save(World world, Scenes scenes)
+    {
+        var props = new List<Entity>();
+        foreach (var chunk in world.Query<Prop>().Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+                props.Add(chunk.Entities[i]);
+        scenes.Save(world, SandboxPlugin.SavePath, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(props));
+        return props.Count;
+    }
+
+    /// <summary>Replaces the props with the saved ones; returns false if nothing was saved yet.</summary>
+    public static bool Load(World world, Scenes scenes, CommandBuffer commands)
+    {
+        if (!File.Exists(SandboxPlugin.SavePath)) return false;
+        foreach (var chunk in world.Query<Prop>().Chunks)
+            foreach (var id in chunk.Entities.Ids)
+                commands.DeleteTree(id);
+        commands.Playback();
+
+        var scene = scenes.Load(SandboxPlugin.SavePath);
+        // SpawnAll keeps the props top-level instead of wrapping several of them in a new root.
+        var roots = new Entity[scenes.Get(scene).RootCount];
+        scenes.SpawnAll(scene, world, roots);
+        // Released right away, which D-022 allows only because everything the file names is held elsewhere for the whole
+        // run: prop meshes by the client's Meshes cache (the same yeti:mesh/... paths AttachVisualsSystem creates), and
+        // the shot balls' mesh by the ball prefab in Prefabs, which is never released. The file has no other assets.
+        // Releasing matters here: the file is outside the asset root (no hot reload), so a cached copy would go stale
+        // after the next F5. If props ever reference assets nobody else holds (e.g. a loaded texture), keep this handle
+        // until the next load instead.
+        scenes.Release(scene);
+        return true;
     }
 }
 

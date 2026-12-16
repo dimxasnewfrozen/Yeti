@@ -124,7 +124,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
     private void Add(RenderQueue queue, in Matrix4x4 m, in Sprite sprite, in DrawOrder order)
     {
         if (sprite.Tint.A == 0) return;
-        var texture = _textures.Native(sprite.Texture.Id);
+        var texture = _textures.Resolve(sprite.Texture.Id);
         if (texture.Id == 0) return;
 
         var src = sprite.Source.IsEmpty ? new Rect(0, 0, texture.Width, texture.Height) : sprite.Source;
@@ -143,7 +143,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
             RotationDegrees = RenderMath.RotationDegrees(m),
             Tint = sprite.Tint.ToRaylib(),
         });
-        queue.Add(Id, payload, order, (uint)sprite.Texture.Id, min, max);
+        queue.Add(Id, payload, order, texture.Id, min, max); // batch by GPU texture (the missing texture batches too)
     }
 
     public override void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context)

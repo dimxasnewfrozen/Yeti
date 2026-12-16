@@ -1,6 +1,7 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Assets;
 using Yeti.Tiled;
 using Yeti.Transforms;
 using RlColor = Raylib_cs.Color;
@@ -48,6 +49,8 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         // Atlas tilesets index by local id; image collections (sparse ids) use the dictionary.
         public readonly TileInfo[]? ByIndex = tileset.ImagePath.Length > 0 ? new TileInfo[Math.Max(0, tileset.TileCount)] : null;
         public readonly Dictionary<int, TileInfo>? ById = tileset.ImagePath.Length > 0 ? null : new();
+        /// <summary>Texture references this tileset's resolved tiles hold (one per resolved tile); released with the map cache.</summary>
+        public readonly List<int> TextureRefs = [];
     }
 
     internal sealed class MapCache(TileMap map, int id)
@@ -73,6 +76,17 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
                     ts.TileWidth + MathF.Abs(ts.TileOffset.X),
                     ts.TileHeight + MathF.Abs(ts.TileOffset.Y)));
             return extra;
+        }
+
+        /// <summary>Drops the texture references the resolved tiles hold, so the images can unload.</summary>
+        public void Release(AssetServer assets)
+        {
+            foreach (var set in Tilesets)
+            {
+                foreach (var id in set.TextureRefs)
+                    assets.Release(id);
+                set.TextureRefs.Clear();
+            }
         }
     }
 
@@ -120,7 +134,10 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         if (!layer.Visible || !(layer.Opacity > 0)) return;
 
         if (!_cache.TryGetValue(layerRef.Map.Id, out var cache) || cache.Map != map)
+        {
+            cache?.Release(_textures.Assets); // a map reload: the new cache loads its tile textures again
             _cache[layerRef.Map.Id] = cache = new MapCache(map, layerRef.Map.Id);
+        }
 
         // Position and scale only: tile layers don't support rotation (see the class remarks).
         var position = new Vector2(m.M41, m.M42);
@@ -193,7 +210,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
                     if (shown.Missing) continue;
                 }
 
-                var texture = _textures.Native(shown.TextureId);
+                var texture = _textures.Resolve(shown.TextureId); // per draw, so hot reloads apply; the missing texture while failed
                 if (texture.Id == 0) continue;
                 DrawTile(texture, shown.Source, tile, set.Tileset.TileOffset, item, x, y, cell);
             }
@@ -251,38 +268,59 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         {
             if ((uint)localId >= (uint)set.ByIndex.Length) return ref MissingTile;
             ref var slot = ref set.ByIndex[localId];
-            if (!slot.Ready || IsStale(slot)) slot = Load(set.Tileset, localId);
+            if (!slot.Ready || IsStale(slot)) slot = Load(set, localId, slot);
             return ref slot;
         }
 
         ref var entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(set.ById!, localId, out _);
-        if (!entry.Ready || IsStale(entry)) entry = Load(set.Tileset, localId);
+        if (!entry.Ready || IsStale(entry)) entry = Load(set, localId, entry);
         return ref entry;
     }
 
     /// <summary>
     /// Whether a cached tile points at a texture that has since been unloaded (<see cref="Textures.Unload"/>). Such
-    /// entries are resolved again, which reloads the image through <see cref="Textures.Load"/> and picks up the new id.
+    /// entries are resolved again, which loads the image again under the same id. The cache holds only the asset id
+    /// and the tileset's source rectangle, and resolves the GPU texture through the asset server on every draw, so a
+    /// hot reload of the image needs nothing here; a reload of the map itself replaces the whole map cache.
     /// </summary>
-    private bool IsStale(in TileInfo info) => !info.Missing && _textures.Native(info.TextureId).Id == 0;
+    private bool IsStale(in TileInfo info) => !info.Missing && _textures.Assets.GetState(info.TextureId) == LoadState.NotLoaded;
 
     private static TileInfo _missing = new() { Ready = true, Missing = true };
 
     private static ref TileInfo MissingTile => ref _missing;
 
-    private TileInfo Load(Tileset tileset, int localId)
+    /// <summary>Releases every texture reference the map caches hold. Called at shutdown, before the textures unload.</summary>
+    internal void Shutdown()
     {
+        foreach (var cache in _cache.Values)
+            cache.Release(_textures.Assets);
+        _cache.Clear();
+    }
+
+    private TileInfo Load(TilesetCache set, int localId, in TileInfo previous)
+    {
+        // A stale entry's texture was force-unloaded, which dropped all its references, so stop counting that one.
+        if (previous.Ready && !previous.Missing) set.TextureRefs.Remove(previous.TextureId);
+        var tileset = set.Tileset;
         var info = new TileInfo { Ready = true };
         if (!tileset.ContainsTile(localId)) { info.Missing = true; return info; }
         var path = tileset.GetTileImagePath(localId);
         try
         {
             info.TextureId = path.Length > 0 ? _textures.Load(path).Id : 0;
+            if (info.TextureId != 0) set.TextureRefs.Add(info.TextureId);
         }
-        catch (Exception e) when (e is FileNotFoundException or InvalidDataException)
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or InvalidDataException or NotSupportedException)
         {
+            // Keep the failed asset referenced: it draws as the missing texture, and hot reload retries it when the
+            // file is fixed.
             _app.Log.LogWarning("Could not load tile image {Path}: {Reason}", path, e.Message);
-            info.TextureId = 0;
+            info.TextureId = _textures.Assets.TryGetId<TextureAsset>(path, out var failed) ? failed : 0;
+            if (info.TextureId != 0)
+            {
+                _textures.Assets.AddRef(info.TextureId);
+                set.TextureRefs.Add(info.TextureId);
+            }
         }
         if (info.TextureId == 0) { info.Missing = true; return info; }
 

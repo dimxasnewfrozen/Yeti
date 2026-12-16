@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Sandbox3D.Prop": { "Palette": 0 },
+        "Yeti.Graphics.MeshRenderer": {
+          "Mesh": "yeti:mesh/sphere?radius=0.3&rings=16&slices=16",
+          "Material": { "Albedo": "#282C34FF" }
+        },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Sphere", "Radius": 0.3, "Density": 8 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Dynamic", "Bullet": true },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0] }
+      },
+      "tags": ["HasVisuals"]
+    }
+  ]
+}

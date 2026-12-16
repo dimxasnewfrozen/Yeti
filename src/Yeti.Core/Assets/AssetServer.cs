@@ -1,0 +1,798 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Yeti.Assets;
+
+/// <summary>
+/// The shared asset pipeline under every per-kind cache (textures, tile maps, ...): path resolution, loaders, async
+/// loading on the thread pool, load states, reference counts, events and hot reload. A resource added by
+/// <see cref="AssetsPlugin"/>; headless, so it runs on servers with whatever data loaders are registered.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Ids.</b> Each (path, asset type) pair gets a stable <c>int</c> id, 1-based (0 is invalid). Ids are never reused:
+/// unloading an asset keeps its id, and loading the same path again brings it back under that id. Per-kind resources
+/// wrap the id in their own handle struct.
+/// </para>
+/// <para>
+/// <b>Paths.</b> Relative paths resolve against <see cref="Root"/>; absolute paths are used as they are. Paths are
+/// normalized to absolute form with forward slashes and keep their case. They compare ignoring case on Windows and
+/// macOS, and exactly on Linux.
+/// </para>
+/// <para>
+/// <b>References.</b> <see cref="Load{TAsset}"/> and <see cref="LoadNow{TAsset}"/> each add one reference and
+/// <see cref="Release"/> drops one. When the count reaches 0 and the asset isn't <see cref="Pin">pinned</see>, it is
+/// unloaded at once (its loader's <see cref="IAssetLoader{TAsset}.Unload"/> runs) and its state goes back to
+/// <see cref="LoadState.NotLoaded"/>.
+/// </para>
+/// <para>
+/// <b>Hot reload</b> (<see cref="HotReload"/>). A watcher on <see cref="Root"/> notices changed files; after 100 ms
+/// without further changes, every loaded asset built from that file (its own file or a declared
+/// <see cref="AssetLoadContext.Dependency"/>) is loaded again in the background. On success the new version is swapped
+/// in under the same id, the old one is unloaded, and a <see cref="AssetEventKind.Reloaded"/> event is raised. On
+/// failure the old version stays and the error is logged. A failed asset that still has references is retried. Files
+/// outside <see cref="Root"/> are not watched.
+/// </para>
+/// <para>
+/// <b>Threading.</b> Call every member from the main thread. Loaders run on the thread pool, at most
+/// <see cref="AssetConfig.MaxConcurrentLoads"/> at a time; their results are finished and published in
+/// <see cref="Update"/>. When nothing is loading, <see cref="Update"/> allocates nothing.
+/// </para>
+/// </remarks>
+public sealed class AssetServer : IDisposable
+{
+    private const long DebounceMs = 100;
+
+    /// <summary>
+    /// How asset keys compare: file paths ignore case on Windows and macOS and match exactly on Linux; virtual paths
+    /// (<see cref="VirtualScheme"/>) always match exactly, on every OS.
+    /// </summary>
+    internal static readonly StringComparer PathComparer = new KeyComparer(
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    /// <summary>Whether file paths compare ignoring case on this platform.</summary>
+    internal static readonly bool FilePathsIgnoreCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+    private sealed class KeyComparer(StringComparer files) : StringComparer
+    {
+        public override int Compare(string? x, string? y)
+        {
+            if (x == null || y == null) return string.CompareOrdinal(x, y);
+            return IsVirtualPath(x) || IsVirtualPath(y) ? string.CompareOrdinal(x, y) : files.Compare(x, y);
+        }
+
+        public override bool Equals(string? x, string? y)
+        {
+            if (x == null || y == null) return x == y;
+            var vx = IsVirtualPath(x);
+            if (vx != IsVirtualPath(y)) return false;
+            return vx ? string.Equals(x, y, StringComparison.Ordinal) : files.Equals(x, y);
+        }
+
+        public override int GetHashCode(string obj) =>
+            IsVirtualPath(obj) ? StringComparer.Ordinal.GetHashCode(obj) : files.GetHashCode(obj);
+    }
+
+    private readonly ILogger _log;
+    private readonly int _maxConcurrent;
+    private readonly long _budgetTicks;
+    private readonly Dictionary<Type, object> _loaders = new();
+    private readonly Dictionary<Type, (Func<string, int> Load, Func<string, int> LoadNow)> _untyped = new();
+    private readonly List<Slot> _slots = [null!]; // index 0 = invalid id
+    private readonly Dictionary<Type, Dictionary<string, int>> _ids = new();
+    private readonly Dictionary<string, List<int>> _dependents = new(PathComparer); // file key -> ids built from it
+
+    private readonly Queue<Request> _pending = new();                     // main thread: waiting for a worker slot
+    private readonly ConcurrentQueue<Request> _completed = new();         // workers -> main thread
+    private readonly Queue<Request> _finishing = new();                   // main thread: waiting for FinishOnMainThread
+    private int _inFlight;                                                // main thread: dispatched, not yet drained
+
+    private List<AssetEvent> _events = [];     // published this frame
+    private List<AssetEvent> _nextEvents = []; // raised since the last Update
+
+    private FileSystemWatcher? _watcher;
+    private bool _watcherTried;
+    private readonly object _changeLock = new();
+    private readonly Dictionary<string, long> _changes = new(PathComparer); // key -> last change timestamp
+    private int _hasChanges;
+    private readonly List<string> _readyChanges = [];
+    private bool _disposed;
+
+    /// <summary>Creates an asset server. Apps get one from <see cref="AssetsPlugin"/>; create your own for tools.</summary>
+    /// <param name="config">Settings; <c>null</c> uses the defaults.</param>
+    /// <param name="log">Where load failures and reloads are logged; <c>null</c> discards them.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><see cref="AssetConfig.MaxConcurrentLoads"/> is below 1.</exception>
+    public AssetServer(AssetConfig? config = null, ILogger? log = null)
+    {
+        config ??= new AssetConfig();
+        ArgumentOutOfRangeException.ThrowIfLessThan(config.MaxConcurrentLoads, 1, nameof(config));
+        _log = log ?? NullLogger.Instance;
+        _maxConcurrent = config.MaxConcurrentLoads;
+        _budgetTicks = (long)(Math.Max(0, config.MainThreadBudgetMs) * Stopwatch.Frequency / 1000.0);
+        Root = config.ResolveRoot();
+        HotReload = config.ResolveHotReload();
+    }
+
+    /// <summary>The absolute directory relative paths resolve against (see <see cref="AssetConfig.Root"/>).</summary>
+    public string Root { get; }
+
+    /// <summary>Whether changed files under <see cref="Root"/> are reloaded (see <see cref="AssetConfig.HotReload"/>).</summary>
+    public bool HotReload { get; }
+
+    /// <summary>
+    /// Loads, failures and reloads published by the last <see cref="Update"/> (for an app: this frame's
+    /// <see cref="Phase.First"/>), in the order they happened. Valid until the next <see cref="Update"/>; read it
+    /// from any system after <see cref="Phase.First"/>'s engine systems. Allocation-free.
+    /// </summary>
+    public ReadOnlySpan<AssetEvent> Events => CollectionsMarshal.AsSpan(_events);
+
+    /// <summary>The number of loads queued, running, or waiting to finish on the main thread (including reloads).</summary>
+    public int PendingCount => _pending.Count + _inFlight + _finishing.Count;
+
+    // ---------------------------------------------------------------- loaders and paths
+
+    /// <summary>Registers the loader for <typeparamref name="TAsset"/>. Each asset type has one loader.</summary>
+    /// <exception cref="InvalidOperationException">A loader for <typeparamref name="TAsset"/> is already registered.</exception>
+    public void Register<TAsset>(IAssetLoader<TAsset> loader) where TAsset : class
+    {
+        ArgumentNullException.ThrowIfNull(loader);
+        if (!_loaders.TryAdd(typeof(TAsset), loader))
+            throw new InvalidOperationException($"A loader for {typeof(TAsset).Name} is already registered.");
+        _untyped[typeof(TAsset)] = (Load<TAsset>, LoadNow<TAsset>);
+    }
+
+    /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered.</summary>
+    public bool HasLoader<TAsset>() where TAsset : class => _loaders.ContainsKey(typeof(TAsset));
+
+    /// <summary>Whether a loader for <paramref name="assetType"/> is registered.</summary>
+    public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType);
+
+    /// <summary>
+    /// <see cref="Load{TAsset}"/> for an asset type known only at run time, e.g. an <see cref="IAssetHandle{TSelf}.AssetType"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No loader is registered for <paramref name="assetType"/>.</exception>
+    public int Load(Type assetType, string path) => Untyped(assetType).Load(path);
+
+    /// <summary>
+    /// <see cref="LoadNow{TAsset}"/> for an asset type known only at run time, e.g. an <see cref="IAssetHandle{TSelf}.AssetType"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No loader is registered for <paramref name="assetType"/>.</exception>
+    public int LoadNow(Type assetType, string path) => Untyped(assetType).LoadNow(path);
+
+    private (Func<string, int> Load, Func<string, int> LoadNow) Untyped(Type assetType)
+    {
+        ArgumentNullException.ThrowIfNull(assetType);
+        return _untyped.TryGetValue(assetType, out var ops)
+            ? ops
+            : throw new InvalidOperationException($"No asset loader is registered for {assetType.Name}. Is its plugin added?");
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="path"/> to the key assets are cached under: absolute (relative paths resolve against
+    /// <see cref="Root"/>), normalized, with forward slashes.
+    /// </summary>
+    public string ResolvePath(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return IsVirtualPath(path) ? path : ToKey(Path.GetFullPath(path, Root));
+    }
+
+    /// <summary>
+    /// Prefix of virtual asset paths: assets a loader builds from the path itself rather than a file, such as
+    /// <c>yeti:mesh/cube?size=1</c>. They are kept exactly as given, never read from disk and never hot-reloaded.
+    /// </summary>
+    public const string VirtualScheme = "yeti:";
+
+    /// <summary>Whether <paramref name="path"/> is a virtual asset path (starts with <see cref="VirtualScheme"/>).</summary>
+    public static bool IsVirtualPath(string path) => path.StartsWith(VirtualScheme, StringComparison.Ordinal);
+
+    /// <summary>Turns an absolute, normalized platform path into a key.</summary>
+    internal static string ToKey(string fullPath) =>
+        Path.DirectorySeparatorChar == '\\' ? fullPath.Replace('\\', '/') : fullPath;
+
+    // ---------------------------------------------------------------- loading
+
+    /// <summary>
+    /// Starts loading <paramref name="path"/> as <typeparamref name="TAsset"/> in the background and returns its id at
+    /// once. Adds a reference. If the asset is already loaded or loading, this only adds the reference; if it failed
+    /// before, the load is retried.
+    /// </summary>
+    /// <remarks>Watch <see cref="GetState"/> or <see cref="Events"/> for the result; <see cref="TryGet{TAsset}"/> returns it once loaded.</remarks>
+    /// <exception cref="InvalidOperationException">No loader is registered for <typeparamref name="TAsset"/>.</exception>
+    public int Load<TAsset>(string path) where TAsset : class
+    {
+        var slot = GetOrCreateSlot<TAsset>(path);
+        slot.RefCount++;
+        if (slot.State is LoadState.NotLoaded or LoadState.Failed)
+            StartLoad(slot, reload: false);
+        return slot.Id;
+    }
+
+    /// <summary>
+    /// Loads <paramref name="path"/> as <typeparamref name="TAsset"/> on the calling thread, including the main-thread
+    /// finishing stage, and returns its id. Adds a reference. Uses the same cache as <see cref="Load{TAsset}"/>: an
+    /// already loaded asset is returned at once, and a background load in progress is superseded.
+    /// For startup code and tools.
+    /// </summary>
+    /// <remarks>On failure the asset is left <see cref="LoadState.Failed"/>, no reference is added, and the loader's exception is rethrown.</remarks>
+    /// <exception cref="InvalidOperationException">No loader is registered for <typeparamref name="TAsset"/>.</exception>
+    /// <exception cref="NotSupportedException">The file's extension isn't one of the loader's <see cref="IAssetLoader{TAsset}.Extensions"/>.</exception>
+    public int LoadNow<TAsset>(string path) where TAsset : class
+    {
+        var slot = GetOrCreateSlot<TAsset>(path);
+        if (slot.State == LoadState.Loaded || slot.LoadingNow)
+        {
+            // Loaded, or requested again from inside its own LoadNow (e.g. a scene that refers to itself, directly or
+            // through other assets): add the reference and return the id; recursing would never end. The id resolves
+            // once the outer LoadNow commits.
+            slot.RefCount++;
+            return slot.Id;
+        }
+
+        slot.Generation++; // any queued or running load of this asset is now stale
+        slot.State = LoadState.Loading;
+        var request = new Request<TAsset>(this, slot, reload: false);
+        request.Context.IsSynchronous = true;
+        slot.LoadingNow = true;
+        try
+        {
+            request.Run();
+            if (request.Error == null)
+                while (!request.Finish()) { }
+        }
+        finally
+        {
+            slot.LoadingNow = false;
+        }
+        if (request.Error is { } error)
+        {
+            request.Discard();
+            slot.State = LoadState.Failed;
+            slot.Error = error.Message;
+            Raise(slot, AssetEventKind.Failed);
+            ExceptionDispatchInfo.Throw(error);
+        }
+        slot.RefCount++;
+        request.Commit();
+        return slot.Id;
+    }
+
+    /// <summary>The id <paramref name="path"/> has as <typeparamref name="TAsset"/>, if it was ever loaded.</summary>
+    public bool TryGetId<TAsset>(string path, out int id) where TAsset : class
+    {
+        id = 0;
+        return _ids.TryGetValue(typeof(TAsset), out var byPath) && byPath.TryGetValue(ResolvePath(path), out id);
+    }
+
+    /// <summary>Gets the asset behind <paramref name="id"/> if it is loaded as <typeparamref name="TAsset"/>.</summary>
+    /// <returns>False for invalid ids, ids of another asset type, and assets that aren't loaded (yet).</returns>
+    public bool TryGet<TAsset>(int id, [MaybeNullWhen(false)] out TAsset asset) where TAsset : class
+    {
+        if (id > 0 && id < _slots.Count && _slots[id] is Slot<TAsset> { Asset: { } loaded })
+        {
+            asset = loaded;
+            return true;
+        }
+        asset = null;
+        return false;
+    }
+
+    /// <summary>The asset's load state; <see cref="LoadState.NotLoaded"/> for invalid ids.</summary>
+    public LoadState GetState(int id) => TryGetSlot(id, out var slot) ? slot.State : LoadState.NotLoaded;
+
+    /// <summary>Why the asset's last load failed, or <c>null</c> if it isn't <see cref="LoadState.Failed"/>.</summary>
+    public string? GetError(int id) => TryGetSlot(id, out var slot) && slot.State == LoadState.Failed ? slot.Error : null;
+
+    /// <summary>The asset's resolved path (see <see cref="ResolvePath"/>), or <c>null</c> for invalid ids.</summary>
+    public string? GetPath(int id) => TryGetSlot(id, out var slot) ? slot.Key : null;
+
+    /// <summary>The asset's current reference count; 0 for invalid ids.</summary>
+    public int GetRefCount(int id) => TryGetSlot(id, out var slot) ? slot.RefCount : 0;
+
+    // ---------------------------------------------------------------- references
+
+    /// <summary>Adds a reference, e.g. when a second owner keeps the id. It doesn't start a load.</summary>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    public void AddRef(int id) => GetSlot(id).RefCount++;
+
+    /// <summary>
+    /// Drops a reference. At 0, unless pinned, the asset is unloaded and a load in progress is cancelled (its result
+    /// is discarded). Releasing an asset with no references does nothing.
+    /// </summary>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    public void Release(int id)
+    {
+        var slot = GetSlot(id);
+        if (slot.RefCount == 0) return;
+        slot.RefCount--;
+        if (slot.RefCount == 0 && !slot.Pinned)
+            Unload(slot);
+    }
+
+    /// <summary>Keeps the asset loaded even with no references, e.g. for engine defaults.</summary>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    public void Pin(int id) => GetSlot(id).Pinned = true;
+
+    /// <summary>Undoes <see cref="Pin"/>. An asset with no references is unloaded at once.</summary>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    public void Unpin(int id)
+    {
+        var slot = GetSlot(id);
+        slot.Pinned = false;
+        if (slot.RefCount == 0)
+            Unload(slot);
+    }
+
+    /// <summary>
+    /// Unloads every <typeparamref name="TAsset"/> regardless of references and pins, and cancels their loads. For a
+    /// package's shutdown, e.g. freeing GPU assets before the window closes. Their ids stay valid for loading again.
+    /// </summary>
+    public void UnloadAll<TAsset>() where TAsset : class
+    {
+        for (var i = 1; i < _slots.Count; i++)
+        {
+            if (_slots[i] is not Slot<TAsset> slot) continue;
+            slot.RefCount = 0;
+            slot.Pinned = false;
+            Unload(slot);
+        }
+    }
+
+    // ---------------------------------------------------------------- per frame
+
+    /// <summary>
+    /// Applies hot reloads that have settled, takes finished worker loads, runs main-thread finishing under the budget,
+    /// starts queued loads, and publishes this frame's <see cref="Events"/>. <see cref="AssetsPlugin"/> calls it
+    /// every frame in <see cref="Phase.First"/>; call it yourself only for a server you created.
+    /// </summary>
+    public void Update()
+    {
+        if (_disposed) return;
+        if (Volatile.Read(ref _hasChanges) != 0)
+            ApplyFileChanges();
+
+        while (_completed.TryDequeue(out var done))
+        {
+            _inFlight--;
+            if (done.IsStale) done.Discard();
+            else if (done.Error != null) Fail(done);
+            else _finishing.Enqueue(done);
+        }
+
+        if (_finishing.Count > 0)
+            RunFinishing();
+
+        Dispatch();
+
+        // Publish what was raised since the last update (loads, failures, reloads, and LoadNow results).
+        (_events, _nextEvents) = (_nextEvents, _events);
+        _nextEvents.Clear();
+    }
+
+    /// <summary>
+    /// Stops the file watcher and drops loads that haven't finished: their partial results are passed to their loader's
+    /// <see cref="IAssetLoader{TAsset}.Unload"/>, waiting briefly for loads still running on workers. Loaded assets are
+    /// not unloaded. Call from the main thread.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _watcher?.Dispose();
+        _watcher = null;
+        _pending.Clear(); // never started: nothing to free
+
+        while (_finishing.TryDequeue(out var waiting))
+            waiting.Discard();
+        // Workers still running enqueue their results when done; free them here, on the main thread, so decoded CPU
+        // data isn't leaked. Bounded, so a stuck loader can't hang shutdown.
+        var deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2;
+        while (true)
+        {
+            while (_completed.TryDequeue(out var late))
+            {
+                _inFlight--;
+                late.Discard();
+            }
+            if (_inFlight <= 0) break;
+            if (Stopwatch.GetTimestamp() > deadline)
+            {
+                _log.LogWarning("{Count} asset loads were still running at shutdown; their results are left to the GC", _inFlight);
+                break;
+            }
+            Thread.Sleep(1);
+        }
+    }
+
+    private void RunFinishing()
+    {
+        var start = Stopwatch.GetTimestamp();
+        // Each request gets at most one call per frame, so a loader that keeps returning false can't spin here.
+        for (var n = _finishing.Count; n > 0; n--)
+        {
+            var request = _finishing.Dequeue();
+            if (request.IsStale)
+            {
+                request.Discard();
+                continue;
+            }
+            if (!request.Finish())
+                _finishing.Enqueue(request); // more work next frame
+            else if (request.Error != null)
+                Fail(request);
+            else
+                request.Commit();
+
+            if (Stopwatch.GetTimestamp() - start >= _budgetTicks)
+                break;
+        }
+    }
+
+    private void Dispatch()
+    {
+        while (_inFlight < _maxConcurrent && _pending.TryDequeue(out var request))
+        {
+            if (request.IsStale) continue; // nothing ran yet, so nothing to discard
+            _inFlight++;
+            ThreadPool.UnsafeQueueUserWorkItem(request, preferLocal: false);
+        }
+    }
+
+    private void StartLoad(Slot slot, bool reload)
+    {
+        EnsureWatcher();
+        slot.Generation++;
+        if (reload)
+        {
+            slot.Reloading = true;
+        }
+        else
+        {
+            slot.State = LoadState.Loading;
+            slot.Error = null;
+        }
+        slot.ReloadQueued = false;
+        _pending.Enqueue(slot.CreateRequest(this, reload));
+        Dispatch();
+    }
+
+    private void Fail(Request request)
+    {
+        request.Discard();
+        var slot = request.Slot;
+        var error = request.Error!;
+        if (request.IsReload)
+        {
+            slot.Reloading = false;
+            _log.LogError("Reloading {Path} failed; keeping the previous version: {Reason}", slot.Key, error.Message);
+        }
+        else
+        {
+            slot.State = LoadState.Failed;
+            slot.Error = error.Message;
+            // Still watch what it read, so fixing a dependency retries it.
+            SetDependencies(slot, request.Context.Dependencies);
+            _log.LogError(error, "Loading {Path} as {Type} failed: {Reason}", slot.Key, slot.AssetType.Name, error.Message);
+            Raise(slot, AssetEventKind.Failed);
+        }
+        if (slot.ReloadQueued)
+            Reload(slot);
+    }
+
+    /// <summary>Called by a request once its result is the asset's current version.</summary>
+    private void Committed(Slot slot, bool replaced, List<string> dependencies)
+    {
+        slot.State = LoadState.Loaded;
+        slot.Error = null;
+        slot.Reloading = false;
+        SetDependencies(slot, dependencies);
+        Raise(slot, replaced ? AssetEventKind.Reloaded : AssetEventKind.Loaded);
+        if (replaced) _log.LogInformation("Reloaded {Path}", slot.Key);
+        if (slot.ReloadQueued)
+            Reload(slot);
+    }
+
+    private void Unload(Slot slot)
+    {
+        slot.Generation++; // cancels queued and running loads
+        slot.Reloading = false;
+        slot.ReloadQueued = false;
+        slot.Error = null;
+        if (slot.State == LoadState.NotLoaded) return;
+        slot.State = LoadState.NotLoaded;
+        slot.UnloadAsset();
+        SetDependencies(slot, null);
+    }
+
+    private void Raise(Slot slot, AssetEventKind kind) => _nextEvents.Add(new AssetEvent(slot.Id, kind, slot.AssetType));
+
+    // ---------------------------------------------------------------- hot reload
+
+    private void EnsureWatcher()
+    {
+        if (!HotReload || _watcherTried || _disposed) return;
+        _watcherTried = true;
+        if (!Directory.Exists(Root))
+        {
+            _log.LogWarning("Hot reload is on but the asset root {Root} doesn't exist; nothing is watched", Root);
+            return;
+        }
+        try
+        {
+            _watcher = new FileSystemWatcher(Root)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+            };
+            _watcher.Changed += OnFileEvent;
+            _watcher.Created += OnFileEvent;
+            _watcher.Renamed += OnFileEvent; // editors that save via a temp file end with a rename onto the asset
+            _watcher.Error += OnWatcherError;
+            _watcher.EnableRaisingEvents = true;
+            _log.LogInformation("Hot reload watching {Root}", Root);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or PlatformNotSupportedException or UnauthorizedAccessException)
+        {
+            _log.LogWarning("Hot reload is off: could not watch {Root}: {Reason}", Root, e.Message);
+            _watcher?.Dispose();
+            _watcher = null;
+        }
+    }
+
+    // Watcher thread: record the change; the main thread picks it up after the debounce.
+    private void OnFileEvent(object sender, FileSystemEventArgs e)
+    {
+        string key;
+        try { key = ToKey(Path.GetFullPath(e.FullPath)); }
+        catch (Exception ex) when (ex is ArgumentException or PathTooLongException or NotSupportedException) { return; }
+        lock (_changeLock)
+        {
+            _changes[key] = Stopwatch.GetTimestamp();
+            _hasChanges = 1;
+        }
+    }
+
+    private void OnWatcherError(object sender, ErrorEventArgs e) =>
+        _log.LogWarning("Hot reload watcher error (some changes may be missed): {Reason}", e.GetException().Message);
+
+    private void ApplyFileChanges()
+    {
+        var now = Stopwatch.GetTimestamp();
+        var debounce = Stopwatch.Frequency * DebounceMs / 1000;
+        lock (_changeLock)
+        {
+            foreach (var (key, time) in _changes)
+                if (now - time >= debounce)
+                    _readyChanges.Add(key);
+            foreach (var key in _readyChanges)
+                _changes.Remove(key);
+            if (_changes.Count == 0)
+                _hasChanges = 0;
+        }
+
+        foreach (var key in _readyChanges)
+        {
+            if (!_dependents.TryGetValue(key, out var ids)) continue;
+            foreach (var id in ids)
+            {
+                var slot = _slots[id];
+                switch (slot.State)
+                {
+                    case LoadState.Loaded:
+                    case LoadState.Loading:
+                        Reload(slot);
+                        break;
+                    case LoadState.Failed when slot.RefCount > 0 || slot.Pinned:
+                        _log.LogInformation("{Path} changed; retrying its load", slot.Key);
+                        StartLoad(slot, reload: false);
+                        break;
+                }
+            }
+        }
+        _readyChanges.Clear();
+    }
+
+    private void Reload(Slot slot)
+    {
+        slot.ReloadQueued = false;
+        switch (slot.State)
+        {
+            case LoadState.Loaded when !slot.Reloading:
+                StartLoad(slot, reload: true);
+                break;
+            case LoadState.Loaded:  // a reload is running and may have read the old file
+            case LoadState.Loading: // the first load may have read the old file
+                slot.ReloadQueued = true;
+                break;
+            case LoadState.Failed:
+                StartLoad(slot, reload: false);
+                break;
+        }
+    }
+
+    private void SetDependencies(Slot slot, List<string>? dependencies)
+    {
+        foreach (var old in slot.Dependencies)
+            if (_dependents.TryGetValue(old, out var ids))
+                ids.Remove(slot.Id);
+        // The asset's own file is always a dependent entry (added with the slot) and must never be removed here, so a
+        // loader declaring it as a dependency is ignored; duplicates are dropped too.
+        slot.Dependencies = dependencies is { Count: > 0 }
+            ? dependencies.Where(d => !PathComparer.Equals(d, slot.Key)).Distinct(PathComparer).ToArray()
+            : [];
+        foreach (var dep in slot.Dependencies)
+            AddDependent(dep, slot.Id);
+    }
+
+    private void AddDependent(string key, int id)
+    {
+        if (!_dependents.TryGetValue(key, out var ids))
+            _dependents[key] = ids = [];
+        if (!ids.Contains(id)) ids.Add(id);
+    }
+
+    // ---------------------------------------------------------------- slots
+
+    private Slot<TAsset> GetOrCreateSlot<TAsset>(string path) where TAsset : class
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_loaders.TryGetValue(typeof(TAsset), out var loader))
+            throw new InvalidOperationException($"No asset loader is registered for {typeof(TAsset).Name}. Is its plugin added?");
+        var key = ResolvePath(path);
+        if (!_ids.TryGetValue(typeof(TAsset), out var byPath))
+            _ids[typeof(TAsset)] = byPath = new Dictionary<string, int>(PathComparer);
+        if (byPath.TryGetValue(key, out var id))
+            return (Slot<TAsset>)_slots[id];
+
+        var slot = new Slot<TAsset>((IAssetLoader<TAsset>)loader, _slots.Count, key, IsVirtualPath(path) ? path : Path.GetFullPath(path, Root));
+        _slots.Add(slot);
+        byPath[key] = slot.Id;
+        AddDependent(key, slot.Id); // its own file
+        EnsureWatcher();
+        return slot;
+    }
+
+    private bool TryGetSlot(int id, [NotNullWhen(true)] out Slot? slot)
+    {
+        slot = id > 0 && id < _slots.Count ? _slots[id] : null;
+        return slot != null;
+    }
+
+    private Slot GetSlot(int id) =>
+        TryGetSlot(id, out var slot) ? slot : throw new ArgumentException($"Invalid asset id {id}.", nameof(id));
+
+    /// <summary>One (path, type) pair: its state, references and current version.</summary>
+    private abstract class Slot(int id, string key, string fullPath, Type assetType)
+    {
+        public readonly int Id = id;
+        public readonly string Key = key;
+        public readonly string FullPath = fullPath;
+        public readonly Type AssetType = assetType;
+        public LoadState State;
+        public string? Error;
+        public int RefCount;
+        public bool Pinned;
+        public int Generation;   // bumped by every new load and by unloading; older requests are stale
+        public bool Reloading;   // a hot reload of a Loaded asset is in progress
+        public bool ReloadQueued; // a change arrived while loading/reloading; reload again when done
+        public bool LoadingNow;   // inside LoadNow's Run/Finish; a nested LoadNow of it returns the id instead of recursing
+        public string[] Dependencies = [];
+
+        public abstract Request CreateRequest(AssetServer server, bool reload);
+        public abstract void UnloadAsset();
+    }
+
+    private sealed class Slot<TAsset>(IAssetLoader<TAsset> loader, int id, string key, string fullPath)
+        : Slot(id, key, fullPath, typeof(TAsset)) where TAsset : class
+    {
+        public readonly IAssetLoader<TAsset> Loader = loader;
+        public TAsset? Asset;
+
+        public override Request CreateRequest(AssetServer server, bool reload) => new Request<TAsset>(server, this, reload);
+
+        public override void UnloadAsset()
+        {
+            var asset = Asset;
+            Asset = null;
+            if (asset != null) Loader.Unload(asset);
+        }
+    }
+
+    /// <summary>One load attempt. Runs on a worker, then finishes and commits on the main thread.</summary>
+    private abstract class Request(AssetServer server, Slot slot, bool reload) : IThreadPoolWorkItem
+    {
+        protected readonly AssetServer Server = server;
+        public readonly Slot Slot = slot;
+        public readonly int Generation = slot.Generation;
+        public readonly bool IsReload = reload;
+        public readonly AssetLoadContext Context = new(slot.FullPath, reload);
+        public Exception? Error;
+
+        public bool IsStale => Generation != Slot.Generation || Server._disposed;
+
+        public void Execute()
+        {
+            Run();
+            Server._completed.Enqueue(this);
+        }
+
+        public abstract void Run();
+        public abstract bool Finish();
+        public abstract void Commit();
+        public abstract void Discard();
+    }
+
+    private sealed class Request<TAsset>(AssetServer server, Slot<TAsset> slot, bool reload)
+        : Request(server, slot, reload) where TAsset : class
+    {
+        private readonly Slot<TAsset> _slot = slot;
+        private TAsset? _result;
+
+        public override void Run()
+        {
+            try
+            {
+                var extensions = _slot.Loader.Extensions;
+                if (extensions.Count > 0)
+                {
+                    var ext = Path.GetExtension(Context.Path);
+                    var ok = false;
+                    for (var i = 0; i < extensions.Count && !ok; i++)
+                        ok = string.Equals(extensions[i], ext, StringComparison.OrdinalIgnoreCase);
+                    if (!ok)
+                        throw new NotSupportedException(
+                            $"Can't load '{ext}' files as {typeof(TAsset).Name} ({Context.Path}); expected {string.Join(", ", extensions)}.");
+                }
+                _result = _slot.Loader.LoadOnWorker(Context)
+                    ?? throw new InvalidDataException($"The {typeof(TAsset).Name} loader returned nothing for {Context.Path}.");
+            }
+            catch (Exception e)
+            {
+                Error = e;
+            }
+        }
+
+        public override bool Finish()
+        {
+            try
+            {
+                return _slot.Loader.FinishOnMainThread(_result!, Context);
+            }
+            catch (Exception e)
+            {
+                Error = e;
+                return true;
+            }
+        }
+
+        public override void Commit()
+        {
+            var old = _slot.Asset;
+            _slot.Asset = _result;
+            _result = null;
+            if (old != null && !ReferenceEquals(old, _slot.Asset))
+                _slot.Loader.Unload(old);
+            Server.Committed(_slot, replaced: IsReload && old != null, Context.Dependencies);
+        }
+
+        public override void Discard()
+        {
+            var result = _result;
+            _result = null;
+            if (result == null) return;
+            try
+            {
+                _slot.Loader.Unload(result);
+            }
+            catch (Exception e)
+            {
+                Server._log.LogWarning("Unloading a discarded {Type} ({Path}) failed: {Reason}", typeof(TAsset).Name, _slot.Key, e.Message);
+            }
+        }
+    }
+}

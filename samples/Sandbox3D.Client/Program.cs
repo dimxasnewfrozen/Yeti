@@ -5,7 +5,9 @@ using Yeti;
 using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
+using Microsoft.Extensions.Logging;
 using Yeti.Physics3D;
+using Yeti.Scenes;
 using Yeti.Transforms;
 
 var app = new App(new AppConfig { Name = "Sandbox3D" })
@@ -38,7 +40,7 @@ app.OnStartup(a =>
 
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
-app.AddSystem(Phase.Update, new ShootSystem(shoot, devices, app.Resources.Get<Cameras>(), app.Resources.Get<Meshes>(), app.Resources.Get<PhysicsWorld3D>()));
+app.AddSystem(Phase.Update, new ShootSystem(shoot, devices, app.Resources.Get<Cameras>(), app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));
 app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
 {
     // World-space debug drawing is recorded in Update (D-019).
@@ -60,7 +62,51 @@ if (smokeAt >= 0 && smokeAt + 1 < args.Length)
     }));
 }
 
+// --save-load-test (hidden): spawns a ball, then does what F5 and F9 do, at fixed ticks 60 and 61; logs the counts and exits at tick 90.
+if (args.Contains("--save-load-test"))
+{
+    var scenes = app.Resources.Get<Scenes>();
+    var commands = app.World.CreateCommandBuffer();
+    var props = app.World.Query<Prop>();
+    var rendered = app.World.Query<Prop, MeshRenderer>();
+    var step = 0;
+    app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
+    {
+        var tick = app.Time.FixedTick;
+        if (step == 0 && tick >= 60)
+        {
+            step = 1;
+            scenes.Spawn(app.Resources.Get<Prefabs>().Ball, app.World).Teleport(new Transform3D(new Vector3(0, 10, 0))); // as a shot would
+            var saved = SaveLoadSystem.Save(app.World, scenes);
+            app.Log.LogInformation("save-load-test: tick {Tick} saved {Saved} props ({Rendered} with MeshRenderer) to {Path}",
+                tick, saved, rendered.Count, SandboxPlugin.SavePath);
+        }
+        else if (step == 1 && tick >= 61)
+        {
+            step = 2;
+            SaveLoadSystem.Load(app.World, scenes, commands);
+            app.Log.LogInformation("save-load-test: tick {Tick} loaded: {Props} props, {Rendered} with MeshRenderer, {Interp} interpolated, {Bullets} bullets",
+                tick, props.Count, rendered.Count, app.World.Query<Prop, PreviousTransform3D>().Count, CountBullets(app.World));
+        }
+        else if (step == 2 && tick >= 90)
+        {
+            app.Log.LogInformation("save-load-test: tick {Tick} {Props} props, {Awake} awake bodies",
+                tick, props.Count, app.Resources.Get<PhysicsWorld3D>().AwakeBodyCount);
+            app.RequestExit();
+        }
+    }));
+}
+
 app.Run();
+
+static int CountBullets(World world)
+{
+    var n = 0;
+    foreach (var chunk in world.Query<RigidBody3D, Prop>().Chunks)
+        for (var i = 0; i < chunk.Length; i++)
+            if (chunk.Span1[i].Bullet) n++;
+    return n;
+}
 
 /// <summary>Orbits <see cref="Target"/>: the goal values follow input, the current ones ease towards them.</summary>
 struct OrbitCamera(Vector3 target, float yaw, float pitch, float distance) : IComponent
@@ -154,20 +200,18 @@ sealed class OrbitCameraSystem(InputDevices devices, InputAction pan) : QuerySys
     }
 }
 
-/// <summary>Left click fires a heavy ball from the camera through the cursor.</summary>
-sealed class ShootSystem(InputAction shoot, InputDevices devices, Cameras cameras, Meshes meshes, PhysicsWorld3D physics) : GameSystem
+/// <summary>Left click fires a heavy ball (a copy of assets/ball.scene.json) from the camera through the cursor.</summary>
+sealed class ShootSystem(InputAction shoot, InputDevices devices, Cameras cameras, Scenes scenes, Prefabs prefabs, PhysicsWorld3D physics) : GameSystem
 {
-    private const float Radius = 0.3f, Speed = 30f;
+    private const float Speed = 30f;
 
     protected override void OnUpdate()
     {
         if (!shoot.WasPressed || !cameras.Has3D) return;
         var (origin, direction) = cameras.ScreenRay(devices.Mouse.Position);
-        var ball = SandboxPlugin.Spawn(World, origin + direction, Quaternion.Identity,
-            Collider3D.Sphere(Radius) with { Density = 8f }, palette: 0);
-        ball.Get<RigidBody3D>().Bullet = true; // small and fast: continuous collision against the boxes too
-        ball.Add(new MeshRenderer(meshes.Sphere(Radius, 16, 16), new Material(new Color(40, 44, 52))));
-        ball.AddTag<HasVisuals>();
+        // The prefab has the mesh, material, collider and a bullet body (continuous collision against the boxes).
+        var ball = scenes.Spawn(prefabs.Ball, World);
+        ball.Teleport(new Transform3D(origin + direction));
         physics.SetVelocity(ball, direction * Speed); // creates the body now, ahead of the next step
     }
 }
@@ -175,7 +219,7 @@ sealed class ShootSystem(InputAction shoot, InputDevices devices, Cameras camera
 /// <summary>Goal and body counts top-right, controls bottom-left, in screen pixels.</summary>
 sealed class HudSystem(GoalCount goal, Draw draw, Window window) : GameSystem
 {
-    private const string Help = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot   R: reset";
+    private const string Help = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot   R: reset   F5/F9: save/load";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;

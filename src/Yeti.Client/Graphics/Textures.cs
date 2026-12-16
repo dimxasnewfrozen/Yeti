@@ -1,13 +1,23 @@
 using System.Numerics;
 using Raylib_cs;
+using Yeti.Assets;
 using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
 /// <summary>
-/// A handle to a GPU texture owned by <see cref="Textures"/>. Copy it freely; <c>default</c> is invalid.
+/// A handle to a texture managed by <see cref="Textures"/>. Copy it freely; <c>default</c> is invalid.
 /// </summary>
-public readonly struct Texture : IEquatable<Texture>
+/// <remarks>
+/// <para>A loaded texture's handle wraps its <see cref="AssetServer"/> id, so a hot reload swaps the image in under the
+/// same handle and scenes save it as its path. A texture made with <see cref="Textures.Create"/> has a negative
+/// <see cref="Id"/>, has no path, and can't be saved in a scene.</para>
+/// <para><see cref="Width"/> and <see cref="Height"/> are the size when the handle was made: correct for
+/// <see cref="Textures.Load"/> and <see cref="Textures.Create"/>, but 0 for <see cref="Textures.LoadAsync"/> and
+/// <see cref="FromAssetId"/> handles, and not updated by a hot reload. <see cref="Textures.Size"/> always reads the
+/// current size.</para>
+/// </remarks>
+public readonly struct Texture : IEquatable<Texture>, IAssetHandle<Texture>
 {
     internal Texture(int id, int width, int height)
     {
@@ -16,20 +26,32 @@ public readonly struct Texture : IEquatable<Texture>
         Height = height;
     }
 
-    /// <summary>The handle's id: 1-based, 0 means invalid. Ids are never reused, so a handle to an unloaded texture stays invalid.</summary>
+    /// <summary>
+    /// The handle's id: positive for loaded textures (their <see cref="AssetServer"/> id), negative for textures made
+    /// with <see cref="Textures.Create"/>, 0 for invalid. Ids are never reused.
+    /// </summary>
     public int Id { get; }
 
-    /// <summary>Width in pixels.</summary>
+    /// <summary>Width in pixels when the handle was made; 0 for handles from <see cref="Textures.LoadAsync"/> (see the remarks).</summary>
     public int Width { get; }
 
-    /// <summary>Height in pixels.</summary>
+    /// <summary>Height in pixels when the handle was made; 0 for handles from <see cref="Textures.LoadAsync"/> (see the remarks).</summary>
     public int Height { get; }
 
-    /// <summary>The size in pixels.</summary>
+    /// <summary>The size in pixels when the handle was made (see the remarks).</summary>
     public Vector2 Size => new(Width, Height);
 
-    /// <summary>True if the handle came from <see cref="Textures"/> (it may since have been unloaded).</summary>
-    public bool IsValid => Id > 0;
+    /// <summary>True if the handle came from <see cref="Textures"/> (it may not be loaded).</summary>
+    public bool IsValid => Id != 0;
+
+    /// <summary>The <see cref="AssetServer"/> id; 0 for invalid handles and for textures made with <see cref="Textures.Create"/>.</summary>
+    public int AssetId => Id > 0 ? Id : 0;
+
+    /// <summary>The asset type textures are registered under.</summary>
+    public static Type AssetType => typeof(TextureAsset);
+
+    /// <summary>A handle for an <see cref="AssetServer"/> id of <see cref="AssetType"/>. Its <see cref="Width"/> and <see cref="Height"/> are 0.</summary>
+    public static Texture FromAssetId(int id) => new(id > 0 ? id : 0, 0, 0);
 
     /// <inheritdoc />
     public bool Equals(Texture other) => Id == other.Id;
@@ -60,64 +82,257 @@ public enum TextureFilter
     Bilinear,
 }
 
+/// <summary>A texture asset: decoded pixels on a worker, then the GPU texture once finished on the main thread.</summary>
+internal sealed class TextureAsset
+{
+    public Image Cpu;
+    public RlTexture Gpu;
+}
+
+/// <summary>Decodes image files on a worker and uploads them on the main thread.</summary>
+internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor) : IAssetLoader<TextureAsset>
+{
+    public IReadOnlyList<string> Extensions { get; } =
+        [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm"];
+
+    public TextureAsset LoadOnWorker(AssetLoadContext context)
+    {
+        var bytes = context.ReadAllBytes();
+        var image = Raylib.LoadImageFromMemory(Path.GetExtension(context.Path).ToLowerInvariant(), bytes);
+        if (!Raylib.IsImageValid(image))
+        {
+            if (image.Width != 0 || image.Height != 0) Raylib.UnloadImage(image);
+            throw new InvalidDataException($"Could not decode the image '{context.Path}'.");
+        }
+        return new TextureAsset { Cpu = image };
+    }
+
+    public bool FinishOnMainThread(TextureAsset asset, AssetLoadContext context)
+    {
+        if (!window.IsOpen)
+            throw new InvalidOperationException("Textures need the window: load them in app.OnStartup or in a system, not while building the app.");
+        var gpu = Raylib.LoadTextureFromImage(asset.Cpu);
+        Raylib.UnloadImage(asset.Cpu);
+        asset.Cpu = default;
+        if (gpu.Id == 0) throw new InvalidDataException($"Could not upload the texture '{context.Path}'.");
+        asset.Gpu = gpu;
+        Textures.ApplyFilter(gpu, filterFor(AssetServer.ToKey(context.Path)));
+        return true;
+    }
+
+    public void Unload(TextureAsset asset)
+    {
+        if (asset.Cpu.Width != 0 || asset.Cpu.Height != 0) Raylib.UnloadImage(asset.Cpu);
+        if (asset.Gpu.Id != 0) Raylib.UnloadTexture(asset.Gpu);
+        asset.Cpu = default;
+        asset.Gpu = default;
+    }
+}
+
 /// <summary>
-/// Loads and owns GPU textures. A resource added by <see cref="Client.ClientPlugin"/>. Everything still loaded is
-/// freed at shutdown.
+/// Loads textures through the app's <see cref="AssetServer"/> and owns procedurally created ones. A resource added
+/// by <see cref="Client.ClientPlugin"/>. Everything still loaded is freed at shutdown.
 /// </summary>
 /// <remarks>
-/// Textures live on the GPU, so load them once the window exists: in <c>app.OnStartup</c> callbacks or in systems,
-/// not while building the app. Call from the main thread (any phase).
+/// <para><b>Paths</b> resolve against <see cref="AssetServer.Root"/>; <see cref="Load"/> and <see cref="LoadAsync"/>
+/// share one cache with the server. Each load adds a reference; <see cref="Release"/> drops one.</para>
+/// <para><b>Missing texture.</b> A texture that is still loading or failed to load draws as a magenta and black
+/// checker, so nothing is silently invisible. Unloaded and invalid handles draw nothing.</para>
+/// <para><b>Hot reload.</b> With the server's hot reload on, saving an image swaps the new pixels in under the same
+/// handle; sprites, tile layers and materials pick it up on their next draw.</para>
+/// <para>Textures live on the GPU: <see cref="Load"/> and <see cref="Create"/> need the window, so call them in
+/// <c>app.OnStartup</c> callbacks or in systems, not while building the app. Call from the main thread.</para>
 /// </remarks>
 public sealed class Textures
 {
     private readonly Window _window;
-    private readonly List<RlTexture> _native = [default]; // index 0 = invalid
-    private readonly List<string?> _paths = [null];
-    private readonly Dictionary<string, Texture> _byPath = new(StringComparer.Ordinal);
+    private readonly AssetServer _assets;
+    private readonly HashSet<int> _ids = [];
+    private readonly Dictionary<string, TextureFilter> _filters = new(AssetServer.PathComparer); // non-default, by path key
+    private readonly List<RlTexture> _created = [default]; // procedural textures; index = -Id
+    private int _createdCount;
+    private RlTexture _missing;
 
-    internal Textures(Window window) => _window = window;
+    internal Textures(Window window, AssetServer assets)
+    {
+        _window = window;
+        _assets = assets;
+        assets.Register(new TextureLoader(window, key => _filters.GetValueOrDefault(key)));
+    }
 
-    /// <summary>The number of textures currently loaded.</summary>
-    public int Count => _byPath.Count + _created;
-
-    private int _created;
+    /// <summary>The number of textures currently loaded, including created ones.</summary>
+    public int Count
+    {
+        get
+        {
+            var n = _createdCount;
+            foreach (var id in _ids)
+                if (_assets.GetState(id) == LoadState.Loaded) n++;
+            return n;
+        }
+    }
 
     /// <summary>
-    /// Loads an image file (PNG, BMP, TGA, JPG, GIF, QOI, ...) as a texture, or returns the cached handle if the same
-    /// file (by full path) is already loaded.
+    /// Loads an image file (PNG, BMP, TGA, JPG, GIF, QOI, ...) as a texture now, or returns the handle of the same
+    /// file if it is already loaded. Adds a reference. Relative paths resolve against <see cref="AssetServer.Root"/>.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The file could not be decoded.</exception>
+    /// <exception cref="NotSupportedException">The file isn't an image format raylib reads.</exception>
     /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
     public Texture Load(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var full = Path.GetFullPath(path);
-        if (_byPath.TryGetValue(full, out var cached)) return cached;
         EnsureWindow();
-        if (!File.Exists(full)) throw new FileNotFoundException($"Texture file not found: {full}", full);
-
-        var native = Raylib.LoadTexture(full);
-        if (native.Id == 0) throw new InvalidDataException($"Could not load texture '{full}'.");
-        var texture = Register(native, full);
-        _byPath[full] = texture;
-        return texture;
+        var id = _assets.LoadNow<TextureAsset>(path);
+        _ids.Add(id);
+        _assets.TryGet<TextureAsset>(id, out var asset);
+        return new Texture(id, asset?.Gpu.Width ?? 0, asset?.Gpu.Height ?? 0);
     }
 
     /// <summary>
-    /// Creates a texture from pixels, row by row from the top-left, for procedurally generated art.
+    /// Starts loading an image file in the background and returns its handle at once. Adds a reference. Until it is
+    /// <see cref="LoadState.Loaded"/> it draws as the missing texture, and the handle's <see cref="Texture.Width"/>
+    /// and <see cref="Texture.Height"/> stay 0; use <see cref="Size"/>.
+    /// </summary>
+    public Texture LoadAsync(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var id = _assets.Load<TextureAsset>(path);
+        _ids.Add(id);
+        return _assets.TryGet<TextureAsset>(id, out var asset) ? new Texture(id, asset.Gpu.Width, asset.Gpu.Height) : new Texture(id, 0, 0);
+    }
+
+    /// <summary>The texture's load state. Created textures are <see cref="LoadState.Loaded"/> until unloaded.</summary>
+    public LoadState GetState(Texture texture) =>
+        texture.Id < 0 ? (IsLoaded(texture) ? LoadState.Loaded : LoadState.NotLoaded) : _assets.GetState(texture.Id);
+
+    /// <summary>The current size in pixels; zero while it isn't loaded.</summary>
+    public Vector2 Size(Texture texture)
+    {
+        var native = Native(texture.Id);
+        return new Vector2(native.Width, native.Height);
+    }
+
+    /// <summary>
+    /// Creates a texture from pixels, row by row from the top-left, for procedurally generated art. It isn't an asset:
+    /// it has no path, can't be saved in a scene, and stays loaded until <see cref="Unload"/> or shutdown.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The size is not positive.</exception>
     /// <exception cref="ArgumentException"><paramref name="pixels"/> doesn't hold exactly <c>width * height</c> colors.</exception>
     /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
-    public unsafe Texture Create(int width, int height, ReadOnlySpan<Color> pixels)
+    public Texture Create(int width, int height, ReadOnlySpan<Color> pixels)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         if (pixels.Length != width * height)
             throw new ArgumentException($"Expected {width * height} pixels for {width}x{height}, got {pixels.Length}.", nameof(pixels));
         EnsureWindow();
+        var native = Upload(width, height, pixels);
+        _created.Add(native);
+        _createdCount++;
+        return new Texture(-(_created.Count - 1), native.Width, native.Height);
+    }
 
+    /// <summary>
+    /// Sets how <paramref name="texture"/> is sampled. Textures start with <see cref="TextureFilter.Point"/>. For a
+    /// loaded texture the setting is kept for later reloads, and applies once an async load finishes.
+    /// </summary>
+    public void SetFilter(Texture texture, TextureFilter filter)
+    {
+        if (texture.Id > 0 && _assets.GetPath(texture.Id) is { } key)
+        {
+            if (filter == TextureFilter.Point) _filters.Remove(key);
+            else _filters[key] = filter;
+        }
+        var native = Native(texture.Id);
+        if (native.Id != 0) ApplyFilter(native, filter);
+    }
+
+    /// <summary>Whether <paramref name="texture"/> is valid and loaded.</summary>
+    public bool IsLoaded(Texture texture) => Native(texture.Id).Id != 0;
+
+    /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>; the texture is unloaded when none are left. Created textures are unloaded at once.</summary>
+    public void Release(Texture texture)
+    {
+        if (texture.Id > 0) _assets.Release(texture.Id);
+        else if (texture.Id < 0) Unload(texture);
+    }
+
+    /// <summary>
+    /// Frees the texture's GPU memory now, whatever its references. Its handles become unloaded and draw nothing until
+    /// it is loaded again. Unloading twice is harmless. Prefer <see cref="Release"/> when the texture may be shared.
+    /// </summary>
+    public void Unload(Texture texture)
+    {
+        if (texture.Id > 0)
+        {
+            if (_assets.GetPath(texture.Id) == null) return;
+            while (_assets.GetRefCount(texture.Id) > 0) _assets.Release(texture.Id);
+            _assets.Unpin(texture.Id);
+            return;
+        }
+        var index = -texture.Id;
+        if (index <= 0 || index >= _created.Count || _created[index].Id == 0) return;
+        Raylib.UnloadTexture(_created[index]);
+        _created[index] = default;
+        _createdCount--;
+    }
+
+    /// <summary>The backend texture if loaded or created; an empty one (id 0) otherwise.</summary>
+    internal RlTexture Native(int id)
+    {
+        if (id > 0) return _assets.TryGet<TextureAsset>(id, out var asset) ? asset.Gpu : default;
+        var index = -id;
+        return index > 0 && index < _created.Count ? _created[index] : default;
+    }
+
+    /// <summary>
+    /// What to draw for <paramref name="id"/>: the texture if loaded or created, the missing texture while it is
+    /// loading or failed, and an empty one (id 0, draw nothing) for invalid or unloaded handles.
+    /// </summary>
+    internal RlTexture Resolve(int id)
+    {
+        var native = Native(id);
+        if (native.Id != 0 || id <= 0) return native;
+        return _assets.GetState(id) is LoadState.Loading or LoadState.Failed ? Missing() : default;
+    }
+
+    /// <summary>The asset server the textures are loaded through.</summary>
+    internal AssetServer Assets => _assets;
+
+    /// <summary>Frees everything. Called at shutdown, before the window closes.</summary>
+    internal void UnloadAll()
+    {
+        _assets.UnloadAll<TextureAsset>();
+        _ids.Clear();
+        for (var i = 1; i < _created.Count; i++)
+            if (_created[i].Id != 0) Raylib.UnloadTexture(_created[i]);
+        _created.Clear();
+        _created.Add(default);
+        _createdCount = 0;
+        if (_missing.Id != 0) Raylib.UnloadTexture(_missing);
+        _missing = default;
+    }
+
+    internal static void ApplyFilter(RlTexture texture, TextureFilter filter) =>
+        Raylib.SetTextureFilter(texture, filter == TextureFilter.Bilinear ? Raylib_cs.TextureFilter.Bilinear : Raylib_cs.TextureFilter.Point);
+
+    /// <summary>The built-in missing texture: a 16x16 magenta and black checker of 8-pixel squares, made on first use.</summary>
+    private RlTexture Missing()
+    {
+        if (_missing.Id != 0 || !_window.IsOpen) return _missing;
+        Span<Color> pixels = stackalloc Color[16 * 16];
+        var magenta = new Color(255, 0, 255);
+        for (var y = 0; y < 16; y++)
+            for (var x = 0; x < 16; x++)
+                pixels[y * 16 + x] = ((x >> 3) ^ (y >> 3)) == 0 ? magenta : Color.Black;
+        _missing = Upload(16, 16, pixels);
+        return _missing;
+    }
+
+    private static unsafe RlTexture Upload(int width, int height, ReadOnlySpan<Color> pixels)
+    {
         RlTexture native;
         fixed (Color* data = pixels) // Yeti.Color is 4 bytes R, G, B, A: the same layout as R8G8B8A8
         {
@@ -132,54 +347,7 @@ public sealed class Textures
             native = Raylib.LoadTextureFromImage(image); // copies to the GPU; the image memory stays ours
         }
         if (native.Id == 0) throw new InvalidOperationException("Could not create the texture.");
-        _created++;
-        return Register(native, null);
-    }
-
-    /// <summary>Sets how <paramref name="texture"/> is sampled. Textures start with <see cref="TextureFilter.Point"/>.</summary>
-    public void SetFilter(Texture texture, TextureFilter filter)
-    {
-        if (!IsLoaded(texture)) return;
-        Raylib.SetTextureFilter(_native[texture.Id],
-            filter == TextureFilter.Bilinear ? Raylib_cs.TextureFilter.Bilinear : Raylib_cs.TextureFilter.Point);
-    }
-
-    /// <summary>Whether <paramref name="texture"/> is valid and still loaded.</summary>
-    public bool IsLoaded(Texture texture) =>
-        texture.Id > 0 && texture.Id < _native.Count && _native[texture.Id].Id != 0;
-
-    /// <summary>Frees the texture's GPU memory. Its handles become unloaded; drawing them draws nothing. Unloading twice is harmless.</summary>
-    public void Unload(Texture texture)
-    {
-        if (!IsLoaded(texture)) return;
-        Raylib.UnloadTexture(_native[texture.Id]);
-        _native[texture.Id] = default;
-        if (_paths[texture.Id] is { } path) _byPath.Remove(path);
-        else _created--;
-        _paths[texture.Id] = null;
-    }
-
-    /// <summary>The backend texture, or an empty one (id 0) if unloaded or invalid.</summary>
-    internal RlTexture Native(int id) => (uint)id < (uint)_native.Count ? _native[id] : default;
-
-    /// <summary>Frees everything. Called at shutdown, before the window closes.</summary>
-    internal void UnloadAll()
-    {
-        for (var i = 1; i < _native.Count; i++)
-            if (_native[i].Id != 0) Raylib.UnloadTexture(_native[i]);
-        _native.Clear();
-        _native.Add(default);
-        _paths.Clear();
-        _paths.Add(null);
-        _byPath.Clear();
-        _created = 0;
-    }
-
-    private Texture Register(RlTexture native, string? path)
-    {
-        _native.Add(native);
-        _paths.Add(path);
-        return new Texture(_native.Count - 1, native.Width, native.Height);
+        return native;
     }
 
     private void EnsureWindow()

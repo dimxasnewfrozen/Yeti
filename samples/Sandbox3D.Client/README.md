@@ -2,7 +2,7 @@
 
 A small 3D physics sandbox that shows off M3: Box3D bodies (boxes, spheres, capsules), a trigger volume,
 `Camera3D` with an orbit camera, picking with `Cameras.ScreenRay`, meshes and materials, lights and fog,
-and `Draw` gizmos and HUD.
+and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
 - **Sandbox3D.Shared** (`SandboxPlugin`): the ground, a 30-box pyramid, spheres and capsules, the goal zone
   (`GoalCount` resource from `TriggerEnter`/`TriggerExit`), respawn below y = -20, and the `reset` action.
@@ -19,6 +19,8 @@ and `Draw` gizmos and HUD.
 | WASD / arrows | Pan the orbit target |
 | Left click | Shoot a ball through the cursor |
 | R | Reset the stack |
+| F5 | Save the props to `sandbox-save.scene.json` |
+| F9 | Delete the props and load the saved ones |
 | F1 (Debug) | Toggle the debug overlay |
 
 ## Run
@@ -28,3 +30,16 @@ cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
+
+## Scenes and prefabs
+
+- **Ball prefab:** `Sandbox3D.Shared/assets/ball.scene.json` holds a `Prop`, a bullet `RigidBody3D`, a sphere
+  `Collider3D`, interpolation, and a `MeshRenderer` whose mesh is the virtual path `yeti:mesh/sphere?...` with a
+  `Material`. A left click spawns a copy. The server loads the same file and skips `MeshRenderer` (with one log line).
+- **Save (F5):** every `Prop` entity is saved with `Scenes.Save` to `sandbox-save.scene.json` in the **working
+  directory** (not the asset root, so saving never triggers a hot reload). Transform3D (with the box scale),
+  RigidBody3D, Collider3D, MeshRenderer (primitive mesh path and material) and interpolation all round-trip.
+- **Load (F9):** the props are deleted (`DeleteTree`) and the file is spawned. Velocities live in the physics engine,
+  not in components, so they aren't saved: loaded props start at rest.
+- `dotnet run -- --save-load-test` (hidden) spawns a ball, saves at fixed tick 60, loads at tick 61, logs the counts
+  and exits.

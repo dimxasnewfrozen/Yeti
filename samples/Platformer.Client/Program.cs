@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Numerics;
 using Platformer;
+using Microsoft.Extensions.Logging;
 using Yeti;
+using Yeti.Assets;
 using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Physics2D;
@@ -22,7 +24,7 @@ var art = new PlayerArt();
 // Runs after PlatformerPlugin's startup, so the map and player exist.
 app.OnStartup(a =>
 {
-    var sheet = new SpriteSheet(a.Resources.Get<Textures>().Load(Path.Combine(AppContext.BaseDirectory, "assets/player.png")), 16, 16);
+    var sheet = new SpriteSheet(a.Resources.Get<Textures>().Load("player.png"), 16, 16);
     var clips = a.Resources.Get<SpriteAnimations>();
     art.Sheet = sheet;
     art.Idle = clips.Add(sheet, first: 0, count: 2, fps: 2);
@@ -36,6 +38,7 @@ app.OnStartup(a =>
 });
 
 app.AddSystem(Phase.Update, new AttachVisualsSystem(art));
+app.AddSystem(Phase.Update, new HotReloadLogSystem(app.Resources.Get<AssetServer>(), app.Log));
 app.AddSystem(Phase.Update, new PlayerAnimationSystem(art, app.Resources.Get<PhysicsWorld2D>()));
 app.AddSystem(Phase.Update, new CoinBobSystem(app.Time));
 app.AddSystem(Phase.Update, new CameraFollowSystem(level, window), SystemOrder.Late);
@@ -62,22 +65,23 @@ sealed class PlayerArt
     public SpriteClip Idle, Run, Jump;
 }
 
-/// <summary>A coin's visual child bobs up and down; the coin itself (a static trigger) never moves.</summary>
-struct CoinBob : IComponent { public float Phase; }
+/// <summary>
+/// A coin's visual child (in coin.scene.json) bobs up and down; the coin itself (a static trigger) never moves.
+/// The phase comes from the entity id, so prefab copies don't bob in step.
+/// </summary>
+struct CoinBob : IComponent;
 
 struct HasVisuals : ITag;
 
-/// <summary>Gives the player its sprite and each coin a bobbing gold circle, once.</summary>
+/// <summary>Gives the player its sprite, once. Coins bring their own visual from the prefab.</summary>
 sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
 {
     private Query<Player> _players = null!;
-    private Query<Transform2D> _coins = null!;
     private CommandBuffer _commands = null!;
 
     protected override void OnAttach()
     {
         _players = World.Query<Player>().WithoutTag<HasVisuals>();
-        _coins = World.Query<Transform2D>().WithTag<Coin>().WithoutTag<HasVisuals>();
         _commands = World.CreateCommandBuffer();
     }
 
@@ -89,17 +93,6 @@ sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
                 _commands.Add(id, art.Sheet.Sprite(0));
                 _commands.Add(id, new SpriteAnimator(art.Idle));
                 _commands.Add(id, new DrawOrder(1));
-                _commands.AddTag<HasVisuals>(id);
-            }
-        foreach (var chunk in _coins.Chunks)
-            foreach (var id in chunk.Entities.Ids)
-            {
-                var visual = _commands.CreateEntity();
-                _commands.Add(visual, new Transform2D());
-                _commands.Add(visual, new CircleShape(4.5f, Color.Gold));
-                _commands.Add(visual, new DrawOrder(1));
-                _commands.Add(visual, new CoinBob { Phase = id * 0.9f });
-                _commands.AddChild(id, visual);
                 _commands.AddTag<HasVisuals>(id);
             }
         _commands.Playback();
@@ -128,7 +121,21 @@ sealed class CoinBobSystem(Time time) : QuerySystem<Transform2D, CoinBob>
     {
         foreach (var chunk in Query.Chunks)
             for (var i = 0; i < chunk.Length; i++)
-                chunk.Span1[i].Position.Y = 2f * MathF.Sin((float)time.Elapsed * 4f + chunk.Span2[i].Phase);
+                chunk.Span1[i].Position.Y = 2f * MathF.Sin((float)time.Elapsed * 4f + chunk.Entities[i].Id * 0.9f);
+    }
+}
+
+/// <summary>
+/// Logs hot reloads (Debug builds): edit tiles.png or player.png in the output's assets folder while the game runs and
+/// the new pixels swap in under the same handle.
+/// </summary>
+sealed class HotReloadLogSystem(AssetServer assets, ILogger log) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        foreach (var ev in assets.Events)
+            if (ev.Kind == AssetEventKind.Reloaded)
+                log.LogInformation("Hot reloaded {Path} ({Type})", assets.GetPath(ev.Id), ev.AssetType.Name);
     }
 }
 

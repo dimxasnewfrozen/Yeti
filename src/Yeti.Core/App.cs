@@ -68,6 +68,9 @@ public sealed class App
         // Every app has input, client or server. On a server nothing writes the devices,
         // so all actions stay neutral.
         AddPlugin<Input.InputPlugin>();
+        // Every app has the asset server; client packages register GPU loaders on it, servers only data loaders.
+        AddPlugin<Assets.AssetsPlugin>();
+        AddPlugin<Scenes.ScenesPlugin>();
     }
 
     /// <summary>Settings this app was created with.</summary>

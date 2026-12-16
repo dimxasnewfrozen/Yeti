@@ -8,6 +8,7 @@ namespace Yeti.Transforms;
 /// Gameplay, physics and servers read this; renderers read <see cref="RenderMatrix"/>.
 /// </summary>
 /// <remarks>Added automatically to every entity with a <see cref="Transform2D"/> or <see cref="Transform3D"/>.</remarks>
+[Scenes.Transient] // derived from the transforms every frame
 public struct WorldMatrix : IComponent
 {
     /// <summary>The world matrix, in System.Numerics row-vector order.</summary>
@@ -26,6 +27,7 @@ public struct WorldMatrix : IComponent
 /// between the last two fixed steps with <see cref="Time.FixedAlpha"/>.
 /// </summary>
 /// <remarks>Added automatically to every entity with a <see cref="Transform2D"/> or <see cref="Transform3D"/>.</remarks>
+[Scenes.Transient] // derived from the transforms every frame
 public struct RenderMatrix : IComponent
 {
     /// <summary>The render matrix, in System.Numerics row-vector order.</summary>
@@ -37,6 +39,7 @@ public struct RenderMatrix : IComponent
 /// render interpolation</b>. Add it with <see cref="TransformExtensions.EnableInterpolation"/>.
 /// </summary>
 /// <remarks>Interpolation assumes the transform is moved in <see cref="Phase.FixedUpdate"/>.</remarks>
+[Scenes.SceneMarker] // saved as the interpolation opt-in; the snapshot itself is runtime state
 public struct PreviousTransform2D : IComponent
 {
     /// <summary>The transform snapshot taken at the start of the latest fixed step.</summary>
@@ -48,6 +51,7 @@ public struct PreviousTransform2D : IComponent
 /// render interpolation</b>. Add it with <see cref="TransformExtensions.EnableInterpolation"/>.
 /// </summary>
 /// <remarks>Interpolation assumes the transform is moved in <see cref="Phase.FixedUpdate"/>.</remarks>
+[Scenes.SceneMarker] // saved as the interpolation opt-in; the snapshot itself is runtime state
 public struct PreviousTransform3D : IComponent
 {
     /// <summary>The transform snapshot taken at the start of the latest fixed step.</summary>

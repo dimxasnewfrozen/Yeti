@@ -25,4 +25,7 @@ public sealed record AppConfig
 
     /// <summary>Extra logging setup (filters, providers). A single-line console logger is always added.</summary>
     public Action<ILoggingBuilder>? ConfigureLogging { get; init; }
+
+    /// <summary>Asset loading: root directory, hot reload and loader concurrency (see <see cref="Assets.AssetServer"/>).</summary>
+    public Assets.AssetConfig Assets { get; init; } = new();
 }
