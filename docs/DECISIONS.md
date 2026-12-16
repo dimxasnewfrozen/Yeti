@@ -152,5 +152,16 @@ The human asked that only authorized clients can connect and that traffic is pro
   - **Rejections:** token rejections use `RejectForce`, which allocates nothing for the peer. The client is told only "Invalid or expired connect token."; the server log, rate-limited, records the exact reason.
   - **Replay cache:** 16,384 token ids, kept until each expires.
   - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` is 3.
-  - **Known limits:** a forged packet on an existing session allocates one exception, which needs a spoofed source address. The plain connect request is spoofable, the same exposure as netcode.io.
+  - **Review fixes:**
+    - **Per-server session keys:** derived with HKDF-SHA256 from the token keys. The info is "yeti-net v1" + direction + the canonical server address, and the client sends the index of the address it chose.
+    - **One use per token:** a token accepted once can't be reused by the client, and the client doesn't fall back to another server after one has accepted.
+    - **Spoofed requests:** the server drops plain connect requests from endpoints that already have a session, so a spoofed request can't kick a player.
+    - **Rate limit:** connect requests are limited per source IP (5/s, burst 10, a bounded table) before any crypto.
+    - **Lifetime cap:** `MaxTokenLifetime` defaults to 5 minutes; the issuer allows at most 10.
+    - **User id 0** means anonymous (`None` mode); the issuer and validator reject it.
+    - **Dev-mode notice:** `None` mode logs at Error level.
+  - **Known limits:**
+    - A server that restarts loses its replay cache. Within a token's lifetime (≤ 5 min), replaying a captured connect request to the restarted server makes it reuse that token's server-to-client keys and sequence numbers. The planned fix is a random salt from the server, mixed into the keys at accept time.
+    - The AEAD tag-mismatch exception is still thrown, but it sits behind the rate limit.
+    - Volumetric DDoS protection belongs to the host or a relay.
 - **Out of scope:** anti-cheat (handled by server authority and input validation), volumetric DDoS (host or relay level), and integration with specific platform auth SDKs (the login service decides).

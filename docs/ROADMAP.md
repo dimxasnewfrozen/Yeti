@@ -89,12 +89,17 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] A single replicated entity bigger than `MaxReliableMessageBytes` throws during snapshot send; it should be logged and skipped instead
 - [ ] Linux CI run of the networking tests (first run happens on merge)
 
-## M5.5: Secure connections
-- [ ] Connect tokens (the netcode.io pattern): a login service issues short-lived encrypted tokens carrying the user id, allowed servers, expiry and session keys; the server rejects forged, expired, replayed or wrong-server tokens before allocating anything (net; D-024)
-- [ ] Every packet encrypted and authenticated after the handshake (ChaCha20-Poly1305 from .NET, through LiteNetLib's packet layer), with anti-replay (net)
-- [ ] `NetServer.GetUser(ConnectionId)`; a dev/no-auth mode for LAN and testing; `ConnectTokenIssuer` for login services (net)
-- [ ] Sample login service (ASP.NET minimal API); Bounce connects with a token (tools)
-- [ ] One qa pass: forged, expired, replayed, tampered and wrong-key tokens and packets (qa)
+## M5.5: Secure connections ✅ (branch `m5.5-secure-net`, awaiting merge approval)
+- [x] Connect tokens (the netcode.io pattern), validated before the server allocates anything: seal, expiry, server address, replay cache, lifetime cap, per-IP rate limit (net; D-024)
+- [x] Every packet encrypted and authenticated (ChaCha20-Poly1305) with per-server HKDF keys and a replay window (net)
+- [x] `NetServer.GetUser`; dev mode `None` (logged at Error); `ConnectTokenIssuer` (net)
+- [x] Sample login service; Bounce `--key` / `--login` (tools)
+- [x] One qa pass: 37 security tests plus a review that found a nonce-reuse blocker and a spoofed-kick bug, both fixed (qa)
+
+**M5.5 follow-ups:**
+- [ ] A random salt from the server, mixed into the session keys at accept time, so a replay to a restarted server can't reuse keys and sequence numbers (D-024 known limit)
+- [ ] A LoginService HTTP test (needs the `Microsoft.AspNetCore.Mvc.Testing` package; not approved)
+- [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
 ## M6: Editor
 - [ ] Entity hierarchy, component inspector, gizmos, play/stop (tools)

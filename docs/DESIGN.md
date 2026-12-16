@@ -155,6 +155,13 @@ Each section says which milestone built it; anything not marked built is still p
   - Snapshots go out at `SnapshotHz` as deltas against each client's last ack, split into parts by NetId range. They carry entity references (as NetIds), asset paths (through a string table) and parent links.
   - Late joiners get the full state. A client that stops acking is dropped after `AckTimeout`.
 - **Interpolation:** the client renders replicated transforms at `RenderTick = ServerTick − (Rtt/2 + InterpolationDelay)`, with bounded extrapolation and `SnapDistance`.
+- **Security (built in M5.5, D-024):**
+  - With `NetSecurity.Tokens(key, addresses)`, clients connect with a **connect token** from your login service (`ConnectTokenIssuer`). The token is sealed with ChaCha20-Poly1305 and carries the user id, the allowed servers, an expiry of at most 5 minutes, and session keys.
+  - Before allocating anything, the server checks the token's seal, expiry, server address, its replay cache and a per-IP rate limit. The client only sees "Invalid or expired connect token."; the log records why.
+  - Every later packet is encrypted and authenticated with per-server keys derived by HKDF, plus a replay window.
+  - `NetServer.GetUser(ConnectionId)` gives gameplay the authenticated user.
+  - `NetSecurity.None` (the default, for LAN and tests) logs an Error at startup.
+  - `samples/LoginService` is a sample login service (ASP.NET minimal API).
 - **Not yet:** client-side prediction and reconciliation (owned entities lag by a round trip), quantization and per-field deltas (bandwidth), lag compensation, relays, encryption.
 - **Phases:**
   - client: apply snapshots and interpolate in `PreUpdate` at `Engine`; send inputs in `FixedUpdate` at `Final`
