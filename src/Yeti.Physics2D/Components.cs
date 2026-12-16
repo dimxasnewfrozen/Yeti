@@ -41,9 +41,9 @@ public enum Shape2D
 /// </summary>
 /// <remarks>
 /// <para>
-/// The body's pose is the entity's <see cref="Transforms.Transform2D"/> position and rotation in world space,
-/// so physics bodies should be <b>root entities</b>, or children of parents that don't move (their
-/// <see cref="Transforms.WorldMatrix"/> from the last frame is used to convert). Scale is ignored.
+/// The body's pose is the entity's <see cref="Transforms.Transform2D"/>, converted to world space by walking
+/// its ancestors. <b>Dynamic</b> bodies should be root entities. Static and kinematic children follow their
+/// parent's current world pose, and are re-pushed whenever the parent moves. Scale is ignored.
 /// </para>
 /// <para>
 /// Changing fields at runtime is supported; changes apply on the next fixed step.

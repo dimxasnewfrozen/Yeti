@@ -10,15 +10,20 @@ We build on standard open-source libraries wherever one fits, and only write eng
 ## Packages
 
 ```
-Yeti.Core        ECS world, App, phases, fixed timestep, plugins, resources, logging   (no graphics)
-  ├── Yeti.Client      raylib window, rendering, input, audio                       (client only)
-  │     └── Yeti.Editor   Dear ImGui tooling and debug overlay                      (Debug builds only)
-  ├── Yeti.Net         LiteNetLib transport, replication              (planned; client + server)
-  ├── Yeti.Physics2D   Box2D.NET bridge                               (planned; client + server)
-  └── Yeti.Physics3D   BepuPhysics v2 bridge                          (planned; client + server)
+Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, transforms,
+                 time, input actions, Color/Rect, resources, logging                  (no graphics)
+  ├── Yeti.Tiled       Tiled maps: headless map data, spawning, collision rects  (client + server)
+  ├── Yeti.Physics2D   2D rigid bodies, colliders, events, queries               (client + server)
+  ├── Yeti.Client      window, cameras, shapes, sprites, animation, text, tile
+  │     │              rendering, Draw API, input backend   (client only; references Yeti.Tiled)
+  │     └── Yeti.Editor   debug overlay and editor tooling                      (Debug builds only)
+  ├── Yeti.Net         transport, replication                         (planned; client + server)
+  └── Yeti.Physics3D   3D physics                                     (planned; client + server)
 ```
 
-**Rule:** only `Yeti.Client` and `Yeti.Editor` may reference raylib. Anything a server needs, including physics, networking and scenes, depends only on `Yeti.Core`.
+**Rules:**
+- Only `Yeti.Client` and `Yeti.Editor` may reference raylib. Anything a server needs, including physics, maps, networking and scenes, depends only on `Yeti.Core`.
+- **Yeti is an SDK (D-012, D-013).** Every backend library (Friflo, raylib, ImGui, Box2D.NET, DotTiled, ...) is hidden behind Yeti types. Backends are referenced with `PrivateAssets="compile"`, and CI enforces the boundary: a reflection test over the public API, plus `tools/check-sdk-boundary.ps1` over the samples.
 
 A game is usually split into three projects, as in the `samples/Bounce.*` sample:
 
@@ -115,12 +120,15 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Servers:** nothing writes the devices, so every action stays neutral. Networked input (commands per player and tick) comes with `Yeti.Net`.
 
 ### Rendering (client)
-- **Cameras** are entities with a `Camera` component: 2D or 3D, a viewport, a layer mask and an optional render target.
-- **Per camera**, the renderer:
-  1. calls `BeginMode2D` or `BeginMode3D`, plus `BeginTextureMode` when the camera has a render target;
-  2. queries the visible renderables, sorted by layer and then by texture or material;
-  3. issues raylib draw calls.
-- **Extra 3D features** like shadows, PBR and post-processing come later, as our own shaders on top of `rlgl`.
+(2D built in M2, `Yeti.Graphics`)
+- **Resources:** `Window`, `Cameras` (screen/world conversion), `Textures` (`Load` and `Create` from pixels), `Fonts`, `SpriteAnimations`, and `Draw`/`Draw.Screen`. `Draw` is a buffered immediate API for debug drawing and the HUD, callable from any phase.
+- **Cameras:**
+  - **`Camera2D`** goes on an entity together with a `Transform2D`. It has a zoom, an offset, an order, a layer mask, a normalized viewport and an optional clear color.
+  - If there is no camera entity, a default screen-space camera is used.
+- **Renderables:** `CircleShape`, `RectShape`, `Sprite` (+ `SpriteAnimator` and `SpriteSheet`), `Text2D`, and Tiled layers (automatic). An optional `DrawOrder` sets the layer (0–31, which is also the camera mask bit) and the order.
+- **The pipeline**, for each camera: gather through `RenderMatrix`, cull against the view bounds, sort by layer, then order, then kind and texture (a stable sort with no allocations), draw runs, then replay the world-space `Draw` commands. `Draw.Screen` runs in `RenderUI`, then the editor overlay, then any queued screenshot (D-014).
+- **Adding a renderable kind:** subclass the internal `RenderableKind<T>` and register it in `ClientPlugin`.
+- **3D** (cameras, models, lighting) comes in M3.
 
 ### Networking (`Yeti.Net`)
 - **Model:** authoritative server, over LiteNetLib UDP.
@@ -133,9 +141,20 @@ Render():    Render → RenderUI                       (only rendering runners c
   - send in `PostUpdate`
 
 ### Physics
-- **Structure:** physics components hold plain data (`RigidBody2D`, `Collider2D`, `RigidBody3D`, `Collider3D`). Bridge systems keep the Box2D or Bepu bodies in sync with them, and step the physics world in `FixedUpdate`.
-- **Events:** collisions come back into the ECS as events.
-- **Servers:** both libraries are pure C#, so they work there too.
+- **2D (built in M2, `Yeti.Physics2D`):**
+  - Components: `RigidBody2D` (Static, Kinematic or Dynamic) and `Collider2D` (box, circle or capsule; trigger flag; category and mask).
+  - **Game API:** the `PhysicsWorld2D` resource (velocity, impulses and forces, raycast, overlap queries, gravity) and the `CollisionEvents2D` resource (Begin/End contacts, trigger enter/exit).
+  - **Units:** pixels and y-down in the API, converted to meters internally (`PixelsPerMeter`).
+  - **The step** runs at `SystemOrder.Physics` in `FixedUpdate`. Game systems at `Default` run after it and see that step's events; `BeforePhysics` runs before it.
+  - **Parenting:** dynamic bodies should be root entities. Static and kinematic children follow their parent's current world pose.
+- **3D (M3):** the same pattern on BepuPhysics v2.
+- **Servers:** both libraries are pure C#, so physics runs headless.
+
+### Tiled maps (built in M2, `Yeti.Tiled`)
+- **Loading:** `TileMaps.Load` reads .tmx and .tmj files, with external .tsx/.tsj tilesets, into immutable data: `TileMap`, `TileLayer` (decoded `TileRef`s with flip flags), `Tileset`, `ObjectLayer`/`TiledObject` and `TiledProperties`.
+- **Spawning:** `Spawn` creates a root entity with one child per tile layer and one per object. `FindLayerEntity`/`FindObjectEntity` look them up.
+- **Collision:** `BuildCollisionRects` merges solid tiles into rectangles, which games turn into colliders.
+- **Limits:** only orthogonal, finite maps are supported.
 
 ### Assets
 - Assets are typed handles (`Handle<Texture>`, `Handle<Model>`) into reference-counted caches.

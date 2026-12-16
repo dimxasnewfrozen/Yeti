@@ -9,8 +9,10 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the architecture and roadmap.
 | Package | What | Servers? |
 |---|---|---|
 | `Yeti.Core` | ECS world, app loop, phases, fixed timestep, plugins | ✅ |
-| `Yeti.Client` | raylib window, rendering, input, audio | ❌ |
-| `Yeti.Editor` | Dear ImGui tooling (Debug builds) | ❌ |
+| `Yeti.Physics2D` | 2D rigid bodies, colliders, contacts, raycasts | ✅ |
+| `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
+| `Yeti.Client` | window, cameras, shapes, sprites, animation, text, tilemaps, input | ❌ |
+| `Yeti.Editor` | debug overlay and tooling (Debug builds) | ❌ |
 
 ## Hello Yeti
 
@@ -42,6 +44,7 @@ dotnet build
 dotnet test
 dotnet run --project samples/Bounce.Client               # windowed; F1 toggles the debug overlay
 dotnet run --project samples/Bounce.Server               # headless server; Ctrl+C to stop
+dotnet run --project samples/Platformer.Client           # 2D platformer: Tiled map, physics, sprites, camera
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg
 ```
 

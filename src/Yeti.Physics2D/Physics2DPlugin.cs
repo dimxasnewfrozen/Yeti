@@ -15,8 +15,8 @@ namespace Yeti.Physics2D;
 /// systems can take them through their constructors.
 /// </para>
 /// <para>
-/// Bodies use the <see cref="Transforms.Transform2D"/> pose as world space: make physics entities roots, or
-/// children of parents that don't move. Enable interpolation on dynamic bodies
+/// Dynamic bodies should be root entities. Static and kinematic bodies may be children: they follow their
+/// parent's current world pose. Enable interpolation on dynamic bodies
 /// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
 /// </para>
 /// </remarks>
