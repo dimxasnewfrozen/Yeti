@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Editor</PackageId>
+    <Description>Yeti editor and debug tooling (Dear ImGui via rlImGui). Development builds only.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
+    <PackageReference Include="ImGui.NET" />
+    <PackageReference Include="rlImgui-cs" />
+  </ItemGroup>
+</Project>

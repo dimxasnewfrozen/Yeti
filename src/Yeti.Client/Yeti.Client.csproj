@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Client</PackageId>
+    <Description>Yeti client: raylib window, rendering, input and audio.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <PackageReference Include="Raylib-cs" />
+  </ItemGroup>
+</Project>

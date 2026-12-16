@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dedicated server: Yeti.Core only, no raylib. Runs on Windows and Linux. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bounce.Shared/Bounce.Shared.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bounce.Shared/Bounce.Shared.csproj" />
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- The editor/debug overlay is only referenced in Debug builds. -->
+    <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+</Project>

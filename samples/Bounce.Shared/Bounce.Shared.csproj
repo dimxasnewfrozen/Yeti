@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gameplay shared by client and server: references Yeti.Core only (no graphics). -->
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+</Project>

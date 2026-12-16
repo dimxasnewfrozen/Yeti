@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Engine -->
+    <PackageVersion Include="Friflo.Engine.ECS" Version="3.6.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16" />
+    <!-- Client -->
+    <PackageVersion Include="Raylib-cs" Version="8.1.0" />
+    <!-- Editor -->
+    <PackageVersion Include="ImGui.NET" Version="1.91.6.1" />
+    <PackageVersion Include="rlImgui-cs" Version="3.2.0" />
+    <!-- Tests (Microsoft.Testing.Platform runner, see global.json) -->
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+</Project>
