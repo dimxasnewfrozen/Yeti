@@ -22,7 +22,7 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 | F5 | Save the props to `sandbox-save.scene.json` |
 | F9 | Delete the props and load the saved ones |
 | F1 (Debug) | Toggle the stats overlay |
-| F2 (Debug) | Switch between the game and the in-game editor (hierarchy, inspector, Play/Stop); `--editor` starts in it |
+| F2 (Debug) | Switch between the game and the in-game editor; `--editor` starts in it, with the top box selected. In the editor: right-drag orbits, middle-drag pans, wheel zooms, F frames the selection; left-click selects; W/E/R move/rotate/scale gizmo (Ctrl snaps); Ctrl+Z/Ctrl+Y undo/redo; Play/Stop run and restore the scene |
 
 ## Run
 

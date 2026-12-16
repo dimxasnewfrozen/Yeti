@@ -1,0 +1,303 @@
+using System.Numerics;
+using Yeti.Transforms;
+
+namespace Yeti.Editor;
+
+/// <summary>
+/// The editor's undo/redo history. Every edit runs as an <see cref="EditorCommand"/> through <see cref="Execute"/>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Merging:</b> a command with a merge key replaces the newest command's "after" state when that command has the same
+/// key and is still open, so a drag or a continuous edit of one field is one undo step. <see cref="CloseMerge"/> (called
+/// when no widget or gizmo is active) ends it.
+/// </para>
+/// <para>
+/// <b>Entity identity:</b> undoing a delete recreates entities under new ids. The stack remembers old handle → new handle,
+/// and commands look their entities up through <see cref="Resolve"/>, so older commands keep working.
+/// </para>
+/// </remarks>
+internal sealed class UndoStack
+{
+    private const int Limit = 256;
+    private readonly List<EditorCommand> _done = [];
+    private readonly List<EditorCommand> _undone = [];
+    private readonly Dictionary<Entity, Entity> _remap = new();
+    private bool _open;
+
+    public bool CanUndo => _done.Count > 0;
+    public bool CanRedo => _undone.Count > 0;
+    public int Count => _done.Count;
+
+    /// <summary>The handle that now stands for <paramref name="entity"/> (itself unless it was recreated by undo/redo).</summary>
+    public Entity Resolve(Entity entity)
+    {
+        for (var i = 0; i < 64 && _remap.TryGetValue(entity, out var next); i++) entity = next;
+        return entity;
+    }
+
+    /// <summary>Records that <paramref name="old"/> now lives on as <paramref name="now"/>.</summary>
+    public void Remap(Entity old, Entity now)
+    {
+        if (old != now && old != default) _remap[old] = now;
+    }
+
+    /// <summary>Runs <paramref name="command"/> and records it (merging into the open command with the same key).</summary>
+    public void Execute(EditorCommand command)
+    {
+        command.Do(this);
+        _undone.Clear();
+        if (_open && command.MergeKey != null && _done.Count > 0 && _done[^1].TryMerge(command, this))
+            return;
+        _done.Add(command);
+        if (_done.Count > Limit) _done.RemoveAt(0);
+        _open = command.MergeKey != null;
+    }
+
+    /// <summary>Ends the current merge: the next edit starts a new undo step.</summary>
+    public void CloseMerge() => _open = false;
+
+    public bool Undo()
+    {
+        if (_done.Count == 0) return false;
+        var command = _done[^1];
+        _done.RemoveAt(_done.Count - 1);
+        command.Undo(this);
+        _undone.Add(command);
+        _open = false;
+        return true;
+    }
+
+    public bool Redo()
+    {
+        if (_undone.Count == 0) return false;
+        var command = _undone[^1];
+        _undone.RemoveAt(_undone.Count - 1);
+        command.Do(this);
+        _done.Add(command);
+        _open = false;
+        return true;
+    }
+
+    public void Clear()
+    {
+        _done.Clear();
+        _undone.Clear();
+        _remap.Clear();
+        _open = false;
+    }
+}
+
+/// <summary>One undoable edit. <see cref="Do"/> also runs for redo.</summary>
+internal abstract class EditorCommand
+{
+    /// <summary>Commands with equal keys merge while the edit is open (null: never).</summary>
+    public virtual object? MergeKey => null;
+
+    public abstract void Do(UndoStack stack);
+    public abstract void Undo(UndoStack stack);
+
+    /// <summary>Absorbs a later command with the same key (keeping this command's "before"); false if it can't.</summary>
+    public virtual bool TryMerge(EditorCommand next, UndoStack stack) => false;
+}
+
+/// <summary>Sets a component's value (inspector fields, rename, gizmo drags). Transforms are teleported.</summary>
+internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, object before, object after, object? mergeKey) : EditorCommand
+{
+    private readonly Entity _entity = entity;
+    private readonly ComponentInfo _info = info;
+    private object _after = after;
+
+    public override object? MergeKey => mergeKey;
+
+    public override void Do(UndoStack stack) => Apply(stack, _after);
+    public override void Undo(UndoStack stack) => Apply(stack, before);
+
+    private void Apply(UndoStack stack, object value)
+    {
+        var e = stack.Resolve(_entity);
+        if (e.IsAlive && _info.Has(e)) _info.Set!(e, value);
+    }
+
+    public override bool TryMerge(EditorCommand next, UndoStack stack)
+    {
+        if (next is not SetComponentCommand set || !Equals(set.MergeKey, MergeKey) || set._info != _info
+            || stack.Resolve(set._entity) != stack.Resolve(_entity)) return false;
+        _after = set._after;
+        return true;
+    }
+}
+
+/// <summary>Adds a component (with a value) or a tag.</summary>
+internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, object? value) : EditorCommand
+{
+    public override void Do(UndoStack stack)
+    {
+        var e = stack.Resolve(entity);
+        if (!e.IsAlive) return;
+        if (info.IsTag || value == null) info.AddDefault(e);
+        else info.Add!(e, value);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        var e = stack.Resolve(entity);
+        if (e.IsAlive) info.Remove(e);
+    }
+}
+
+/// <summary>Removes a component or tag, remembering its value.</summary>
+internal sealed class RemoveComponentCommand(Entity entity, ComponentInfo info) : EditorCommand
+{
+    private object? _value;
+
+    public override void Do(UndoStack stack)
+    {
+        var e = stack.Resolve(entity);
+        if (!e.IsAlive || !info.Has(e)) return;
+        _value = info.IsTag ? null : info.Get!(e);
+        info.Remove(e);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        var e = stack.Resolve(entity);
+        if (!e.IsAlive) return;
+        if (info.IsTag || _value == null) info.AddDefault(e);
+        else info.Add!(e, _value);
+    }
+}
+
+/// <summary>
+/// Creates or deletes an entity subtree. Delete snapshots the subtree first; undoing it restores the snapshot under the
+/// old parent and remaps the old handles. Create (and Duplicate) is the reverse: it is done by the caller, so
+/// <see cref="Created"/> starts undone-able at once.
+/// </summary>
+internal sealed class SubtreeCommand : EditorCommand
+{
+    private readonly bool _isDelete;
+    private readonly World _world;
+    private readonly Entity _root;
+    private Entity _parent;
+    private WorldSnapshot? _snapshot;
+
+    private SubtreeCommand(Entity root, bool isDelete)
+    {
+        _root = root;
+        _world = root.World;
+        _parent = root.Parent;
+        _isDelete = isDelete;
+    }
+
+    /// <summary>A command that deletes <paramref name="root"/> with its subtree.</summary>
+    public static SubtreeCommand Delete(Entity root) => new(root, true);
+
+    /// <summary>A command for a subtree the caller just created; executing it does nothing the first time.</summary>
+    public static SubtreeCommand Created(Entity root) => new(root, false) { _firstDo = true };
+
+    private bool _firstDo;
+
+    public override void Do(UndoStack stack)
+    {
+        if (_firstDo) { _firstDo = false; return; }
+        if (_isDelete) Remove(stack);
+        else Restore(stack);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        if (_isDelete) Restore(stack);
+        else Remove(stack);
+    }
+
+    private void Remove(UndoStack stack)
+    {
+        var root = stack.Resolve(_root);
+        if (!root.IsAlive) return;
+        _parent = root.Parent;
+        _snapshot = WorldSnapshot.Capture([root]);
+        root.DeleteTree();
+    }
+
+    private void Restore(UndoStack stack)
+    {
+        if (_snapshot == null) return;
+        var parent = stack.Resolve(_parent);
+        var created = _snapshot.Restore(_world, parent);
+        var originals = _snapshot.Entities;
+        for (var i = 0; i < created.Length; i++) stack.Remap(originals[i], created[i]);
+        _snapshot = null;
+    }
+}
+
+/// <summary>Moves an entity under another parent (or to the roots), keeping its world transform unless told not to.</summary>
+internal sealed class ReparentCommand : EditorCommand
+{
+    private readonly Entity _entity;
+    private readonly Entity _oldParent, _newParent;
+    private readonly ComponentInfo? _transform;
+    private readonly object? _oldLocal, _newLocal;
+
+    public ReparentCommand(Entity entity, Entity newParent, bool keepWorld)
+    {
+        _entity = entity;
+        _oldParent = entity.Parent;
+        _newParent = newParent;
+        if (!keepWorld) return;
+        if (entity.TryGet<Transform2D>(out var t2) && entity.TryGet<WorldMatrix>(out var w2))
+        {
+            _transform = ComponentInfo.For(typeof(Transform2D));
+            _oldLocal = t2;
+            _newLocal = TransformMath.Local2D(w2.Value, ParentWorld(newParent), t2);
+        }
+        else if (entity.TryGet<Transform3D>(out var t3) && entity.TryGet<WorldMatrix>(out var w3))
+        {
+            _transform = ComponentInfo.For(typeof(Transform3D));
+            _oldLocal = t3;
+            _newLocal = TransformMath.Local3D(w3.Value, ParentWorld(newParent), t3);
+        }
+    }
+
+    private static Matrix4x4 ParentWorld(Entity parent) =>
+        parent.IsAlive && parent.TryGet<WorldMatrix>(out var m) ? m.Value : Matrix4x4.Identity;
+
+    public override void Do(UndoStack stack) => Apply(stack, _newParent, _newLocal);
+    public override void Undo(UndoStack stack) => Apply(stack, _oldParent, _oldLocal);
+
+    private void Apply(UndoStack stack, Entity parentRef, object? local)
+    {
+        var entity = stack.Resolve(_entity);
+        if (!entity.IsAlive) return;
+        var parent = stack.Resolve(parentRef);
+        if (parent.IsAlive) parent.AddChild(entity);
+        else if (entity.Parent.IsAlive) entity.Parent.RemoveChild(entity);
+        if (_transform != null && local != null && _transform.Has(entity)) _transform.Set!(entity, local);
+    }
+}
+
+/// <summary>Transform helpers for gizmos and reparenting.</summary>
+internal static class TransformMath
+{
+    /// <summary>The local transform that puts an entity at <paramref name="world"/> under a parent at <paramref name="parentWorld"/>.</summary>
+    public static Transform2D Local2D(in Matrix4x4 world, in Matrix4x4 parentWorld, Transform2D current)
+    {
+        if (!Matrix4x4.Invert(parentWorld, out var inverse)) return current;
+        var m = world * inverse;
+        current.Position = new Vector2(m.M41, m.M42);
+        current.Rotation = MathF.Atan2(m.M12, m.M11);
+        var sx = new Vector2(m.M11, m.M12).Length();
+        var sy = new Vector2(m.M21, m.M22).Length();
+        current.Scale = new Vector2(sx * MathF.Sign(current.Scale.X == 0 ? 1 : current.Scale.X), sy * MathF.Sign(current.Scale.Y == 0 ? 1 : current.Scale.Y));
+        return current;
+    }
+
+    public static Transform3D Local3D(in Matrix4x4 world, in Matrix4x4 parentWorld, Transform3D current)
+    {
+        if (!Matrix4x4.Invert(parentWorld, out var inverse)) return current;
+        if (!Matrix4x4.Decompose(world * inverse, out var scale, out var rotation, out var position)) return current;
+        current.Position = position;
+        current.Rotation = rotation;
+        current.Scale = scale;
+        return current;
+    }
+}

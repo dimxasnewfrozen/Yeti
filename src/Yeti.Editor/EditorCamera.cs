@@ -1,0 +1,173 @@
+using System.Numerics;
+using ImGuiNET;
+using Yeti.Graphics;
+using Yeti.Transforms;
+
+namespace Yeti.Editor;
+
+/// <summary>
+/// The camera the scene is drawn through while editing (<see cref="Cameras.Override"/>): 2D pans with the middle (or
+/// right) mouse button and zooms with the wheel around the cursor; 3D orbits with the right button, pans with the middle
+/// one and zooms with the wheel. F frames the selection. Game cameras are not touched.
+/// </summary>
+internal sealed class EditorCamera(App app)
+{
+    private readonly Cameras _cameras = app.Resources.Get<Cameras>();
+    private readonly Query<Camera2D, RenderMatrix> _games2D = app.World.Query<Camera2D, RenderMatrix>();
+    private readonly Query<Camera3D, RenderMatrix> _games3D = app.World.Query<Camera3D, RenderMatrix>();
+
+    private bool _init2D, _init3D;
+    // 2D
+    private Vector2 _target;
+    private float _zoom = 1;
+    private Color? _clear2D;
+    // 3D: orbit around a pivot
+    private Vector3 _pivot;
+    private float _yaw, _pitch = -0.4f, _distance = 10;
+    private Color? _clear3D;
+    private float _fov = 60;
+
+    /// <summary>Whether the 3D camera is used (else 2D).</summary>
+    public bool Is3D { get; private set; }
+
+    /// <summary>The user picked 2D/3D with the toolbar toggle; stops following the scene.</summary>
+    public bool Manual { get; set; }
+
+    /// <summary>The current view, valid after <see cref="Apply"/>.</summary>
+    public CameraView View { get; private set; }
+
+    public bool Active => _cameras.Override != null;
+
+    /// <summary>Picks 2D or 3D: 3D if any <see cref="Camera3D"/> exists or the selection has a <see cref="Transform3D"/>.</summary>
+    public void Follow(Entity selected)
+    {
+        if (Manual) return;
+        Is3D = _games3D.Count > 0 || (selected.IsAlive && selected.Has<Transform3D>() && !selected.Has<Transform2D>());
+    }
+
+    public void Toggle()
+    {
+        Manual = true;
+        Is3D = !Is3D;
+    }
+
+    /// <summary>Handles mouse input over the viewport. <paramref name="hovered"/>: the cursor is over the scene, not a window.</summary>
+    public void Control(bool hovered, bool keyboardFree, Entity selected)
+    {
+        var io = ImGui.GetIO();
+        if (Is3D) Control3D(io, hovered);
+        else Control2D(io, hovered);
+        if (keyboardFree && ImGui.IsKeyPressed(ImGuiKey.F) && selected.IsAlive) Frame(selected);
+    }
+
+    private void Control2D(ImGuiIOPtr io, bool hovered)
+    {
+        if (hovered && (ImGui.IsMouseDragging(ImGuiMouseButton.Middle, 0) || ImGui.IsMouseDragging(ImGuiMouseButton.Right, 0)))
+            _target -= io.MouseDelta / _zoom; // rotation-free editor view
+        if (hovered && io.MouseWheel != 0)
+        {
+            var before = View.ScreenToWorld(io.MousePos);
+            _zoom = Math.Clamp(_zoom * MathF.Pow(1.15f, io.MouseWheel), 0.02f, 100f);
+            Apply();
+            _target += before - View.ScreenToWorld(io.MousePos); // zoom around the cursor
+        }
+    }
+
+    private void Control3D(ImGuiIOPtr io, bool hovered)
+    {
+        if (hovered && ImGui.IsMouseDragging(ImGuiMouseButton.Right, 0))
+        {
+            _yaw -= io.MouseDelta.X * 0.005f;
+            _pitch = Math.Clamp(_pitch - io.MouseDelta.Y * 0.005f, -1.55f, 1.55f);
+        }
+        if (hovered && ImGui.IsMouseDragging(ImGuiMouseButton.Middle, 0))
+        {
+            var perPixel = WorldPerPixel3D(_distance);
+            var rotation = Rotation3D();
+            var right = Vector3.Transform(Vector3.UnitX, rotation);
+            var up = Vector3.Transform(Vector3.UnitY, rotation);
+            _pivot += (-right * io.MouseDelta.X + up * io.MouseDelta.Y) * perPixel;
+        }
+        if (hovered && io.MouseWheel != 0)
+            _distance = Math.Clamp(_distance * MathF.Pow(0.87f, io.MouseWheel), 0.05f, 10000f);
+    }
+
+    /// <summary>Centers the view on <paramref name="entity"/>.</summary>
+    public void Frame(Entity entity)
+    {
+        if (!entity.TryGet<WorldMatrix>(out var m)) return;
+        if (Is3D)
+        {
+            _pivot = m.Value.Translation;
+            _distance = Math.Max(3f, Picking.Radius3D(app, entity) * 3f);
+        }
+        else _target = new Vector2(m.Value.M41, m.Value.M42);
+    }
+
+    /// <summary>World units per screen pixel at <paramref name="distance"/> in front of the 3D camera.</summary>
+    public float WorldPerPixel3D(float distance) =>
+        2f * distance * MathF.Tan(_fov * 0.5f * MathF.PI / 180f) / Math.Max(1, View.ViewportHeight);
+
+    private Quaternion Rotation3D() => Quaternion.CreateFromYawPitchRoll(_yaw, _pitch, 0);
+
+    /// <summary>Starts drawing through the editor camera, starting from the game's main camera the first time.</summary>
+    public void Apply()
+    {
+        InitFromGame();
+        var o = new CameraOverride { Is3D = Is3D };
+        if (Is3D)
+        {
+            var rotation = Rotation3D();
+            var forward = Vector3.Transform(-Vector3.UnitZ, rotation);
+            o.Camera3D = new Camera3D { FieldOfView = _fov, Near = 0.05f, Far = 2000f, ClearColor = _clear3D ?? new Color(60, 64, 72) };
+            o.Matrix = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(_pivot - forward * _distance);
+        }
+        else
+        {
+            o.Camera2D = new Camera2D { Zoom = _zoom, ClearColor = _clear2D ?? new Color(48, 52, 60) };
+            o.Matrix = Matrix4x4.CreateTranslation(_target.X, _target.Y, 0);
+        }
+        _cameras.Override = o;
+        View = _cameras.OverrideView(o);
+    }
+
+    /// <summary>Back to the game's cameras.</summary>
+    public void Release() => _cameras.Override = null;
+
+    private void InitFromGame()
+    {
+        if (Is3D && !_init3D)
+        {
+            _init3D = true;
+            foreach (var chunk in _games3D.Chunks)
+            {
+                if (chunk.Length == 0) continue;
+                var m = chunk.Span2[0].Value;
+                var cam = chunk.Span1[0];
+                var forward = -new Vector3(m.M31, m.M32, m.M33);
+                if (forward.LengthSquared() < 1e-8f) break;
+                forward = Vector3.Normalize(forward);
+                _pitch = MathF.Asin(Math.Clamp(forward.Y, -1f, 1f));
+                _yaw = MathF.Atan2(-forward.X, -forward.Z);
+                _distance = 10f;
+                _pivot = m.Translation + forward * _distance;
+                _clear3D = cam.ClearColor;
+                if (cam.FieldOfView is > 1 and < 179) _fov = cam.FieldOfView;
+                break;
+            }
+        }
+        if (!Is3D && !_init2D)
+        {
+            _init2D = true;
+            foreach (var chunk in _games2D.Chunks)
+            {
+                if (chunk.Length == 0) continue;
+                var m = chunk.Span2[0].Value;
+                _target = new Vector2(m.M41, m.M42);
+                _zoom = chunk.Span1[0].Zoom > 0 ? chunk.Span1[0].Zoom : 1;
+                _clear2D = chunk.Span1[0].ClearColor;
+                break;
+            }
+        }
+    }
+}

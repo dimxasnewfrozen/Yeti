@@ -134,6 +134,11 @@ public sealed class Cameras
     internal int Collect(ref CameraView[] views)
     {
         int width = _window.Width, height = _window.Height;
+        if (Override is { } o)
+        {
+            views[0] = OverrideView(o, width, height);
+            return 1;
+        }
         var count = 0;
         foreach (var chunk in _query.Chunks)
         {
@@ -155,6 +160,20 @@ public sealed class Cameras
         return count;
     }
 
+    /// <summary>
+    /// Engine-internal (the editor): when set, the render pass draws only through this camera instead of the camera
+    /// entities. The public conversions above keep using the game's cameras.
+    /// </summary>
+    internal CameraOverride? Override { get; set; }
+
+    /// <summary>The view of <paramref name="o"/> for a window of the given size.</summary>
+    internal static CameraView OverrideView(in CameraOverride o, int width, int height) => o.Is3D
+        ? CameraView.From3D(default, o.Camera3D, o.Matrix, width, height)
+        : CameraView.From(default, o.Camera2D, o.Matrix, width, height);
+
+    /// <summary>The current override's view, for the editor's own picking and gizmos.</summary>
+    internal CameraView OverrideView(in CameraOverride o) => OverrideView(o, _window.Width, _window.Height);
+
     /// <summary>Insertion sort: there are only a handful of cameras.</summary>
     private static void Insert(ref CameraView[] views, ref int count, in CameraView view)
     {
@@ -170,6 +189,18 @@ public sealed class Cameras
 
     private static bool Before(in CameraView a, in CameraView b) =>
         a.Order < b.Order || (a.Order == b.Order && a.Entity.Id < b.Entity.Id);
+}
+
+/// <summary>A camera that replaces the camera entities while set on <see cref="Cameras.Override"/> (the editor's).</summary>
+internal struct CameraOverride
+{
+    public bool Is3D;
+    /// <summary>Used when 2D.</summary>
+    public Camera2D Camera2D;
+    /// <summary>Used when 3D.</summary>
+    public Camera3D Camera3D;
+    /// <summary>The camera's world matrix (what <see cref="RenderMatrix"/> would hold).</summary>
+    public Matrix4x4 Matrix;
 }
 
 /// <summary>A camera resolved for one frame: the mapping world → screen and what it draws.</summary>

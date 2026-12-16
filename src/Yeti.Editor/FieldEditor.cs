@@ -14,7 +14,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
 {
     private readonly Dictionary<Type, (string[] Names, Array Values)> _enums = new();
     private readonly Dictionary<(int, FieldInfo), (Quaternion Q, Vector3 Euler)> _euler = new();
-    private readonly Dictionary<int, string> _assetPaths = new();
+    private readonly Dictionary<int, (string Key, string Relative)> _assetPaths = new();
+    private readonly Dictionary<int, int> _editorRefs = new(); // asset id → references the editor added
     private int _entityId;
 
     /// <summary>The last asset load error, shown by the inspector until the next successful edit.</summary>
@@ -257,46 +258,64 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         return changed;
     }
 
-    /// <summary>Shows the asset's path; typing a path and pressing Enter loads it with the handle's asset type.</summary>
-    private bool DrawAsset(string label, ValueMeta meta, ref object? value)
+    /// <summary>
+    /// Shows the asset's path. Typing a path and pressing Enter, or dropping a file from the asset browser, loads it with
+    /// the handle's asset type. The editor releases a reference it added itself when that field is changed again; it
+    /// never releases references the game or a scene added.
+    /// </summary>
+    private unsafe bool DrawAsset(string label, ValueMeta meta, ref object? value)
     {
         var ops = meta.Handle!;
         var id = ops.GetId(value!);
         var path = PathOf(id);
-        if (!ImGui.InputTextWithHint(label, id == 0 ? "(none)" : "(made in code)", ref path, 512, ImGuiInputTextFlags.EnterReturnsTrue))
+        var entered = ImGui.InputTextWithHint(label, id == 0 ? "(none: drop a file here)" : "(made in code)", ref path, 512, ImGuiInputTextFlags.EnterReturnsTrue);
+        if (!entered && ImGui.IsItemHovered()) ImGui.SetTooltip($"{ops.AssetType.Name} #{id}. Type a path under the asset root and press Enter, or drop a file from the Assets panel.");
+        if (ImGui.BeginDragDropTarget())
         {
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{ops.AssetType.Name} #{id}. Type a path under the asset root and press Enter.");
-            return false;
+            if (ImGui.AcceptDragDropPayload(AssetBrowser.Payload).NativePtr != null && AssetBrowser.DraggedPath is { } dropped)
+            {
+                path = dropped;
+                entered = true;
+            }
+            ImGui.EndDragDropTarget();
         }
+        if (!entered) return false;
+
         path = path.Trim();
-        if (path.Length == 0)
+        int newId;
+        if (path.Length == 0) newId = 0;
+        else
         {
-            value = ops.FromId(0);
-            Error = null;
-            return true;
+            try { newId = assets.LoadNow(ops.AssetType, path); }
+            catch (Exception e)
+            {
+                Error = $"Could not load '{path}' as {ops.AssetType.Name}: {e.Message}";
+                return false;
+            }
+            _editorRefs[newId] = _editorRefs.GetValueOrDefault(newId) + 1;
         }
-        try
+        // Drop the reference this editor added for the old value, if it added one.
+        if (id > 0 && _editorRefs.TryGetValue(id, out var count) && count > 0)
         {
-            // Adds a reference that the editor never releases: fine for a debug session.
-            value = ops.FromId(assets.LoadNow(ops.AssetType, path));
-            Error = null;
-            return true;
+            assets.Release(id);
+            if (count == 1) _editorRefs.Remove(id);
+            else _editorRefs[id] = count - 1;
         }
-        catch (Exception e)
-        {
-            Error = $"Could not load '{path}' as {ops.AssetType.Name}: {e.Message}";
-            return false;
-        }
+        Error = null;
+        value = ops.FromId(newId);
+        return true;
     }
 
     private string PathOf(int id)
     {
         if (id == 0) return "";
-        if (_assetPaths.TryGetValue(id, out var cached)) return cached;
         var key = assets.GetPath(id) ?? "";
+        if (_assetPaths.TryGetValue(id, out var cached) && cached.Key == key) return cached.Relative;
         var root = AssetServer.ToKey(assets.Root).TrimEnd('/') + "/";
-        if (key.StartsWith(root, AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            key = key[root.Length..];
-        return _assetPaths[id] = key;
+        var relative = key.StartsWith(root, AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? key[root.Length..]
+            : key;
+        _assetPaths[id] = (key, relative);
+        return relative;
     }
 }

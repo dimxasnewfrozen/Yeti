@@ -13,6 +13,18 @@ public sealed class EditorConfig
 
     /// <summary>The scene path the toolbar's Open/Save box starts with, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
     public string ScenePath { get; init; } = "editor.scene.json";
+
+    /// <summary>Gizmo move snapping (hold Ctrl) for 2D scenes, in world units (pixels). Default 8.</summary>
+    public float SnapMove2D { get; init; } = 8f;
+
+    /// <summary>Gizmo move snapping (hold Ctrl) for 3D scenes, in world units. Default 0.25.</summary>
+    public float SnapMove3D { get; init; } = 0.25f;
+
+    /// <summary>Gizmo rotation snapping (hold Ctrl), in degrees. Default 15.</summary>
+    public float SnapAngleDegrees { get; init; } = 15f;
+
+    /// <summary>Gizmo scale snapping (hold Ctrl). Default 0.1.</summary>
+    public float SnapScale { get; init; } = 0.1f;
 }
 
 /// <summary>
@@ -27,7 +39,13 @@ public sealed class EditorConfig
 /// <see cref="EditorConfig.StartInEditMode"/> or the <c>--editor</c> command-line flag. See <see cref="EditorState"/>
 /// for Play/Stop.
 /// </para>
-/// <para>While the mouse is over an editor window, or a text field has focus, game input actions don't fire.</para>
+/// <para>
+/// While editing (edit mode, game not running), the scene is drawn through an editor camera, left-click selects the entity
+/// under the cursor, and W/E/R switch the move/rotate/scale gizmo; game input actions don't fire at all. Ctrl+Z and
+/// Ctrl+Y (or Ctrl+Shift+Z) undo and redo edits; Play, Stop and opening a scene clear the history. While playing
+/// unpaused, the game's cameras and input are back, and only editor windows under the mouse or with keyboard focus
+/// keep input from the game.
+/// </para>
 /// </remarks>
 public sealed class EditorPlugin : IPlugin
 {
@@ -52,12 +70,15 @@ public sealed class EditorPlugin : IPlugin
             ? double.Parse(args[playtestAt + 1], CultureInfo.InvariantCulture)
             : null;
 
+        // Hidden check: --editor-undotest moves the selection through the command stack, undoes, redoes, and exits.
+        var undotest = Array.IndexOf(args, "--editor-undotest") >= 0;
+
         var state = app.Resources.Insert(new EditorState(app, Config.ScenePath));
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
-            layers.List.Add(new EditorUi(a, state, playtest));
-            if (startInEditMode || playtest != null) state.EditMode = true;
+            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest));
+            if (startInEditMode || playtest != null || undotest) state.EditMode = true;
         });
     }
 }
@@ -95,6 +116,9 @@ public sealed class EditorState
         ScenePath = scenePath;
     }
 
+    /// <summary>The undo history. Cleared by Play, Stop and opening a scene.</summary>
+    internal UndoStack Undo { get; } = new();
+
     /// <summary>
     /// Whether the editor panels show. Entering edit mode pauses the simulation. Leaving it starts <see cref="Play"/> if
     /// nothing is playing yet, so the game view always runs and <see cref="Stop"/> can return to the edited world.
@@ -128,6 +152,7 @@ public sealed class EditorState
         {
             var roots = CollectRoots(_app.World);
             _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
+            Undo.Clear();
             _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
         }
         _app.Time.Paused = false;
@@ -138,6 +163,7 @@ public sealed class EditorState
     {
         if (_snapshot is not { } snapshot) return;
         _snapshot = null;
+        Undo.Clear();
         var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
         DeleteAll(_app.World);
         var created = snapshot.Restore(_app.World);
@@ -160,6 +186,7 @@ public sealed class EditorState
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         var handle = scenes.Load(path); // throws before anything is deleted if the file is bad
         _snapshot = null;
+        Undo.Clear();
         DeleteAll(_app.World);
         if (_openScene.IsValid) scenes.Release(_openScene);
         _openScene = handle;

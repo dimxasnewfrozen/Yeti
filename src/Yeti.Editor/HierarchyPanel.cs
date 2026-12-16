@@ -78,8 +78,11 @@ internal sealed class EntityLabels
     }
 }
 
-/// <summary>The entity tree: select, create, duplicate, delete, drag to reparent, search.</summary>
-internal sealed class HierarchyPanel(World world, EditorState state, EntityLabels labels)
+/// <summary>
+/// The entity tree: select, create, duplicate, delete, drag to reparent (keeping the world transform; hold Alt while
+/// dropping to keep the local one), search. Every change is an undoable command.
+/// </summary>
+internal sealed class HierarchyPanel(World world, EditorState state, UndoStack undo, EntityLabels labels)
 {
     private const string Payload = "YETI_ENTITY";
 
@@ -118,19 +121,35 @@ internal sealed class HierarchyPanel(World world, EditorState state, EntityLabel
     private void DrawButtons()
     {
         var selected = state.Selected;
-        if (ImGui.Button("Create")) state.Selected = world.CreateEntity(new Name("Entity"));
+        if (ImGui.Button("Create")) state.Selected = Created(world.CreateEntity(new Name("Entity")));
         ImGui.SameLine();
         ImGui.BeginDisabled(!selected.IsAlive);
-        if (ImGui.Button("Child")) state.Selected = CreateChild(selected);
+        if (ImGui.Button("Child")) state.Selected = Created(CreateChild(selected));
         ImGui.SameLine();
-        if (ImGui.Button("Duplicate")) state.Selected = Duplicate(selected);
+        if (ImGui.Button("Duplicate")) state.Selected = Created(Duplicate(selected));
         ImGui.SameLine();
-        if (ImGui.Button("Delete"))
-        {
-            selected.DeleteTree();
-            state.Selected = default;
-        }
+        if (ImGui.Button("Delete")) DeleteSelected();
         ImGui.EndDisabled();
+    }
+
+    /// <summary>Deletes the selection with its subtree (undoable). Also bound to the Delete key.</summary>
+    public void DeleteSelected()
+    {
+        if (!state.Selected.IsAlive) return;
+        undo.Execute(SubtreeCommand.Delete(state.Selected));
+        state.Selected = default;
+    }
+
+    /// <summary>Duplicates the selection (undoable). Also bound to Ctrl+D.</summary>
+    public void DuplicateSelected()
+    {
+        if (state.Selected.IsAlive) state.Selected = Created(Duplicate(state.Selected));
+    }
+
+    private Entity Created(Entity root)
+    {
+        undo.Execute(SubtreeCommand.Created(root));
+        return root;
     }
 
     private Entity CreateChild(Entity parent)
@@ -265,14 +284,15 @@ internal sealed class HierarchyPanel(World world, EditorState state, EntityLabel
         var op = _op;
         _op = Op.None;
         if (op == Op.None || !_opEntity.IsAlive) return;
+        var keepWorld = !ImGui.GetIO().KeyAlt;
         if (op == Op.MakeRoot)
         {
-            if (_opEntity.Parent.IsAlive) _opEntity.Parent.RemoveChild(_opEntity);
+            if (_opEntity.Parent.IsAlive) undo.Execute(new ReparentCommand(_opEntity, default, keepWorld));
             return;
         }
         if (!_opTarget.IsAlive || _opTarget == _opEntity || _opEntity.Parent == _opTarget) return;
         for (var p = _opTarget.Parent; p.IsAlive; p = p.Parent)
             if (p == _opEntity) return; // can't move an entity under its own descendant
-        _opTarget.AddChild(_opEntity);
+        undo.Execute(new ReparentCommand(_opEntity, _opTarget, keepWorld));
     }
 }

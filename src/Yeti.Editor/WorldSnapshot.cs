@@ -21,6 +21,7 @@ internal sealed class WorldSnapshot
 {
     private readonly List<Item> _items = [];
     private readonly Dictionary<Entity, int> _index = new();
+    private readonly List<Entity> _entities = [];
 
     private sealed class Item
     {
@@ -35,6 +36,9 @@ internal sealed class WorldSnapshot
 
     /// <summary>The number of entities.</summary>
     public int Count => _items.Count;
+
+    /// <summary>The captured entities (their handles at capture time), by snapshot index.</summary>
+    public IReadOnlyList<Entity> Entities => _entities;
 
     /// <summary>Copies <paramref name="roots"/> with their subtrees, parents before children.</summary>
     public static WorldSnapshot Capture(ReadOnlySpan<Entity> roots)
@@ -68,6 +72,7 @@ internal sealed class WorldSnapshot
             item.Components.Add((info, info.Meta.Get!(entity.Handle)));
         }
         _items.Add(item);
+        _entities.Add(entity);
         _index[entity] = _items.Count - 1;
         return _items.Count - 1;
     }

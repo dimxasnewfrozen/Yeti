@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using ImGuiNET;
 using Yeti.Assets;
 using Yeti.Scenes;
@@ -10,15 +11,17 @@ namespace Yeti.Editor;
 internal sealed class InspectorPanel
 {
     private readonly EditorState _state;
+    private readonly UndoStack _undo;
     private readonly EntityLabels _labels;
     private readonly FieldEditor _fields;
     private readonly Dictionary<Type, FieldInfo[]> _publicFields = new();
     private string _search = "";
     private ComponentInfo? _toAdd, _toRemove;
 
-    public InspectorPanel(App app, EditorState state, EntityLabels labels)
+    public InspectorPanel(App app, EditorState state, UndoStack undo, EntityLabels labels)
     {
         _state = state;
+        _undo = undo;
         _labels = labels;
         _fields = new FieldEditor(app.Resources.Get<AssetServer>(), app.World, labels);
     }
@@ -37,8 +40,8 @@ internal sealed class InspectorPanel
         var entityNow = _state.Selected;
         if (entityNow.IsAlive)
         {
-            if (_toAdd is { } add && !add.Has(entityNow)) add.AddDefault(entityNow);
-            if (_toRemove is { } remove) remove.Remove(entityNow);
+            if (_toAdd is { } add && !add.Has(entityNow)) _undo.Execute(new AddComponentCommand(entityNow, add, null));
+            if (_toRemove is { } remove && remove.Has(entityNow)) _undo.Execute(new RemoveComponentCommand(entityNow, remove));
         }
         _toAdd = _toRemove = null;
     }
@@ -57,8 +60,10 @@ internal sealed class InspectorPanel
         ImGui.SetNextItemWidth(-60);
         if (ImGui.InputText("Name", ref name, 128))
         {
-            if (entity.Has<Name>()) entity.Set(new Name(name));
-            else entity.Add(new Name(name));
+            var nameInfo = ComponentInfo.For(typeof(Name))!;
+            if (entity.TryGet<Name>(out var before))
+                _undo.Execute(new SetComponentCommand(entity, nameInfo, before, new Name(name), (entity, nameInfo)));
+            else _undo.Execute(new AddComponentCommand(entity, nameInfo, new Name(name)));
         }
 
         var info = _labels.Of(entity);
@@ -130,9 +135,14 @@ internal sealed class InspectorPanel
             var keep = true;
             if (ImGui.CollapsingHeader(component.Name, ref keep, ImGuiTreeNodeFlags.DefaultOpen))
             {
-                var box = component.Get!(entity);
+                // A box reused every frame: reading the component doesn't allocate (field values still box).
+                var box = component.ReadShared(entity);
                 if (_fields.DrawStruct(component.Struct!, box, entity.Id))
-                    component.Set!(entity, box);
+                {
+                    var before = component.Get!(entity); // the entity still holds the old value
+                    var after = RuntimeHelpers.GetObjectValue(box)!; // a copy of the edited box
+                    _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component)));
+                }
             }
             if (!keep) _toRemove = component;
         }

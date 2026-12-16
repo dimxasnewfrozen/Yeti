@@ -53,8 +53,8 @@ public sealed class DebugOverlayPlugin : IPlugin
                 list[i].Draw();
             if (_visible && !layers.HideOverlay) DrawOverlay();
 
-            _devices.MouseCapturedByUI = io.WantCaptureMouse;
-            _devices.KeyboardCapturedByUI = io.WantCaptureKeyboard;
+            _devices.MouseCapturedByUI = io.WantCaptureMouse || layers.CaptureInput;
+            _devices.KeyboardCapturedByUI = io.WantCaptureKeyboard || layers.CaptureInput;
             rlImGui.End();
         }
 
@@ -85,6 +85,9 @@ internal sealed class ImGuiLayers
 
     /// <summary>Set by a layer (the editor in edit mode) that shows the stats itself.</summary>
     public bool HideOverlay;
+
+    /// <summary>Set by a layer (the editor while editing) that takes all mouse and keyboard input from game actions.</summary>
+    public bool CaptureInput;
 }
 
 /// <summary>The frame stats, shared by the F1 overlay and the editor's Stats panel.</summary>

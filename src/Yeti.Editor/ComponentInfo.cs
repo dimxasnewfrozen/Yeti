@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Yeti.Scenes;
 using Yeti.Transforms;
 
@@ -52,6 +53,23 @@ internal sealed class ComponentInfo
     public Func<Entity, object>? Get { get; private set; }
     /// <summary>Component: overwrites the value; transforms are teleported so interpolation doesn't smear.</summary>
     public Action<Entity, object>? Set { get; private set; }
+    /// <summary>Component: adds it with a value.</summary>
+    public Action<Entity, object>? Add { get; private set; }
+    /// <summary>Component: copies the value into an existing box of the component's type, without allocating.</summary>
+    public Action<Entity, object>? ReadInto { get; private set; }
+
+    private object? _box;
+
+    /// <summary>
+    /// The entity's value in a box this info reuses every call (the inspector's per-frame read). Valid until the next
+    /// call; copy it (<see cref="Get"/>) to keep it.
+    /// </summary>
+    public object ReadShared(Entity entity)
+    {
+        _box ??= Get!(entity);
+        ReadInto!(entity, _box);
+        return _box;
+    }
 
     /// <summary>The editor info for a component or tag type, or null if it isn't a Yeti component or tag.</summary>
     public static ComponentInfo? For(Type type)
@@ -71,6 +89,8 @@ internal sealed class ComponentInfo
         info.AddDefault = static e => e.Add(new T());
         info.Remove = static e => e.Remove<T>();
         info.Get = static e => e.Get<T>();
+        info.Add = static (e, box) => e.Add((T)box);
+        info.ReadInto = static (e, box) => Unsafe.Unbox<T>(box) = e.Get<T>();
         info.Set = static (e, box) =>
         {
             if (typeof(T) == typeof(Transform2D)) e.Teleport((Transform2D)box);
