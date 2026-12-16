@@ -212,7 +212,28 @@ public class Physics2DTests
         Assert.Equal(1, Physics(app).OverlapCircle(new Vector2(300, 300), 2, list));
     }
 
-    [Fact(Skip = "BUG: a child body is created before its parent has a WorldMatrix and never re-synced, so it stays at its local position")]
+    [Fact]
+    public void Static_child_follows_a_moving_kinematic_parent()
+    {
+        var app = NewApp();
+        var parent = Body(app, Vector2.Zero, RigidBody2D.Kinematic, Collider2D.Circle(4));
+        var child = Body(app, new Vector2(0, 50), RigidBody2D.Static, Collider2D.Box(new Vector2(20, 20)));
+        parent.AddChild(child);
+        Step(app);
+        Physics(app).SetVelocity(parent, new Vector2(120, 0)); // 2 px per step
+        Step(app, 60);
+
+        var parentX = parent.Get<Transform2D>().Position.X;
+        Assert.InRange(parentX, 115f, 125f);
+        // The child is re-pushed from its parent's pose each step (it lags the parent by at most one step).
+        var list = new List<Entity>();
+        Assert.Equal(1, Physics(app).OverlapCircle(new Vector2(parentX, 50), 2, list));
+        Assert.Equal(child, list[0]);
+        Assert.Equal(0, Physics(app).OverlapCircle(new Vector2(0, 50), 2, list));
+        Assert.Equal(new Vector2(0, 50), child.Get<Transform2D>().Position); // local transform untouched
+    }
+
+    [Fact]
     public void Child_body_of_an_offset_parent_is_placed_in_world_space()
     {
         var app = NewApp();

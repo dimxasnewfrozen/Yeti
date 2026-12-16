@@ -24,7 +24,9 @@ namespace Yeti.Physics2D;
 /// <para>
 /// Each fixed step the plugin's system: (1) creates/destroys bodies for entities that gained/lost
 /// <see cref="RigidBody2D"/> + <see cref="Collider2D"/> + <see cref="Transform2D"/>, and applies changed settings;
-/// (2) pushes edited <see cref="Transform2D"/>s into the simulation (a teleport, for every body type);
+/// (2) pushes edited <see cref="Transform2D"/>s into the simulation (a teleport, for every body type), and
+/// re-pushes static and kinematic children whose parent chain moved (the parent pose is composed from the
+/// ancestors' current transforms; dynamic bodies should be roots);
 /// (3) steps with the fixed delta; (4) writes dynamic and kinematic bodies back to <see cref="Transform2D"/>;
 /// (5) fills <see cref="CollisionEvents2D"/>.
 /// </para>
@@ -76,6 +78,9 @@ public sealed class PhysicsWorld2D : IDisposable
         public Vector2 SyncedPosition;
         public float SyncedRotation;
         public int Stamp;
+        // World matrix of the parent chain at the last push (static/kinematic children only).
+        public bool Parented;
+        public Matrix4x4 ParentWorld;
     }
 
     internal PhysicsWorld2D(World world, Physics2DConfig config, CollisionEvents2D events)
@@ -282,7 +287,7 @@ public sealed class PhysicsWorld2D : IDisposable
                     ref var rec = ref _records[index];
                     SyncSettings(ref rec, bodies[i], colliders[i]);
                     ref readonly var t = ref transforms[i];
-                    if (t.Position != rec.SyncedPosition || t.Rotation != rec.SyncedRotation)
+                    if (t.Position != rec.SyncedPosition || t.Rotation != rec.SyncedRotation || ParentMoved(rec))
                         PushTransform(ref rec, t);
                 }
                 _records[index].Stamp = _stamp;
@@ -347,7 +352,8 @@ public sealed class PhysicsWorld2D : IDisposable
 
     private int CreateRecord(Entity entity, in RigidBody2D rb, in Collider2D col, in Transform2D t)
     {
-        LocalToWorld(entity, t, out var worldPos, out var worldRot);
+        var parented = TryGetParentWorld(entity, out var parentWorld);
+        LocalToWorld(t, parented, parentWorld, out var worldPos, out var worldRot);
 
         var def = b2DefaultBodyDef();
         def.type = ToB2(rb.Type);
@@ -373,6 +379,8 @@ public sealed class PhysicsWorld2D : IDisposable
             Collider = col,
             SyncedPosition = t.Position,
             SyncedRotation = t.Rotation,
+            Parented = parented,
+            ParentWorld = parentWorld,
         };
         rec.Shape = CreateShape(body, col, entity);
         _recordByEntityId[entity.Id] = index;
@@ -462,9 +470,24 @@ public sealed class PhysicsWorld2D : IDisposable
         return shape;
     }
 
+    /// <summary>
+    /// Whether a static or kinematic body's parent chain moved (or it was reparented) since the last push.
+    /// Dynamic bodies are simulated in world space and only follow their own <see cref="Transform2D"/>.
+    /// </summary>
+    private static bool ParentMoved(in BodyRecord rec)
+    {
+        if (rec.RigidBody.Type == BodyType2D.Dynamic)
+            return false;
+        var parented = TryGetParentWorld(rec.Entity, out var parentWorld);
+        return parented != rec.Parented || (parented && parentWorld != rec.ParentWorld);
+    }
+
     private void PushTransform(ref BodyRecord rec, in Transform2D t)
     {
-        LocalToWorld(rec.Entity, t, out var worldPos, out var worldRot);
+        var parented = TryGetParentWorld(rec.Entity, out var parentWorld);
+        rec.Parented = parented;
+        rec.ParentWorld = parentWorld;
+        LocalToWorld(t, parented, parentWorld, out var worldPos, out var worldRot);
         b2Body_SetTransform(rec.Body, ToMeters(worldPos), b2MakeRot(worldRot));
         if (rec.RigidBody.Type != BodyType2D.Static)
             b2Body_SetAwake(rec.Body, true);
@@ -480,10 +503,10 @@ public sealed class PhysicsWorld2D : IDisposable
 
         Vector2 pos;
         float rot;
-        if (TryGetParentWorld(rec.Entity, out var parent, out var parentRot) && Matrix4x4.Invert(parent, out var inv))
+        if (TryGetParentWorld(rec.Entity, out var parent) && Matrix4x4.Invert(parent, out var inv))
         {
             pos = Vector2.Transform(worldPos, inv);
-            rot = worldRot - parentRot;
+            rot = worldRot - Rotation(parent);
         }
         else
         {
@@ -628,27 +651,42 @@ public sealed class PhysicsWorld2D : IDisposable
 
     private static float WrapPi(float a) => MathF.IEEERemainder(a, MathF.Tau);
 
-    /// <summary>The parent's world matrix and rotation, if the entity has a parent with a <see cref="WorldMatrix"/>.</summary>
-    private static bool TryGetParentWorld(Entity entity, out Matrix4x4 matrix, out float rotation)
+    /// <summary>
+    /// The current world matrix of the entity's parent chain, composed from the ancestors' own
+    /// <see cref="Transform3D"/>/<see cref="Transform2D"/> (like the propagation system: Transform3D wins, and an
+    /// ancestor without a transform counts as identity). Doesn't use <see cref="WorldMatrix"/>, which is only
+    /// computed in PostUpdate and so is missing or a frame stale during FixedUpdate.
+    /// </summary>
+    /// <returns>False for a root entity.</returns>
+    private static bool TryGetParentWorld(Entity entity, out Matrix4x4 matrix)
     {
-        var parent = entity.Parent;
-        if (parent.IsAlive && parent.TryGet<WorldMatrix>(out var wm))
+        var ancestor = entity.Parent;
+        if (!ancestor.IsAlive)
         {
-            matrix = wm.Value;
-            rotation = MathF.Atan2(matrix.M12, matrix.M11);
-            return true;
+            matrix = Matrix4x4.Identity;
+            return false;
         }
-        matrix = default;
-        rotation = 0;
-        return false;
+        matrix = Matrix4x4.Identity;
+        while (ancestor.IsAlive)
+        {
+            if (ancestor.TryGet<Transform3D>(out var t3))
+                matrix *= t3.ToMatrix();
+            else if (ancestor.TryGet<Transform2D>(out var t2))
+                matrix *= t2.ToMatrix();
+            ancestor = ancestor.Parent;
+        }
+        return true;
     }
 
-    private static void LocalToWorld(Entity entity, in Transform2D t, out Vector2 position, out float rotation)
+    /// <summary>The Z rotation of a 2D world matrix.</summary>
+    private static float Rotation(in Matrix4x4 m) => MathF.Atan2(m.M12, m.M11);
+
+    private static void LocalToWorld(in Transform2D t, bool parented, in Matrix4x4 parent, out Vector2 position, out float rotation)
     {
-        if (TryGetParentWorld(entity, out var parent, out var parentRot))
+        if (parented)
         {
             position = Vector2.Transform(t.Position, parent);
-            rotation = t.Rotation + parentRot;
+            rotation = t.Rotation + Rotation(parent);
         }
         else
         {
