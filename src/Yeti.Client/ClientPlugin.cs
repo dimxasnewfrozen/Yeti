@@ -44,7 +44,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.AddPlugin(new RaylibInputPlugin());
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
-        RenderableKind[] kinds = [new TileLayerKind(), new RectKind(), new CircleKind(), new SpriteKind(), new TextKind()];
+        var tileLayers = new TileLayerKind();
+        RenderableKind[] kinds = [tileLayers, new RectKind(), new CircleKind(), new SpriteKind(), new TextKind()];
         var renderer3D = new Renderer3D(lighting, [new MeshRendererKind(), new ModelRendererKind()]);
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
@@ -60,6 +61,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.OnShutdown(_ =>
         {
             renderer3D.Unload();
+            tileLayers.Shutdown();
             models.UnloadAll();
             meshes.UnloadAll();
             fonts.UnloadAll();
