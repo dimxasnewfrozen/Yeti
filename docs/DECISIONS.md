@@ -81,3 +81,6 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - The public `Yeti.Physics3D` API stays as built on Box3D. Only the internals are rewritten.
 - The 3D conventions from D-018 still apply: right-handed, y-up, meters, gravity (0, -9.81, 0).
 - Bepu has no built-in triggers or contact events, so Yeti builds them from narrow-phase callbacks.
+- **Restitution** is approximated with an underdamped contact spring, so bounces run a little high.
+- **Contact Begin/End** use hysteresis: a pair begins within 5 mm and ends past 50 mm. Events arrive one step after the impact.
+- **Verified on Linux:** the Sandbox3D server ran under Ubuntu 22.04 (glibc 2.35).
