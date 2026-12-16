@@ -50,7 +50,7 @@ Versions are pinned centrally in `Directory.Packages.props`. The target is .NET 
 
 ## App and frame loop
 
-`App` holds one Friflo `EntityStore` (the world), a `SystemRoot` for each phase, a typed `Resources` container and an `IAppRunner`.
+`App` holds one `World` (Yeti's ECS facade over a Friflo `EntityStore`), an ordered list of `GameSystem`s for each phase, a typed `Resources` container and an `IAppRunner`.
 
 ```
 Run() → runner: Startup() → loop { Update(dt); [Render()] } → Shutdown()
@@ -64,13 +64,13 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Runners:**
   - `HeadlessRunner` is the default. It ticks at `HeadlessTickHz`, paced by deadlines because Windows sleeps in about 15 ms steps, and Ctrl+C exits cleanly.
   - `RaylibRunner` replaces it when `ClientPlugin` is added. It creates the window before `Startup()`, so startup callbacks can already load GPU resources.
-- **Systems** are Friflo systems (`QuerySystem<...>` or `BaseSystem`). Systems in a phase run in the order they were added. Fixed systems get `FixedDelta` as `Tick.deltaTime`, and the other phases get the frame delta.
+- **Systems** derive from Yeti's `GameSystem` or `QuerySystem<...>` (D-013). Systems in a phase run in the order they were added. Fixed systems get `FixedDelta` as `Delta`, and the other phases get the frame delta.
 
 ## ECS conventions
 
 - Components are `struct`s implementing `IComponent`. They hold plain data, with no references to engine services and no graphics types in shared code. For example, a color is a packed `uint`, not `Raylib_cs.Color`.
 - Systems hold the logic. They get the resources they need through their constructor.
-- Resources are app-wide singletons (`Time`, `EntityStore`, config objects, asset caches), keyed by type.
+- Resources are app-wide singletons (`Time`, `World`, config objects, asset caches), keyed by type.
 - **Naming:** Friflo includes its own `Position`, `Rotation`, `Scale3` and `Transform` (3D) components. Yeti's own types are named so they can't clash, e.g. `Transform2D` and `Transform3D`.
 
 ## Planned designs

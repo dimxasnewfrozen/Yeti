@@ -36,7 +36,7 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
    - Singletons go in `app.Resources`.
    - Don't name types after Friflo's built-ins (`Position`, `Rotation`, `Scale3`, `Transform`, ...). Use `Transform2D` and the like.
 6. **Phases:**
-   - Simulation that must match between client and server goes in `FixedUpdate` and uses `Tick.deltaTime`.
+   - Simulation that must match between client and server goes in `FixedUpdate` and uses the system's `Delta` (the fixed step there).
    - Raw devices (`InputDevices`) and the frame clock are read only in `First`/`PreUpdate`/`Update`. Fixed systems may read `InputAction` state; use `WasPressedFixed`/`WasReleasedFixed` for edges there, never `WasPressed` (D-010).
    - Gameplay moves transforms in `FixedUpdate`. Anything moved outside it renders up to one step late if interpolated; use `Teleport` for jumps and respawns. Reparenting an interpolated entity snaps it for one frame automatically.
    - Drawing goes in `Render`/`RenderUI` and is client only. Renderers read `RenderMatrix`; gameplay, physics and servers read `WorldMatrix`.
