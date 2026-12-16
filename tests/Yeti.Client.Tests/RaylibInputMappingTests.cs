@@ -70,4 +70,19 @@ public class RaylibInputMappingTests
         Assert.True(app.HasPlugin<RaylibInputPlugin>());
         Assert.True(app.Resources.Contains<InputDevices>());
     }
+
+    [Fact]
+    public void Core_begin_frame_runs_before_raylib_poll_in_First()
+    {
+        var app = new App();
+        app.AddPlugin(new ClientPlugin());   // Build doesn't open a window
+
+        var names = app.GetPhase(Phase.First).ChildSystems.Select(s => s.GetType().FullName).ToList();
+        var beginFrame = names.IndexOf("Yeti.Input.InputPlugin+BeginFrameSystem");
+        var poll = names.IndexOf(typeof(RaylibInputPlugin.PollRaylibInputSystem).FullName);
+
+        Assert.True(beginFrame >= 0, "InputPlugin's BeginFrameSystem not found in Phase.First: " + string.Join(", ", names));
+        Assert.True(poll >= 0, "PollRaylibInputSystem not found in Phase.First");
+        Assert.True(beginFrame < poll, $"BeginFrame at {beginFrame} must run before the raylib poll at {poll}");
+    }
 }

@@ -13,10 +13,19 @@ namespace Yeti.Client.Input;
 /// <see cref="ClientPlugin"/> adds it, so games don't need to.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The system runs in <see cref="Phase.First"/>, after <see cref="InputPlugin"/> has called
 /// <see cref="InputDevices.BeginFrame"/>. Gamepad triggers are remapped from raylib's -1..1
 /// (-1 at rest) to Core's 0..1; sticks pass through unchanged. Text (character) input is not
 /// captured yet.
+/// </para>
+/// <para>
+/// Axis values are raw: the raylib 6.0 bundled with Raylib-cs 8.1.0 applies no deadzone in
+/// <c>GetGamepadAxisMovement</c> (raylib 5.0 had a per-axis 0.1 cutoff, since removed), so the only
+/// stick deadzone is the radial one in <see cref="InputActions.StickDeadzone"/>. Raylib does derive
+/// the digital <see cref="Yeti.Input.GamepadButton.LeftTrigger2"/>/<see cref="Yeti.Input.GamepadButton.RightTrigger2"/>
+/// buttons from the trigger axes with a raw threshold of 0.1, which is about 0.55 on Core's 0..1 scale.
+/// </para>
 /// </remarks>
 public sealed class RaylibInputPlugin : IPlugin
 {
@@ -28,7 +37,7 @@ public sealed class RaylibInputPlugin : IPlugin
     }
 
     /// <summary>Polls raylib and writes <see cref="InputDevices"/>. Allocation-free per frame.</summary>
-    private sealed class PollRaylibInputSystem(InputDevices devices) : BaseSystem
+    internal sealed class PollRaylibInputSystem(InputDevices devices) : BaseSystem
     {
         private static readonly Key[] Keys = RaylibInputMapping.PollableKeys();
         private static readonly Yeti.Input.MouseButton[] MouseButtons = Enum.GetValues<Yeti.Input.MouseButton>();
