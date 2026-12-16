@@ -27,7 +27,16 @@ public enum InputActionKind
 /// </para>
 /// <para>
 /// Gamepad bindings take <c>pad</c>: -1 (the default) means any connected pad, 0..3 a specific slot.
-/// Disconnected pads are ignored.
+/// Disconnected pads are ignored; a pad disconnecting while held releases the action.
+/// </para>
+/// <para>
+/// Key and mouse bindings ignore input the UI has captured; see
+/// <see cref="InputDevices.KeyboardCapturedByUI"/> and <see cref="InputDevices.MouseCapturedByUI"/>.
+/// </para>
+/// <para>
+/// Edges are relative to the previous evaluation. A key already held at startup, or when the action is
+/// defined or rebound at runtime, reports <see cref="WasPressed"/> (and then <see cref="WasPressedFixed"/>)
+/// on the first evaluation that sees it. This is intentional: an action that starts held is a fresh press.
 /// </para>
 /// <para>
 /// Y-axis: Vector2 actions are y-down, like 2D world space. The up key gives Y = -1, and so does a
@@ -74,10 +83,11 @@ public sealed class InputAction
     /// was pressed, even if that press happened in a frame with no fixed steps; false in later steps.
     /// </summary>
     /// <remarks>
-    /// Edges do not carry across a pause: on a frame where <see cref="Time.Paused"/> is true and no
-    /// <see cref="Time.StepOnce"/> step runs, pending edges are discarded, so a press in a pause menu
-    /// never reaches gameplay after unpausing. On a <see cref="Time.StepOnce"/> frame the press is
-    /// delivered to that one step. The frame that unpauses is not paused, so it behaves normally.
+    /// Edges do not carry across a pause. On a frame that counts as paused (<see cref="Time.Paused"/> was
+    /// true at its start, or was set before or during its fixed steps) and runs no fixed step, pending
+    /// edges are discarded. So a press in a pause menu never reaches gameplay, even the press that makes a
+    /// PreUpdate menu unpause. On a <see cref="Time.StepOnce"/> frame the press is delivered to that one
+    /// step. A frame that starts unpaused (unpaused before <see cref="App.Update"/>) behaves normally.
     /// <see cref="WasPressed"/>/<see cref="WasReleased"/> are unaffected and still work while paused.
     /// </remarks>
     public bool WasPressedFixed { get; private set; }
@@ -87,10 +97,11 @@ public sealed class InputAction
     /// was released, even if that release happened in a frame with no fixed steps; false in later steps.
     /// </summary>
     /// <remarks>
-    /// Edges do not carry across a pause: on a frame where <see cref="Time.Paused"/> is true and no
-    /// <see cref="Time.StepOnce"/> step runs, pending edges are discarded, so a release in a pause menu
-    /// never reaches gameplay after unpausing. On a <see cref="Time.StepOnce"/> frame the release is
-    /// delivered to that one step. The frame that unpauses is not paused, so it behaves normally.
+    /// Edges do not carry across a pause. On a frame that counts as paused (<see cref="Time.Paused"/> was
+    /// true at its start, or was set before or during its fixed steps) and runs no fixed step, pending
+    /// edges are discarded. So a release in a pause menu never reaches gameplay, even the release that makes a
+    /// PreUpdate menu unpause. On a <see cref="Time.StepOnce"/> frame the release is delivered to that one
+    /// step. A frame that starts unpaused (unpaused before <see cref="App.Update"/>) behaves normally.
     /// <see cref="WasPressed"/>/<see cref="WasReleased"/> are unaffected and still work while paused.
     /// </remarks>
     public bool WasReleasedFixed { get; private set; }
@@ -136,9 +147,20 @@ public sealed class InputAction
 
     /// <summary>
     /// Binds a gamepad axis on <paramref name="pad"/> (-1 = any connected pad).
-    /// Axis: the value after <see cref="InputActions.AxisDeadzone"/>. Button: down while the raw value
-    /// is above 0.5 (e.g. an analog trigger pressed past halfway).
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Axis action: the value after <see cref="InputActions.AxisDeadzone"/> (rescaled), so its
+    /// <see cref="IsDown"/> (|value| ≥ 0.5) needs a raw value of about 0.575 with the default 0.15 deadzone.
+    /// </para>
+    /// <para>
+    /// Button action: down while the <b>raw</b> value is above 0.5, with no deadzone, e.g. an analog
+    /// trigger pressed past halfway. So the same trigger bound as a Button presses slightly earlier than an
+    /// Axis action reports <see cref="IsDown"/>. Only the positive direction counts: a stick axis bound to a
+    /// Button fires when pushed right (X) or down (Y), never left or up. For the other direction, use an
+    /// Axis action and read its sign.
+    /// </para>
+    /// </remarks>
     /// <exception cref="InvalidOperationException">This is a Vector2 action.</exception>
     public InputAction Bind(GamepadAxis axis, int pad = -1)
     {
@@ -249,10 +271,10 @@ public sealed class InputAction
             switch (b.Type)
             {
                 case BindingType.Key:
-                    if (devices.IsKeyDown((Key)b.A)) return true;
+                    if (devices.IsKeyDownForActions((Key)b.A)) return true;
                     break;
                 case BindingType.MouseButton:
-                    if (devices.IsMouseDown((MouseButton)b.A)) return true;
+                    if (devices.IsMouseDownForActions((MouseButton)b.A)) return true;
                     break;
                 case BindingType.GamepadButton:
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
@@ -276,10 +298,10 @@ public sealed class InputAction
             switch (b.Type)
             {
                 case BindingType.Key:
-                    best = Larger(best, devices.IsKeyDown((Key)b.A) ? 1f : 0f);
+                    best = Larger(best, devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
                     break;
                 case BindingType.MouseButton:
-                    best = Larger(best, devices.IsMouseDown((MouseButton)b.A) ? 1f : 0f);
+                    best = Larger(best, devices.IsMouseDownForActions((MouseButton)b.A) ? 1f : 0f);
                     break;
                 case BindingType.GamepadButton:
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
@@ -290,7 +312,7 @@ public sealed class InputAction
                         best = Larger(best, ApplyAxisDeadzone(devices.GetGamepadAxis(pad, (GamepadAxis)b.A), deadzone));
                     break;
                 case BindingType.KeyAxis:
-                    var v = (devices.IsKeyDown((Key)b.B) ? 1f : 0f) - (devices.IsKeyDown((Key)b.A) ? 1f : 0f);
+                    var v = (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
                     best = Larger(best, v);
                     break;
             }
@@ -307,8 +329,8 @@ public sealed class InputAction
             if (b.Type == BindingType.KeyVector)
             {
                 var v = new Vector2(
-                    (devices.IsKeyDown((Key)b.B) ? 1f : 0f) - (devices.IsKeyDown((Key)b.A) ? 1f : 0f),
-                    (devices.IsKeyDown((Key)b.D) ? 1f : 0f) - (devices.IsKeyDown((Key)b.C) ? 1f : 0f));
+                    (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f),
+                    (devices.IsKeyDownForActions((Key)b.D) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.C) ? 1f : 0f));
                 if (v.X != 0 && v.Y != 0) v = Vector2.Normalize(v);
                 sum += v;
             }

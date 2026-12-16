@@ -308,7 +308,7 @@ public class InputActionTests
         Assert.False(jump.IsDown);
         Assert.Equal(0f, steer.Value);
 
-        h.Write(d => d.SetGamepadConnected(2, true)).Frame();
+        h.Write(d => { d.SetGamepadConnected(2, true); d.SetGamepadAxis(2, GamepadAxis.LeftX, 1f); }).Frame();
         Assert.Equal(1f, steer.Value);
 
         h.Write(d => d.SetGamepadConnected(2, false)).Frame();       // disconnect clears state
@@ -367,5 +367,169 @@ public class InputActionTests
         Assert.Equal(Vector2.Zero, move.Vector);
         Assert.False(jump.IsDown);
         Assert.False(jump.WasPressedFixed);
+    }
+
+    [Fact]
+    public void Press_that_unpauses_from_pre_update_never_reaches_fixed_update()
+    {
+        var h = new InputTestHarness();
+        var confirm = h.Actions.Button("confirm").Bind(Key.Enter);
+        var seen = new List<bool>();
+        h.App.AddSystem(Phase.PreUpdate, new ActionSystem(() =>
+        {
+            if (confirm.WasPressed) h.App.Time.Paused = false;   // pause menu: "resume"
+        }));
+        h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => seen.Add(confirm.WasPressedFixed)));
+        h.Start();
+        h.App.Time.Paused = true;
+        h.App.Update(0.1);
+
+        h.Write(d => d.SetKey(Key.Enter, true));
+        h.App.Update(h.FixedDelta);
+        Assert.False(h.App.Time.Paused);
+        Assert.Equal(0, h.App.Time.FixedStepsThisFrame);       // the frame started paused
+        h.Frame(3);
+        Assert.Equal([false, false, false], seen);
+    }
+
+    [Fact]
+    public void Press_that_pauses_from_pre_update_never_reaches_fixed_update()
+    {
+        var h = new InputTestHarness();
+        var pause = h.Actions.Button("pause").Bind(Key.Escape);
+        var seen = new List<bool>();
+        h.App.AddSystem(Phase.PreUpdate, new ActionSystem(() =>
+        {
+            if (pause.WasPressed) h.App.Time.Paused = true;
+        }));
+        h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => seen.Add(pause.WasPressedFixed)));
+        h.Start();
+
+        h.Write(d => d.SetKey(Key.Escape, true));
+        h.App.Update(h.FixedDelta * 2);
+        Assert.Equal(0, h.App.Time.FixedStepsThisFrame);       // paused before the fixed steps
+        h.App.Time.Paused = false;
+        h.Frame(1);
+        Assert.Equal([false], seen);
+    }
+
+    [Fact]
+    public void Keyboard_capture_blocks_new_presses_and_ending_it_does_not_press()
+    {
+        var h = new InputTestHarness();
+        var jump = h.Actions.Button("jump").Bind(Key.Space);
+        var seen = new List<bool>();
+        h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => seen.Add(jump.WasPressedFixed)));
+        h.Start();
+
+        h.Devices.KeyboardCapturedByUI = true;
+        h.Write(d => d.SetKey(Key.Space, true)).Frame();
+        Assert.True(h.Devices.IsKeyDown(Key.Space));            // raw state is the truth
+        Assert.True(h.Devices.WasKeyPressed(Key.Space));
+        Assert.False(jump.IsDown);
+        Assert.False(jump.WasPressed);
+
+        h.Devices.KeyboardCapturedByUI = false;                 // still held: no press edge
+        h.Frame();
+        Assert.False(jump.IsDown);
+        Assert.False(jump.WasPressed);
+
+        h.Write(d => d.SetKey(Key.Space, false)).Frame();       // released, then a fresh press works
+        h.Write(d => d.SetKey(Key.Space, true)).Frame();
+        Assert.True(jump.WasPressed);
+        Assert.Equal([false, false, false, true], seen);
+    }
+
+    [Fact]
+    public void Mouse_capture_ignores_clicks()
+    {
+        var h = new InputTestHarness();
+        var fire = h.Actions.Button("fire").Bind(MouseButton.Left);
+        h.Start();
+
+        h.Devices.MouseCapturedByUI = true;
+        h.Write(d => d.SetMouseButton(MouseButton.Left, true)).Frame();
+        Assert.True(h.Devices.WasMousePressed(MouseButton.Left));
+        Assert.False(fire.IsDown);
+        Assert.False(fire.WasPressed);
+        h.Write(d => d.SetMouseButton(MouseButton.Left, false)).Frame();
+        Assert.False(fire.WasReleased);
+    }
+
+    [Fact]
+    public void Capture_starting_while_held_releases_the_action()
+    {
+        var h = new InputTestHarness();
+        var fire = h.Actions.Button("fire").Bind(MouseButton.Left);
+        var move = h.Actions.Vector2("move").BindKeys(Key.A, Key.D, Key.W, Key.S);
+        var released = new List<bool>();
+        h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => released.Add(fire.WasReleasedFixed)));
+        h.Start();
+
+        h.Write(d => { d.SetMouseButton(MouseButton.Left, true); d.SetKey(Key.D, true); }).Frame();
+        Assert.True(fire.IsDown);
+        Assert.Equal(1f, move.Vector.X);
+
+        h.Devices.MouseCapturedByUI = true;
+        h.Devices.KeyboardCapturedByUI = true;
+        h.Frame();
+        Assert.False(fire.IsDown);
+        Assert.True(fire.WasReleased);
+        Assert.Equal(Vector2.Zero, move.Vector);
+        Assert.Equal([false, true], released);
+        Assert.True(h.Devices.IsMouseDown(MouseButton.Left));
+    }
+
+    [Fact]
+    public void Gamepad_capture_is_not_affected_by_ui_flags()
+    {
+        var h = new InputTestHarness();
+        var jump = h.Actions.Button("jump").Bind(GamepadButton.RightFaceDown);
+        h.Start();
+        h.Devices.KeyboardCapturedByUI = true;
+        h.Devices.MouseCapturedByUI = true;
+        h.Write(d => { d.SetGamepadConnected(0, true); d.SetGamepadButton(0, GamepadButton.RightFaceDown, true); }).Frame();
+        Assert.True(jump.WasPressed);
+    }
+
+    [Fact]
+    public void Pad_disconnect_while_held_releases_at_device_and_action_level()
+    {
+        var h = new InputTestHarness();
+        var jump = h.Actions.Button("jump").Bind(GamepadButton.RightFaceDown);
+        var released = new List<bool>();
+        h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => released.Add(jump.WasReleasedFixed)));
+        h.Start();
+
+        h.Write(d => { d.SetGamepadConnected(0, true); d.SetGamepadButton(0, GamepadButton.RightFaceDown, true); }).Frame();
+        Assert.True(jump.IsDown);
+
+        h.Write(d => d.SetGamepadConnected(0, false)).Frame();
+        Assert.True(h.Devices.WasGamepadButtonReleased(0, GamepadButton.RightFaceDown));
+        Assert.True(jump.WasReleased);
+        Assert.Equal([false, true], released);
+
+        h.Frame();
+        Assert.False(h.Devices.WasGamepadButtonReleased(0, GamepadButton.RightFaceDown));
+    }
+
+    [Fact]
+    public void Key_held_at_startup_or_at_definition_reports_a_press()
+    {
+        var h = new InputTestHarness();
+        var jump = h.Actions.Button("jump").Bind(Key.Space);
+        var seen = new List<bool>();
+        h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => seen.Add(jump.WasPressedFixed)));
+        h.Devices.SetKey(Key.Space, true);                      // held before the first frame
+        h.Start();
+
+        h.Frame();
+        Assert.True(jump.WasPressed);
+        Assert.Equal([true], seen);
+
+        var late = h.Actions.Button("late").Bind(Key.Space);    // defined at runtime while held
+        h.Frame();
+        Assert.True(late.WasPressed);
+        Assert.False(jump.WasPressed);
     }
 }

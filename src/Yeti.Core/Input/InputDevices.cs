@@ -32,7 +32,13 @@ public struct MouseState
 /// <para>
 /// Out-of-range <see cref="Key"/>, <see cref="MouseButton"/>, <see cref="GamepadButton"/> and
 /// <see cref="GamepadAxis"/> values are ignored by setters and read as released / 0. Pad indices outside
-/// 0..<see cref="MaxGamepads"/>-1 throw. A disconnected pad reads as released / 0.
+/// 0..<see cref="MaxGamepads"/>-1 throw. A disconnected pad reads as released / 0, and button and axis
+/// writes to it are ignored, so a backend calls <see cref="SetGamepadConnected"/> before writing a pad.
+/// </para>
+/// <para>
+/// UI capture: an immediate-mode UI that has the mouse or keyboard sets <see cref="MouseCapturedByUI"/> /
+/// <see cref="KeyboardCapturedByUI"/>. The raw queries on this class are unaffected; only
+/// <see cref="InputAction"/> bindings honour capture.
 /// </para>
 /// Storage is fixed-size arrays; nothing allocates per frame.
 /// </remarks>
@@ -54,7 +60,30 @@ public sealed class InputDevices
     private readonly bool[] _padButtons = new bool[MaxGamepads * GamepadButtonCount];
     private readonly bool[] _prevPadButtons = new bool[MaxGamepads * GamepadButtonCount];
     private readonly float[] _padAxes = new float[MaxGamepads * GamepadAxisCount];
+    private readonly bool[] _keySuppressed = new bool[KeyCount];
+    private readonly bool[] _mouseSuppressed = new bool[MouseButtonCount];
     private MouseState _mouseState;
+
+    /// <summary>
+    /// Set by the UI while it owns the mouse (e.g. the cursor is over a window or a widget is being
+    /// dragged). While true, mouse-button bindings of <see cref="InputAction"/>s contribute nothing, so a
+    /// click on the UI never presses a gameplay action. A button that is held when capture begins reads as
+    /// released to actions (they report <see cref="InputAction.WasReleased"/>, so nothing sticks down), and a
+    /// button pressed during capture stays ignored by actions until it is released, even if capture ends
+    /// first, so ending capture never creates a press edge. Raw queries (<see cref="IsMouseDown"/> etc.),
+    /// <see cref="Mouse"/> position, delta and wheel still report the truth.
+    /// </summary>
+    /// <remarks>Persists until changed. The UI is expected to set it every frame; Core never sets it.</remarks>
+    public bool MouseCapturedByUI { get; set; }
+
+    /// <summary>
+    /// Set by the UI while it owns the keyboard (e.g. a text field has focus). While true, key bindings of
+    /// <see cref="InputAction"/>s contribute nothing, with the same release and re-press rules as
+    /// <see cref="MouseCapturedByUI"/>. Raw queries (<see cref="IsKeyDown"/> etc.) still report the truth.
+    /// Gamepads are never captured.
+    /// </summary>
+    /// <remarks>Persists until changed. The UI is expected to set it every frame; Core never sets it.</remarks>
+    public bool KeyboardCapturedByUI { get; set; }
 
     /// <summary>
     /// Starts a new frame: copies current button state to the previous-frame state and resets the
@@ -69,6 +98,30 @@ public sealed class InputDevices
         _mouseState.Delta = Vector2.Zero;
         _mouseState.Wheel = 0;
     }
+
+    /// <summary>
+    /// Updates which held keys/buttons actions must ignore because of UI capture: anything held while its
+    /// device is captured is suppressed until released. Called by InputPlugin before evaluating actions.
+    /// </summary>
+    internal void UpdateCapture()
+    {
+        UpdateSuppression(_keys, _keySuppressed, KeyboardCapturedByUI);
+        UpdateSuppression(_mouse, _mouseSuppressed, MouseCapturedByUI);
+    }
+
+    private static void UpdateSuppression(bool[] down, bool[] suppressed, bool captured)
+    {
+        for (var i = 0; i < down.Length; i++)
+            suppressed[i] = down[i] && (captured || suppressed[i]);
+    }
+
+    /// <summary>Key state as actions see it: false while captured by the UI or suppressed.</summary>
+    internal bool IsKeyDownForActions(Key key) =>
+        (uint)key < KeyCount && _keys[(int)key] && !_keySuppressed[(int)key];
+
+    /// <summary>Mouse-button state as actions see it: false while captured by the UI or suppressed.</summary>
+    internal bool IsMouseDownForActions(MouseButton button) =>
+        (uint)button < MouseButtonCount && _mouse[(int)button] && !_mouseSuppressed[(int)button];
 
     // ---- Keyboard ----
 
@@ -125,7 +178,8 @@ public sealed class InputDevices
 
     /// <summary>
     /// Marks slot <paramref name="pad"/> as connected or not. Disconnecting clears the pad's buttons
-    /// and axes, so it reads as neutral and a later reconnect produces clean press edges.
+    /// and axes, so it reads as neutral and a later reconnect produces clean press edges. Buttons held at
+    /// the moment of disconnecting report <see cref="WasGamepadButtonReleased"/> on that frame.
     /// </summary>
     public void SetGamepadConnected(int pad, bool connected)
     {
@@ -137,20 +191,21 @@ public sealed class InputDevices
         }
     }
 
-    /// <summary>Sets whether a gamepad button is held this frame.</summary>
+    /// <summary>Sets whether a gamepad button is held this frame. Ignored while the pad is disconnected.</summary>
     public void SetGamepadButton(int pad, GamepadButton button, bool down)
     {
-        CheckPad(pad);
+        if (!_padConnected[CheckPad(pad)]) return;
         if ((uint)button < GamepadButtonCount) _padButtons[pad * GamepadButtonCount + (int)button] = down;
     }
 
     /// <summary>
     /// Sets a gamepad axis value: -1..1 for sticks (y-down), 0..1 for triggers. Values are clamped
     /// to -1..1; NaN reads as 0. Deadzones are applied later by <see cref="InputActions"/>, not here.
+    /// Ignored while the pad is disconnected.
     /// </summary>
     public void SetGamepadAxis(int pad, GamepadAxis axis, float value)
     {
-        CheckPad(pad);
+        if (!_padConnected[CheckPad(pad)]) return;
         if ((uint)axis < GamepadAxisCount)
             _padAxes[pad * GamepadAxisCount + (int)axis] = float.IsNaN(value) ? 0 : Math.Clamp(value, -1f, 1f);
     }
@@ -168,10 +223,13 @@ public sealed class InputDevices
         return _padButtons[i] && !_prevPadButtons[i];
     }
 
-    /// <summary>Whether a gamepad button was let go this frame. False for a disconnected pad.</summary>
+    /// <summary>
+    /// Whether a gamepad button was let go this frame, including because the pad disconnected while it
+    /// was held (matching <see cref="InputAction.WasReleased"/>).
+    /// </summary>
     public bool WasGamepadButtonReleased(int pad, GamepadButton button)
     {
-        if (!_padConnected[CheckPad(pad)] || (uint)button >= GamepadButtonCount) return false;
+        if ((uint)CheckPad(pad) >= MaxGamepads || (uint)button >= GamepadButtonCount) return false;
         var i = pad * GamepadButtonCount + (int)button;
         return !_padButtons[i] && _prevPadButtons[i];
     }

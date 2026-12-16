@@ -12,11 +12,13 @@ namespace Yeti.Input;
 /// <list type="bullet">
 /// <item><see cref="Phase.First"/>: <see cref="InputDevices.BeginFrame"/>. A platform backend added
 /// later writes device state after it, still in <see cref="Phase.First"/>.</item>
-/// <item><see cref="Phase.PreUpdate"/>: every <see cref="InputAction"/> is evaluated from the devices.</item>
+/// <item><see cref="Phase.PreUpdate"/>: UI capture is applied, then every <see cref="InputAction"/> is
+/// evaluated from the devices.</item>
 /// <item><see cref="Phase.FixedUpdate"/>: at the start of each step, latched press/release edges
 /// become <see cref="InputAction.WasPressedFixed"/>/<see cref="InputAction.WasReleasedFixed"/>.</item>
-/// <item><see cref="Phase.Update"/>: on a paused frame that ran no fixed step, pending fixed edges are
-/// discarded, so input given while paused (e.g. in a pause menu) never reaches FixedUpdate.</item>
+/// <item><see cref="Phase.Update"/>: on a frame that counted as paused (at its start or mid-frame) and ran
+/// no fixed step, pending fixed edges are discarded, so input given while paused (e.g. in a pause menu,
+/// including the press that unpauses it) never reaches FixedUpdate.</item>
 /// </list>
 /// </remarks>
 public sealed class InputPlugin : IPlugin
@@ -39,14 +41,18 @@ public sealed class InputPlugin : IPlugin
 
     private sealed class EvaluateActionsSystem(InputActions actions, InputDevices devices) : BaseSystem
     {
-        protected override void OnUpdateGroup() => actions.Evaluate(devices);
+        protected override void OnUpdateGroup()
+        {
+            devices.UpdateCapture();
+            actions.Evaluate(devices);
+        }
     }
 
     private sealed class DropPausedEdgesSystem(InputActions actions, Time time) : BaseSystem
     {
         protected override void OnUpdateGroup()
         {
-            if (time.Paused && time.FixedStepsThisFrame == 0)
+            if (time.PausedThisFrame && time.FixedStepsThisFrame == 0)
                 actions.DiscardPendingFixed();
         }
     }
