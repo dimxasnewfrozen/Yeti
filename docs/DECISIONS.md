@@ -98,3 +98,24 @@ Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images
 - **Spawned instances don't track their scene:** a hot reload only affects later spawns.
 - **Not saved:** `WorldMatrix` and `RenderMatrix` are transient. `PreviousTransform*` is saved as a marker and reset on spawn. `SpriteAnimator` is transient, because clip ids exist only at runtime; saving clips by name is a follow-up.
 - **Asset lifetime (M4 review):** a loaded scene holds references to its assets. Instances don't. Keep a prefab or scene loaded (don't `Release` it) for as long as its instances exist, the way Unity and Godot hold prefab assets. `SpawnAll` spawns a multi-root scene without a wrapping root. Two scenes that refer to each other keep each other loaded; that cycle isn't detected.
+
+**D-023: The networking model** (2026-12-16, M5)
+- **Package:** `Yeti.Net` is headless and used by both sides. It's built on LiteNetLib (UDP, MIT), hidden with `PrivateAssets="compile"`.
+- **Authority:** an authoritative server. The same `App` runs either `NetServerPlugin(NetServerConfig)` or `NetClientPlugin(NetClientConfig)`, never both. A dedicated server is `HeadlessRunner` + `NetServerPlugin`.
+- **Handshake:** the client sends `GameId` (a string) and a `ProtocolVersion` (an int). A mismatch is rejected with a reason that both sides can read. The server assigns each client a `ConnectionId` (an int, never reused).
+- **Ticks:**
+  - The server and clients run the same `FixedHz`, and `Time.FixedTick` is the network tick.
+  - The client estimates the server's tick from snapshots and the round-trip time.
+  - Phases: receive in `First`, apply in `PreUpdate`, simulate in `FixedUpdate`, send in `PostUpdate`.
+- **Input:**
+  - Clients send **input commands** each fixed tick: the values of their `InputActions`, or a game-defined command struct, stamped with the tick.
+  - The server applies them to the player's entity (marked by the `NetOwner { ConnectionId }` component).
+  - Commands are sent redundantly (the last N) over an unreliable channel.
+- **Replication:**
+  - Entities with `Replicated` get a server-assigned `NetId`.
+  - Component types are opted in with `net.Replicate<T>()`, reusing the scene field rules for which field types are supported, but in binary.
+  - The server sends snapshots at `SnapshotHz` (default 20), delta-compressed against each client's last acknowledged snapshot, with spawns and despawns included.
+  - Clients mirror the replicated entities, and **interpolate** the `Transform2D`/`3D` of entities they don't own, about 100 ms behind.
+- **Messages:** custom reliable or unreliable messages are registered struct types, for events and RPC-like calls.
+- **Out of scope for M5:** client-side prediction and reconciliation for owned entities (planned next), lag compensation, relays and NAT punch-through, encryption. Owned entities render at the server's position, slightly delayed, until prediction lands.
+- **Deployment:** a `deploy/` Dockerfile based on the official .NET runtime image, publishing `linux-x64`, plus a compose file and run scripts.
