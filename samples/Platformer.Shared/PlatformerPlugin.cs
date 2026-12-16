@@ -58,10 +58,11 @@ public sealed class PlatformerPlugin : IPlugin
             if (maps.GetObject(obj).Class == "coin") coins.Add(e);
         });
         var scenes = app.Resources.Get<Scenes>();
+        // Kept loaded, never released: the coins live as long as the level, and a loaded prefab is what holds the assets
+        // its instances use (D-022). Instances hold no references of their own.
         var coin = scenes.Load(CoinPrefab);
         foreach (var spot in coins)
             scenes.Spawn(coin, world, parent: spot);
-        scenes.Release(coin);
         score.Total = coins.Count;
 
         level.Player = world.CreateEntity(

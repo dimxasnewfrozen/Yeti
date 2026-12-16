@@ -46,10 +46,16 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
     /// <summary>Numbers the roots and their subtrees depth-first, parents before children, in hierarchy order.</summary>
     private void Collect(ReadOnlySpan<Entity> roots)
     {
+        // A root inside another root's subtree is saved with that ancestor, wherever it is in the list, so parents
+        // always come before their children even when roots are passed child-first.
+        var given = new HashSet<Entity>();
+        foreach (var root in roots)
+            if (root.IsAlive) given.Add(root);
+
         var stack = new Stack<Entity>();
         foreach (var root in roots)
         {
-            if (!root.IsAlive || _ids.ContainsKey(root)) continue; // dead, or inside an earlier root's subtree
+            if (!root.IsAlive || _ids.ContainsKey(root) || HasAncestorIn(root, given)) continue;
             stack.Push(root);
             while (stack.Count > 0)
             {
@@ -62,6 +68,13 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
                     stack.Push(children[i]);
             }
         }
+    }
+
+    private static bool HasAncestorIn(Entity entity, HashSet<Entity> set)
+    {
+        for (var p = entity.Parent; p.IsAlive; p = p.Parent)
+            if (set.Contains(p)) return true;
+        return false;
     }
 
     private void WriteEntity(Entity entity)
@@ -184,7 +197,7 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
         if (AssetServer.IsVirtualPath(key)) return key;
         // Under the asset root: relative, so the scene still works when the game folder moves.
         var root = AssetServer.ToKey(assets.Root).TrimEnd('/') + "/";
-        return key.StartsWith(root, AssetServer.PathComparer.Equals("a", "A") ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+        return key.StartsWith(root, AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
             ? key[root.Length..]
             : key;
     }

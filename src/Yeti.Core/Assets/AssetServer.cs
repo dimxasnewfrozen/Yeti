@@ -48,9 +48,35 @@ public sealed class AssetServer : IDisposable
 {
     private const long DebounceMs = 100;
 
-    /// <summary>How normalized path keys compare on this platform.</summary>
-    internal static readonly StringComparer PathComparer =
-        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    /// <summary>
+    /// How asset keys compare: file paths ignore case on Windows and macOS and match exactly on Linux; virtual paths
+    /// (<see cref="VirtualScheme"/>) always match exactly, on every OS.
+    /// </summary>
+    internal static readonly StringComparer PathComparer = new KeyComparer(
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    /// <summary>Whether file paths compare ignoring case on this platform.</summary>
+    internal static readonly bool FilePathsIgnoreCase = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+
+    private sealed class KeyComparer(StringComparer files) : StringComparer
+    {
+        public override int Compare(string? x, string? y)
+        {
+            if (x == null || y == null) return string.CompareOrdinal(x, y);
+            return IsVirtualPath(x) || IsVirtualPath(y) ? string.CompareOrdinal(x, y) : files.Compare(x, y);
+        }
+
+        public override bool Equals(string? x, string? y)
+        {
+            if (x == null || y == null) return x == y;
+            var vx = IsVirtualPath(x);
+            if (vx != IsVirtualPath(y)) return false;
+            return vx ? string.Equals(x, y, StringComparison.Ordinal) : files.Equals(x, y);
+        }
+
+        public override int GetHashCode(string obj) =>
+            IsVirtualPath(obj) ? StringComparer.Ordinal.GetHashCode(obj) : files.GetHashCode(obj);
+    }
 
     private readonly ILogger _log;
     private readonly int _maxConcurrent;
@@ -199,8 +225,11 @@ public sealed class AssetServer : IDisposable
     public int LoadNow<TAsset>(string path) where TAsset : class
     {
         var slot = GetOrCreateSlot<TAsset>(path);
-        if (slot.State == LoadState.Loaded)
+        if (slot.State == LoadState.Loaded || slot.LoadingNow)
         {
+            // Loaded, or requested again from inside its own LoadNow (e.g. a scene that refers to itself, directly or
+            // through other assets): add the reference and return the id; recursing would never end. The id resolves
+            // once the outer LoadNow commits.
             slot.RefCount++;
             return slot.Id;
         }
@@ -209,9 +238,17 @@ public sealed class AssetServer : IDisposable
         slot.State = LoadState.Loading;
         var request = new Request<TAsset>(this, slot, reload: false);
         request.Context.IsSynchronous = true;
-        request.Run();
-        if (request.Error == null)
-            while (!request.Finish()) { }
+        slot.LoadingNow = true;
+        try
+        {
+            request.Run();
+            if (request.Error == null)
+                while (!request.Finish()) { }
+        }
+        finally
+        {
+            slot.LoadingNow = false;
+        }
         if (request.Error is { } error)
         {
             request.Discard();
@@ -337,14 +374,39 @@ public sealed class AssetServer : IDisposable
         _nextEvents.Clear();
     }
 
-    /// <summary>Stops the file watcher and drops loads that haven't finished. Loaded assets are not unloaded.</summary>
+    /// <summary>
+    /// Stops the file watcher and drops loads that haven't finished: their partial results are passed to their loader's
+    /// <see cref="IAssetLoader{TAsset}.Unload"/>, waiting briefly for loads still running on workers. Loaded assets are
+    /// not unloaded. Call from the main thread.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _watcher?.Dispose();
         _watcher = null;
-        _pending.Clear();
+        _pending.Clear(); // never started: nothing to free
+
+        while (_finishing.TryDequeue(out var waiting))
+            waiting.Discard();
+        // Workers still running enqueue their results when done; free them here, on the main thread, so decoded CPU
+        // data isn't leaked. Bounded, so a stuck loader can't hang shutdown.
+        var deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2;
+        while (true)
+        {
+            while (_completed.TryDequeue(out var late))
+            {
+                _inFlight--;
+                late.Discard();
+            }
+            if (_inFlight <= 0) break;
+            if (Stopwatch.GetTimestamp() > deadline)
+            {
+                _log.LogWarning("{Count} asset loads were still running at shutdown; their results are left to the GC", _inFlight);
+                break;
+            }
+            Thread.Sleep(1);
+        }
     }
 
     private void RunFinishing()
@@ -558,7 +620,11 @@ public sealed class AssetServer : IDisposable
         foreach (var old in slot.Dependencies)
             if (_dependents.TryGetValue(old, out var ids))
                 ids.Remove(slot.Id);
-        slot.Dependencies = dependencies is { Count: > 0 } ? dependencies.ToArray() : [];
+        // The asset's own file is always a dependent entry (added with the slot) and must never be removed here, so a
+        // loader declaring it as a dependency is ignored; duplicates are dropped too.
+        slot.Dependencies = dependencies is { Count: > 0 }
+            ? dependencies.Where(d => !PathComparer.Equals(d, slot.Key)).Distinct(PathComparer).ToArray()
+            : [];
         foreach (var dep in slot.Dependencies)
             AddDependent(dep, slot.Id);
     }
@@ -614,6 +680,7 @@ public sealed class AssetServer : IDisposable
         public int Generation;   // bumped by every new load and by unloading; older requests are stale
         public bool Reloading;   // a hot reload of a Loaded asset is in progress
         public bool ReloadQueued; // a change arrived while loading/reloading; reload again when done
+        public bool LoadingNow;   // inside LoadNow's Run/Finish; a nested LoadNow of it returns the id instead of recursing
         public string[] Dependencies = [];
 
         public abstract Request CreateRequest(AssetServer server, bool reload);
