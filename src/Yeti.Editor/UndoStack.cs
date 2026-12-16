@@ -1,4 +1,5 @@
 using System.Numerics;
+using Yeti.Assets;
 using Yeti.Transforms;
 
 namespace Yeti.Editor;
@@ -25,6 +26,11 @@ internal sealed class UndoStack
     private readonly Dictionary<Entity, Entity> _remap = new();
     private bool _open;
 
+    /// <summary>
+    /// False while the game plays: commands still run, but aren't recorded (Stop throws those edits away anyway, D-025).
+    /// </summary>
+    public bool Recording { get; set; } = true;
+
     public bool CanUndo => _done.Count > 0;
     public bool CanRedo => _undone.Count > 0;
     public int Count => _done.Count;
@@ -46,12 +52,30 @@ internal sealed class UndoStack
     public void Execute(EditorCommand command)
     {
         command.Do(this);
-        _undone.Clear();
-        if (_open && command.MergeKey != null && _done.Count > 0 && _done[^1].TryMerge(command, this))
+        if (!Recording)
+        {
+            command.Discard();
             return;
+        }
+        DiscardAll(_undone);
+        if (_open && command.MergeKey != null && _done.Count > 0 && _done[^1].TryMerge(command, this))
+        {
+            command.Discard();
+            return;
+        }
         _done.Add(command);
-        if (_done.Count > Limit) _done.RemoveAt(0);
+        if (_done.Count > Limit)
+        {
+            _done[0].Discard();
+            _done.RemoveAt(0);
+        }
         _open = command.MergeKey != null;
+    }
+
+    private static void DiscardAll(List<EditorCommand> commands)
+    {
+        foreach (var command in commands) command.Discard();
+        commands.Clear();
     }
 
     /// <summary>Ends the current merge: the next edit starts a new undo step.</summary>
@@ -81,8 +105,8 @@ internal sealed class UndoStack
 
     public void Clear()
     {
-        _done.Clear();
-        _undone.Clear();
+        DiscardAll(_done);
+        DiscardAll(_undone);
         _remap.Clear();
         _open = false;
     }
@@ -99,19 +123,68 @@ internal abstract class EditorCommand
 
     /// <summary>Absorbs a later command with the same key (keeping this command's "before"); false if it can't.</summary>
     public virtual bool TryMerge(EditorCommand next, UndoStack stack) => false;
+
+    /// <summary>The command left the history for good (cleared, trimmed, overwritten by a new edit, or never recorded).</summary>
+    public virtual void Discard() { }
 }
 
-/// <summary>Sets a component's value (inspector fields, rename, gizmo drags). Transforms are teleported.</summary>
-internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, object before, object after, object? mergeKey) : EditorCommand
+/// <summary>
+/// Asset references an inspector edit changed. The command holds a reference to each old asset, so undo never restores
+/// a handle nothing references; each "do" holds the new one (the first was taken by the load), and each undo drops it.
+/// The old references are released when the command leaves the history. A "done" edit's new reference is kept, like a
+/// scene's: the entity now uses that asset.
+/// </summary>
+internal sealed class AssetRefs
+{
+    private readonly AssetServer _assets;
+    private readonly (int Old, int New)[] _changes;
+
+    public AssetRefs(AssetServer assets, (int Old, int New)[] changes)
+    {
+        _assets = assets;
+        _changes = changes;
+        foreach (var (old, _) in changes) AddRef(old);
+    }
+
+    public void Redo() { foreach (var (_, now) in _changes) AddRef(now); }
+    public void Undo() { foreach (var (_, now) in _changes) Release(now); }
+    public void Discard() { foreach (var (old, _) in _changes) Release(old); }
+
+    private void AddRef(int id) { if (id > 0 && _assets.GetPath(id) != null) _assets.AddRef(id); }
+    private void Release(int id) { if (id > 0 && _assets.GetPath(id) != null) _assets.Release(id); }
+}
+
+/// <summary>
+/// Sets a component's value (inspector fields, rename, gizmo drags). Transforms are teleported. An edit that changed
+/// asset handles carries their <see cref="AssetRefs"/> and never merges.
+/// </summary>
+internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, object before, object after, object? mergeKey, AssetRefs? assets = null) : EditorCommand
 {
     private readonly Entity _entity = entity;
     private readonly ComponentInfo _info = info;
     private object _after = after;
+    private bool _done;
 
-    public override object? MergeKey => mergeKey;
+    public override object? MergeKey => assets == null ? mergeKey : null;
 
-    public override void Do(UndoStack stack) => Apply(stack, _after);
-    public override void Undo(UndoStack stack) => Apply(stack, before);
+    internal Entity Entity => _entity;
+    internal ComponentInfo Info => _info;
+    internal object After => _after;
+
+    public override void Do(UndoStack stack)
+    {
+        if (_done) assets?.Redo(); // the first "do" uses the reference the load took
+        _done = true;
+        Apply(stack, _after);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        Apply(stack, before);
+        assets?.Undo();
+    }
+
+    public override void Discard() => assets?.Discard();
 
     private void Apply(UndoStack stack, object value)
     {
@@ -128,9 +201,22 @@ internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, obj
     }
 }
 
-/// <summary>Adds a component (with a value) or a tag.</summary>
-internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, object? value) : EditorCommand
+/// <summary>
+/// Adds a component (with a value) or a tag. With a merge key, later <see cref="SetComponentCommand"/>s of the same
+/// component and key fold into it (naming an unnamed entity is one step).
+/// </summary>
+internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, object? value, object? mergeKey = null) : EditorCommand
 {
+    public override object? MergeKey => mergeKey;
+
+    public override bool TryMerge(EditorCommand next, UndoStack stack)
+    {
+        if (next is not SetComponentCommand set || !Equals(set.MergeKey, MergeKey) || set.Info != info
+            || stack.Resolve(set.Entity) != stack.Resolve(entity)) return false;
+        value = set.After;
+        return true;
+    }
+
     public override void Do(UndoStack stack)
     {
         var e = stack.Resolve(entity);

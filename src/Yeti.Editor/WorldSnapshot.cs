@@ -105,7 +105,9 @@ internal sealed class WorldSnapshot
                     foreach (var path in paths)
                     {
                         var target = ReadPath(value, path);
-                        var index = target.IsAlive ? IndexOf(target) : -1;
+                        // By handle (id and revision), not liveness: Stop and undo-delete restore after the
+                        // originals were deleted, and a dead handle still names its incarnation.
+                        var index = target != default ? IndexOf(target) : -1;
                         if (index >= 0) SceneSchema.SetPath(value, path, 0, created[index]);
                     }
                 }

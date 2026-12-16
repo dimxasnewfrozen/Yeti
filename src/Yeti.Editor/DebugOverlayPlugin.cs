@@ -12,7 +12,8 @@ namespace Yeti.Editor;
 /// </summary>
 /// <remarks>
 /// Each frame it reports ImGui's mouse/keyboard capture to <see cref="InputDevices.MouseCapturedByUI"/> and
-/// <see cref="InputDevices.KeyboardCapturedByUI"/>, so clicking or typing in an ImGui window doesn't also
+/// <see cref="InputDevices.KeyboardCapturedByUI"/> (and, while the editor's edit view is on, captures gamepads with
+/// <see cref="InputDevices.GamepadCapturedByUI"/>), so clicking or typing in an ImGui window doesn't also
 /// trigger game input actions (one frame of latency, as usual for ImGui).
 /// The overlay system is appended to <see cref="Phase.RenderUI"/> at startup, after <see cref="ClientPlugin"/>'s, so it
 /// draws on top of <see cref="Draw.Screen"/> and is included in <see cref="Window.Screenshot"/>.
@@ -55,6 +56,8 @@ public sealed class DebugOverlayPlugin : IPlugin
 
             _devices.MouseCapturedByUI = io.WantCaptureMouse || layers.CaptureInput;
             _devices.KeyboardCapturedByUI = io.WantCaptureKeyboard || layers.CaptureInput;
+            _devices.GamepadCapturedByUI = layers.CaptureInput; // ImGui doesn't navigate with pads; only the edit view takes them
+
             rlImGui.End();
         }
 

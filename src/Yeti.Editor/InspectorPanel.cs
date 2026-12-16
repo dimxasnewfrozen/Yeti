@@ -14,6 +14,7 @@ internal sealed class InspectorPanel
     private readonly UndoStack _undo;
     private readonly EntityLabels _labels;
     private readonly FieldEditor _fields;
+    private readonly AssetServer _assets;
     private readonly Dictionary<Type, FieldInfo[]> _publicFields = new();
     private string _search = "";
     private ComponentInfo? _toAdd, _toRemove;
@@ -23,7 +24,8 @@ internal sealed class InspectorPanel
         _state = state;
         _undo = undo;
         _labels = labels;
-        _fields = new FieldEditor(app.Resources.Get<AssetServer>(), app.World, labels);
+        _assets = app.Resources.Get<AssetServer>();
+        _fields = new FieldEditor(_assets, app.World, labels);
     }
 
     public void Draw()
@@ -31,14 +33,22 @@ internal sealed class InspectorPanel
         if (ImGui.Begin(EditorUi.InspectorWindow))
         {
             var entity = _state.Selected;
-            if (entity.IsAlive) DrawEntity(entity);
+            if (entity.IsAlive)
+            {
+                // Networked (D-025 net guard): replicated entities belong to the replicator; look, don't touch.
+                var readOnly = _state.IsReadOnly(entity, _labels);
+                if (readOnly) Ui.Dim($"Replicated by the {_state.NetworkRole}: read-only.");
+                ImGui.BeginDisabled(readOnly);
+                DrawEntity(entity);
+                ImGui.EndDisabled();
+            }
             else Ui.Dim("Select an entity in the hierarchy.");
         }
         ImGui.End();
 
         // Structural changes after drawing.
         var entityNow = _state.Selected;
-        if (entityNow.IsAlive)
+        if (entityNow.IsAlive && !_state.IsReadOnly(entityNow, _labels))
         {
             if (_toAdd is { } add && !add.Has(entityNow)) _undo.Execute(new AddComponentCommand(entityNow, add, null));
             if (_toRemove is { } remove && remove.Has(entityNow)) _undo.Execute(new RemoveComponentCommand(entityNow, remove));
@@ -63,7 +73,7 @@ internal sealed class InspectorPanel
             var nameInfo = ComponentInfo.For(typeof(Name))!;
             if (entity.TryGet<Name>(out var before))
                 _undo.Execute(new SetComponentCommand(entity, nameInfo, before, new Name(name), (entity, nameInfo)));
-            else _undo.Execute(new AddComponentCommand(entity, nameInfo, new Name(name)));
+            else _undo.Execute(new AddComponentCommand(entity, nameInfo, new Name(name), (entity, nameInfo))); // later keystrokes merge into it
         }
 
         var info = _labels.Of(entity);
@@ -141,7 +151,8 @@ internal sealed class InspectorPanel
                 {
                     var before = component.Get!(entity); // the entity still holds the old value
                     var after = RuntimeHelpers.GetObjectValue(box)!; // a copy of the edited box
-                    _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component)));
+                    var refs = _fields.TakeAssetChanges() is { } changes ? new AssetRefs(_assets, changes) : null;
+                    _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component), refs));
                 }
             }
             if (!keep) _toRemove = component;

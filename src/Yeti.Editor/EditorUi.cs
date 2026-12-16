@@ -32,9 +32,11 @@ internal sealed class EditorUi : IImGuiLayer
     private readonly Picking _picking;
     private readonly Gizmo _gizmo;
     private readonly UndoStack _undo;
+    private readonly EntityLabels _labels;
     private readonly ILogger _log;
     private string _status = "";
     private bool _layoutChecked;
+    private readonly List<(string Window, string Partner)> _toDock = [];
 
     // Hidden checks: --editor-playtest <seconds>, --editor-undotest.
     private readonly double? _playtest;
@@ -53,7 +55,7 @@ internal sealed class EditorUi : IImGuiLayer
         _layers = app.Resources.Get<ImGuiLayers>();
         _log = app.CreateLogger<EditorState>();
         _stats = new StatsView(app);
-        var labels = new EntityLabels();
+        var labels = _labels = new EntityLabels();
         _hierarchy = new HierarchyPanel(app.World, state, _undo, labels);
         _inspector = new InspectorPanel(app, state, _undo, labels);
         _assets = new AssetBrowser(app.Resources.Get<AssetServer>(), OpenScene);
@@ -73,25 +75,29 @@ internal sealed class EditorUi : IImGuiLayer
         if (_playtest is { } seconds) RunPlaytest(seconds);
         if (_undotest) RunUndoTest();
 
-        var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
         _layers.HideOverlay = _state.EditMode;
-        _layers.CaptureInput = editView; // clicks and keys in the scene drive the editor, not the game
         if (!_state.EditMode)
         {
+            _layers.CaptureInput = false;
             _camera.Release();
             return;
         }
 
         DrawToolbar();
+        // After the toolbar, so Play/Stop/Pause clicked this frame take effect this frame (no stale edit view).
+        var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        _layers.CaptureInput = editView; // clicks, keys and pads in the scene drive the editor, not the game
         DrawDockSpace();
         _hierarchy.Draw();
         _inspector.Draw();
         _assets.Draw();
         if (ImGui.Begin(StatsWindow)) _stats.Draw();
         ImGui.End();
+        DockNewWindows();
 
+        // While the game runs, its keys are its own unless an editor window has focus.
         var keyboardFree = !io.WantTextInput;
-        if (keyboardFree) Shortcuts(io, editView);
+        if (keyboardFree && (editView || ImGui.IsWindowFocused(ImGuiFocusedFlags.AnyWindow))) Shortcuts(io, editView);
         if (editView) UpdateScene(io, keyboardFree);
         else _camera.Release();
 
@@ -109,7 +115,7 @@ internal sealed class EditorUi : IImGuiLayer
         _camera.Control(hovered, keyboardFree, selected);
 
         if (!_camera.Is3D) DrawOutline2D(in view, selected);
-        _gizmo.Update(in view, _camera.Is3D, selected, hovered);
+        _gizmo.Update(in view, _camera.Is3D, _state.IsReadOnly(selected, _labels) ? default : selected, hovered);
         if (hovered && !_gizmo.Busy && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
             _state.Selected = _camera.Is3D ? _picking.Pick3D(in view, io.MousePos) : _picking.Pick2D(in view, io.MousePos);
     }
@@ -154,16 +160,29 @@ internal sealed class EditorUi : IImGuiLayer
     {
         if (!ImGui.BeginMainMenuBar()) return;
         var time = _app.Time;
+        var blocked = _state.PlayBlockedReason;
+        ImGui.BeginDisabled(blocked != null);
         if (!_state.IsPlaying)
         {
             if (ImGui.Button("Play")) _state.Play();
         }
         else if (ImGui.Button("Stop")) _state.Stop();
-        if (ImGui.Button(time.Paused ? "Resume" : "Pause")) time.Paused = !time.Paused;
-        ImGui.BeginDisabled(!time.Paused);
-        if (ImGui.Button("Step")) time.StepOnce();
         ImGui.EndDisabled();
-        Ui.Dim(_state.IsPlaying ? (time.Paused ? "playing (paused)" : "playing") : "editing");
+        if (blocked != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(blocked);
+        // Before Play there is nothing to pause or resume: Play is the way to run (and the only way Stop can return).
+        if (_state.IsPlaying || blocked != null)
+        {
+            if (ImGui.Button(time.Paused ? "Resume" : "Pause")) _state.SetPausedByEditor(!time.Paused);
+        }
+        ImGui.BeginDisabled(!time.Paused);
+        if (ImGui.Button("Step"))
+        {
+            _state.TakeSnapshot(); // Step before Play snapshots first, so Stop can still restore the edited world
+            time.StepOnce();
+        }
+        ImGui.EndDisabled();
+        Ui.Dim(blocked != null ? $"networked {_state.NetworkRole} (inspect only)"
+            : _state.IsPlaying ? (time.Paused ? "playing (paused)" : "playing") : "editing");
 
         ImGui.Separator();
         ImGui.BeginDisabled(!_undo.CanUndo);
@@ -233,8 +252,36 @@ internal sealed class EditorUi : IImGuiLayer
         {
             _layoutChecked = true;
             if (DockBuilder.GetNode(id) == IntPtr.Zero) BuildDefaultLayout(id, viewport.WorkSize);
+            else
+            {
+                // A stale imgui.ini (from before a window existed, or with it left floating): dock each editor window
+                // without a saved dock node next to its default partner.
+                foreach (var (window, partner) in DefaultPartners)
+                    if (DockBuilder.SavedDockId(window) == 0) _toDock.Add((window, partner));
+            }
         }
         ImGui.DockSpaceOverViewport(id, viewport, ImGuiDockNodeFlags.PassthruCentralNode);
+    }
+
+    /// <summary>Each editor window with the window it shares a node with in the default layout.</summary>
+    private static readonly (string Window, string Partner)[] DefaultPartners =
+    [
+        (HierarchyWindow, StatsWindow), (StatsWindow, HierarchyWindow),
+        (InspectorWindow, AssetBrowser.Window), (AssetBrowser.Window, InspectorWindow),
+    ];
+
+    /// <summary>Docks windows imgui.ini had no dock node for into their partner's node (they move on the next frame).</summary>
+    private void DockNewWindows()
+    {
+        for (var i = _toDock.Count - 1; i >= 0; i--)
+        {
+            var (window, partner) = _toDock[i];
+            ImGui.Begin(partner); // appends to the window drawn this frame, just to read its dock node
+            var node = ImGui.GetWindowDockID();
+            ImGui.End();
+            if (node != 0) DockBuilder.DockWindow(window, node);
+            _toDock.RemoveAt(i); // one try: a partner that is itself floating leaves the window as it is
+        }
     }
 
     /// <summary>Hierarchy over Stats on the left, Inspector over Assets on the right, the scene in the middle. imgui.ini keeps later changes.</summary>

@@ -9,6 +9,9 @@ namespace Yeti.Editor;
 /// <summary>ImGui helpers.</summary>
 internal static class Ui
 {
+    /// <summary>A list clipper (native; call <c>End</c> and <c>Destroy</c> when done).</summary>
+    public static unsafe ImGuiListClipperPtr NewClipper() => new(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
+
     /// <summary>Greyed-out text, not parsed as a format string.</summary>
     public static void Dim(string text)
     {
@@ -28,11 +31,14 @@ internal sealed class EntityLabels
     private readonly Dictionary<FArchetype, ArchetypeInfo> _archetypes = new();
     private readonly StringBuilder _builder = new();
 
-    internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags)
+    internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags, bool replicated)
     {
         public readonly string Summary = summary;
         public readonly ComponentInfo[] Components = components;
         public readonly ComponentInfo[] Tags = tags;
+
+        /// <summary>Tagged <c>Yeti.Net.Replicated</c> (found by name: the editor doesn't reference Yeti.Net).</summary>
+        public readonly bool Replicated = replicated;
     }
 
     public string Label(Entity entity)
@@ -54,8 +60,12 @@ internal sealed class EntityLabels
         foreach (var type in archetype.ComponentTypes)
             if (ComponentInfo.For(type.Type) is { } c) components.Add(c);
         var tags = new List<ComponentInfo>();
+        var replicated = false;
         foreach (var type in archetype.Tags)
+        {
+            if (type.Type.FullName == "Yeti.Net.Replicated") replicated = true;
             if (ComponentInfo.For(type.Type) is { } t) tags.Add(t);
+        }
         // Editable components first, then read-only (derived) ones; each by name.
         components.Sort(static (a, b) => a.ReadOnly != b.ReadOnly ? a.ReadOnly.CompareTo(b.ReadOnly) : string.CompareOrdinal(a.Name, b.Name));
         tags.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -72,7 +82,7 @@ internal sealed class EntityLabels
             if (_builder.Length > 0) _builder.Append(", ");
             _builder.Append('#').Append(t.Name);
         }
-        info = new ArchetypeInfo(_builder.ToString(), components.ToArray(), tags.ToArray());
+        info = new ArchetypeInfo(_builder.ToString(), components.ToArray(), tags.ToArray(), replicated);
         _archetypes[archetype] = info;
         return info;
     }
@@ -82,12 +92,30 @@ internal sealed class EntityLabels
 /// The entity tree: select, create, duplicate, delete, drag to reparent (keeping the world transform; hold Alt while
 /// dropping to keep the local one), search. Every change is an undoable command.
 /// </summary>
-internal sealed class HierarchyPanel(World world, EditorState state, UndoStack undo, EntityLabels labels)
+/// <remarks>
+/// Built for big worlds: the tree is flattened into rows (roots by id, open nodes' children below them) that are
+/// rebuilt only after a structural change (an entity created or deleted, or a reparent, seen through ECS events and
+/// the entity count) or when a node opens or closes, and drawn with a list clipper, so only the visible rows cost
+/// anything. The search results are cached the same way.
+/// </remarks>
+internal sealed class HierarchyPanel
 {
     private const string Payload = "YETI_ENTITY";
 
-    private readonly List<int> _roots = [];
-    private readonly HashSet<Entity> _openPath = [];
+    private readonly World _world;
+    private readonly EditorState _state;
+    private readonly UndoStack _undo;
+    private readonly EntityLabels _labels;
+
+    private readonly List<Entity> _roots = [];
+    private readonly List<(Entity Entity, int Depth)> _rows = [];
+    private readonly List<Entity> _filtered = [];
+    private readonly HashSet<Entity> _open = [];
+    private int _version, _builtVersion = -1, _builtCount = -1;
+    private bool _rowsDirty = true;
+    private string _filteredFor = "";
+    private int _filteredVersion = -1, _filteredFrame;
+
     private Entity _pathFor;
     private bool _scrollToSelection;
     private string _filter = "";
@@ -96,6 +124,18 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
     private enum Op { None, Reparent, MakeRoot }
     private Op _op;
     private Entity _opEntity, _opTarget;
+
+    public HierarchyPanel(World world, EditorState state, UndoStack undo, EntityLabels labels)
+    {
+        _world = world;
+        _state = state;
+        _undo = undo;
+        _labels = labels;
+        // A structural version for the cached rows. The editor lives as long as the app, so these stay subscribed.
+        world.Store.OnEntityCreate += _ => _version++;
+        world.Store.OnEntityDelete += _ => _version++;
+        world.Store.OnChildEntitiesChanged += _ => _version++;
+    }
 
     public void Draw()
     {
@@ -107,6 +147,7 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
             ImGui.Separator();
             if (ImGui.BeginChild("tree"))
             {
+                RefreshRoots();
                 TrackSelection();
                 if (_filter.Length == 0) DrawTree();
                 else DrawFiltered();
@@ -118,15 +159,17 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
         ApplyOp();
     }
 
+    private bool ReadOnly(Entity entity) => _state.IsReadOnly(entity, _labels);
+
     private void DrawButtons()
     {
-        var selected = state.Selected;
-        if (ImGui.Button("Create")) state.Selected = Created(world.CreateEntity(new Name("Entity")));
+        var selected = _state.Selected;
+        if (ImGui.Button("Create")) _state.Selected = Created(_world.CreateEntity(new Name("Entity")));
         ImGui.SameLine();
-        ImGui.BeginDisabled(!selected.IsAlive);
-        if (ImGui.Button("Child")) state.Selected = Created(CreateChild(selected));
+        ImGui.BeginDisabled(!selected.IsAlive || ReadOnly(selected));
+        if (ImGui.Button("Child")) _state.Selected = Created(CreateChild(selected));
         ImGui.SameLine();
-        if (ImGui.Button("Duplicate")) state.Selected = Created(Duplicate(selected));
+        if (ImGui.Button("Duplicate")) _state.Selected = Created(Duplicate(selected));
         ImGui.SameLine();
         if (ImGui.Button("Delete")) DeleteSelected();
         ImGui.EndDisabled();
@@ -135,29 +178,29 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
     /// <summary>Deletes the selection with its subtree (undoable). Also bound to the Delete key.</summary>
     public void DeleteSelected()
     {
-        if (!state.Selected.IsAlive) return;
-        undo.Execute(SubtreeCommand.Delete(state.Selected));
-        state.Selected = default;
+        if (!_state.Selected.IsAlive || ReadOnly(_state.Selected)) return;
+        _undo.Execute(SubtreeCommand.Delete(_state.Selected));
+        _state.Selected = default;
     }
 
     /// <summary>Duplicates the selection (undoable). Also bound to Ctrl+D.</summary>
     public void DuplicateSelected()
     {
-        if (state.Selected.IsAlive) state.Selected = Created(Duplicate(state.Selected));
+        if (_state.Selected.IsAlive && !ReadOnly(_state.Selected)) _state.Selected = Created(Duplicate(_state.Selected));
     }
 
     private Entity Created(Entity root)
     {
-        undo.Execute(SubtreeCommand.Created(root));
+        _undo.Execute(SubtreeCommand.Created(root));
         return root;
     }
 
     private Entity CreateChild(Entity parent)
     {
         // A child with a transform of the parent's kind, so the hierarchy places it.
-        var child = parent.Has<Transform2D>() ? world.CreateEntity(new Name("Child"), Transform2D.Identity)
-            : parent.Has<Transform3D>() ? world.CreateEntity(new Name("Child"), Transform3D.Identity)
-            : world.CreateEntity(new Name("Child"));
+        var child = parent.Has<Transform2D>() ? _world.CreateEntity(new Name("Child"), Transform2D.Identity)
+            : parent.Has<Transform3D>() ? _world.CreateEntity(new Name("Child"), Transform3D.Identity)
+            : _world.CreateEntity(new Name("Child"));
         parent.AddChild(child);
         return child;
     }
@@ -165,79 +208,149 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
     private Entity Duplicate(Entity entity)
     {
         var snapshot = WorldSnapshot.Capture([entity]);
-        var copy = snapshot.Restore(world, entity.Parent)[0];
+        var copy = snapshot.Restore(_world, entity.Parent)[0];
         if (copy.TryGet<Name>(out var name) && !string.IsNullOrEmpty(name.Value))
             copy.Set(new Name(name.Value + " (copy)"));
         return copy;
     }
 
+    /// <summary>Re-lists the roots (in id order) after a structural change; otherwise does nothing.</summary>
+    private void RefreshRoots()
+    {
+        var count = _world.Count;
+        if (_version == _builtVersion && count == _builtCount) return;
+        _builtVersion = _version;
+        _builtCount = count;
+        _roots.Clear();
+        foreach (var handle in _world.Store.Entities)
+            if (handle.Parent.IsNull) _roots.Add(new Entity(handle));
+        _roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        _open.RemoveWhere(static e => !e.IsAlive);
+        _rowsDirty = true;
+    }
+
     /// <summary>When the selection changes, open its ancestors and scroll to it once.</summary>
     private void TrackSelection()
     {
-        var selected = state.Selected;
+        var selected = _state.Selected;
         if (selected == _pathFor) return;
         _pathFor = selected;
-        _openPath.Clear();
         if (!selected.IsAlive) return;
-        for (var p = selected.Parent; p.IsAlive; p = p.Parent) _openPath.Add(p);
+        for (var p = selected.Parent; p.IsAlive; p = p.Parent) _rowsDirty |= _open.Add(p);
         _scrollToSelection = true;
+    }
+
+    private void RebuildRows()
+    {
+        _rowsDirty = false;
+        _rows.Clear();
+        foreach (var root in _roots)
+            if (root.IsAlive) AddRows(root, 0);
+    }
+
+    private void AddRows(Entity entity, int depth)
+    {
+        _rows.Add((entity, depth));
+        if (entity.ChildCount == 0 || !_open.Contains(entity)) return;
+        foreach (var child in entity.Children) AddRows(child, depth + 1);
     }
 
     private void DrawTree()
     {
-        // Roots in id order. Refilled each frame into the same list (no allocation once it has grown).
-        _roots.Clear();
-        foreach (var handle in world.Store.Entities)
-            if (handle.Parent.IsNull) _roots.Add(handle.Id);
-        _roots.Sort();
-        foreach (var id in _roots)
-            if (world.TryGetEntity(id, out var root)) DrawNode(root);
+        if (_rowsDirty) RebuildRows();
+        var scrollRow = -1;
+        if (_scrollToSelection)
+        {
+            _scrollToSelection = false;
+            for (var i = 0; i < _rows.Count; i++)
+                if (_rows[i].Entity == _state.Selected) { scrollRow = i; break; }
+        }
+        var indent = ImGui.GetStyle().IndentSpacing;
+        var clipper = Ui.NewClipper();
+        clipper.Begin(_rows.Count);
+        if (scrollRow >= 0) clipper.IncludeItemByIndex(scrollRow);
+        while (clipper.Step())
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+                DrawRow(_rows[i].Entity, _rows[i].Depth * indent, i == scrollRow);
+        clipper.End();
+        clipper.Destroy();
     }
 
-    private void DrawNode(Entity entity)
+    private void DrawRow(Entity entity, float indent, bool scrollHere)
     {
+        if (!entity.IsAlive)
+        {
+            ImGui.TextUnformatted(""); // deleted since the rows were built; they rebuild next frame
+            return;
+        }
+        if (indent > 0) ImGui.Indent(indent);
         var childCount = entity.ChildCount;
-        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth;
-        if (childCount == 0) flags |= ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen;
-        if (entity == state.Selected) flags |= ImGuiTreeNodeFlags.Selected;
-        if (_openPath.Contains(entity)) ImGui.SetNextItemOpen(true);
+        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth
+                    | ImGuiTreeNodeFlags.NoTreePushOnOpen;
+        if (childCount == 0) flags |= ImGuiTreeNodeFlags.Leaf;
+        if (entity == _state.Selected) flags |= ImGuiTreeNodeFlags.Selected;
+        var wasOpen = childCount > 0 && _open.Contains(entity);
+        ImGui.SetNextItemOpen(wasOpen);
 
         ImGui.PushID(entity.Id);
-        var label = labels.Label(entity);
+        var label = _labels.Label(entity);
         var open = ImGui.TreeNodeEx(label, flags);
-        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) state.Selected = entity;
-        if (entity == state.Selected && _scrollToSelection)
+        if (childCount > 0 && open != wasOpen)
         {
-            ImGui.SetScrollHereY();
-            _scrollToSelection = false;
+            if (open) _open.Add(entity);
+            else _open.Remove(entity);
+            _rowsDirty = true;
         }
+        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) _state.Selected = entity;
+        if (scrollHere) ImGui.SetScrollHereY();
         DragAndDrop(entity, label);
         ImGui.SameLine();
-        Ui.Dim(labels.Of(entity).Summary);
-        if (open && childCount > 0)
-        {
-            foreach (var child in entity.Children) DrawNode(child);
-            ImGui.TreePop();
-        }
+        Ui.Dim(_labels.Of(entity).Summary);
         ImGui.PopID();
+        if (indent > 0) ImGui.Unindent(indent);
     }
 
     private void DrawFiltered()
     {
-        foreach (var handle in world.Store.Entities)
+        // Re-filtered when the search or the world's structure changes, and twice a second for renames.
+        var frame = ImGui.GetFrameCount();
+        if (_filter != _filteredFor || _version != _filteredVersion || frame - _filteredFrame > 30)
         {
-            var entity = new Entity(handle);
-            var label = labels.Label(entity);
-            var summary = labels.Of(entity).Summary;
-            if (!label.Contains(_filter, StringComparison.OrdinalIgnoreCase) && !summary.Contains(_filter, StringComparison.OrdinalIgnoreCase))
-                continue;
-            ImGui.PushID(entity.Id);
-            if (ImGui.Selectable(label, entity == state.Selected)) state.Selected = entity;
-            DragAndDrop(entity, label);
-            ImGui.SameLine();
-            Ui.Dim(summary);
-            ImGui.PopID();
+            _filteredFor = _filter;
+            _filteredVersion = _version;
+            _filteredFrame = frame;
+            _filtered.Clear();
+            foreach (var handle in _world.Store.Entities)
+            {
+                var entity = new Entity(handle);
+                if (_labels.Label(entity).Contains(_filter, StringComparison.OrdinalIgnoreCase)
+                    || _labels.Of(entity).Summary.Contains(_filter, StringComparison.OrdinalIgnoreCase))
+                    _filtered.Add(entity);
+            }
         }
+        var clipper = Ui.NewClipper();
+        clipper.Begin(_filtered.Count);
+        while (clipper.Step())
+        {
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+            {
+                var entity = _filtered[i];
+                if (!entity.IsAlive)
+                {
+                    ImGui.TextUnformatted("");
+                    continue;
+                }
+                var label = _labels.Label(entity);
+                ImGui.PushID(entity.Id);
+                if (ImGui.Selectable(label, entity == _state.Selected)) _state.Selected = entity;
+                DragAndDrop(entity, label);
+                ImGui.SameLine();
+                Ui.Dim(_labels.Of(entity).Summary);
+                ImGui.PopID();
+            }
+        }
+        clipper.End();
+        clipper.Destroy();
     }
 
     private unsafe void DragAndDrop(Entity entity, string label)
@@ -266,7 +379,7 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
     {
         var size = ImGui.GetContentRegionAvail();
         ImGui.InvisibleButton("##roots", new Vector2(Math.Max(size.X, 1), Math.Max(size.Y, 24)));
-        if (ImGui.IsItemClicked()) state.Selected = default;
+        if (ImGui.IsItemClicked()) _state.Selected = default;
         if (ImGui.BeginDragDropTarget())
         {
             if (ImGui.AcceptDragDropPayload(Payload).NativePtr != null && _dragged.IsAlive)
@@ -283,16 +396,16 @@ internal sealed class HierarchyPanel(World world, EditorState state, UndoStack u
     {
         var op = _op;
         _op = Op.None;
-        if (op == Op.None || !_opEntity.IsAlive) return;
+        if (op == Op.None || !_opEntity.IsAlive || ReadOnly(_opEntity)) return;
         var keepWorld = !ImGui.GetIO().KeyAlt;
         if (op == Op.MakeRoot)
         {
-            if (_opEntity.Parent.IsAlive) undo.Execute(new ReparentCommand(_opEntity, default, keepWorld));
+            if (_opEntity.Parent.IsAlive) _undo.Execute(new ReparentCommand(_opEntity, default, keepWorld));
             return;
         }
         if (!_opTarget.IsAlive || _opTarget == _opEntity || _opEntity.Parent == _opTarget) return;
         for (var p = _opTarget.Parent; p.IsAlive; p = p.Parent)
             if (p == _opEntity) return; // can't move an entity under its own descendant
-        undo.Execute(new ReparentCommand(_opEntity, _opTarget, keepWorld));
+        _undo.Execute(new ReparentCommand(_opEntity, _opTarget, keepWorld));
     }
 }

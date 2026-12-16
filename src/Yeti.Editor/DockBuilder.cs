@@ -41,4 +41,21 @@ internal static partial class DockBuilder
 
     [LibraryImport(Lib, EntryPoint = "igDockBuilderFinish")]
     public static partial void Finish(uint nodeId);
+
+    [LibraryImport(Lib, EntryPoint = "igImHashStr", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial uint HashStr(string data, nuint dataSize, uint seed);
+
+    [LibraryImport(Lib, EntryPoint = "igFindWindowSettingsByID")]
+    private static partial IntPtr FindWindowSettingsById(uint id);
+
+    /// <summary>
+    /// The dock node imgui.ini (as loaded) saved for the window <paramref name="windowName"/>, or 0 if it has none (a
+    /// floating window, or one the file doesn't know). Reads ImGuiWindowSettings.DockId: after ID, Pos, Size,
+    /// ViewportPos (4 bytes each) and ViewportId, at byte 20 (imgui 1.91 docking).
+    /// </summary>
+    public static uint SavedDockId(string windowName)
+    {
+        var settings = FindWindowSettingsById(HashStr(windowName, 0, 0));
+        return settings == IntPtr.Zero ? 0 : (uint)Marshal.ReadInt32(settings, 20);
+    }
 }

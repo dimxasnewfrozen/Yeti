@@ -278,11 +278,11 @@ public sealed class InputAction
                     break;
                 case BindingType.GamepadButton:
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
-                        if (devices.IsGamepadButtonDown(pad, (GamepadButton)b.A)) return true;
+                        if (devices.IsGamepadButtonDownForActions(pad, (GamepadButton)b.A)) return true;
                     break;
                 case BindingType.GamepadAxis:
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
-                        if (devices.GetGamepadAxis(pad, (GamepadAxis)b.A) > PressThreshold) return true;
+                        if (devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A) > PressThreshold) return true;
                     break;
             }
         }
@@ -305,11 +305,11 @@ public sealed class InputAction
                     break;
                 case BindingType.GamepadButton:
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
-                        best = Larger(best, devices.IsGamepadButtonDown(pad, (GamepadButton)b.A) ? 1f : 0f);
+                        best = Larger(best, devices.IsGamepadButtonDownForActions(pad, (GamepadButton)b.A) ? 1f : 0f);
                     break;
                 case BindingType.GamepadAxis:
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
-                        best = Larger(best, ApplyAxisDeadzone(devices.GetGamepadAxis(pad, (GamepadAxis)b.A), deadzone));
+                        best = Larger(best, ApplyAxisDeadzone(devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A), deadzone));
                     break;
                 case BindingType.KeyAxis:
                     var v = (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
@@ -339,8 +339,8 @@ public sealed class InputAction
                 for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
                 {
                     var raw = new Vector2(
-                        devices.GetGamepadAxis(pad, (GamepadAxis)b.A),
-                        devices.GetGamepadAxis(pad, (GamepadAxis)b.B));
+                        devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A),
+                        devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.B));
                     sum += ApplyStickDeadzone(raw, deadzone);
                 }
             }

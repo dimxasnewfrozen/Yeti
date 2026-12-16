@@ -15,16 +15,32 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     private readonly Dictionary<Type, (string[] Names, Array Values)> _enums = new();
     private readonly Dictionary<(int, FieldInfo), (Quaternion Q, Vector3 Euler)> _euler = new();
     private readonly Dictionary<int, (string Key, string Relative)> _assetPaths = new();
-    private readonly Dictionary<int, int> _editorRefs = new(); // asset id → references the editor added
+    private readonly List<(int Old, int New)> _assetChanges = [];
+    private readonly List<Entity> _entityMatches = [];
+    private string _entitySearch = "";
+    private string _entityMatchesFor = "";
     private int _entityId;
 
     /// <summary>The last asset load error, shown by the inspector until the next successful edit.</summary>
     public string? Error { get; private set; }
 
+    /// <summary>
+    /// The asset handles the last <see cref="DrawStruct"/> changed (old id, new id), or null. Each new id carries the
+    /// reference its load took; the caller hands them to the undo command (<see cref="AssetRefs"/>).
+    /// </summary>
+    public (int Old, int New)[]? TakeAssetChanges()
+    {
+        if (_assetChanges.Count == 0) return null;
+        var changes = _assetChanges.ToArray();
+        _assetChanges.Clear();
+        return changes;
+    }
+
     /// <summary>Draws every field of <paramref name="box"/>; returns true if one changed (the box is updated).</summary>
     public bool DrawStruct(StructMeta meta, object box, int entityId)
     {
         _entityId = entityId;
+        _assetChanges.Clear();
         var changed = false;
         foreach (var field in meta.Fields)
         {
@@ -138,7 +154,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 ImGui.SameLine();
                 if (toggled)
                 {
-                    value = has ? Activator.CreateInstance(meta.Inner!.Type) : null;
+                    value = has ? DefaultOf(meta.Inner!.Type) : null;
                     return true;
                 }
                 if (value == null)
@@ -174,6 +190,18 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// The value a nullable starts with when switched on: identity rotation, white, a string's "", otherwise
+    /// <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
+    /// </summary>
+    private static object? DefaultOf(Type type)
+    {
+        if (type == typeof(Quaternion)) return Quaternion.Identity;
+        if (type == typeof(Color)) return Color.White;
+        if (type == typeof(string)) return "";
+        return type.IsValueType ? Activator.CreateInstance(type) : null;
     }
 
     private static bool TryConvert(object v, Type type, ref object? value)
@@ -236,32 +264,63 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     {
         var target = (Entity)value!;
         var preview = target.IsAlive ? labels.Label(target) : target == default ? "None" : "(deleted)";
-        if (!ImGui.BeginCombo(label, preview)) return false;
+        if (!ImGui.BeginCombo(label, preview, ImGuiComboFlags.HeightLargest)) return false;
+        var appearing = ImGui.IsWindowAppearing();
+        if (appearing)
+        {
+            _entitySearch = "";
+            ImGui.SetKeyboardFocusHere();
+        }
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("##find", "Search", ref _entitySearch, 64);
+        // The match list is rebuilt when the combo opens or the search changes, not every frame.
+        if (appearing || _entitySearch != _entityMatchesFor) FindEntities();
+
         var changed = false;
         if (ImGui.Selectable("None", target == default))
         {
             value = default(Entity);
             changed = true;
         }
-        foreach (var handle in world.Store.Entities)
+        var clipper = Ui.NewClipper();
+        clipper.Begin(_entityMatches.Count);
+        while (clipper.Step())
         {
-            var entity = new Entity(handle);
-            ImGui.PushID(entity.Id);
-            if (ImGui.Selectable(labels.Label(entity), entity == target))
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
             {
-                value = entity;
-                changed = true;
+                var entity = _entityMatches[i];
+                if (!entity.IsAlive) continue;
+                ImGui.PushID(entity.Id);
+                if (ImGui.Selectable(labels.Label(entity), entity == target))
+                {
+                    value = entity;
+                    changed = true;
+                }
+                ImGui.PopID();
             }
-            ImGui.PopID();
         }
+        clipper.End();
+        clipper.Destroy();
         ImGui.EndCombo();
         return changed;
     }
 
+    private void FindEntities()
+    {
+        _entityMatchesFor = _entitySearch;
+        _entityMatches.Clear();
+        foreach (var handle in world.Store.Entities)
+        {
+            var entity = new Entity(handle);
+            if (_entitySearch.Length == 0 || labels.Label(entity).Contains(_entitySearch, StringComparison.OrdinalIgnoreCase))
+                _entityMatches.Add(entity);
+        }
+    }
+
     /// <summary>
     /// Shows the asset's path. Typing a path and pressing Enter, or dropping a file from the asset browser, loads it with
-    /// the handle's asset type. The editor releases a reference it added itself when that field is changed again; it
-    /// never releases references the game or a scene added.
+    /// the handle's asset type. The load's reference goes to the undo command (see <see cref="TakeAssetChanges"/>); the
+    /// editor never releases references the game or a scene added.
     /// </summary>
     private unsafe bool DrawAsset(string label, ValueMeta meta, ref object? value)
     {
@@ -292,15 +351,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 Error = $"Could not load '{path}' as {ops.AssetType.Name}: {e.Message}";
                 return false;
             }
-            _editorRefs[newId] = _editorRefs.GetValueOrDefault(newId) + 1;
         }
-        // Drop the reference this editor added for the old value, if it added one.
-        if (id > 0 && _editorRefs.TryGetValue(id, out var count) && count > 0)
-        {
-            assets.Release(id);
-            if (count == 1) _editorRefs.Remove(id);
-            else _editorRefs[id] = count - 1;
-        }
+        _assetChanges.Add((id, newId)); // the undo command takes over the load's reference (AssetRefs)
         Error = null;
         value = ops.FromId(newId);
         return true;

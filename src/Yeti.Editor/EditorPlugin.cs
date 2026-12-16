@@ -42,7 +42,10 @@ public sealed class EditorConfig
 /// <para>
 /// While editing (edit mode, game not running), the scene is drawn through an editor camera, left-click selects the entity
 /// under the cursor, and W/E/R switch the move/rotate/scale gizmo; game input actions don't fire at all. Ctrl+Z and
-/// Ctrl+Y (or Ctrl+Shift+Z) undo and redo edits; Play, Stop and opening a scene clear the history. While playing
+/// Ctrl+Y (or Ctrl+Shift+Z) undo and redo edits; Play, Stop and opening a scene clear the history, and edits made while
+/// playing aren't recorded (Stop discards them). The editor's shortcuts apply only in the edit view or while an editor
+/// window has focus. In a networked app (a <c>NetClient</c> or <c>NetServer</c> resource) Play/Stop are off and
+/// replicated entities are read-only. While playing
 /// unpaused, the game's cameras and input are back, and only editor windows under the mouse or with keyboard focus
 /// keep input from the game.
 /// </para>
@@ -77,6 +80,7 @@ public sealed class EditorPlugin : IPlugin
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
+            state.DetectNetwork(); // the net plugins insert their resources while building, before startup
             layers.List.Add(new EditorUi(a, state, Config, playtest, undotest));
             if (startInEditMode || playtest != null || undotest) state.EditMode = true;
         });
@@ -108,6 +112,7 @@ public sealed class EditorState
     private WorldSnapshot? _snapshot;
     private SceneHandle _openScene;
     private bool _editMode;
+    private bool _pausedByEditor;
 
     internal EditorState(App app, string scenePath)
     {
@@ -116,12 +121,44 @@ public sealed class EditorState
         ScenePath = scenePath;
     }
 
-    /// <summary>The undo history. Cleared by Play, Stop and opening a scene.</summary>
+    /// <summary>The undo history. Cleared by Play, Stop and opening a scene; nothing is recorded while playing.</summary>
     internal UndoStack Undo { get; } = new();
 
     /// <summary>
-    /// Whether the editor panels show. Entering edit mode pauses the simulation. Leaving it starts <see cref="Play"/> if
-    /// nothing is playing yet, so the game view always runs and <see cref="Stop"/> can return to the edited world.
+    /// "client" or "server" when the app has a <c>NetClient</c> or <c>NetServer</c> resource, else null. Networked, Play
+    /// and Stop are off (a snapshot restore would orphan the replicator's NetId map), edit mode doesn't pause (the
+    /// connection and replication must keep running), and replicated entities are read-only.
+    /// </summary>
+    internal string? NetworkRole { get; private set; }
+
+    /// <summary>Why Play/Stop are unavailable, or null if they are.</summary>
+    internal string? PlayBlockedReason => NetworkRole == null ? null
+        : $"Play/Stop are off in a networked {NetworkRole}: restoring a snapshot would give replicated entities new ids the replicator can't follow. Inspection only.";
+
+    internal void DetectNetwork()
+    {
+        // Found by type name: the editor doesn't reference Yeti.Net.
+        if (HasResource("Yeti.Net.NetClient, Yeti.Net")) NetworkRole = "client";
+        else if (HasResource("Yeti.Net.NetServer, Yeti.Net")) NetworkRole = "server";
+        if (NetworkRole != null)
+            _log.LogInformation("Editor: networked {Role} detected. Play/Stop are off and replicated entities are read-only (inspection only).", NetworkRole);
+    }
+
+    private bool HasResource(string typeName)
+    {
+        if (Type.GetType(typeName, throwOnError: false) is not { } type) return false;
+        var contains = typeof(Resources).GetMethod(nameof(Resources.Contains))!.MakeGenericMethod(type);
+        return (bool)contains.Invoke(_app.Resources, null)!;
+    }
+
+    /// <summary>Whether the editor must not change <paramref name="entity"/>: a replicated entity in a networked app.</summary>
+    internal bool IsReadOnly(Entity entity, EntityLabels labels) =>
+        NetworkRole != null && entity.IsAlive && labels.Of(entity).Replicated;
+
+    /// <summary>
+    /// Whether the editor panels show. Entering edit mode pauses the simulation (unless networked). Leaving it starts
+    /// <see cref="Play"/> if nothing is playing yet, so the game view always runs and <see cref="Stop"/> can return to the
+    /// edited world; otherwise it unpauses only if the editor paused the game (a pause the game set itself stays).
     /// </summary>
     public bool EditMode
     {
@@ -130,10 +167,27 @@ public sealed class EditorState
         {
             if (value == _editMode) return;
             _editMode = value;
-            if (value) _app.Time.Paused = true;
-            else if (IsPlaying) _app.Time.Paused = false;
+            if (value)
+            {
+                _pausedByEditor = NetworkRole == null && !_app.Time.Paused;
+                if (_pausedByEditor) _app.Time.Paused = true;
+            }
+            else if (IsPlaying || NetworkRole != null)
+            {
+                if (_pausedByEditor) _app.Time.Paused = false;
+                _pausedByEditor = false;
+            }
             else Play();
         }
+    }
+
+    /// <summary>
+    /// Sets the pause from the editor's own Pause/Resume button, so leaving edit mode knows the pause is the editor's.
+    /// </summary>
+    internal void SetPausedByEditor(bool paused)
+    {
+        _app.Time.Paused = paused;
+        _pausedByEditor = paused;
     }
 
     /// <summary>True between <see cref="Play"/> and <see cref="Stop"/>: a snapshot of the edited world exists.</summary>
@@ -145,17 +199,28 @@ public sealed class EditorState
     /// <summary>The path in the toolbar's Open/Save box, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
     public string ScenePath { get; set; }
 
-    /// <summary>Snapshots the world (if not already playing) and unpauses.</summary>
+    /// <summary>Snapshots the world (if not already playing) and unpauses. Does nothing in a networked app.</summary>
     public void Play()
     {
-        if (_snapshot == null)
-        {
-            var roots = CollectRoots(_app.World);
-            _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
-            Undo.Clear();
-            _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
-        }
+        if (!TakeSnapshot()) return;
         _app.Time.Paused = false;
+        _pausedByEditor = false;
+    }
+
+    /// <summary>
+    /// Snapshots the world if not already playing, without unpausing (Step before Play uses it, so Stop can return).
+    /// False in a networked app, where nothing is snapshotted.
+    /// </summary>
+    internal bool TakeSnapshot()
+    {
+        if (PlayBlockedReason != null) return false;
+        if (_snapshot != null) return true;
+        var roots = CollectRoots(_app.World);
+        _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
+        Undo.Clear();
+        Undo.Recording = false; // edits while playing are thrown away by Stop, so they aren't undoable either
+        _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
+        return true;
     }
 
     /// <summary>Restores the world saved by <see cref="Play"/> and pauses. Does nothing if not playing.</summary>
@@ -164,11 +229,13 @@ public sealed class EditorState
         if (_snapshot is not { } snapshot) return;
         _snapshot = null;
         Undo.Clear();
+        Undo.Recording = true;
         var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
         DeleteAll(_app.World);
         var created = snapshot.Restore(_app.World);
         Selected = selected >= 0 ? created[selected] : default;
         _app.Time.Paused = true;
+        _pausedByEditor = true;
         _log.LogInformation("Stop: restored {Entities} entities", created.Length);
     }
 
@@ -187,6 +254,7 @@ public sealed class EditorState
         var handle = scenes.Load(path); // throws before anything is deleted if the file is bad
         _snapshot = null;
         Undo.Clear();
+        Undo.Recording = true;
         DeleteAll(_app.World);
         if (_openScene.IsValid) scenes.Release(_openScene);
         _openScene = handle;
@@ -194,6 +262,7 @@ public sealed class EditorState
         scenes.SpawnAll(handle, _app.World, roots);
         Selected = default;
         _app.Time.Paused = true;
+        _pausedByEditor = true;
     }
 
     internal static List<Entity> CollectRoots(World world)
