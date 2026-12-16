@@ -116,24 +116,75 @@ public class InputActionTests
         Assert.Equal([false, false, false, true, false, false], released);
     }
 
-    [Fact]
-    public void Paused_press_is_latched_until_a_step_runs()
+    private static (InputTestHarness h, InputAction jump, List<bool> seen) PausableJump()
     {
         var h = new InputTestHarness();
         var jump = h.Actions.Button("jump").Bind(Key.Space);
         var seen = new List<bool>();
         h.App.AddSystem(Phase.FixedUpdate, new ActionSystem(() => seen.Add(jump.WasPressedFixed)));
         h.Start();
+        return (h, jump, seen);
+    }
+
+    [Fact]
+    public void Press_while_paused_never_reaches_fixed_update_after_unpause()
+    {
+        var (h, jump, seen) = PausableJump();
         h.App.Time.Paused = true;
 
         h.Write(d => d.SetKey(Key.Space, true));
         h.App.Update(0.1);
-        Assert.True(jump.WasPressed);            // variable phases still see input while paused
+        Assert.True(jump.WasPressed);            // menus still see the edge while paused
+        h.App.Update(0.1);
+        h.Write(d => d.SetKey(Key.Space, false));
+        h.App.Update(0.1);
+        Assert.True(jump.WasReleased);
         Assert.Empty(seen);
 
+        h.App.Time.Paused = false;
+        h.Frame(3);
+        Assert.Equal([false, false, false], seen);
+    }
+
+    [Fact]
+    public void Press_still_pending_when_pausing_is_dropped()
+    {
+        var (h, _, seen) = PausableJump();
+        h.Write(d => d.SetKey(Key.Space, true)).Frame(0);   // latched, no step yet
+        h.App.Time.Paused = true;
+        h.App.Update(0.1);
+        h.App.Time.Paused = false;
+        h.Frame(1);
+        Assert.Equal([false], seen);
+    }
+
+    [Fact]
+    public void Press_on_step_once_frame_is_seen_by_that_step()
+    {
+        var (h, _, seen) = PausableJump();
+        h.App.Time.Paused = true;
+
+        h.Write(d => d.SetKey(Key.Space, true));
         h.App.Time.StepOnce();
         h.App.Update(0.1);
         Assert.Equal([true], seen);
+
+        h.App.Time.StepOnce();
+        h.App.Update(0.1);
+        Assert.Equal([true, false], seen);
+    }
+
+    [Fact]
+    public void Press_on_unpause_frame_is_seen()
+    {
+        var (h, _, seen) = PausableJump();
+        h.App.Time.Paused = true;
+        h.App.Update(0.1);
+
+        h.App.Time.Paused = false;
+        h.Write(d => d.SetKey(Key.Space, true)).Frame(0);   // unpaused frame without a step: stays latched
+        h.Frame(2);
+        Assert.Equal([true, false], seen);
     }
 
     [Fact]
