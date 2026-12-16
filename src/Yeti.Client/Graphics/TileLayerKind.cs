@@ -16,7 +16,7 @@ namespace Yeti.Graphics;
 /// <see cref="DrawOrder"/>, a map's layers keep their Tiled order (the batch key holds map and layer index) and draw
 /// beneath other kinds. Only the cells inside the camera's view are drawn.</para>
 /// <para>The layer entity's <c>RenderMatrix</c> gives the position (which already includes the layer offset) and
-/// scale; rotation is ignored. Tiles larger than the grid are bottom-aligned to their cell, as in Tiled, and the
+/// scale. <b>Rotation is not supported:</b> it is ignored when drawing, and view culling assumes an unrotated layer. Tiles larger than the grid are bottom-aligned to their cell, as in Tiled, and the
 /// tileset's tile offset is applied. Flips (including diagonal), layer opacity and visibility, and tile animations
 /// (on scaled time) are supported.</para>
 /// </remarks>
@@ -122,6 +122,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         if (!_cache.TryGetValue(layerRef.Map.Id, out var cache) || cache.Map != map)
             _cache[layerRef.Map.Id] = cache = new MapCache(map, layerRef.Map.Id);
 
+        // Position and scale only: tile layers don't support rotation (see the class remarks).
         var position = new Vector2(m.M41, m.M42);
         var scale = RenderMath.Scale(m);
         var cell = new Vector2(map.TileWidth, map.TileHeight);
@@ -202,12 +203,17 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     private static void DrawTile(Texture2D texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
         int x, int y, Vector2 cell)
     {
-        // Layer-local placement: bottom-left of the image on the bottom-left of the cell, plus the tileset offset.
+        // Layer-local placement, as Tiled does it: the drawn footprint's bottom-left on the bottom-left of the cell,
+        // plus the tileset offset. A diagonal flip transposes the image, so its footprint is h x w, not w x h.
         var w = source.Width;
         var h = source.Height;
-        var center = new Vector2(x * cell.X + w * 0.5f, (y + 1) * cell.Y - h * 0.5f) + tileOffset;
+        var (footW, footH) = tile.FlipD ? (h, w) : (w, h);
+        var center = new Vector2(x * cell.X + footW * 0.5f, (y + 1) * cell.Y - footH * 0.5f) + tileOffset;
         var world = item.Position + center * item.Scale;
-        var size = new Vector2(w, h) * item.Scale;
+        // The destination stays w x h before rotation; DrawTexturePro rotates it about its center (the origin below),
+        // so after a 90/270 degree turn it covers exactly the footW x footH footprint centered on `center`.
+        // With a non-uniform layer scale the axes swap under rotation, so scale the pre-rotation size accordingly.
+        var size = tile.FlipD ? new Vector2(w * item.Scale.Y, h * item.Scale.X) : new Vector2(w * item.Scale.X, h * item.Scale.Y);
 
         // Tiled applies diagonal (transpose), then horizontal, then vertical flips. Expressed as raylib's
         // "mirror the source, then rotate clockwise" around the tile center:
@@ -245,14 +251,20 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         {
             if ((uint)localId >= (uint)set.ByIndex.Length) return ref MissingTile;
             ref var slot = ref set.ByIndex[localId];
-            if (!slot.Ready) slot = Load(set.Tileset, localId);
+            if (!slot.Ready || IsStale(slot)) slot = Load(set.Tileset, localId);
             return ref slot;
         }
 
         ref var entry = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(set.ById!, localId, out _);
-        if (!entry.Ready) entry = Load(set.Tileset, localId);
+        if (!entry.Ready || IsStale(entry)) entry = Load(set.Tileset, localId);
         return ref entry;
     }
+
+    /// <summary>
+    /// Whether a cached tile points at a texture that has since been unloaded (<see cref="Textures.Unload"/>). Such
+    /// entries are resolved again, which reloads the image through <see cref="Textures.Load"/> and picks up the new id.
+    /// </summary>
+    private bool IsStale(in TileInfo info) => !info.Missing && _textures.Native(info.TextureId).Id == 0;
 
     private static TileInfo _missing = new() { Ready = true, Missing = true };
 

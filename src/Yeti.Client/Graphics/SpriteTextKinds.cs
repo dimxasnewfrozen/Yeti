@@ -70,6 +70,12 @@ internal static class RenderMath
 
     public static Vector2 Scale(in Matrix4x4 m) => new(new Vector2(m.M11, m.M12).Length(), new Vector2(m.M21, m.M22).Length());
 
+    /// <summary>
+    /// The matrix's rotation, taken from its X axis. Renderers draw rotation plus the axis lengths of <see cref="Scale"/>,
+    /// so scale signs are lost and a negative scale never mirrors: a negative X scale reads as an extra 180 degree
+    /// rotation (the image turns upside down instead of mirroring), and a negative Y scale alone is ignored. Mirror with
+    /// <see cref="Sprite.FlipX"/>/<see cref="Sprite.FlipY"/> instead.
+    /// </summary>
     public static float RotationDegrees(in Matrix4x4 m) => MathF.Atan2(m.M12, m.M11) * (180f / MathF.PI);
 }
 
