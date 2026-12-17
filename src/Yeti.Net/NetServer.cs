@@ -27,8 +27,10 @@ namespace Yeti.Net;
 /// the oldest is evicted and a warning logged). Any failure rejects the client with only "Invalid or expired connect
 /// token."; the precise reason goes to the server log, at most 10 rejections a second. Accepted sessions are
 /// encrypted and authenticated per packet with keys derived for this server, and <see cref="GetUser"/> returns the
-/// token's user id and data. (The per-IP rate limit and session-address checks are the default
-/// <see cref="UdpTransport"/>'s; token validation and encryption work over any <see cref="INetTransport"/>.)
+/// token's user id and data. (The session-address checks are the default <see cref="UdpTransport"/>'s, as is the per-IP
+/// rate limit; over a transport that doesn't secure sessions the server rate-limits connect requests itself, per
+/// <see cref="NetConnectRequest.RemoteAddress"/> (<see cref="NetServerConfig.ConnectRateLimit"/>). Token validation and
+/// encryption work over any <see cref="INetTransport"/>.)
 /// </para>
 /// <para>
 /// <b>Host mode.</b> With <see cref="NetServerConfig.LocalPlayer"/> the app also plays: a local player with no socket
@@ -64,6 +66,7 @@ public sealed class NetServer : NetEndpoint
     private long _nextSnapshotTick;
     private readonly TokenValidator? _tokens;
     private readonly Dictionary<ulong, Client> _users = new();
+    private readonly ConnectRateLimiter<string>? _connectLimiter; // transports that don't limit connect requests themselves
     private double _rejectLogWindow = double.NegativeInfinity;
     private int _rejectLogCount;
     private int _rejectLogSuppressed;
@@ -99,11 +102,15 @@ public sealed class NetServer : NetEndpoint
         {
             IsServer = true,
             RequiresTokens = _tokens != null,
+            ConnectRateLimit = config.ConnectRateLimit,
             DisconnectTimeout = config.DisconnectTimeout,
             MaxReliableMessageBytes = config.MaxReliableMessageBytes,
             SimulateLatencyMs = config.SimulateLatencyMs,
             SimulatePacketLoss = config.SimulatePacketLoss,
         });
+        // A transport that secures sessions limits connect requests in its own packet layer (UDP: per source IP).
+        if (config.ConnectRateLimit != null && !_net.SecuresSessions)
+            _connectLimiter = new ConnectRateLimiter<string>(config.ConnectRateLimit);
         app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
         _replicator = new ServerReplicator(this, app.World, assets);
         _snapshotInterval = Math.Max(1, (int)Math.Round(FixedHz / config.SnapshotHz));
@@ -147,6 +154,13 @@ public sealed class NetServer : NetEndpoint
     public IRelevanceFilter? Relevance { get; set; }
 
     /// <summary>
+    /// With a <see cref="Relevance"/> filter: whether a client's own entities (its <see cref="NetOwner"/>) are always
+    /// relevant to it, whatever the filter says, so a client never loses its own (possibly predicted) entities. Default
+    /// true; set false to let the filter decide for owned entities too. May be changed at any time.
+    /// </summary>
+    public bool OwnerAlwaysRelevant { get; set; } = true;
+
+    /// <summary>
     /// The authenticated identity of a connected client: the user id and user data from its connect token. Without
     /// tokens (<see cref="NetSecurity.None"/>) the user is anonymous: id 0 and empty data; also for a client that isn't
     /// connected. Tokens never carry user id 0. The local player has the user given to <see cref="ConnectLocal"/>.
@@ -175,12 +189,27 @@ public sealed class NetServer : NetEndpoint
     /// <see cref="NetServerConfig.LocalPlayer"/> this already happens on the first frame, as an anonymous user; call it
     /// after disconnecting the local player, e.g. to reconnect it as a <paramref name="user"/>.
     /// </summary>
+    /// <remarks>
+    /// The local player takes one of <see cref="NetServerConfig.MaxClients"/>, reserved from this call on. A non-zero
+    /// <see cref="NetUser.UserId"/> is subject to <see cref="NetServerConfig.DuplicateUserPolicy"/> like a token user:
+    /// with <see cref="DuplicateUserPolicy.KickOld"/> a remote client signed in as the same user is disconnected when the
+    /// local player connects, and a later remote sign-in as that user disconnects the local player.
+    /// </remarks>
     /// <param name="user">What <see cref="GetUser"/> returns for the local player.</param>
-    /// <exception cref="InvalidOperationException">Not in host mode, or the local player is connected or already pending.</exception>
+    /// <exception cref="InvalidOperationException">Not in host mode; the local player is connected or already pending;
+    /// the server is full; or the user is connected and the policy is <see cref="DuplicateUserPolicy.RejectNew"/>.</exception>
     public void ConnectLocal(NetUser user = default)
     {
         if (!_config.LocalPlayer) throw new InvalidOperationException("This server has no local player; set NetServerConfig.LocalPlayer.");
         if (_local != null || (_localPending && _started)) throw new InvalidOperationException("The local player is already connected or connecting.");
+        if (user.UserId != 0 && _config.DuplicateUserPolicy == DuplicateUserPolicy.RejectNew && _users.ContainsKey(user.UserId))
+            throw new InvalidOperationException($"User {user.UserId} is already connected (DuplicateUserPolicy.RejectNew).");
+        if (!_localPending)
+        {
+            if (_accepted >= _config.MaxClients)
+                throw new InvalidOperationException($"Server is full ({_config.MaxClients} players, the local player included).");
+            _accepted++; // hold the local player's slot until it connects
+        }
         _localPending = true;
         _localPendingUser = user;
     }
@@ -274,6 +303,7 @@ public sealed class NetServer : NetEndpoint
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0–1.");
         ArgumentNullException.ThrowIfNull(_config.Security, nameof(_config.Security));
         if (!Enum.IsDefined(_config.DuplicateUserPolicy)) throw new ArgumentOutOfRangeException(nameof(_config.DuplicateUserPolicy));
+        _config.ConnectRateLimit?.Validate(nameof(_config.ConnectRateLimit));
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
     }
 
@@ -302,6 +332,7 @@ public sealed class NetServer : NetEndpoint
             if (_config.LocalPlayer)
             {
                 _localInbox = Registry.CloneTypes();
+                if (!_localPending) _accepted++; // its slot (ConnectLocal before the start already took it)
                 _localPending = true;
             }
         }
@@ -381,9 +412,8 @@ public sealed class NetServer : NetEndpoint
                 client.Replication.BehindSince = double.NaN;
             }
             var maxPart = MaxUnreliable(_net, client.Peer, client.Seal);
-            uint inputTick = 0;
-            foreach (var t in InputTypes) inputTick = Math.Max(inputTick, t.AppliedTick(client.Id));
-            var parts = _replicator.Encode(client.Replication, maxPart, inputTick, relevance, client.Id);
+            var parts = _replicator.Encode(client.Replication, maxPart, AppliedInputTick(client.Id), relevance, client.Id,
+                OwnerAlwaysRelevant);
             var total = 0;
             for (var i = 0; i < parts; i++)
             {
@@ -399,6 +429,24 @@ public sealed class NetServer : NetEndpoint
         Stats.LastSnapshotBytes = largest;
     }
 
+    /// <summary>
+    /// The client input tick a snapshot reports as applied (what the client reconciles against). Each input type's
+    /// queue advances on its own, so with several types they can be at different ticks: this is the <b>oldest</b> of
+    /// the current commands' ticks, over the types that have one. Every type has then applied its command of that tick
+    /// (or a later one), so the client never compares against a tick some type hadn't reached yet; at worst a type that
+    /// ran ahead costs an extra correction. 0 before any command.
+    /// </summary>
+    private uint AppliedInputTick(ConnectionId connection)
+    {
+        var tick = uint.MaxValue;
+        foreach (var t in InputTypes)
+        {
+            var applied = t.AppliedTick(connection);
+            if (applied != 0) tick = Math.Min(tick, applied);
+        }
+        return tick == uint.MaxValue ? 0 : tick;
+    }
+
     /// <summary>FixedUpdate, first: advances every client's input commands to the tick being simulated.</summary>
     internal void AdvanceInputs()
     {
@@ -407,7 +455,7 @@ public sealed class NetServer : NetEndpoint
     }
 
     /// <summary>
-    /// Host mode, PreUpdate and PostUpdate: tags the entities the local player owns <see cref="LocallyOwned"/> and
+    /// Host mode, PreUpdate, after each fixed step, and PostUpdate: tags the entities the local player owns <see cref="LocallyOwned"/> and
     /// untags the rest, as a client does with its mirrors.
     /// </summary>
     internal void TagLocalOwnership()
@@ -505,10 +553,21 @@ public sealed class NetServer : NetEndpoint
         }
     }
 
+    /// <summary>Connects the local player; its slot in <see cref="_accepted"/> was reserved when it was requested.</summary>
     private void AddLocal(NetUser user)
     {
-        var client = new Client(new ConnectionId(++_nextId)) { IsLocal = true, User = user, Address = "local" };
-        _accepted++;
+        if (user.UserId != 0 && _users.TryGetValue(user.UserId, out var old))
+        {
+            if (_config.DuplicateUserPolicy == DuplicateUserPolicy.RejectNew)
+            {
+                _accepted--;
+                Log.LogWarning("Local player not connected: user {User} is already connected (DuplicateUserPolicy.RejectNew)", user.UserId);
+                return;
+            }
+            Kick(old, DisconnectCause.Local, "Signed in from another connection.");
+        }
+        var client = new Client(new ConnectionId(++_nextId)) { IsLocal = true, User = user, Address = "local", HasGrant = user.UserId != 0 };
+        if (client.HasGrant) _users[user.UserId] = client;
         _local = client;
         foreach (var t in InputTypes) t.SetLocal(client.Id);
         AddConnected(client);
@@ -528,6 +587,18 @@ public sealed class NetServer : NetEndpoint
     private NetConnectResponse OnConnectRequest(NetConnectRequest request)
     {
         // Everything here runs before any per-connection state exists: a rejected request leaves nothing behind.
+        // First the per-address rate limit (when the transport doesn't apply one), before parsing or any token crypto.
+        if (_connectLimiter != null && !_connectLimiter.Allow(request.RemoteAddress, Now))
+        {
+            LogRejection(request.RemoteAddress, "too many connection attempts");
+            return NetConnectResponse.Reject("Too many connection attempts; try again shortly.", leaveNoTrace: true);
+        }
+        // A transport that hands out a peer id that is still in use: never let it alias a live client.
+        if (_byPeer.ContainsKey(request.Peer.Id))
+        {
+            LogRejection(request.RemoteAddress, $"the transport reused peer id {request.Peer.Id}, which is still connected");
+            return NetConnectResponse.Reject("Duplicate connection.", leaveNoTrace: true);
+        }
         var reason = Handshake.TryRead(request.Data, out var hs, out var token);
         string? detail = null;
         TokenGrant? grant = null;

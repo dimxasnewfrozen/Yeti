@@ -77,7 +77,13 @@ internal sealed class PredictionState(PredictionRing[] rings, int size)
     /// <summary>The client input tick the server had applied in that state.</summary>
     public uint ServerInputTick;
 
-    /// <summary>Position before a rewind, to measure the correction.</summary>
+    /// <summary>
+    /// During a replay: the server state applied at the rewind is of this later tick, so the entity holds it (it is
+    /// re-applied after each replayed tick) until the replay reaches this tick; 0 = not held.
+    /// </summary>
+    public uint HoldUntil;
+
+    /// <summary>World position before a rewind, to measure the correction.</summary>
     public Vector3 Before;
 
     /// <summary>The visual correction still to fade out, added to <c>RenderMatrix</c>.</summary>
@@ -509,6 +515,15 @@ internal sealed class ClientReplicator
             if (!inNew)
             {
                 RemoveSlot(m, slot, type);
+                if (slot == SnapshotState.OwnerSlot) predicted = Repredict(m, predicted, ref force);
+                continue;
+            }
+            if (slot == SnapshotState.OwnerSlot)
+            {
+                // The owner slot comes before every component slot: apply it first, then decide whether this entity's
+                // components belong to the prediction, so an ownership change takes effect in this same snapshot.
+                if (force || !inOld || !now.SequenceEqual(before)) ApplySlot(m, slot, type, now);
+                predicted = Repredict(m, predicted, ref force);
                 continue;
             }
             if (predicted && type != null && type.IsPresent(entity)) continue;
@@ -532,6 +547,19 @@ internal sealed class ClientReplicator
             m.Prediction.ServerInputTick = inputTick;
             m.Count = 0; // no interpolation samples while predicted
         }
+    }
+
+    /// <summary>
+    /// Whether the mirror's components still belong to the prediction after its owner slot changed (the ownership
+    /// update may add or remove <see cref="Predicted"/>). An entity that stops being predicted takes every server
+    /// value from here on (<paramref name="force"/>), since its components hold predicted values, not the last server
+    /// state. One that starts being predicted is activated by the next reconcile, from this state.
+    /// </summary>
+    private static bool Repredict(Mirror m, bool wasPredicted, ref bool force)
+    {
+        var predicted = m.Prediction is { Active: true } && m.Entity.HasTag<Predicted>();
+        if (wasPredicted && !predicted) force = true;
+        return predicted;
     }
 
     private void ApplySlot(Mirror m, int slot, ReplicatedType? type, ReadOnlySpan<byte> bytes)
@@ -819,17 +847,27 @@ internal sealed class ClientReplicator
         if (!any || !diverged) return;
         PredictionCorrections++;
 
-        // Rewind: to the server's state where it is of tick `from`, otherwise to the recorded prediction of it.
+        // Rewind: to the server's state where it is of tick `from`, otherwise to the recorded prediction of it. Tick 0
+        // is never recorded (ticks start at 1; an empty ring reads as tick 0), so it always takes the server state. An
+        // entity with no record of `from` takes its newest server state, which is of its own, later, ServerInputTick:
+        // it holds that state until the replay reaches its tick, and only advances from there.
         var size = (uint)_config.PredictionHistory;
         var index = (int)(from % size);
         foreach (var m in _predicted)
         {
             var p = m.Prediction!;
-            p.Before = PositionOf(m.Entity);
-            if (p.ServerInputTick == from || p.Ticks[index] != from) ApplyServerState(m);
+            p.Before = WorldPositionOf(m.Entity);
+            p.HoldUntil = 0;
+            if (from == 0 || p.ServerInputTick == from || p.Ticks[index] != from)
+            {
+                ApplyServerState(m);
+                if (p.ServerInputTick > from) p.HoldUntil = p.ServerInputTick;
+            }
             else
+            {
                 foreach (var ring in p.Rings)
                     ring.Restore(m.Entity, index);
+            }
         }
 
         var inputs = _client.InputTypes;
@@ -839,22 +877,38 @@ internal sealed class ClientReplicator
                 replay &= input.HasTick(t);
         if (replay)
         {
-            foreach (var m in _predicted) Save(m, from);
+            foreach (var m in _predicted)
+                if (m.Prediction!.HoldUntil == 0) Save(m, from);
             foreach (var input in inputs) input.BeginReplay();
+            _client.IsReplaying = true;
             try
             {
                 for (var t = from + 1; t <= now; t++)
                 {
+                    _client.ReplayTick = t;
                     foreach (var input in inputs) input.ReplayTick(t);
                     foreach (var m in _predicted) SnapPrevious(m.Entity); // what the fixed-step transform snapshot does
                     foreach (var system in _predictedSystems)
                         if (system.Enabled) system.Run(fixedDelta);
-                    foreach (var m in _predicted) Save(m, t);
+                    foreach (var m in _predicted)
+                    {
+                        var p = m.Prediction!;
+                        if (p.HoldUntil >= t)
+                        {
+                            // Not at its server state's tick yet: undo this tick's simulation; record it only on that tick.
+                            if (m.Entity.IsAlive) ApplyServerState(m);
+                            if (p.HoldUntil != t) continue;
+                        }
+                        if (m.Entity.IsAlive) Save(m, t);
+                    }
                 }
             }
             finally
             {
+                _client.IsReplaying = false;
+                _client.ReplayTick = 0;
                 foreach (var input in inputs) input.EndReplay();
+                foreach (var m in _predicted) m.Prediction!.HoldUntil = 0;
             }
         }
         else
@@ -872,7 +926,7 @@ internal sealed class ClientReplicator
         {
             var p = m.Prediction!;
             if (!m.Entity.IsAlive) continue;
-            p.Offset += p.Before - PositionOf(m.Entity);
+            p.Offset += p.Before - WorldPositionOf(m.Entity);
             if (!smooth || (snapDistance > 0 && p.Offset.Length() > snapDistance)) p.Offset = default;
         }
     }
@@ -983,10 +1037,21 @@ internal sealed class ClientReplicator
         if (e.Has<PreviousTransform2D>() && e.TryGet<Transform2D>(out var t2)) e.Get<PreviousTransform2D>().Value = t2;
     }
 
-    private static Vector3 PositionOf(Entity e) =>
-        e.TryGet<Transform3D>(out var t3) ? t3.Position
-        : e.TryGet<Transform2D>(out var t2) ? new Vector3(t2.Position, 0)
-        : default;
+    /// <summary>
+    /// The entity's position in world space: its local position through its parent's <see cref="WorldMatrix"/> (as of
+    /// the last transform propagation; the parent's own correction isn't in it). The smoothing offset is added to world
+    /// matrices, so it must be in world space too. A predicted child of a predicted parent then gets only its own local
+    /// correction in its offset, and inherits the parent's through <see cref="OffsetRender"/>, so nothing is applied
+    /// twice.
+    /// </summary>
+    private static Vector3 WorldPositionOf(Entity e)
+    {
+        var local = e.TryGet<Transform3D>(out var t3) ? t3.Position
+            : e.TryGet<Transform2D>(out var t2) ? new Vector3(t2.Position, 0)
+            : default;
+        var parent = e.Parent;
+        return parent.IsAlive && parent.TryGet<WorldMatrix>(out var world) ? Vector3.Transform(local, world.Value) : local;
+    }
 
     /// <summary>Asset resolution for comparisons: only assets already loaded, never loading or counting a use.</summary>
     private int PeekAsset(uint index, Type assetType) => _assetIds.TryGetValue((index, assetType), out var id) ? id : 0;

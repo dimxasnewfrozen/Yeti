@@ -180,25 +180,60 @@ public abstract class NetEndpoint
 
     /// <summary>
     /// Adds a <see cref="Phase.FixedUpdate"/> gameplay system that client-side prediction re-runs (see
-    /// <see cref="Predicted"/>). On the server it is an ordinary fixed system. On a client, a
-    /// <see cref="QuerySystem{T1}"/> is restricted to entities tagged <see cref="Predicted"/>, and the system runs
+    /// <see cref="Predicted"/>). On the server it is an ordinary fixed system. On a client its query is restricted
+    /// to entities tagged <see cref="Predicted"/>, and the system runs
     /// every fixed tick and again for each tick replayed after a correction. Call it from shared code on both sides.
     /// </summary>
     /// <remarks>
     /// Systems added this way should touch only the predicted entities' own components (other entities aren't rewound,
     /// so changing them would apply twice on a replay), read input through <see cref="TryGetCommand{TCommand}"/>,
-    /// and use <see cref="GameSystem"/>'s <c>Delta</c>. A plain <see cref="GameSystem"/> isn't filtered: it must pick
-    /// out predicted entities itself (<c>World.Query&lt;...&gt;().WithTag&lt;Predicted&gt;()</c>). Replays run the
-    /// systems in their fixed-update order.
+    /// and use <see cref="GameSystem"/>'s <c>Delta</c>. Replays run the systems in their fixed-update order; skip side
+    /// effects such as sounds and particles while <see cref="IsReplaying"/>.
     /// </remarks>
-    /// <param name="system">The system; it can be added only once.</param>
+    /// <param name="system">A <see cref="QuerySystem{T1}"/> (any arity), so the client can restrict it to predicted
+    /// entities; it can be added only once.</param>
     /// <param name="order">Its place in <see cref="Phase.FixedUpdate"/> (<see cref="SystemOrder"/>).</param>
+    /// <exception cref="ArgumentException"><paramref name="system"/> isn't a <c>QuerySystem</c>: a plain
+    /// <see cref="GameSystem"/> can't be restricted to <see cref="Predicted"/> entities, and replaying it would re-run it
+    /// for everything. Add it with <c>App.AddSystem</c> instead, and check <see cref="IsReplaying"/> if needed.</exception>
     public void AddPredictedSystem(GameSystem system, int order = SystemOrder.Default)
     {
         ArgumentNullException.ThrowIfNull(system);
+        // Checked before adding, on both sides, so shared code fails the same way on the server and the client.
+        if (!IsQuerySystem(system.GetType()))
+            throw new ArgumentException(
+                $"{system.GetType().Name} can't be a predicted system: only a QuerySystem<...> can be restricted to Predicted entities. Derive it from QuerySystem, or add it with App.AddSystem.",
+                nameof(system));
         App.AddSystem(Phase.FixedUpdate, system, order);
         OnPredictedSystemAdded(system);
     }
+
+    private static bool IsQuerySystem(Type? type)
+    {
+        for (; type != null; type = type.BaseType)
+        {
+            if (!type.IsGenericType) continue;
+            var definition = type.GetGenericTypeDefinition();
+            if (definition == typeof(QuerySystem<>) || definition == typeof(QuerySystem<,>)
+                || definition == typeof(QuerySystem<,,>) || definition == typeof(QuerySystem<,,,>))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// True while a client re-simulates past ticks after a prediction correction: the systems added with
+    /// <see cref="AddPredictedSystem"/> then run several times in one frame, once per replayed tick, for ticks whose
+    /// effects were already shown. Predicted systems should skip side effects (sounds, particles, camera shake, events
+    /// to other systems) while it is true, and do only the simulation. Always false on a server.
+    /// </summary>
+    public bool IsReplaying { get; internal set; }
+
+    /// <summary>
+    /// While <see cref="IsReplaying"/>: the client tick (<see cref="Time.FixedTick"/> when it was first simulated) being
+    /// re-simulated; <see cref="Time.FixedTick"/> itself doesn't change during a replay. 0 otherwise.
+    /// </summary>
+    public long ReplayTick { get; internal set; }
 
     /// <summary>A server in host mode (<see cref="NetServerConfig.LocalPlayer"/>): its local player writes <see cref="NetInput{TCommand}"/> too.</summary>
     private protected virtual bool HasLocalPlayer => false;
@@ -298,6 +333,8 @@ public abstract class NetEndpoint
     /// </summary>
     private protected void SendPacket(INetTransport net, TransportPeer peer, MessageSeal? seal, ReadOnlySpan<byte> data, Delivery delivery, int maxReliableBytes)
     {
+        if (delivery > Delivery.ReliableUnordered)
+            throw new ArgumentOutOfRangeException(nameof(delivery), delivery, "Not a Delivery value.");
         if (delivery is Delivery.Unreliable or Delivery.UnreliableSequenced)
         {
             var max = MaxUnreliable(net, peer, seal);

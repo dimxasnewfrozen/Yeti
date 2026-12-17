@@ -221,12 +221,13 @@ internal sealed class ServerReplicator
     /// shifted left by 2, plus the <see cref="EntryKind"/>. Slot payloads carry a varint length. A changed component
     /// whose type has a flat field layout is sent as a per-field delta against the baseline (<see cref="AtomDelta"/>).
     /// </remarks>
-    public int Encode(ClientReplication client, int maxPartSize, uint inputTick, IRelevanceFilter? filter = null, ConnectionId connection = default)
+    public int Encode(ClientReplication client, int maxPartSize, uint inputTick, IRelevanceFilter? filter = null, ConnectionId connection = default,
+        bool ownerAlwaysRelevant = true)
     {
         if (client.FirstSeq == 0) client.FirstSeq = _seq;
         var current = _history[_seq % HistorySize];
         var view = client.Relevance[_seq % HistorySize];
-        RecordRelevance(view, current, filter, connection);
+        RecordRelevance(view, current, filter, connection, ownerAlwaysRelevant);
         SnapshotState? baseline = null;
         RelevanceRecord? baseView = null;
         if (client.AckedSeq != 0 && _seq - client.AckedSeq < HistorySize)
@@ -303,7 +304,8 @@ internal sealed class ServerReplicator
     }
 
     /// <summary>Records which records of <paramref name="state"/> are relevant to <paramref name="connection"/>.</summary>
-    private void RecordRelevance(RelevanceRecord view, SnapshotState state, IRelevanceFilter? filter, ConnectionId connection)
+    private void RecordRelevance(RelevanceRecord view, SnapshotState state, IRelevanceFilter? filter, ConnectionId connection,
+        bool ownerAlwaysRelevant)
     {
         view.Seq = state.Seq;
         view.All = filter == null;
@@ -316,7 +318,8 @@ internal sealed class ServerReplicator
         for (var i = 0; i < state.Count; i++)
         {
             var entity = new Entity(store.GetEntityById(state.Records[i].EntityId));
-            if (entity.IsAlive && filter.IsRelevant(connection, entity))
+            if (entity.IsAlive && ((ownerAlwaysRelevant && entity.TryGet<NetOwner>(out var owner) && owner.Owner == connection)
+                                   || filter.IsRelevant(connection, entity)))
                 view.Bits[i >> 6] |= 1UL << i;
         }
     }

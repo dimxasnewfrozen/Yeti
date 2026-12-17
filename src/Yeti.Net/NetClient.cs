@@ -54,7 +54,10 @@ public enum NetClientState : byte
 /// <b>Prediction.</b> Mirrors tagged <see cref="Predicted"/> (e.g. the player's own, with
 /// <see cref="NetClientConfig.PredictOwned"/>) aren't interpolated: the client simulates them every fixed tick with the
 /// systems added through <see cref="NetEndpoint.AddPredictedSystem"/> and its own input commands, records the result,
-/// and reconciles with the server's state as snapshots arrive (see <see cref="Predicted"/>).
+/// and reconciles with the server's state as snapshots arrive (see <see cref="Predicted"/>). A correction replays the
+/// recorded ticks within the frame (in <see cref="Phase.PreUpdate"/>); during it <see cref="NetEndpoint.IsReplaying"/>
+/// is true and <see cref="NetEndpoint.ReplayTick"/> names the tick being re-simulated, so predicted systems can skip
+/// sounds, particles and other side effects they already produced.
 /// </para>
 /// </remarks>
 public sealed class NetClient : NetEndpoint
@@ -406,7 +409,8 @@ public sealed class NetClient : NetEndpoint
 
     private protected override void OnPredictedSystemAdded(GameSystem system)
     {
-        system.RequireTag<Predicted>();
+        if (!system.RequireTag<Predicted>()) // AddPredictedSystem only passes QuerySystems; a safety net
+            throw new ArgumentException($"{system.GetType().Name} can't be restricted to Predicted entities; only a QuerySystem<...> can be a predicted system.", nameof(system));
         // Replays run in fixed-update order: by order, then insertion (the phase's own stable sort).
         var at = _predictedSystems.Count;
         while (at > 0 && _predictedSystems[at - 1].Order > system.Order) at--;

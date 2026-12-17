@@ -16,8 +16,14 @@ namespace Yeti.Net;
 /// data is the stream byte.
 /// </para>
 /// <para>
-/// <b>Replay window.</b> Per stream, the highest sequence seen and a <see cref="Window"/>-bit bitmap; older or
-/// repeated sequences are dropped, and a sequence is recorded only after its tag verifies.
+/// <b>Replay window.</b> Per stream, the highest sequence seen and a bitmap of the recent ones; older or repeated
+/// sequences are dropped, and a sequence is recorded only after its tag verifies. The bitmap covers
+/// <see cref="Window"/> sequences (1024) on every stream except <see cref="Delivery.ReliableUnordered"/>, which gets
+/// <see cref="UnorderedWindow"/> (65536, 8 KiB): the transport delivers such a message exactly once but in any order, so
+/// one being resent can arrive long after later ones, and dropping it would lose a reliable message. The bound: a
+/// <c>ReliableUnordered</c> message is still dropped if 65536 or more later messages of that stream arrived before it
+/// (the ordered and unreliable streams never need that much: ordered ones arrive in order, unreliable ones may be lost
+/// anyway).
 /// </para>
 /// <para>Allocation-free, except for the exception .NET throws on a tag mismatch.</para>
 /// </remarks>
@@ -28,6 +34,7 @@ internal sealed class MessageSeal : IDisposable
     public const int Overhead = HeaderSize + TagSize;
     private const int Streams = 4;
     private const int Window = 1024;
+    private const int UnorderedWindow = 65536;
 
     private readonly ChaCha20Poly1305 _send;
     private readonly ChaCha20Poly1305 _receive;
@@ -41,15 +48,18 @@ internal sealed class MessageSeal : IDisposable
         _send = new ChaCha20Poly1305(isServer ? keys.ServerToClient : keys.ClientToServer);
         _receive = new ChaCha20Poly1305(isServer ? keys.ClientToServer : keys.ServerToClient);
         _sendDirection = isServer ? (byte)1 : (byte)0;
-        for (var i = 0; i < Streams; i++) _windows[i] = new ReplayWindow();
+        for (var i = 0; i < Streams; i++)
+            _windows[i] = new ReplayWindow(i == (int)Delivery.ReliableUnordered ? UnorderedWindow : Window);
     }
 
     /// <summary>Messages dropped for failing authentication or replay checks.</summary>
     public long Dropped { get; private set; }
 
     /// <summary>Seals <paramref name="plain"/> into <paramref name="output"/> (reset first).</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="delivery"/> isn't a <see cref="Delivery"/> value.</exception>
     public void Seal(ReadOnlySpan<byte> plain, Delivery delivery, ByteBuffer output)
     {
+        if ((byte)delivery >= Streams) throw new ArgumentOutOfRangeException(nameof(delivery), delivery, "Not a Delivery value.");
         output.Reset();
         var stream = (byte)delivery;
         var seq = _nextSend[stream]++;
@@ -110,17 +120,19 @@ internal sealed class MessageSeal : IDisposable
         _receive.Dispose();
     }
 
-    private sealed class ReplayWindow
+    /// <param name="size">Sequences covered, a multiple of 64.</param>
+    private sealed class ReplayWindow(int size)
     {
-        private readonly ulong[] _seen = new ulong[Window / 64];
+        private readonly ulong[] _seen = new ulong[size / 64];
+        private readonly ulong _size = (ulong)size;
         private ulong _highest;
         private bool _any;
 
         public bool Fresh(ulong seq)
         {
             if (!_any || seq > _highest) return true;
-            if (_highest - seq >= Window) return false;
-            var bit = (int)(seq % Window);
+            if (_highest - seq >= _size) return false;
+            var bit = (int)(seq % _size);
             return (_seen[bit >> 6] & (1UL << (bit & 63))) == 0;
         }
 
@@ -128,17 +140,17 @@ internal sealed class MessageSeal : IDisposable
         {
             if (!_any || seq > _highest)
             {
-                if (!_any || seq - _highest >= Window) Array.Clear(_seen);
+                if (!_any || seq - _highest >= _size) Array.Clear(_seen);
                 else
                     for (var s = _highest + 1; s < seq; s++)
                     {
-                        var b = (int)(s % Window);
+                        var b = (int)(s % _size);
                         _seen[b >> 6] &= ~(1UL << (b & 63));
                     }
                 _highest = seq;
                 _any = true;
             }
-            var bit = (int)(seq % Window);
+            var bit = (int)(seq % _size);
             _seen[bit >> 6] |= 1UL << (bit & 63);
         }
     }

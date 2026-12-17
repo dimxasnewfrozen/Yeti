@@ -14,7 +14,8 @@ namespace Yeti.Net;
 /// and the socket closes. For an app that is the server and also plays (a listen server, "host mode"), set
 /// <see cref="NetServerConfig.LocalPlayer"/>: the local player joins as a client with no socket, and the plugin also
 /// tags the entities it owns <see cref="LocallyOwned"/> in <see cref="Phase.PreUpdate"/> (at
-/// <see cref="SystemOrder.Final"/>) and <see cref="Phase.PostUpdate"/> (at <see cref="SystemOrder.Engine"/>). Don't
+/// <see cref="SystemOrder.Final"/>), after every fixed step (<see cref="Phase.FixedUpdate"/> at
+/// <see cref="SystemOrder.Final"/>) and in <see cref="Phase.PostUpdate"/> (at <see cref="SystemOrder.Engine"/>). Don't
 /// add <see cref="NetClientPlugin"/> to the same app: both would own the one world.
 /// </remarks>
 public sealed class NetServerPlugin : IPlugin
@@ -50,6 +51,8 @@ public sealed class NetServerPlugin : IPlugin
             // Ownership changes made by gameplay in PreUpdate (spawning players) show in this frame's fixed steps;
             // later ones before rendering.
             app.AddSystem(Phase.PreUpdate, new ActionSystem(server.TagLocalOwnership), SystemOrder.Final);
+            // After each fixed step's gameplay, so entities a step spawns are tagged for the next step of this frame.
+            app.AddSystem(Phase.FixedUpdate, new ActionSystem(server.TagLocalOwnership), SystemOrder.Final);
             app.AddSystem(Phase.PostUpdate, new ActionSystem(server.TagLocalOwnership), SystemOrder.Engine);
         }
         app.OnShutdown(_ => server.Shutdown());

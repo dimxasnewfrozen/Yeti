@@ -15,7 +15,9 @@ namespace Yeti.Net;
 /// Keep both methods allocation-free and cheap: they run for every (client, entity) pair at
 /// <see cref="NetServerConfig.SnapshotHz"/>. Things to keep relevant together:
 /// <list type="bullet">
-/// <item>A client's own entities (<see cref="NetOwner"/>): a predicted entity that despawns stops being predicted.</item>
+/// <item>A client's own entities (<see cref="NetOwner"/>): a predicted entity that despawns stops being predicted. The
+/// server keeps them relevant on its own while <see cref="NetServer.OwnerAlwaysRelevant"/> is true (the default), without
+/// asking the filter.</item>
 /// <item>A child with its parent: a child whose parent isn't relevant spawns unparented until the parent arrives.</item>
 /// <item>Entities that <c>Entity</c> fields refer to: a reference to an entity the client doesn't have reads as null.</item>
 /// </list>

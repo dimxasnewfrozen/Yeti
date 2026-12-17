@@ -97,7 +97,7 @@ public sealed class UdpTransport : INetTransport
     {
         var useSecure = _settings.IsServer ? _settings.RequiresTokens : _useSecureLayer;
         Layer = useSecure
-            ? new SecureLayer(_settings.IsServer, _settings.SimulatePacketLoss, _settings.IsServer ? _settings.Clock : null)
+            ? new SecureLayer(_settings.IsServer, _settings.SimulatePacketLoss, _settings.IsServer ? _settings.Clock : null, _settings.ConnectRateLimit)
             : _settings.SimulatePacketLoss > 0 ? new PacketLossLayer(_settings.SimulatePacketLoss) : null;
         Manager = new LiteNetManager(_bridge, Layer)
         {

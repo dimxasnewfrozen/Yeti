@@ -515,23 +515,27 @@ internal sealed class ComponentCodec<T> where T : struct
 
     public static ComponentCodec<T> For(NetPrecision precision)
     {
-        var key = precision.Key;
+        var key = precision.CacheKey;
         lock (Cache)
         {
             if (!Cache.TryGetValue(key, out var codec))
-                Cache.Add(key, codec = new ComponentCodec<T>(precision, key));
+                Cache.Add(key, codec = new ComponentCodec<T>(precision));
             return codec;
         }
     }
 
-    /// <summary>What a field's floats become: exact, fixed-point at a step, an angle in bits, or a smallest-three quaternion.</summary>
-    private readonly record struct Quant(float Step, int AngleBits, int QuatBits)
+    /// <summary>
+    /// What a field's floats become: exact, fixed-point at a step, an angle in bits, or a smallest-three quaternion;
+    /// plus its prediction tolerance (NaN: the client's <see cref="NetClientConfig.PredictionTolerance"/>).
+    /// </summary>
+    private readonly record struct Quant(float Step, int AngleBits, int QuatBits, float Tolerance = float.NaN)
     {
         public bool IsExact => Step == 0 && AngleBits == 0 && QuatBits == 0;
     }
 
-    private ComponentCodec(NetPrecision p, string key)
+    private ComponentCodec(NetPrecision p)
     {
+        var key = p.Key; // the wire precision only: tolerances are the client's business, not the handshake's
         if (p.Fields != null)
             foreach (var name in p.Fields.Keys)
                 if (!Meta.ByName.ContainsKey(name))
@@ -578,19 +582,20 @@ internal sealed class ComponentCodec<T> where T : struct
     /// </summary>
     private static Quant QuantFor(FieldMeta f, NetPrecision p)
     {
+        var tolerance = p.Tolerance ?? float.NaN;
         if (p.Fields != null && p.Fields.TryGetValue(f.Name, out var own))
-            return new Quant(own.Step, own.AngleBits, own.QuaternionBits);
+            return new Quant(own.Step, own.AngleBits, own.QuaternionBits, own.Tolerance ?? tolerance);
         var scaleStep = p.ScaleStep > 0 ? p.ScaleStep : p.Step;
         if (typeof(T) == typeof(Transform2D) || typeof(T) == typeof(Transform3D))
         {
             return f.Field.Name switch
             {
-                nameof(Transform2D.Rotation) => new Quant(p.Step, p.AngleBits, p.QuaternionBits),
-                nameof(Transform2D.Scale) => new Quant(scaleStep, 0, 0),
-                _ => new Quant(p.Step, 0, 0),
+                nameof(Transform2D.Rotation) => new Quant(p.Step, p.AngleBits, p.QuaternionBits, tolerance),
+                nameof(Transform2D.Scale) => new Quant(scaleStep, 0, 0, tolerance),
+                _ => new Quant(p.Step, 0, 0, tolerance),
             };
         }
-        return new Quant(p.Step, 0, p.QuaternionBits);
+        return new Quant(p.Step, 0, p.QuaternionBits, tolerance);
     }
 
     private static void AppendSignature(StringBuilder sb, StructMeta meta)
@@ -750,12 +755,15 @@ internal sealed class ComponentCodec<T> where T : struct
 
     /// <summary>
     /// Floats compare within the tolerance plus the field's quantization step (so a quantized server value matches
-    /// the client's unquantized prediction); everything else compares exactly.
+    /// the client's unquantized prediction); everything else compares exactly. The tolerance is the field's own
+    /// (<see cref="NetPrecision.Tolerance"/>) if it has one, else the client's, passed in as <paramref name="tol"/>.
     /// </summary>
     private static Expression NearValue(ValueMeta meta, Quant q, Expression a, Expression b, ParameterExpression tol)
     {
         var step = q.AngleBits > 0 ? (float)(2 * Math.PI / (1L << q.AngleBits)) : q.Step;
-        Expression Tol(float extra) => extra > 0 ? Expression.Add(tol, Expression.Constant(extra)) : tol;
+        Expression Tol(float extra) => float.IsNaN(q.Tolerance)
+            ? extra > 0 ? Expression.Add(tol, Expression.Constant(extra)) : tol
+            : Expression.Constant(q.Tolerance + extra);
         MethodInfo Helper(string name) => typeof(NearOps).GetMethod(name, BindingFlags.Public | BindingFlags.Static)!;
         switch (meta.Kind)
         {

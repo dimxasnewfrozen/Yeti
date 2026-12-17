@@ -276,6 +276,13 @@ public sealed record NetTransportSettings
     /// </summary>
     public bool RequiresTokens { get; init; }
 
+    /// <summary>
+    /// Server: the per-address connect request limit (<see cref="NetServerConfig.ConnectRateLimit"/>; null = none). A
+    /// transport that secures sessions itself applies it before any other work on a connect request; for other
+    /// transports the engine applies it in <see cref="INetTransportListener.OnConnectRequest"/>.
+    /// </summary>
+    public NetConnectRateLimit? ConnectRateLimit { get; init; } = NetConnectRateLimit.Default;
+
     /// <summary>Seconds without traffic before a connection times out.</summary>
     public double DisconnectTimeout { get; init; } = 5;
 
