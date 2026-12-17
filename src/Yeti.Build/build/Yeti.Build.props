@@ -1,0 +1,39 @@
+<Project>
+  <!--
+    Yeti.Build: publish defaults for Yeti games (M13, D-048). Build time only: no runtime code.
+    Imported early (NuGet's build/ props, or a game's Directory.Build.props in engine-source mode), so these defaults
+    apply before the SDK decides how to publish. Every one is a property a game or the command line can override.
+    The publish pipeline (asset pack, headless check, Dockerfile, the one-command YetiPublish target) is in
+    Yeti.Build.targets. docs/PUBLISHING.md lists every setting.
+  -->
+  <PropertyGroup>
+    <YetiBuildDirectory>$(MSBuildThisFileDirectory)</YetiBuildDirectory>
+    <!-- false: leave every publish setting below to the SDK's own defaults. -->
+    <YetiPublishDefaults Condition="'$(YetiPublishDefaults)' == ''">true</YetiPublishDefaults>
+    <!-- The game's version for this build (folder names, file versions): -p:YetiAppVersion=1.2.0. Unset: the project's Version. -->
+    <Version Condition="'$(YetiAppVersion)' != ''">$(YetiAppVersion)</Version>
+  </PropertyGroup>
+
+  <!-- A RID-specific publish (dotnet publish -r <rid>) ships its own runtime and starts faster. -->
+  <PropertyGroup Condition="'$(YetiPublishDefaults)' == 'true' and '$(RuntimeIdentifier)' != ''">
+    <!-- No .NET install needed on the player's machine or the server. -p:SelfContained=false for a framework-dependent build. -->
+    <SelfContained Condition="'$(SelfContained)' == ''">true</SelfContained>
+    <!-- Precompiled code: faster startup and fewer JIT hitches, for bigger files. -p:PublishReadyToRun=false to turn off. -->
+    <PublishReadyToRun Condition="'$(PublishReadyToRun)' == ''">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(YetiPublishDefaults)' == 'true'">
+    <!--
+      Trimming stays off: the ECS (Friflo) discovers component types by scanning assemblies, scenes and scripts create
+      components, scripts and data assets by type name and set their fields through reflection, and the network codec
+      reflects over replicated fields. The trimmer can't see any of that, so a trimmed game would lose types it needs
+      at run time. Games that annotate their own types may try -p:PublishTrimmed=true at their own risk.
+    -->
+    <PublishTrimmed Condition="'$(PublishTrimmed)' == ''">false</PublishTrimmed>
+    <!-- Only English resource satellites (the libraries' localized error messages); -p:SatelliteResourceLanguages= keeps all. -->
+    <SatelliteResourceLanguages Condition="'$(SatelliteResourceLanguages)' == ''">en</SatelliteResourceLanguages>
+    <!-- XML API docs are for the IDE, not for players. -->
+    <PublishDocumentationFile Condition="'$(PublishDocumentationFile)' == ''">false</PublishDocumentationFile>
+    <PublishReferencesDocumentationFiles Condition="'$(PublishReferencesDocumentationFiles)' == ''">false</PublishReferencesDocumentationFiles>
+  </PropertyGroup>
+</Project>
