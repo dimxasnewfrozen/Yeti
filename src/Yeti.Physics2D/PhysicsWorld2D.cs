@@ -299,6 +299,8 @@ public sealed partial class PhysicsWorld2D : IDisposable
         _retiredShapes.Clear();
         _jointCount = 0;
         _jointByEntityId.Clear();
+        _tileBodies.Clear(); // destroyed with the world
+        _tileBodyByEntityId.Clear();
     }
 
     // ---------------------------------------------------------------- step
@@ -374,7 +376,10 @@ public sealed partial class PhysicsWorld2D : IDisposable
                 RemoveRecordAt(i);
         }
 
-        // 1c: joints, now that their bodies exist.
+        // 1c: tile map bodies (D-046).
+        SyncTileBodies();
+
+        // 1d: joints, now that their bodies exist.
         SyncJoints();
     }
 
