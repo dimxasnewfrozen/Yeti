@@ -25,7 +25,7 @@ To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Y
 | `assets/main.scene.json` | The starter scene. The client and server copy `assets/` to their output; the editor edits it in place. |
 | `yeti.project.json` | What the Yeti editor opens: gameplay project, plugin type, assets, startup scene, client and server projects. |
 | `Directory.Build.props/.targets` | `YetiVersion` / `YetiSource`, the `<YetiReference Include="Yeti.X" />` items that become package or project references, and `Yeti.Build` (the `Yeti.Build` package, or its `build/` files from `YetiSource`). |
-| `publish.ps1`, `publish.sh` | One-command publish to `dist/`: a self-contained client per OS and the server. Wrappers over Yeti.Build's `YetiPublish` target; see `docs/PUBLISHING.md`. |
+| `publish.cmd`, `publish.ps1`, `publish.sh` | One-command publish to `dist/`: a self-contained client per OS and the server. Wrappers over Yeti.Build's `YetiPublish` target (`publish.cmd` runs `publish.ps1` past the execution policy); see `docs/PUBLISHING.md`. |
 | `<Name>.slnx`, `.gitignore`, `README.md` | Solution, ignores (`bin/`, `obj/`, `.yeti/` editor state), and how to run. |
 
 ## The templates
@@ -50,10 +50,10 @@ Both values are taken literally: the templates write them through derived symbol
 
 ## Publishing a generated game
 ```sh
-./publish.ps1 --rid win-x64 --pack-assets --version 1.0.0     # or: bash publish.sh ...
+publish.cmd --rid win-x64 --pack-assets --version 1.0.0       # Windows; elsewhere: bash publish.sh ...
 ```
 Flags: `--rid` (repeat; default `win-x64` and `linux-x64`, also `osx-arm64`), `--version`, `--pack-assets`,
-`--no-server`, `--no-client`, `--zip`, `--docker`, `--output`, `-c`, `-p:Name=value`. The editor's **Game > Publish...**
+`--no-server`, `--no-client`, `--zip`, `--docker`, `--output`, `-c`, `--prop Name=value` (or `-p:Name=value`). The editor's **Game > Publish...**
 runs the same target. Output layout, defaults and limits: `docs/PUBLISHING.md`.
 
 ## Changing a template
@@ -62,4 +62,4 @@ Edit the files under `content/<id>/`. `YetiGame` is the name placeholder (`sourc
 1. `dotnet new install templates/content --force`
 2. Create a game in a folder outside the repo.
 3. Build that game and run its client with `--smoke 2`.
-4. If you changed publishing: run its `publish.ps1` (or `publish.sh`) and start the published client with `--smoke 2`.
+4. If you changed publishing: run its `publish.cmd` (or `bash publish.sh`) and start the published client with `--smoke 2`.

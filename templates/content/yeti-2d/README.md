@@ -21,13 +21,13 @@ Or open the folder in the Yeti editor (`YetiEditor`): it builds `YetiGame.Shared
 
 ## Publish
 ```sh
-./publish.ps1                                     # Windows (or: bash publish.sh on Linux/macOS)
-./publish.ps1 --rid win-x64 --version 1.0.0 --pack-assets --zip
+publish.cmd                                       # Windows (Linux, macOS: bash publish.sh)
+publish.cmd --rid win-x64 --version 1.0.0 --pack-assets --zip
 ```
 Writes `dist/YetiGame-<version>-<rid>/` (a self-contained client, no .NET install needed) for `win-x64` and
 `linux-x64`, and `dist/YetiGame.Server-<version>-<rid>/` (a Linux one has a `Dockerfile`). Flags: `--rid`
-(also `osx-arm64`), `--version`, `--pack-assets` (one `assets.yetipak` instead of loose files), `--no-server`,
-`--no-client`, `--zip`, `--docker`, `--output`, `-p:Name=value`. In the Yeti editor: **Game > Publish...**. The
+(also `osx-arm64`: offered, but untested and unsigned), `--version`, `--pack-assets` (one `assets.yetipak` instead of loose files), `--no-server`,
+`--no-client`, `--zip`, `--docker`, `--output`, `--prop Name=value`. In the Yeti editor: **Game > Publish...**. The
 `Yeti.Build` package does the work; every setting is in
 [docs/PUBLISHING.md](https://github.com/dimxasnewfrozen/Yeti/blob/main/docs/PUBLISHING.md).
 

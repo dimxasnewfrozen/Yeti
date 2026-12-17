@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     Publishes YetiGame: a ready-to-ship client per OS and the headless server, in dist/ (Windows PowerShell 5.1 or
-    PowerShell 7; needs the .NET 10 SDK).
+    PowerShell 7; needs the .NET 10 SDK). On Windows, run publish.cmd: it runs this script even where the execution
+    policy blocks scripts.
 
 .DESCRIPTION
     A thin wrapper over the YetiPublish MSBuild target (Yeti.Build), which does the work the same way on every OS and
@@ -10,17 +11,19 @@
       dist/YetiGame.Server-<version>-<rid>/   the server (a Linux one has a Dockerfile)
 
     --rid <rid>          a RID to publish (repeat it, or a,b). Default: win-x64 and linux-x64. Also: osx-arm64
-    --version <v>        the version (default: the project's Version)
+    --version <v>        the version, with at least one dot (default: the project's Version)
     --pack-assets        pack assets/ into assets.yetipak next to the executable
     --no-server          skip the server            --no-client   skip the client
     --zip                also zip each folder       --docker      also build the server's Docker image (if Docker runs)
     --output <dir>       instead of dist/           -c <config>   instead of Release
-    -p:Name=value        any other MSBuild property (see docs/PUBLISHING.md)
+    --prop Name=value    any other MSBuild property (see docs/PUBLISHING.md); -p:Name=value works too
 
 .EXAMPLE
-    ./publish.ps1
+    .\publish.cmd
 .EXAMPLE
-    ./publish.ps1 --rid win-x64 --version 1.0.0 --pack-assets --zip
+    .\publish.cmd --rid win-x64 --version 1.0.0 --pack-assets --zip
+.EXAMPLE
+    ./publish.ps1 --rid linux-x64 --prop YetiServerPort=9000
 #>
 $ErrorActionPreference = 'Stop'
 $argv = $args
@@ -28,25 +31,43 @@ $here = $PSScriptRoot
 $project = Join-Path $here 'YetiGame.Client/YetiGame.Client.csproj'
 $server = Join-Path $here 'YetiGame.Server/YetiGame.Server.csproj'
 
+# Errors exit 2, with the message on stderr.
+function Stop-Publish([string]$message) { [Console]::Error.WriteLine("error: $message (see publish.ps1 --help)"); exit 2 }
+
+# The value after a flag. PowerShell hands numbers over as numbers (1.10 becomes 1.1), so callers that need text
+# check the type.
+function Get-FlagValue([string]$flag) {
+    if ($script:i + 1 -ge $argv.Count) { Stop-Publish "$flag needs a value" }
+    $script:i++
+    return $argv[$script:i]
+}
+
 $rids = @()
 $props = @()
-for ($i = 0; $i -lt $argv.Count; $i++) {
-    $a = [string]$argv[$i]
-    $next = { if ($i + 1 -ge $argv.Count) { throw "$a needs a value" }; [string]$argv[$i + 1] }
+for ($script:i = 0; $script:i -lt $argv.Count; $script:i++) {
+    $a = [string]$argv[$script:i]
     switch -CaseSensitive ($a) {
-        '--rid'         { $rids += ((& $next) -split ','); $i++ }
-        '--version'     { $props += "-p:YetiAppVersion=$(& $next)"; $i++ }
+        '--rid'         { $rids += ([string](Get-FlagValue $a) -split ',') }
+        '--version' {
+            $v = Get-FlagValue $a
+            if ($v -isnot [string] -or -not $v.Contains('.')) {
+                Stop-Publish "--version needs a version with at least one dot, such as 1.0.0 (got '$([string]$v)'). Quote it so PowerShell keeps it as text: --version '1.10'"
+            }
+            $props += "-p:YetiAppVersion=$v"
+        }
         '--pack-assets' { $props += '-p:YetiAssetPack=zip' }
         '--no-server'   { $props += '-p:YetiPublishServer=false' }
         '--no-client'   { $props += '-p:YetiPublishClient=false' }
         '--zip'         { $props += '-p:YetiZip=true' }
         '--docker'      { $props += '-p:YetiDocker=true' }
-        '--output'      { $props += "-p:YetiDistDir=$($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((& $next)))"; $i++ }
-        '-c'            { $props += "-p:YetiConfiguration=$(& $next)"; $i++ }
+        '--output'      { $props += "-p:YetiDistDir=$($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath([string](Get-FlagValue $a)))" }
+        '-c'            { $props += "-p:YetiConfiguration=$([string](Get-FlagValue $a))" }
+        # PowerShell splits -p:Name=value into '-p:' (or '-p' with -File) and 'Name=value': join them again.
+        { $_ -in '-p', '-p:', '--prop' } { $props += "-p:$([string](Get-FlagValue $a))" }
         { $_ -in '-h', '--help' } { Get-Help $PSCommandPath -Detailed; exit 0 }
         default {
             if ($a.StartsWith('-p:')) { $props += $a }
-            else { Write-Error "Unknown argument '$a' (see ./publish.ps1 --help)"; exit 2 }
+            else { Stop-Publish "unknown argument '$a'" }
         }
     }
 }
