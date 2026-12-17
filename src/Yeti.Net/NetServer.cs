@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using LiteNetLib;
 using Microsoft.Extensions.Logging;
 
@@ -264,7 +264,9 @@ public sealed class NetServer : NetEndpoint
                 client.Replication.BehindSince = double.NaN;
             }
             var maxPart = client.Peer.GetMaxSinglePacketSize(LiteNetLib.DeliveryMethod.Unreliable);
-            var parts = _replicator.Encode(client.Replication, maxPart);
+            uint inputTick = 0;
+            foreach (var t in InputTypes) inputTick = Math.Max(inputTick, t.AppliedTick(client.Id));
+            var parts = _replicator.Encode(client.Replication, maxPart, inputTick);
             var total = 0;
             for (var i = 0; i < parts; i++)
             {

@@ -1,4 +1,4 @@
-﻿namespace Yeti.Net;
+namespace Yeti.Net;
 
 /// <summary>Settings for <see cref="NetServerPlugin"/>.</summary>
 public sealed record NetServerConfig
@@ -116,6 +116,33 @@ public sealed record NetClientConfig
     /// </summary>
     public float SnapDistance { get; init; }
 
+    /// <summary>
+    /// Tags every mirror this client owns (<see cref="LocallyOwned"/>) with <see cref="Predicted"/>, so it is
+    /// simulated locally instead of shown a round trip late. Default false.
+    /// </summary>
+    public bool PredictOwned { get; init; }
+
+    /// <summary>
+    /// How far (in each float field, world units for positions) the server's state may differ from the client's
+    /// prediction of the same tick before the client rewinds and replays. Quantized fields add their own step on top.
+    /// Default 0.01; 0 corrects any difference.
+    /// </summary>
+    public float PredictionTolerance { get; init; } = 0.01f;
+
+    /// <summary>
+    /// Fixed ticks of input commands and predicted state the client keeps for replaying (16–4096, default 128: about
+    /// two seconds at 60 Hz). A correction from further back than this can't be replayed: the predicted entities
+    /// then jump to the server's state. Raise it for high latency or a high tick rate.
+    /// </summary>
+    public int PredictionHistory { get; init; } = 128;
+
+    /// <summary>
+    /// Seconds over which the visual jump of a prediction correction fades (the time constant of an exponential
+    /// decay; about three of them hide it fully). 0 snaps. Corrections longer than <see cref="SnapDistance"/> (when
+    /// set) always snap. Default 0.1.
+    /// </summary>
+    public double PredictionSmoothing { get; init; } = 0.1;
+
     /// <summary>How many recent input commands each input packet repeats, so a lost packet is covered. 1–16.</summary>
     public int InputRedundancy { get; init; } = 4;
 
@@ -143,4 +170,111 @@ internal static class NetLimits
         if (value is < MinReliableMessageBytes or > MaxReliableMessageBytes)
             throw new ArgumentOutOfRangeException(paramName, value, "MaxReliableMessageBytes must be 1 KiB to 16 MiB.");
     }
+}
+
+/// <summary>
+/// How precisely a replicated component's floating-point fields travel, given to
+/// <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>. Quantized values are smaller on the wire, and a changed
+/// value is sent as the difference from what the client already has, so slow-moving values cost a byte or two.
+/// The default, <see cref="Exact"/>, sends floats unchanged.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Transform2D and Transform3D</b> use <see cref="Step"/> for the position, <see cref="ScaleStep"/> for the scale,
+/// <see cref="AngleBits"/> for the 2D rotation (radians, wrapped to [−π, π)) and <see cref="QuaternionBits"/> for
+/// the 3D rotation. <b>Other components</b> use <see cref="Step"/> for every <c>float</c>, <c>double</c> and
+/// vector field (velocities, speeds, nested structs included) and <see cref="QuaternionBits"/> for quaternions.
+/// Integers, bools, enums, strings, colors and references are always exact. <see cref="Fields"/> overrides any
+/// top-level field by name.
+/// </para>
+/// <para>
+/// Fixed-point values are <c>round(value / step)</c>, clamped to ±2^52; NaN becomes 0. Quaternions are normalized
+/// and sent as "smallest three": the index of the largest component in 2 bits plus the other three in
+/// <see cref="QuaternionBits"/> bits each. Both sides must use the same precision; it is part of the handshake.
+/// </para>
+/// </remarks>
+public sealed record NetPrecision
+{
+    /// <summary>Floats are sent as they are: 4 bytes each, bit-exact.</summary>
+    public static NetPrecision Exact { get; } = new();
+
+    /// <summary>
+    /// A starting point for transforms in world units around a pixel or a centimetre: positions to 0.01, scales
+    /// to 0.001, 2D rotations in 14 bits (0.02°), quaternions in 12 bits per component.
+    /// </summary>
+    public static NetPrecision Transform { get; } = new() { Step = 0.01f, ScaleStep = 0.001f, AngleBits = 14, QuaternionBits = 12 };
+
+    /// <summary>
+    /// The fixed-point step for float, double and vector fields (positions, velocities): values are rounded to a
+    /// multiple of it. 0 (the default) sends them exactly.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative, NaN or infinite.</exception>
+    public float Step
+    {
+        get => _step;
+        init => _step = ValidStep(value, nameof(Step));
+    }
+
+    /// <summary>The fixed-point step for transform scales; 0 (the default) uses <see cref="Step"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative, NaN or infinite.</exception>
+    public float ScaleStep
+    {
+        get => _scaleStep;
+        init => _scaleStep = ValidStep(value, nameof(ScaleStep));
+    }
+
+    /// <summary>
+    /// Bits for <c>Transform2D.Rotation</c>, a full turn split into 2^bits steps (4–24; 0, the default, treats it
+    /// like any float, with <see cref="Step"/>).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not 0 or 4–24.</exception>
+    public int AngleBits
+    {
+        get => _angleBits;
+        init => _angleBits = value is 0 or (>= 4 and <= 24) ? value
+            : throw new ArgumentOutOfRangeException(nameof(AngleBits), value, "AngleBits must be 0 or 4–24.");
+    }
+
+    /// <summary>
+    /// Bits per component for quaternions, sent smallest-three (6–20; 0, the default, sends all four floats exactly).
+    /// 12 bits (5 bytes in all) is about 0.03° of error.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not 0 or 6–20.</exception>
+    public int QuaternionBits
+    {
+        get => _quaternionBits;
+        init => _quaternionBits = value is 0 or (>= 6 and <= 20) ? value
+            : throw new ArgumentOutOfRangeException(nameof(QuaternionBits), value, "QuaternionBits must be 0 or 6–20.");
+    }
+
+    /// <summary>
+    /// Per-field overrides, by top-level field name: that field uses the given precision's <see cref="Step"/>,
+    /// <see cref="AngleBits"/> (any float field can be an angle) and <see cref="QuaternionBits"/> instead of the rules
+    /// above; <see cref="Exact"/> keeps it full precision. Null (the default) has none. Unknown names are rejected by
+    /// <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>.
+    /// </summary>
+    /// <example><c>new NetPrecision { Step = 0.01f, Fields = new Dictionary&lt;string, NetPrecision&gt; { ["Heading"] = new() { AngleBits = 10 }, ["Seed"] = NetPrecision.Exact } }</c></example>
+    public IReadOnlyDictionary<string, NetPrecision>? Fields { get; init; }
+
+    private readonly float _step;
+    private readonly float _scaleStep;
+    private readonly int _angleBits;
+    private readonly int _quaternionBits;
+
+    /// <summary>A stable text form for the handshake hash.</summary>
+    internal string Key
+    {
+        get
+        {
+            var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{_step:R}/{_scaleStep:R}/{_angleBits}/{_quaternionBits}");
+            if (Fields is not { Count: > 0 }) return key;
+            var names = new List<string>(Fields.Keys);
+            names.Sort(StringComparer.Ordinal);
+            foreach (var name in names) key += $";{name}={Fields[name].Key}";
+            return key;
+        }
+    }
+
+    private static float ValidStep(float value, string name) =>
+        value >= 0 && float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(name, value, "Must be 0 or a positive finite number.");
 }

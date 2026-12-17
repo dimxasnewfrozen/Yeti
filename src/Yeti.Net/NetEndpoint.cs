@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Yeti.Net;
@@ -45,8 +45,8 @@ public abstract class NetEndpoint
     private readonly long _clockStart = Stopwatch.GetTimestamp();
     private double _statsAt = -1;
     private long _bytesIn, _bytesOut, _packetsIn, _packetsOut;
-    private protected long SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal;
-    private long _lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated;
+    private protected long SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal, CorrectionTotal;
+    private long _lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated, _lastCorrections;
     private readonly List<NetDisconnectedEvent> _pendingDisconnects = new();
 
     private protected NetEndpoint(App app, ILogger log)
@@ -90,11 +90,16 @@ public abstract class NetEndpoint
     /// nullables and plain structs of these). <c>Entity</c> fields travel as <see cref="NetId"/>s (the null entity if
     /// the target isn't replicated); asset handles travel as their path, sent once per client. Replicated
     /// <c>Transform2D</c>/<c>Transform3D</c> are interpolated on clients (see <see cref="NetClient"/>). Call it on
-    /// both sides, in the same order as each other; the list is part of the handshake. Up to 62 types.
+    /// both sides, in the same order as each other and with the same precision; the list is part of the handshake.
+    /// Up to 62 types.
     /// </summary>
+    /// <param name="precision">How precisely float fields travel (<see cref="NetPrecision"/>); null or
+    /// <see cref="NetPrecision.Exact"/> sends them unchanged. Whatever the precision, a changed component is sent as
+    /// a per-field delta against the client's last acknowledged state.</param>
     /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
     /// <exception cref="NotSupportedException">A field has a type replication can't encode; the message names it.</exception>
-    public void Replicate<T>() where T : struct, IComponent
+    /// <exception cref="ArgumentException"><see cref="NetPrecision.Fields"/> names a field <typeparamref name="T"/> doesn't replicate.</exception>
+    public void Replicate<T>(NetPrecision? precision = null) where T : struct, IComponent
     {
         EnsureNotLocked(typeof(T));
         if (typeof(T) == typeof(NetId) || typeof(T) == typeof(NetOwner))
@@ -104,7 +109,7 @@ public abstract class NetEndpoint
         if (ReplicatedTypes.Count >= SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot)
             throw new InvalidOperationException($"At most {SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot} component types can be replicated.");
         Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
-        ReplicatedTypes.Add(new ReplicatedType<T> { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
+        ReplicatedTypes.Add(new ReplicatedType<T>(precision ?? NetPrecision.Exact) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
     }
 
     /// <summary>
@@ -119,11 +124,56 @@ public abstract class NetEndpoint
         foreach (var t in InputTypes)
             if (t is InputType<TCommand>) throw new InvalidOperationException($"{typeof(TCommand).Name} is already registered as an input.");
         if (InputTypes.Count >= byte.MaxValue) throw new InvalidOperationException("Too many input types.");
-        var type = new InputType<TCommand> { Index = (byte)InputTypes.Count };
+        var type = new InputType<TCommand>(InputHistoryTicks) { Index = (byte)InputTypes.Count };
         if (IsServer) type.Server = App.Resources.Insert(new ServerInputs<TCommand>());
         else type.Client = App.Resources.Insert(new NetInput<TCommand>());
         InputTypes.Add(type);
     }
+
+    /// <summary>
+    /// The input command of type <typeparamref name="TCommand"/> that drives <paramref name="entity"/> on the fixed
+    /// tick being simulated, so gameplay shared by server and client reads input the same way on both sides. On the
+    /// server it is <see cref="ServerInputs{TCommand}.TryGet(Entity, out TCommand)"/> (the command of the entity's
+    /// <see cref="NetOwner"/>). On a client it is this client's own command, <see cref="NetInput{TCommand}.Current"/>,
+    /// for entities it owns (<see cref="LocallyOwned"/>), including the recorded past commands while prediction
+    /// replays ticks; false for any other entity.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TCommand"/> isn't a registered input.</exception>
+    public bool TryGetCommand<TCommand>(Entity entity, out TCommand command) where TCommand : unmanaged
+    {
+        foreach (var t in InputTypes)
+            if (t is InputType<TCommand> typed)
+                return typed.TryGetCommand(entity, out command);
+        throw new InvalidOperationException($"{typeof(TCommand).Name} isn't a registered input; call RegisterInput<{typeof(TCommand).Name}>() first.");
+    }
+
+    /// <summary>
+    /// Adds a <see cref="Phase.FixedUpdate"/> gameplay system that client-side prediction re-runs (see
+    /// <see cref="Predicted"/>). On the server it is an ordinary fixed system. On a client, a
+    /// <see cref="QuerySystem{T1}"/> is restricted to entities tagged <see cref="Predicted"/>, and the system runs
+    /// every fixed tick and again for each tick replayed after a correction. Call it from shared code on both sides.
+    /// </summary>
+    /// <remarks>
+    /// Systems added this way should touch only the predicted entities' own components (other entities aren't rewound,
+    /// so changing them would apply twice on a replay), read input through <see cref="TryGetCommand{TCommand}"/>,
+    /// and use <see cref="GameSystem"/>'s <c>Delta</c>. A plain <see cref="GameSystem"/> isn't filtered: it must pick
+    /// out predicted entities itself (<c>World.Query&lt;...&gt;().WithTag&lt;Predicted&gt;()</c>). Replays run the
+    /// systems in their fixed-update order.
+    /// </remarks>
+    /// <param name="system">The system; it can be added only once.</param>
+    /// <param name="order">Its place in <see cref="Phase.FixedUpdate"/> (<see cref="SystemOrder"/>).</param>
+    public void AddPredictedSystem(GameSystem system, int order = SystemOrder.Default)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        App.AddSystem(Phase.FixedUpdate, system, order);
+        OnPredictedSystemAdded(system);
+    }
+
+    /// <summary>Input commands recorded per type: enough for redundancy on a server, the prediction history on a client.</summary>
+    private protected virtual int InputHistoryTicks => 16;
+
+    /// <summary>The client restricts and records predicted systems; the server runs them as they are.</summary>
+    private protected virtual void OnPredictedSystemAdded(GameSystem system) { }
 
     /// <summary>Traffic statistics, updated once per second.</summary>
     public NetStats Stats { get; } = new();
@@ -187,10 +237,11 @@ public abstract class NetEndpoint
         Stats.InputRepeatsPerSecond = (InputRepeatTotal - _lastRepeats) / dt;
         Stats.InputSkipsPerSecond = (InputSkipTotal - _lastSkips) / dt;
         Stats.ExtrapolatedFramesPerSecond = (ExtrapolatedTotal - _lastExtrapolated) / dt;
+        Stats.PredictionCorrectionsPerSecond = (CorrectionTotal - _lastCorrections) / dt;
         Stats.ReplicatedEntities = entities;
         (_bytesIn, _bytesOut, _packetsIn, _packetsOut) = (bytesIn, bytesOut, packetsIn, packetsOut);
-        (_lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated) =
-            (SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal);
+        (_lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated, _lastCorrections) =
+            (SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal, CorrectionTotal);
         _statsAt = now;
     }
 

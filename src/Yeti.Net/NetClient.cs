@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using LiteNetLib;
 using Microsoft.Extensions.Logging;
 
@@ -49,8 +49,14 @@ public enum NetClientState : byte
 /// then interpolated at <see cref="RenderTick"/> (lerp, shortest-path angle, slerp), extrapolated for up to
 /// <see cref="NetClientConfig.MaxExtrapolation"/> when snapshots are late, and snapped across jumps longer than
 /// <see cref="NetClientConfig.SnapDistance"/>. The transform and its <c>PreviousTransform2D/3D</c> are both set,
-/// like <c>Teleport</c>, so <c>RenderMatrix</c> shows exactly the interpolated value. Owned entities are interpolated
-/// too (no prediction yet). On disconnect all mirrors are deleted.
+/// like <c>Teleport</c>, so <c>RenderMatrix</c> shows exactly the interpolated value. On disconnect all mirrors are
+/// deleted.
+/// </para>
+/// <para>
+/// <b>Prediction.</b> Mirrors tagged <see cref="Predicted"/> (e.g. the player's own, with
+/// <see cref="NetClientConfig.PredictOwned"/>) aren't interpolated: the client simulates them every fixed tick with the
+/// systems added through <see cref="NetEndpoint.AddPredictedSystem"/> and its own input commands, records the result,
+/// and reconciles with the server's state as snapshots arrive (see <see cref="Predicted"/>).
 /// </para>
 /// </remarks>
 public sealed class NetClient : NetEndpoint
@@ -70,6 +76,7 @@ public sealed class NetClient : NetEndpoint
     private double _lastPongServerTime = -1;
     private double _lastPongReceivedAt;
     private readonly ClientReplicator _replicator;
+    private readonly List<GameSystem> _predictedSystems = new();
     private uint _lastAckSent;
     private double _renderLag = -1;
     private double _lastRenderClock;
@@ -87,7 +94,7 @@ public sealed class NetClient : NetEndpoint
         _net = new ClientTransport(this);
         _tick = new TickEstimator(FixedHz);
         app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
-        _replicator = new ClientReplicator(this, app.World, assets, config);
+        _replicator = new ClientReplicator(this, app.World, assets, config, _predictedSystems);
         if (!string.IsNullOrEmpty(config.Address))
             Connect(config.Address, config.Port);
     }
@@ -133,6 +140,13 @@ public sealed class NetClient : NetEndpoint
     /// instead of extrapolating whatever the latency. Updated once per frame in <see cref="Phase.PreUpdate"/>.
     /// </summary>
     public double RenderTick { get; private set; }
+
+    /// <summary>
+    /// The newest of this client's input ticks (its <see cref="Time.FixedTick"/> when the command was sent) that the
+    /// server had applied in the latest snapshot; 0 before the first. <c>Time.FixedTick − AcknowledgedInputTick</c> is
+    /// how many ticks prediction runs ahead of the server.
+    /// </summary>
+    public long AcknowledgedInputTick => _replicator.AckedInputTick;
 
     /// <summary>Whether <see cref="ServerTick"/> has an estimate (the first pong arrived on this connection).</summary>
     public bool IsServerTickSynced => _tick.Synced;
@@ -265,6 +279,9 @@ public sealed class NetClient : NetEndpoint
         NetLimits.ValidateReliableBytes(_config.MaxReliableMessageBytes, nameof(_config.MaxReliableMessageBytes));
         if (_config.SimulateLatencyMs < 0) throw new ArgumentOutOfRangeException(nameof(_config.SimulateLatencyMs));
         if (_config.SimulatePacketLoss is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(_config.SimulatePacketLoss), "Must be 0–1.");
+        if (!(_config.PredictionTolerance >= 0) || !float.IsFinite(_config.PredictionTolerance)) throw new ArgumentOutOfRangeException(nameof(_config.PredictionTolerance));
+        if (_config.PredictionHistory is < 16 or > 4096) throw new ArgumentOutOfRangeException(nameof(_config.PredictionHistory), "Must be 16–4096.");
+        if (!(_config.PredictionSmoothing >= 0) || !double.IsFinite(_config.PredictionSmoothing)) throw new ArgumentOutOfRangeException(nameof(_config.PredictionSmoothing));
         Wire.ValidateGameId(_config.GameId, nameof(_config.GameId));
     }
 
@@ -316,6 +333,7 @@ public sealed class NetClient : NetEndpoint
         SnapshotCount = _replicator.SnapshotsCompleted;
         SnapshotByteTotal = _replicator.SnapshotBytes;
         ExtrapolatedTotal = _replicator.ExtrapolatedFrames;
+        CorrectionTotal = _replicator.PredictionCorrections;
         Stats.LastSnapshotBytes = _replicator.LastSnapshotBytes;
         _net.GetTraffic(out var bytesIn, out var bytesOut, out var packetsIn, out var packetsOut);
         UpdateStats(bytesIn, bytesOut, packetsIn, packetsOut, _replicator.MirrorCount);
@@ -335,6 +353,9 @@ public sealed class NetClient : NetEndpoint
         {
             Log.LogWarning("Dropped a malformed snapshot: {Error}", e.Message);
         }
+        if (State == NetClientState.Connected)
+            _replicator.Reconcile((uint)App.Time.FixedTick, (float)App.Time.FixedDelta, _config.PredictionTolerance,
+                _config.SnapDistance, _config.PredictionSmoothing > 0);
         if (!_tick.Synced) return;
         // The lag behind ServerTick follows Rtt, slewed like ServerTick itself (at most 5% of real time) so render
         // time never jumps or runs backwards while the RTT estimate settles or drifts.
@@ -356,10 +377,10 @@ public sealed class NetClient : NetEndpoint
         _replicator.Interpolate(RenderTick, _config.MaxExtrapolation * FixedHz, _config.SnapDistance);
     }
 
-    /// <summary>FixedUpdate, last: stamps and sends this tick's input commands.</summary>
+    /// <summary>FixedUpdate, last: stamps and sends this tick's input commands and records the predicted state.</summary>
     internal void SendInputs()
     {
-        if (State != NetClientState.Connected || _peer == null || InputTypes.Count == 0) return;
+        if (State != NetClientState.Connected || _peer == null) return;
         var tick = (uint)App.Time.FixedTick;
         foreach (var t in InputTypes)
         {
@@ -367,6 +388,21 @@ public sealed class NetClient : NetEndpoint
             t.WritePacket(tick, SendBuffer, _config.InputRedundancy);
             _net.Send(_peer, SendBuffer, Delivery.Unreliable);
         }
+        _replicator.SavePredicted(tick);
+    }
+
+    /// <summary>PostUpdate, after transform propagation: fades prediction corrections out of <c>RenderMatrix</c>.</summary>
+    internal void SmoothCorrections() => _replicator.SmoothCorrections((float)App.Time.Delta, _config.PredictionSmoothing);
+
+    private protected override int InputHistoryTicks => _config.PredictionHistory;
+
+    private protected override void OnPredictedSystemAdded(GameSystem system)
+    {
+        system.RequireTag<Predicted>();
+        // Replays run in fixed-update order: by order, then insertion (the phase's own stable sort).
+        var at = _predictedSystems.Count;
+        while (at > 0 && _predictedSystems[at - 1].Order > system.Order) at--;
+        _predictedSystems.Insert(at, system);
     }
 
     internal override void Shutdown()

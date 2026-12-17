@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using Friflo.Engine.ECS;
 using Yeti.Assets;
 using FTags = Friflo.Engine.ECS.Tags;
@@ -82,9 +82,10 @@ internal sealed class ClientReplication
 internal sealed class ServerReplicator
 {
     public const int HistorySize = 32;
-    private const int HeaderSize = 26;
-    private const int HiOffset = 22;
-    private const int CountOffset = 16;
+    // Part header: id u16, seq u32, baseline distance u8 (0 = none), tick u32, part index u16, part count u16,
+    // lo u32, hi u32, the client's applied input tick u32.
+    private const int CountOffset = 13;
+    private const int HiOffset = 19;
 
     private readonly NetEndpoint _endpoint;
     private readonly World _world;
@@ -94,6 +95,7 @@ internal sealed class ServerReplicator
     private readonly SnapshotState[] _history = new SnapshotState[HistorySize];
     private readonly StringTable _strings = new();
     private readonly ByteBuffer _entry = new();
+    private readonly ByteBuffer _delta = new();
     private readonly List<ByteBuffer> _parts = new();
     private readonly FieldWriter _writer;
     private uint _seq;
@@ -182,9 +184,15 @@ internal sealed class ServerReplicator
 
     /// <summary>
     /// Encodes the current snapshot for one client into MTU-sized parts, returning how many. The parts are the first
-    /// buffers of <see cref="Parts"/> (reused; valid until the next call).
+    /// buffers of <see cref="Parts"/> (reused; valid until the next call). <paramref name="inputTick"/> is the client
+    /// tick of the newest input command of this client the server has applied (client prediction compares against it).
     /// </summary>
-    public int Encode(ClientReplication client, int maxPartSize)
+    /// <remarks>
+    /// Each entry starts with one varint: the NetId's distance from the previous entry (or the part's <c>lo</c>)
+    /// shifted left by 2, plus the <see cref="EntryKind"/>. Slot payloads carry a varint length. A changed component
+    /// whose type has a flat field layout is sent as a per-field delta against the baseline (<see cref="AtomDelta"/>).
+    /// </remarks>
+    public int Encode(ClientReplication client, int maxPartSize, uint inputTick)
     {
         if (client.FirstSeq == 0) client.FirstSeq = _seq;
         var current = _history[_seq % HistorySize];
@@ -197,9 +205,10 @@ internal sealed class ServerReplicator
 
         foreach (var p in _parts) p.Reset();
         var partCount = 0;
-        var part = StartPart(ref partCount, current, baseline, lo: 0);
+        var part = StartPart(ref partCount, current, baseline, lo: 0, inputTick);
         WriteStringDefinitions(part, client, current.Seq, maxPartSize / 2);
         var entriesInPart = 0;
+        uint previous = 0;
 
         int ci = 0, bi = 0;
         var baseCount = baseline?.Count ?? 0;
@@ -207,33 +216,38 @@ internal sealed class ServerReplicator
         {
             _entry.Reset();
             uint id;
+            byte kind;
             if (bi >= baseCount || (ci < current.Count && current.Records[ci].NetId < baseline!.Records[bi].NetId))
             {
                 ref var r = ref current.Records[ci++];
                 id = r.NetId;
+                kind = EntryKind.Spawn;
                 WriteSpawn(current, r);
             }
             else if (ci >= current.Count || baseline!.Records[bi].NetId < current.Records[ci].NetId)
             {
                 id = baseline!.Records[bi++].NetId;
-                Varint.Write(_entry, id);
-                _entry.Reserve(1)[0] = EntryKind.Despawn;
+                kind = EntryKind.Despawn;
             }
             else
             {
                 ref var r = ref current.Records[ci++];
                 ref var b = ref baseline.Records[bi++];
                 id = r.NetId;
-                if (!WriteUpdate(current, r, baseline, b)) continue; // unchanged
+                kind = WriteUpdate(current, r, baseline, b);
+                if (kind == EntryKind.None) continue; // unchanged
             }
 
-            if (entriesInPart > 0 && part.Length + _entry.Length > maxPartSize)
+            if (entriesInPart > 0 && part.Length + _entry.Length + 5 > maxPartSize)
             {
                 FinishPart(part, hi: id);
-                part = StartPart(ref partCount, current, baseline, lo: id);
+                part = StartPart(ref partCount, current, baseline, lo: id, inputTick);
                 part.Reserve(2).Clear(); // no string definitions: they ride in part 0
                 entriesInPart = 0;
+                previous = id;
             }
+            Varint.Write(part, ((ulong)(id - previous) << 2) | kind);
+            previous = id;
             _entry.Span.CopyTo(part.Reserve(_entry.Length));
             entriesInPart++;
         }
@@ -244,7 +258,7 @@ internal sealed class ServerReplicator
         return partCount;
     }
 
-    private ByteBuffer StartPart(ref int partCount, SnapshotState current, SnapshotState? baseline, uint lo)
+    private ByteBuffer StartPart(ref int partCount, SnapshotState current, SnapshotState? baseline, uint lo, uint inputTick)
     {
         if (partCount == _parts.Count) _parts.Add(new ByteBuffer());
         var part = _parts[partCount];
@@ -252,12 +266,13 @@ internal sealed class ServerReplicator
         var w = new NetWriter(part);
         w.Write(Wire.Snapshot);
         w.Write(current.Seq);
-        w.Write(baseline?.Seq ?? 0u);
+        w.Write((byte)(baseline == null ? 0 : current.Seq - baseline.Seq)); // < HistorySize
         w.Write(current.Tick);
         w.Write((ushort)partCount); // part index
         w.Write((ushort)0);         // part count, patched
         w.Write(lo);
         w.Write(0u);                // hi, patched
+        w.Write(inputTick);
         partCount++;
         return part;
     }
@@ -282,16 +297,26 @@ internal sealed class ServerReplicator
         BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(part.Data, countAt, 2), count);
     }
 
+    /// <summary>A spawn: the slot mask, then every slot as a varint length and its bytes.</summary>
     private void WriteSpawn(SnapshotState state, in EntityRecord r)
     {
-        Varint.Write(_entry, r.NetId);
-        _entry.Reserve(1)[0] = EntryKind.Spawn;
         Varint.Write(_entry, r.Mask);
-        state.Block(r).CopyTo(_entry.Reserve(r.Length));
+        var block = state.Block(r);
+        var pos = 0;
+        for (var m = r.Mask; m != 0; m &= m - 1)
+        {
+            var len = BinaryPrimitives.ReadUInt16LittleEndian(block.Slice(pos, 2));
+            Varint.Write(_entry, len);
+            block.Slice(pos + 2, len).CopyTo(_entry.Reserve(len));
+            pos += 2 + len;
+        }
     }
 
-    /// <summary>Writes an update entry; returns false (writing nothing) if nothing changed.</summary>
-    private bool WriteUpdate(SnapshotState state, in EntityRecord r, SnapshotState baseline, in EntityRecord b)
+    /// <summary>
+    /// Writes an update entry's body and returns its kind, or <see cref="EntryKind.None"/> (writing nothing) if
+    /// nothing changed.
+    /// </summary>
+    private byte WriteUpdate(SnapshotState state, in EntityRecord r, SnapshotState baseline, in EntityRecord b)
     {
         var block = state.Block(r);
         var baseBlock = baseline.Block(b);
@@ -304,24 +329,46 @@ internal sealed class ServerReplicator
                 changed |= 1UL << slot;
         }
         var removed = b.Mask & ~r.Mask;
-        if (changed == 0 && removed == 0) return false;
+        if (changed == 0 && removed == 0) return EntryKind.None;
 
-        Varint.Write(_entry, r.NetId);
-        _entry.Reserve(1)[0] = EntryKind.Update;
         Varint.Write(_entry, changed);
-        Varint.Write(_entry, removed);
+        if (removed != 0) Varint.Write(_entry, removed);
+        var types = _endpoint.ReplicatedTypes;
         for (var m = changed; m != 0; m &= m - 1)
         {
-            Slots.TryGet(r.Mask, block, System.Numerics.BitOperations.TrailingZeroCount(m), out var bytes);
-            Slots.Write(_entry, bytes);
+            var slot = System.Numerics.BitOperations.TrailingZeroCount(m);
+            Slots.TryGet(r.Mask, block, slot, out var bytes);
+            var atoms = slot >= SnapshotState.FirstTypeSlot ? types[slot - SnapshotState.FirstTypeSlot].Atoms : null;
+            if (atoms != null && Slots.TryGet(b.Mask, baseBlock, slot, out var before))
+            {
+                _delta.Reset();
+                AtomDelta.Write(atoms, before, bytes, _delta);
+                Varint.Write(_entry, (uint)_delta.Length);
+                _delta.Span.CopyTo(_entry.Reserve(_delta.Length));
+            }
+            else
+            {
+                Varint.Write(_entry, (uint)bytes.Length);
+                bytes.CopyTo(_entry.Reserve(bytes.Length));
+            }
         }
-        return true;
+        return removed != 0 ? EntryKind.UpdateRemoved : EntryKind.Update;
     }
 }
 
+/// <summary>Snapshot entry kinds, the low 2 bits of an entry's header varint.</summary>
 internal static class EntryKind
 {
     public const byte Spawn = 0;
+
+    /// <summary>Changed slots only.</summary>
     public const byte Update = 1;
+
     public const byte Despawn = 2;
+
+    /// <summary>Changed slots plus a mask of removed ones.</summary>
+    public const byte UpdateRemoved = 3;
+
+    /// <summary>Not on the wire: an unchanged entity, which writes no entry.</summary>
+    public const byte None = 255;
 }

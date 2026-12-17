@@ -1,4 +1,4 @@
-﻿using Yeti.Systems;
+using Yeti.Systems;
 
 namespace Yeti.Net;
 
@@ -81,6 +81,7 @@ public sealed class NetClientPlugin : IPlugin
         app.AddSystem(Phase.First, new NetReceiveSystem(client), SystemOrder.Engine);
         app.AddSystem(Phase.PreUpdate, new ActionSystem(client.ApplySnapshots), SystemOrder.Engine);
         app.AddSystem(Phase.FixedUpdate, new ActionSystem(client.SendInputs), SystemOrder.Final);
+        app.AddSystem(Phase.PostUpdate, new ActionSystem(client.SmoothCorrections), SystemOrder.Engine + 1); // after propagation
         app.AddSystem(Phase.PostUpdate, new NetSendSystem(client), SystemOrder.Final);
         app.OnShutdown(_ => client.Shutdown());
     }

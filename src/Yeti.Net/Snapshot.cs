@@ -1,4 +1,4 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
 using System.Numerics;
 
 namespace Yeti.Net;
@@ -106,20 +106,6 @@ internal static class Slots
         return false;
     }
 
-    /// <summary>The byte length of a block with <paramref name="mask"/> starting at <paramref name="data"/>[0].</summary>
-    public static int BlockLength(ulong mask, ReadOnlySpan<byte> data)
-    {
-        var pos = 0;
-        for (var m = mask; m != 0; m &= m - 1)
-        {
-            if (data.Length - pos < 2) throw new InvalidDataException("Snapshot entity block ended early.");
-            var len = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(pos, 2));
-            pos += 2 + len;
-            if (pos > data.Length) throw new InvalidDataException("Snapshot entity block ended early.");
-        }
-        return pos;
-    }
-
     /// <summary>Starts a slot: reserves its length prefix. Finish with <see cref="End"/>.</summary>
     public static int Begin(ByteBuffer buffer)
     {
@@ -148,39 +134,102 @@ internal abstract class ReplicatedType
     public int Slot;
     public abstract Type Type { get; }
     public abstract string Signature { get; }
+
+    /// <summary>The field layout for per-field deltas, or null to send changed values whole.</summary>
+    public abstract Atom[]? Atoms { get; }
+
     public abstract bool TryWrite(Entity entity, FieldWriter writer);
     public abstract void Apply(Entity entity, FieldReader reader);
     public abstract void Remove(Entity entity);
+    public abstract bool IsPresent(Entity entity);
+
+    /// <summary>Client prediction: a ring of this component's value per predicted tick, for one entity.</summary>
+    public abstract PredictionRing CreateRing(int size);
 }
 
-internal sealed class ReplicatedType<T> : ReplicatedType where T : struct, IComponent
+/// <summary>One component type's predicted values of one entity, indexed by tick modulo the ring size.</summary>
+internal abstract class PredictionRing
 {
+    public abstract void Save(Entity entity, int index);
+    public abstract void Restore(Entity entity, int index);
+
+    /// <summary>
+    /// Whether the value saved at <paramref name="index"/> agrees with the server's (read from
+    /// <paramref name="server"/>, or null when the server's entity lacks the component) within the tolerance.
+    /// </summary>
+    public abstract bool Matches(int index, FieldReader? server, float tolerance);
+}
+
+internal sealed class ReplicatedType<T>(NetPrecision precision) : ReplicatedType where T : struct, IComponent
+{
+    private readonly ComponentCodec<T> _codec = ComponentCodec<T>.For(precision);
+
     public override Type Type => typeof(T);
 
-    public override string Signature => "repl:" + ComponentCodec<T>.Signature;
+    public override string Signature => "repl:" + _codec.Signature;
+
+    public override Atom[]? Atoms => _codec.Atoms;
 
     public override bool TryWrite(Entity entity, FieldWriter writer)
     {
         if (!entity.Has<T>()) return false;
-        ComponentCodec<T>.Write(ref entity.Get<T>(), writer);
+        _codec.Write(ref entity.Get<T>(), writer);
         return true;
     }
 
-    public static void Decode(FieldReader reader, ref T value) => ComponentCodec<T>.Read(ref value, reader);
+    public void Decode(FieldReader reader, ref T value) => _codec.Read(ref value, reader);
 
     public override void Apply(Entity entity, FieldReader reader)
     {
         if (entity.Has<T>())
         {
-            ComponentCodec<T>.Read(ref entity.Get<T>(), reader);
+            _codec.Read(ref entity.Get<T>(), reader);
             return;
         }
         var value = new T();
-        ComponentCodec<T>.Read(ref value, reader);
+        _codec.Read(ref value, reader);
         entity.Add(value);
     }
 
     public override void Remove(Entity entity) => entity.Remove<T>();
+
+    public override bool IsPresent(Entity entity) => entity.Has<T>();
+
+    public override PredictionRing CreateRing(int size) => new Ring(_codec, size);
+
+    private sealed class Ring(ComponentCodec<T> codec, int size) : PredictionRing
+    {
+        private readonly T[] _values = new T[size];
+        private readonly bool[] _present = new bool[size];
+
+        public override void Save(Entity entity, int index)
+        {
+            _present[index] = entity.Has<T>();
+            if (_present[index]) _values[index] = entity.Get<T>();
+        }
+
+        public override void Restore(Entity entity, int index)
+        {
+            if (_present[index])
+            {
+                if (entity.Has<T>()) entity.Get<T>() = _values[index];
+                else entity.Add(_values[index]);
+            }
+            else if (entity.Has<T>())
+            {
+                entity.Remove<T>();
+            }
+        }
+
+        public override bool Matches(int index, FieldReader? server, float tolerance)
+        {
+            if (server == null) return !_present[index];
+            if (!_present[index]) return false;
+            var value = new T();
+            codec.Read(ref value, server);
+            return codec.Near(ref _values[index], ref value, tolerance);
+        }
+    }
 }
 
 /// <summary>
