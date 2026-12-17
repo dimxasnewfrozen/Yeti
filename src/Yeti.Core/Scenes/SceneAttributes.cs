@@ -27,7 +27,7 @@ public sealed class TransientAttribute : Attribute
 /// <summary>
 /// Saves a component's presence but not its fields, which are runtime state. Engine-internal: used for the
 /// interpolation opt-in components (<see cref="Transforms.PreviousTransform2D"/>/<see cref="Transforms.PreviousTransform3D"/>),
-/// which <see cref="Scenes.Spawn"/> resets to the spawned transform.
+/// which <see cref="Scenes.Spawn(SceneHandle, World, Entity)"/> resets to the spawned transform.
 /// </summary>
 [AttributeUsage(AttributeTargets.Struct, Inherited = false)]
 internal sealed class SceneMarkerAttribute : Attribute

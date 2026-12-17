@@ -3,7 +3,7 @@ namespace Yeti.Assets;
 /// <summary>
 /// Loads one kind of asset for the <see cref="AssetServer"/>, in two stages: <see cref="LoadOnWorker"/> reads and
 /// decodes the file on a thread-pool worker, then <see cref="FinishOnMainThread"/> does main-thread-only work such as
-/// a GPU upload. Register it with <see cref="AssetServer.Register{TAsset}"/>.
+/// a GPU upload. Register it with <see cref="AssetServer.Register{TAsset}(IAssetLoader{TAsset})"/>.
 /// </summary>
 /// <typeparam name="TAsset">The loaded asset. A class, because the server swaps instances in and out on hot reload;
 /// engine packages usually keep it internal and give games a handle struct instead.</typeparam>
@@ -47,25 +47,44 @@ public interface IAssetLoader<TAsset> where TAsset : class
     void Unload(TAsset asset) { }
 }
 
-/// <summary>What a loader gets for one load: the file to read, and a place to declare dependencies.</summary>
-/// <remarks>Used by one load only, from one thread at a time; it is not thread-safe.</remarks>
+/// <summary>
+/// What a loader gets for one load: the file to read, a way to read the files next to it, and a place to declare
+/// dependencies.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Reading.</b> Loaders read only through this context (<see cref="ReadAllBytes()"/>, <see cref="OpenRead()"/>,
+/// <see cref="ReadAllBytes(string)"/>, <see cref="OpenRead(string)"/>, <see cref="Exists"/>), never with
+/// <c>File.*</c> or a native library's own file loading, so assets load the same from the disk, a packed archive or a
+/// game's own <see cref="IFileProvider"/> (<see cref="AssetConfig.Files"/>). A native decoder that only takes a file
+/// name gets the bytes from <see cref="ReadAllBytes()"/> and its from-memory entry point instead.
+/// </para>
+/// <para>Used by one load only, from one thread at a time; it is not thread-safe.</para>
+/// </remarks>
 public sealed class AssetLoadContext
 {
     private readonly List<string> _dependencies = [];
 
-    internal AssetLoadContext(string path, bool isReload)
+    internal AssetLoadContext(string path, bool isReload, IFileProvider? files = null)
     {
+        Files = files ?? DiskFileProvider.Instance;
         Path = path;
         IsVirtual = AssetServer.IsVirtualPath(path);
         Directory = IsVirtual ? "" : System.IO.Path.GetDirectoryName(path) ?? "";
         IsReload = isReload;
     }
 
-    /// <summary>The asset's absolute file path, in the platform's own form. Pass it to file APIs.</summary>
+    /// <summary>
+    /// The asset's absolute file path, in the platform's own form: its name in <see cref="Files"/>. Read it with the
+    /// context's methods rather than file APIs, and use it for messages and for format detection.
+    /// </summary>
     public string Path { get; }
 
-    /// <summary>The directory holding the asset file.</summary>
+    /// <summary>The directory holding the asset file. Relative paths given to this context resolve against it.</summary>
     public string Directory { get; }
+
+    /// <summary>The provider this load reads from (<see cref="AssetServer.Files"/>).</summary>
+    public IFileProvider Files { get; }
 
     /// <summary>
     /// True for a virtual path (<see cref="AssetServer.VirtualScheme"/>): the loader builds the asset from
@@ -83,24 +102,53 @@ public sealed class AssetLoadContext
     /// </summary>
     public bool IsSynchronous { get; internal set; }
 
-    /// <summary>Reads the whole asset file.</summary>
+    /// <summary>Reads the whole asset file from <see cref="Files"/>.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    public byte[] ReadAllBytes() => IsVirtual ? throw new InvalidOperationException($"'{Path}' is a virtual asset path; there is no file to read.") : File.ReadAllBytes(Path);
+    /// <exception cref="InvalidOperationException">The path is virtual; there is no file.</exception>
+    public byte[] ReadAllBytes() => IsVirtual ? throw NoFile() : Files.ReadAllBytes(Path);
 
-    /// <summary>Opens the asset file for reading. Dispose the stream.</summary>
+    /// <summary>Opens the asset file from <see cref="Files"/> for reading. Dispose the stream.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    public Stream OpenRead() => IsVirtual ? throw new InvalidOperationException($"'{Path}' is a virtual asset path; there is no file to read.") : File.OpenRead(Path);
+    /// <exception cref="InvalidOperationException">The path is virtual; there is no file.</exception>
+    public Stream OpenRead() => IsVirtual ? throw NoFile() : Files.OpenRead(Path);
+
+    /// <summary>
+    /// Reads another file whole, e.g. a texture a model names, from <see cref="Files"/>. It does <b>not</b> declare a
+    /// dependency; call <see cref="Dependency"/> for files the asset is built from.
+    /// </summary>
+    /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    public byte[] ReadAllBytes(string path) => Files.ReadAllBytes(Resolve(path));
+
+    /// <summary>Opens another file for reading from <see cref="Files"/>; see <see cref="ReadAllBytes(string)"/>. Dispose the stream.</summary>
+    /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    public Stream OpenRead(string path) => Files.OpenRead(Resolve(path));
+
+    /// <summary>Whether a file exists in <see cref="Files"/>.</summary>
+    /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
+    public bool Exists(string path) => !string.IsNullOrEmpty(path) && Files.Exists(Resolve(path));
+
+    /// <summary>Resolves a path the way this context's methods do: absolute, relative to <see cref="Directory"/>.</summary>
+    /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
+    /// <returns>The absolute path, in the platform's own form.</returns>
+    public string Resolve(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return System.IO.Path.GetFullPath(path, IsVirtual ? AppContext.BaseDirectory : Directory);
+    }
+
+    private InvalidOperationException NoFile() => new($"'{Path}' is a virtual asset path; there is no file to read.");
 
     /// <summary>
     /// Declares that the asset is built from another file too (a map's tilesets, a model's textures). With hot reload
     /// on, a change to that file reloads this asset.
     /// </summary>
     /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
-    /// <returns>The dependency's absolute path, ready to open.</returns>
+    /// <returns>The dependency's absolute path, ready for <see cref="ReadAllBytes(string)"/> or <see cref="OpenRead(string)"/>.</returns>
     public string Dependency(string path)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        var full = System.IO.Path.GetFullPath(path, Directory);
+        var full = Resolve(path);
         _dependencies.Add(AssetServer.ToKey(full));
         return full;
     }

@@ -89,7 +89,7 @@ public abstract class NetEndpoint
     /// Opts component type <typeparamref name="T"/> into replication: entities tagged <see cref="Replicated"/> on the
     /// server send it to clients, delta-compressed. Fields follow the scene rules (public fields not marked
     /// <c>[Transient]</c>; primitives, enums, strings, vectors, quaternions, <c>Color</c>, <c>Entity</c>, asset handles,
-    /// nullables and plain structs of these). <c>Entity</c> fields travel as <see cref="NetId"/>s (the null entity if
+    /// nullables and plain structs of these; not the arrays, lists and converted values scenes also store). <c>Entity</c> fields travel as <see cref="NetId"/>s (the null entity if
     /// the target isn't replicated); asset handles travel as their path, sent once per client. Replicated
     /// <c>Transform2D</c>/<c>Transform3D</c> are interpolated on clients (see <see cref="NetClient"/>). Call it on
     /// both sides, in the same order as each other and with the same precision; the list is part of the handshake.
@@ -104,7 +104,11 @@ public abstract class NetEndpoint
     public void Replicate<T>(NetPrecision? precision = null) where T : struct, IComponent
     {
         EnsureCanReplicate<T>();
-        Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
+        var meta = Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
+        // Scenes also store arrays, lists and converter-written values; the field codec doesn't encode them.
+        if (Yeti.Scenes.SceneSchema.FindField(meta, static v => v.Kind is Yeti.Scenes.ValueKind.Array or Yeti.Scenes.ValueKind.List or Yeti.Scenes.ValueKind.Custom) is { } field)
+            throw new NotSupportedException(
+                $"Replicated field {field} is an array, a list or a converter-written value, which the field codec can't encode; replicate {typeof(T).Name} with Replicate<T>(writer, reader).");
         ReplicatedTypes.Add(new ReplicatedType<T>(precision ?? NetPrecision.Exact) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
     }
 

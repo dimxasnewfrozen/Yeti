@@ -1,6 +1,8 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Yeti.Assets;
 using FComponentTypes = Friflo.Engine.ECS.ComponentTypes;
 using FEntity = Friflo.Engine.ECS.Entity;
@@ -13,16 +15,42 @@ internal enum ValueKind
 {
     Bool, Byte, SByte, Int16, UInt16, Int32, UInt32, Int64, UInt64, Single, Double, Decimal, Char, String, Enum,
     Vector2, Vector3, Vector4, Quaternion, Color, Entity, AssetHandle, Struct, Nullable,
+    /// <summary>A <c>T[]</c> (one dimension) of a supported element type; <see cref="ValueMeta.Element"/>.</summary>
+    Array,
+    /// <summary>A <c>List&lt;T&gt;</c> of a supported element type; <see cref="ValueMeta.Element"/>.</summary>
+    List,
+    /// <summary>A type with a registered <see cref="ISceneValueConverter"/>; <see cref="ValueMeta.Converter"/>.</summary>
+    Custom,
 }
 
-/// <summary>Metadata for one value type: its kind and, for structs and nullables, what's inside.</summary>
+/// <summary>Metadata for one value type: its kind and, for structs, nullables and collections, what's inside.</summary>
 internal sealed class ValueMeta(ValueKind kind, Type type)
 {
     public readonly ValueKind Kind = kind;
     public readonly Type Type = type;
     public StructMeta? Struct;  // Struct
     public ValueMeta? Inner;    // Nullable
+    public ValueMeta? Element;  // Array, List
     public HandleOps? Handle;   // AssetHandle
+    public ISceneValueConverter? Converter; // Custom
+
+    /// <summary>Whether a copy of the value can share mutable state with the original (collections, converted values).</summary>
+    public bool NeedsCopy => Kind is ValueKind.Array or ValueKind.List or ValueKind.Custom
+                             || Struct is { NeedsCopy: true } || Inner is { NeedsCopy: true };
+}
+
+/// <summary>One step of a path into a component value: a field, or an element of an array or list.</summary>
+internal readonly record struct PathStep(FieldInfo? Field, int Index)
+{
+    public static implicit operator PathStep(FieldInfo field) => new(field, -1);
+
+    public object? Get(object container) => Field != null ? Field.GetValue(container) : ((IList)container)[Index];
+
+    public void Set(object container, object? value)
+    {
+        if (Field != null) Field.SetValue(container, value);
+        else ((IList)container)[Index] = value;
+    }
 }
 
 /// <summary>One serialized field.</summary>
@@ -39,6 +67,9 @@ internal sealed class StructMeta(Type type, FieldMeta[] fields)
     public readonly Type Type = type;
     public readonly FieldMeta[] Fields = fields;
     public readonly Dictionary<string, FieldMeta> ByName = fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
+
+    /// <summary>Whether a copy must be deep (some field holds a collection or a converted value).</summary>
+    public readonly bool NeedsCopy = fields.Any(f => f.Value.NeedsCopy);
 }
 
 /// <summary>Reads and builds <see cref="IAssetHandle{TSelf}"/> values without knowing their type statically.</summary>
@@ -86,6 +117,7 @@ internal static class SceneSchema
     private static readonly ConcurrentDictionary<Type, ValueMeta> Values = new();
     private static readonly HashSet<Assembly> Scanned = [];
     private static int _scannedAssemblyCount = -1;
+    [ThreadStatic] private static HashSet<Type>? _building; // structs being built on this thread, to catch recursion
 
     /// <summary>The component or tag saved as <paramref name="name"/>, or null if no loaded assembly has one.</summary>
     public static ComponentMeta? Find(string name)
@@ -168,15 +200,47 @@ internal static class SceneSchema
 
     /// <summary>The serialized fields of <paramref name="type"/>: public instance fields without <see cref="TransientAttribute"/>.</summary>
     /// <exception cref="NotSupportedException">A field has a type scenes can't store; the message names it.</exception>
-    public static StructMeta GetStruct(Type type) => Structs.GetOrAdd(type, static t =>
+    public static StructMeta GetStruct(Type type)
     {
-        var fields = t.GetFields(BindingFlags.Public | BindingFlags.Instance)
-            .Where(f => !f.IsDefined(typeof(TransientAttribute), false))
-            .OrderBy(f => f.MetadataToken) // declaration order, stable across runs
-            .Select(f => new FieldMeta(f, GetValue(f.FieldType, $"{t.FullName}.{f.Name}")))
-            .ToArray();
-        return new StructMeta(t, fields);
-    });
+        if (Structs.TryGetValue(type, out var cached)) return cached;
+        _building ??= [];
+        if (!_building.Add(type))
+            throw new NotSupportedException(
+                $"Scene type {type.FullName} contains itself (through an array or list); recursive types can't be saved. Mark the field [Transient] or use a converter.");
+        try
+        {
+            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance)
+                .Where(f => !f.IsDefined(typeof(TransientAttribute), false))
+                .OrderBy(f => f.MetadataToken) // declaration order, stable across runs
+                .Select(f => new FieldMeta(f, GetValue(f.FieldType, $"{type.FullName}.{f.Name}")))
+                .ToArray();
+            return Structs.GetOrAdd(type, new StructMeta(type, fields));
+        }
+        finally
+        {
+            _building.Remove(type);
+        }
+    }
+
+    /// <summary>Whether metadata for <paramref name="type"/> as a field value was already built (and cached).</summary>
+    internal static bool IsValueBuilt(Type type) => Values.ContainsKey(type) || Structs.ContainsKey(type);
+
+    /// <summary>
+    /// The first field, at any depth (inside structs, nullables and collection elements), whose value matches
+    /// <paramref name="match"/>, as "Type.Field"; null if none does. For packages that support only part of the rules.
+    /// </summary>
+    public static string? FindField(StructMeta meta, Func<ValueMeta, bool> match)
+    {
+        foreach (var f in meta.Fields)
+            if (Find(f.Value, match)) return $"{meta.Type.FullName}.{f.Name}";
+        return null;
+
+        static bool Find(ValueMeta v, Func<ValueMeta, bool> match) =>
+            match(v)
+            || v.Inner is { } inner && Find(inner, match)
+            || v.Element is { } element && Find(element, match)
+            || v.Struct is { } s && FindField(s, match) != null;
+    }
 
     private static ValueMeta GetValue(Type type, string where)
     {
@@ -187,6 +251,7 @@ internal static class SceneSchema
 
     private static ValueMeta BuildValue(Type type, string where)
     {
+        if (SceneValueConverters.Find(type) is { } converter) return new ValueMeta(ValueKind.Custom, type) { Converter = converter };
         if (type.IsEnum) return new ValueMeta(ValueKind.Enum, type);
         switch (Type.GetTypeCode(type))
         {
@@ -215,10 +280,15 @@ internal static class SceneSchema
         if (Nullable.GetUnderlyingType(type) is { } underlying)
         {
             var inner = GetValue(underlying, where);
-            if (inner.Kind is ValueKind.Entity or ValueKind.AssetHandle || inner.Struct is { } s && HasReferences(s))
+            if (HasReferences(inner))
                 throw Unsupported(where, type, "entity and asset references can't be nullable");
             return new(ValueKind.Nullable, type) { Inner = inner };
         }
+
+        if (type.IsSZArray)
+            return new(ValueKind.Array, type) { Element = GetValue(type.GetElementType()!, where + "[]") };
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+            return new(ValueKind.List, type) { Element = GetValue(type.GetGenericArguments()[0], where + "[]") };
 
         if (IsAssetHandle(type))
         {
@@ -230,16 +300,14 @@ internal static class SceneSchema
         if (type.IsValueType && !type.IsPrimitive && !type.IsPointer && !type.IsByRefLike && !type.IsGenericTypeDefinition)
             return new(ValueKind.Struct, type) { Struct = GetStruct(type) };
 
-        throw Unsupported(where, type, "scenes store primitives, enums, strings, vectors, quaternions, Color, Entity, asset handles, nullables and plain structs of these");
+        throw Unsupported(where, type, "scenes store primitives, enums, strings, vectors, quaternions, Color, Entity, asset handles, nullables, arrays and List<T> of these and plain structs of these, plus types with a registered SceneValueConverters converter");
     }
 
-    private static bool HasReferences(StructMeta s)
-    {
-        foreach (var f in s.Fields)
-            if (f.Value.Kind is ValueKind.Entity or ValueKind.AssetHandle || f.Value.Struct is { } inner && HasReferences(inner))
-                return true;
-        return false;
-    }
+    private static bool HasReferences(ValueMeta v) =>
+        v.Kind is ValueKind.Entity or ValueKind.AssetHandle
+        || v.Struct is { } s && s.Fields.Any(f => HasReferences(f.Value))
+        || v.Element is { } e && HasReferences(e)
+        || v.Inner is { } i && HasReferences(i);
 
     private static bool IsAssetHandle(Type type)
     {
@@ -254,6 +322,72 @@ internal static class SceneSchema
 
     private static NotSupportedException Unsupported(string where, Type type, string why) =>
         new($"Scene field {where} has unsupported type {type.FullName}: {why}. Mark it [Transient] to skip it.");
+
+    /// <summary>
+    /// Sets the value at <paramref name="path"/>[<paramref name="index"/>..] inside a boxed struct, through fields and
+    /// array or list elements, copying nested structs back out.
+    /// </summary>
+    public static void SetPath(object box, PathStep[] path, int index, object? value)
+    {
+        var step = path[index];
+        if (index == path.Length - 1)
+        {
+            step.Set(box, value);
+            return;
+        }
+        var nested = step.Get(box)!; // a boxed copy of a nested struct, or the collection itself
+        SetPath(nested, path, index + 1, value);
+        step.Set(box, nested);
+    }
+
+    /// <summary>
+    /// A copy of a boxed <paramref name="meta"/> struct that shares no mutable state with it: collections are copied
+    /// element by element and converted values through <see cref="ISceneValueConverter.Copy"/>. A shallow box copy
+    /// when nothing needs more.
+    /// </summary>
+    public static object CopyStruct(StructMeta meta, object box)
+    {
+        var copy = RuntimeHelpers.GetObjectValue(box)!;
+        if (!meta.NeedsCopy) return copy;
+        foreach (var f in meta.Fields)
+            if (f.Value.NeedsCopy)
+                f.Field.SetValue(copy, CopyValue(f.Value, f.Field.GetValue(copy)));
+        return copy;
+    }
+
+    /// <summary>A copy of one value that shares no mutable state with it (see <see cref="CopyStruct"/>).</summary>
+    public static object? CopyValue(ValueMeta meta, object? value)
+    {
+        if (value == null || !meta.NeedsCopy) return value;
+        switch (meta.Kind)
+        {
+            case ValueKind.Custom:
+                return meta.Converter!.Copy(value);
+            case ValueKind.Struct:
+                return CopyStruct(meta.Struct!, value);
+            case ValueKind.Nullable:
+                return CopyValue(meta.Inner!, value); // a boxed nullable is a boxed T
+            case ValueKind.Array:
+            {
+                var source = (Array)value;
+                var array = (Array)source.Clone();
+                if (meta.Element!.NeedsCopy)
+                    for (var i = 0; i < array.Length; i++)
+                        array.SetValue(CopyValue(meta.Element, array.GetValue(i)), i);
+                return array;
+            }
+            case ValueKind.List:
+            {
+                var source = (IList)value;
+                var list = (IList)Activator.CreateInstance(meta.Type, source.Count)!;
+                foreach (var item in source)
+                    list.Add(CopyValue(meta.Element!, item));
+                return list;
+            }
+            default:
+                return value;
+        }
+    }
 
     /// <summary>Sets the field at <paramref name="path"/>[<paramref name="index"/>..] inside a boxed struct, copying nested structs back out.</summary>
     public static void SetPath(object box, FieldInfo[] path, int index, object? value)

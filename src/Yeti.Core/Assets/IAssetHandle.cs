@@ -16,7 +16,7 @@ public interface IAssetHandle<TSelf> where TSelf : struct, IAssetHandle<TSelf>
     /// <summary>The <see cref="AssetServer"/> id this handle refers to; 0 or negative means none.</summary>
     int AssetId { get; }
 
-    /// <summary>The asset type its loader was registered with (<see cref="AssetServer.Register{TAsset}"/>).</summary>
+    /// <summary>The asset type its loader was registered with (<see cref="AssetServer.Register{TAsset}(IAssetLoader{TAsset})"/>).</summary>
     static abstract Type AssetType { get; }
 
     /// <summary>Builds a handle for an <see cref="AssetServer"/> id of <see cref="AssetType"/>.</summary>

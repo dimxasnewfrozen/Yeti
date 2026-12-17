@@ -1,7 +1,8 @@
 namespace Yeti.Transforms;
 
 /// <summary>
-/// Adds transform propagation and render interpolation.
+/// Adds transform propagation and render interpolation. <see cref="App"/> adds it automatically unless
+/// <see cref="AppConfig.DefaultPlugins"/> leaves it out.
 /// </summary>
 /// <remarks>
 /// Registers, in the order of the phase they belong to:

@@ -10,7 +10,7 @@ namespace Yeti.Persistence;
 
 /// <summary>A save slot, as listed by <see cref="SaveGames.List"/>.</summary>
 /// <param name="Name">The slot name.</param>
-/// <param name="SavedAt">When it was saved (from the file; its write time if the file is unreadable).</param>
+/// <param name="SavedAt">When it was saved (from the save; the storage's write time if the save is unreadable).</param>
 /// <param name="Version">The save's data version, or 0 if the file is unreadable.</param>
 public readonly record struct SaveSlotInfo(string Name, DateTimeOffset SavedAt, int Version);
 
@@ -20,9 +20,12 @@ public readonly record struct SaveSlotInfo(string Name, DateTimeOffset SavedAt, 
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Where.</b> Slot <c>name</c> is the file <c>&lt;DataDirectory&gt;/saves/name.json</c>. <see cref="DataDirectory"/>
-/// comes from <see cref="AppConfig.DataDirectory"/>, by default <c>ApplicationData/&lt;sanitised AppConfig.Name&gt;</c>
-/// (<c>%APPDATA%</c> on Windows, <c>~/.config</c> on Linux). Folders are created on the first save.
+/// <b>Where.</b> Slot <c>name</c> is stored under the key <c>saves/name.json</c> in <see cref="Storage"/>. By default
+/// that is a <see cref="FileSaveStorage"/>, so the file <c>&lt;DataDirectory&gt;/saves/name.json</c>, where
+/// <see cref="DataDirectory"/> comes from <see cref="AppConfig.DataDirectory"/>, by default
+/// <c>ApplicationData/&lt;sanitised AppConfig.Name&gt;</c> (<c>%APPDATA%</c> on Windows, <c>~/.config</c> on Linux).
+/// Folders are created on the first save. Set <see cref="AppConfig.SaveStorage"/> to keep saves elsewhere (cloud,
+/// encrypted, a console's save API); versioning, migration and the envelope stay the same.
 /// </para>
 /// <para>
 /// <b>Format.</b> An envelope around the game's object, serialized with System.Text.Json and <see cref="JsonOptions"/>
@@ -36,15 +39,16 @@ public readonly record struct SaveSlotInfo(string Name, DateTimeOffset SavedAt, 
 /// deserialized as it is. Saves from a newer version are refused.
 /// </para>
 /// <para>
-/// <b>Safety.</b> Writes are atomic: the file is written to <c>name.json.tmp</c>, flushed, then moved over the old one,
-/// so a crash leaves either the old or the new save. Slot names are validated (<see cref="IsValidSlotName"/>), so no
-/// name can reach outside the saves folder. Calls are synchronous file I/O on the calling thread; save at checkpoints,
+/// <b>Safety.</b> Writes are atomic where the storage can manage it; with files, the save is written to
+/// <c>name.json.tmp</c>, flushed, then moved over the old one, so a crash leaves either the old or the new save. Slot names are validated (<see cref="IsValidSlotName"/>), so no
+/// name can reach outside the saves folder. Calls are synchronous I/O on the calling thread; save at checkpoints,
 /// not every frame.
 /// </para>
 /// </remarks>
 public sealed class SaveGames
 {
     private const string Extension = ".json";
+    private const string SlotFolder = "saves";
     private const int MaxSlotLength = 64;
     private static readonly string[] ReservedNames =
         ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -58,19 +62,35 @@ public sealed class SaveGames
     /// <param name="game">The game name written to each save (normally <see cref="AppConfig.Name"/>).</param>
     /// <param name="log">Where warnings go; <c>null</c> discards them.</param>
     public SaveGames(string dataDirectory, string game, ILogger? log = null)
+        : this(new FileSaveStorage(dataDirectory ?? throw new ArgumentNullException(nameof(dataDirectory))), game, log)
     {
-        ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
-        DataDirectory = Path.GetFullPath(dataDirectory);
-        SlotDirectory = Path.Combine(DataDirectory, "saves");
+    }
+
+    /// <summary>Creates the resource on any <see cref="ISaveStorage"/>. Games get it from <see cref="App.Resources"/> instead.</summary>
+    /// <param name="storage">Where saves (and settings added with <see cref="PersistenceAppExtensions.AddSettings{T}"/>) are kept.</param>
+    /// <param name="game">The game name written to each save (normally <see cref="AppConfig.Name"/>).</param>
+    /// <param name="log">Where warnings go; <c>null</c> discards them.</param>
+    public SaveGames(ISaveStorage storage, string game, ILogger? log = null)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        Storage = storage;
+        DataDirectory = storage is FileSaveStorage files ? files.Root : "";
+        SlotDirectory = DataDirectory.Length > 0 ? Path.Combine(DataDirectory, SlotFolder) : "";
         Game = game ?? "";
         _log = log ?? NullLogger.Instance;
         JsonOptions = CreateJsonOptions();
     }
 
-    /// <summary>The per-user data folder: saves live in <see cref="SlotDirectory"/>, settings next to it.</summary>
+    /// <summary>Where saves are kept (see <see cref="AppConfig.SaveStorage"/>).</summary>
+    public ISaveStorage Storage { get; }
+
+    /// <summary>
+    /// The per-user data folder when <see cref="Storage"/> is a <see cref="FileSaveStorage"/> (its root): saves live
+    /// in <see cref="SlotDirectory"/>, settings next to it. Empty for other storage.
+    /// </summary>
     public string DataDirectory { get; }
 
-    /// <summary>The folder holding the slot files: <c>DataDirectory/saves</c>.</summary>
+    /// <summary>The folder holding the slot files, <c>DataDirectory/saves</c>; empty when <see cref="DataDirectory"/> is.</summary>
     public string SlotDirectory { get; }
 
     /// <summary>The game name written into each save. A save from another game still loads, with a warning.</summary>
@@ -123,11 +143,11 @@ public sealed class SaveGames
 
     /// <summary>Writes <paramref name="data"/> to <paramref name="slot"/>, replacing it atomically.</summary>
     /// <exception cref="ArgumentException">The slot name is invalid.</exception>
-    /// <exception cref="IOException">The file couldn't be written.</exception>
+    /// <exception cref="IOException">The save couldn't be written.</exception>
     /// <exception cref="NotSupportedException">System.Text.Json can't serialize <typeparamref name="T"/>.</exception>
     public void Save<T>(string slot, T data)
     {
-        var path = GetSlotPath(slot);
+        var key = GetSlotKey(slot);
         var envelope = new JsonObject
         {
             ["version"] = _version,
@@ -135,7 +155,7 @@ public sealed class SaveGames
             ["game"] = Game,
             ["data"] = JsonSerializer.SerializeToNode(data, JsonOptions),
         };
-        AtomicFile.Write(path, Encoding.UTF8.GetBytes(envelope.ToJsonString(JsonOptions)));
+        Storage.Write(key, Encoding.UTF8.GetBytes(envelope.ToJsonString(JsonOptions)));
     }
 
     /// <summary>
@@ -146,11 +166,11 @@ public sealed class SaveGames
     public bool TryLoad<T>(string slot, [NotNullWhen(true)] out T? data)
     {
         data = default;
-        var path = GetSlotPath(slot);
-        if (!File.Exists(path)) return false;
+        var key = GetSlotKey(slot);
         try
         {
-            if (JsonNode.Parse(File.ReadAllBytes(path)) is not JsonObject envelope)
+            if (!Storage.TryRead(key, out var bytes)) return false;
+            if (JsonNode.Parse(bytes) is not JsonObject envelope)
                 return Warn(slot, "it is not a JSON object");
             var version = envelope["version"]?.GetValue<int>() ?? 0;
             var node = envelope["data"];
@@ -190,32 +210,28 @@ public sealed class SaveGames
 
     /// <summary>Whether the slot has a save.</summary>
     /// <exception cref="ArgumentException">The slot name is invalid.</exception>
-    public bool Exists(string slot) => File.Exists(GetSlotPath(slot));
+    public bool Exists(string slot) => Storage.Exists(GetSlotKey(slot));
 
     /// <summary>Deletes the slot's save. Returns false if there was none.</summary>
     /// <exception cref="ArgumentException">The slot name is invalid.</exception>
-    public bool Delete(string slot)
-    {
-        var path = GetSlotPath(slot);
-        if (!File.Exists(path)) return false;
-        File.Delete(path);
-        return true;
-    }
+    public bool Delete(string slot) => Storage.Delete(GetSlotKey(slot));
 
-    /// <summary>Lists the saved slots, most recent first. Reads each file's header; call it for menus, not per frame.</summary>
+    /// <summary>Lists the saved slots, most recent first. Reads each save's header; call it for menus, not per frame.</summary>
     public IReadOnlyList<SaveSlotInfo> List()
     {
         var slots = new List<SaveSlotInfo>();
-        if (!Directory.Exists(SlotDirectory)) return slots;
-        foreach (var path in Directory.EnumerateFiles(SlotDirectory, "*" + Extension))
+        foreach (var key in Storage.List(SlotFolder))
         {
-            var name = Path.GetFileNameWithoutExtension(path);
+            if (!key.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)) continue;
+            var file = key[(key.LastIndexOf('/') + 1)..];
+            var name = file[..^Extension.Length];
             if (!IsValidSlotName(name)) continue;
-            DateTimeOffset savedAt = File.GetLastWriteTimeUtc(path);
+            var savedAt = Storage.GetLastWriteTime(key) ?? DateTimeOffset.MinValue;
             var version = 0;
             try
             {
-                using var doc = JsonDocument.Parse(File.ReadAllBytes(path));
+                if (!Storage.TryRead(key, out var bytes)) continue; // deleted meanwhile
+                using var doc = JsonDocument.Parse(bytes);
                 var root = doc.RootElement;
                 if (root.TryGetProperty("savedAt", out var at) && at.TryGetDateTimeOffset(out var parsed)) savedAt = parsed;
                 if (root.TryGetProperty("version", out var v) && v.TryGetInt32(out var parsedVersion)) version = parsedVersion;
@@ -230,13 +246,24 @@ public sealed class SaveGames
         return slots;
     }
 
-    /// <summary>The file a slot is stored in.</summary>
+    /// <summary>
+    /// The file a slot is stored in, when <see cref="Storage"/> is a <see cref="FileSaveStorage"/>; otherwise its
+    /// storage key (<see cref="GetSlotKey"/>).
+    /// </summary>
     /// <exception cref="ArgumentException">The slot name is invalid.</exception>
     public string GetSlotPath(string slot)
     {
+        var key = GetSlotKey(slot);
+        return Storage is FileSaveStorage files ? files.GetPath(key) : key;
+    }
+
+    /// <summary>The <see cref="Storage"/> key a slot is stored under: <c>saves/&lt;slot&gt;.json</c>.</summary>
+    /// <exception cref="ArgumentException">The slot name is invalid.</exception>
+    public string GetSlotKey(string slot)
+    {
         if (!IsValidSlotName(slot))
             throw new ArgumentException($"'{slot}' is not a valid save slot name (letters, digits, space, '-', '_' and '.', at most {MaxSlotLength}).", nameof(slot));
-        return Path.Combine(SlotDirectory, slot + Extension);
+        return SlotFolder + "/" + slot + Extension;
     }
 
     private bool Warn(string slot, string reason)
@@ -266,10 +293,12 @@ public sealed class SaveGames
 /// <summary>Writes files so a crash leaves either the old or the new content.</summary>
 internal static class AtomicFile
 {
-    public static void Write(string path, byte[] bytes)
+    public const string TempSuffix = ".tmp";
+
+    public static void Write(string path, ReadOnlySpan<byte> bytes)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
+        var temp = path + TempSuffix;
         try
         {
             using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
@@ -288,15 +317,16 @@ internal static class AtomicFile
 }
 
 /// <summary>
-/// Adds the <see cref="SaveGames"/> resource for <see cref="AppConfig.DataDirectory"/> (or the default per-user folder).
-/// <see cref="App"/> adds it automatically; it is headless and touches the disk only when a game saves or loads.
+/// Adds the <see cref="SaveGames"/> resource on <see cref="AppConfig.SaveStorage"/>, or by default on files in
+/// <see cref="AppConfig.DataDirectory"/> (or the default per-user folder). <see cref="App"/> adds it automatically
+/// (<see cref="DefaultPlugins.Persistence"/>); it is headless and touches storage only when a game saves or loads.
 /// </summary>
 public sealed class PersistencePlugin : IPlugin
 {
     /// <inheritdoc />
     public void Build(App app) =>
         app.Resources.GetOrInsert(() => new SaveGames(
-            app.Config.DataDirectory ?? SaveGames.GetDefaultDataDirectory(app.Config.Name),
+            app.Config.SaveStorage ?? new FileSaveStorage(app.Config.DataDirectory ?? SaveGames.GetDefaultDataDirectory(app.Config.Name)),
             app.Config.Name,
             app.CreateLogger<SaveGames>()));
 }

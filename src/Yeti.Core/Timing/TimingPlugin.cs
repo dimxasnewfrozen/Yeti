@@ -2,7 +2,7 @@ namespace Yeti.Timing;
 
 /// <summary>
 /// Adds the <see cref="Timers"/>, <see cref="Tweens"/> and <see cref="Coroutines"/> resources and the system that ticks
-/// them. <see cref="App"/> adds it automatically; it is headless and runs on servers.
+/// them. <see cref="App"/> adds it automatically unless <see cref="AppConfig.DefaultPlugins"/> leaves it out; it is headless and runs on servers.
 /// </summary>
 /// <remarks>
 /// The system runs once per frame in <see cref="Phase.Update"/> at <see cref="Order"/>, ticking timers, then tweens,

@@ -24,17 +24,21 @@ namespace Yeti.Scenes;
 /// <para>
 /// <b>What is saved.</b> Every <see cref="IComponent"/> and <see cref="ITag"/>, named by <see cref="SceneNameAttribute"/>
 /// or else the type's full name, except types and fields marked <see cref="TransientAttribute"/>. Components save their
-/// public instance fields: primitives, enums, strings, vectors, quaternions, <see cref="Color"/>, nullables and plain
-/// structs of these, <see cref="Entity"/> (as a file-local id, remapped on spawn) and asset handles
+/// public instance fields: primitives, enums, strings, vectors, quaternions, <see cref="Color"/>, nullables, one-dimensional
+/// arrays and <see cref="List{T}"/>s (as JSON arrays; each spawn gets its own copy), plain structs of these,
+/// <see cref="Entity"/> (as a file-local id, remapped on spawn, also inside arrays and lists) and asset handles
 /// (<see cref="IAssetHandle{TSelf}"/>, as the asset's path, relative to <see cref="AssetServer.Root"/> when under it).
-/// Any other field type throws <see cref="NotSupportedException"/> naming the field. Unknown component, tag and field
+/// Types with a converter registered in <see cref="SceneValueConverters"/> are written by that converter. Any other
+/// field type throws <see cref="NotSupportedException"/> naming the field. Unknown component, tag and field
 /// names in a file are skipped and logged once, so a server can load scenes that contain client-only components.
 /// </para>
 /// <para>
 /// <b>Loading.</b> Scenes are <see cref="AssetServer"/> assets of type <see cref="Scene"/>: cached, reference counted
-/// and hot-reloaded. A file is parsed once; <see cref="Spawn"/> only copies. Asset handles in a scene are loaded when
-/// the scene loads (with <c>LoadNow</c> for <see cref="Load"/>, in the background for <see cref="LoadAsync"/>), and the
-/// scene keeps one reference to each until it is unloaded.
+/// and hot-reloaded. A file is parsed once; <see cref="Spawn(SceneHandle, World, Entity)"/> only copies. Asset handles in a scene are loaded when
+/// the scene loads (with <c>LoadNow</c> for <see cref="Load(string)"/>, in the background for <see cref="LoadAsync"/>), and the
+/// scene keeps one reference to each until it is unloaded. Files are read through <see cref="AssetServer.Files"/>, so
+/// scenes load from a packed archive too. <see cref="Load(Stream, string?)"/> reads a scene that isn't an asset (a
+/// save game, a download, an editor buffer).
 /// </para>
 /// <para>
 /// <b>Lifetime (D-022).</b> A loaded scene holds references to the assets it names; spawned instances hold none.
@@ -89,14 +93,36 @@ public sealed class Scenes
                 throw new ArgumentException($"Entity {root.Id} belongs to another world.", nameof(roots));
         var bytes = new SceneWriter(_assets, _log).Write(roots, fullPath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        File.WriteAllBytes(fullPath, bytes);
+        File.WriteAllBytes(fullPath, bytes); // saving is an authoring action: always to disk, whatever AssetServer.Files reads
     }
 
-    /// <summary>Saves every root entity of <paramref name="world"/> (those without a parent), in id order, with their subtrees.</summary>
-    /// <inheritdoc cref="Save(World, string, ReadOnlySpan{Entity})"/>
-    public void Save(World world, string path)
+    /// <summary>
+    /// Writes <paramref name="roots"/>, each with its whole subtree, as scene JSON to <paramref name="stream"/> (a save
+    /// game, a network message, a custom store). The same format and rules as <see cref="Save(World, string, ReadOnlySpan{Entity})"/>;
+    /// asset paths under <see cref="AssetServer.Root"/> are written relative to it. The stream is left open.
+    /// </summary>
+    /// <exception cref="NotSupportedException">A component has a field type scenes can't store; the message names it.</exception>
+    /// <exception cref="InvalidOperationException">Two component types are saved under the same name.</exception>
+    public void Save(World world, Stream stream, ReadOnlySpan<Entity> roots)
     {
         ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(stream);
+        foreach (var root in roots)
+            if (root.IsAlive && root.World != world)
+                throw new ArgumentException($"Entity {root.Id} belongs to another world.", nameof(roots));
+        stream.Write(new SceneWriter(_assets, _log).Write(roots, "stream"));
+    }
+
+    /// <summary>Writes every root entity of <paramref name="world"/> (those without a parent), in id order, with their subtrees.</summary>
+    /// <inheritdoc cref="Save(World, Stream, ReadOnlySpan{Entity})"/>
+    public void Save(World world, Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        Save(world, stream, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)));
+    }
+
+    private static List<Entity> RootsOf(World world)
+    {
         var roots = new List<Entity>();
         foreach (var handle in world.Store.Entities)
         {
@@ -104,7 +130,15 @@ public sealed class Scenes
             if (!entity.Parent.IsAlive) roots.Add(entity);
         }
         roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
-        Save(world, path, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
+        return roots;
+    }
+
+    /// <summary>Saves every root entity of <paramref name="world"/> (those without a parent), in id order, with their subtrees.</summary>
+    /// <inheritdoc cref="Save(World, string, ReadOnlySpan{Entity})"/>
+    public void Save(World world, string path)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        Save(world, path, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)));
     }
 
     // ---------------------------------------------------------------- loading
@@ -125,10 +159,48 @@ public sealed class Scenes
     /// </summary>
     public SceneHandle LoadAsync(string path) => new(_assets.Load<Scene>(path));
 
+    /// <summary>
+    /// Reads a scene from <paramref name="stream"/> (to its end) and loads the assets it names now. The scene is not an
+    /// asset: it isn't cached or hot-reloaded, and it holds its asset references until <see cref="Unload"/>. Spawn it
+    /// with <see cref="Spawn(Scene, World, Entity)"/> or <see cref="SpawnAll(Scene, World, Span{Entity}, Entity)"/>.
+    /// The stream is left open.
+    /// </summary>
+    /// <param name="stream">The scene JSON.</param>
+    /// <param name="name">A name for messages and <see cref="Scene.Path"/>; defaults to <c>"stream"</c>.</param>
+    /// <exception cref="InvalidDataException">The data isn't a valid scene; the message says where.</exception>
+    /// <exception cref="NotSupportedException">The format version is newer than this engine, or a component has an unsupported field type.</exception>
+    public Scene Load(Stream stream, string? name = null)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        byte[] bytes;
+        if (stream is MemoryStream { Position: 0 } memory && memory.TryGetBuffer(out var buffer) && buffer.Offset == 0 && buffer.Count == buffer.Array!.Length)
+            bytes = buffer.Array;
+        else
+        {
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            bytes = copy.ToArray();
+        }
+        var scene = ParseFromMemory(bytes, string.IsNullOrEmpty(name) ? "stream" : name);
+        scene.IsStandalone = true;
+        return scene;
+    }
+
+    /// <summary>Releases the asset references of a scene from <see cref="Load(Stream, string?)"/>. Safe to call twice.</summary>
+    /// <remarks>The same lifetime rule as <see cref="Release"/> applies (D-022): instances hold no references.</remarks>
+    /// <exception cref="InvalidOperationException">The scene is an asset; release it with <see cref="Release"/>.</exception>
+    public void Unload(Scene scene)
+    {
+        ArgumentNullException.ThrowIfNull(scene);
+        if (!scene.IsStandalone)
+            throw new InvalidOperationException($"Scene {scene.Path} is an asset; release its handle with Release instead.");
+        scene.ReleaseAssets(_assets);
+    }
+
     /// <summary>The scene's load state.</summary>
     public LoadState GetState(SceneHandle scene) => _assets.GetState(scene.Id);
 
-    /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>. At none, the scene and its asset references are released.</summary>
+    /// <summary>Drops a reference added by <see cref="Load(string)"/> or <see cref="LoadAsync"/>. At none, the scene and its asset references are released.</summary>
     /// <remarks>
     /// Spawned instances hold no references, neither to the scene nor to its assets (D-022). Releasing the scene while
     /// its instances live can therefore unload assets they still show; keep it loaded until they are gone, unless every
@@ -163,14 +235,20 @@ public sealed class Scenes
     /// <item>If <paramref name="parent"/> is alive, the root becomes its child.</item>
     /// </list>
     /// The instance holds no asset references: keep the scene loaded while it exists (see <see cref="Release"/>, D-022).
-    /// Use <see cref="SpawnAll"/> to get several top-level entities without a wrapping root.
+    /// Use <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity)"/> to get several top-level entities without a wrapping root.
     /// This makes structural changes; don't call it while iterating a query.
     /// </remarks>
     /// <exception cref="ArgumentException">The scene isn't loaded.</exception>
-    public Entity Spawn(SceneHandle scene, World world, Entity parent = default)
+    public Entity Spawn(SceneHandle scene, World world, Entity parent = default) => Spawn(Get(scene), world, parent);
+
+    /// <summary>
+    /// <see cref="Spawn(SceneHandle, World, Entity)"/> for a <see cref="Scene"/> object, e.g. one from
+    /// <see cref="Load(Stream, string?)"/> or <see cref="Get"/>. Keep it loaded while its instances exist.
+    /// </summary>
+    public Entity Spawn(Scene data, World world, Entity parent = default)
     {
+        ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(world);
-        var data = Get(scene);
         var entities = data.Entities;
         var created = Instantiate(data, world);
 
@@ -205,17 +283,24 @@ public sealed class Scenes
     }
 
     /// <summary>
-    /// Like <see cref="Spawn"/>, but without a wrapping root: writes the scene's top-level entities, in file order, to
+    /// Like <see cref="Spawn(SceneHandle, World, Entity)"/>, but without a wrapping root: writes the scene's top-level entities, in file order, to
     /// the start of <paramref name="roots"/> and returns how many there are (<see cref="Scene.RootCount"/>). For
     /// restoring a saved world, whose roots should stay roots.
     /// </summary>
     /// <remarks>If <paramref name="parent"/> is alive, each top-level entity becomes its child. The same lifetime rule as
-    /// <see cref="Spawn"/> applies (D-022).</remarks>
+    /// <see cref="Spawn(SceneHandle, World, Entity)"/> applies (D-022).</remarks>
     /// <exception cref="ArgumentException">The scene isn't loaded, or <paramref name="roots"/> is shorter than <see cref="Scene.RootCount"/>.</exception>
-    public int SpawnAll(SceneHandle scene, World world, Span<Entity> roots, Entity parent = default)
+    public int SpawnAll(SceneHandle scene, World world, Span<Entity> roots, Entity parent = default) =>
+        SpawnAll(Get(scene), world, roots, parent);
+
+    /// <summary>
+    /// <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity)"/> for a <see cref="Scene"/> object, e.g. one from
+    /// <see cref="Load(Stream, string?)"/>.
+    /// </summary>
+    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent = default)
     {
+        ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(world);
-        var data = Get(scene);
         if (roots.Length < data.RootCount)
             throw new ArgumentException($"The scene has {data.RootCount} top-level entities but {nameof(roots)} holds only {roots.Length}.", nameof(roots));
         var entities = data.Entities;
@@ -250,9 +335,12 @@ public sealed class Scenes
             foreach (var template in entities[i].Components)
             {
                 var value = template.Box;
+                if (!template.Meta.Marker && template.Meta.Struct.NeedsCopy)
+                    value = SceneSchema.CopyStruct(template.Meta.Struct, value); // instances share no arrays or lists
+                else if (template.EntityRefs != null)
+                    value = RuntimeHelpers.GetObjectValue(value)!; // a copy of the box, patched for this spawn
                 if (template.EntityRefs != null)
                 {
-                    value = RuntimeHelpers.GetObjectValue(value)!; // a copy of the box, patched for this spawn
                     foreach (var reference in template.EntityRefs)
                         SceneSchema.SetPath(value, reference.Path, 0, reference.TargetIndex >= 0 ? created[reference.TargetIndex] : default(Entity));
                 }
@@ -341,14 +429,18 @@ public sealed class Scenes
 /// Adds the <see cref="Scenes"/>, <see cref="SceneManager"/> and <see cref="ActiveSceneSettings"/> resources, registers
 /// the <see cref="Scene"/> asset loader, and runs the scene manager in <see cref="Phase.First"/> (right after the asset
 /// server), followed by the <see cref="ActiveSceneSettings"/> update. <see cref="App"/>
-/// adds it automatically; it is headless and runs on servers.
+/// adds it automatically (<see cref="DefaultPlugins.Scenes"/>); it is headless and runs on servers.
 /// </summary>
+/// <remarks>Needs an <see cref="AssetServer"/> resource, from <see cref="AssetsPlugin"/> or a replacement; it throws
+/// <see cref="InvalidOperationException"/> when building without one.</remarks>
 public sealed class ScenesPlugin : IPlugin
 {
     /// <inheritdoc />
     public void Build(App app)
     {
-        var assets = app.Resources.Get<AssetServer>();
+        if (!app.Resources.TryGet<AssetServer>(out var assets))
+            throw new InvalidOperationException(
+                "ScenesPlugin needs an AssetServer resource: keep DefaultPlugins.Assets, or add a plugin that inserts one in AppConfig.EarlyPlugins.");
         var scenes = app.Resources.GetOrInsert(() => new Scenes(assets, app.CreateLogger<Scenes>()));
         var manager = app.Resources.GetOrInsert(() => new SceneManager(app.World, scenes, assets, app.Time, app.CreateLogger<SceneManager>()));
         app.AddSystem(Phase.First, new SceneManagerSystem(manager), SystemOrder.Engine + 100);
