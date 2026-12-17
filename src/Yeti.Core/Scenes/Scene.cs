@@ -99,6 +99,14 @@ public sealed class Scene
         return AssetServer.PathComparer.Equals(key, server.ResolvePath(Path)) && server.TryGetId<Scene>(Path, out id);
     }
 
+    /// <summary>Whether an asset <see cref="ResolveAssets"/> started is still loading. Main thread.</summary>
+    internal bool HasPendingAssets(AssetServer server)
+    {
+        foreach (var asset in Assets)
+            if (asset.LoadedId > 0 && server.GetState(asset.LoadedId) == LoadState.Loading) return true;
+        return false;
+    }
+
     /// <summary>Drops the references <see cref="ResolveAssets"/> added. Main thread.</summary>
     internal void ReleaseAssets(AssetServer server)
     {

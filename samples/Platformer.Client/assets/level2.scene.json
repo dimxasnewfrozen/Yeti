@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Platformer.LevelDef": { "Map": "level2.tmj", "Number": 2, "Next": "", "Sky": "#F2A65AFF" }
+      }
+    }
+  ]
+}

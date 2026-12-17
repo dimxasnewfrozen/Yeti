@@ -407,7 +407,9 @@ public sealed class SceneManager
         switch (_scenes.GetState(request.Handle))
         {
             case LoadState.Loaded:
-                return true;
+                // Also wait for the assets the scene's components refer to (a level's map, say), which its loader only
+                // started loading, so systems reacting to the switch can use them.
+                return !_scenes.TryGet(request.Handle, out var scene) || !scene.HasPendingAssets(_assets);
             case LoadState.Failed:
             case LoadState.NotLoaded:
                 failed = true;

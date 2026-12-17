@@ -9,13 +9,14 @@ using Yeti.Transforms;
 namespace Platformer;
 
 /// <summary>
-/// Loads the Tiled level, builds its colliders, spawns the player and runs the platforming rules at the fixed rate.
-/// Identical on client and server.
+/// Builds a level whenever a level scene switches in (Tiled map, colliders, coins, goal, player) and runs the platforming
+/// rules at the fixed rate. Identical on client and server; which scene loads when is up to the game (the client's menus,
+/// or the server's startup).
 /// </summary>
 public sealed class PlatformerPlugin : IPlugin
 {
     /// <summary>Asset paths, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
-    public const string MapPath = "level.tmj", CoinPrefab = "coin.scene.json";
+    public const string Level1 = "level1.scene.json", CoinPrefab = "coin.scene.json";
 
     public void Build(App app)
     {
@@ -24,46 +25,92 @@ public sealed class PlatformerPlugin : IPlugin
         var jump = actions.Button("jump").Bind(Key.Space).Bind(Key.W).Bind(Key.Up).Bind(GamepadButton.RightFaceDown);
         var level = app.Resources.Insert(new Level());
         var score = app.Resources.Insert(new Score());
+        var events = app.Resources.Insert(new GameEvents());
 
         app.AddPlugin(new TiledPlugin());
         app.AddPlugin(new Physics2DPlugin(new Physics2DConfig { Gravity = new Vector2(0, 1400), PixelsPerMeter = 16 }));
         var physics = app.Resources.Get<PhysicsWorld2D>();
-        var events = app.Resources.Get<CollisionEvents2D>();
-        // Movement feeds the physics step; pickups and respawn run after it and see its collision events.
-        app.AddSystem(Phase.FixedUpdate, new PlayerMovementSystem(move, jump, physics), SystemOrder.BeforePhysics);
-        app.AddSystem(Phase.FixedUpdate, new CoinPickupSystem(score, events));
+        var collisions = app.Resources.Get<CollisionEvents2D>();
+        // The builder reacts to SceneManager.Events, which the manager fills in First.
+        app.AddSystem(Phase.PreUpdate, new LevelBuilderSystem(app, level, score, events));
+        // Movement feeds the physics step; pickups, the goal and respawn run after it and see its collision events.
+        app.AddSystem(Phase.FixedUpdate, new PlayerMovementSystem(move, jump, physics, level, events), SystemOrder.BeforePhysics);
+        app.AddSystem(Phase.FixedUpdate, new CoinPickupSystem(score, collisions, events));
+        app.AddSystem(Phase.FixedUpdate, new GoalSystem(level, collisions, events));
         app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(level, physics));
-        app.OnStartup(a => LoadLevel(a, level, score));
+    }
+}
+
+/// <summary>Builds the level for each level scene the scene manager switches in, and resets <see cref="Level"/> for others.</summary>
+public sealed class LevelBuilderSystem(App app, Level level, Score score, GameEvents events) : GameSystem
+{
+    private SceneManager _manager = null!;
+    private Scenes _scenes = null!;
+    private TileMaps _maps = null!;
+    private SceneHandle _coin;
+    private Query<LevelDef, SceneMember> _defs = null!;
+    private readonly List<Entity> _coinSpots = [];
+
+    protected override void OnAttach()
+    {
+        _manager = app.Resources.Get<SceneManager>();
+        _scenes = app.Resources.Get<Scenes>();
+        _maps = app.Resources.Get<TileMaps>();
+        _defs = World.Query<LevelDef, SceneMember>();
     }
 
-    private static void LoadLevel(App app, Level level, Score score)
+    protected override void OnUpdate()
     {
-        var world = app.World;
-        var maps = app.Resources.Get<TileMaps>();
-        var handle = maps.Load(MapPath);
-        var map = maps.Get(handle);
-        level.Map = maps.Spawn(world, handle, Vector2.Zero);
-        level.Size = map.PixelSize;
-        level.Spawn = map.ObjectLayers[map.FindObjectLayer("objects")].FindByName("spawn")!.Position;
+        foreach (var ev in _manager.Events)
+        {
+            if (ev.Kind != SceneEventKind.Loaded || ev.Instance != _manager.Active) continue;
+            var def = default(LevelDef);
+            var found = false;
+            foreach (var chunk in _defs.Chunks)
+                for (var i = 0; i < chunk.Length; i++)
+                    if (chunk.Span2[i].Instance == ev.Instance.Id) { def = chunk.Span1[i]; found = true; }
+            if (found) Build(def, ev.Path);
+            else level.Active = false; // the menu, or any other non-level scene
+        }
+    }
 
-        // Solid tiles become a few merged static boxes.
+    private void Build(in LevelDef def, string path)
+    {
+        var world = World;
+        var map = _maps.Get(def.Map);
+        level.Active = true;
+        level.Completed = false;
+        level.Number = def.Number;
+        level.ScenePath = path;
+        level.Next = def.Next ?? "";
+        level.Sky = def.Sky;
+        level.Map = _maps.Spawn(world, def.Map, Vector2.Zero);
+        level.Size = map.PixelSize;
+        var objects = map.ObjectLayers[map.FindObjectLayer("objects")];
+        level.Spawn = objects.FindByName("spawn")!.Position;
+
+        // Solid tiles become a few merged static boxes. Everything built here is a root (or under the map root), so the
+        // next Single scene load deletes it again (D-028).
         foreach (var rect in map.BuildCollisionRects(map.FindTileLayer("solid")))
             world.CreateEntity(new Transform2D(rect.Center), RigidBody2D.Static, Collider2D.Box(rect.Size));
 
         // Each Tiled object of class "coin" gets a copy of the coin prefab as its child. The prefab holds the Coin tag and
         // a static trigger; a client's visual child in it (CircleShape, CoinBob) is skipped on the server.
-        var coins = new List<Entity>();
+        _coinSpots.Clear();
         world.Query<TiledObjectRef>().ForEach((ref TiledObjectRef obj, Entity e) =>
         {
-            if (maps.GetObject(obj).Class == "coin") coins.Add(e);
+            if (_maps.GetObject(obj).Class == "coin") _coinSpots.Add(e);
         });
-        var scenes = app.Resources.Get<Scenes>();
-        // Kept loaded, never released: the coins live as long as the level, and a loaded prefab is what holds the assets
-        // its instances use (D-022). Instances hold no references of their own.
-        var coin = scenes.Load(CoinPrefab);
-        foreach (var spot in coins)
-            scenes.Spawn(coin, world, parent: spot);
-        score.Total = coins.Count;
+        // Loaded on first use and kept, never released: a loaded prefab is what holds the assets its instances use (D-022).
+        if (!_coin.IsValid) _coin = _scenes.Load(PlatformerPlugin.CoinPrefab);
+        foreach (var spot in _coinSpots)
+            _scenes.Spawn(_coin, world, parent: spot);
+        score.LevelCollected = 0;
+        score.LevelTotal = _coinSpots.Count;
+
+        if (objects.FindByName("goal") is { } goal)
+            world.CreateEntity(new Transform2D(goal.Position), RigidBody2D.Static, Collider2D.Box(new Vector2(12, 32)) with { IsTrigger = true })
+                .AddTag<Goal>();
 
         level.Player = world.CreateEntity(
             new Transform2D(level.Spawn),
@@ -71,11 +118,13 @@ public sealed class PlatformerPlugin : IPlugin
             Collider2D.Box(new Vector2(10, 16)) with { Friction = 0 }, // no friction: walls don't grab the player
             new Player { Facing = 1 });
         level.Player.EnableInterpolation();
+        events.RaiseLevelStarted(level);
     }
 }
 
 /// <summary>Runs, jumps (with coyote time, jump buffering and variable height) by setting the body's velocity.</summary>
-public sealed class PlayerMovementSystem(InputAction move, InputAction jump, PhysicsWorld2D physics) : QuerySystem<Transform2D, Player>
+public sealed class PlayerMovementSystem(InputAction move, InputAction jump, PhysicsWorld2D physics, Level level, GameEvents events)
+    : QuerySystem<Transform2D, Player>
 {
     public const float RunSpeed = 120f, GroundAccel = 1400f, AirAccel = 800f;
     public const float JumpSpeed = 450f, JumpCutSpeed = 160f, CoyoteTime = 0.1f, JumpBufferTime = 0.12f;
@@ -92,11 +141,13 @@ public sealed class PlayerMovementSystem(InputAction move, InputAction jump, Phy
 
                 // Grounded: a short ray down from each bottom corner hits something, and we aren't moving up.
                 var feet = ts[i].Position;
+                var wasGrounded = p.Grounded;
                 p.Grounded = v.Y >= -1f && (Probe(physics, feet + new Vector2(-4, 0)) || Probe(physics, feet + new Vector2(4, 0)));
+                if (p.Grounded && !wasGrounded) events.RaiseLanded();
                 p.Coyote = p.Grounded ? CoyoteTime : p.Coyote - Delta;
                 p.JumpBuffer = jump.WasPressedFixed ? JumpBufferTime : p.JumpBuffer - Delta;
 
-                var input = move.Value;
+                var input = level.Completed ? 0f : move.Value; // at the goal: let go of the controls
                 if (input != 0) p.Facing = MathF.Sign(input);
                 var maxChange = (p.Grounded ? GroundAccel : AirAccel) * Delta;
                 v.X += Math.Clamp(input * RunSpeed - v.X, -maxChange, maxChange);
@@ -106,6 +157,7 @@ public sealed class PlayerMovementSystem(InputAction move, InputAction jump, Phy
                     v.Y = -JumpSpeed;
                     p.JumpBuffer = p.Coyote = 0;
                     p.Grounded = false;
+                    events.RaiseJumped();
                 }
                 else if (!jump.IsDown && v.Y < -JumpCutSpeed)
                     v.Y = -JumpCutSpeed; // released early: cut the jump short
@@ -120,15 +172,32 @@ public sealed class PlayerMovementSystem(InputAction move, InputAction jump, Phy
 }
 
 /// <summary>Collects coins the player touched this step (trigger events are valid after the physics step).</summary>
-public sealed class CoinPickupSystem(Score score, CollisionEvents2D events) : GameSystem
+public sealed class CoinPickupSystem(Score score, CollisionEvents2D collisions, GameEvents events) : GameSystem
 {
     protected override void OnUpdate()
     {
-        foreach (var ev in events.TriggerEnter)
+        foreach (var ev in collisions.TriggerEnter)
         {
             if (!ev.Trigger.IsAlive || !ev.Trigger.HasTag<Coin>() || !ev.Other.Has<Player>()) continue;
+            var at = ev.Trigger.Get<WorldMatrix>().Translation;
             ev.Trigger.DeleteTree(); // clients may hang visuals under the coin
             score.Collected++;
+            score.LevelCollected++;
+            events.RaiseCoinCollected(new Vector2(at.X, at.Y));
+        }
+    }
+}
+
+/// <summary>Touching the goal completes the level once; what happens next is up to the game (the client loads the next level).</summary>
+public sealed class GoalSystem(Level level, CollisionEvents2D collisions, GameEvents events) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        foreach (var ev in collisions.TriggerEnter)
+        {
+            if (level.Completed || !ev.Trigger.IsAlive || !ev.Trigger.HasTag<Goal>() || !ev.Other.Has<Player>()) continue;
+            level.Completed = true;
+            events.RaiseGoalReached();
         }
     }
 }
