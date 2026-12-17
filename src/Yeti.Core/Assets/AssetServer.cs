@@ -118,14 +118,15 @@ public sealed class AssetServer : IDisposable
         _log = log ?? NullLogger.Instance;
         _maxConcurrent = config.MaxConcurrentLoads;
         _budgetTicks = (long)(Math.Max(0, config.MainThreadBudgetMs) * Stopwatch.Frequency / 1000.0);
-        Root = config.ResolveRoot();
+        (Root, Files, var pack) = config.ResolveSource();
         HotReload = config.ResolveHotReload();
-        Files = config.Files ?? DiskFileProvider.Instance;
+        if (pack != null) _log.LogInformation("Reading assets from the pack {Pack}", pack);
         AddLoaderProvider(DataAssets.ProvideLoader);
     }
 
     /// <summary>
-    /// Where asset files are read from (see <see cref="AssetConfig.Files"/>; the disk by default). Loaders read through
+    /// Where asset files are read from (see <see cref="AssetConfig.Files"/>; by default a published asset pack if there is one, see
+    /// <see cref="AssetConfig.PackFile"/>, else the disk). Loaders read through
     /// <see cref="AssetLoadContext"/>, which uses it; tools may use it directly, e.g. to list files.
     /// </summary>
     public IFileProvider Files { get; }

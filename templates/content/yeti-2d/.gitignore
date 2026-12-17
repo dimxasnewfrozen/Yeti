@@ -1,5 +1,7 @@
 bin/
 obj/
+# publish.ps1 / publish.sh output
+dist/
 .vs/
 .vscode/
 .idea/

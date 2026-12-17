@@ -1,0 +1,164 @@
+<Project>
+  <!--
+    Yeti.Build publish pipeline (M13, D-048). Build time only. docs/PUBLISHING.md documents every setting.
+
+    In every project that imports it, a `dotnet publish`:
+      - packs the published assets/ folder into one zip (-p:YetiAssetPack=zip), which the runtime then reads
+        automatically (AssetConfig.PackFile);
+      - records "hot reload off" in runtimeconfig.json (-p:YetiHotReload=true keeps it on);
+      - for a headless server (YetiHeadless=true), fails if graphics libraries reached the output (AGENTS.md rule 1),
+        and for a Linux RID writes a Dockerfile next to it.
+
+    The one command, YetiPublish, run on a game's client (or server) project:
+      dotnet msbuild Game.Client/Game.Client.csproj -restore -t:YetiPublish -p:YetiRids=win-x64 -p:YetiAssetPack=zip
+    publishes the client per RID to dist/<Game>-<version>-<rid>/ and the server to dist/<Game>.Server-<version>-<rid>/,
+    and optionally zips each folder and builds the server's Docker image. The templates' publish.ps1/publish.sh and
+    the editor's Game > Publish... call it.
+  -->
+
+  <!-- ===================================================================== per-project publish settings -->
+  <PropertyGroup>
+    <!-- none | zip -->
+    <YetiAssetPack Condition="'$(YetiAssetPack)' == ''">none</YetiAssetPack>
+    <!-- The pack's file name, next to the executable. Also recorded in runtimeconfig.json, so the runtime finds it. -->
+    <YetiAssetPackFile Condition="'$(YetiAssetPackFile)' == ''">assets.yetipak</YetiAssetPackFile>
+    <!-- The asset folder in the publish output that gets packed. -->
+    <YetiAssetFolder Condition="'$(YetiAssetFolder)' == ''">assets</YetiAssetFolder>
+    <!-- Hot reload in published builds: false (default), true, or auto (leave it to AssetConfig's own default). -->
+    <YetiHotReload Condition="'$(YetiHotReload)' == ''">false</YetiHotReload>
+    <!-- A dedicated server: no graphics libraries allowed in its output. Server projects set it to true. -->
+    <YetiHeadless Condition="'$(YetiHeadless)' == ''">false</YetiHeadless>
+    <!-- The generated Dockerfile (headless projects, Linux RIDs). -->
+    <YetiServerPort Condition="'$(YetiServerPort)' == ''">7777</YetiServerPort>
+    <YetiDockerBaseImage Condition="'$(YetiDockerBaseImage)' == ''">mcr.microsoft.com/dotnet/runtime-deps:10.0</YetiDockerBaseImage>
+    <YetiDockerfileTemplate Condition="'$(YetiDockerfileTemplate)' == ''">$(MSBuildThisFileDirectory)Dockerfile.server</YetiDockerfileTemplate>
+    <YetiDockerfile Condition="'$(YetiDockerfile)' == '' and '$(YetiHeadless)' == 'true' and $(RuntimeIdentifier.StartsWith('linux'))">true</YetiDockerfile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Yeti.Assets.HotReload" Value="$(YetiHotReload)"
+        Condition="'$(_IsPublishing)' == 'true' and '$(YetiPublishDefaults)' == 'true' and ('$(YetiHotReload)' == 'true' or '$(YetiHotReload)' == 'false')" />
+    <RuntimeHostConfigurationOption Include="Yeti.Assets.PackFile" Value="$(YetiAssetPackFile)" Condition="'$(YetiAssetPack)' == 'zip'" />
+  </ItemGroup>
+
+  <Target Name="_YetiPublishPaths">
+    <PropertyGroup>
+      <_YetiPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_YetiPublishDir>
+      <_YetiAssetDir>$([MSBuild]::NormalizeDirectory('$(_YetiPublishDir)', '$(YetiAssetFolder)'))</_YetiAssetDir>
+      <_YetiPackPath>$(_YetiPublishDir)$(YetiAssetPackFile)</_YetiPackPath>
+    </PropertyGroup>
+  </Target>
+
+  <!-- -p:YetiAssetPack=zip: assets/ becomes one zip next to the executable, and the loose files go. -->
+  <Target Name="YetiPackAssets" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiAssetPack)' == 'zip'">
+    <Message Importance="high" Condition="!Exists('$(_YetiAssetDir)')" Text="$(MSBuildProjectName): no $(YetiAssetFolder) folder in the publish output; no asset pack written." />
+    <ZipDirectory Condition="Exists('$(_YetiAssetDir)')" SourceDirectory="$(_YetiAssetDir)" DestinationFile="$(_YetiPackPath)" Overwrite="true" />
+    <RemoveDir Condition="Exists('$(_YetiAssetDir)')" Directories="$(_YetiAssetDir)" />
+    <Message Importance="high" Condition="Exists('$(_YetiPackPath)')" Text="$(MSBuildProjectName) -> $(_YetiPackPath)" />
+  </Target>
+
+  <!-- Without a pack, a stale one from an earlier publish to the same folder would win over the loose files: remove it. -->
+  <Target Name="_YetiRemoveStalePack" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiAssetPack)' != 'zip'">
+    <Delete Files="$(_YetiPackPath)" Condition="Exists('$(_YetiPackPath)')" />
+  </Target>
+
+  <!-- Servers stay headless (AGENTS.md rule 1): no raylib, ImGui, GLFW or Yeti client/editor in the output. -->
+  <Target Name="YetiCheckHeadless" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiHeadless)' == 'true'">
+    <ItemGroup>
+      <_YetiGraphicsFile Include="$(_YetiPublishDir)**/*aylib*;$(_YetiPublishDir)**/*mgui*;$(_YetiPublishDir)**/*mGui*;$(_YetiPublishDir)**/*glfw*;$(_YetiPublishDir)**/Yeti.Client.dll;$(_YetiPublishDir)**/Yeti.Editor.dll" />
+    </ItemGroup>
+    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor or raylib." />
+    <Message Importance="high" Condition="'@(_YetiGraphicsFile)' == ''" Text="$(MSBuildProjectName): headless check passed (no graphics libraries in the output)." />
+  </Target>
+
+  <!-- A Dockerfile next to a published Linux server: docker build -t name <folder>. -->
+  <Target Name="YetiWriteDockerfile" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiDockerfile)' == 'true'">
+    <PropertyGroup>
+      <_YetiDockerImage>$(AssemblyName.ToLowerInvariant()):$(Version.Replace('+', '-'))</_YetiDockerImage>
+      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)'))</_YetiDockerfileText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_YetiPublishDir)Dockerfile" Lines="$(_YetiDockerfileText)" Overwrite="true" />
+  </Target>
+
+  <!-- ===================================================================== the one command -->
+  <!--
+    Settings (all optional; -p:Name=value):
+      YetiRids            client RIDs, separated by ; , or spaces (default win-x64;linux-x64)
+      YetiServerRids      server RIDs (default: YetiRids when given, else linux-x64;win-x64)
+      YetiPublishClient   false: no client          YetiPublishServer  false: no server
+      YetiClientProject   default: this project, unless it is the headless server
+      YetiServerProject   default: this project if headless, else ../<Game>.Server/<Game>.Server.csproj if it exists
+      YetiGameName        default: this project's AssemblyName without .Client/.Server
+      YetiAppVersion      default: the project's Version
+      YetiAssetPack       none | zip                 YetiZip     true: also <folder>.zip
+      YetiDocker          true: docker build the Linux server's image (skipped with a message without Docker)
+      YetiDistDir         default: ../dist from this project
+      YetiConfiguration   default: Release           YetiPublishArgs  extra arguments for each dotnet publish
+  -->
+  <Target Name="YetiPublish">
+    <PropertyGroup>
+      <_YetiEntryName>$(AssemblyName)</_YetiEntryName>
+      <YetiGameName Condition="'$(YetiGameName)' == '' and $(_YetiEntryName.EndsWith('.Client'))">$(_YetiEntryName.Substring(0, $([MSBuild]::Subtract($(_YetiEntryName.Length), 7))))</YetiGameName>
+      <YetiGameName Condition="'$(YetiGameName)' == '' and $(_YetiEntryName.EndsWith('.Server'))">$(_YetiEntryName.Substring(0, $([MSBuild]::Subtract($(_YetiEntryName.Length), 7))))</YetiGameName>
+      <YetiGameName Condition="'$(YetiGameName)' == ''">$(_YetiEntryName)</YetiGameName>
+
+      <YetiClientProject Condition="'$(YetiClientProject)' == '' and '$(YetiHeadless)' != 'true'">$(MSBuildProjectFullPath)</YetiClientProject>
+      <YetiServerProject Condition="'$(YetiServerProject)' == '' and '$(YetiHeadless)' == 'true'">$(MSBuildProjectFullPath)</YetiServerProject>
+      <_YetiServerGuess>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', '$(YetiGameName).Server', '$(YetiGameName).Server.csproj'))</_YetiServerGuess>
+      <YetiServerProject Condition="'$(YetiServerProject)' == '' and Exists('$(_YetiServerGuess)')">$(_YetiServerGuess)</YetiServerProject>
+      <YetiClientProject Condition="'$(YetiClientProject)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(YetiClientProject)'))</YetiClientProject>
+      <YetiServerProject Condition="'$(YetiServerProject)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(YetiServerProject)'))</YetiServerProject>
+      <_YetiServerName Condition="'$(YetiServerProject)' != ''">$([System.IO.Path]::GetFileNameWithoutExtension('$(YetiServerProject)'))</_YetiServerName>
+
+      <YetiServerRids Condition="'$(YetiServerRids)' == '' and '$(YetiRids)' != ''">$(YetiRids)</YetiServerRids>
+      <YetiServerRids Condition="'$(YetiServerRids)' == ''">linux-x64;win-x64</YetiServerRids>
+      <YetiRids Condition="'$(YetiRids)' == ''">win-x64;linux-x64</YetiRids>
+      <YetiConfiguration Condition="'$(YetiConfiguration)' == ''">Release</YetiConfiguration>
+      <YetiDistDir Condition="'$(YetiDistDir)' == ''">../dist</YetiDistDir>
+      <_YetiDist>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(YetiDistDir)'))</_YetiDist>
+      <_YetiVersion>$(Version)</_YetiVersion>
+      <_YetiDotnet>dotnet</_YetiDotnet>
+      <_YetiDotnet Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(DOTNET_HOST_PATH)')">$(DOTNET_HOST_PATH)</_YetiDotnet>
+      <_YetiPublishCommon>-c $(YetiConfiguration) -nologo -tl:off -nodeReuse:false -p:YetiAppVersion=$(_YetiVersion) -p:YetiAssetPack=$(YetiAssetPack) $(YetiPublishArgs)</_YetiPublishCommon>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_YetiClientRid Include="$([MSBuild]::Unescape($(YetiRids.Replace(',', ';').Replace(' ', ';'))))" Condition="'$(YetiPublishClient)' != 'false' and '$(YetiClientProject)' != ''" />
+      <_YetiServerRid Include="$([MSBuild]::Unescape($(YetiServerRids.Replace(',', ';').Replace(' ', ';'))))" Condition="'$(YetiPublishServer)' != 'false' and '$(YetiServerProject)' != ''" />
+      <_YetiClientJob Include="@(_YetiClientRid)" OutDir="$(_YetiDist)$(YetiGameName)-$(_YetiVersion)-%(Identity)" />
+      <_YetiServerJob Include="@(_YetiServerRid)" OutDir="$(_YetiDist)$(_YetiServerName)-$(_YetiVersion)-%(Identity)" />
+      <_YetiOutput Include="@(_YetiClientJob->'%(OutDir)');@(_YetiServerJob->'%(OutDir)')" />
+    </ItemGroup>
+
+    <Error Condition="'@(_YetiOutput)' == ''" Text="YetiPublish: nothing to publish (no client or server project, or both turned off)." />
+    <Message Importance="high" Condition="'$(YetiPublishServer)' != 'false' and '$(YetiServerProject)' == ''" Text="YetiPublish: no server project ($(_YetiServerGuess) doesn't exist; set YetiServerProject); publishing the client only." />
+    <Message Importance="high" Text="YetiPublish: $(YetiGameName) $(_YetiVersion) ($(YetiConfiguration)) -> $(_YetiDist)" />
+
+    <!-- Clean publishes: each output folder (and its zip) starts empty. -->
+    <RemoveDir Directories="@(_YetiOutput)" />
+    <Delete Files="@(_YetiOutput->'%(Identity).zip')" />
+
+    <Exec Condition="'@(_YetiClientJob)' != ''" StandardOutputImportance="high"
+          Command="&quot;$(_YetiDotnet)&quot; publish &quot;$(YetiClientProject)&quot; -r %(_YetiClientJob.Identity) -o &quot;%(_YetiClientJob.OutDir)&quot; $(_YetiPublishCommon)" />
+    <Exec Condition="'@(_YetiServerJob)' != ''" StandardOutputImportance="high"
+          Command="&quot;$(_YetiDotnet)&quot; publish &quot;$(YetiServerProject)&quot; -r %(_YetiServerJob.Identity) -o &quot;%(_YetiServerJob.OutDir)&quot; $(_YetiPublishCommon)" />
+
+    <ZipDirectory Condition="'$(YetiZip)' == 'true'" SourceDirectory="%(_YetiOutput.Identity)" DestinationFile="%(_YetiOutput.Identity).zip" Overwrite="true" />
+
+    <!-- Docker: only when asked, and only when a daemon answers; otherwise say so and carry on. -->
+    <Exec Condition="'$(YetiDocker)' == 'true'" Command="docker info" EchoOff="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_YetiDockerExit" />
+    </Exec>
+    <ItemGroup Condition="'$(YetiDocker)' == 'true'">
+      <_YetiDockerJob Include="@(_YetiServerJob)" Condition="Exists('%(OutDir)/Dockerfile')" />
+    </ItemGroup>
+    <Message Importance="high" Condition="'$(YetiDocker)' == 'true' and '@(_YetiDockerJob)' == ''" Text="YetiPublish: no Linux server was published, so there is no Docker image to build (add a linux-x64 server RID)." />
+    <Message Importance="high" Condition="'$(YetiDocker)' == 'true' and '@(_YetiDockerJob)' != '' and '$(_YetiDockerExit)' != '0'"
+             Text="YetiPublish: Docker isn't available (docker info failed), so the image build was skipped. Build it later with: docker build -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-')) &quot;%(_YetiDockerJob.OutDir)&quot;" />
+    <Exec Condition="'$(YetiDocker)' == 'true' and '@(_YetiDockerJob)' != '' and '$(_YetiDockerExit)' == '0'" StandardOutputImportance="high" StandardErrorImportance="high" IgnoreStandardErrorWarningFormat="true"
+          Command="docker build -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-'))-%(_YetiDockerJob.Identity) -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-')) &quot;%(_YetiDockerJob.OutDir)&quot;" />
+
+    <Message Importance="high" Text="YetiPublish: done:%0A@(_YetiOutput->'  %(Identity)', '%0A')" />
+  </Target>
+</Project>

@@ -20,3 +20,4 @@ editor-*.png
 yeti-editor.json
 yeti-editor-*.png
 .yeti/
+dist/

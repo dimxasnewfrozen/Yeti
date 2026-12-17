@@ -9,4 +9,7 @@
     <!-- ...or, when set, project references to the src folder of a Yeti checkout (engine development). -->
     <YetiSource>YETI_SOURCE</YetiSource>
   </PropertyGroup>
+  <!-- Yeti.Build's publish defaults (publish.ps1 / publish.sh, docs: PUBLISHING.md). With packages they come from the
+       Yeti.Build package (Directory.Build.targets references it); with YetiSource, straight from the engine source. -->
+  <Import Project="$(YetiSource)/Yeti.Build/build/Yeti.Build.props" Condition="'$(YetiSource)' != '' and Exists('$(YetiSource)/Yeti.Build/build/Yeti.Build.props')" />
 </Project>

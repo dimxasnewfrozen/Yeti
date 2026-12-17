@@ -10,7 +10,7 @@ namespace Yeti.EditorApp;
 /// <summary>
 /// The editor app around <see cref="EditorPlugin"/> in project mode: the File and Game menus (an ImGui layer drawn
 /// before the editor's toolbar, which appends to the same menu bar), the Output panel, Rebuild &amp; Reload, Build &amp;
-/// Run, Run Server + Clients, and the window title.
+/// Run, Run Server + Clients, Publish (ProjectHost.Publish.cs), and the window title.
 /// </summary>
 internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 {
@@ -79,6 +79,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         });
         app.OnShutdown(_ =>
         {
+            CancelPublish();
             _processes.StopAll();
             // A clean exit (not a reload, which just wrote a new session): the reload session's unsaved changes were
             // dealt with (saved, discarded, or restored and carried on), so don't offer them on the next open.
@@ -224,6 +225,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             ImGui.EndMainMenuBar();
         }
         DrawRunDialog();
+        DrawPublishDialog();
         DrawRestorePrompt();
         Smoke();
     }
@@ -296,6 +298,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             _openRunDialog = true;
         var running = _processes.RunningCount;
         if (ImGui.MenuItem(running > 0 ? $"Stop Running Games ({running})" : "Stop Running Games", "", false, running > 0)) _processes.StopAll();
+        ImGui.Separator();
+        DrawPublishMenuItems();
         ImGui.EndMenu();
     }
 
@@ -520,6 +524,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 }
                 else if (_options.SmokeReload) SmokeReloadEdit();
                 else if (_options.SmokeAuthoring) _smokeStage = 10;
+                else if (_options.SmokePublish is { } publishRid) SmokePublishStart(publishRid);
                 else if (_options.SmokeMultiplayer > 0)
                 {
                     RunServerAndClients(_options.SmokeMultiplayer, 7777, ["--smoke", "8"]);
@@ -541,6 +546,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 4 when t > _smokeDeadline || _processes.RunningCount == 1: // only the server left: the clients finished
                 SmokeDone(true, $"server + {_options.SmokeMultiplayer} clients connected");
+                break;
+            case 6:
+                SmokePublishDialog();
                 break;
             case 10:
                 SmokeAuthoringStep();

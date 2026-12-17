@@ -58,7 +58,8 @@ then the usual install locations. The version check runs from the user's profile
   1. Builds an `App` with `ClientPlugin`, the game plugin and `EditorPlugin`, starting in edit mode.
   2. Opens `startupScene`.
 - **Menus:** **File** (New/Open Project, Recent, Save Scene Ctrl+S, Open Project Folder, Exit) and **Game** (Rebuild &
-  Reload Ctrl+R, Build & Run, Run Server + Clients, Stop Running Games) come first in the editor's menu bar.
+  Reload Ctrl+R, Build & Run, Run Server + Clients, Stop Running Games, Publish..., Open Publish Folder) come first in
+  the editor's menu bar.
 - **Toolbar buttons:** Reload, Run and Server+Clients.
 - **Output panel:** docked with Assets. It shows the log, build output and the output of the games you started; double-click
   an error to open it (VS Code through `code --goto` when installed, otherwise the system's editor).
@@ -67,6 +68,12 @@ then the usual install locations. The version check runs from the user's profile
 - **Run Server + Clients** asks for N, the port and extra client arguments (split like a shell: quote an argument with
   spaces, `--name "Big Bob"`). It builds both projects, starts the server (`--port P`), then starts N clients
   (`--connect localhost:P`). Stop Running Games (or a reload) while it builds or waits cancels what hasn't started.
+- **Publish... (M13):** a dialog with the platforms (`win-x64`, `linux-x64`, `osx-arm64`), the version (empty: the
+  project's `Version`), pack assets into `assets.yetipak`, the server, its Docker image, zip each folder, and the output
+  folder (default `<project>/dist`). It runs Yeti.Build's `YetiPublish` target on the client project, the same as the
+  project's `publish.ps1`/`publish.sh` (`dotnet msbuild <client> -restore -t:YetiPublish -p:...`, with the client,
+  server and game name from `yeti.project.json`), and streams the output into the Output panel. While it runs, the
+  menu item becomes **Cancel Publish**; leaving the editor or reloading cancels it too. See `docs/PUBLISHING.md`.
 - **Cleanup:** every game process started from the editor is stopped on exit, on reload and on switching projects,
   and also when the editor crashes or is killed (see Crashes).
 - **Window:** the title shows the project and scene, with `*` while the scene has unsaved changes. It scales with the
@@ -190,6 +197,9 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
   so run it on a scratch project (`--smoke-new`).
 - With a project path that isn't trusted yet, the hub smoke screenshots the trust prompt (`yeti-editor-trust.png`),
   then answers Trust and Open.
+- `--smoke-publish <rid>`: opens Game > Publish..., screenshots the dialog (`yeti-editor-publish.png`), then publishes
+  that RID with an asset pack, the server and version `0.0.1-smoke` to `<project>/dist`, and checks that the client
+  folder has `assets.yetipak` and the server folder exists.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 

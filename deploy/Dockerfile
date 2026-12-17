@@ -1,4 +1,4 @@
-# Dedicated server image for any Yeti *.Server project.
+# Dedicated server image for any Yeti *.Server project, built from source.
 #
 # Build from the repo root (the build context must contain src/ and the server project):
 #   docker build -f deploy/Dockerfile -t bounce-server .
@@ -7,6 +7,10 @@
 #   docker run --rm -p 7777:7777/udp bounce-server [server args...]
 #
 # PROJECT is the folder of the server project, relative to the repo root; its .csproj must have the folder's name.
+#
+# The server is published exactly like `samples/publish.sh <Sample> --no-client --rid linux-x64` (Yeti.Build, M13):
+# self-contained and ReadyToRun, with the headless check. That command also writes a Dockerfile next to its dist/
+# output, which builds the same image from an already published folder without the SDK image (see deploy/README.md).
 
 ARG PROJECT=samples/Bounce.Server
 
@@ -15,21 +19,22 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG PROJECT
 WORKDIR /src
 
-# Only what a server can depend on: build config, engine sources and samples (Dockerfile.dockerignore drops
-# bin/obj). Client projects are copied but never built.
+# Only what a server can depend on: build config, engine sources (with src/Yeti.Build) and samples
+# (Dockerfile.dockerignore drops bin/obj). Client projects are copied but never built.
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 COPY samples/ samples/
 RUN NAME="$(basename "$PROJECT")" \
  && dotnet restore "$PROJECT/$NAME.csproj" -r linux-x64
 
+# Yeti.Build's publish defaults: self-contained, ReadyToRun; fails if graphics libraries reach the output.
 RUN NAME="$(basename "$PROJECT")" \
- && dotnet publish "$PROJECT/$NAME.csproj" -c Release -r linux-x64 --self-contained false --no-restore -o /app \
- && echo "$NAME.dll" > /app/.entrypoint
+ && dotnet publish "$PROJECT/$NAME.csproj" -c Release -r linux-x64 --no-restore -o /app -p:YetiDockerfile=false \
+ && echo "$NAME" > /app/.entrypoint
 
 # ---- run ----
-# The plain .NET runtime: no ASP.NET, no graphics libraries. Server projects must stay headless (AGENTS.md rule 1).
-FROM mcr.microsoft.com/dotnet/runtime:10.0 AS runtime
+# Only the native libraries .NET needs: the server carries its own runtime. No graphics libraries (AGENTS.md rule 1).
+FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 
@@ -46,5 +51,5 @@ USER $APP_UID
 # SIGINT kept explicitly; either works.
 STOPSIGNAL SIGINT
 
-# exec makes dotnet PID 1 so it receives the stop signal; extra `docker run` args are passed to the server.
-ENTRYPOINT ["/bin/sh", "-c", "exec dotnet \"/app/$(cat /app/.entrypoint)\" \"$@\"", "--"]
+# exec makes the server PID 1 so it receives the stop signal; extra `docker run` args are passed to the server.
+ENTRYPOINT ["/bin/sh", "-c", "exec \"/app/$(cat /app/.entrypoint)\" \"$@\"", "--"]

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Yeti.Build: MSBuild props/targets for publishing Yeti games (M13, D-048). Build time only: no assembly, no runtime
+    code. A game references it with PrivateAssets="all" (the templates do, through YetiReference), and NuGet imports
+    build/Yeti.Build.props and build/Yeti.Build.targets into each project. In engine-source mode the templates and the
+    samples import the same two files straight from src/Yeti.Build/build/.
+  -->
+  <PropertyGroup>
+    <PackageId>Yeti.Build</PackageId>
+    <Description>Yeti publish pipeline: self-contained ReadyToRun publish defaults, optional zip asset pack, headless server check, generated server Dockerfile, and the one-command YetiPublish target. Build time only.</Description>
+    <PackageTags>yeti;game;publish;msbuild</PackageTags>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="build/**/*" Pack="true" PackagePath="build/" />
+  </ItemGroup>
+</Project>

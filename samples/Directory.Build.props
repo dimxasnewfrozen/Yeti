@@ -1,0 +1,9 @@
+<Project>
+  <!-- The repo-wide settings, then Yeti.Build's publish defaults (what a game gets from the Yeti.Build package). -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <Import Project="$(MSBuildThisFileDirectory)../src/Yeti.Build/build/Yeti.Build.props" />
+  <PropertyGroup>
+    <!-- samples/publish.ps1 and publish.sh write to <repo>/dist. -->
+    <YetiDistDir Condition="'$(YetiDistDir)' == ''">$(MSBuildThisFileDirectory)../dist</YetiDistDir>
+  </PropertyGroup>
+</Project>

@@ -2,8 +2,11 @@
   <!-- Turns each <YetiReference Include="Yeti.Core" /> into a package or a project reference (YetiSource in Directory.Build.props). -->
   <ItemGroup Condition="'$(YetiSource)' == ''">
     <PackageReference Include="@(YetiReference)" Version="$(YetiVersion)" />
+    <!-- Build time only: publish defaults, asset packs, the server Dockerfile and the YetiPublish target. -->
+    <PackageReference Include="Yeti.Build" Version="$(YetiVersion)" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup Condition="'$(YetiSource)' != ''">
     <ProjectReference Include="@(YetiReference->'$(YetiSource)/%(Identity)/%(Identity).csproj')" />
   </ItemGroup>
+  <Import Project="$(YetiSource)/Yeti.Build/build/Yeti.Build.targets" Condition="'$(YetiSource)' != '' and Exists('$(YetiSource)/Yeti.Build/build/Yeti.Build.targets')" />
 </Project>
