@@ -18,13 +18,13 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 
 | Package | What | Servers? |
 |---|---|---|
-| `Yeti.Core` | ECS (`World`, `Entity`, queries, systems), app loop and phases, fixed timestep, transforms and hierarchy, input actions, asset server (async, refcounted, hot reload), scenes and prefabs (JSON), scene manager with transitions, timers/tweens/coroutines, save games and settings | ✅ |
-| `Yeti.Physics2D` | 2D rigid bodies, colliders, triggers, contacts, raycasts (pixels, y-down) | ✅ |
-| `Yeti.Physics3D` | 3D rigid bodies, colliders, triggers, contacts, raycasts (meters, y-up) | ✅ |
+| `Yeti.Core` | ECS (`World`, `Entity`, queries, systems), app loop and phases, fixed timestep, transforms and hierarchy, input actions, asset server (async, refcounted, hot reload, disk or zip file providers), scenes and prefabs (JSON), scene manager with transitions, timers/tweens/coroutines, save games and settings (pluggable storage); every built-in plugin can be left out or replaced | ✅ |
+| `Yeti.Physics2D` | 2D rigid bodies, colliders, triggers, contacts, raycasts, joints (pixels, y-down) | ✅ |
+| `Yeti.Physics3D` | 3D rigid bodies, colliders, triggers, contacts, raycasts, joints (meters, y-up) | ✅ |
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
 | `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication with optional quantization, interpolation, opt-in **client-side prediction**, **host mode** (listen server), per-client relevance, pluggable transports (UDP default); optional **secure connections** (connect tokens, encrypted sessions) | ✅ |
-| `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models, lighting and shadows; render targets and post-processing (bloom, tone mapping, color grading); particles; skeletal animation (glTF); debug `Draw`; **game UI** (layout, widgets, gamepad navigation); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
-| `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, undo/redo, play/stop, scene open/save, asset browser | ❌ |
+| `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models, lighting (directional, point, spot) and shadows; custom surface shaders and render passes; render targets and post-processing (bloom, tone mapping, color grading); particles; skeletal animation (glTF); debug `Draw`; **game UI** (layout, widgets, gamepad navigation); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
+| `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, undo/redo, play/stop, scene open/save, asset browser; extension API for game panels, inspectors, menus and gizmos | ❌ |
 
 ## Hello Yeti
 

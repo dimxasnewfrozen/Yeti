@@ -391,3 +391,63 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Scripts are opt-in.** They add per-entity virtual calls, so they suit gameplay glue. ECS systems remain the recommended path for anything numerous.
 - **Field rules:** the same serialization rules as scenes. Scripts work in the editor's inspector and in hot reload through the game's `AssemblyLoadContext` (D-036).
 - **Servers:** server builds can run scripts too. They must not touch client-only types.
+
+**D-038: Core extensibility** (2026-12-17, M11)
+- **Built-in plugins:**
+  - `AppConfig.DefaultPlugins` flags choose them (default `All`). `AppConfig.EarlyPlugins` are added before the built-ins, so a game can put replacements in place.
+  - `AddPlugin` keeps the first instance of each type.
+  - Scenes needs an `AssetServer`; without one it throws an error that explains the fix.
+- **Assets:**
+  - Files are read through `IFileProvider` (`AssetConfig.Files`). The providers are disk (the default), zip (`System.IO.Compression`) and layered.
+  - Loaders read only through `AssetLoadContext`, and hot reload uses the provider's `Watch`.
+  - `Register(loader, replace: true)` swaps a loader. `TryGetLoader` returns the current one, so a game can wrap it.
+- **Scenes:**
+  - Fields can be one-dimensional arrays and `List<T>` of supported types, deep-copied for every spawn. Entity and asset references inside them are supported.
+  - Other types use process-wide `SceneValueConverters`, registered before first use. Converted values are opaque, so references inside them aren't remapped.
+  - Scenes save to and load from streams.
+  - The network field codec rejects array, list and converted fields; those components use custom codecs (D-035).
+- **Saves and settings** go through `ISaveStorage` (`AppConfig.SaveStorage`, atomic files by default). Versioning and migration stay in `SaveGames`.
+- **Input:**
+  - Actions accept `IInputSource` or delegates.
+  - `InputDevices` carries touch points, written by the client backend.
+  - The gamepad count is a setting: 4 by default, up to 16.
+
+**D-039: Physics joints and contact policy** (2026-12-17, M11)
+- **Joints:** `Joint2D`/`Joint3D` are plain components on any entity.
+  - Bodies are referenced by `Entity`: a null A means the joint's own entity, and a null B means the world.
+  - A is the moving part and B its base. Angles, motors and limits describe A relative to B, the opposite of the backends' native convention, so the roles are swapped internally.
+  - Joints are built after bodies each step, and survive world restores and body rebuilds.
+  - When a body goes away, the joint reports `JointBroken(BodyRemoved)`. Break thresholds raise `JointBroken` and set `Broken`, which the game can clear.
+- **Backends:**
+  - 2D maps to Box2D joints. The target joint uses Box2D's motor joint, because this Box2D.NET version has no mouse joint.
+  - 3D maps to sets of Bepu constraints, with shapeless kinematic anchors standing in for static bodies and the world.
+  - Jointed bodies don't collide unless `CollideConnected` is set.
+- **Contact policy:** a `ContactFilter` delegate and combine modes.
+  - The 2D filter is asked once per new pair and the answer is cached.
+  - The 3D filter can run every step on worker threads, so it must be thread-safe.
+  - Contact and solver tuning moved into config, with the previous values as defaults.
+
+**D-040: Editor extensibility and settings** (2026-12-17, M11)
+- **Extensions:** games extend the editor through the `EditorExtensions` resource: panels, component and field inspector drawers, menu items with shortcuts, toolbar buttons, viewport gizmos and per-frame hooks.
+  - Extensions draw only through `EditorGui`, a Yeti facade with no public ImGui types. It includes an inspector-style `Fields<T>`.
+  - They edit through `EditorContext` (undo, merging, asset references) and map world to screen with `EditorViewport`.
+  - The same extensions will run in the M12 standalone editor (D-036).
+  - Built-in panels use the same API; Scene Settings is the first.
+- **Settings:** all editor keys, colours and grid, gizmo and camera defaults, plus the undo and clipboard limits, are `EditorConfig` settings. The overlay's key, start visibility, theme and layout file are `DebugOverlayConfig` settings.
+- **Collections:** collection fields are edited by replacing the whole collection. Undo and snapshots deep-copy values, and entity references are remapped inside collections.
+- **Self-checks** moved out of the engine into `tests/Yeti.Editor.Checks`; M14 turns them into tests.
+
+**D-041: Client extensibility** (2026-12-17, M11)
+- **Loaders:**
+  - Client loaders read only through `AssetLoadContext`.
+  - Model loads route raylib's file callbacks to the provider for the length of the call, on the main thread.
+  - An OBJ loaded from a provider other than disk is staged in a temp folder, because raylib opens `.mtl` files itself.
+- **Surface shaders:**
+  - A surface shader is a GLSL 330 fragment shader (`Shaders.LoadSurface`, key `?surface`) with an optional sibling `.vert`.
+  - Light limits are injected as `MAX_*` defines and fixed once the renderer starts.
+  - Materials carry 4 fixed uniform slots, so components stay plain data.
+- **Spot lights** are picked per camera, like point lights. They cast no shadows; there is still one directional shadow map (D-030).
+- **Custom rendering:** a public `RenderPipeline` with `Renderable2D/3D` and 4 stages per camera. `RenderPass` is the immediate API used inside them, with Yeti types only.
+- **Feature flags:** `WindowConfig.Features` mirrors `AppConfig.DefaultPlugins`. MSAA sample count is a setting.
+- **Fonts:** font options live in the asset key, so scenes keep them.
+- **Touch:** touch input is off on desktop, because raylib reports the mouse as touch point 0 there.

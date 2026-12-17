@@ -158,17 +158,24 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [x] Review pass (3 important, 4 medium, all fixed)
 
 ## M11: Extensibility (in progress, branch `m11-extensibility`; general-purpose audit, D-034)
-- [ ] Fonts: any codepoints/ranges (localization)
-- [ ] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
-- [ ] Public custom renderable kinds and per-camera render pass hooks
-- [ ] Physics joints (2D and 3D)
-- [ ] Opt-out of built-in plugins (audio, UI, particles, animation, scenes, timing, persistence)
-- [ ] Replaceable asset loaders and a pluggable file provider (packed assets); scene value converters, collections, stream save/load
-- [ ] `ISaveStorage` for saves (cloud, encryption, consoles)
-- [ ] Custom input sources (touch, virtual controls)
-- [ ] Public editor panel / inspector extension
-- [ ] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
-- [ ] Move editor self-check flags (`--editor-*test`) out of `src/`
+- [x] Fonts: any codepoints/ranges (localization)
+- [x] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
+- [x] Public custom renderable kinds and per-camera render pass hooks
+- [x] Physics joints (2D and 3D)
+- [x] Opt-out of built-in plugins (audio, UI, particles, animation, scenes, timing, persistence)
+- [x] Replaceable asset loaders and a pluggable file provider (packed assets); scene value converters, collections, stream save/load
+- [x] `ISaveStorage` for saves (cloud, encryption, consoles)
+- [x] Custom input sources (touch, virtual controls)
+- [x] Public editor panel / inspector extension
+- [x] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
+- [x] Move editor self-check flags (`--editor-*test`) out of `src/`
+- [ ] Review pass and fixes
+
+**M11 follow-ups (not blocking):**
+- [ ] Human check: Sandbox3D (toon sphere, spot light, orbit ring, C spawns a chain), Platformer level 1 hinged plank, the editor Window menu
+- [ ] Shadows for spot and point lights, and a shadow pass that honours custom vertex shaders
+- [ ] Joint debug drawing; raycasts that can include triggers
+- [ ] Removing editor extensions (needed for M12 hot reload) and a public host constructor
 
 ## M12: Editor app and templates (D-036)
 - [ ] `YetiEditor.exe`, a standalone editor (Windows and Linux) with a project hub: new project from the **2D** or **3D template**, open, and recent projects
