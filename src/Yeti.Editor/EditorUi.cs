@@ -134,6 +134,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (!io.WantTextInput && Pressed(_keys.ToggleEditMode, repeat: false))
             _state.EditMode = !_state.EditMode;
         _context.IsEditView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        _context.CaptureViewport = false; // a viewport tool claims it again in its update this frame
         var updates = _extensions.Updates;
         for (var i = 0; i < updates.Count; i++) updates[i](_context);
 
@@ -211,6 +212,8 @@ internal sealed partial class EditorUi : IImGuiLayer
         DrawSelection(in view, is3D);
         var gizmos = _extensions.Gizmos;
         for (var i = 0; i < gizmos.Count; i++) gizmos[i].Draw(_context);
+        // A viewport tool (the tile painter) that captures the viewport owns the left mouse button this frame.
+        if (_context.CaptureViewport) return;
         _state.RootMost(_rootMost, _labels);
         _gizmo.Update(in view, is3D, _rootMost, _state.Selected, hovered);
         // Game UI is screen space and drawn over the world: its rect gizmo and picking come before world picking.
@@ -320,7 +323,7 @@ internal sealed partial class EditorUi : IImGuiLayer
             if (Pressed(item.Shortcut, repeat: false) && (item.Enabled == null || item.Enabled(_context))) item.OnClick(_context);
         }
 
-        if (!editView || _gizmo.Dragging) return;
+        if (!editView || _gizmo.Dragging || _context.CaptureViewport) return;
         if (Pressed(_keys.MoveTool)) _gizmo.Mode = GizmoMode.Move;
         if (Pressed(_keys.RotateTool)) _gizmo.Mode = GizmoMode.Rotate;
         if (Pressed(_keys.ScaleTool)) _gizmo.Mode = GizmoMode.Scale;
