@@ -7,6 +7,9 @@ namespace Yeti.Net;
 internal struct EntityRecord
 {
     public uint NetId;
+
+    /// <summary>Server: the entity's id in the world, for relevance checks (fits the padding after NetId). 0 on clients.</summary>
+    public int EntityId;
     public ulong Mask;
     public int Start;
     public int Length;
@@ -15,7 +18,7 @@ internal struct EntityRecord
 /// <summary>
 /// The replicated state of the world at one snapshot, sorted by NetId. Each entity's block holds, for every set bit
 /// of its slot mask in ascending order, a <c>ushort</c> length and the slot's bytes. Slot 0 is the parent link,
-/// slot 1 <see cref="NetOwner"/>, slot 2+ the types registered with <see cref="NetEndpoint.Replicate{T}"/>.
+/// slot 1 <see cref="NetOwner"/>, slot 2+ the types registered with <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>.
 /// Comparing slot bytes is how both sides detect changes, so encoding must be canonical (it is: no padding, no
 /// per-connection data).
 /// </summary>
@@ -51,18 +54,18 @@ internal sealed class SnapshotState
 
     public ReadOnlySpan<byte> Block(in EntityRecord r) => new(Data.Data, r.Start, r.Length);
 
-    public void Add(uint netId, ulong mask, int start, int length)
+    public void Add(uint netId, ulong mask, int start, int length, int entityId = 0)
     {
         if (Count == Records.Length) Array.Resize(ref Records, Count * 2);
-        Records[Count++] = new EntityRecord { NetId = netId, Mask = mask, Start = start, Length = length };
+        Records[Count++] = new EntityRecord { NetId = netId, EntityId = entityId, Mask = mask, Start = start, Length = length };
     }
 
     /// <summary>Appends a record, copying its block into <see cref="Data"/>.</summary>
-    public void AddCopy(uint netId, ulong mask, ReadOnlySpan<byte> block)
+    public void AddCopy(uint netId, ulong mask, ReadOnlySpan<byte> block, int entityId = 0)
     {
         var start = Data.Length;
         block.CopyTo(Data.Reserve(block.Length));
-        Add(netId, mask, start, block.Length);
+        Add(netId, mask, start, block.Length, entityId);
     }
 
     public void Sort() => new Span<EntityRecord>(Records, 0, Count).Sort(ByNetId);
@@ -160,34 +163,76 @@ internal abstract class PredictionRing
     public abstract bool Matches(int index, FieldReader? server, float tolerance);
 }
 
-internal sealed class ReplicatedType<T>(NetPrecision precision) : ReplicatedType where T : struct, IComponent
+internal sealed class ReplicatedType<T> : ReplicatedType where T : struct, IComponent
 {
-    private readonly ComponentCodec<T> _codec = ComponentCodec<T>.For(precision);
+    private readonly WriteFn<T> _write;
+    private readonly ReadFn<T> _read;
+    private readonly NearFn<T> _near;
+    private readonly Atom[]? _atoms;
+    private readonly string _signature;
+
+    /// <summary>The field-based codec at <paramref name="precision"/>.</summary>
+    public ReplicatedType(NetPrecision precision)
+    {
+        var codec = ComponentCodec<T>.For(precision);
+        (_write, _read, _near, _atoms, _signature) = (codec.Write, codec.Read, codec.Near, codec.Atoms, "repl:" + codec.Signature);
+    }
+
+    /// <summary>A game-supplied codec: whole values, compared by their canonical bytes.</summary>
+    public ReplicatedType(NetComponentWriter<T> write, NetComponentReader<T> read)
+    {
+        var scratchA = new ByteBuffer();
+        var scratchB = new ByteBuffer();
+        _write = (ref T value, FieldWriter w) =>
+        {
+            var writer = new NetWriter(w.Buffer);
+            write(ref writer, in value);
+        };
+        _read = (ref T target, FieldReader r) =>
+        {
+            var bytes = r.TakeRest();
+            var reader = new NetReader(bytes);
+            read(ref reader, out target);
+            if (reader.Remaining != 0)
+                throw new InvalidDataException($"{typeof(T).Name}'s reader left {reader.Remaining} of {bytes.Length} bytes unread.");
+        };
+        _near = (ref T a, ref T b, float _) =>
+        {
+            scratchA.Reset();
+            scratchB.Reset();
+            var wa = new NetWriter(scratchA);
+            write(ref wa, in a);
+            var wb = new NetWriter(scratchB);
+            write(ref wb, in b);
+            return scratchA.Span.SequenceEqual(scratchB.Span);
+        };
+        _signature = "repl:custom:" + typeof(T).FullName;
+    }
 
     public override Type Type => typeof(T);
 
-    public override string Signature => "repl:" + _codec.Signature;
+    public override string Signature => _signature;
 
-    public override Atom[]? Atoms => _codec.Atoms;
+    public override Atom[]? Atoms => _atoms;
 
     public override bool TryWrite(Entity entity, FieldWriter writer)
     {
         if (!entity.Has<T>()) return false;
-        _codec.Write(ref entity.Get<T>(), writer);
+        _write(ref entity.Get<T>(), writer);
         return true;
     }
 
-    public void Decode(FieldReader reader, ref T value) => _codec.Read(ref value, reader);
+    public void Decode(FieldReader reader, ref T value) => _read(ref value, reader);
 
     public override void Apply(Entity entity, FieldReader reader)
     {
         if (entity.Has<T>())
         {
-            _codec.Read(ref entity.Get<T>(), reader);
+            _read(ref entity.Get<T>(), reader);
             return;
         }
         var value = new T();
-        _codec.Read(ref value, reader);
+        _read(ref value, reader);
         entity.Add(value);
     }
 
@@ -195,9 +240,9 @@ internal sealed class ReplicatedType<T>(NetPrecision precision) : ReplicatedType
 
     public override bool IsPresent(Entity entity) => entity.Has<T>();
 
-    public override PredictionRing CreateRing(int size) => new Ring(_codec, size);
+    public override PredictionRing CreateRing(int size) => new Ring(_read, _near, size);
 
-    private sealed class Ring(ComponentCodec<T> codec, int size) : PredictionRing
+    private sealed class Ring(ReadFn<T> read, NearFn<T> near, int size) : PredictionRing
     {
         private readonly T[] _values = new T[size];
         private readonly bool[] _present = new bool[size];
@@ -226,8 +271,8 @@ internal sealed class ReplicatedType<T>(NetPrecision precision) : ReplicatedType
             if (server == null) return !_present[index];
             if (!_present[index]) return false;
             var value = new T();
-            codec.Read(ref value, server);
-            return codec.Near(ref _values[index], ref value, tolerance);
+            read(ref value, server);
+            return near(ref _values[index], ref value, tolerance);
         }
     }
 }

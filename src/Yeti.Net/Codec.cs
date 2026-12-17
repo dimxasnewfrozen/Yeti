@@ -109,6 +109,9 @@ internal sealed class FieldReader(Func<uint, Entity> resolveEntity, Func<uint, T
 
     public bool AtEnd => _pos == _end;
 
+    /// <summary>Takes every byte left (a custom codec reads them with a <see cref="NetReader"/>).</summary>
+    public ReadOnlySpan<byte> TakeRest() => Take(_end - _pos);
+
     private ReadOnlySpan<byte> Take(int n)
     {
         if (n > _end - _pos) throw new InvalidDataException("Replicated component ended early.");

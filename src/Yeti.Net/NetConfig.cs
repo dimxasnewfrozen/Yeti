@@ -73,6 +73,23 @@ public sealed record NetServerConfig
     /// resent by the transport, so they arrive late; unreliable ones are lost.
     /// </summary>
     public double SimulatePacketLoss { get; init; }
+
+    /// <summary>
+    /// Creates the packet transport (<see cref="INetTransport"/>). Null (the default) uses <see cref="UdpTransport"/>.
+    /// Pass e.g. <c>new LoopbackNetwork().CreateTransport</c> for an in-process server, or a game's own transport
+    /// (a relay, WebSockets). Clients must use a matching transport.
+    /// </summary>
+    public Func<NetTransportSettings, INetTransport>? Transport { get; init; }
+
+    /// <summary>
+    /// Host mode (a listen server): this app is the server and also plays. On the first frame the server connects a
+    /// local player that has no socket (<see cref="NetServer.LocalConnection"/>): it appears in
+    /// <see cref="NetEvents.Connected"/> like any client, owns entities through <see cref="NetOwner"/> (the server tags
+    /// them <see cref="LocallyOwned"/>), and its input commands are the app's own <see cref="NetInput{TCommand}"/>
+    /// values, so shared gameplay (<see cref="NetEndpoint.TryGetCommand{TCommand}"/>) drives it with no latency.
+    /// Remote clients connect as usual. Default false (a dedicated server).
+    /// </summary>
+    public bool LocalPlayer { get; init; }
 }
 
 /// <summary>Settings for <see cref="NetClientPlugin"/>.</summary>
@@ -157,6 +174,12 @@ public sealed record NetClientConfig
 
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulatePacketLoss"/>.</summary>
     public double SimulatePacketLoss { get; init; }
+
+    /// <summary>
+    /// Creates the packet transport (<see cref="INetTransport"/>); it must match the server's. Null (the default) uses
+    /// <see cref="UdpTransport"/>. See <see cref="NetServerConfig.Transport"/>.
+    /// </summary>
+    public Func<NetTransportSettings, INetTransport>? Transport { get; init; }
 }
 
 internal static class NetLimits

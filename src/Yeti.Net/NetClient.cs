@@ -1,5 +1,3 @@
-using System.Net;
-using LiteNetLib;
 using Microsoft.Extensions.Logging;
 
 namespace Yeti.Net;
@@ -67,8 +65,11 @@ public sealed class NetClient : NetEndpoint
 
     private readonly NetClientConfig _config;
     private readonly TickEstimator _tick;
-    private readonly ClientTransport _net;
-    private LiteNetPeer? _peer;
+    private readonly INetTransport _net;
+    private readonly Listener _listener;
+    private TransportPeer _peer;
+    private bool _transportConnected; // the transport reported _peer connected
+    private MessageSeal? _seal; // engine-sealed token session over a transport that doesn't secure sessions
     private (string Address, int Port)? _pendingConnect;
     private bool _started;
     private double _nextPingAt;
@@ -83,7 +84,6 @@ public sealed class NetClient : NetEndpoint
     private ConnectToken? _token;
     private int _tokenServer;
     private bool _tokenAccepted; // a server accepted this token: never fall back to another one
-    private bool _socketAccepted; // a server accepted a connection from this socket (it may still hold a session for it)
     private readonly Dictionary<UInt128, long> _usedTokens = new(); // header nonce -> expiry (Unix seconds)
 
     internal NetClient(App app, NetClientConfig config)
@@ -91,7 +91,15 @@ public sealed class NetClient : NetEndpoint
     {
         _config = config;
         Validate();
-        _net = new ClientTransport(this);
+        _listener = new Listener(this);
+        _net = CreateTransport(config.Transport, new NetTransportSettings
+        {
+            IsServer = false,
+            DisconnectTimeout = config.DisconnectTimeout,
+            MaxReliableMessageBytes = config.MaxReliableMessageBytes,
+            SimulateLatencyMs = config.SimulateLatencyMs,
+            SimulatePacketLoss = config.SimulatePacketLoss,
+        });
         _tick = new TickEstimator(FixedHz);
         app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
         _replicator = new ClientReplicator(this, app.World, assets, config, _predictedSystems);
@@ -114,7 +122,7 @@ public sealed class NetClient : NetEndpoint
     /// </summary>
     public double Rtt => State == NetClientState.Disconnected ? 0
         : _tick.Rtt > 0 ? _tick.Rtt
-        : (_peer?.RoundTripTime ?? 0) / 1000.0;
+        : _peer.IsValid ? _net.GetRoundTripTime(_peer) : 0;
 
     /// <summary>Why the last connection ended; <see cref="DisconnectCause.None"/> while connecting or connected.</summary>
     public DisconnectCause DisconnectCause { get; private set; }
@@ -249,8 +257,8 @@ public sealed class NetClient : NetEndpoint
         // Detach first: LiteNetLib reports the disconnect synchronously, and that callback must see an old peer.
         var peer = _peer;
         EndConnection(DisconnectCause.Local, DefaultReason(DisconnectCause.Local, server: false), deferEvent: true);
-        if (peer != null)
-            _net.Manager?.DisconnectPeer(peer);
+        if (peer.IsValid)
+            _net.Disconnect(peer, null);
     }
 
     /// <summary>
@@ -262,9 +270,9 @@ public sealed class NetClient : NetEndpoint
     /// <see cref="NetClientConfig.MaxReliableMessageBytes"/> (default 64 KiB) for a reliable one.</exception>
     public bool Send<T>(in T message, Delivery delivery) where T : struct
     {
-        if (State != NetClientState.Connected || _peer == null) return false;
+        if (State != NetClientState.Connected || !_peer.IsValid) return false;
         Serialize(in message);
-        _net.Send(_peer, SendBuffer, delivery);
+        SendPacket(_net, _peer, _seal, SendBuffer.Span, delivery, _config.MaxReliableMessageBytes);
         return true;
     }
 
@@ -292,7 +300,7 @@ public sealed class NetClient : NetEndpoint
         {
             _started = true;
             Registry.Locked = true;
-            if (!_net.Start(0))
+            if (!_net.Start(0, _listener))
                 throw new InvalidOperationException("NetClient couldn't open a UDP socket.");
             if (_config.SimulateLatencyMs > 0 || _config.SimulatePacketLoss > 0)
                 Log.LogWarning("Simulating {Latency} ms latency and {Loss:P0} packet loss", _config.SimulateLatencyMs, _config.SimulatePacketLoss);
@@ -302,31 +310,31 @@ public sealed class NetClient : NetEndpoint
             _pendingConnect = null;
             BeginConnect(target.Address, target.Port);
         }
-        _net.Receive();
+        _net.Poll();
         if (_tick.HasSamples)
             ServerTick = _tick.Update(Now);
     }
 
     internal override void Flush()
     {
-        if (_net.Manager == null) return;
+        if (!_started) return;
         var now = Now;
-        if (_peer is { ConnectionState: ConnectionState.Connected } && now >= _nextPingAt)
+        if (_transportConnected && _peer.IsValid && now >= _nextPingAt)
         {
             var w = BeginEngineMessage(Wire.Ping);
             w.Write(now);
             w.Write(_lastPongServerTime);
             w.Write(_lastPongServerTime >= 0 ? now - _lastPongReceivedAt : 0.0);
-            _net.Send(_peer, SendBuffer, Delivery.Unreliable);
+            SendPacket(_net, _peer, _seal, SendBuffer.Span, Delivery.Unreliable, _config.MaxReliableMessageBytes);
             _pingsSent++;
             _nextPingAt = now + (_pingsSent < FastPings ? FastPingInterval : PingInterval);
         }
-        if (State == NetClientState.Connected && _peer != null && _replicator.NewestComplete != _lastAckSent)
+        if (State == NetClientState.Connected && _peer.IsValid && _replicator.NewestComplete != _lastAckSent)
         {
             _lastAckSent = _replicator.NewestComplete;
             var w = BeginEngineMessage(Wire.Ack);
             w.Write(_lastAckSent);
-            _net.Send(_peer, SendBuffer, Delivery.Unreliable);
+            SendPacket(_net, _peer, _seal, SendBuffer.Span, Delivery.Unreliable, _config.MaxReliableMessageBytes);
         }
         _net.Flush();
 
@@ -335,8 +343,8 @@ public sealed class NetClient : NetEndpoint
         ExtrapolatedTotal = _replicator.ExtrapolatedFrames;
         CorrectionTotal = _replicator.PredictionCorrections;
         Stats.LastSnapshotBytes = _replicator.LastSnapshotBytes;
-        _net.GetTraffic(out var bytesIn, out var bytesOut, out var packetsIn, out var packetsOut);
-        UpdateStats(bytesIn, bytesOut, packetsIn, packetsOut, _replicator.MirrorCount);
+        var traffic = _net.Statistics;
+        UpdateStats(traffic.BytesReceived, traffic.BytesSent, traffic.PacketsReceived, traffic.PacketsSent, _replicator.MirrorCount);
     }
 
     /// <summary>
@@ -380,13 +388,13 @@ public sealed class NetClient : NetEndpoint
     /// <summary>FixedUpdate, last: stamps and sends this tick's input commands and records the predicted state.</summary>
     internal void SendInputs()
     {
-        if (State != NetClientState.Connected || _peer == null) return;
+        if (State != NetClientState.Connected || !_peer.IsValid) return;
         var tick = (uint)App.Time.FixedTick;
         foreach (var t in InputTypes)
         {
             SendBuffer.Reset();
             t.WritePacket(tick, SendBuffer, _config.InputRedundancy);
-            _net.Send(_peer, SendBuffer, Delivery.Unreliable);
+            SendPacket(_net, _peer, _seal, SendBuffer.Span, Delivery.Unreliable, _config.MaxReliableMessageBytes);
         }
         _replicator.SavePredicted(tick);
     }
@@ -407,16 +415,19 @@ public sealed class NetClient : NetEndpoint
 
     internal override void Shutdown()
     {
-        if (_net.Manager == null) return;
-        if (_peer != null)
+        if (!_started) return;
+        _started = false;
+        if (_peer.IsValid)
         {
             var peer = _peer;
-            _peer = null;
-            _net.Manager.DisconnectPeer(peer);
+            _peer = TransportPeer.None;
+            _net.Disconnect(peer, null);
             _net.Flush();
         }
-        _net.Manager.Stop();
-        _net.Secure?.Clear();
+        _net.Stop();
+        _net.Dispose();
+        _seal?.Dispose();
+        _seal = null;
         State = NetClientState.Disconnected;
     }
 
@@ -426,48 +437,31 @@ public sealed class NetClient : NetEndpoint
         _pingsSent = 0;
         _lastPongServerTime = -1;
         ServerTick = 0;
+        _transportConnected = false;
+        _seal?.Dispose();
+        _seal = null;
 
-        IPEndPoint endPoint;
-        try
-        {
-            endPoint = NetUtils.MakeEndPoint(address, port);
-        }
-        catch (Exception e) when (e is ArgumentException or System.Net.Sockets.SocketException)
-        {
-            if (TryNextTokenServer($"couldn't resolve '{address}'")) return;
-            EndConnection(DisconnectCause.ConnectionFailed, $"Couldn't resolve '{address}'.", deferEvent: false);
-            return;
-        }
-
-        // A token connection needs the secure layer; a plain one runs without (no per-packet copy). Switching
-        // reopens the socket. So does a token connection from a socket a server accepted before: that server keeps
-        // the old session for a while and ignores plain connect requests from its endpoint.
-        if (_net.UseSecureLayer != (_token != null) || (_token != null && _socketAccepted))
-        {
-            _net.Manager!.Stop();
-            _net.UseSecureLayer = _token != null;
-            _socketAccepted = false;
-            if (!_net.Start(0)) throw new InvalidOperationException("NetClient couldn't open a UDP socket.");
-        }
-        // A new connection starts a new session: forget the previous one's keys (its disconnect is long sent).
-        _net.Secure?.Clear();
+        NetSessionKeys? keys = null;
         if (_token != null)
         {
             // Keys derived for this server's address: a token another server accepted too never reuses a nonce.
             var canonical = SessionKeys.Canonical(_token.ServerAddresses[_tokenServer]);
-            _net.Secure!.SetSession(endPoint,
+            keys = new NetSessionKeys(
                 SessionKeys.Derive(_token.ClientToServerKey, SessionKeys.ClientToServer, canonical),
                 SessionKeys.Derive(_token.ServerToClientKey, SessionKeys.ServerToClient, canonical));
+            if (!_net.SecuresSessions) _seal = new MessageSeal(keys, isServer: false);
         }
         var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, ProtocolHash(), ProtocolCount);
         handshake.Write(SendBuffer, _token, _tokenServer);
-        _peer = _net.Manager!.Connect(endPoint, SendBuffer.Span);
-        if (_peer == null)
+        if (!_net.TryConnect(address, port, SendBuffer.Span, _net.SecuresSessions ? keys : null, out var peer, out var error))
         {
-            EndConnection(DisconnectCause.ConnectionFailed, $"Couldn't start a connection to {endPoint}.", deferEvent: false);
+            error ??= $"Couldn't connect to {address}:{port}.";
+            if (TryNextTokenServer(error)) return;
+            EndConnection(DisconnectCause.ConnectionFailed, error, deferEvent: false);
             return;
         }
-        Log.LogInformation("Connecting to {EndPoint}", endPoint);
+        _peer = peer;
+        Log.LogInformation("Connecting to {Address}:{Port}", address, port);
     }
 
     private void EndConnection(DisconnectCause cause, string reason, bool deferEvent)
@@ -479,7 +473,8 @@ public sealed class NetClient : NetEndpoint
         DisconnectCause = cause;
         DisconnectReason = reason;
         ConnectionId = ConnectionId.None;
-        _peer = null;
+        _peer = TransportPeer.None;
+        _transportConnected = false;
         _pendingConnect = null;
         _replicator.Reset();
         _lastAckSent = 0;
@@ -487,12 +482,10 @@ public sealed class NetClient : NetEndpoint
         Log.LogInformation("Disconnected: {Cause} ({Reason})", cause, reason);
     }
 
-    private void OnConnectionRequest(LiteConnectionRequest request) => request.RejectForce();
-
-    private void OnPeerConnected(LiteNetPeer peer)
+    private void OnConnected(TransportPeer peer)
     {
         if (peer != _peer) return;
-        _socketAccepted = true;
+        _transportConnected = true;
         if (_token != null)
         {
             // Accepted: the token is spent, and no other server may get it from this client.
@@ -502,13 +495,11 @@ public sealed class NetClient : NetEndpoint
         _nextPingAt = 0; // ping right away so the tick estimate is ready soon after the welcome
     }
 
-    private void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo info)
+    private void OnDisconnected(TransportPeer peer, DisconnectCause cause, string reason)
     {
         if (peer != _peer) return; // an older connection we already left
-        var cause = Transport.MapCause(info.Reason);
         if (cause == DisconnectCause.Error && ConnectionId == ConnectionId.None)
             cause = DisconnectCause.ConnectionFailed;
-        var reason = Transport.DecodeReason(info);
         if (reason.Length == 0) reason = DefaultReason(cause, server: false);
         if (ConnectionId == ConnectionId.None && TryNextTokenServer(reason)) return;
         EndConnection(cause, reason, deferEvent: false);
@@ -522,14 +513,19 @@ public sealed class NetClient : NetEndpoint
         var next = _token.ServerAddresses[_tokenServer];
         if (!NetAddress.TryParse(next, out var host, out var port)) return TryNextTokenServer($"bad address '{next}'");
         Log.LogInformation("Couldn't connect to {Failed} ({Reason}); trying {Next}", failed, failure, next);
-        _peer = null;
+        _peer = TransportPeer.None;
         _pendingConnect = (host, port);
         return true;
     }
 
-    private void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data)
+    private void OnReceive(TransportPeer peer, ReadOnlySpan<byte> data)
     {
-        if (peer != _peer) return;
+        if (peer != _peer || !peer.IsValid) return;
+        if (_seal != null)
+        {
+            if (!_seal.TryOpen(data, OpenBuffer)) return; // forged, tampered with or replayed
+            data = OpenBuffer.Span;
+        }
         try
         {
             var r = new NetReader(data);
@@ -571,23 +567,15 @@ public sealed class NetClient : NetEndpoint
         }
     }
 
-    /// <summary>Routes LiteNetLib callbacks to the client's private handlers.</summary>
-    private sealed class ClientTransport(NetClient client)
-        : Transport(() => client.Now, client._config.DisconnectTimeout, client._config.SimulateLatencyMs, client._config.SimulatePacketLoss,
-            client._config.MaxReliableMessageBytes)
+    /// <summary>Routes the transport's events to the client's private handlers.</summary>
+    private sealed class Listener(NetClient client) : INetTransportListener
     {
-        /// <summary>Whether the socket is (re)opened with the secure layer: for token connections only.</summary>
-        public bool UseSecureLayer;
+        public NetConnectResponse OnConnectRequest(NetConnectRequest request) => NetConnectResponse.Reject("Not a server.", leaveNoTrace: true);
 
-        protected override LiteNetLib.Layers.PacketLayerBase? CreateLayer(double packetLoss) =>
-            UseSecureLayer ? new SecureLayer(isServer: false, packetLoss) : base.CreateLayer(packetLoss);
+        public void OnConnected(TransportPeer peer) => client.OnConnected(peer);
 
-        protected override void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data) => client.HandlePacket(peer, data);
+        public void OnDisconnected(TransportPeer peer, DisconnectCause cause, string reason) => client.OnDisconnected(peer, cause, reason);
 
-        public override void OnConnectionRequest(LiteConnectionRequest request) => client.OnConnectionRequest(request);
-
-        public override void OnPeerConnected(LiteNetPeer peer) => client.OnPeerConnected(peer);
-
-        public override void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo disconnectInfo) => client.OnPeerDisconnected(peer, disconnectInfo);
+        public void OnReceive(TransportPeer peer, ReadOnlySpan<byte> data, Delivery delivery, byte channel) => client.OnReceive(peer, data);
     }
 }

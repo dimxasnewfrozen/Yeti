@@ -55,6 +55,12 @@ public sealed class ServerInputs<TCommand> where TCommand : unmanaged
 
     internal ServerInputs() { }
 
+    /// <summary>Host mode: the local player's connection; its command is <see cref="LocalInput"/>'s current one.</summary>
+    internal ConnectionId Local;
+
+    /// <summary>Host mode: the app's own outgoing command, read live for <see cref="Local"/>.</summary>
+    internal NetInput<TCommand>? LocalInput;
+
     /// <summary>Commands kept waiting at most after advancing; older ones are skipped. Default 2; 0 or more.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a negative value.</exception>
     public int MaxBuffered
@@ -71,10 +77,16 @@ public sealed class ServerInputs<TCommand> where TCommand : unmanaged
 
     /// <summary>
     /// The command <paramref name="connection"/> applies on the current fixed tick. False if it hasn't sent any yet
-    /// (or isn't connected); <paramref name="command"/> is then default.
+    /// (or isn't connected); <paramref name="command"/> is then default. For a host's local player
+    /// (<see cref="NetServer.LocalConnection"/>) it is the app's own <see cref="NetInput{TCommand}.Current"/>, live.
     /// </summary>
     public bool TryGet(ConnectionId connection, out TCommand command)
     {
+        if (LocalInput != null && connection == Local && connection.IsClient)
+        {
+            command = LocalInput.Current;
+            return true;
+        }
         if (_queues.TryGetValue(connection.Value, out var q) && q.HasCurrent)
         {
             command = q.Current;
@@ -191,6 +203,9 @@ internal abstract class InputType
     public abstract void Advance();
     public abstract void Remove(ConnectionId connection);
 
+    /// <summary>Host mode: which connection is the local player (<see cref="ConnectionId.None"/> for none).</summary>
+    public abstract void SetLocal(ConnectionId connection);
+
     /// <summary>Server: the client tick of <paramref name="connection"/>'s command applied this tick (0 = none yet).</summary>
     public abstract uint AppliedTick(ConnectionId connection);
 
@@ -266,6 +281,11 @@ internal sealed class InputType<T>(int history) : InputType where T : unmanaged
     public override void Advance() => Server!.Advance();
 
     public override void Remove(ConnectionId connection) => Server!.Remove(connection);
+
+    public override void SetLocal(ConnectionId connection)
+    {
+        if (Server != null) Server.Local = connection;
+    }
 
     public override uint AppliedTick(ConnectionId connection) => Server?.AppliedTick(connection) ?? 0;
 

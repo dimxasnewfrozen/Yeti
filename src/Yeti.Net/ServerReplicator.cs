@@ -22,6 +22,19 @@ internal sealed class ClientReplication
     /// <summary>Since when (endpoint clock) the client's acks have been a full history behind; NaN while not behind.</summary>
     public double BehindSince = double.NaN;
 
+    /// <summary>
+    /// Per history slot, which entities of that snapshot this client was sent (interest management): the delta
+    /// baseline is the client's view of a snapshot, not the whole snapshot.
+    /// </summary>
+    public readonly RelevanceRecord[] Relevance = CreateRelevance();
+
+    private static RelevanceRecord[] CreateRelevance()
+    {
+        var records = new RelevanceRecord[ServerReplicator.HistorySize];
+        for (var i = 0; i < records.Length; i++) records[i] = new RelevanceRecord();
+        return records;
+    }
+
     private bool[] _confirmed = [];
     private uint[] _runStart = [];
     private uint[] _lastSent = [];
@@ -58,6 +71,16 @@ internal sealed class ClientReplication
     }
 }
 
+/// <summary>Which records of one snapshot a client was sent: all of them, or those whose bit is set.</summary>
+internal sealed class RelevanceRecord
+{
+    public uint Seq;
+    public bool All;
+    public ulong[] Bits = [];
+
+    public bool Has(int index) => All || (Bits[index >> 6] & (1UL << index)) != 0;
+}
+
 /// <summary>
 /// Gathers the replicated world into a <see cref="SnapshotState"/> and encodes per-client deltas.
 /// </summary>
@@ -77,6 +100,12 @@ internal sealed class ClientReplication
 /// its own as it arrives, and a lost part only delays its range until the next snapshot. A client acknowledges a
 /// snapshot once all its parts arrived. Only then can it serve as a baseline. A part that can't fit an
 /// unreliable packet even alone (one huge entity) is sent reliably instead.
+/// </para>
+/// <para>
+/// <b>Relevance.</b> With an <see cref="IRelevanceFilter"/>, each client sees a subset of each snapshot. The server
+/// records that subset per client and snapshot (<see cref="ClientReplication.Relevance"/>) and diffs the client's view
+/// of the current snapshot against its view of the baseline: an entity that left the view is a despawn, one that
+/// (re)entered it a spawn with every slot, so baselines stay exact.
 /// </para>
 /// </remarks>
 internal sealed class ServerReplicator
@@ -176,7 +205,7 @@ internal sealed class ServerReplicator
                     buffer.Length = at; // drop the reserved length prefix
                 }
             }
-            state.AddCopy(netId.Value, mask, buffer.Span);
+            state.AddCopy(netId.Value, mask, buffer.Span, fe.Id);
         }
         state.Sort();
         return state;
@@ -192,15 +221,19 @@ internal sealed class ServerReplicator
     /// shifted left by 2, plus the <see cref="EntryKind"/>. Slot payloads carry a varint length. A changed component
     /// whose type has a flat field layout is sent as a per-field delta against the baseline (<see cref="AtomDelta"/>).
     /// </remarks>
-    public int Encode(ClientReplication client, int maxPartSize, uint inputTick)
+    public int Encode(ClientReplication client, int maxPartSize, uint inputTick, IRelevanceFilter? filter = null, ConnectionId connection = default)
     {
         if (client.FirstSeq == 0) client.FirstSeq = _seq;
         var current = _history[_seq % HistorySize];
+        var view = client.Relevance[_seq % HistorySize];
+        RecordRelevance(view, current, filter, connection);
         SnapshotState? baseline = null;
+        RelevanceRecord? baseView = null;
         if (client.AckedSeq != 0 && _seq - client.AckedSeq < HistorySize)
         {
             var candidate = _history[client.AckedSeq % HistorySize];
-            if (candidate.Seq == client.AckedSeq) baseline = candidate;
+            baseView = client.Relevance[client.AckedSeq % HistorySize];
+            if (candidate.Seq == client.AckedSeq && baseView.Seq == client.AckedSeq) baseline = candidate;
         }
 
         foreach (var p in _parts) p.Reset();
@@ -214,6 +247,17 @@ internal sealed class ServerReplicator
         var baseCount = baseline?.Count ?? 0;
         while (ci < current.Count || bi < baseCount)
         {
+            // Entities outside the client's view (now, or at the baseline) don't exist for it.
+            if (ci < current.Count && !view.Has(ci))
+            {
+                ci++;
+                continue;
+            }
+            if (bi < baseCount && !baseView!.Has(bi))
+            {
+                bi++;
+                continue;
+            }
             _entry.Reset();
             uint id;
             byte kind;
@@ -256,6 +300,25 @@ internal sealed class ServerReplicator
         for (var i = 0; i < partCount; i++)
             BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(_parts[i].Data, CountOffset, 2), (ushort)partCount);
         return partCount;
+    }
+
+    /// <summary>Records which records of <paramref name="state"/> are relevant to <paramref name="connection"/>.</summary>
+    private void RecordRelevance(RelevanceRecord view, SnapshotState state, IRelevanceFilter? filter, ConnectionId connection)
+    {
+        view.Seq = state.Seq;
+        view.All = filter == null;
+        if (filter == null) return;
+        var words = (state.Count + 63) >> 6;
+        if (view.Bits.Length < words) view.Bits = new ulong[Math.Max(words, view.Bits.Length * 2)];
+        Array.Clear(view.Bits, 0, words);
+        filter.BeginConnection(connection);
+        var store = _world.Store;
+        for (var i = 0; i < state.Count; i++)
+        {
+            var entity = new Entity(store.GetEntityById(state.Records[i].EntityId));
+            if (entity.IsAlive && filter.IsRelevant(connection, entity))
+                view.Bits[i >> 6] |= 1UL << i;
+        }
     }
 
     private ByteBuffer StartPart(ref int partCount, SnapshotState current, SnapshotState? baseline, uint lo, uint inputTick)

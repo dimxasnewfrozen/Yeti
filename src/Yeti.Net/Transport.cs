@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Net;
+using System.Text;
 using LiteNetLib;
 using LiteNetLib.Layers;
 using LnlDisconnectReason = LiteNetLib.DisconnectReason;
@@ -6,20 +7,30 @@ using LnlDisconnectReason = LiteNetLib.DisconnectReason;
 namespace Yeti.Net;
 
 /// <summary>
-/// Everything that touches LiteNetLib: the manager in manual mode, its callbacks, simulated latency and loss.
-/// Internal, and only held in private fields of <see cref="NetServer"/>/<see cref="NetClient"/>, so no LiteNetLib
-/// type appears in Yeti.Net's public (or reference-assembly) surface (D-012).
+/// The default <see cref="INetTransport"/>: UDP with reliability, ordering, fragmentation and MTU discovery, backed by
+/// LiteNetLib in manual mode (all socket work on the game thread). Secures connect-token sessions itself (D-024):
+/// every packet of a session is sealed with ChaCha20-Poly1305 below LiteNetLib's own headers, so acknowledgements and
+/// disconnects are authenticated too; a server with tokens rate-limits connect requests per source IP and ignores
+/// plain connect requests from addresses that have a session.
 /// </summary>
-internal abstract class Transport : ILiteNetEventListener
+/// <remarks>
+/// One channel per delivery mode. Honors <see cref="NetTransportSettings.SimulateLatencyMs"/> (received packets are
+/// held back, in order) and <see cref="NetTransportSettings.SimulatePacketLoss"/> (received UDP packets are dropped,
+/// so reliable messages arrive late through resends).
+/// </remarks>
+public sealed class UdpTransport : INetTransport
 {
-    private readonly Func<double> _clock;
-    private readonly int _latencyMs;
-    private readonly double _packetLoss;
-    private readonly double _disconnectTimeout;
-    private readonly int _maxReliableBytes;
+    private readonly NetTransportSettings _settings;
+    private readonly Bridge _bridge;
     private readonly Queue<DelayedPacket> _delayed = new();
     private readonly BytePool _bytes = new();
+    private readonly Dictionary<int, LiteNetPeer> _peers = new();
+    private INetTransportListener? _listener;
     private double _lastManualUpdate;
+    private double _nextPurge;
+    private int _nextPeer;
+    private int _accepting; // the peer id being accepted: LiteNetLib may report it connected from inside Accept()
+    private bool _socketAccepted; // client: a server accepted a connection from this socket (it may keep a session)
 
     /// <summary>
     /// The smallest payload a reliable fragment carries: LiteNetLib's smallest MTU (1024 bytes) minus the secure
@@ -29,57 +40,137 @@ internal abstract class Transport : ILiteNetEventListener
     /// </summary>
     private const int MinFragmentPayload = 960;
 
-    protected Transport(Func<double> clock, double disconnectTimeout, int latencyMs, double packetLoss, int maxReliableBytes)
+    /// <summary>Creates the transport; nothing opens until <see cref="Start"/>.</summary>
+    /// <param name="settings">The endpoint's settings (role, timeouts, limits, debug simulation, clock).</param>
+    public UdpTransport(NetTransportSettings settings)
     {
-        _clock = clock;
-        _maxReliableBytes = maxReliableBytes;
-        _disconnectTimeout = disconnectTimeout;
-        _latencyMs = latencyMs;
-        _packetLoss = packetLoss;
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        _bridge = new Bridge(this);
     }
 
-    public LiteNetManager? Manager { get; private set; }
+    internal LiteNetManager? Manager { get; private set; }
 
     /// <summary>The packet layer (encryption and/or loss simulation), if any.</summary>
-    public PacketLayerBase? Layer { get; private set; }
+    internal PacketLayerBase? Layer { get; private set; }
 
     /// <summary>The secure session layer, if this side uses one.</summary>
-    public SecureLayer? Secure => Layer as SecureLayer;
+    internal SecureLayer? Secure => Layer as SecureLayer;
 
-    /// <summary>The packet layer to install: by default only the loss simulation, when enabled.</summary>
-    protected virtual PacketLayerBase? CreateLayer(double packetLoss) => packetLoss > 0 ? new PacketLossLayer(packetLoss) : null;
+    /// <summary>Client: whether the socket is (re)opened with the secure layer: for token connections only.</summary>
+    private bool _useSecureLayer;
 
-    /// <summary>Creates and starts the manager in manual mode: all socket work happens on the game thread.</summary>
-    public bool Start(int port)
+    /// <inheritdoc />
+    public bool IsRunning => Manager?.IsRunning == true;
+
+    /// <inheritdoc />
+    public int LocalPort => IsRunning ? Manager!.LocalPort : 0;
+
+    /// <inheritdoc />
+    public bool SecuresSessions => true;
+
+    /// <inheritdoc />
+    public int ChannelCount => 1;
+
+    /// <inheritdoc />
+    public NetTransportStatistics Statistics
     {
-        Layer = CreateLayer(_packetLoss);
-        Manager = new LiteNetManager(this, Layer)
+        get
+        {
+            var s = Manager?.Statistics;
+            return s == null ? default : new NetTransportStatistics(s.BytesReceived, s.BytesSent, s.PacketsReceived, s.PacketsSent);
+        }
+    }
+
+    /// <summary>The LiteNetLib peer behind <paramref name="peer"/> (tests and diagnostics).</summary>
+    internal LiteNetPeer? PeerOf(TransportPeer peer) => _peers.GetValueOrDefault(peer.Id);
+
+    /// <inheritdoc />
+    public bool Start(int port, INetTransportListener listener)
+    {
+        ArgumentNullException.ThrowIfNull(listener);
+        _listener = listener;
+        return Open(port);
+    }
+
+    private bool Open(int port)
+    {
+        var useSecure = _settings.IsServer ? _settings.RequiresTokens : _useSecureLayer;
+        Layer = useSecure
+            ? new SecureLayer(_settings.IsServer, _settings.SimulatePacketLoss, _settings.IsServer ? _settings.Clock : null)
+            : _settings.SimulatePacketLoss > 0 ? new PacketLossLayer(_settings.SimulatePacketLoss) : null;
+        Manager = new LiteNetManager(_bridge, Layer)
         {
             AutoRecycle = true,
             EnableStatistics = true,
-            DisconnectTimeout = (int)Math.Round(_disconnectTimeout * 1000),
+            DisconnectTimeout = (int)Math.Round(_settings.DisconnectTimeout * 1000),
             UnconnectedMessagesEnabled = false,
             // Bounds what a peer can make this side buffer for one reliable message (fragments are kept until the
             // message completes). LiteNetLib's default, 65535 fragments, is ~90 MB.
-            MaxFragmentsCount = (ushort)FragmentsFor(_maxReliableBytes),
+            MaxFragmentsCount = (ushort)FragmentsFor(_settings.MaxReliableMessageBytes),
         };
-        _lastManualUpdate = _clock();
+        _lastManualUpdate = _settings.Clock();
         return Manager.StartInManualMode(port);
     }
 
-    /// <summary>Runs LiteNetLib's socket poll and callbacks, then releases delayed packets that are due.</summary>
-    public void Receive()
+    /// <inheritdoc />
+    public bool TryConnect(string address, int port, ReadOnlySpan<byte> request, NetSessionKeys? keys, out TransportPeer peer, out string? error)
+    {
+        peer = TransportPeer.None;
+        if (Manager == null) throw new InvalidOperationException("Start the transport first.");
+        IPEndPoint endPoint;
+        try
+        {
+            endPoint = NetUtils.MakeEndPoint(address, port);
+        }
+        catch (Exception e) when (e is ArgumentException or System.Net.Sockets.SocketException)
+        {
+            error = $"Couldn't resolve '{address}'.";
+            return false;
+        }
+
+        // A token connection needs the secure layer; a plain one runs without (no per-packet copy). Switching
+        // reopens the socket. So does a token connection from a socket a server accepted before: that server keeps
+        // the old session for a while and ignores plain connect requests from its endpoint.
+        if (_useSecureLayer != (keys != null) || (keys != null && _socketAccepted))
+        {
+            Manager.Stop();
+            _peers.Clear();
+            _useSecureLayer = keys != null;
+            _socketAccepted = false;
+            if (!Open(0)) throw new InvalidOperationException("NetClient couldn't open a UDP socket.");
+        }
+        // A new connection starts a new session: forget the previous one's keys (its disconnect is long sent).
+        Secure?.Clear();
+        if (keys != null)
+            Secure!.SetSession(endPoint, keys.ClientToServerArray, keys.ServerToClientArray);
+        var lnl = Manager.Connect(endPoint, request);
+        if (lnl == null)
+        {
+            error = $"Couldn't start a connection to {endPoint}.";
+            return false;
+        }
+        peer = new TransportPeer(++_nextPeer);
+        lnl.Tag = new PeerTag(peer.Id);
+        _peers[peer.Id] = lnl;
+        error = null;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void Poll()
     {
         if (Manager == null) return;
         Manager.PollEvents();
         if (_delayed.Count == 0) return;
-        var now = _clock();
+        var now = _settings.Clock();
         while (_delayed.TryPeek(out var packet) && packet.DueAt <= now)
         {
             _delayed.Dequeue();
             try
             {
-                HandlePacket(packet.Peer, new ReadOnlySpan<byte>(packet.Data, 0, packet.Length));
+                if (_peers.ContainsKey(packet.Peer))
+                    _listener!.OnReceive(new TransportPeer(packet.Peer), new ReadOnlySpan<byte>(packet.Data, 0, packet.Length), packet.Delivery, 0);
             }
             finally
             {
@@ -88,48 +179,74 @@ internal abstract class Transport : ILiteNetEventListener
         }
     }
 
-    /// <summary>Sends everything queued and runs LiteNetLib's timers (keepalive, resends, timeouts).</summary>
+    /// <inheritdoc />
     public void Flush()
     {
         if (Manager == null) return;
-        var now = _clock();
+        var now = _settings.Clock();
         Manager.ManualUpdate((float)((now - _lastManualUpdate) * 1000));
         _lastManualUpdate = now;
+        if (Secure is { } secure && _settings.IsServer && now >= _nextPurge)
+        {
+            _nextPurge = now + 1;
+            secure.Purge(now);
+        }
     }
 
-    /// <summary>Cumulative traffic counters of the socket (0 before it starts).</summary>
-    public void GetTraffic(out long bytesIn, out long bytesOut, out long packetsIn, out long packetsOut)
+    /// <inheritdoc />
+    public void Send(TransportPeer peer, ReadOnlySpan<byte> data, Delivery delivery, byte channel)
     {
-        var s = Manager?.Statistics;
-        bytesIn = s?.BytesReceived ?? 0;
-        bytesOut = s?.BytesSent ?? 0;
-        packetsIn = s?.PacketsReceived ?? 0;
-        packetsOut = s?.PacketsSent ?? 0;
+        if (channel != 0) throw new ArgumentOutOfRangeException(nameof(channel), channel, "UdpTransport has one channel (0).");
+        if (_peers.TryGetValue(peer.Id, out var lnl))
+            lnl.Send(data, Wire.ToMethod(delivery));
     }
+
+    /// <inheritdoc />
+    public void Disconnect(TransportPeer peer, string? reason)
+    {
+        if (Manager == null || !_peers.Remove(peer.Id, out var lnl)) return;
+        if (reason == null) Manager.DisconnectPeer(lnl);
+        else Manager.DisconnectPeer(lnl, Encoding.UTF8.GetBytes(reason));
+        Linger(lnl);
+    }
+
+    /// <inheritdoc />
+    public void Stop()
+    {
+        if (Manager == null) return;
+        Manager.Stop();
+        Secure?.Clear();
+        _peers.Clear();
+        while (_delayed.TryDequeue(out var packet)) _bytes.Return(packet.Data);
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Stop();
+
+    /// <inheritdoc />
+    public int GetMaxUnreliableSize(TransportPeer peer) =>
+        _peers.TryGetValue(peer.Id, out var lnl)
+            ? Math.Min(lnl.GetMaxSinglePacketSize(DeliveryMethod.Unreliable), lnl.GetMaxSinglePacketSize(DeliveryMethod.Sequenced))
+            : 0;
+
+    /// <inheritdoc />
+    public double GetRoundTripTime(TransportPeer peer) =>
+        _peers.TryGetValue(peer.Id, out var lnl) ? lnl.RoundTripTime / 1000.0 : 0;
+
+    /// <inheritdoc />
+    public string GetRemoteAddress(TransportPeer peer) =>
+        _peers.TryGetValue(peer.Id, out var lnl) ? lnl.ToString() : "";
 
     /// <summary>LiteNetLib's fragment cap for reliable messages of up to <paramref name="bytes"/> bytes.</summary>
-    public static int FragmentsFor(int bytes) => Math.Clamp((bytes + MinFragmentPayload - 1) / MinFragmentPayload, 1, ushort.MaxValue);
+    internal static int FragmentsFor(int bytes) => Math.Clamp((bytes + MinFragmentPayload - 1) / MinFragmentPayload, 1, ushort.MaxValue);
 
-    /// <summary>Sends a packet to one peer, checking the size limits with a clear message.</summary>
-    public void Send(LiteNetPeer peer, ByteBuffer buffer, Delivery delivery)
+    /// <summary>A server keeps an ended session for a while so the disconnect handshake still gets through.</summary>
+    private void Linger(LiteNetPeer lnl)
     {
-        var method = Wire.ToMethod(delivery);
-        if (delivery is Delivery.Unreliable or Delivery.UnreliableSequenced)
-        {
-            var max = peer.GetMaxSinglePacketSize(method);
-            if (buffer.Length > max)
-                throw new InvalidOperationException(
-                    $"Message is {buffer.Length} bytes, more than the {max} bytes an unreliable packet can carry. Use a reliable delivery for large messages.");
-        }
-        else if (buffer.Length > _maxReliableBytes)
-        {
-            throw new InvalidOperationException(
-                $"Message is {buffer.Length} bytes, more than MaxReliableMessageBytes ({_maxReliableBytes}). Split it, or raise MaxReliableMessageBytes on both the server and the client.");
-        }
-        peer.Send(buffer.Span, method);
+        if (_settings.IsServer) Secure?.Linger(lnl, _settings.Clock() + _settings.DisconnectTimeout + 1);
     }
 
-    public static string DecodeReason(in DisconnectInfo info)
+    private static string DecodeReason(in DisconnectInfo info)
     {
         var data = info.AdditionalData;
         if (data == null || data.AvailableBytes == 0) return "";
@@ -143,7 +260,7 @@ internal abstract class Transport : ILiteNetEventListener
         }
     }
 
-    public static DisconnectCause MapCause(LnlDisconnectReason reason) => reason switch
+    private static DisconnectCause MapCause(LnlDisconnectReason reason) => reason switch
     {
         LnlDisconnectReason.Timeout => DisconnectCause.Timeout,
         LnlDisconnectReason.RemoteConnectionClose => DisconnectCause.Remote,
@@ -153,27 +270,101 @@ internal abstract class Transport : ILiteNetEventListener
         _ => DisconnectCause.Error,
     };
 
-    /// <summary>Handles one packet whose simulated delay (if any) has elapsed.</summary>
-    protected abstract void HandlePacket(LiteNetPeer peer, ReadOnlySpan<byte> data);
-
-    public abstract void OnConnectionRequest(LiteConnectionRequest request);
-
-    public abstract void OnPeerConnected(LiteNetPeer peer);
-
-    public abstract void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo disconnectInfo);
-
-    public void OnNetworkReceive(LiteNetPeer peer, NetPacketReader reader, DeliveryMethod deliveryMethod)
+    private void OnConnectionRequest(LiteConnectionRequest request)
     {
-        var data = reader.GetRemainingBytesSpan();
-        if (_latencyMs <= 0)
+        if (!_settings.IsServer)
         {
-            HandlePacket(peer, data);
+            request.RejectForce();
+            return;
+        }
+        // Everything here runs before any per-connection state exists: a rejected request leaves nothing behind.
+        var id = _nextPeer + 1;
+        var response = _listener!.OnConnectRequest(new NetConnectRequest(new TransportPeer(id), request.RemoteEndPoint.ToString(),
+            request.Data.GetRemainingBytesSpan()));
+        if (!response.Accepted)
+        {
+            var bytes = Encoding.UTF8.GetBytes(response.Reason ?? "");
+            // With tokens the secure layer only passes requests from endpoints without a session, so the reason goes
+            // out in the clear; and no reject peer (RejectForce): a rejected token leaves no per-connection state.
+            if (response.LeaveNoTrace) request.RejectForce(bytes, 0, bytes.Length);
+            else request.Reject(bytes);
+            return;
+        }
+        _nextPeer = id;
+        // Before Accept(): the accept packet itself is already sealed with the session keys.
+        if (response.Keys != null)
+        {
+            if (Secure == null) throw new InvalidOperationException("Session keys given to a server transport started without connect tokens.");
+            Secure.SetSession(request.RemoteEndPoint, response.Keys.ClientToServerArray, response.Keys.ServerToClientArray);
+        }
+        _accepting = id;
+        try
+        {
+            var lnl = request.Accept();
+            lnl.Tag ??= new PeerTag(id);
+            _peers[id] = lnl;
+        }
+        finally
+        {
+            _accepting = 0;
+        }
+    }
+
+    private void OnPeerConnected(LiteNetPeer lnl)
+    {
+        int id;
+        if (lnl.Tag is PeerTag tag) id = tag.Id;
+        else if (_accepting != 0)
+        {
+            id = _accepting;
+            lnl.Tag = new PeerTag(id);
+            _peers[id] = lnl;
+        }
+        else return;
+        if (!_peers.ContainsKey(id)) return; // already disconnected locally
+        if (!_settings.IsServer) _socketAccepted = true;
+        _listener!.OnConnected(new TransportPeer(id));
+    }
+
+    private void OnPeerDisconnected(LiteNetPeer lnl, DisconnectInfo info)
+    {
+        if (lnl.Tag is not PeerTag tag || !_peers.Remove(tag.Id)) return; // ended locally: already forgotten
+        Linger(lnl);
+        _listener!.OnDisconnected(new TransportPeer(tag.Id), MapCause(info.Reason), DecodeReason(info));
+    }
+
+    private void OnNetworkReceive(LiteNetPeer lnl, NetPacketReader reader, DeliveryMethod method)
+    {
+        if (lnl.Tag is not PeerTag tag || !_peers.ContainsKey(tag.Id)) return;
+        var data = reader.GetRemainingBytesSpan();
+        var delivery = Wire.FromMethod(method);
+        if (_settings.SimulateLatencyMs <= 0)
+        {
+            _listener!.OnReceive(new TransportPeer(tag.Id), data, delivery, 0);
             return;
         }
         var copy = _bytes.Rent(Math.Max(data.Length, 1));
         data.CopyTo(copy);
-        _delayed.Enqueue(new DelayedPacket(_clock() + _latencyMs / 1000.0, peer, copy, data.Length));
+        _delayed.Enqueue(new DelayedPacket(_settings.Clock() + _settings.SimulateLatencyMs / 1000.0, tag.Id, copy, data.Length, delivery));
     }
 
-    private readonly record struct DelayedPacket(double DueAt, LiteNetPeer Peer, byte[] Data, int Length);
+    private sealed class PeerTag(int id)
+    {
+        public readonly int Id = id;
+    }
+
+    private readonly record struct DelayedPacket(double DueAt, int Peer, byte[] Data, int Length, Delivery Delivery);
+
+    /// <summary>LiteNetLib's callbacks, kept off the public type so no LiteNetLib type shows in Yeti's API (D-012).</summary>
+    private sealed class Bridge(UdpTransport transport) : ILiteNetEventListener
+    {
+        public void OnConnectionRequest(LiteConnectionRequest request) => transport.OnConnectionRequest(request);
+
+        public void OnPeerConnected(LiteNetPeer peer) => transport.OnPeerConnected(peer);
+
+        public void OnPeerDisconnected(LiteNetPeer peer, DisconnectInfo disconnectInfo) => transport.OnPeerDisconnected(peer, disconnectInfo);
+
+        public void OnNetworkReceive(LiteNetPeer peer, NetPacketReader reader, DeliveryMethod deliveryMethod) =>
+            transport.OnNetworkReceive(peer, reader, deliveryMethod);
+    }
 }

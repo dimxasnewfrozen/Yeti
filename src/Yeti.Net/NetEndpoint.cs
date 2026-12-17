@@ -35,6 +35,8 @@ public abstract class NetEndpoint
 {
     private protected readonly MessageRegistry Registry = new();
     private protected readonly ByteBuffer SendBuffer = new();
+    private readonly ByteBuffer _sealBuffer = new();
+    private protected readonly ByteBuffer OpenBuffer = new();
     private protected readonly ILogger Log;
     private protected readonly App App;
     private protected readonly double FixedHz;
@@ -101,6 +103,34 @@ public abstract class NetEndpoint
     /// <exception cref="ArgumentException"><see cref="NetPrecision.Fields"/> names a field <typeparamref name="T"/> doesn't replicate.</exception>
     public void Replicate<T>(NetPrecision? precision = null) where T : struct, IComponent
     {
+        EnsureCanReplicate<T>();
+        Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
+        ReplicatedTypes.Add(new ReplicatedType<T>(precision ?? NetPrecision.Exact) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
+    }
+
+    /// <summary>
+    /// Opts component type <typeparamref name="T"/> into replication with a game-supplied serializer, for components
+    /// the field-based codec can't express (collections, unions, bit-packed or versioned data). Otherwise like
+    /// <see cref="Replicate{T}(NetPrecision)"/>: same order on both sides, part of the handshake.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="write"/> must be <b>canonical</b>: equal values always produce equal bytes, because the server
+    /// detects changes (and the client checks predictions) by comparing bytes. A changed component is sent whole, not
+    /// as a per-field delta. <paramref name="read"/> must consume exactly what <paramref name="write"/> wrote, and
+    /// replaces the whole component. Custom-coded <c>Transform2D</c>/<c>Transform3D</c> are still interpolated. Entity
+    /// references and asset handles aren't translated: send your own ids.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
+    public void Replicate<T>(NetComponentWriter<T> write, NetComponentReader<T> read) where T : struct, IComponent
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(read);
+        EnsureCanReplicate<T>();
+        ReplicatedTypes.Add(new ReplicatedType<T>(write, read) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
+    }
+
+    private void EnsureCanReplicate<T>()
+    {
         EnsureNotLocked(typeof(T));
         if (typeof(T) == typeof(NetId) || typeof(T) == typeof(NetOwner))
             throw new InvalidOperationException($"{typeof(T).Name} is replicated automatically; don't register it.");
@@ -108,14 +138,14 @@ public abstract class NetEndpoint
             if (t.Type == typeof(T)) throw new InvalidOperationException($"{typeof(T).Name} is already replicated.");
         if (ReplicatedTypes.Count >= SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot)
             throw new InvalidOperationException($"At most {SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot} component types can be replicated.");
-        Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
-        ReplicatedTypes.Add(new ReplicatedType<T>(precision ?? NetPrecision.Exact) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
     }
 
     /// <summary>
     /// Registers an input command type. On the client this adds the <see cref="NetInput{TCommand}"/> resource (write
     /// each fixed tick's command into it); on the server, <see cref="ServerInputs{TCommand}"/> (read each client's
-    /// command for the tick being simulated). Call it on both sides, in the same order; it is part of the handshake.
+    /// command for the tick being simulated); a server in host mode (<see cref="NetServerConfig.LocalPlayer"/>) gets
+    /// both, and its local player's command is <see cref="NetInput{TCommand}.Current"/>. Call it on both sides, in the
+    /// same order; it is part of the handshake.
     /// </summary>
     /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
     public void RegisterInput<TCommand>() where TCommand : unmanaged
@@ -126,7 +156,8 @@ public abstract class NetEndpoint
         if (InputTypes.Count >= byte.MaxValue) throw new InvalidOperationException("Too many input types.");
         var type = new InputType<TCommand>(InputHistoryTicks) { Index = (byte)InputTypes.Count };
         if (IsServer) type.Server = App.Resources.Insert(new ServerInputs<TCommand>());
-        else type.Client = App.Resources.Insert(new NetInput<TCommand>());
+        if (!IsServer || HasLocalPlayer) type.Client = App.Resources.Insert(new NetInput<TCommand>());
+        if (type.Server != null) type.Server.LocalInput = type.Client;
         InputTypes.Add(type);
     }
 
@@ -168,6 +199,9 @@ public abstract class NetEndpoint
         App.AddSystem(Phase.FixedUpdate, system, order);
         OnPredictedSystemAdded(system);
     }
+
+    /// <summary>A server in host mode (<see cref="NetServerConfig.LocalPlayer"/>): its local player writes <see cref="NetInput{TCommand}"/> too.</summary>
+    private protected virtual bool HasLocalPlayer => false;
 
     /// <summary>Input commands recorded per type: enough for redundancy on a server, the prediction history on a client.</summary>
     private protected virtual int InputHistoryTicks => 16;
@@ -257,6 +291,41 @@ public abstract class NetEndpoint
 
     /// <summary>Reports a locally initiated disconnect at the start of the next frame.</summary>
     private protected void DeferDisconnectEvent(in NetDisconnectedEvent e) => _pendingDisconnects.Add(e);
+
+    /// <summary>
+    /// Sends one packet over <paramref name="net"/>, sealing it when the session is secured by the engine
+    /// (<paramref name="seal"/>), after checking the size limits with a clear message.
+    /// </summary>
+    private protected void SendPacket(INetTransport net, TransportPeer peer, MessageSeal? seal, ReadOnlySpan<byte> data, Delivery delivery, int maxReliableBytes)
+    {
+        if (delivery is Delivery.Unreliable or Delivery.UnreliableSequenced)
+        {
+            var max = MaxUnreliable(net, peer, seal);
+            if (data.Length > max)
+                throw new InvalidOperationException(
+                    $"Message is {data.Length} bytes, more than the {max} bytes an unreliable packet can carry. Use a reliable delivery for large messages.");
+        }
+        else if (data.Length > maxReliableBytes)
+        {
+            throw new InvalidOperationException(
+                $"Message is {data.Length} bytes, more than MaxReliableMessageBytes ({maxReliableBytes}). Split it, or raise MaxReliableMessageBytes on both the server and the client.");
+        }
+        if (seal != null)
+        {
+            seal.Seal(data, delivery, _sealBuffer);
+            data = _sealBuffer.Span;
+        }
+        net.Send(peer, data, delivery, 0);
+    }
+
+    /// <summary>The largest unreliable payload to <paramref name="peer"/>, after the engine's seal if any.</summary>
+    private protected static int MaxUnreliable(INetTransport net, TransportPeer peer, MessageSeal? seal) =>
+        net.GetMaxUnreliableSize(peer) - (seal != null ? MessageSeal.Overhead : 0);
+
+    /// <summary>The transport factory of a config, or the default <see cref="UdpTransport"/>.</summary>
+    private protected INetTransport CreateTransport(Func<NetTransportSettings, INetTransport>? factory, NetTransportSettings settings) =>
+        (factory ?? (static s => new UdpTransport(s)))(settings with { Clock = () => Now })
+        ?? throw new InvalidOperationException("The transport factory returned null.");
 
     /// <summary>Writes a registered message, header included, into <see cref="SendBuffer"/>.</summary>
     private protected void Serialize<T>(in T message) where T : struct
