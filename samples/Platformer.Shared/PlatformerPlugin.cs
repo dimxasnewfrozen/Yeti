@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using System.Numerics;
 using Yeti;
+using Yeti.Assets;
 using Yeti.Input;
 using Yeti.Physics2D;
 using Yeti.Scenes;
@@ -35,6 +36,7 @@ public sealed class PlatformerPlugin : IPlugin
         var physics = app.Resources.Get<PhysicsWorld2D>();
         // Reacts to SceneManager.Events, which the manager fills in First.
         app.AddSystem(Phase.PreUpdate, new LevelStartSystem(app, level, score, events));
+        app.AddSystem(Phase.PreUpdate, new PlayerTrackSystem(level));
         // Movement feeds the physics step. Coin and goal scripts get their trigger events inside the step; respawn runs after it.
         app.AddSystem(Phase.FixedUpdate, new PlayerMovementSystem(move, jump, physics, level, events), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(level, physics));
@@ -97,7 +99,7 @@ public sealed class LevelStartSystem(App app, Level level, Score score, GameEven
         level.Next = def.Next ?? "";
         level.Sky = def.Sky;
         level.Map = root;
-        level.Size = root.TryGet<TileMap2D>(out var map) ? MapSize(map) : Vector2.Zero;
+        level.Size = root.TryGet<TileMap2D>(out var map) ? MapSize(map, app.Resources.TryGet<DataAssets>(out var data) && data.TryGet(map.TileSet, out var set) ? set : null) : Vector2.Zero;
         level.Player = player;
         level.Spawn = WorldSpace.Position(player); // where the player instance was placed
 
@@ -108,17 +110,39 @@ public sealed class LevelStartSystem(App app, Level level, Score score, GameEven
         events.RaiseLevelStarted(level);
     }
 
-    /// <summary>The map's extent in pixels from its origin: the far corner of its largest layer grid.</summary>
-    private static Vector2 MapSize(in TileMap2D map)
+    /// <summary>
+    /// The map's extent in pixels from its origin: the far corner of its painted cells over all layers. The cell size is
+    /// the map's, or the tileset's tile size when the map leaves it 0.
+    /// </summary>
+    private static Vector2 MapSize(in TileMap2D map, TileSet? set)
     {
         var size = Vector2.Zero;
+        if (!map.TryGetCellSize(set, out var cell)) return size;
         foreach (var layer in map.Layers ?? [])
         {
-            if (layer.Tiles is not { } grid) continue;
-            var corner = layer.Offset + new Vector2((grid.Origin.X + grid.Width) * map.CellSize.X, (grid.Origin.Y + grid.Height) * map.CellSize.Y);
+            if (layer.Tiles is not { } grid || !grid.TryGetUsedBounds(out _, out var max)) continue;
+            var corner = layer.Offset + new Vector2((max.X + 1) * cell.X, (max.Y + 1) * cell.Y);
             size = Vector2.Max(size, corner);
         }
         return size;
+    }
+}
+
+/// <summary>
+/// Keeps <see cref="Level.Player"/> pointing at the live player: a hot reload of the linked player prefab (or the
+/// editor's Stop) recreates its entity, so look it up again by query when the stored one is gone.
+/// </summary>
+public sealed class PlayerTrackSystem(Level level) : QuerySystem<Player>
+{
+    protected override void OnUpdate()
+    {
+        if (!level.Active || level.Player.IsAlive) return;
+        foreach (var chunk in Query.Chunks)
+            if (chunk.Length > 0)
+            {
+                level.Player = chunk.Entities[0];
+                return;
+            }
     }
 }
 

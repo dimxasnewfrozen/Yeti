@@ -58,6 +58,7 @@ public sealed class Level
     public Vector2 Size;  // the tile map's extent in pixels
     public Vector2 Spawn; // the player's starting point, in world pixels
     public Entity Map;    // the level's root: the TileMap2D with the LevelDef
+    /// <summary>The player entity. <see cref="PlayerTrackSystem"/> finds it again when a reload of the player prefab recreates it.</summary>
     public Entity Player;
     /// <summary>Set when the player reaches the goal; movement input is ignored from then on.</summary>
     public bool Completed;

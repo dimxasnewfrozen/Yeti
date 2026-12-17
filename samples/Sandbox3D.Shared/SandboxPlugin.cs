@@ -181,18 +181,32 @@ public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes sc
 
 /// <summary>
 /// On the goal zone prefab: counts bodies entering and leaving it. Physics raises the trigger events on the zone's
-/// scripts right after each step. Deleted bodies still report their exit, so the count never drifts.
+/// scripts right after each step. Deleted bodies still report their exit. Each zone keeps its own share of the count
+/// and takes it back when its script is destroyed, so a zone recreated by a prefab reload (whose new trigger reports
+/// enters for the bodies already inside) doesn't count them twice.
 /// </summary>
 public sealed class GoalZoneCounter : Script, IScriptHandler<TriggerEnter3D>, IScriptHandler<TriggerExit3D>
 {
+    private int _inside;
+
     public void OnEvent(in TriggerEnter3D e)
     {
-        if (e.SelfIsTrigger) GetResource<GoalCount>().Value++;
+        if (!e.SelfIsTrigger) return;
+        _inside++;
+        GetResource<GoalCount>().Value++;
     }
 
     public void OnEvent(in TriggerExit3D e)
     {
-        if (e.SelfIsTrigger) GetResource<GoalCount>().Value--;
+        if (!e.SelfIsTrigger || _inside == 0) return;
+        _inside--;
+        GetResource<GoalCount>().Value--;
+    }
+
+    public override void OnDestroy()
+    {
+        GetResource<GoalCount>().Value -= _inside;
+        _inside = 0;
     }
 }
 
