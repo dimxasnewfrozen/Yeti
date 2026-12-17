@@ -24,6 +24,10 @@ Or open the folder in the Yeti editor (`YetiEditor`): it builds `YetiGame.Shared
 `YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference.
 
 ## Next steps
+- Scripts: `Bob.cs` is an example `Script`. Select an entity in the editor, **Add Script > Bob**, tune `Height` and
+  `Speed` in the inspector, press Play.
+- Data assets: `GameSettings` (in `Bob.cs`) is a `[DataAsset]` type. In the Assets panel, **Create Data Asset... >
+  GameSettings** makes a `.data.json` file to edit in the inspector.
 - Select the cube in the editor and change `Spin.Speed` or `Spin.Axis`; press Play to see it.
 - For physics add `<YetiReference Include="Yeti.Physics3D" />` to `YetiGame.Shared` and `app.AddPlugin<Yeti.Physics3D.Physics3DPlugin>()`
   to `YetiGamePlugin`, then give entities `RigidBody3D` and `Collider3D`.

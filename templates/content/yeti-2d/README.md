@@ -24,6 +24,10 @@ Or open the folder in the Yeti editor (`YetiEditor`): it builds `YetiGame.Shared
 `YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference.
 
 ## Next steps
+- Scripts: `Bob.cs` is an example `Script`. Select an entity in the editor, **Add Script > Bob**, tune `Height` and
+  `Speed` in the inspector, press Play.
+- Data assets: `GameSettings` (in `Bob.cs`) is a `[DataAsset]` type. In the Assets panel, **Create Data Asset... >
+  GameSettings** makes a `.data.json` file to edit in the inspector.
 - Select the ball in the editor and change `Jumper.Speed` in the inspector; press Play and then Space.
 - Add a component (a `struct` implementing `IComponent`) and a system (`QuerySystem<...>`) in `YetiGame.Shared`, register
   the system in `YetiGamePlugin`, and press Ctrl+R in the editor.
