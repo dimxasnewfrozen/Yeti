@@ -14,6 +14,7 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
+    .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
 #endif
     .AddPlugin<SandboxPlugin>();
 
@@ -63,6 +64,7 @@ app.OnStartup(a =>
 });
 
 Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects3D.cs)
+CustomRendering.Add(app); // M11: toon surface shader, spot light, custom renderable (CustomRendering.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
 app.AddSystem(Phase.Update, new ShootSystem(shoot, devices, app.Resources.Get<Cameras>(), app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));
@@ -262,7 +264,7 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
     /// <summary>Height of the two-line controls bar at the bottom; the robot label (Effects3D) sits just above it.</summary>
     public const int HelpBarHeight = 64;
     private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
-    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows";
+    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;

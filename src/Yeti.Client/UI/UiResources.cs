@@ -112,6 +112,18 @@ public sealed class UiFocus
     /// <summary>The caret position, in characters, in the text field being edited.</summary>
     public int Caret { get; internal set; }
 
+    /// <summary>
+    /// Seconds a navigation direction or an editing key (arrows, Backspace, Delete) is held before it starts repeating.
+    /// Defaults to 0.4.
+    /// </summary>
+    public float RepeatDelay { get; set; } = 0.4f;
+
+    /// <summary>Seconds between repeated focus moves while a navigation direction is held. Defaults to 0.12.</summary>
+    public float NavigationRepeatInterval { get; set; } = 0.12f;
+
+    /// <summary>Seconds between repeated editing keys in a text field while held. Defaults to 0.04.</summary>
+    public float KeyRepeatInterval { get; set; } = 0.04f;
+
     /// <summary>Focuses <paramref name="widget"/> and shows the focus outline; a text field also starts editing when <paramref name="edit"/> is true.</summary>
     public void Focus(Entity widget, bool edit = false)
     {

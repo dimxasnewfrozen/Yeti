@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A dev tool, not shipped or packed (it lives in tools/, not tests/, because samples reference it): the editor self-checks (formerly hidden editor test flags in Yeti.Editor).
+    Debug builds of the windowed samples reference it and add EditorChecksPlugin; see README.md.
+  -->
+  <PropertyGroup>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
+  </ItemGroup>
+</Project>

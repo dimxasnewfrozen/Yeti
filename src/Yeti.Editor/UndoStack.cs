@@ -20,7 +20,8 @@ namespace Yeti.Editor;
 /// </remarks>
 internal sealed class UndoStack
 {
-    private const int Limit = 256;
+    /// <summary>How many edits are kept (<see cref="EditorConfig.UndoLimit"/>); older ones are dropped.</summary>
+    public int Limit { get; set; } = 256;
     private readonly List<EditorCommand> _done = [];
     private readonly List<EditorCommand> _undone = [];
     private readonly Dictionary<Entity, Entity> _remap = new();
@@ -206,7 +207,7 @@ internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, obj
     private void Apply(UndoStack stack, object value)
     {
         var e = stack.Resolve(_entity);
-        if (e.IsAlive && _info.Has(e)) _info.Set!(e, value);
+        if (e.IsAlive && _info.Has(e)) _info.Set!(e, _info.Copy(value)); // the entity never shares the command's collections
     }
 
     public override bool TryMerge(EditorCommand next, UndoStack stack)
@@ -239,7 +240,7 @@ internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, obj
         var e = stack.Resolve(entity);
         if (!e.IsAlive) return;
         if (info.IsTag || value == null) info.AddDefault(e);
-        else info.Add!(e, value);
+        else info.Add!(e, info.Copy(value));
     }
 
     public override void Undo(UndoStack stack)
@@ -267,7 +268,7 @@ internal sealed class RemoveComponentCommand(Entity entity, ComponentInfo info) 
         var e = stack.Resolve(entity);
         if (!e.IsAlive) return;
         if (info.IsTag || _value == null) info.AddDefault(e);
-        else info.Add!(e, _value);
+        else info.Add!(e, info.Copy(_value));
     }
 }
 

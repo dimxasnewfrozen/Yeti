@@ -46,8 +46,10 @@ public sealed class UiPlugin : IPlugin
         var focus = app.Resources.Insert(new UiFocus());
         var theme = app.Resources.Insert(new UiTheme());
         var fade = app.Resources.Insert(new ScreenFade());
-        var devices = app.Resources.Get<InputDevices>();
-        var actions = app.Resources.Get<InputActions>();
+        const string fix = "They come from Core's InputPlugin: keep DefaultPlugins.Input in AppConfig.DefaultPlugins (or add your own "
+            + "InputPlugin through AppConfig.EarlyPlugins), or leave game UI out by clearing ClientFeatures.UI in WindowConfig.Features.";
+        var devices = app.Resources.Require<InputDevices>("UiPlugin (ClientFeatures.UI)", fix);
+        var actions = app.Resources.Require<InputActions>("UiPlugin (ClientFeatures.UI)", fix);
 
         if (!actions.TryGet(Navigate, out var navigate))
             navigate = actions.Vector2(Navigate)

@@ -85,8 +85,6 @@ internal sealed class UiInteractionSystem(
     UiFrame frame, UiFocus focus, UiEvents events, UiCapture capture, InputDevices devices,
     InputAction navigate, InputAction submit, InputAction cancel) : GameSystem
 {
-    private const float RepeatDelay = 0.4f, NavRepeat = 0.12f, KeyRepeat = 0.04f;
-
     private Entity _pressed;
     private Vector2 _lastNav;
     private float _navTimer;
@@ -216,7 +214,7 @@ internal sealed class UiInteractionSystem(
         var gamepadActive = false;
         if (!capture.BaseGamepad)
         {
-            for (var pad = 0; pad < InputDevices.MaxGamepads; pad++)
+            for (var pad = 0; pad < devices.GamepadCount; pad++)
             {
                 if (!devices.IsGamepadConnected(pad)) continue;
                 if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceLeft)) v.X -= 1;
@@ -238,8 +236,8 @@ internal sealed class UiInteractionSystem(
         var fire = false;
         if (dir != Vector2.Zero)
         {
-            if (dir != _lastNav) { fire = true; _navTimer = RepeatDelay; }
-            else if ((_navTimer -= dt) <= 0) { fire = true; _navTimer += NavRepeat; }
+            if (dir != _lastNav) { fire = true; _navTimer = focus.RepeatDelay; }
+            else if ((_navTimer -= dt) <= 0) { fire = true; _navTimer += MathF.Max(focus.NavigationRepeatInterval, 0.001f); }
         }
         _lastNav = dir;
 
@@ -394,12 +392,12 @@ internal sealed class UiInteractionSystem(
         if (devices.WasKeyPressed(key))
         {
             _repeatKey = key;
-            _repeatTimer = RepeatDelay;
+            _repeatTimer = focus.RepeatDelay;
             return true;
         }
         if (_repeatKey != key || !devices.IsKeyDown(key)) return false;
         if ((_repeatTimer -= dt) > 0) return false;
-        _repeatTimer += KeyRepeat;
+        _repeatTimer += MathF.Max(focus.KeyRepeatInterval, 0.001f);
         return true;
     }
 }

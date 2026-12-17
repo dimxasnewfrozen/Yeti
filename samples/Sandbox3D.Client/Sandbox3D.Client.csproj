@@ -7,9 +7,13 @@
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+    <!-- Editor self-checks (the editor test flags), a dev tool from tools/Yeti.Editor.Checks: Debug only. -->
+    <ProjectReference Include="../../tools/Yeti.Editor.Checks/Yeti.Editor.Checks.csproj" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
   <ItemGroup>
     <!-- The animated robot (CC0, see assets/LICENSE.txt). -->
     <None Include="assets/robot.glb;assets/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M11: the toon surface shader used by CustomRendering.cs. -->
+    <None Include="assets/toon.frag" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

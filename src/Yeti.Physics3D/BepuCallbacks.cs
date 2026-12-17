@@ -47,14 +47,39 @@ internal struct PairInfo
 /// <summary>State shared by the Bepu callbacks and <see cref="PhysicsWorld3D"/>.</summary>
 internal sealed class BepuState
 {
-    /// <summary>A solid pair starts touching when its separation drops to this (meters).</summary>
-    public const float BeginSlop = 0.005f;
+    /// <summary>A solid pair starts touching when its separation drops to this (meters). <see cref="Physics3DConfig.ContactBeginDistance"/>.</summary>
+    public float BeginSlop = 0.005f;
 
     /// <summary>
     /// A touching solid pair keeps touching until its separation exceeds this (meters). The hysteresis stops the small
-    /// hop of a soft contact settling after impact from reporting End/Begin flicker.
+    /// hop of a soft contact settling after impact from reporting End/Begin flicker. <see cref="Physics3DConfig.ContactEndDistance"/>.
     /// </summary>
-    public const float StaySlop = 0.05f;
+    public float StaySlop = 0.05f;
+
+    public CombineMode3D FrictionCombine = CombineMode3D.GeometricMean;
+    public CombineMode3D RestitutionCombine = CombineMode3D.Maximum;
+    public float ContactFrequency = 30f;
+    public float ContactDampingRatio = 1f;
+    public float MaxRecoveryVelocity = 2f;
+
+    /// <summary>Serial pairs joined by a joint that doesn't collide them (value: how many such joints). Read during the step.</summary>
+    public readonly Dictionary<ulong, int> NoCollide = new();
+
+    /// <summary>The game's extra contact filter and the world that resolves serials to entities for it.</summary>
+    public ContactFilter3D? Filter;
+    public PhysicsWorld3D? World;
+
+    public static ulong PairKey(int serialA, int serialB) =>
+        serialA < serialB ? ((ulong)(uint)serialA << 32) | (uint)serialB : ((ulong)(uint)serialB << 32) | (uint)serialA;
+
+    public static float Combine(CombineMode3D mode, float a, float b) => mode switch
+    {
+        CombineMode3D.Average => (a + b) * 0.5f,
+        CombineMode3D.Minimum => MathF.Min(a, b),
+        CombineMode3D.Maximum => MathF.Max(a, b),
+        CombineMode3D.Multiply => a * b,
+        _ => MathF.Sqrt(MathF.Max(a, 0f) * MathF.Max(b, 0f)),
+    };
 
     public readonly CollidableProperty<ColliderInfo> Info;
     public readonly List<PairInfo>[] WorkerPairs;
@@ -91,11 +116,18 @@ internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
             return false;
         if (ia.IsTrigger || ib.IsTrigger)
             return !(ia.IsTrigger && ib.IsTrigger); // triggers don't detect triggers
+        if (a.Mobility != CollidableMobility.Dynamic && b.Mobility != CollidableMobility.Dynamic)
+            return false;
+        if (state.NoCollide.Count > 0 && state.NoCollide.ContainsKey(BepuState.PairKey(ia.Serial, ib.Serial)))
+            return false; // joined by a joint that doesn't collide its bodies
+        if (state.Filter is { } filter && state.World!.TryGetSerialEntityForFilter(ia.Serial, out var ea)
+            && state.World.TryGetSerialEntityForFilter(ib.Serial, out var eb) && !filter(ea, eb))
+            return false;
         // Bounce comes from the contact spring pushing out of penetration; speculative contacts would prevent the
         // penetration, so bouncy pairs only get contacts once they actually touch.
         if (ia.Restitution > 0f || ib.Restitution > 0f)
             speculativeMargin = 0f;
-        return a.Mobility == CollidableMobility.Dynamic || b.Mobility == CollidableMobility.Dynamic;
+        return true;
     }
 
     public readonly bool AllowContactGeneration(int workerIndex, CollidablePair pair, int childIndexA, int childIndexB) => true;
@@ -127,28 +159,28 @@ internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
             return false; // overlap only, no response
         }
 
-        // Box2D/Box3D-style mixing: geometric mean of friction, max of restitution.
-        var restitution = MathF.Max(ia.Restitution, ib.Restitution);
-        pairMaterial.FrictionCoefficient = MathF.Sqrt(MathF.Max(ia.Friction, 0f) * MathF.Max(ib.Friction, 0f));
+        // Physics3DConfig.FrictionCombine/RestitutionCombine (geometric mean and max by default, like Box2D).
+        var restitution = BepuState.Combine(state.RestitutionCombine, ia.Restitution, ib.Restitution);
+        pairMaterial.FrictionCoefficient = MathF.Max(BepuState.Combine(state.FrictionCombine, ia.Friction, ib.Friction), 0f);
         // Bepu has no restitution coefficient. Approximate it: bouncy pairs penetrate (no speculative margin, see
         // AllowContactGeneration) and an underdamped contact spring with no recovery-speed cap pushes them back out.
         var r = Math.Clamp(restitution, 0f, 1f);
         if (r > 0f)
         {
             pairMaterial.MaximumRecoveryVelocity = float.MaxValue;
-            pairMaterial.SpringSettings = new SpringSettings(30f, 1f - r);
+            pairMaterial.SpringSettings = new SpringSettings(state.ContactFrequency, 1f - r);
         }
         else
         {
-            pairMaterial.MaximumRecoveryVelocity = 2f;
-            pairMaterial.SpringSettings = new SpringSettings(30f, 1f);
+            pairMaterial.MaximumRecoveryVelocity = state.MaxRecoveryVelocity;
+            pairMaterial.SpringSettings = new SpringSettings(state.ContactFrequency, state.ContactDampingRatio);
         }
 
         var serialA = ia.Serial;
         var serialB = ib.Serial;
         var key = serialA < serialB ? ((ulong)(uint)serialA << 32) | (uint)serialB : ((ulong)(uint)serialB << 32) | (uint)serialA;
         var wasTouching = state.Touching.ContainsKey(key);
-        var touching = manifold.Count > 0 && maxDepth >= -(wasTouching ? BepuState.StaySlop : BepuState.BeginSlop);
+        var touching = manifold.Count > 0 && maxDepth >= -(wasTouching ? state.StaySlop : state.BeginSlop);
         if (touching || wasTouching)
         {
             // A previously touching pair is recorded even when apart, so the step knows it was tested.

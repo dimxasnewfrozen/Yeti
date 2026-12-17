@@ -8,12 +8,15 @@ namespace Yeti.Editor;
 
 /// <summary>
 /// Draws ImGui widgets for scene fields (<see cref="SceneSchema"/> value kinds) and writes edits back into boxed
-/// structs. The caller writes the box to the entity when anything changed.
+/// structs. The caller writes the box to the entity when anything changed. Field types with a drawer registered in
+/// <see cref="EditorExtensions.AddFieldDrawer{T}"/> use it instead.
 /// </summary>
-internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels labels)
+internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels labels, EditorExtensions extensions, EditorGui gui)
 {
     private readonly Dictionary<Type, (string[] Names, Array Values)> _enums = new();
-    private readonly Dictionary<(int, FieldInfo), (Quaternion Q, Vector3 Euler)> _euler = new();
+    private readonly Dictionary<(int, FieldInfo, int), (Quaternion Q, Vector3 Euler)> _euler = new();
+    private int _element; // the collection element being drawn (+1), keeping element rotations apart in _euler
+    private static readonly List<string> IndexLabels = [];
     private readonly Dictionary<int, (string Key, string Relative)> _assetPaths = new();
     private readonly List<(int Old, int New)> _assetChanges = [];
     private readonly List<Entity> _entityMatches = [];
@@ -54,6 +57,9 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
 
     private unsafe bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
     {
+        if (extensions.FieldDrawers.Count > 0 && meta.Kind != ValueKind.Nullable
+            && extensions.FieldDrawers.TryGetValue(meta.Type, out var custom))
+            return custom.Draw(gui, label, ref value);
         switch (meta.Kind)
         {
             case ValueKind.Bool:
@@ -143,6 +149,16 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 return true;
             }
             case ValueKind.Entity: return DrawEntity(label, ref value);
+            case ValueKind.Array or ValueKind.List: return DrawCollection(label, meta, field, ref value);
+            case ValueKind.Custom:
+            {
+                // A converter type: shown as text unless a field drawer is registered (EditorExtensions.AddFieldDrawer).
+                ImGui.TextUnformatted(label);
+                ImGui.SameLine();
+                Ui.Dim(value?.ToString() ?? "null");
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{meta.Type.Name}: saved by a scene converter. Register a field drawer to edit it.");
+                return false;
+            }
             case ValueKind.AssetHandle: return DrawAsset(label, meta, ref value);
             case ValueKind.Nullable:
             {
@@ -193,6 +209,83 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     }
 
     /// <summary>
+    /// An array or <c>List&lt;T&gt;</c>: a tree node with each element's editor and buttons to remove it or move it up
+    /// or down, and "+ Add" for a default element. Edits never change the collection in place: a new one replaces it, so
+    /// undo history (and the shared read box) keep the old one.
+    /// </summary>
+    private bool DrawCollection(string label, ValueMeta meta, FieldInfo field, ref object? value)
+    {
+        var items = value as System.Collections.IList; // arrays and lists
+        var count = items?.Count ?? 0;
+        var open = ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.None);
+        ImGui.SameLine();
+        Ui.Dim(IndexLabel(count, "(", ")"));
+        if (!open) return false;
+
+        int remove = -1, from = -1, to = -1, edited = -1;
+        object? editedValue = null;
+        var add = false;
+        var outer = _element;
+        for (var i = 0; i < count; i++)
+        {
+            ImGui.PushID(i);
+            if (ImGui.SmallButton("x")) remove = i;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Remove");
+            ImGui.SameLine();
+            ImGui.BeginDisabled(i == 0);
+            if (ImGui.SmallButton("^")) (from, to) = (i, i - 1);
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            ImGui.BeginDisabled(i == count - 1);
+            if (ImGui.SmallButton("v")) (from, to) = (i, i + 1);
+            ImGui.EndDisabled();
+            ImGui.SameLine();
+            var item = items![i];
+            _element = outer * 31 + i + 1;
+            if (DrawValue(IndexLabel(i, "[", "]"), meta.Element!, field, ref item)) (edited, editedValue) = (i, item);
+            _element = outer;
+            ImGui.PopID();
+        }
+        if (ImGui.SmallButton("+ Add")) add = true;
+        ImGui.TreePop();
+        if (remove < 0 && from < 0 && edited < 0 && !add) return false;
+
+        var values = new List<object?>(count + 1);
+        for (var i = 0; i < count; i++) values.Add(items![i]);
+        if (edited >= 0) values[edited] = editedValue;
+        if (from >= 0) (values[from], values[to]) = (values[to], values[from]);
+        if (remove >= 0) values.RemoveAt(remove);
+        if (add) values.Add(DefaultOf(meta.Element!.Type));
+        value = Build(meta, values);
+        return true;
+    }
+
+    private static object Build(ValueMeta meta, List<object?> values)
+    {
+        if (meta.Kind == ValueKind.Array)
+        {
+            var array = Array.CreateInstance(meta.Element!.Type, values.Count);
+            for (var i = 0; i < values.Count; i++) array.SetValue(values[i], i);
+            return array;
+        }
+        var list = (System.Collections.IList)Activator.CreateInstance(meta.Type)!;
+        foreach (var v in values) list.Add(v);
+        return list;
+    }
+
+    /// <summary>"[3]" or "(3)", cached so drawing a collection doesn't allocate labels.</summary>
+    private static string IndexLabel(int index, string open, string close)
+    {
+        var slot = index * 2 + (open == "[" ? 0 : 1);
+        while (IndexLabels.Count <= slot)
+        {
+            var n = IndexLabels.Count / 2;
+            IndexLabels.Add(IndexLabels.Count % 2 == 0 ? $"[{n}]" : $"({n})");
+        }
+        return IndexLabels[slot];
+    }
+
+    /// <summary>
     /// The value a nullable starts with when switched on: identity rotation, white, a string's "", otherwise
     /// <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
     /// </summary>
@@ -201,6 +294,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         if (type == typeof(Quaternion)) return Quaternion.Identity;
         if (type == typeof(Color)) return Color.White;
         if (type == typeof(string)) return "";
+        if (type.IsArray) return Array.CreateInstance(type.GetElementType()!, 0);
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)) return Activator.CreateInstance(type);
         return type.IsValueType ? Activator.CreateInstance(type) : null;
     }
 
@@ -235,7 +330,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     private bool DrawQuaternion(string label, FieldInfo field, ref object? value)
     {
         var q = (Quaternion)value!;
-        var key = (_entityId, field);
+        var key = (_entityId, field, _element);
         // Keep the angles the user typed while the quaternion is the one they produced, so they don't jump around.
         var euler = _euler.TryGetValue(key, out var cached) && cached.Q == q ? cached.Euler : ToEulerDegrees(q);
         if (!ImGui.DragFloat3(label + " (deg)", ref euler, 0.5f))

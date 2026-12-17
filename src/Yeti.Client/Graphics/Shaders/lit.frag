@@ -1,10 +1,18 @@
 #version 330
 
-// Yeti built-in lit shader (fragment): Lambert diffuse plus a little Blinn-Phong specular, up to 4 directional and
-// 8 point lights, ambient, emissive, unlit, linear distance fog, and a PCF-filtered shadow map for one directional light.
+// Yeti built-in lit shader (fragment): Lambert diffuse plus a little Blinn-Phong specular, directional, point and spot
+// lights, ambient, emissive, unlit, linear distance fog, and a PCF-filtered shadow map for one directional light.
+// The engine injects MAX_DIRECTIONAL, MAX_POINT and MAX_SPOT (Lighting's limits) after the #version line.
 
+#ifndef MAX_DIRECTIONAL
 #define MAX_DIRECTIONAL 4
+#endif
+#ifndef MAX_POINT
 #define MAX_POINT 8
+#endif
+#ifndef MAX_SPOT
+#define MAX_SPOT 4
+#endif
 
 in vec3 fragPosition;
 in vec2 fragTexCoord;
@@ -25,6 +33,13 @@ uniform int pointCount;
 uniform vec3 pointPosition[MAX_POINT];
 uniform vec3 pointColor[MAX_POINT];         // color * intensity
 uniform float pointRange[MAX_POINT];
+
+uniform int spotCount;
+uniform vec3 spotPosition[MAX_SPOT];
+uniform vec3 spotDirection[MAX_SPOT];       // direction the light shines, normalized
+uniform vec3 spotColor[MAX_SPOT];           // color * intensity
+uniform float spotRange[MAX_SPOT];
+uniform vec2 spotCone[MAX_SPOT];            // cos(inner half-angle), cos(outer half-angle)
 
 uniform float emissive;
 uniform int unlit;
@@ -120,6 +135,19 @@ void main()
             float falloff = (1.0 - x * x) * (1.0 - x * x); // smooth, reaches 0 at the range
             if (falloff <= 0.0 || dist <= 0.0) continue;
             addLight(n, v, d / dist, pointColor[i] * falloff, diffuse, specular);
+        }
+        for (int i = 0; i < MAX_SPOT; i++)
+        {
+            if (i >= spotCount) break;
+            vec3 d = spotPosition[i] - fragPosition;
+            float dist = length(d);
+            float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
+            if (cone <= 0.0) continue;
+            addLight(n, v, l, spotColor[i] * (falloff * cone), diffuse, specular);
         }
 
         color = albedo.rgb * (ambient + diffuse) + specular;

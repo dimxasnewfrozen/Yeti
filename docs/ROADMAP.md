@@ -152,23 +152,30 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Lit and fogged particles, animation events
 - [ ] Render targets and `PostProcess.Effects` are not saved in scenes
 
-## M10: Netcode (in progress, branch `m10-netcode`)
+## M10: Netcode ✅ (merged)
 - [x] Client-side prediction and reconciliation (opt-in `Predicted`, game-chosen replay systems), quantized replication (opt-in `NetPrecision`), wire v4 (D-033)
 - [x] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit D-034, built D-035)
 - [x] Review pass (3 important, 4 medium, all fixed)
 
-## M11: Extensibility (general-purpose audit, D-034)
-- [ ] Fonts: any codepoints/ranges (localization)
-- [ ] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
-- [ ] Public custom renderable kinds and per-camera render pass hooks
-- [ ] Physics joints (2D and 3D)
-- [ ] Opt-out of built-in plugins (audio, UI, particles, animation, scenes, timing, persistence)
-- [ ] Replaceable asset loaders and a pluggable file provider (packed assets); scene value converters, collections, stream save/load
-- [ ] `ISaveStorage` for saves (cloud, encryption, consoles)
-- [ ] Custom input sources (touch, virtual controls)
-- [ ] Public editor panel / inspector extension
-- [ ] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
-- [ ] Move editor self-check flags (`--editor-*test`) out of `src/`
+## M11: Extensibility ✅ (branch `m11-extensibility`, awaiting merge approval; D-034)
+- [x] Fonts: any codepoints/ranges (localization)
+- [x] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
+- [x] Public custom renderable kinds and per-camera render pass hooks
+- [x] Physics joints (2D and 3D)
+- [x] Opt-out of built-in plugins (audio, UI, particles, animation, scenes, timing, persistence)
+- [x] Replaceable asset loaders and a pluggable file provider (packed assets); scene value converters, collections, stream save/load
+- [x] `ISaveStorage` for saves (cloud, encryption, consoles)
+- [x] Custom input sources (touch, virtual controls)
+- [x] Public editor panel / inspector extension
+- [x] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
+- [x] Move editor self-check flags (`--editor-*test`) out of `src/`
+- [x] Review pass (2 important, 8 medium, 8 nits, all fixed)
+
+**M11 follow-ups (not blocking):**
+- [ ] Human check: Sandbox3D (toon sphere, spot light, orbit ring, C spawns a chain), Platformer level 1 hinged plank, the editor Window menu
+- [ ] Shadows for spot and point lights, and a shadow pass that honours custom vertex shaders
+- [ ] Joint debug drawing; raycasts that can include triggers
+- [ ] Removing editor extensions (needed for M12 hot reload) and a public host constructor
 
 ## M12: Editor app and templates (D-036)
 - [ ] `YetiEditor.exe`, a standalone editor (Windows and Linux) with a project hub: new project from the **2D** or **3D template**, open, and recent projects
@@ -195,6 +202,12 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 ## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
+- **M11 priorities:**
+  1. A joint whose body is destroyed, rebuilt or restored.
+  2. End-to-end zip loading of every asset type, including corrupt entries.
+  3. Layered hot reload, with overrides created, changed and deleted.
+  4. Collections in scenes, undo and paste.
+  5. Each opt-out flag on its own, which should throw a clear error.
 - **M10 priorities.** None of these paths has tests yet:
   1. **Reconciliation:** mixed acked ticks in one frame, an entity activated partway through the history, history wrap, owner changes, several input types.
   2. **Quantized per-field deltas:** angle wrap, nested structs, strings, more than 64 fields, clamping, smallest-three edge cases.

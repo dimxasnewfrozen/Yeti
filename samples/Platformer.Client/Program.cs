@@ -33,6 +33,7 @@ var pause = actions.Button("pause").Bind(Key.Escape).Bind(GamepadButton.MiddleRi
 app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
+    .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
 #endif
     .AddPlugin<PlatformerPlugin>()
     .AddSettings<GameSettings>(); // <DataDirectory>/settings.json, loaded now

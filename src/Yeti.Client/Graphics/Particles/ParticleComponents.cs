@@ -263,7 +263,12 @@ public struct ParticleBurst
     }
 }
 
-/// <summary>Up to four <see cref="ParticleBurst"/>s.</summary>
+/// <summary>
+/// Up to four <see cref="ParticleBurst"/>s. A fixed-size block, so <see cref="ParticleEmitter"/> stays plain data that
+/// scenes save. Need more bursts? Each burst can repeat (<see cref="ParticleBurst.Cycles"/>, <see cref="ParticleBurst.Interval"/>);
+/// beyond that, put a second emitter on a child entity with the remaining bursts, or call <see cref="Particles.Emit(Entity, int)"/>
+/// from a timer.
+/// </summary>
 public struct ParticleBursts
 {
     /// <summary>The maximum number of bursts.</summary>
@@ -327,7 +332,7 @@ public struct ParticleEmitter : IComponent
     /// <summary>Bursts fired at fixed times in each cycle.</summary>
     public ParticleBursts Bursts;
 
-    /// <summary>The most particles alive at once; extra spawns are dropped. Default 200, at most 100 000.</summary>
+    /// <summary>The most particles alive at once; extra spawns are dropped. Default 200, capped by <see cref="Particles.MaxParticlesPerEmitter"/> (100 000 by default).</summary>
     public int MaxParticles;
 
     /// <summary>Where particles spawn. Default <see cref="ParticleShape.Point"/>.</summary>

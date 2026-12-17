@@ -7,16 +7,24 @@ using RlMouseButton = Raylib_cs.MouseButton;
 namespace Yeti.Client.Input;
 
 /// <summary>
-/// Raylib input backend: each frame, writes keyboard, mouse and gamepad state into Core's
+/// Raylib input backend: each frame, writes keyboard, mouse, gamepad and touch state into Core's
 /// <see cref="InputDevices"/> resource so <see cref="InputActions"/> can evaluate it.
-/// <see cref="ClientPlugin"/> adds it, so games don't need to.
+/// <see cref="ClientPlugin"/> adds it (unless <see cref="WindowConfig.Features"/> leaves out
+/// <see cref="ClientFeatures.Input"/>), so games don't need to.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The system runs in <see cref="Phase.First"/>, after <see cref="InputPlugin"/> has called
 /// <see cref="InputDevices.BeginFrame"/>. Gamepad triggers are remapped from raylib's -1..1
 /// (-1 at rest) to Core's 0..1; sticks pass through unchanged. Typed characters from raylib's
-/// <c>GetCharPressed</c> queue go to <see cref="InputDevices.Text"/>.
+/// <c>GetCharPressed</c> queue go to <see cref="InputDevices.Text"/>. Gamepad slots 0..<see cref="InputDevices.GamepadCount"/>-1
+/// are polled (4 by default; GLFW supports up to 16).
+/// </para>
+/// <para>
+/// Touch: with <see cref="ReadTouch"/> on, raylib's touch points (<c>GetTouchPointCount</c>, <c>GetTouchPointId</c>,
+/// <c>GetTouchPosition</c>) become <see cref="InputDevices.Touches"/>: new ids begin, missing ones end, and losing window
+/// focus cancels them all. It is off by default on desktops, where raylib's GLFW backend reports the mouse as touch
+/// point 0, and on in browsers and on mobile.
 /// </para>
 /// <para>
 /// Axis values are raw: the raylib 6.0 bundled with Raylib-cs 8.1.0 applies no deadzone in
@@ -28,16 +36,25 @@ namespace Yeti.Client.Input;
 /// </remarks>
 public sealed class RaylibInputPlugin : IPlugin
 {
+    /// <summary>
+    /// Whether raylib's touch points are written to <see cref="InputDevices.Touches"/>. Defaults to true in browsers and
+    /// on Android and iOS, false on desktops (where raylib reports the mouse as a touch point).
+    /// </summary>
+    public bool ReadTouch { get; init; } = OperatingSystem.IsBrowser() || OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+
     /// <inheritdoc />
     public void Build(App app)
     {
         var devices = app.Resources.GetOrInsert(() => new InputDevices());
-        app.AddSystem(Phase.First, new PollRaylibInputSystem(devices), SystemOrder.Engine); // after Core's BeginFrame
+        app.AddSystem(Phase.First, new PollRaylibInputSystem(devices, ReadTouch), SystemOrder.Engine); // after Core's BeginFrame
     }
 
     /// <summary>Polls raylib and writes <see cref="InputDevices"/>. Allocation-free per frame.</summary>
-    internal sealed class PollRaylibInputSystem(InputDevices devices) : GameSystem
+    internal sealed class PollRaylibInputSystem(InputDevices devices, bool readTouch) : GameSystem
     {
+        private readonly int[] _touchIds = new int[16];
+        private bool _focused = true;
+
         private static readonly Key[] Keys = RaylibInputMapping.PollableKeys();
         private static readonly Yeti.Input.MouseButton[] MouseButtons = Enum.GetValues<Yeti.Input.MouseButton>();
         private static readonly Yeti.Input.GamepadAxis[] Axes = Enum.GetValues<Yeti.Input.GamepadAxis>();
@@ -55,7 +72,7 @@ public sealed class RaylibInputPlugin : IPlugin
             foreach (var button in MouseButtons)
                 devices.SetMouseButton(button, Raylib.IsMouseButtonDown((RlMouseButton)(int)button));
 
-            for (var pad = 0; pad < InputDevices.MaxGamepads; pad++)
+            for (var pad = 0; pad < devices.GamepadCount; pad++)
             {
                 var connected = Raylib.IsGamepadAvailable(pad);
                 devices.SetGamepadConnected(pad, connected);
@@ -69,6 +86,36 @@ public sealed class RaylibInputPlugin : IPlugin
                     var raw = Raylib.GetGamepadAxisMovement(pad, (RlGamepadAxis)(int)axis);
                     devices.SetGamepadAxis(pad, axis, RaylibInputMapping.ConvertAxis(axis, raw));
                 }
+            }
+
+            if (readTouch) PollTouch();
+        }
+
+        private void PollTouch()
+        {
+            var focused = Raylib.IsWindowFocused();
+            if (!focused)
+            {
+                if (_focused) devices.CancelAllTouches();
+                _focused = false;
+                return;
+            }
+            _focused = true;
+            var count = Math.Min(Raylib.GetTouchPointCount(), _touchIds.Length);
+            for (var i = 0; i < count; i++)
+            {
+                var id = Raylib.GetTouchPointId(i);
+                _touchIds[i] = id;
+                devices.SetTouch(id, Raylib.GetTouchPosition(i));
+            }
+            // Fingers no longer reported have lifted.
+            var touches = devices.Touches;
+            for (var t = 0; t < touches.Length; t++)
+            {
+                var touch = touches[t];
+                if (!touch.IsDown || Array.IndexOf(_touchIds, touch.Id, 0, count) >= 0) continue;
+                devices.EndTouch(touch.Id);
+                touches = devices.Touches; // EndTouch rewrites the entry in place; re-read the span
             }
         }
     }

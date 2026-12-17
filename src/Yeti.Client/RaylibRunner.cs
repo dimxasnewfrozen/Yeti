@@ -34,15 +34,18 @@ internal sealed class RaylibRunner : IAppRunner
         var flags = (ConfigFlags)0;
         if (config.Resizable) flags |= ConfigFlags.ResizableWindow;
         if (config.VSync) flags |= ConfigFlags.VSyncHint;
-        if (config.Msaa) flags |= ConfigFlags.Msaa4xHint;
+        if (config.MsaaSamples > 0) flags |= ConfigFlags.Msaa4xHint; // raylib's desktop backend only requests 4 samples
         Raylib.SetConfigFlags(flags);
         Raylib.SetTraceLogLevel(TraceLogLevel.Warning);
 
         Raylib.InitWindow(config.Width, config.Height, window.Title);
+        if (config.MsaaSamples is > 0 and not 4)
+            app.Log.LogWarning("WindowConfig.MsaaSamples is {Samples}, but the raylib backend only supports 4x MSAA; using 4.", config.MsaaSamples);
         if (!config.ExitOnEscape) Raylib.SetExitKey(KeyboardKey.Null);
         // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
-        if (Environment.GetEnvironmentVariable("YETI_DEBUG_NO_AUDIO") != "1") Raylib.InitAudioDevice();
-        if (!Raylib.IsAudioDeviceReady())
+        var audio = (config.Features & ClientFeatures.Audio) != 0;
+        if (audio && Environment.GetEnvironmentVariable("YETI_DEBUG_NO_AUDIO") != "1") Raylib.InitAudioDevice();
+        if (audio && !Raylib.IsAudioDeviceReady())
             app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         window.Opened(); // applies fullscreen, monitor and frame cap from the config
 

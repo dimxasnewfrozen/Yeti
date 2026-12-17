@@ -9,5 +9,6 @@ namespace Yeti.Tiled;
 public sealed class TiledPlugin : IPlugin
 {
     /// <inheritdoc />
-    public void Build(App app) => app.Resources.GetOrInsert(() => new TileMaps(app.Resources.Get<AssetServer>()));
+    public void Build(App app) => app.Resources.GetOrInsert(() => new TileMaps(app.Resources.Require<AssetServer>("TiledPlugin",
+        "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.")));
 }

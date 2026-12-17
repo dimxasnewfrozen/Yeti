@@ -344,7 +344,7 @@ public sealed class SceneManager
         return false;
     }
 
-    /// <summary>The scene handle behind a loaded instance, e.g. to spawn more copies with <see cref="Scenes.Spawn"/>.</summary>
+    /// <summary>The scene handle behind a loaded instance, e.g. to spawn more copies with <see cref="Scenes.Spawn(SceneHandle, World, Entity)"/>.</summary>
     public bool TryGetScene(SceneInstance instance, out SceneHandle scene)
     {
         foreach (var loaded in _loaded)

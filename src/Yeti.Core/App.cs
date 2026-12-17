@@ -62,17 +62,22 @@ public sealed class App
         Resources.Insert(World);
         Resources.Insert(_loggerFactory);
 
-        // Built-in plugins, added first so their systems run before any game system in each phase.
+        // Replacements first: AddPlugin skips a type that is already present, and built-ins that need a resource
+        // (Scenes needs an AssetServer) find the replacement's.
+        foreach (var plugin in Config.EarlyPlugins)
+            AddPlugin(plugin);
+
+        // Built-in plugins, added before the game's so their systems run before any game system in each phase.
+        var defaults = Config.DefaultPlugins;
         // Transforms: the FixedUpdate snapshot must precede gameplay; propagation leads PostUpdate.
-        AddPlugin<Transforms.TransformPlugin>();
-        // Every app has input, client or server. On a server nothing writes the devices,
-        // so all actions stay neutral.
-        AddPlugin<Input.InputPlugin>();
-        // Every app has the asset server; client packages register GPU loaders on it, servers only data loaders.
-        AddPlugin<Assets.AssetsPlugin>();
-        AddPlugin<Scenes.ScenesPlugin>();
-        AddPlugin<Timing.TimingPlugin>();
-        AddPlugin<Persistence.PersistencePlugin>();
+        if ((defaults & DefaultPlugins.Transforms) != 0) AddPlugin<Transforms.TransformPlugin>();
+        // Input on client and server alike. On a server nothing writes the devices, so all actions stay neutral.
+        if ((defaults & DefaultPlugins.Input) != 0) AddPlugin<Input.InputPlugin>();
+        // The asset server; client packages register GPU loaders on it, servers only data loaders.
+        if ((defaults & DefaultPlugins.Assets) != 0) AddPlugin<Assets.AssetsPlugin>();
+        if ((defaults & DefaultPlugins.Scenes) != 0) AddPlugin<Scenes.ScenesPlugin>();
+        if ((defaults & DefaultPlugins.Timing) != 0) AddPlugin<Timing.TimingPlugin>();
+        if ((defaults & DefaultPlugins.Persistence) != 0) AddPlugin<Persistence.PersistencePlugin>();
     }
 
     /// <summary>Settings this app was created with.</summary>
@@ -117,12 +122,19 @@ public sealed class App
     /// </summary>
     public void NotifyWorldRestored() => WorldRestored?.Invoke(this);
 
-    /// <summary>Adds a plugin, ignoring repeats of the same type.</summary>
-    public App AddPlugin<T>() where T : IPlugin, new() => AddPlugin(new T());
+    /// <summary>
+    /// Adds a plugin, ignoring repeats of the same type: if a plugin of type <typeparamref name="T"/> was already
+    /// added (e.g. a configured replacement from <see cref="AppConfig.EarlyPlugins"/>), nothing happens.
+    /// </summary>
+    public App AddPlugin<T>() where T : IPlugin, new() => HasPlugin<T>() ? this : AddPlugin(new T());
 
-    /// <summary>Adds a plugin instance, ignoring repeats of the same type.</summary>
+    /// <summary>
+    /// Adds a plugin instance, ignoring repeats of the same type: the first instance of a type wins, so a game can
+    /// add its own configured instance before the code that would add the default one.
+    /// </summary>
     public App AddPlugin(IPlugin plugin)
     {
+        ArgumentNullException.ThrowIfNull(plugin);
         EnsureBuilding();
         if (_pluginTypes.Add(plugin.GetType()))
             plugin.Build(this);

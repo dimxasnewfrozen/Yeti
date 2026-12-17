@@ -149,33 +149,50 @@ internal abstract class RenderableKind<TPayload> : RenderableKind
 /// once per frame if any 3D camera exists.
 /// </summary>
 /// <remarks>
-/// Cameras with a <see cref="RenderTarget"/> come first and draw off-screen (each target is cleared once per frame
+/// Game hooks (<see cref="RenderPipeline"/>) run at each <see cref="RenderStage"/> of every camera, and game kinds
+/// (<see cref="Renderable2D"/>) sort with the built-in ones. Cameras with a <see cref="RenderTarget"/> come first and draw off-screen (each target is cleared once per frame
 /// before its first camera). A camera with an active <see cref="PostProcess"/> draws into an HDR buffer that
 /// <see cref="PostProcessor"/> then resolves into the camera's output.
 /// </remarks>
-internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D renderer3D,
-    Window window, WindowConfig config, RenderTargets targets, PostProcessor post) : GameSystem
+internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D? renderer3D,
+    Window window, WindowConfig config, RenderTargets targets, PostProcessor post, RenderPipeline pipeline) : GameSystem
 {
     private readonly RenderQueue _queue = new();
     private RenderItem[] _visible = new RenderItem[256];
     private CameraView[] _views = new CameraView[4];
     private RenderableKind[] _kinds = [];
     private int[] _clearedTargets = new int[4];
+    private int _pipelineVersion = -1;
 
     protected override void OnAttach()
     {
-        _kinds = new RenderableKind[kinds.Count];
-        for (var i = 0; i < _kinds.Length; i++)
-        {
-            _kinds[i] = kinds[i];
-            _kinds[i].Id = i;
-            _kinds[i].Attach(App);
-        }
-        renderer3D.Attach(App);
+        _kinds = [];
+        foreach (var kind in kinds) AddKind(kind);
+        SyncCustomKinds();
+        renderer3D?.Attach(App);
+    }
+
+    private void AddKind(RenderableKind kind)
+    {
+        if (_kinds.Length >= 127) throw new InvalidOperationException("At most 127 kinds of 2D renderables can be registered.");
+        Array.Resize(ref _kinds, _kinds.Length + 1);
+        kind.Id = _kinds.Length - 1;
+        _kinds[^1] = kind;
+        kind.Attach(App);
+    }
+
+    /// <summary>Adds kinds the game registered on <see cref="RenderPipeline"/> since the last frame.</summary>
+    private void SyncCustomKinds()
+    {
+        if (_pipelineVersion == pipeline.Version) return;
+        _pipelineVersion = pipeline.Version;
+        foreach (var custom in pipeline.Renderables2D)
+            if (Array.IndexOf(_kinds, custom) < 0) AddKind(custom);
     }
 
     protected override void OnUpdate()
     {
+        SyncCustomKinds();
         _queue.Clear();
         foreach (var kind in _kinds)
             kind.Gather(_queue);
@@ -191,6 +208,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) continue;
             if (view.Is3D)
             {
+                if (renderer3D == null) continue;
                 if (!gathered3D)
                 {
                     renderer3D.Gather();
@@ -226,19 +244,48 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             if (processed && post.Begin(output, view.ClearColor ?? background, out var scene))
             {
                 DrawAny(view, scene);
+                ScreenStage(RenderStage.BeforePostProcess, view, scene);
                 post.End(settings, output, target, view);
+                if (pipeline.HasPasses(RenderStage.AfterPostProcess))
+                {
+                    if (output.Offscreen) output.Begin(target);
+                    ScreenStage(RenderStage.AfterPostProcess, view, output);
+                    if (output.Offscreen) RenderSurface.End();
+                }
                 continue;
             }
             if (output.Offscreen) output.Begin(target);
             DrawAny(view, output);
+            ScreenStage(RenderStage.BeforePostProcess, view, output);
+            ScreenStage(RenderStage.AfterPostProcess, view, output);
             if (output.Offscreen) RenderSurface.End();
         }
     }
 
     private void DrawAny(in CameraView view, in RenderSurface surface)
     {
-        if (view.Is3D) renderer3D.DrawView(view, surface, draw);
+        if (view.Is3D) renderer3D!.DrawView(view, surface, draw);
         else DrawView(view, surface);
+    }
+
+    /// <summary>Runs the game's hooks for a screen-space stage, clipped to the camera's viewport.</summary>
+    private void ScreenStage(RenderStage stage, in CameraView view, in RenderSurface surface)
+    {
+        if (!pipeline.HasPasses(stage)) return;
+        Rlgl.DrawRenderBatchActive();
+        if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        var pass = pipeline.Pass;
+        pass.BeginScreen(view, surface, stage);
+        try
+        {
+            pipeline.RunPasses(stage, pass); // logs a throwing hook and goes on
+        }
+        finally
+        {
+            pass.End();
+            Rlgl.DrawRenderBatchActive();
+            if (!view.FullWindow) RenderSurface.EndScissor();
+        }
     }
 
     private void DrawView(in CameraView view, in RenderSurface surface)
@@ -248,8 +295,27 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             Raylib.DrawRectangle(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight, clear.ToRaylib());
         if (!view.IsScreen) Raylib.BeginMode2D(view.ToRaylib());
 
-        // Cull.
         view.WorldBounds(out var min, out var max);
+        var pass = pipeline.Pass;
+        pass.Begin2D(view, surface, min, max, RenderStage.BeforeScene);
+        try
+        {
+            DrawScene2D(view, pass, min, max);
+        }
+        finally
+        {
+            // A throwing custom renderable mustn't leave the pass active or 2D mode open for the next camera.
+            pass.End();
+            if (!view.IsScreen) Raylib.EndMode2D();
+            if (!view.FullWindow) RenderSurface.EndScissor();
+        }
+    }
+
+    private void DrawScene2D(in CameraView view, RenderPass pass, Vector2 min, Vector2 max)
+    {
+        pipeline.RunPasses(RenderStage.BeforeScene, pass);
+
+        // Cull.
         var items = _queue.Items;
         if (_visible.Length < items.Length) _visible = new RenderItem[Math.Max(items.Length, _visible.Length * 2)];
         var count = 0;
@@ -273,9 +339,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         }
 
         draw.Execute();
-
-        if (!view.IsScreen) Raylib.EndMode2D();
-        if (!view.FullWindow) RenderSurface.EndScissor();
+        pipeline.RunPasses(RenderStage.AfterScene, pass);
     }
 }
 

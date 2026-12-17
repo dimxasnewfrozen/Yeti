@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Yeti.Scenes;
 using FComponentTypes = Friflo.Engine.ECS.ComponentTypes;
 using FTags = Friflo.Engine.ECS.Tags;
@@ -13,8 +12,10 @@ namespace Yeti.Editor;
 /// </summary>
 /// <remarks>
 /// Unlike a scene file it keeps asset handles by id, so handles made in code (generated meshes, sprite sheets) restore
-/// too, and it needs no asset references: the assets are still loaded by whoever loaded them. Values are copied
-/// shallowly: a reference-type field (a string) is shared. Not captured: resources, and state that lives outside
+/// too, and it needs no asset references: the assets are still loaded by whoever loaded them. Values are copied deeply
+/// where scenes describe them (<see cref="ComponentInfo.Copy"/>): arrays, lists and converted values are copied on
+/// capture and again on every restore, so the snapshot never shares them with live entities; strings are shared
+/// (immutable). Not captured: resources, and state that lives outside
 /// components (physics velocities and contacts, audio, the asset server).
 /// </remarks>
 internal sealed class WorldSnapshot
@@ -74,7 +75,7 @@ internal sealed class WorldSnapshot
         {
             if (ComponentInfo.For(type.Type) is not { IsTag: false } info) continue; // the ECS's own (hierarchy) components
             item.Types.Add(info.Meta.ComponentTypes);
-            item.Components.Add((info, info.Meta.Get!(entity.Handle)));
+            item.Components.Add((info, info.Copy(info.Meta.Get!(entity.Handle))));
         }
         _items.Add(item);
         _entities.Add(entity);
@@ -110,20 +111,11 @@ internal sealed class WorldSnapshot
             var handle = created[i].Handle;
             foreach (var (info, box) in _items[i].Components)
             {
-                var value = box;
-                var paths = EntityFields.Of(info.Type);
-                if (paths.Length > 0)
-                {
-                    value = RuntimeHelpers.GetObjectValue(box)!; // a copy, patched for this restore
-                    foreach (var path in paths)
-                    {
-                        var target = ReadPath(value, path);
-                        // By handle (id and revision), not liveness: Stop and undo-delete restore after the
-                        // originals were deleted, and a dead handle still names its incarnation.
-                        var index = target != default ? IndexOf(target) : -1;
-                        if (index >= 0) SceneSchema.SetPath(value, path, 0, created[index]);
-                    }
-                }
+                var value = info.Copy(box); // this restore's own copy (collections included), patched below
+                // By handle (id and revision), not liveness: Stop and undo-delete restore after the originals were
+                // deleted, and a dead handle still names its incarnation.
+                if (EntityFields.Has(info.Type))
+                    EntityFields.Remap(value, target => target != default && IndexOf(target) is >= 0 and var index ? created[index] : target);
                 info.Meta.Set!(handle, value);
             }
         }
@@ -154,65 +146,128 @@ internal sealed class WorldSnapshot
             if (archetype.Count == 0) continue;
             foreach (var type in archetype.ComponentTypes)
             {
-                var paths = EntityFields.Of(type.Type);
-                if (paths.Length == 0 || ComponentInfo.For(type.Type) is not { IsTag: false } info) continue;
+                if (!EntityFields.Has(type.Type) || ComponentInfo.For(type.Type) is not { IsTag: false } info) continue;
                 foreach (var handle in archetype.Entities)
                 {
-                    var box = info.Meta.Get!(handle);
-                    var dirty = false;
-                    foreach (var path in paths)
-                    {
-                        if (!map.TryGetValue(ReadPath(box, path), out var now)) continue;
-                        SceneSchema.SetPath(box, path, 0, now);
-                        dirty = true;
-                        changed++;
-                    }
-                    if (dirty) info.Meta.Set!(handle, box);
+                    var box = info.Copy(info.Meta.Get!(handle)); // patched as a copy: collections stay unshared
+                    var n = EntityFields.Remap(box, e => map.TryGetValue(e, out var now) ? now : e);
+                    if (n == 0) continue;
+                    info.Meta.Set!(handle, box);
+                    changed += n;
                 }
             }
         }
         return changed;
     }
-
-    private static Entity ReadPath(object box, FieldInfo[] path)
-    {
-        object? value = box;
-        foreach (var field in path)
-            value = field.GetValue(value);
-        return value is Entity e ? e : default;
-    }
 }
 
-/// <summary>Paths to every <see cref="Entity"/> field inside a struct, through nested structs. Cached per type.</summary>
+/// <summary>
+/// Finds and rewrites every <see cref="Entity"/> inside a component value: its fields, nested structs, nullables, and the
+/// elements of arrays and <see cref="List{T}"/> fields (at any depth). Which types can hold one is cached per type.
+/// </summary>
 internal static class EntityFields
 {
-    private static readonly Dictionary<Type, FieldInfo[][]> Cache = new();
+    private const int MaxDepth = 16;
+    private static readonly Dictionary<Type, bool> HasCache = new();
+    private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
+    private static readonly Dictionary<Type, int> InProgress = new(); // types being examined -> their depth
 
-    public static FieldInfo[][] Of(Type type)
-    {
-        if (Cache.TryGetValue(type, out var paths)) return paths;
-        var found = new List<FieldInfo[]>();
-        Collect(type, [], found, 0);
-        return Cache[type] = found.ToArray();
-    }
+    /// <summary>Whether a value of <paramref name="type"/> can contain an <see cref="Entity"/>.</summary>
+    public static bool Has(Type type) => Has(type, 0, out _);
 
-    private static void Collect(Type type, List<FieldInfo> prefix, List<FieldInfo[]> found, int depth)
+    /// <summary>
+    /// <paramref name="low"/> is the smallest depth of an in-progress type this answer assumed (a cycle back to it), or
+    /// -1 if the depth limit cut it short. A <c>true</c> answer is always final; a <c>false</c> one is cached only when it
+    /// assumed nothing above <paramref name="depth"/>, so a type in a mutually recursive group isn't cached as false
+    /// before the group is fully explored.
+    /// </summary>
+    private static bool Has(Type type, int depth, out int low)
     {
-        if (depth > 8) return;
-        foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
+        low = int.MaxValue;
+        if (HasCache.TryGetValue(type, out var known)) return known;
+        if (depth > MaxDepth) { low = -1; return false; }
+        if (InProgress.TryGetValue(type, out var at)) { low = at; return false; } // a cycle: assume no entity on this path
+        bool result;
+        if (type == typeof(Entity)) result = true;
+        else if (Nullable.GetUnderlyingType(type) is { } inner) result = Has(inner, depth + 1, out low);
+        else if (type.IsArray) result = Has(type.GetElementType()!, depth + 1, out low);
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)) result = Has(type.GetGenericArguments()[0], depth + 1, out low);
+        else if (type.IsValueType && !type.IsPrimitive && !type.IsEnum && !type.IsPointer && !type.IsByRefLike && type.Namespace != "System.Numerics")
         {
-            var t = field.FieldType;
-            if (t == typeof(Entity))
+            InProgress[type] = depth;
+            result = false;
+            try
             {
-                found.Add([.. prefix, field]);
+                foreach (var field in Fields(type))
+                {
+                    if (Has(field.FieldType, depth + 1, out var fieldLow)) { result = true; break; }
+                    low = Math.Min(low, fieldLow);
+                }
             }
-            else if (t.IsValueType && !t.IsPrimitive && !t.IsEnum && !t.IsPointer && !t.IsByRefLike
-                     && Nullable.GetUnderlyingType(t) == null && t.Namespace != "System.Numerics")
+            finally
             {
-                prefix.Add(field);
-                Collect(t, prefix, found, depth + 1);
-                prefix.RemoveAt(prefix.Count - 1);
+                InProgress.Remove(type);
             }
         }
+        else result = false;
+        if (result || low >= depth) HasCache[type] = result; // final: an entity was found, or nothing outside this type was assumed
+        return result;
+    }
+
+    private static FieldInfo[] Fields(Type type)
+    {
+        if (!FieldCache.TryGetValue(type, out var fields))
+            FieldCache[type] = fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        return fields;
+    }
+
+    /// <summary>
+    /// Replaces every entity <c>e</c> inside the boxed struct <paramref name="box"/> with <c>map(e)</c>, changing the
+    /// box and its collections in place (pass a copy you own). Returns how many references changed.
+    /// </summary>
+    public static int Remap(object box, Func<Entity, Entity> map) => RemapStruct(box, box.GetType(), map, 0);
+
+    private static int RemapStruct(object box, Type type, Func<Entity, Entity> map, int depth)
+    {
+        var changed = 0;
+        foreach (var field in Fields(type))
+        {
+            if (!Has(field.FieldType)) continue;
+            var value = field.GetValue(box);
+            var n = RemapValue(ref value, field.FieldType, map, depth + 1);
+            if (n == 0) continue;
+            field.SetValue(box, value);
+            changed += n;
+        }
+        return changed;
+    }
+
+    private static int RemapValue(ref object? value, Type type, Func<Entity, Entity> map, int depth)
+    {
+        if (value == null || depth > MaxDepth) return 0;
+        if (value is Entity entity)
+        {
+            var now = map(entity);
+            if (now == entity) return 0;
+            value = now;
+            return 1;
+        }
+        if (Nullable.GetUnderlyingType(type) is { } inner) return RemapValue(ref value, inner, map, depth + 1); // a boxed T
+        if (value is System.Collections.IList list) // arrays and List<T>
+        {
+            var element = type.IsArray ? type.GetElementType()! : type.GetGenericArguments()[0];
+            if (!Has(element)) return 0;
+            var changed = 0;
+            for (var i = 0; i < list.Count; i++)
+            {
+                var item = list[i];
+                var n = RemapValue(ref item, element, map, depth + 1);
+                if (n == 0) continue;
+                list[i] = item;
+                changed += n;
+            }
+            return changed;
+        }
+        return type.IsValueType ? RemapStruct(value, type, map, depth + 1) : 0; // value is a boxed copy: set back by the caller
     }
 }

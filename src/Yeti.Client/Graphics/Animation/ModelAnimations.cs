@@ -83,10 +83,10 @@ internal sealed class AnimationClipsLoader(Window window) : IAssetLoader<Animati
 
     public AnimationClipsAsset LoadOnWorker(AssetLoadContext context)
     {
-        if (!File.Exists(context.Path)) throw new FileNotFoundException($"Animation file not found: {context.Path}", context.Path);
+        if (!context.Exists(context.Path)) throw new FileNotFoundException($"Animation file not found: {context.Path}", context.Path);
         try
         {
-            foreach (var dependency in ModelLoader.FindDependencies(context.Path))
+            foreach (var dependency in ModelLoader.FindDependencies(context))
                 context.Dependency(dependency);
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException or ArgumentException)
@@ -101,7 +101,9 @@ internal sealed class AnimationClipsLoader(Window window) : IAssetLoader<Animati
         if (!window.IsOpen)
             throw new InvalidOperationException("Animations load with raylib: load them in app.OnStartup or in a system, not while building the app.");
         var count = 0;
-        var clips = Raylib.LoadModelAnimations(context.Path, ref count);
+        RlModelAnimation* clips;
+        using (RaylibFiles.Route(context)) // the file and its buffers come from the asset server's file provider
+            clips = Raylib.LoadModelAnimations(context.Path, ref count);
         if (clips == null || count <= 0)
         {
             if (clips != null) Raylib.UnloadModelAnimations(clips, count);

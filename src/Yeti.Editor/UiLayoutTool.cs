@@ -75,7 +75,7 @@ internal sealed class UiLayoutTool
         var dl = ImGui.GetBackgroundDrawList();
         foreach (var e in _state.Selection)
             if (e != _state.Selected && LaidOut(e, out var r, out _))
-                dl.AddRect(r.Position, r.Position + r.Size, ImGui.GetColorU32(new Vector4(1f, 0.6f, 0.15f, 0.75f)), 0, ImDrawFlags.None, 1.5f);
+                dl.AddRect(r.Position, r.Position + r.Size, EditorGui.ToU32(_state.Config.Colors.Selection), 0, ImDrawFlags.None, 1.5f);
 
         var active = _state.Selected;
         _hot = -1;
@@ -86,7 +86,7 @@ internal sealed class UiLayoutTool
         }
 
         DrawAnchors(dl, active);
-        var yellow = ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.2f, 0.95f));
+        var yellow = EditorGui.ToU32(_state.Config.Colors.ActiveSelection);
         dl.AddRect(px.Position, px.Position + px.Size, yellow, 0, ImDrawFlags.None, 1.5f);
 
         var mouse = io.MousePos;
@@ -100,7 +100,7 @@ internal sealed class UiLayoutTool
             var p = HandlePoint(px, h);
             var hot = h == _hot || h == _drag;
             dl.AddRectFilled(p - new Vector2(HandleSize * 0.5f), p + new Vector2(HandleSize * 0.5f),
-                hot ? ImGui.GetColorU32(new Vector4(1, 1, 1, 1)) : ImGui.GetColorU32(new Vector4(0.25f, 0.55f, 1f, 1f)));
+                hot ? ImGui.GetColorU32(new Vector4(1, 1, 1, 1)) : EditorGui.ToU32(_state.Config.Colors.Handle));
             dl.AddRect(p - new Vector2(HandleSize * 0.5f), p + new Vector2(HandleSize * 0.5f), ImGui.GetColorU32(new Vector4(0, 0, 0, 0.8f)));
         }
 

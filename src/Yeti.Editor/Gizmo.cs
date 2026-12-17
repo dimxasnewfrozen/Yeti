@@ -15,14 +15,15 @@ internal enum GizmoMode { Move, Rotate, Scale }
 /// selected entity through <see cref="SelectionTransform"/>, as one undo step, with Teleport semantics like the
 /// inspector. Snapping is absolute; the toolbar toggle turns it on, and holding Ctrl while dragging inverts it.
 /// </summary>
-internal sealed class Gizmo(GridSettings grid, UndoStack undo)
+internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig config)
 {
     private enum Handle { None, X, Y, Z, XY, YZ, XZ, Center, RotX, RotY, RotZ }
 
-    private const float AxisPixels = 90f, PickPixels = 7f, RingSegments = 48;
+    private const float PickPixels = 7f, RingSegments = 48;
+    private readonly float _axisPixels = config.GizmoSize;
 
     public GizmoMode Mode = GizmoMode.Move;
-    public bool Local;
+    public bool Local = config.GizmoLocalAxes;
 
     /// <summary>The transform engine the drags (and the hidden checks, align and distribute) go through.</summary>
     public SelectionTransform Transform { get; } = new(grid, undo);
@@ -119,11 +120,11 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo)
             {
                 if (Mode == GizmoMode.Rotate)
                 {
-                    if (MathF.Abs(Vector2.Distance(mouse, os) - AxisPixels * 0.8f) < PickPixels) _hot = Handle.RotZ;
+                    if (MathF.Abs(Vector2.Distance(mouse, os) - _axisPixels * 0.8f) < PickPixels) _hot = Handle.RotZ;
                 }
                 else if (InSquare(mouse, os, 8)) _hot = Handle.Center;
-                else if (SegmentDistance(mouse, os, os + sx * AxisPixels) < PickPixels) _hot = Handle.X;
-                else if (SegmentDistance(mouse, os, os + sy * AxisPixels) < PickPixels) _hot = Handle.Y;
+                else if (SegmentDistance(mouse, os, os + sx * _axisPixels) < PickPixels) _hot = Handle.X;
+                else if (SegmentDistance(mouse, os, os + sy * _axisPixels) < PickPixels) _hot = Handle.Y;
             }
         }
         if (BeginDrag(_hot, hovered, reference, false, pivot)) _origin0 = pivot;
@@ -171,7 +172,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo)
         var active = _drag != Handle.None ? _drag : _hot;
         if (Mode == GizmoMode.Rotate)
         {
-            dl.AddCircle(os, AxisPixels * 0.8f, Col(active == Handle.RotZ ? Hot : Blue), 64, 2.5f);
+            dl.AddCircle(os, _axisPixels * 0.8f, Col(active == Handle.RotZ ? Hot : Blue), 64, 2.5f);
             return;
         }
         DrawAxis(dl, os, sx, active == Handle.X ? Hot : Red, Mode == GizmoMode.Scale);
@@ -203,7 +204,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo)
         ];
         var depth = MathF.Max(0.01f, Vector3.Dot(origin - view.Position, view.Forward));
         var perPixel = 2f * depth / (MathF.Max(1e-6f, view.Projection.M22) * Math.Max(1, view.ViewportHeight));
-        var length = AxisPixels * perPixel;
+        var length = _axisPixels * perPixel;
         Span<Vector2> ends = stackalloc Vector2[3];
         for (var i = 0; i < 3; i++)
             ends[i] = view.TryWorldToScreen(origin + axes[i] * length, out var s) ? s : os;
@@ -431,13 +432,17 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo)
 
     // ---------------------------------------------------------------- drawing and screen-space helpers
 
-    private static readonly Vector4 Red = new(0.92f, 0.26f, 0.26f, 1), Green = new(0.36f, 0.82f, 0.30f, 1),
-        Blue = new(0.30f, 0.52f, 0.95f, 1), Hot = new(1f, 0.85f, 0.2f, 1), White = new(1, 1, 1, 1);
+    private readonly Vector4 Red = ToVector(config.Colors.AxisX), Green = ToVector(config.Colors.AxisY),
+        Blue = ToVector(config.Colors.AxisZ), Hot = ToVector(config.Colors.GizmoHot);
+    private static readonly Vector4 White = new(1, 1, 1, 1);
+
+    private static Vector4 ToVector(Color c) => new Vector4(c.R, c.G, c.B, c.A) / 255f;
 
     private static uint Col(Vector4 c) => ImGui.GetColorU32(c);
 
-    private static void DrawAxis(ImDrawListPtr dl, Vector2 from, Vector2 dir, Vector4 color, bool box, float length = AxisPixels)
+    private void DrawAxis(ImDrawListPtr dl, Vector2 from, Vector2 dir, Vector4 color, bool box, float length = -1f)
     {
+        if (length < 0) length = _axisPixels;
         var col = Col(color);
         var end = from + dir * length;
         dl.AddLine(from, end, col, 3f);

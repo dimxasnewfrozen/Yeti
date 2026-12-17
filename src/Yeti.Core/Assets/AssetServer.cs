@@ -31,7 +31,11 @@ namespace Yeti.Assets;
 /// <see cref="LoadState.NotLoaded"/>.
 /// </para>
 /// <para>
-/// <b>Hot reload</b> (<see cref="HotReload"/>). A watcher on <see cref="Root"/> notices changed files; after 100 ms
+/// <b>Files.</b> Asset files are read through <see cref="Files"/> (<see cref="AssetConfig.Files"/>): the disk by
+/// default, or an archive or a game's own <see cref="IFileProvider"/>.
+/// </para>
+/// <para>
+/// <b>Hot reload</b> (<see cref="HotReload"/>). The provider's watcher on <see cref="Root"/> notices changed files; after 100 ms
 /// without further changes, every loaded asset built from that file (its own file or a declared
 /// <see cref="AssetLoadContext.Dependency"/>) is loaded again in the background. On success the new version is swapped
 /// in under the same id, the old one is unloaded, and a <see cref="AssetEventKind.Reloaded"/> event is raised. On
@@ -95,7 +99,7 @@ public sealed class AssetServer : IDisposable
     private List<AssetEvent> _events = [];     // published this frame
     private List<AssetEvent> _nextEvents = []; // raised since the last Update
 
-    private FileSystemWatcher? _watcher;
+    private IDisposable? _watcher;
     private bool _watcherTried;
     private readonly object _changeLock = new();
     private readonly Dictionary<string, long> _changes = new(PathComparer); // key -> last change timestamp
@@ -116,7 +120,14 @@ public sealed class AssetServer : IDisposable
         _budgetTicks = (long)(Math.Max(0, config.MainThreadBudgetMs) * Stopwatch.Frequency / 1000.0);
         Root = config.ResolveRoot();
         HotReload = config.ResolveHotReload();
+        Files = config.Files ?? DiskFileProvider.Instance;
     }
+
+    /// <summary>
+    /// Where asset files are read from (see <see cref="AssetConfig.Files"/>; the disk by default). Loaders read through
+    /// <see cref="AssetLoadContext"/>, which uses it; tools may use it directly, e.g. to list files.
+    /// </summary>
+    public IFileProvider Files { get; }
 
     /// <summary>The absolute directory relative paths resolve against (see <see cref="AssetConfig.Root"/>).</summary>
     public string Root { get; }
@@ -137,13 +148,38 @@ public sealed class AssetServer : IDisposable
     // ---------------------------------------------------------------- loaders and paths
 
     /// <summary>Registers the loader for <typeparamref name="TAsset"/>. Each asset type has one loader.</summary>
-    /// <exception cref="InvalidOperationException">A loader for <typeparamref name="TAsset"/> is already registered.</exception>
-    public void Register<TAsset>(IAssetLoader<TAsset> loader) where TAsset : class
+    /// <exception cref="InvalidOperationException">A loader for <typeparamref name="TAsset"/> is already registered;
+    /// use <see cref="Register{TAsset}(IAssetLoader{TAsset}, bool)"/> with <c>replace: true</c> to swap it.</exception>
+    public void Register<TAsset>(IAssetLoader<TAsset> loader) where TAsset : class => Register(loader, replace: false);
+
+    /// <summary>
+    /// Registers the loader for <typeparamref name="TAsset"/>, replacing the current one when
+    /// <paramref name="replace"/> is true. Each asset type has one loader. Games use this to swap an engine loader for
+    /// their own (another file format, a decrypting or decompressing wrapper around the old loader from
+    /// <see cref="TryGetLoader{TAsset}"/>).
+    /// </summary>
+    /// <remarks>
+    /// A replacement is used by every load that starts afterwards, including hot reloads. Assets already loaded stay
+    /// as their old loader made them, and that loader still unloads them; reload or release them to switch. Replace
+    /// loaders while configuring the app, after the plugin that registered the original.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">A loader is already registered and <paramref name="replace"/> is false.</exception>
+    public void Register<TAsset>(IAssetLoader<TAsset> loader, bool replace) where TAsset : class
     {
         ArgumentNullException.ThrowIfNull(loader);
-        if (!_loaders.TryAdd(typeof(TAsset), loader))
-            throw new InvalidOperationException($"A loader for {typeof(TAsset).Name} is already registered.");
+        if (replace)
+            _loaders[typeof(TAsset)] = loader;
+        else if (!_loaders.TryAdd(typeof(TAsset), loader))
+            throw new InvalidOperationException(
+                $"A loader for {typeof(TAsset).Name} is already registered; pass replace: true to replace it.");
         _untyped[typeof(TAsset)] = (Load<TAsset>, LoadNow<TAsset>);
+    }
+
+    /// <summary>The loader registered for <typeparamref name="TAsset"/>, if any (e.g. to wrap it in a replacement).</summary>
+    public bool TryGetLoader<TAsset>([NotNullWhen(true)] out IAssetLoader<TAsset>? loader) where TAsset : class
+    {
+        loader = _loaders.TryGetValue(typeof(TAsset), out var l) ? (IAssetLoader<TAsset>)l : null;
+        return loader != null;
     }
 
     /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered.</summary>
@@ -407,6 +443,7 @@ public sealed class AssetServer : IDisposable
             }
             Thread.Sleep(1);
         }
+        (Files as IDisposable)?.Dispose();
     }
 
     private void RunFinishing()
@@ -517,38 +554,26 @@ public sealed class AssetServer : IDisposable
     {
         if (!HotReload || _watcherTried || _disposed) return;
         _watcherTried = true;
-        if (!Directory.Exists(Root))
-        {
-            _log.LogWarning("Hot reload is on but the asset root {Root} doesn't exist; nothing is watched", Root);
-            return;
-        }
         try
         {
-            _watcher = new FileSystemWatcher(Root)
-            {
-                IncludeSubdirectories = true,
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
-            };
-            _watcher.Changed += OnFileEvent;
-            _watcher.Created += OnFileEvent;
-            _watcher.Renamed += OnFileEvent; // editors that save via a temp file end with a rename onto the asset
-            _watcher.Error += OnWatcherError;
-            _watcher.EnableRaisingEvents = true;
-            _log.LogInformation("Hot reload watching {Root}", Root);
+            _watcher = Files.Watch(Root, OnFileChanged, OnWatcherError);
+            if (_watcher == null)
+                _log.LogInformation("Hot reload is on but {Provider} can't watch files; nothing is watched", Files.GetType().Name);
+            else
+                _log.LogInformation("Hot reload watching {Root}", Root);
         }
         catch (Exception e) when (e is IOException or ArgumentException or PlatformNotSupportedException or UnauthorizedAccessException)
         {
             _log.LogWarning("Hot reload is off: could not watch {Root}: {Reason}", Root, e.Message);
-            _watcher?.Dispose();
             _watcher = null;
         }
     }
 
     // Watcher thread: record the change; the main thread picks it up after the debounce.
-    private void OnFileEvent(object sender, FileSystemEventArgs e)
+    private void OnFileChanged(string path)
     {
         string key;
-        try { key = ToKey(Path.GetFullPath(e.FullPath)); }
+        try { key = ToKey(Path.GetFullPath(path)); }
         catch (Exception ex) when (ex is ArgumentException or PathTooLongException or NotSupportedException) { return; }
         lock (_changeLock)
         {
@@ -557,8 +582,8 @@ public sealed class AssetServer : IDisposable
         }
     }
 
-    private void OnWatcherError(object sender, ErrorEventArgs e) =>
-        _log.LogWarning("Hot reload watcher error (some changes may be missed): {Reason}", e.GetException().Message);
+    private void OnWatcherError(Exception e) =>
+        _log.LogWarning("Hot reload watcher error (some changes may be missed): {Reason}", e.Message);
 
     private void ApplyFileChanges()
     {
@@ -690,7 +715,7 @@ public sealed class AssetServer : IDisposable
     private sealed class Slot<TAsset>(IAssetLoader<TAsset> loader, int id, string key, string fullPath)
         : Slot(id, key, fullPath, typeof(TAsset)) where TAsset : class
     {
-        public readonly IAssetLoader<TAsset> Loader = loader;
+        public IAssetLoader<TAsset> Loader = loader; // the loader that made Asset; unloads it
         public TAsset? Asset;
 
         public override Request CreateRequest(AssetServer server, bool reload) => new Request<TAsset>(server, this, reload);
@@ -710,7 +735,7 @@ public sealed class AssetServer : IDisposable
         public readonly Slot Slot = slot;
         public readonly int Generation = slot.Generation;
         public readonly bool IsReload = reload;
-        public readonly AssetLoadContext Context = new(slot.FullPath, reload);
+        public readonly AssetLoadContext Context = new(slot.FullPath, reload, server.Files);
         public Exception? Error;
 
         public bool IsStale => Generation != Slot.Generation || Server._disposed;
@@ -731,13 +756,16 @@ public sealed class AssetServer : IDisposable
         : Request(server, slot, reload) where TAsset : class
     {
         private readonly Slot<TAsset> _slot = slot;
+        // The loader registered now: a replacement (Register with replace) applies from the next load on.
+        private readonly IAssetLoader<TAsset> _loader =
+            server._loaders.TryGetValue(typeof(TAsset), out var current) ? (IAssetLoader<TAsset>)current : slot.Loader;
         private TAsset? _result;
 
         public override void Run()
         {
             try
             {
-                var extensions = _slot.Loader.Extensions;
+                var extensions = _loader.Extensions;
                 if (extensions.Count > 0)
                 {
                     var ext = Path.GetExtension(Context.Path);
@@ -748,7 +776,7 @@ public sealed class AssetServer : IDisposable
                         throw new NotSupportedException(
                             $"Can't load '{ext}' files as {typeof(TAsset).Name} ({Context.Path}); expected {string.Join(", ", extensions)}.");
                 }
-                _result = _slot.Loader.LoadOnWorker(Context)
+                _result = _loader.LoadOnWorker(Context)
                     ?? throw new InvalidDataException($"The {typeof(TAsset).Name} loader returned nothing for {Context.Path}.");
             }
             catch (Exception e)
@@ -761,7 +789,7 @@ public sealed class AssetServer : IDisposable
         {
             try
             {
-                return _slot.Loader.FinishOnMainThread(_result!, Context);
+                return _loader.FinishOnMainThread(_result!, Context);
             }
             catch (Exception e)
             {
@@ -773,10 +801,12 @@ public sealed class AssetServer : IDisposable
         public override void Commit()
         {
             var old = _slot.Asset;
+            var oldLoader = _slot.Loader;
             _slot.Asset = _result;
+            _slot.Loader = _loader;
             _result = null;
             if (old != null && !ReferenceEquals(old, _slot.Asset))
-                _slot.Loader.Unload(old);
+                oldLoader.Unload(old);
             Server.Committed(_slot, replaced: IsReload && old != null, Context.Dependencies);
         }
 
@@ -787,7 +817,7 @@ public sealed class AssetServer : IDisposable
             if (result == null) return;
             try
             {
-                _slot.Loader.Unload(result);
+                _loader.Unload(result);
             }
             catch (Exception e)
             {

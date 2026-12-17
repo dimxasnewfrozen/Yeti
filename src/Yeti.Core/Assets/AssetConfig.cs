@@ -27,6 +27,17 @@ public sealed record AssetConfig
     /// </summary>
     public double MainThreadBudgetMs { get; init; } = 4;
 
+    /// <summary>
+    /// Where asset files are read from. <c>null</c> (the default) means the disk (<see cref="DiskFileProvider"/>).
+    /// Use a <see cref="ZipFileProvider"/> for a packed build, a <see cref="LayeredFileProvider"/> to let loose files
+    /// or mods override it, or any other <see cref="IFileProvider"/>. Hot reload works only with providers that
+    /// support <see cref="IFileProvider.Watch"/>. If the provider is <see cref="IDisposable"/>, the asset server
+    /// disposes it when it is disposed.
+    /// </summary>
+    /// <remarks>With a non-disk provider set <see cref="Root"/> explicitly: its default checks the disk for an
+    /// <c>assets</c> folder.</remarks>
+    public IFileProvider? Files { get; init; }
+
     /// <summary>The root directory after applying the default (an absolute path).</summary>
     internal string ResolveRoot()
     {

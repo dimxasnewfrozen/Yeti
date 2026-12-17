@@ -1,0 +1,225 @@
+using Yeti.Input;
+
+namespace Yeti.Editor;
+
+/// <summary>Options for <see cref="EditorPlugin"/>. Every value has a default; set only what your game needs to change.</summary>
+public sealed class EditorConfig
+{
+    /// <summary>Open in edit mode (paused, editor panels shown) instead of the game view. The <c>--editor</c> command-line flag does the same.</summary>
+    public bool StartInEditMode { get; init; }
+
+    /// <summary>
+    /// The scene path the toolbar's Open/Save box starts with, relative to <see cref="Assets.AssetServer.Root"/>.
+    /// Default <c>editor.scene.json</c>.
+    /// </summary>
+    public string ScenePath { get; init; } = "editor.scene.json";
+
+    /// <summary>
+    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute (D-029): positions
+    /// land on multiples of the step. The toolbar's Steps menu changes it at runtime.
+    /// </summary>
+    public float SnapMove2D { get; init; } = 8f;
+
+    /// <summary>The 3D grid step and position snap, in world units. Default 0.25.</summary>
+    public float SnapMove3D { get; init; } = 0.25f;
+
+    /// <summary>Rotation snap, in degrees: rotations land on multiples of it. Default 15.</summary>
+    public float SnapAngleDegrees { get; init; } = 15f;
+
+    /// <summary>Scale snap: scales land on multiples of it. Default 0.1.</summary>
+    public float SnapScale { get; init; } = 0.1f;
+
+    /// <summary>Whether the edit view starts with the grid shown (toolbar toggle). Default true.</summary>
+    public bool ShowGrid { get; init; } = true;
+
+    /// <summary>
+    /// Whether snapping starts on (toolbar toggle). Default false. Holding Ctrl while dragging a gizmo or placing a
+    /// prefab inverts it for that drag.
+    /// </summary>
+    public bool Snap { get; init; }
+
+    /// <summary>The 2D grid draws a brighter major line every this many steps. Default 8.</summary>
+    public int GridMajorEvery2D { get; init; } = 8;
+
+    /// <summary>
+    /// The 3D ground grid is a disc around the editor camera's target, of this many times the camera's distance to it.
+    /// Default 2.
+    /// </summary>
+    public float GridRadius3D { get; init; } = 2f;
+
+    /// <summary>
+    /// Whether the gizmo pivot starts at the selection's centre (true) or the active entity's origin (false, toolbar
+    /// toggle). Default true.
+    /// </summary>
+    public bool PivotAtCenter { get; init; } = true;
+
+    /// <summary>Whether the gizmo starts with the active entity's own axes (true) or the world's. Default false.</summary>
+    public bool GizmoLocalAxes { get; init; }
+
+    /// <summary>The gizmo's axis length on screen, in pixels. Default 90.</summary>
+    public float GizmoSize { get; init; } = 90f;
+
+    /// <summary>
+    /// Whether the game's immediate <c>Draw.Screen</c> drawing (HUD text) starts hidden in the edit view (toolbar
+    /// "Hide HUD"). Game UI canvases stay visible either way. Default true.
+    /// </summary>
+    public bool HideScreenDrawWhileEditing { get; init; } = true;
+
+    /// <summary>How many edits the undo history keeps; older ones are dropped. Default 256.</summary>
+    public int UndoLimit { get; init; } = 256;
+
+    /// <summary>The largest clipboard text paste accepts, in UTF-8 bytes. Default 4 MiB.</summary>
+    public int ClipboardMaxBytes { get; init; } = 4 * 1024 * 1024;
+
+    /// <summary>The most entities one paste instantiates. Default 20 000.</summary>
+    public int ClipboardMaxEntities { get; init; } = 20_000;
+
+    /// <summary>
+    /// The 3D editor camera's vertical field of view in degrees, used until it takes the game camera's own. Default 60.
+    /// </summary>
+    public float Camera3DFieldOfView { get; init; } = 60f;
+
+    /// <summary>The 3D editor camera's near clip distance. Default 0.05.</summary>
+    public float Camera3DNear { get; init; } = 0.05f;
+
+    /// <summary>The 3D editor camera's far clip distance. Default 2000.</summary>
+    public float Camera3DFar { get; init; } = 2000f;
+
+    /// <summary>The editor's keyboard shortcuts.</summary>
+    public EditorKeys Keys { get; init; } = new();
+
+    /// <summary>The colours of the editor's viewport drawing (selection, gizmos, grid, background).</summary>
+    public EditorColors Colors { get; init; } = new();
+
+    /// <summary>
+    /// The options for the <see cref="DebugOverlayPlugin"/> that <see cref="EditorPlugin"/> adds. Ignored if the game
+    /// added its own <see cref="DebugOverlayPlugin"/> first (that one's options apply).
+    /// </summary>
+    public DebugOverlayConfig Overlay { get; init; } = new();
+}
+
+/// <summary>
+/// A key with modifiers, such as Ctrl+Z. The modifiers must match exactly: <c>W</c> doesn't fire while Ctrl is held.
+/// <see cref="None"/> (the default value) is a shortcut that never fires.
+/// </summary>
+/// <param name="Key">The key.</param>
+/// <param name="Ctrl">Whether Ctrl must be held.</param>
+/// <param name="Shift">Whether Shift must be held.</param>
+/// <param name="Alt">Whether Alt must be held.</param>
+public readonly record struct EditorShortcut(Key Key, bool Ctrl = false, bool Shift = false, bool Alt = false)
+{
+    /// <summary>A shortcut that never fires (turns a binding off).</summary>
+    public static EditorShortcut None => default;
+
+    /// <summary>The key with Ctrl.</summary>
+    public static EditorShortcut WithCtrl(Key key) => new(key, Ctrl: true);
+
+    /// <summary>The shortcut as text, such as "Ctrl+Shift+Z", or "" for <see cref="None"/>.</summary>
+    public override string ToString() => Key == Key.None ? ""
+        : (Ctrl ? "Ctrl+" : "") + (Shift ? "Shift+" : "") + (Alt ? "Alt+" : "") + Key;
+}
+
+/// <summary>The editor's keyboard shortcuts (<see cref="EditorConfig.Keys"/>). Set one to <see cref="EditorShortcut.None"/> to turn it off.</summary>
+public sealed class EditorKeys
+{
+    /// <summary>Switches between edit mode and the game view. Default F2.</summary>
+    public EditorShortcut ToggleEditMode { get; init; } = new(Key.F2);
+
+    /// <summary>The move gizmo. Default W.</summary>
+    public EditorShortcut MoveTool { get; init; } = new(Key.W);
+
+    /// <summary>The rotate gizmo. Default E.</summary>
+    public EditorShortcut RotateTool { get; init; } = new(Key.E);
+
+    /// <summary>The scale gizmo. Default R.</summary>
+    public EditorShortcut ScaleTool { get; init; } = new(Key.R);
+
+    /// <summary>Centres the editor camera on the active entity. Default F.</summary>
+    public EditorShortcut FrameSelection { get; init; } = new(Key.F);
+
+    /// <summary>Undo. Default Ctrl+Z.</summary>
+    public EditorShortcut Undo { get; init; } = EditorShortcut.WithCtrl(Key.Z);
+
+    /// <summary>Redo. Default Ctrl+Y.</summary>
+    public EditorShortcut Redo { get; init; } = EditorShortcut.WithCtrl(Key.Y);
+
+    /// <summary>A second redo binding. Default Ctrl+Shift+Z.</summary>
+    public EditorShortcut RedoAlternate { get; init; } = new(Key.Z, Ctrl: true, Shift: true);
+
+    /// <summary>Duplicates the selection. Default Ctrl+D.</summary>
+    public EditorShortcut Duplicate { get; init; } = EditorShortcut.WithCtrl(Key.D);
+
+    /// <summary>Copies the selection to the system clipboard as scene JSON. Default Ctrl+C.</summary>
+    public EditorShortcut Copy { get; init; } = EditorShortcut.WithCtrl(Key.C);
+
+    /// <summary>Copies, then deletes the selection. Default Ctrl+X.</summary>
+    public EditorShortcut Cut { get; init; } = EditorShortcut.WithCtrl(Key.X);
+
+    /// <summary>Pastes, offset from the originals by one grid step. Default Ctrl+V.</summary>
+    public EditorShortcut Paste { get; init; } = EditorShortcut.WithCtrl(Key.V);
+
+    /// <summary>Pastes centred on the cursor (edit view only). Default Ctrl+Shift+V.</summary>
+    public EditorShortcut PasteAtCursor { get; init; } = new(Key.V, Ctrl: true, Shift: true);
+
+    /// <summary>Deletes the selection. Default Delete.</summary>
+    public EditorShortcut Delete { get; init; } = new(Key.Delete);
+}
+
+/// <summary>The colours of the editor's viewport drawing (<see cref="EditorConfig.Colors"/>).</summary>
+public sealed class EditorColors
+{
+    /// <summary>The active entity's outline. Default amber.</summary>
+    public Color ActiveSelection { get; init; } = new(255, 217, 51, 242);
+
+    /// <summary>The other selected entities' outlines, and selected UI rects. Default orange.</summary>
+    public Color Selection { get; init; } = new(255, 153, 38, 191);
+
+    /// <summary>The box-select rectangle's fill. Default translucent blue.</summary>
+    public Color BoxSelectFill { get; init; } = new(89, 153, 255, 31);
+
+    /// <summary>The box-select rectangle's outline. Default blue.</summary>
+    public Color BoxSelectOutline { get; init; } = new(89, 153, 255, 204);
+
+    /// <summary>The X axis: gizmo handle and grid axis line. Default red.</summary>
+    public Color AxisX { get; init; } = new(235, 66, 66);
+
+    /// <summary>The Y axis: gizmo handle and 2D grid axis line. Default green.</summary>
+    public Color AxisY { get; init; } = new(92, 209, 77);
+
+    /// <summary>The Z axis: gizmo handle and 3D grid axis line. Default blue.</summary>
+    public Color AxisZ { get; init; } = new(77, 133, 242);
+
+    /// <summary>A gizmo handle under the cursor or being dragged. Default amber.</summary>
+    public Color GizmoHot { get; init; } = new(255, 217, 51);
+
+    /// <summary>The grid's lines (their alpha fades with zoom). Default white.</summary>
+    public Color GridLine { get; init; } = new(255, 255, 255);
+
+    /// <summary>UI rect resize handles. Default blue.</summary>
+    public Color Handle { get; init; } = new(64, 140, 255);
+
+    /// <summary>The 2D edit view's background when the game's camera has no clear colour. Default dark slate.</summary>
+    public Color Background2D { get; init; } = new(48, 52, 60);
+
+    /// <summary>The 3D edit view's background when the game's camera has no clear colour. Default slate.</summary>
+    public Color Background3D { get; init; } = new(60, 64, 72);
+}
+
+/// <summary>Options for <see cref="DebugOverlayPlugin"/>.</summary>
+public sealed class DebugOverlayConfig
+{
+    /// <summary>Shows and hides the stats overlay. Default F1; <see cref="Key.None"/> turns the toggle off.</summary>
+    public Key ToggleKey { get; init; } = Key.F1;
+
+    /// <summary>Whether the stats overlay is visible at start. Default true.</summary>
+    public bool StartVisible { get; init; } = true;
+
+    /// <summary>Dear ImGui's dark colour theme (true) or its light one. Default true.</summary>
+    public bool DarkTheme { get; init; } = true;
+
+    /// <summary>
+    /// Where window positions and the dock layout are saved, relative to the working directory, or null to not save
+    /// them. Default <c>imgui.ini</c>.
+    /// </summary>
+    public string? LayoutFile { get; init; } = "imgui.ini";
+}

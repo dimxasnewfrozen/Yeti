@@ -73,6 +73,10 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Runners:**
   - `HeadlessRunner` is the default. It ticks at `HeadlessTickHz`, paced by deadlines because Windows sleeps in about 15 ms steps, and Ctrl+C exits cleanly.
   - `RaylibRunner` replaces it when `ClientPlugin` is added. It creates the window before `Startup()`, so startup callbacks can already load GPU resources.
+- **Built-in plugins (M11, D-038):** Transform, Input, Assets, Scenes, Timing and Persistence are all on by default.
+  - `AppConfig.DefaultPlugins` flags leave any of them out.
+  - `AppConfig.EarlyPlugins` are added before the built-ins, so a game can put its own replacement in place. `AddPlugin` keeps the first instance of each plugin type.
+  - On the client, `WindowConfig.Features` (Input, Audio, UI, Particles, Animation) does the same.
 - **Systems** derive from Yeti's `GameSystem` or `QuerySystem<...>` (D-013). Fixed systems get `FixedDelta` as `Delta`, and the other phases get the frame delta.
 - **System order (D-017):** `AddSystem(phase, system, order = SystemOrder.Default)`. Within a phase, systems are sorted stably by order, then by the order they were added. The anchors are 1000 apart so games can slot between them (e.g. `SystemOrder.Physics + 10`):
   - `Engine` (−3000): built-ins such as the transform snapshot and propagation, and input
@@ -117,7 +121,7 @@ Each section says which milestone built it; anything not marked built is still p
 - `RealDelta`/`RealElapsed` are unscaled.
 
 ### Input (built in M1, `Yeti.Input`)
-- **Raw state:** `InputDevices` is a headless resource holding keyboard, mouse and 4-pad state, with previous-frame edges. Its enums have raylib-equal values.
+- **Raw state:** `InputDevices` is a headless resource holding keyboard, mouse, gamepad (`GamepadCount`, 4 by default, up to 16) and touch-point state, with previous-frame edges. Its enums have raylib-equal values. `InputAction.Bind(IInputSource)` or `Bind(Func<float>)` binds game-supplied sources such as virtual controls (M11).
   - Backends write it in `First`, after the built-in `BeginFrame`. `RaylibInputPlugin` is added automatically by `ClientPlugin`.
   - Triggers are 0..1 (0 at rest). Sticks and `Vector2` actions are y-down (up = -1).
 - **Actions:** `InputActions` defines named Button/Axis/Vector2 actions with bindings to keys, mouse buttons, pad buttons, axes and sticks (any pad or a specific one), with deadzones. They are evaluated in `PreUpdate`.
@@ -133,11 +137,19 @@ Each section says which milestone built it; anything not marked built is still p
   - If there is no camera entity, a default screen-space camera is used.
 - **Renderables:** `CircleShape`, `RectShape`, `Sprite` (+ `SpriteAnimator` and `SpriteSheet`), `Text2D`, and Tiled layers (automatic). An optional `DrawOrder` sets the layer (0–31, which is also the camera mask bit) and the order.
 - **The pipeline**, for each camera: gather through `RenderMatrix`, cull against the view bounds, sort by layer, then order, then kind and texture (a stable sort with no allocations), draw runs, then replay the world-space `Draw` commands. `Draw.Screen` runs in `RenderUI`, then the editor overlay, then any queued screenshot (D-014).
-- **Adding a renderable kind:** subclass the internal `RenderableKind<T>` and register it in `ClientPlugin`.
+- **Custom rendering (M11, D-041):**
+  - `RenderPipeline.Add(Renderable2D/3D)` adds a game's own drawable kinds. They are sorted, culled and shadowed like the built-ins.
+  - `AddPass(RenderStage, ...)` adds hooks per camera, before or after the scene and before or after post-processing.
+  - Both draw through `RenderPass`, an immediate API that uses only Yeti types.
+- **Fonts (M11):** `FontOptions`, or the asset key `?size=&glyphs=&filter=`, chooses the glyph ranges: Latin-1, Cyrillic, Greek, kana, custom codepoints, or the characters of a given text. Text is drawn left to right, with no shaping.
 - **3D (built in M3, D-019):**
   - `Camera3D` (perspective or orthographic) sits on a `Transform3D` entity and looks down its local -Z. 2D and 3D cameras sort together by `Order`, and each 3D camera clears depth inside its viewport.
   - Renderables: `MeshRenderer` (a `Mesh` from the `Meshes` primitives or `Create`, plus a `Material` with albedo, texture, emissive and an unlit flag) and `ModelRenderer` (glTF, GLB or OBJ through `Models`).
-  - One embedded lit shader: Lambert plus Blinn-Phong, up to 4 `DirectionalLight`s and the 8 strongest visible `PointLight`s, an `AmbientLight` and `Fog` on the `Lighting` resource.
+  - The default lit shader is Lambert plus Blinn-Phong. It handles `DirectionalLight`s, the strongest visible `PointLight`s and `SpotLight`s (limits `Lighting.Max*`, 4/8/4 by default), an `AmbientLight` and `Fog` on the `Lighting` resource.
+  - **Custom shaders (M11, D-041):**
+    - `Shaders.LoadSurface` loads a fragment shader (with an optional `.vert`) for `Material.Shader` or `ModelRenderer.Shader`, with 4 `MaterialUniforms` slots.
+    - `Lighting.Shader` replaces the default.
+    - The `Lighting` docs list the uniforms and attributes the engine provides.
   - Frustum culling uses exact bounding spheres. Opaque items are sorted by batch; transparent ones (albedo alpha below 255) back to front.
   - `Draw` has 3D debug commands (lines, boxes, spheres, grid, rays), replayed per 3D camera.
   - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
@@ -219,6 +231,11 @@ Each section says which milestone built it; anything not marked built is still p
   - **The step** runs at `SystemOrder.Physics` in `FixedUpdate`. Game systems at `Default` run after it and see that step's events; `BeforePhysics` runs before it.
   - **Parenting:** dynamic bodies should be root entities. Static and kinematic children follow their parent's current world pose.
 - **3D (M3, D-020):** the same pattern on BepuPhysics v2, in meters, y-up. Triggers and contact events are built from Bepu narrow-phase callbacks.
+- **Joints (M11, D-039):** `Joint2D` (revolute, distance/rope/spring, prismatic, wheel, weld, target) and `Joint3D` (ball-socket, hinge, distance, weld, slider, swing-twist, target).
+  - A joint is a plain component that names bodies A and B by `Entity`. A null A means the joint's own entity; a null B means the world.
+  - Angles, motors and limits describe A relative to B. Motors and limits can be changed at runtime.
+  - A joint can break at a `BreakForce`/`BreakTorque`, and reports `JointBroken`. It survives restores and saves in scenes.
+- **Contact policy (M11):** a `ContactFilter` callback per world, and friction/restitution combine modes. Solver and contact tuning are config settings.
 - **Servers:** both libraries are pure C#, so physics runs headless.
 
 ### Tiled maps (built in M2, `Yeti.Tiled`)
@@ -232,7 +249,8 @@ Each section says which milestone built it; anything not marked built is still p
 - **Paths** are relative to `AssetConfig.Root` (default `<bin>/assets`). Virtual `yeti:` paths, e.g. `yeti:mesh/cube?size=1`, are built from the path itself rather than a file.
 - **Loading** has two stages: `LoadOnWorker` decodes on the thread pool, then `FinishOnMainThread` runs in `First` under a per-frame budget for GPU uploads. `Load` is async and `LoadNow` synchronous; both add a reference. `Release`/`Pin` control unloading, and ids are never reused.
 - **Events:** a per-frame `AssetServer.Events` span reports Loaded/Failed/Reloaded.
-- **Hot reload** (on in Debug): a watcher on Root reloads a changed asset and anything that depends on it, and swaps the result in under the same id. A failed reload keeps the old version.
+- **Files (M11, D-038):** loaders read only through `AssetLoadContext`, backed by an `IFileProvider` (`AssetConfig.Files`). The providers are `DiskFileProvider` (the default), `ZipFileProvider` and `LayeredFileProvider`. `AssetServer.Register(loader, replace: true)` swaps a loader.
+- **Hot reload** (on in Debug): the provider's watcher reloads a changed asset and anything that depends on it, and swaps the result in under the same id. A failed reload keeps the old version.
 - **Missing assets:** a missing or loading texture draws as a magenta checker.
 - **Servers:** they register only data loaders (maps, scenes), never GPU loaders.
 
@@ -241,7 +259,8 @@ Each section says which milestone built it; anything not marked built is still p
 - **What's saved:** all components and tags, named by `[SceneName]` or the full type name; `[Transient]` excludes a type. Asset handles are saved as paths, and `Entity` fields as scene-local ids that are remapped on spawn.
 - **Unknown names** are skipped, so a server can load a client's scene.
 - **Lifetime:** a loaded scene holds its assets. Keep it loaded while its instances live. Spawned instances don't track their scene.
-- **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved) and arrays/lists in components. Two scenes that refer to each other keep each other loaded.
+- **Collections and converters (M11):** components can hold arrays and `List<T>` of supported types, deep-copied per spawn. `SceneValueConverters` handle other types. `Scenes.Save`/`Load` also take a `Stream`.
+- **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved). Two scenes that refer to each other keep each other loaded.
 
 ### Scene management (built in M7, `Yeti.Scenes`, D-027/D-028)
 - **Loading:** `SceneManager.Load(path, Single|Additive, SceneTransition.Fade(s))` loads asynchronously. It waits for the scene's assets, including those of scenes it references, then switches at a frame boundary.
@@ -257,6 +276,7 @@ Each section says which milestone built it; anything not marked built is still p
 ### Persistence (built in M7, `Yeti.Persistence`)
 - **Save games:** `SaveGames` stores typed JSON slots under `<DataDirectory>/saves`, in a versioned envelope with a migration hook. Writes are atomic and slot names are validated.
 - **Settings:** `Settings<T>` (`app.AddSettings<T>()`) persists `settings.json` and falls back to defaults when the file is missing or corrupt.
+- **Storage (M11):** both go through an `ISaveStorage` (`AppConfig.SaveStorage`; atomic local files by default), so games can plug in cloud, encrypted or console storage.
 
 ### Audio (built in M7, `Yeti.Audio`, client)
 - **Assets and playback:** `Sound`/`Music` asset handles with hot reload. The **`AudioPlayer`** resource plays voices (pooled aliases, a voice limit with stealing), runs a bus tree (Master, Music, Sfx, UI, plus custom buses with volume and mute; Sfx pauses with the game) and plays music on two decks with fades and crossfades.
@@ -293,6 +313,12 @@ Each section says which milestone built it; anything not marked built is still p
   - **Scene Settings panel**, and UI layout editing: click UI to select it, move and resize handles, anchor presets.
   - **Hide HUD** hides the game's `Draw.Screen` while editing.
 - **Play/Stop:** Play snapshots the world in memory, and Stop restores it.
+- **Extending the editor (M11, D-040):** the `EditorExtensions` resource lets a game add panels, component and field inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks.
+  - Extensions draw through `EditorGui`, a Yeti facade with no ImGui types, and edit through `EditorContext` so changes go into undo.
+  - The built-in Scene Settings panel is built on this same API.
+  - Inspector support covers arrays and lists.
+- **Configuration (M11):** `EditorConfig` holds all keys (including F2 and W/E/R), colours, grid, gizmo and camera defaults, and the undo and clipboard limits. `DebugOverlayConfig` holds the F1 key and whether the overlay starts visible.
+- **Self-checks:** they live in `tools/Yeti.Editor.Checks`.
 - **Input:** game input (keyboard, mouse, gamepad) is captured while editing.
 - **Release builds:** they don't reference the editor.
 

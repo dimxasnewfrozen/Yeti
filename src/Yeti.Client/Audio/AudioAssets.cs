@@ -105,12 +105,25 @@ internal sealed class SoundAsset
     public readonly List<int> AliasOwner = [];
 }
 
-/// <summary>A music asset: a raylib stream opened on the main thread.</summary>
-internal sealed class MusicAsset
+/// <summary>
+/// A music asset: the file's bytes in native memory, read on a worker through the file provider, and the raylib stream
+/// opened over them on the main thread. raylib decodes from that memory while the music plays, so it lives as long as
+/// the asset.
+/// </summary>
+internal sealed unsafe class MusicAsset
 {
     public RlMusic Stream;
     public bool HasStream;
     public float Duration;
+    public byte* Data;
+    public int Size;
+
+    public void FreeData()
+    {
+        if (Data != null) System.Runtime.InteropServices.NativeMemory.Free(Data);
+        Data = null;
+        Size = 0;
+    }
 }
 
 /// <summary>Audio-device checks shared by the sound and music loaders.</summary>
@@ -191,22 +204,38 @@ internal sealed class SoundLoader(AudioPlayer audio) : IAssetLoader<SoundAsset>
     }
 }
 
-/// <summary>Opens music streams on the main thread (raylib streams from the file while playing).</summary>
-internal sealed class MusicLoader(AudioPlayer audio) : IAssetLoader<MusicAsset>
+/// <summary>
+/// Reads music files on a worker (through the file provider, into native memory) and opens the stream over that memory
+/// on the main thread; raylib decodes from it while playing.
+/// </summary>
+internal sealed unsafe class MusicLoader(AudioPlayer audio) : IAssetLoader<MusicAsset>
 {
     public IReadOnlyList<string> Extensions { get; } = [".wav", ".ogg", ".mp3", ".flac", ".qoa", ".xm", ".mod"];
 
     public MusicAsset LoadOnWorker(AssetLoadContext context)
     {
-        if (context.IsVirtual || !File.Exists(context.Path))
+        if (context.IsVirtual || !context.Exists(context.Path))
             throw new FileNotFoundException($"Music file not found: '{context.Path}'.", context.Path);
-        return new MusicAsset();
+        var bytes = context.ReadAllBytes();
+        var asset = new MusicAsset { Size = bytes.Length };
+        asset.Data = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)Math.Max(bytes.Length, 1));
+        bytes.AsSpan().CopyTo(new Span<byte>(asset.Data, bytes.Length));
+        return asset;
     }
 
     public bool FinishOnMainThread(MusicAsset asset, AssetLoadContext context)
     {
-        if (!AudioDevice.Ready(context)) return true; // silent: no audio device (see SoundLoader)
-        var stream = Rl.LoadMusicStream(context.Path);
+        if (!AudioDevice.Ready(context))
+        {
+            asset.FreeData(); // silent: no audio device (see SoundLoader)
+            return true;
+        }
+        var ext = Path.GetExtension(context.Path).ToLowerInvariant();
+        RlMusic stream;
+        var extBytes = new byte[ext.Length + 1]; // NUL-terminated for raylib
+        System.Text.Encoding.ASCII.GetBytes(ext, extBytes);
+        fixed (byte* e = extBytes)
+            stream = Rl.LoadMusicStreamFromMemory((sbyte*)e, asset.Data, asset.Size);
         if (!Rl.IsMusicValid(stream))
             throw new InvalidDataException($"Could not open the music '{context.Path}'.");
         asset.Stream = stream;
@@ -218,11 +247,14 @@ internal sealed class MusicLoader(AudioPlayer audio) : IAssetLoader<MusicAsset>
     public void Unload(MusicAsset asset)
     {
         audio.ReleaseMusic(asset);
-        if (!asset.HasStream) return;
-        Rl.StopMusicStream(asset.Stream);
-        Rl.UnloadMusicStream(asset.Stream);
+        if (asset.HasStream)
+        {
+            Rl.StopMusicStream(asset.Stream);
+            Rl.UnloadMusicStream(asset.Stream);
+        }
         asset.Stream = default;
         asset.HasStream = false;
+        asset.FreeData(); // after the stream: it decodes from this memory
     }
 }
 

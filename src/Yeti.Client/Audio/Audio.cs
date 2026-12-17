@@ -907,7 +907,8 @@ internal sealed class AudioPlugin : IPlugin
 {
     public void Build(App app)
     {
-        var assets = app.Resources.Get<AssetServer>();
+        var assets = app.Resources.Require<AssetServer>("AudioPlugin (ClientFeatures.Audio)",
+            "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or clear ClientFeatures.Audio in WindowConfig.Features.");
         var audio = app.Resources.Insert(new AudioPlayer(app.World, app.Time, assets,
             app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings) ? sceneSettings : null));
         var sounds = app.Resources.Insert(new Sounds(assets, audio));
