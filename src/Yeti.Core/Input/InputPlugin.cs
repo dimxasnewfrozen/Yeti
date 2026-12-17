@@ -2,7 +2,7 @@ namespace Yeti.Input;
 
 /// <summary>
 /// Adds device-agnostic input: the <see cref="InputDevices"/> and <see cref="InputActions"/> resources
-/// and the systems that drive them. <see cref="App"/> adds it automatically, so every app has input;
+/// and the systems that drive them. <see cref="App"/> adds it automatically (unless <see cref="AppConfig.DefaultPlugins"/> leaves it out), so every app has input;
 /// on a headless server nothing writes the devices and every action stays neutral.
 /// </summary>
 /// <remarks>

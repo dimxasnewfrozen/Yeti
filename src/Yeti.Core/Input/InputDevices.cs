@@ -18,6 +18,33 @@ public struct MouseState
     public float Wheel { readonly get; internal set; }
 }
 
+/// <summary>Where a <see cref="TouchPoint"/> is in its life.</summary>
+public enum TouchPhase : byte
+{
+    /// <summary>The finger went down this frame.</summary>
+    Began,
+    /// <summary>Down, and moved this frame.</summary>
+    Moved,
+    /// <summary>Down, and didn't move this frame.</summary>
+    Stationary,
+    /// <summary>Lifted this frame. The point is gone next frame.</summary>
+    Ended,
+    /// <summary>Taken away by the system this frame (a gesture, a call). The point is gone next frame.</summary>
+    Canceled,
+}
+
+/// <summary>One touch on a touch screen, as listed by <see cref="InputDevices.Touches"/>.</summary>
+/// <param name="Id">The backend's id for this finger, stable while it is down. Ids may be reused after it lifts.</param>
+/// <param name="Position">Position in window pixels, origin top-left, y-down.</param>
+/// <param name="Delta">Movement this frame in pixels.</param>
+/// <param name="Phase">Where the touch is in its life.</param>
+public readonly record struct TouchPoint(int Id, Vector2 Position, Vector2 Delta, TouchPhase Phase)
+{
+    /// <summary>True while the finger is on the screen (<see cref="TouchPhase.Began"/>, <see cref="TouchPhase.Moved"/>
+    /// or <see cref="TouchPhase.Stationary"/>).</summary>
+    public bool IsDown => Phase is TouchPhase.Began or TouchPhase.Moved or TouchPhase.Stationary;
+}
+
 /// <summary>
 /// Raw device state: what is held this frame and what was held last frame, for edge detection.
 /// An app resource added by <see cref="InputPlugin"/>.
@@ -40,7 +67,13 @@ public struct MouseState
 /// <see cref="KeyboardCapturedByUI"/> / <see cref="GamepadCapturedByUI"/>. The raw queries on this class are unaffected; only
 /// <see cref="InputAction"/> bindings honour capture.
 /// </para>
-/// Storage is fixed-size arrays; nothing allocates per frame.
+/// <para>
+/// Touch: a backend reports fingers with <see cref="SetTouch"/> and <see cref="EndTouch"/>; games read
+/// <see cref="Touches"/>, or bind touch controls to actions through an <see cref="IInputSource"/>. Touches don't
+/// emulate the mouse here; a backend may do that itself.
+/// </para>
+/// Storage is fixed-size arrays; nothing allocates per frame (the touch list grows once if more fingers than
+/// expected are down, then is reused).
 /// </remarks>
 public sealed class InputDevices
 {
@@ -67,6 +100,8 @@ public sealed class InputDevices
     private MouseState _mouseState;
     private char[] _text = new char[32];
     private int _textCount;
+    private TouchPoint[] _touches = new TouchPoint[10];
+    private int _touchCount;
 
     /// <summary>
     /// Set by the UI while it owns the mouse (e.g. the cursor is over a window or a widget is being
@@ -112,6 +147,15 @@ public sealed class InputDevices
         _mouseState.Delta = Vector2.Zero;
         _mouseState.Wheel = 0;
         _textCount = 0;
+        // Lifted touches go; the rest start the frame still, until the backend reports movement.
+        var kept = 0;
+        for (var i = 0; i < _touchCount; i++)
+        {
+            var t = _touches[i];
+            if (!t.IsDown) continue;
+            _touches[kept++] = t with { Delta = Vector2.Zero, Phase = TouchPhase.Stationary };
+        }
+        _touchCount = kept;
     }
 
     /// <summary>
@@ -230,6 +274,75 @@ public sealed class InputDevices
     /// <summary>Whether a mouse button was let go this frame.</summary>
     public bool WasMouseReleased(MouseButton button) =>
         (uint)button < MouseButtonCount && !_mouse[(int)button] && _prevMouse[(int)button];
+
+    // ---- Touch ----
+
+    /// <summary>
+    /// The touches this frame, in the order they began: fingers that are down, plus those that ended or were canceled
+    /// this frame. Valid until the next <see cref="BeginFrame"/>, <see cref="SetTouch"/> or <see cref="EndTouch"/>.
+    /// Empty on desktops and servers.
+    /// </summary>
+    public ReadOnlySpan<TouchPoint> Touches => _touches.AsSpan(0, _touchCount);
+
+    /// <summary>Gets the touch with <paramref name="id"/>, if it is listed in <see cref="Touches"/> this frame.</summary>
+    public bool TryGetTouch(int id, out TouchPoint touch)
+    {
+        var i = IndexOfTouch(id);
+        touch = i >= 0 ? _touches[i] : default;
+        return i >= 0;
+    }
+
+    /// <summary>
+    /// Reports finger <paramref name="id"/> down at <paramref name="position"/> (window pixels). A new id begins a touch
+    /// (<see cref="TouchPhase.Began"/>); a known one moves (<see cref="TouchPhase.Moved"/>, adding to its delta) if the
+    /// position changed. Called by the platform backend in <see cref="Phase.First"/>. An id that ended this frame is
+    /// ignored until the next frame; report it again then to begin a new touch.
+    /// </summary>
+    public void SetTouch(int id, Vector2 position)
+    {
+        var i = IndexOfTouch(id);
+        if (i >= 0)
+        {
+            var t = _touches[i];
+            if (!t.IsDown || t.Position == position) return;
+            _touches[i] = t with
+            {
+                Position = position,
+                Delta = t.Delta + (position - t.Position),
+                Phase = t.Phase == TouchPhase.Began ? TouchPhase.Began : TouchPhase.Moved,
+            };
+            return;
+        }
+        if (_touchCount == _touches.Length) Array.Resize(ref _touches, _touches.Length * 2); // grows once, then reused
+        _touches[_touchCount++] = new TouchPoint(id, position, Vector2.Zero, TouchPhase.Began);
+    }
+
+    /// <summary>
+    /// Reports finger <paramref name="id"/> lifted (<see cref="TouchPhase.Ended"/>) or, with
+    /// <paramref name="canceled"/>, taken away by the system (<see cref="TouchPhase.Canceled"/>). It stays in
+    /// <see cref="Touches"/> for this frame. Unknown ids are ignored.
+    /// </summary>
+    public void EndTouch(int id, bool canceled = false)
+    {
+        var i = IndexOfTouch(id);
+        if (i < 0 || !_touches[i].IsDown) return;
+        _touches[i] = _touches[i] with { Phase = canceled ? TouchPhase.Canceled : TouchPhase.Ended };
+    }
+
+    /// <summary>Ends every touch as <see cref="TouchPhase.Canceled"/>, e.g. when the window loses focus.</summary>
+    public void CancelAllTouches()
+    {
+        for (var i = 0; i < _touchCount; i++)
+            if (_touches[i].IsDown)
+                _touches[i] = _touches[i] with { Phase = TouchPhase.Canceled };
+    }
+
+    private int IndexOfTouch(int id)
+    {
+        for (var i = 0; i < _touchCount; i++)
+            if (_touches[i].Id == id) return i;
+        return -1;
+    }
 
     // ---- Gamepads ----
 

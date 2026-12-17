@@ -171,6 +171,20 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
                 if (value == null) _json.WriteNullValue();
                 else WriteValue(meta.Inner!, value, field);
                 break;
+            case ValueKind.Array or ValueKind.List:
+                if (value == null)
+                {
+                    _json.WriteNullValue();
+                    break;
+                }
+                _json.WriteStartArray();
+                foreach (var item in (System.Collections.IList)value)
+                    WriteValue(meta.Element!, item, field);
+                _json.WriteEndArray();
+                break;
+            case ValueKind.Custom:
+                meta.Converter!.Write(_json, value);
+                break;
         }
     }
 

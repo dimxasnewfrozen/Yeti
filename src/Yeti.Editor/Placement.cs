@@ -10,7 +10,7 @@ namespace Yeti.Editor;
 /// <summary>
 /// Places prefabs by dragging a <c>.scene.json</c>/<c>.prefab.json</c> from the asset browser into the viewport (D-029),
 /// and in 2D a texture as a <see cref="Sprite"/>. While the drag is over the viewport a ghost (the real instance, spawned
-/// with <see cref="Scenes.Scenes.Spawn"/>) follows the cursor; leaving the viewport or cancelling deletes it, and
+/// with <see cref="Scenes.Scenes.Spawn(Scenes.SceneHandle, World, Entity)"/>) follows the cursor; leaving the viewport or cancelling deletes it, and
 /// dropping keeps it as one undo step and selects it.
 /// </summary>
 /// <remarks>

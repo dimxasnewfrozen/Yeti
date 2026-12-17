@@ -13,7 +13,7 @@ public readonly record struct SceneHandle : IAssetHandle<SceneHandle>
     /// <summary>The scene's <see cref="AssetServer"/> id: 1-based, 0 means invalid.</summary>
     public int Id { get; }
 
-    /// <summary>True if the handle came from <see cref="Scenes.Load"/> or <see cref="Scenes.LoadAsync"/> (the scene may not be loaded).</summary>
+    /// <summary>True if the handle came from <see cref="Scenes.Load(string)"/> or <see cref="Scenes.LoadAsync"/> (the scene may not be loaded).</summary>
     public bool IsValid => Id > 0;
 
     /// <inheritdoc />
@@ -28,12 +28,13 @@ public readonly record struct SceneHandle : IAssetHandle<SceneHandle>
 
 /// <summary>
 /// A loaded scene file: entities with their components, tags and hierarchy, parsed once and ready to instantiate any
-/// number of times with <see cref="Scenes.Spawn"/>. Immutable. Get it from <see cref="Scenes.Get"/>.
+/// number of times with <see cref="Scenes.Spawn(SceneHandle, World, Entity)"/>. Immutable. Get it from <see cref="Scenes.Get"/>.
 /// </summary>
 public sealed class Scene
 {
     internal Scene(string path, int version, SceneEntity[] entities, AssetRef[] assets)
     {
+        ArgumentNullException.ThrowIfNull(path);
         Path = path;
         Version = version;
         Entities = entities;
@@ -42,17 +43,20 @@ public sealed class Scene
             if (e.ParentIndex < 0) RootCount++;
     }
 
-    /// <summary>The absolute path the scene was loaded from.</summary>
+    /// <summary>The absolute path the scene was loaded from, or the name given to <see cref="Scenes.Load(Stream, string?)"/>.</summary>
     public string Path { get; }
 
     /// <summary>The file format version.</summary>
     public int Version { get; }
 
-    /// <summary>The number of entities a spawn creates, not counting a wrapping root (see <see cref="Scenes.Spawn"/>).</summary>
+    /// <summary>The number of entities a spawn creates, not counting a wrapping root (see <see cref="Scenes.Spawn(SceneHandle, World, Entity)"/>).</summary>
     public int EntityCount => Entities.Length;
 
-    /// <summary>The number of top-level entities. With more than one, <see cref="Scenes.Spawn"/> wraps them in a new root.</summary>
+    /// <summary>The number of top-level entities. With more than one, <see cref="Scenes.Spawn(SceneHandle, World, Entity)"/> wraps them in a new root.</summary>
     public int RootCount { get; }
+
+    /// <summary>True for a scene read from a stream: not an asset, released with <see cref="Scenes.Unload"/>.</summary>
+    public bool IsStandalone { get; internal set; }
 
     internal SceneEntity[] Entities { get; }
     internal AssetRef[] Assets { get; }
@@ -152,13 +156,13 @@ internal sealed class ComponentTemplate(ComponentMeta meta, object box)
 }
 
 /// <summary>An <see cref="Entity"/> field inside a component, pointing at another entity of the scene.</summary>
-internal readonly record struct EntityRef(System.Reflection.FieldInfo[] Path, int TargetIndex);
+internal readonly record struct EntityRef(PathStep[] Path, int TargetIndex);
 
 /// <summary>An asset handle field inside a component, loaded when the scene finishes loading.</summary>
-internal sealed class AssetRef(ComponentTemplate target, System.Reflection.FieldInfo[] fieldPath, HandleOps ops, string assetPath)
+internal sealed class AssetRef(ComponentTemplate target, PathStep[] fieldPath, HandleOps ops, string assetPath)
 {
     public readonly ComponentTemplate Target = target;
-    public readonly System.Reflection.FieldInfo[] FieldPath = fieldPath;
+    public readonly PathStep[] FieldPath = fieldPath;
     public readonly HandleOps Ops = ops;
     public readonly string AssetPath = assetPath;
     public int LoadedId;

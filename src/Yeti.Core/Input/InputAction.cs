@@ -30,6 +30,10 @@ public enum InputActionKind
 /// Disconnected pads are ignored; a pad disconnecting while held releases the action.
 /// </para>
 /// <para>
+/// Game-supplied sources (<see cref="Bind(IInputSource)"/>, <see cref="Bind(Func{float})"/>,
+/// <see cref="Bind(Func{Vector2})"/>) feed virtual and touch controls into the same actions.
+/// </para>
+/// <para>
 /// Key and mouse bindings ignore input the UI has captured; see
 /// <see cref="InputDevices.KeyboardCapturedByUI"/> and <see cref="InputDevices.MouseCapturedByUI"/>.
 /// </para>
@@ -204,6 +208,44 @@ public sealed class InputAction
         return this;
     }
 
+    /// <summary>
+    /// Binds a game-supplied <see cref="IInputSource"/> (a virtual joystick, a touch button, a scripted feed) to any
+    /// kind of action. Button: down while its X is above 0.5. Axis: its X, clamped to -1..1. Vector2: its vector, summed
+    /// with the other bindings. No deadzone or UI capture is applied.
+    /// </summary>
+    public InputAction Bind(IInputSource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _bindings.Add(new Binding { Type = BindingType.Source, Source = source });
+        return this;
+    }
+
+    /// <summary>
+    /// Binds a delegate to a Button or Axis action, read once per evaluation: Button is down while it returns more
+    /// than 0.5, Axis takes its value clamped to -1..1. Pass a cached delegate (a method group or a lambda that captures
+    /// only fixed state) so nothing allocates per frame.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This is a Vector2 action; use <see cref="Bind(Func{Vector2})"/>.</exception>
+    public InputAction Bind(Func<float> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        RequireKind(nameof(Bind), InputActionKind.Button, InputActionKind.Axis);
+        _bindings.Add(new Binding { Type = BindingType.Source, Source = new FloatSource(read) });
+        return this;
+    }
+
+    /// <summary>
+    /// Binds a delegate to a Vector2 action (y-down), read once per evaluation and summed with the other bindings.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This is not a Vector2 action; use <see cref="Bind(Func{float})"/>.</exception>
+    public InputAction Bind(Func<Vector2> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        RequireKind(nameof(Bind), InputActionKind.Vector2, InputActionKind.Vector2);
+        _bindings.Add(new Binding { Type = BindingType.Source, Source = new VectorSource(read) });
+        return this;
+    }
+
     /// <summary>Removes all bindings, e.g. before applying user rebinds. State goes neutral next evaluation.</summary>
     public InputAction ClearBindings()
     {
@@ -284,6 +326,9 @@ public sealed class InputAction
                     for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
                         if (devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A) > PressThreshold) return true;
                     break;
+                case BindingType.Source:
+                    if (b.Source!.Read(devices).X > PressThreshold) return true;
+                    break;
             }
         }
         return false;
@@ -315,6 +360,10 @@ public sealed class InputAction
                     var v = (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
                     best = Larger(best, v);
                     break;
+                case BindingType.Source:
+                    var x = b.Source!.Read(devices).X;
+                    best = Larger(best, float.IsNaN(x) ? 0f : Math.Clamp(x, -1f, 1f));
+                    break;
             }
         }
         return best;
@@ -343,6 +392,11 @@ public sealed class InputAction
                         devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.B));
                     sum += ApplyStickDeadzone(raw, deadzone);
                 }
+            }
+            else if (b.Type == BindingType.Source)
+            {
+                var v = b.Source!.Read(devices);
+                if (float.IsFinite(v.X) && float.IsFinite(v.Y)) sum += v;
             }
         }
         var lengthSq = sum.LengthSquared();
@@ -388,7 +442,7 @@ public sealed class InputAction
                     : $"{method} on action '{Name}' needs a {a} or {b} action, but it is a {Kind}.");
     }
 
-    private enum BindingType : byte { Key, MouseButton, GamepadButton, GamepadAxis, KeyAxis, KeyVector, Stick }
+    private enum BindingType : byte { Key, MouseButton, GamepadButton, GamepadAxis, KeyAxis, KeyVector, Stick, Source }
 
     /// <summary>One binding. A..D are enum values whose meaning depends on <see cref="Type"/>.</summary>
     private struct Binding
@@ -396,5 +450,16 @@ public sealed class InputAction
         public BindingType Type;
         public int A, B, C, D;
         public int Pad; // -1 = any connected pad
+        public IInputSource? Source; // BindingType.Source
+    }
+
+    private sealed class FloatSource(Func<float> read) : IInputSource
+    {
+        public Vector2 Read(InputDevices devices) => new(read(), 0);
+    }
+
+    private sealed class VectorSource(Func<Vector2> read) : IInputSource
+    {
+        public Vector2 Read(InputDevices devices) => read();
     }
 }

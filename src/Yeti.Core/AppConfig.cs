@@ -34,6 +34,34 @@ public sealed record AppConfig
     /// </summary>
     public string? DataDirectory { get; init; }
 
-    /// <summary>Asset loading: root directory, hot reload and loader concurrency (see <see cref="Assets.AssetServer"/>).</summary>
+    /// <summary>Asset loading: root directory, file provider, hot reload and loader concurrency (see <see cref="Assets.AssetServer"/>).</summary>
     public Assets.AssetConfig Assets { get; init; } = new();
+
+    /// <summary>
+    /// Where save games and settings are kept. <c>null</c> (the default) means files in <see cref="DataDirectory"/>
+    /// (<see cref="Persistence.FileSaveStorage"/>). Set it for cloud saves, encrypted saves, a console's save API, or
+    /// memory in tests.
+    /// </summary>
+    public Persistence.ISaveStorage? SaveStorage { get; init; }
+
+    /// <summary>
+    /// Which built-in plugins the <see cref="App"/> constructor adds; <see cref="Yeti.DefaultPlugins.All"/> by default.
+    /// Clear a flag to leave that plugin out, e.g. <c>DefaultPlugins.All &amp; ~DefaultPlugins.Input</c>. The
+    /// <see cref="Yeti.DefaultPlugins"/> remarks list what each adds and needs.
+    /// </summary>
+    public DefaultPlugins DefaultPlugins { get; init; } = DefaultPlugins.All;
+
+    /// <summary>
+    /// Plugins the <see cref="App"/> constructor adds <b>before</b> the built-in ones, for replacing them. Two ways:
+    /// <list type="bullet">
+    /// <item>Add an instance of a built-in plugin's own type, configured differently: <see cref="App.AddPlugin(IPlugin)"/>
+    /// skips a type already added, so the default one is then left out.</item>
+    /// <item>Clear the built-in's flag in <see cref="DefaultPlugins"/> and add your own plugin here. Put it here rather
+    /// than adding it after the constructor when a later built-in needs what it provides, e.g. a plugin that inserts its
+    /// own <see cref="Assets.AssetServer"/> resource before <see cref="Scenes.ScenesPlugin"/> builds.</item>
+    /// </list>
+    /// Built-in plugins create their resources only if missing, so a replacement may also just insert a resource of the
+    /// same type (an <see cref="Input.InputDevices"/>, an <see cref="Assets.AssetServer"/>) and keep the built-in systems.
+    /// </summary>
+    public IReadOnlyList<IPlugin> EarlyPlugins { get; init; } = [];
 }

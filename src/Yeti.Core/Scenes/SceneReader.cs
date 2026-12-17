@@ -12,7 +12,7 @@ namespace Yeti.Scenes;
 /// </summary>
 internal sealed class SceneReader(string path, ILogger log, Action<string, bool> warnOnce)
 {
-    private readonly List<FieldInfo> _fieldPath = [];
+    private readonly List<PathStep> _fieldPath = [];
     private readonly List<(EntityRef Ref, int LocalId)> _entityRefs = [];
     private readonly List<AssetRef> _assets = [];
     private ComponentTemplate _current = null!;
@@ -202,7 +202,7 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
                 var current = field.Value.Kind == ValueKind.Struct ? field.Field.GetValue(box) : null;
                 field.Field.SetValue(box, ReadValue(field.Value, property.Value, current));
             }
-            catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or ArgumentException or KeyNotFoundException)
+            catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or ArgumentException or KeyNotFoundException or JsonException)
             {
                 throw new InvalidDataException($"{path}: {_where}.{field.Name}: {e.Message}", e);
             }
@@ -212,6 +212,8 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
 
     private object? ReadValue(ValueMeta meta, JsonElement json, object? current)
     {
+        if (meta.Kind == ValueKind.Struct && current == null && json.ValueKind == JsonValueKind.Object)
+            current = Activator.CreateInstance(meta.Type); // collection elements start from the struct's constructor
         switch (meta.Kind)
         {
             case ValueKind.Bool: return json.GetBoolean();
@@ -261,6 +263,35 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
             }
             case ValueKind.Nullable:
                 return json.ValueKind == JsonValueKind.Null ? null : ReadValue(meta.Inner!, json, null);
+            case ValueKind.Array:
+            {
+                if (json.ValueKind == JsonValueKind.Null) return null;
+                if (json.ValueKind != JsonValueKind.Array) throw new FormatException("expected an array");
+                var array = Array.CreateInstance(meta.Element!.Type, json.GetArrayLength());
+                var i = 0;
+                foreach (var item in json.EnumerateArray())
+                {
+                    _fieldPath.Add(new PathStep(null, i));
+                    array.SetValue(ReadValue(meta.Element, item, null), i++);
+                    _fieldPath.RemoveAt(_fieldPath.Count - 1);
+                }
+                return array;
+            }
+            case ValueKind.List:
+            {
+                if (json.ValueKind == JsonValueKind.Null) return null;
+                if (json.ValueKind != JsonValueKind.Array) throw new FormatException("expected an array");
+                var list = (System.Collections.IList)Activator.CreateInstance(meta.Type, json.GetArrayLength())!;
+                foreach (var item in json.EnumerateArray())
+                {
+                    _fieldPath.Add(new PathStep(null, list.Count));
+                    list.Add(ReadValue(meta.Element!, item, null));
+                    _fieldPath.RemoveAt(_fieldPath.Count - 1);
+                }
+                return list;
+            }
+            case ValueKind.Custom:
+                return meta.Converter!.Read(json);
             default:
                 throw new FormatException($"unsupported kind {meta.Kind}");
         }
