@@ -115,7 +115,6 @@ public sealed class EditorState
     private WorldSnapshot? _snapshot;
     private SceneManager.SavedState? _sceneState; // the scene manager's instances at Play, put back by Stop
     private SceneHandle _openScene;
-    private Scene? _openFresh; // the open scene when it was read fresh from disk (not the cached asset)
     private bool _editMode;
     private bool _pausedByEditor;
     private long _savedChange; // Undo.ChangeCount at the last save or open; -1: dirty whatever happens
@@ -691,25 +690,9 @@ public sealed class EditorState
     private void Open(string path, SpawnOptions options)
     {
         var scenes = _app.Resources.Get<Scenes.Scenes>();
-        var assets = _app.Resources.Get<AssetServer>();
-        var handle = scenes.Load(path); // throws before anything is deleted if the file is bad
-        Scene? fresh = null;
-        var file = Path.GetFullPath(path, assets.Root);
-        if ((handle == _openScene || assets.GetRefCount(handle.Id) > 1) && !AssetServer.IsVirtualPath(path) && File.Exists(file))
-        {
-            // Already cached (it is the open scene, or someone else holds it): the cache may predate the file on disk
-            // (a save, a rename's rewrite, an outside edit; reloads finish in the background). Read the file fresh.
-            try
-            {
-                using var stream = File.OpenRead(file);
-                fresh = scenes.Load(stream, path);
-            }
-            finally
-            {
-                scenes.Release(handle);
-            }
-            handle = default;
-        }
+        // Fresh: a cached copy may predate the file (a save, a rename's rewrite, an outside edit). Throws before anything
+        // is deleted if the file is bad.
+        var handle = scenes.Load(path, fresh: true);
         _snapshot = null;
         _kept.Clear();
         if (_sceneState is { } sceneState && _app.Resources.TryGet<SceneManager>(out var manager)) manager.ReleaseState(sceneState);
@@ -718,19 +701,9 @@ public sealed class EditorState
         Undo.Recording = true;
         DeleteAll(_app.World);
         if (_openScene.IsValid) scenes.Release(_openScene);
-        if (_openFresh != null) scenes.Unload(_openFresh);
         _openScene = handle;
-        _openFresh = fresh;
-        if (fresh != null)
-        {
-            var roots = new Entity[fresh.RootCount];
-            scenes.SpawnAll(fresh, _app.World, roots, default, options);
-        }
-        else
-        {
-            var roots = new Entity[scenes.Get(handle).RootCount];
-            scenes.SpawnAll(handle, _app.World, roots, default, options);
-        }
+        var roots = new Entity[scenes.Get(handle).RootCount];
+        scenes.SpawnAll(handle, _app.World, roots, default, options);
         Selected = default;
         SelectedAsset = null;
         _app.Time.Paused = true;

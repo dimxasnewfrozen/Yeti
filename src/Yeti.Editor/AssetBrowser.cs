@@ -352,8 +352,9 @@ internal sealed class AssetBrowser
     }
 
     /// <summary>
-    /// Renames or moves <paramref name="from"/> to <paramref name="to"/> (paths relative to the asset root), asking
-    /// about unsaved scene changes first when the open scene will be opened again.
+    /// Renames or moves <paramref name="from"/> to <paramref name="to"/> (paths relative to the asset root). The open
+    /// scene stays as it is in memory, unsaved changes included: its asset handles follow the rename
+    /// (<see cref="AssetServer.Rename"/>).
     /// </summary>
     internal void RequestMove(string from, string to)
     {
@@ -362,10 +363,13 @@ internal sealed class AssetBrowser
             Status(why);
             return;
         }
-        _state.ConfirmUnsaved($"rename {from} (the open scene is opened again from disk afterwards)", () => Move(from, to));
+        Move(from, to);
     }
 
-    /// <summary>The rename itself: rewrite references, move the file, reopen the open scene if it changed. Returns the result, or null on failure.</summary>
+    /// <summary>
+    /// The rename itself: rewrite references, move the file, re-key loaded assets (<see cref="AssetServer.Rename"/>) so
+    /// the open world's handles name the new path. Returns the result, or null on failure.
+    /// </summary>
     internal AssetRewriteResult? Move(string from, string to)
     {
         if (CheckMove(from, to) is { } why) { Status(why); return null; }
@@ -407,12 +411,22 @@ internal sealed class AssetBrowser
         var scenePath = _state.ScenePath.Replace('\\', '/');
         var sceneMoved = scenePath == from || scenePath.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase);
         if (sceneMoved) _state.ScenePath = to + scenePath[from.Length..];
-        var sceneFile = Path.GetFullPath(Path.Combine(_assets.Root, _state.ScenePath));
-        var sceneRewritten = result.ChangedFiles.Any(f => string.Equals(Path.GetFullPath(f), sceneFile, StringComparison.OrdinalIgnoreCase));
-        if ((sceneMoved || sceneRewritten) && File.Exists(sceneFile))
+        try
         {
-            try { _openScene(_state.ScenePath); }
-            catch (Exception e) { _log.LogWarning("Editor: couldn't reopen {Scene}: {Message}", _state.ScenePath, e.Message); }
+            // Loaded assets keep their ids under the new path, so the open world (unsaved edits included) already
+            // matches the rewritten files and saves the new path; no reopen.
+            _assets.Rename(from, to);
+        }
+        catch (InvalidOperationException e)
+        {
+            // Something is still cached under the new path: fall back to opening the scene again from disk.
+            _log.LogWarning("Editor: rename: {Message}; reopening {Scene}", e.Message, _state.ScenePath);
+            var sceneFile = Path.GetFullPath(Path.Combine(_assets.Root, _state.ScenePath));
+            if (File.Exists(sceneFile))
+            {
+                try { _openScene(_state.ScenePath); }
+                catch (Exception e2) { _log.LogWarning("Editor: couldn't reopen {Scene}: {Message}", _state.ScenePath, e2.Message); }
+            }
         }
         foreach (var f in result.ChangedFiles)
             if (!_assets.HotReload) _assets.ReloadFile(f); // linked instances and data follow the rewritten files
