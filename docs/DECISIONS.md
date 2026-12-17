@@ -558,3 +558,15 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - The `.tmj` files are kept as an import source: `--import-tiled` regenerates the scenes and overwrites any editor changes to them.
   - The code that built level entities went from 101 lines to 0.
 - **Editor save with nothing authored:** the editor saves the whole world, with a warning. That's the in-game F2 case on a scene the game loaded itself.
+- **Review notes (M12):**
+  - **Linked content:** spawns authored whenever its root is, and Make Local marks the content authored. Linked instances whose source changed since a snapshot (`AssetServer.GetRevision`) are refreshed after the restore. Make Local undo remaps the old entities to the new ones, so later edits still redo.
+  - **Renames:** conflicts are checked before any rewrite. `AssetServer.Rename` evicts an unused or failed asset at the target path. Files that contain JSON comments are skipped, with a warning.
+  - **Scripts:** `ScriptRunner.Sync` changes scripts only after it has finished iterating.
+  - **Tile maps:** `TileGrid` grows with slack, up to `TileGrid.MaxCells` (64M). Tile collision rebuilds only the 16×16 chunks that changed, so bodies elsewhere keep their contacts.
+  - **EditorApp:**
+    - **Child processes:** Windows Job Objects tie the editor and its game processes to the supervisor. On Linux, `.yeti/children.json` and `PR_SET_PDEATHSIG` serve the same purpose.
+    - **Restarts:** the relaunch file lives in a per-user private folder. If a reload never came back, the next open offers to restore its session.
+    - **`dotnet`:** always run by absolute path.
+    - **Project files:** paths in `yeti.project.json` must stay inside the project.
+    - **Templates:** the hub creates projects from a private template hive, and template parameters are escaped for XML and MSBuild.
+    - **Trust prompt:** the first time a project path is opened, the hub warns that opening it builds and runs its code. Projects the hub creates are trusted automatically.
