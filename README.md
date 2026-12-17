@@ -102,12 +102,11 @@ This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu.
 
 ## Documentation site
 
-The guides and the API reference (generated from the XML doc comments) build into a static site with [DocFX](https://dotnet.github.io/docfx/), pinned as a local tool in `.config/dotnet-tools.json`:
+The guides and the API reference (generated from the XML doc comments) build into a static site with [DocFX](https://dotnet.github.io/docfx/), pinned as a local tool in `.config/dotnet-tools.json`. Build it with the script, which restores the tool and runs its net10.0 build (a plain `dotnet docfx` picks the tool's net11.0 build, which fails on a machine whose newest .NET is a preview):
 
 ```sh
-dotnet tool restore
-dotnet docfx docs/docfx.json            # -> artifacts/docs/index.html
-dotnet docfx docs/docfx.json --serve    # the same, then serves it at http://localhost:8080
+bash docs/build-docs.sh                 # -> artifacts/docs/index.html (Windows: powershell -ExecutionPolicy Bypass -File docs/build-docs.ps1)
+bash docs/build-docs.sh --serve         # the same, then serves it at http://localhost:8080
 ```
 
 The DocFX project is `docs/docfx.json`: the guides in `docs/guides/`, DESIGN, DECISIONS and ROADMAP as pages, and the API of every engine package. CI builds the site in its `docs` job and uploads it as the `docs` artifact. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).

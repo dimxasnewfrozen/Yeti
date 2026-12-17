@@ -46,6 +46,7 @@ jobs:
         with:
           name: dist-${{ matrix.os }}
           path: dist/
+          retention-days: 7
       - name: Debug build (samples reference tools/Yeti.Editor.Checks only in Debug)
         if: matrix.os == 'ubuntu-latest'
         run: dotnet build -c Debug
@@ -59,9 +60,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
-      - run: dotnet tool restore
-      - name: Build the docs site (DocFX)
-        run: dotnet docfx docs/docfx.json
+      - name: Build the docs site (DocFX, its net10.0 build)
+        run: bash docs/build-docs.sh
       - uses: actions/upload-artifact@v4
         with:
           name: docs

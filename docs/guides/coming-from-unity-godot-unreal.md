@@ -80,8 +80,8 @@ Yeti is young. Some of these are planned and some are out of scope on purpose.
 **Out of scope:** visual scripting, open-world streaming, an asset marketplace, an animation graph editor.
 
 **Not there yet:**
-- **Platforms:** Windows and Linux only. No macOS, mobile, web or console targets.
-- **Distribution:** the Yeti packages aren't on NuGet yet, and YetiEditor has no installer; you run both from source. One-command publishing of games is in progress ([Publishing](../PUBLISHING.md)).
+- **Platforms:** Windows and Linux. A macOS (`osx-arm64`) cross-publish is offered but untested and unsigned, and there is no macOS editor. No mobile, web or console targets.
+- **Distribution:** the Yeti packages aren't on NuGet yet, and YetiEditor has no installer; you run both from source. Games publish with one command ([Publishing](../PUBLISHING.md)).
 - **Editor:** no "New Scene" or "Save selection as prefab" command; undo history doesn't survive a reload; game editor extensions load in the in-game editor (F2) but not in YetiEditor; no profiler beyond the F1 stats overlay.
 - **Rendering:** one shadow-casting directional light (no point or spot light shadows, no cascades), CPU skinning, no mesh instancing, no lightmaps or global illumination, no terrain, no shader graph.
 - **Physics:** primitive colliders only (box, circle or sphere, capsule); no mesh or convex-hull colliders yet. Tile maps get collision automatically.
