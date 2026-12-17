@@ -16,7 +16,11 @@ namespace Yeti.EditorApp;
 /// inspector; refuse a linked drop that would make the scene contain itself; place a linked prefab, rewrite its source
 /// and see the instance refresh; Make Local (and its undo); create, edit and save a data asset; rename the prefab and
 /// check the saved scene's reference followed; keep a component value across Play/Stop (and undo it); answer the
-/// unsaved-changes prompt with Cancel, then Don't Save.
+/// unsaved-changes prompt with Cancel, then Don't Save. Then Rebuild &amp; Reload, and in the restored editor: Make Local
+/// on the restored linked instance and Save keep its children; a rename onto a path an asset in use is cached under is
+/// refused before any file changes, and one onto an unused cached asset evicts it, both keeping unsaved edits; Run
+/// Server + Clients, then the editor process is killed: the supervisor checks no game survives it
+/// (<c>Supervisor.SmokeCrashCheck</c>).
 /// </remarks>
 internal sealed partial class ProjectHost
 {
@@ -24,6 +28,10 @@ internal sealed partial class ProjectHost
     private const string SmokePrefab = SmokeFolder + "/SmokePrefab.prefab.json";
     private const string SmokePrefabRenamed = SmokeFolder + "/SmokePrefabRenamed.prefab.json";
     private const string SmokeData = SmokeFolder + "/SmokeData.data.json";
+    private const string SmokeConflictSource = SmokeFolder + "/ConflictSource.data.json";
+    private const string SmokeConflictTarget = SmokeFolder + "/ConflictTarget.data.json";
+    private const int AfterReloadStep = 100;
+    private bool _smokeAuthoringReload;
 
     private int _authoringStep;
     private double _authoringWait;
@@ -264,14 +272,102 @@ internal sealed partial class ProjectHost
             }
             case 17:
             {
-                // Clean up the smoke's files and the saved scene's extra instance.
-                foreach (var f in new[] { SmokePrefabRenamed, SmokeData })
+                // The saved scene holds a linked instance of the renamed prefab. Reload the game code: the editor
+                // restarts and restores the world from the session snapshot (steps from AfterReloadStep on).
+                if (!Check(!_state.IsDirty && LinkTo(SmokePrefabRenamed).IsAlive, "before the reload: saved, with a linked instance")) return false;
+                _smokeAuthoringReload = true;
+                StartReload();
+                return true;
+            }
+            case 18:
+                return false; // the reload exits this process
+
+            case AfterReloadStep:
+            {
+                // #1: after a reload the instance's content is authored like its root, so Make Local + Save keeps it.
+                var root = LinkTo(SmokePrefabRenamed);
+                if (!Check(root.IsAlive && root.Has<Authored>() && ContentCount(root) == 2
+                           && root.Children.All(c => !c.HasTag<SceneLinkContent>() || c.Has<Authored>()),
+                        $"after the reload the linked instance is back with {ContentCount(root)} authored content entities")) return false;
+                Ui.Hierarchy.MakeLocal(root);
+                _state.SaveScene(_state.ScenePath);
+                var text = File.ReadAllText(Path.Combine(assets.Root, _state.ScenePath));
+                return Check(text.Contains("PartA", StringComparison.Ordinal) && text.Contains("PartB", StringComparison.Ordinal),
+                    "reload, Make Local, Save: the saved scene keeps the instance's children");
+            }
+            case AfterReloadStep + 1:
+            {
+                // #2: a rename conflict must not discard unsaved edits.
+                var edit = world.CreateEntity(new Name("UnsavedEdit"), new Transform3D { Rotation = Quaternion.Identity, Scale = Vector3.One }, new Authored());
+                Ui.Context.RecordCreated(edit);
+                if (!Check(_state.IsDirty, "an unsaved edit")) return false;
+                var type = GameTypes.FindDataAssets().First(d => d.Assembly == _game);
+                foreach (var f in new[] { SmokeConflictSource, SmokeConflictTarget }) File.Delete(Path.Combine(assets.Root, f));
+                if (!Check(Ui.AssetBrowser.CreateDataAsset(type, SmokeConflictSource, out var e1) && Ui.AssetBrowser.CreateDataAsset(type, SmokeConflictTarget, out var e2),
+                        "two data assets created")) return false;
+                _state.SelectedAsset = null;
+                var data = _app.Resources.Get<DataAssets>();
+                var source = data.LoadNow(SmokeConflictSource);
+                var target = data.LoadNow(SmokeConflictTarget); // in use, and cached under the path the rename wants
+                File.Delete(Path.Combine(assets.Root, SmokeConflictTarget));
+                var refused = Ui.AssetBrowser.Move(SmokeConflictSource, SmokeConflictTarget);
+                if (!Check(refused == null && FindByName("UnsavedEdit").IsAlive && _state.IsDirty && File.Exists(Path.Combine(assets.Root, SmokeConflictSource)),
+                        "a rename onto an asset in use is refused before any file changes; the unsaved edit is kept")) return false;
+                assets.Release(target); // unused now: the rename evicts it
+                var moved = Ui.AssetBrowser.Move(SmokeConflictSource, SmokeConflictTarget);
+                var ok = moved != null && FindByName("UnsavedEdit").IsAlive && _state.IsDirty && File.Exists(Path.Combine(assets.Root, SmokeConflictTarget))
+                         && assets.GetPath(source)?.EndsWith("ConflictTarget.data.json", StringComparison.OrdinalIgnoreCase) == true;
+                assets.Release(source);
+                return Check(ok, "a rename onto an unused cached asset evicts it and re-keys; the unsaved edit is kept");
+            }
+            case AfterReloadStep + 2:
+            {
+                // Clean up the smoke's files (the scene keeps its local copy of the prefab).
+                foreach (var f in new[] { SmokePrefabRenamed, SmokeData, SmokeConflictSource, SmokeConflictTarget })
                     File.Delete(Path.Combine(assets.Root, f));
-                SmokeDone(true, "authoring: add component/script, linked prefab refresh, make local, data asset, rename, keep changes, unsaved prompt");
+                _state.SaveScene(_state.ScenePath);
+                Note("authoring: add component/script, linked prefab refresh, make local, data asset, rename, keep changes, unsaved prompt, reload + make local + save, rename conflict");
+                // #3: games started from the editor die with it. Needs a client and a server project.
+                if (_project.ClientProjectPath == null || _project.ServerProjectPath == null)
+                {
+                    SmokeDone(true, "authoring (no server project: crash cleanup not checked)");
+                    return true;
+                }
+                RunServerAndClients(1, 7791, ["--smoke", "60"]);
+                _smokeDeadline = t + 180;
+                return true;
+            }
+            case AfterReloadStep + 3:
+            {
+                string[] names = [Path.GetFileNameWithoutExtension(_project.ServerProjectPath!), Path.GetFileNameWithoutExtension(_project.ClientProjectPath!)];
+                var running = names.All(n => { var ps = System.Diagnostics.Process.GetProcessesByName(n); foreach (var x in ps) x.Dispose(); return ps.Length > 0; });
+                if (!running)
+                {
+                    if (t > _smokeDeadline) SmokeDone(false, "the server and client didn't start");
+                    return false;
+                }
+                File.WriteAllLines(Path.Combine(_project.StateDirectory, "smoke-crash.txt"), names);
+                Note($"server and client running ({_processes.RunningCount} tracked); killing the editor process to simulate a crash");
+                Console.Out.Flush();
+                System.Diagnostics.Process.GetCurrentProcess().Kill(); // no shutdown handlers run: a crash as far as cleanup goes
                 return true;
             }
         }
         return false;
+    }
+
+    /// <summary>The linked instance whose source path ends with <paramref name="file"/>, or none.</summary>
+    private Entity LinkTo(string file)
+    {
+        var assets = _app.Resources.Get<AssetServer>();
+        foreach (var chunk in _app.World.Query<SceneLink>().Chunks)
+        {
+            var links = chunk.Span1;
+            var entities = chunk.Entities;
+            for (var i = 0; i < links.Length; i++)
+                if (assets.GetPath(links[i].Scene.Id)?.EndsWith(file, StringComparison.OrdinalIgnoreCase) == true) return entities[i];
+        }
+        return default;
     }
 
     private Type? GameComponent()

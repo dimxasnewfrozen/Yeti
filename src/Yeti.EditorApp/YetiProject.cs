@@ -69,6 +69,33 @@ internal sealed class YetiProject
 
     private string Resolve(string relative) => Path.GetFullPath(relative, Directory);
 
+    /// <summary>A message when <paramref name="value"/> (the <paramref name="key"/> setting) resolves outside the project folder, else null.</summary>
+    private string? Outside(string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var full = Resolve(value);
+        if (!IsInside(Directory, full))
+            return $"\"{key}\" ({value}) resolves to {full}, outside the project folder {Directory}. Project paths must stay inside the project.";
+        // A link inside the project that points out of it counts as outside too.
+        try
+        {
+            FileSystemInfo info = System.IO.Directory.Exists(full) ? new DirectoryInfo(full) : new FileInfo(full);
+            if (info.Exists && info.ResolveLinkTarget(returnFinalTarget: true) is { } target && !IsInside(Directory, target.FullName))
+                return $"\"{key}\" ({value}) is a link to {target.FullName}, outside the project folder {Directory}. Project paths must stay inside the project.";
+        }
+        catch (IOException) { } // a broken link: the existence checks below report it
+        return null;
+    }
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or inside it (both full paths).</summary>
+    private static bool IsInside(string folder, string path)
+    {
+        var relative = Path.GetRelativePath(folder, path);
+        return relative == "." || (!Path.IsPathRooted(relative) && relative != ".."
+            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !relative.StartsWith("../", StringComparison.Ordinal));
+    }
+
     /// <summary>
     /// Loads <paramref name="path"/>: a <c>yeti.project.json</c> or a folder holding one. Throws with a readable
     /// message when it is missing or invalid.
@@ -93,6 +120,12 @@ internal sealed class YetiProject
     {
         if (string.IsNullOrWhiteSpace(Name)) return "\"name\" is missing.";
         if (string.IsNullOrWhiteSpace(GameplayProject)) return "\"gameplayProject\" is missing.";
+        // Every path stays inside the project folder: the editor builds, runs and writes what they name.
+        var outside = Outside("gameplayProject", GameplayProject) ?? Outside("assets", Assets) ?? Outside("clientProject", ClientProject)
+            ?? Outside("serverProject", ServerProject);
+        if (outside != null) return outside;
+        if (StartupScene is { Length: > 0 } scene && !IsInside(AssetsPath, Path.GetFullPath(scene, AssetsPath)))
+            return $"\"startupScene\" ({scene}) is outside the asset folder; it must name a scene inside it.";
         if (!File.Exists(GameplayProjectPath)) return $"the gameplay project {GameplayProjectPath} doesn't exist.";
         if (string.IsNullOrWhiteSpace(GamePlugin)) return "\"gamePlugin\" (the gameplay IPlugin's full type name) is missing.";
         if (!System.IO.Directory.Exists(AssetsPath)) return $"the asset folder {AssetsPath} doesn't exist.";

@@ -22,6 +22,7 @@ try
 {
     var options = EditorOptions.Parse(args);
     if (!options.IsChild) return Supervisor.Run(args);
+    ChildProcesses.DieWithSupervisor();
     return options.Project != null ? ProjectSession.Run(options) : Hub.Run(options);
 }
 catch (ArgumentException e)
@@ -45,7 +46,7 @@ namespace Yeti.EditorApp
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
         public string? Error;
         public double? Smoke;
-        public bool SmokeReload, SmokeReloadCheck, SmokeAuthoring;
+        public bool SmokeReload, SmokeReloadCheck, SmokeAuthoring, SmokeAuthoringReload;
         public int SmokeMultiplayer;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
@@ -69,6 +70,7 @@ namespace Yeti.EditorApp
                     case "--smoke-reload": o.SmokeReload = true; break;
                     case "--smoke-reload-check": o.SmokeReloadCheck = true; break;
                     case "--smoke-authoring": o.SmokeAuthoring = true; break;
+                    case "--smoke-authoring-reload": o.SmokeAuthoringReload = true; break;
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-new": o.SmokeNew = Next(); break;
                     default:
@@ -103,8 +105,7 @@ namespace Yeti.EditorApp
 
         public static int Run(string[] args)
         {
-            var next = Path.Combine(Path.GetTempPath(), "yeti-editor", $"next-{Environment.ProcessId}.txt");
-            Directory.CreateDirectory(Path.GetDirectoryName(next)!);
+            var next = Path.Combine(RunDirectory(), $"next-{Environment.ProcessId}.txt");
             Process? child = null;
             Console.CancelKeyPress += (_, e) =>
             {
@@ -121,12 +122,24 @@ namespace Yeti.EditorApp
                     psi.ArgumentList.Add("--child");
                     foreach (var a in childArgs) psi.ArgumentList.Add(a);
                     psi.Environment[NextFileVariable] = next;
+                    psi.Environment[ChildProcesses.SupervisorPidVariable] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
                     var started = Stopwatch.StartNew();
+                    // Windows: the editor process goes in a kill-on-close job (closed if this supervisor dies); the
+                    // processes it starts don't join it silently (its games are in its own job, see ProcessTracker).
+                    using var job = ChildProcesses.Job.Create(silentBreakaway: true);
                     child = Process.Start(psi) ?? throw new InvalidOperationException("Could not start the editor process.");
+                    job?.Assign(child);
                     child.WaitForExit();
                     var code = child.ExitCode;
                     child.Dispose();
                     child = null;
+                    // Games the editor started and didn't stop (it crashed, or was killed): stop them now.
+                    if (ProjectFile(childArgs) is { } project)
+                    {
+                        var state = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(project))!, ".yeti");
+                        if (SmokeCrashCheck(state, code) is { } smokeCode) return smokeCode;
+                        ChildProcesses.KillRecorded(ChildProcesses.RecordPath(state));
+                    }
                     if (code != RelaunchCode || !File.Exists(next))
                     {
                         // A project editor that crashed (game code threw, say): back to the hub with the reason, not to the shell.
@@ -138,6 +151,7 @@ namespace Yeti.EditorApp
                         return code;
                     }
                     childArgs = File.ReadAllLines(next);
+                    File.Delete(next);
                     Console.WriteLine($"YetiEditor: restarting ({string.Join(' ', childArgs)})");
                 }
             }
@@ -145,6 +159,80 @@ namespace Yeti.EditorApp
             {
                 File.Delete(next);
             }
+        }
+
+        /// <summary>
+        /// <c>--smoke-authoring</c>'s last step: the editor started a server and a client, wrote their process names to
+        /// <c>.yeti/smoke-crash.txt</c> and killed itself. Checks that no game outlives it: on Windows the editor's job
+        /// must have stopped them (before this supervisor's cleanup runs), elsewhere the cleanup of the recorded
+        /// processes must. Returns the exit code, or null when this wasn't that check.
+        /// </summary>
+        private static int? SmokeCrashCheck(string stateDirectory, int code)
+        {
+            var marker = Path.Combine(stateDirectory, "smoke-crash.txt");
+            if (!File.Exists(marker)) return null;
+            var names = File.ReadAllLines(marker).Where(n => n.Length > 0).ToArray();
+            File.Delete(marker);
+            int Alive() => names.Sum(n => { var ps = Process.GetProcessesByName(n); foreach (var x in ps) x.Dispose(); return ps.Length; });
+            Console.WriteLine($"YetiEditor: smoke: the editor process ended with code {code}; checking for {string.Join(", ", names)}");
+            var before = Alive();
+            for (var i = 0; i < 50 && before > 0 && OperatingSystem.IsWindows(); i++)
+            {
+                Thread.Sleep(100); // the job kills asynchronously
+                before = Alive();
+            }
+            var killed = ChildProcesses.KillRecorded(ChildProcesses.RecordPath(stateDirectory));
+            var after = Alive();
+            for (var i = 0; i < 30 && after > 0; i++)
+            {
+                Thread.Sleep(100);
+                after = Alive();
+            }
+            var pass = after == 0 && (!OperatingSystem.IsWindows() || before == 0);
+            var how = OperatingSystem.IsWindows()
+                ? $"{before} game process(es) left after the crash (job object), {killed} recorded process(es) killed by the supervisor, {after} left"
+                : $"{killed} recorded process(es) killed by the supervisor, {after} game process(es) left";
+            Console.WriteLine($"SMOKE {(pass ? "PASS" : "FAIL")}: editor crash with Server + Clients running: {how}");
+            foreach (var n in names)
+                foreach (var orphan in Process.GetProcessesByName(n))
+                    using (orphan)
+                        try { orphan.Kill(entireProcessTree: true); } catch (Exception) { } // never leave them running
+            return pass ? 0 : 1;
+        }
+
+        /// <summary>The <c>--project</c> file in an editor process's arguments, or null (the hub).</summary>
+        private static string? ProjectFile(string[] args)
+        {
+            for (var i = 0; i + 1 < args.Length; i++)
+                if (args[i] == "--project") return args[i + 1];
+            return null;
+        }
+
+        /// <summary>
+        /// A per-user private folder for the relaunch file: <c>$XDG_RUNTIME_DIR/yeti-editor</c> on Linux when set, else
+        /// <c>LocalApplicationData/Yeti/editor/run</c> (also on Windows). On Linux and macOS it is made owner-only (0700),
+        /// and a symbolic link in its place is refused, so another user can't plant or read the next command line.
+        /// </summary>
+        /// <exception cref="IOException">The folder is a symbolic link.</exception>
+        internal static string RunDirectory()
+        {
+            string dir;
+            if (!OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") is { Length: > 0 } xdg
+                && Path.IsPathFullyQualified(xdg) && Directory.Exists(xdg))
+                dir = Path.Combine(xdg, "yeti-editor");
+            else
+                dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "Yeti", "editor", "run");
+            if (OperatingSystem.IsWindows())
+                Directory.CreateDirectory(dir);
+            else
+            {
+                const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                Directory.CreateDirectory(dir, OwnerOnly);
+                if (new DirectoryInfo(dir).LinkTarget != null) throw new IOException($"{dir} is a symbolic link; refusing to use it for the editor's relaunch file.");
+                File.SetUnixFileMode(dir, OwnerOnly);
+            }
+            if (new DirectoryInfo(dir).LinkTarget != null) throw new IOException($"{dir} is a symbolic link; refusing to use it for the editor's relaunch file.");
+            return dir;
         }
 
         /// <summary>
@@ -157,7 +245,11 @@ namespace Yeti.EditorApp
             var list = args.ToList();
             if (Environment.GetEnvironmentVariable(NextFileVariable) is { Length: > 0 } file)
             {
-                File.WriteAllLines(file, list);
+                // A new file (never through a link left in its place), in the supervisor's private folder.
+                File.Delete(file);
+                using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream))
+                    foreach (var line in list) writer.WriteLine(line);
                 Environment.ExitCode = RelaunchCode;
                 return;
             }

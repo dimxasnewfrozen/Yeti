@@ -11,13 +11,22 @@ dotnet run --project src/Yeti.EditorApp                       # the hub
 dotnet run --project src/Yeti.EditorApp -- path/to/MyGame     # build and open a project (folder or yeti.project.json)
 src/Yeti.EditorApp/bin/Debug/net10.0/YetiEditor[.exe]         # the same, from the build output
 ```
-It needs the .NET 10 SDK on PATH (the hub checks): it runs `dotnet new`, `dotnet build` and `dotnet run`.
+It needs the .NET 10 SDK (the hub checks): it runs `dotnet new`, `dotnet build` and `dotnet run`. It always runs
+`dotnet` by an absolute path, never a bare name, so a `dotnet.exe` in the current or a project folder is never picked:
+`DOTNET_HOST_PATH`, the host running the app, `DOTNET_ROOT`, the absolute PATH entries other than the current folder,
+then the usual install locations. The version check runs from the user's profile folder.
 
 ## Hub
 - **New project:** name, location, template (`yeti-2d`, `yeti-3d`, `yeti-net`), and the engine: NuGet packages of a
   version, or **local engine source**, meaning project references to the `src/` this editor was built from (the default
-  when that folder exists). It installs the templates shipped next to the app (`dotnet new install <app>/templates`),
-  runs `dotnet new`, then opens the project.
+  when that folder exists). It installs the templates shipped next to the app into a **private template store**
+  (`dotnet new install <app>/templates --debug:custom-hive <data>/templates-hive`, where `<data>` is the folder that
+  holds `recent.json`), runs `dotnet new` from there, then opens the project. Your global `dotnet new` template list
+  is never changed; to use the templates from the command line, install them yourself (`templates/README.md`).
+- **Trust:** opening a project builds and runs its code. The first time a project folder is opened, the hub asks:
+  "Opening this project builds and runs its code. Only open projects you trust." **Trust and Open** remembers the
+  folder in `trusted.json`, next to `recent.json`; **Cancel** opens nothing. Projects the hub creates are trusted
+  automatically. Recent projects opened before this check existed are asked about once.
 - **Open:** a project folder or its `yeti.project.json`. **Recent:** stored in `%APPDATA%/Yeti/editor/recent.json`
   (`~/.config/Yeti/editor` on Linux).
 - **Checks:** the .NET SDK is present and at least version 10, the name is a C# identifier, the target folder is empty,
@@ -37,7 +46,9 @@ It needs the .NET 10 SDK on PATH (the hub checks): it runs `dotnet new`, `dotnet
   "serverProject": "MyGame.Server/MyGame.Server.csproj"
 }
 ```
-- Paths are relative to the file.
+- Paths are relative to the file, and must stay inside the project folder: an `assets`, `gameplayProject`,
+  `clientProject` or `serverProject` that resolves outside it (through `..`, an absolute path or a link) is refused with
+  an error, and so is a `startupScene` outside the asset folder.
 - `gamePlugin` is an `IPlugin` with a parameterless constructor in the gameplay assembly.
 - `assets` is the **source** asset folder. It is the editor's asset root, so Save writes into the project, not `bin/`.
 - `clientProject` and `serverProject` are optional. They enable Run and Server + Clients.
@@ -53,9 +64,11 @@ It needs the .NET 10 SDK on PATH (the hub checks): it runs `dotnet new`, `dotnet
   an error to open it (VS Code through `code --goto` when installed, otherwise the system's editor).
 - **Change detection:** the editor watches the gameplay project's `.cs` files. After a change, the Reload button lights up.
 - **Build & Run** builds the client project and starts it (`dotnet run`) in its own window.
-- **Run Server + Clients** asks for N, the port and extra client arguments. It builds both projects, starts the server
-  (`--port P`), then starts N clients (`--connect localhost:P`).
-- **Cleanup:** every game process started from the editor is stopped on exit, on reload and on switching projects.
+- **Run Server + Clients** asks for N, the port and extra client arguments (split like a shell: quote an argument with
+  spaces, `--name "Big Bob"`). It builds both projects, starts the server (`--port P`), then starts N clients
+  (`--connect localhost:P`). Stop Running Games (or a reload) while it builds or waits cancels what hasn't started.
+- **Cleanup:** every game process started from the editor is stopped on exit, on reload and on switching projects,
+  and also when the editor crashes or is killed (see Crashes).
 - **Window:** the title shows the project and scene, with `*` while the scene has unsaved changes. It scales with the
   display (D-042), and the layout is kept per project in `.yeti/layout.ini`.
 - **Unsaved changes:** opening another scene, switching projects, Exit and Rebuild & Reload ask Save / Don't Save /
@@ -83,9 +96,13 @@ The editing tools live in `Yeti.Editor`, so the in-game editor (F2) has them too
   marker. Other files get a preview: a texture (with a sprite-sheet frame grid), a model turntable (rendered offscreen,
   only while shown), audio play/stop, the first lines of text files, and a scene summary. **Create Data Asset...** lists
   the game's `[DataAsset]` types.
-- **Renames and moves:** use Rename in the right-click menu, or drag onto a folder. `AssetReferences.Rewrite` updates
-  scenes, prefabs and data assets first, then the file moves. Nothing is overwritten, and warnings are listed. If the
-  open scene changed, it is opened again from disk.
+- **Renames and moves:** use Rename in the right-click menu, or drag onto a folder. All checks run before any file
+  changes: the target must not exist, the name must not leave the asset folder (`..` segments; `a..b.png` is fine),
+  and no asset in use may be cached under the new path (an unused or failed one there is evicted). Then
+  `AssetReferences.Rewrite` updates scenes, prefabs and data assets, the file moves, and loaded assets are re-keyed
+  (`AssetServer.Rename`), so the open scene keeps its unsaved edits and is never reopened. Nothing is overwritten, and
+  warnings are listed; a hand-written file with JSON comments isn't rewritten (it would lose them) and is listed to
+  fix by hand. With hot reload off, the rewritten files are reloaded from their new paths.
 - **Play mode "keep changes":** while playing, a component's right-click menu has "Keep component values after Stop".
   The entity's has "Keep entity state after Stop". The Inspector lists the kept items. Stop restores the snapshot,
   then re-applies them onto the restored entities, matched by `Authored.Id`, as one undoable step. The hierarchy and
@@ -133,7 +150,20 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - Other dependencies come from the game's output folder and are loaded up front, so their component types register too.
 
 ## Crashes
-If a project editor process crashes (game code threw, say), the supervisor reopens the hub with the exit code.
+- If a project editor process crashes (game code threw, say), the supervisor reopens the hub with the exit code.
+- **Games don't outlive the editor.** On Windows, each editor process runs in a Job Object that is killed when the
+  supervisor goes away, and the games it starts (`dotnet run` and the game under it) run in the editor process's own
+  kill-on-close job, so they end when the editor process ends, crash included. On Linux the editor records the games
+  it starts in `.yeti/children.json`; when an editor process exits, the supervisor stops any recorded game still
+  running (checked by pid and start time). The editor process also asks for SIGTERM when the supervisor dies
+  (`PR_SET_PDEATHSIG`), and stops its games on the way out.
+- **Unsaved changes after a failed reload.** If the reloaded editor never comes back (the new game code throws on
+  start), the unsaved changes stay in `.yeti/session.scene.json`. The next time the project opens, if that snapshot is
+  marked unsaved and is newer than the scene file, the editor asks "Restore unsaved changes from the last session?"
+  (**Restore** or **Discard**). A clean exit, Discard, or saving the scene settles it.
+- **The relaunch file** (the supervisor's next command line) lives in a per-user private folder:
+  `$XDG_RUNTIME_DIR/yeti-editor` on Linux when set, else `LocalApplicationData/Yeti/editor/run` (also on Windows). On
+  Linux it is owner-only (0700), a symbolic link in its place is refused, and the file is created fresh each time.
 
 ## Hidden test flags
 - `--smoke <s>`: screenshot the hub (`yeti-editor-hub.png`) and the opened project (`yeti-editor-project.png`) in the
@@ -150,9 +180,16 @@ If a project editor process crashes (game code threw, say), the supervisor reope
   at the first check that doesn't hold. It covers: Add Component and Add Script (plus a script field edit with undo);
   a refused self-link; a linked prefab placed, then refreshed after its source is rewritten; Make Local with undo; Create
   Data Asset, then edit and save it; a rename that rewrites the saved scene's reference; keep a component after
-  Play/Stop, then undo it; and the unsaved prompt (Cancel, then Don't Save). It needs a project with a `Script` and a
-  `[DataAsset]` type (the templates have `Bob` and `GameSettings`). It writes `yeti-editor-addcomponent.png`,
-  `-script`, `-data`, `-keep` and `-unsaved` screenshots. It saves the startup scene, so run it on a scratch project (`--smoke-new`).
+  Play/Stop, then undo it; and the unsaved prompt (Cancel, then Don't Save). Then it does Rebuild & Reload and, in the
+  restored editor (`--smoke-authoring-reload`): Make Local on the restored linked instance, then Save, keeps its
+  children; a rename onto an asset in use is refused and one onto an unused cached asset evicts it, both keeping an
+  unsaved edit; then, when the project has a server, it starts Server + 1 client and kills its own process: the
+  supervisor checks that no game process survives (`SMOKE PASS: editor crash with Server + Clients running`). It
+  needs a project with a `Script` and a `[DataAsset]` type (the templates have `Bob` and `GameSettings`). It writes
+  `yeti-editor-addcomponent.png`, `-script`, `-data`, `-keep` and `-unsaved` screenshots. It saves the startup scene,
+  so run it on a scratch project (`--smoke-new`).
+- With a project path that isn't trusted yet, the hub smoke screenshots the trust prompt (`yeti-editor-trust.png`),
+  then answers Trust and Open.
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 

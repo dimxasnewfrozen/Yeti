@@ -50,6 +50,8 @@ internal sealed partial class HubLayer : IImGuiLayer
     private readonly OutputView _output;
     private readonly Window _window;
     private readonly RecentProjects _recent = RecentProjects.Load();
+    private readonly TrustedProjects _trusted = TrustedProjects.Load();
+    private const string TrustPrompt = "Trust this project?";
 
     // New project
     private string _name = "MyGame";
@@ -72,6 +74,8 @@ internal sealed partial class HubLayer : IImGuiLayer
     private volatile string? _error;
     private volatile string[]? _relaunch;
     private volatile YetiProject? _opened;
+    private volatile YetiProject? _askTrust; // waiting for the trust prompt's answer
+    private bool _trustPromptOpen;
 
     private int _smokeStage;
 
@@ -137,8 +141,46 @@ internal sealed partial class HubLayer : IImGuiLayer
                 ImGui.PopStyleColor();
             }
             _output.Draw(outputHeight);
+            DrawTrustPrompt();
         }
         ImGui.End();
+    }
+
+    /// <summary>The first open of a project path: building it runs its code, so ask first.</summary>
+    private void DrawTrustPrompt()
+    {
+        if (_askTrust is not { } project) return;
+        if (!_trustPromptOpen)
+        {
+            _trustPromptOpen = true;
+            ImGui.OpenPopup(TrustPrompt);
+        }
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().GetCenter(), ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        if (!ImGui.BeginPopupModal(TrustPrompt, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.TextUnformatted("Opening this project builds and runs its code. Only open projects you trust.");
+        ImGui.Spacing();
+        ImGui.TextDisabled($"{project.Name}  ({project.Directory})");
+        ImGui.Spacing();
+        if (ImGui.Button("Trust and Open", new Vector2(UiScaling.Px(150), 0)))
+        {
+            _trusted.Trust(project);
+            Answer();
+            Start(BuildAndOpenAsync(project));
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", new Vector2(UiScaling.Px(150), 0)))
+        {
+            Answer();
+            _status = "";
+        }
+        ImGui.EndPopup();
+
+        void Answer()
+        {
+            _askTrust = null;
+            _trustPromptOpen = false;
+            ImGui.CloseCurrentPopup();
+        }
     }
 
     private void DrawHeader()
@@ -238,12 +280,18 @@ internal sealed partial class HubLayer : IImGuiLayer
         return null;
     }
 
+    /// <summary>
+    /// Installs the shipped templates into the editor's own template hive (<see cref="EditorPaths.TemplateHive"/>, via
+    /// <c>--debug:custom-hive</c>), so the user's global <c>dotnet new</c> template list is never changed, then creates
+    /// the project from there and opens it (trusted: the hub made it).
+    /// </summary>
     private async Task CreateAsync()
     {
         var template = Templates[_template];
         var target = Path.Combine(_location, _name);
+        var hive = EditorPaths.TemplateHive;
         _status = "Installing the project templates...";
-        if (await Dotnet.RunAsync(EditorPaths.Templates, _log, "new", "install", EditorPaths.Templates, "--force") != 0)
+        if (await Dotnet.RunAsync(EditorPaths.Templates, _log, "new", "install", EditorPaths.Templates, "--force", "--debug:custom-hive", hive) != 0)
         {
             _error = "Could not install the project templates; see the output.";
             return;
@@ -251,11 +299,12 @@ internal sealed partial class HubLayer : IImGuiLayer
         _status = $"Creating {_name} from {template.Id}...";
         Directory.CreateDirectory(_location);
         string[] engine = _useSource ? ["--YetiSource", Path.GetFullPath(_engineSource)] : ["--YetiVersion", _engineVersion.Trim()];
-        if (await Dotnet.RunAsync(_location, _log, ["new", template.Id, "-n", _name, "-o", target, .. engine]) != 0)
+        if (await Dotnet.RunAsync(_location, _log, ["new", template.Id, "-n", _name, "-o", target, .. engine, "--debug:custom-hive", hive]) != 0)
         {
             _error = "dotnet new failed; see the output.";
             return;
         }
+        _trusted.Trust(target);
         await OpenAsync(target);
     }
 
@@ -293,7 +342,10 @@ internal sealed partial class HubLayer : IImGuiLayer
         if (remove != null) _recent.Remove(remove);
     }
 
-    /// <summary>Builds the project's gameplay library; on success the editor restarts in project mode with it.</summary>
+    /// <summary>
+    /// Opens a project: asks first (the trust prompt) when its folder isn't trusted yet, then
+    /// <see cref="BuildAndOpenAsync"/>.
+    /// </summary>
     private async Task OpenAsync(string path)
     {
         YetiProject project;
@@ -303,6 +355,18 @@ internal sealed partial class HubLayer : IImGuiLayer
             _error = e.Message;
             return;
         }
+        if (!_trusted.IsTrusted(project))
+        {
+            _status = $"Waiting: trust {project.Name}?";
+            _askTrust = project;
+            return;
+        }
+        await BuildAndOpenAsync(project);
+    }
+
+    /// <summary>Builds the project's gameplay library; on success the editor restarts in project mode with it.</summary>
+    private async Task BuildAndOpenAsync(YetiProject project)
+    {
         _status = $"Building {project.Name}...";
         _log.ResetErrorCount();
         if (await Dotnet.BuildAsync(project.GameplayProjectPath, _log) != 0)
@@ -363,6 +427,24 @@ internal sealed partial class HubLayer : IImGuiLayer
             }
             else if (_options.Open is { } path) Start(OpenAsync(path));
             else _app.RequestExit();
+        }
+        else if (_smokeStage == 2 && _askTrust != null && _trustPromptOpen)
+        {
+            // An untrusted path: screenshot the prompt (after it has drawn once), then answer it as the user would.
+            _smokeStage = 4;
+            _window.Screenshot("yeti-editor-trust.png");
+        }
+        else if (_smokeStage == 4)
+        {
+            _smokeStage = 2;
+            if (_askTrust is { } project)
+            {
+                _askTrust = null;
+                _trustPromptOpen = false;
+                _trusted.Trust(project);
+                _log.Add($"Smoke: trusted {project.Directory} at the prompt");
+                Start(BuildAndOpenAsync(project));
+            }
         }
         else if (_smokeStage == 2 && (_options.Open != null || _options.SmokeNew != null) && !Busy && _relaunch == null && _error != null)
         {

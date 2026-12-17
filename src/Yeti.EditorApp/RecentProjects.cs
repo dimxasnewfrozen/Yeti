@@ -20,6 +20,12 @@ internal static class EditorPaths
     /// <summary>The <c>dotnet new</c> templates shipped next to the app.</summary>
     public static string Templates => Path.Combine(AppContext.BaseDirectory, "templates");
 
+    /// <summary>
+    /// The editor's private <c>dotnet new</c> template store (<c>--debug:custom-hive</c>), in
+    /// <see cref="UserDirectory"/>: the hub installs and uses its templates there, never in the user's global store.
+    /// </summary>
+    public static string TemplateHive => Path.Combine(UserDirectory, "templates-hive");
+
     /// <summary>The default folder for new projects: <c>Documents/YetiProjects</c> (the home folder on Linux).</summary>
     public static string DefaultProjectsFolder
     {
@@ -112,4 +118,59 @@ internal sealed class RecentProjects
 
     private static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+}
+
+/// <summary>
+/// Project folders the user trusts to build and run (opening a project builds and runs its code), in
+/// <c>trusted.json</c> next to <c>recent.json</c>. The hub asks before the first open of any other path; projects it
+/// creates are trusted automatically.
+/// </summary>
+internal sealed class TrustedProjects
+{
+    private List<string> _folders = [];
+
+    private static string FilePath => Path.Combine(EditorPaths.UserDirectory, "trusted.json");
+
+    private static StringComparison Comparison => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    public static TrustedProjects Load()
+    {
+        var trusted = new TrustedProjects();
+        try
+        {
+            if (File.Exists(FilePath))
+                trusted._folders = JsonSerializer.Deserialize<List<string>>(File.ReadAllText(FilePath), YetiProject.Json) ?? [];
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Yeti editor: ignoring unreadable {FilePath}: {e.Message}");
+        }
+        return trusted;
+    }
+
+    /// <summary>Whether <paramref name="project"/>'s folder is trusted.</summary>
+    public bool IsTrusted(YetiProject project) => _folders.Any(f => string.Equals(f, Key(project), Comparison));
+
+    /// <summary>Trusts <paramref name="project"/>'s folder and saves.</summary>
+    public void Trust(YetiProject project) => Trust(project.Directory);
+
+    /// <summary>Trusts <paramref name="folder"/> and saves.</summary>
+    public void Trust(string folder)
+    {
+        var key = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        if (_folders.Any(f => string.Equals(f, key, Comparison))) return;
+        _folders.Add(key);
+        try
+        {
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(_folders, YetiProject.Json));
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Yeti editor: could not save {FilePath}: {e.Message}");
+        }
+    }
+
+    private static string Key(YetiProject project) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(project.Directory));
 }

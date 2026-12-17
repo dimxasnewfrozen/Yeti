@@ -58,7 +58,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         _gameDll = gameDll;
         _state = app.Resources.Get<EditorState>();
         _window = app.Resources.Get<Window>();
-        _processes = new ProcessTracker(log);
+        _processes = new ProcessTracker(log, ChildProcesses.RecordPath(project.StateDirectory));
 
         var extensions = app.Resources.Get<EditorExtensions>();
         extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
@@ -77,7 +77,13 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             layers.List.Insert(0, this); // before the editor's toolbar: File and Game come first in the menu bar
             OpenInitialScene();
         });
-        app.OnShutdown(_ => _processes.StopAll());
+        app.OnShutdown(_ =>
+        {
+            _processes.StopAll();
+            // A clean exit (not a reload, which just wrote a new session): the reload session's unsaved changes were
+            // dealt with (saved, discarded, or restored and carried on), so don't offer them on the next open.
+            if (!_relaunchingForReload) ConsumeSession();
+        });
 
         try
         {
@@ -109,9 +115,49 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         _processes.Dispose();
     }
 
+    private bool _relaunchingForReload;
+    private SessionState? _offeredSession; // unsaved changes left by a session that ended without a clean exit
+    private bool _openRestorePrompt;
+    private const string RestorePrompt = "Restore unsaved changes?";
+
+    /// <summary>
+    /// The reload session left in <c>.yeti/</c> when it still holds unsaved changes nobody dealt with: marked dirty, its
+    /// world file newer than the scene file. That happens when the editor started after a reload crashed (the new game
+    /// code threw on start), so the changes were never restored.
+    /// </summary>
+    private static SessionState? UnclaimedSession(YetiProject project)
+    {
+        var session = SessionState.Load(project);
+        if (session is not { Dirty: true, WorldScene: { } world } || !File.Exists(world)) return null;
+        var scene = session.ScenePath is { Length: > 0 } path ? Path.Combine(project.AssetsPath, path) : null;
+        if (scene != null && File.Exists(scene) && File.GetLastWriteTimeUtc(scene) >= File.GetLastWriteTimeUtc(world)) return null;
+        return session;
+    }
+
+    /// <summary>Marks the reload session as dealt with: its world no longer counts as unsaved changes to offer.</summary>
+    private void ConsumeSession()
+    {
+        try
+        {
+            var session = SessionState.Load(_project);
+            if (session is not { Dirty: true }) return;
+            session.Dirty = false;
+            session.Save(_project);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log.Add("Could not update the reload session: " + e.Message, OutputKind.Warning);
+        }
+    }
+
     private void OpenInitialScene()
     {
         var restored = _session?.WorldScene is { } world && File.Exists(world);
+        if (!restored && _options.Smoke == null && UnclaimedSession(_project) is { } unclaimed)
+        {
+            _offeredSession = unclaimed;
+            _openRestorePrompt = true;
+        }
         try
         {
             if (restored)
@@ -178,7 +224,47 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             ImGui.EndMainMenuBar();
         }
         DrawRunDialog();
+        DrawRestorePrompt();
         Smoke();
+    }
+
+    /// <summary>Offers the unsaved changes of a session that never came back (see <see cref="UnclaimedSession"/>).</summary>
+    private void DrawRestorePrompt()
+    {
+        if (_openRestorePrompt)
+        {
+            _openRestorePrompt = false;
+            ImGui.OpenPopup(RestorePrompt);
+        }
+        if (_offeredSession is not { } session || !ImGui.BeginPopupModal(RestorePrompt, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.TextUnformatted("Restore unsaved changes from the last session?");
+        ImGui.TextDisabled($"{session.ScenePath} had unsaved changes when the editor last reloaded, and they were never restored");
+        ImGui.TextDisabled("(the reloaded game code may have failed to start).");
+        if (ImGui.Button("Restore", new System.Numerics.Vector2(UiScaling.Px(120), 0)))
+        {
+            _offeredSession = null;
+            ImGui.CloseCurrentPopup();
+            try
+            {
+                _state.RestoreSession(session.WorldScene!, dirty: true);
+                _state.ScenePath = session.ScenePath ?? _state.ScenePath;
+                _state.Ui?.Camera.Restore(session.Camera());
+                _log.Add($"Restored the unsaved changes to {_state.ScenePath} from the last session.");
+            }
+            catch (Exception e)
+            {
+                var inner = e is TargetInvocationException { InnerException: { } i } ? i : e;
+                _log.Add("Could not restore the last session: " + inner.Message, OutputKind.Error);
+            }
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Discard", new System.Numerics.Vector2(UiScaling.Px(120), 0)))
+        {
+            _offeredSession = null;
+            ConsumeSession();
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndPopup();
     }
 
     private void DrawFileMenu()
@@ -315,10 +401,12 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         session.ReloadStartedUtc = _reloadStarted;
         session.BuildFinishedUtc = buildDone;
         session.Save(_project);
+        _relaunchingForReload = true;
         _processes.StopAll();
         var args = new List<string> { "--project", _project.FilePath, "--game-dll", _gameDll, "--restore" };
         if (_options.Smoke is { } s) args.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
         if (_pendingSmokeSession != null) args.Add("--smoke-reload-check");
+        if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
     }
@@ -331,14 +419,15 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     {
         if (_runBusy || _project.ClientProjectPath is not { } client) return;
         _runBusy = true;
+        var generation = _processes.Generation; // Stop Running Games (or a reload) while building cancels the start
         _ = Task.Run(async () =>
         {
             try
             {
                 _pendingStatus = "Building the client...";
                 if (await Dotnet.BuildAsync(client, _log) != 0) { _pendingStatus = "Client build failed: see Output"; return; }
-                _processes.Start("client", Path.GetDirectoryName(client)!, "run", "--no-build", "--project", client);
-                _pendingStatus = "Client started";
+                _pendingStatus = _processes.Start(generation, "client", Path.GetDirectoryName(client)!, "run", "--no-build", "--project", client) != null
+                    ? "Client started" : "Client start cancelled";
             }
             finally { _runBusy = false; }
         });
@@ -349,6 +438,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_runBusy || _project.ClientProjectPath is not { } client || _project.ServerProjectPath is not { } server) return;
         _runBusy = true;
         var p = port.ToString(CultureInfo.InvariantCulture);
+        // Stop Running Games, a reload or a project switch from here on cancels what hasn't started yet (the server
+        // after the builds, the clients after the 1.5 s wait).
+        var generation = _processes.Generation;
         _ = Task.Run(async () =>
         {
             try
@@ -357,18 +449,48 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 if (await Dotnet.BuildAsync(server, _log) != 0) { _pendingStatus = "Server build failed: see Output"; return; }
                 _pendingStatus = "Building the client...";
                 if (await Dotnet.BuildAsync(client, _log) != 0) { _pendingStatus = "Client build failed: see Output"; return; }
-                _processes.Start("server", Path.GetDirectoryName(server)!, "run", "--no-build", "--project", server, "--", "--port", p);
+                if (_processes.Start(generation, "server", Path.GetDirectoryName(server)!, "run", "--no-build", "--project", server, "--", "--port", p) == null)
+                {
+                    _pendingStatus = "Server + Clients cancelled";
+                    return;
+                }
                 await Task.Delay(1500); // let the server bind its port before the clients knock
+                var started = 0;
                 for (var i = 1; i <= clients; i++)
-                    _processes.Start($"client {i}", Path.GetDirectoryName(client)!,
-                        ["run", "--no-build", "--project", client, "--", "--connect", $"localhost:{p}", .. clientArgs]);
-                _pendingStatus = $"Server on port {p} with {clients} client(s)";
+                    if (_processes.Start(generation, $"client {i}", Path.GetDirectoryName(client)!,
+                            ["run", "--no-build", "--project", client, "--", "--connect", $"localhost:{p}", .. clientArgs]) != null)
+                        started++;
+                _pendingStatus = started == clients ? $"Server on port {p} with {clients} client(s)" : "Server + Clients cancelled";
             }
             finally { _runBusy = false; }
         });
     }
 
-    private static string[] SplitArgs(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    /// <summary>
+    /// Splits extra arguments like a shell: spaces separate them, except inside double quotes (<c>--name "Big Bob"</c>);
+    /// <c>\"</c> is a literal quote and <c>""</c> an empty argument.
+    /// </summary>
+    internal static string[] SplitArgs(string text)
+    {
+        var args = new List<string>();
+        var current = new System.Text.StringBuilder();
+        bool quoted = false, any = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (c == '\\' && i + 1 < text.Length && text[i + 1] == '"') { current.Append('"'); any = true; i++; }
+            else if (c == '"') { quoted = !quoted; any = true; }
+            else if (char.IsWhiteSpace(c) && !quoted)
+            {
+                if (any) args.Add(current.ToString());
+                current.Clear();
+                any = false;
+            }
+            else { current.Append(c); any = true; }
+        }
+        if (any) args.Add(current.ToString());
+        return args.ToArray();
+    }
 
     private static void ShellOpen(string path)
     {
@@ -391,6 +513,11 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             case 1:
                 _smokeStage = 2;
                 if (_options.SmokeReloadCheck) SmokeReloadCheck();
+                else if (_options.SmokeAuthoringReload)
+                {
+                    _authoringStep = AfterReloadStep;
+                    _smokeStage = 10;
+                }
                 else if (_options.SmokeReload) SmokeReloadEdit();
                 else if (_options.SmokeAuthoring) _smokeStage = 10;
                 else if (_options.SmokeMultiplayer > 0)
