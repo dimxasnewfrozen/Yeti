@@ -16,6 +16,12 @@ namespace Yeti.Tilemaps;
 /// methods here, or call <see cref="MarkChanged"/>.
 /// </para>
 /// <para>
+/// <b>Growth.</b> Setting a cell outside the bounds grows them with slack: at least <see cref="GrowthChunk"/> cells and
+/// half the current size on the side that grows, so a long drag past the edge costs amortized O(1) per cell rather
+/// than a copy of the grid per cell. The slack is empty cells (saved as empty rows or nothing); <see cref="Trim"/>
+/// removes it. A grid never grows past <see cref="MaxCells"/>: such a change throws and changes nothing.
+/// </para>
+/// <para>
 /// <b>Scenes.</b> Saved compactly, one run-length encoded string per row (see <see cref="TileGridConverter"/>), and
 /// deep-copied per spawned instance and by editor undo and Play/Stop snapshots.
 /// </para>
@@ -23,6 +29,15 @@ namespace Yeti.Tilemaps;
 public sealed class TileGrid
 {
     private TileCell[] _cells;
+
+    /// <summary>
+    /// The most cells one grid may hold, when growing and when read from a scene (a guard against runaway painting
+    /// and corrupt files). Default 64 Mi cells (256 MiB of cells); a process-wide setting, change it before loading.
+    /// </summary>
+    public static int MaxCells { get; set; } = 64 * 1024 * 1024;
+
+    /// <summary>The least number of cells growth adds on a side (see the remarks). 16.</summary>
+    public const int GrowthChunk = 16;
 
     /// <summary>An empty grid.</summary>
     public TileGrid() => _cells = [];
@@ -68,6 +83,7 @@ public sealed class TileGrid
     /// Sets map cell (<paramref name="x"/>, <paramref name="y"/>), growing the grid to include it if the cell isn't
     /// empty. Returns whether anything changed.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Growing would exceed <see cref="MaxCells"/>; nothing changed.</exception>
     public bool Set(int x, int y, TileCell cell)
     {
         if (!Contains(x, y))
@@ -89,6 +105,7 @@ public sealed class TileGrid
     /// Sets every cell of the rectangle from <paramref name="min"/> to <paramref name="max"/> (inclusive) to
     /// <paramref name="cell"/>, growing the grid once. Returns the number of cells changed.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Growing would exceed <see cref="MaxCells"/>; nothing changed.</exception>
     public int Fill(TileCoord min, TileCoord max, TileCell cell)
     {
         var x0 = Math.Min(min.X, max.X); var x1 = Math.Max(min.X, max.X);
@@ -101,33 +118,50 @@ public sealed class TileGrid
         return changed;
     }
 
-    /// <summary>Grows the grid (if needed) so it includes the rectangle from <paramref name="min"/> to <paramref name="max"/> (inclusive).</summary>
+    /// <summary>
+    /// Grows the grid (if needed) so it includes the rectangle from <paramref name="min"/> to <paramref name="max"/>
+    /// (inclusive), with slack (see the remarks).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The grid would hold more than <see cref="MaxCells"/> cells; nothing changed.</exception>
     public void EnsureContains(TileCoord min, TileCoord max)
     {
         if (Contains(min.X, min.Y) && Contains(max.X, max.Y)) return;
-        Grow(Width == 0 ? min.X : Math.Min(min.X, Origin.X), Width == 0 ? min.Y : Math.Min(min.Y, Origin.Y), max.X, max.Y);
+        if (Width == 0)
+        {
+            Grow(min.X, min.Y, max.X, max.Y, 0, 0, 0, 0);
+            return;
+        }
+        int x0 = Origin.X, y0 = Origin.Y, x1 = Origin.X + Width - 1, y1 = Origin.Y + Height - 1;
+        int slackX = Math.Max(GrowthChunk, Width / 2), slackY = Math.Max(GrowthChunk, Height / 2);
+        Grow(Math.Min(min.X, x0), Math.Min(min.Y, y0), Math.Max(max.X, x1), Math.Max(max.Y, y1),
+            min.X < x0 ? slackX : 0, min.Y < y0 ? slackY : 0, max.X > x1 ? slackX : 0, max.Y > y1 ? slackY : 0);
     }
 
-    private void Grow(int minX, int minY, int maxX, int maxY)
+    private void Grow(long minX, long minY, long maxX, long maxY, int left, int top, int right, int bottom)
     {
-        if (Width > 0)
-        {
-            maxX = Math.Max(maxX, Origin.X + Width - 1);
-            maxY = Math.Max(maxY, Origin.Y + Height - 1);
-        }
-        Resize(new TileCoord(minX, minY), maxX - minX + 1, maxY - minY + 1);
+        var need = (maxX - minX + 1) * (maxY - minY + 1);
+        if (need > MaxCells)
+            throw new InvalidOperationException(
+                $"The tile layer would grow to {maxX - minX + 1}x{maxY - minY + 1} cells, more than TileGrid.MaxCells ({MaxCells}); paint closer to the existing tiles.");
+        // With slack when it fits under the cap; exactly what is needed otherwise.
+        long sx0 = minX - left, sy0 = minY - top, sx1 = maxX + right, sy1 = maxY + bottom;
+        if ((sx1 - sx0 + 1) * (sy1 - sy0 + 1) > MaxCells || sx0 < int.MinValue || sy0 < int.MinValue || sx1 > int.MaxValue || sy1 > int.MaxValue)
+            (sx0, sy0, sx1, sy1) = (minX, minY, maxX, maxY);
+        Resize(new TileCoord((int)sx0, (int)sy0), (int)(sx1 - sx0 + 1), (int)(sy1 - sy0 + 1));
     }
 
     /// <summary>
     /// Changes the bounds to <paramref name="width"/> × <paramref name="height"/> cells from <paramref name="origin"/>,
     /// keeping the cells that stay inside (in map coordinates) and dropping the rest.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">A size is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A size is negative, or the grid would hold more than <see cref="MaxCells"/> cells.</exception>
     public void Resize(TileCoord origin, int width, int height)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(width);
         ArgumentOutOfRangeException.ThrowIfNegative(height);
         if (width == 0 || height == 0) width = height = 0;
+        if ((long)width * height > MaxCells)
+            throw new ArgumentOutOfRangeException(nameof(width), $"{width}x{height} cells is more than TileGrid.MaxCells ({MaxCells}).");
         var cells = new TileCell[width * height];
         for (var y = 0; y < Height; y++)
         {
@@ -343,14 +377,15 @@ public sealed class TileGridConverter : SceneValueConverter<TileGrid?>
         if (json.ValueKind == JsonValueKind.Null) return new TileGrid();
         if (json.ValueKind != JsonValueKind.Object) throw new FormatException("A tile grid is an object with \"size\" and \"rows\".");
         var origin = default(TileCoord);
-        if (json.TryGetProperty("origin", out var o)) origin = new TileCoord(o[0].GetInt32(), o[1].GetInt32());
-        int w = 0, h = 0;
-        if (json.TryGetProperty("size", out var s))
+        if (json.TryGetProperty("origin", out var o))
         {
-            w = s[0].GetInt32();
-            h = s[1].GetInt32();
+            var (ox, oy) = Pair(o, "origin");
+            origin = new TileCoord(ox, oy);
         }
-        if (w < 0 || h < 0 || (long)w * h > 64L * 1024 * 1024) throw new FormatException($"Bad tile grid size {w}x{h}.");
+        int w = 0, h = 0;
+        if (json.TryGetProperty("size", out var s)) (w, h) = Pair(s, "size");
+        if (w < 0 || h < 0 || (long)w * h > TileGrid.MaxCells)
+            throw new FormatException($"Bad tile grid size {w}x{h} (at most TileGrid.MaxCells = {TileGrid.MaxCells} cells).");
         var grid = new TileGrid(w, h, origin);
         if (json.TryGetProperty("rows", out var rows))
         {
@@ -364,4 +399,14 @@ public sealed class TileGridConverter : SceneValueConverter<TileGrid?>
 
     /// <inheritdoc />
     public override TileGrid? Copy(TileGrid? value) => value?.Clone();
+
+    /// <summary>Reads <c>[a, b]</c> (two integers).</summary>
+    /// <exception cref="JsonException">It isn't an array of exactly two integers.</exception>
+    private static (int A, int B) Pair(JsonElement value, string name)
+    {
+        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2
+            || !value[0].TryGetInt32(out var a) || !value[1].TryGetInt32(out var b))
+            throw new JsonException($"A tile grid's \"{name}\" must be an array of two integers, like [10, 4]; it is {value.GetRawText()}.");
+        return (a, b);
+    }
 }

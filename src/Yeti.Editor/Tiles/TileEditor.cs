@@ -159,39 +159,49 @@ internal sealed class TileEditor : IEditorGizmo
         var hovered = view.Hovered;
         var clicked = hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left);
         var released = ImGui.IsMouseReleased(ImGuiMouseButton.Left);
-        switch (Tool)
+        string? refused = null;
+        try
         {
-            case TileTool.Paint or TileTool.Erase:
-                if (clicked)
-                {
-                    BeginStroke(target, map);
-                    Brush(grid, hover, hover);
-                }
-                else if (_stroking && hover != _last) Brush(grid, _last, hover);
-                _last = hover;
-                break;
-            case TileTool.Rect:
-                if (clicked)
-                {
-                    BeginStroke(target, map);
-                    _anchor = hover;
-                }
-                else if (_stroking && released)
-                    RectFill(grid, _anchor, hover);
-                break;
-            case TileTool.Fill:
-                if (clicked)
-                {
-                    BeginStroke(target, map);
-                    FloodFill(ctx, grid, hover);
-                }
-                break;
-            case TileTool.Pick:
-                if (clicked) _anchor = hover;
-                else if (released && hovered) PickFrom(grid, _anchor, hover);
-                break;
+            switch (Tool)
+            {
+                case TileTool.Paint or TileTool.Erase:
+                    if (clicked)
+                    {
+                        BeginStroke(target, map);
+                        Brush(grid, hover, hover);
+                    }
+                    else if (_stroking && hover != _last) Brush(grid, _last, hover);
+                    _last = hover;
+                    break;
+                case TileTool.Rect:
+                    if (clicked)
+                    {
+                        BeginStroke(target, map);
+                        _anchor = hover;
+                    }
+                    else if (_stroking && released)
+                        RectFill(grid, _anchor, hover);
+                    break;
+                case TileTool.Fill:
+                    if (clicked)
+                    {
+                        BeginStroke(target, map);
+                        FloodFill(ctx, grid, hover);
+                    }
+                    break;
+                case TileTool.Pick:
+                    if (clicked) _anchor = hover;
+                    else if (released && hovered) PickFrom(grid, _anchor, hover);
+                    break;
+            }
+        }
+        catch (InvalidOperationException e)
+        {
+            // TileGrid.MaxCells: the layer would grow too large. Refuse this paint; the stroke keeps what it did so far.
+            refused = e.Message;
         }
         if (_stroking && released) EndStroke(ctx);
+        if (refused != null) ctx.SetStatus("Paint refused: " + refused);
     }
 
     // ---------------------------------------------------------------- strokes
