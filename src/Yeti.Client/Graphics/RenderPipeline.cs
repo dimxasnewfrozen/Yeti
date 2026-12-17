@@ -229,8 +229,11 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     }
 }
 
-/// <summary>Replays <see cref="Draw.Screen"/> in <see cref="Phase.RenderUI"/>.</summary>
+/// <summary>Replays <see cref="Draw.Screen"/> in <see cref="Phase.RenderUI"/>, unless <see cref="Draw.SuppressScreen"/> is set.</summary>
 internal sealed class ScreenDrawSystem(Draw draw) : GameSystem
 {
-    protected override void OnUpdate() => draw.Screen.Execute();
+    protected override void OnUpdate()
+    {
+        if (!draw.SuppressScreen) draw.Screen.Execute();
+    }
 }

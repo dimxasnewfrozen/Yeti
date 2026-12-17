@@ -15,6 +15,15 @@ namespace Yeti.Physics2D;
 /// systems can take them through their constructors.
 /// </para>
 /// <para>
+/// <b>Restores:</b> on <see cref="App.WorldRestored"/> (an editor Stop or undo) bodies are created, updated and removed
+/// to match the components at once, without stepping, so raycasts and overlaps made in the same frame see them.
+/// </para>
+/// <para>
+/// <b>Scene settings:</b> while the active scene's <see cref="Scenes.SceneSettings.Gravity2D"/> is set, it replaces the
+/// gravity (applied in <see cref="Phase.First"/> when it changes); when it goes back to null, or the scene changes to
+/// one without it, the configured <c>Gravity</c> is restored.
+/// </para>
+/// <para>
 /// Dynamic bodies should be root entities. Static and kinematic bodies may be children: they follow their
 /// parent's current world pose. Enable interpolation on dynamic bodies
 /// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
@@ -54,6 +63,13 @@ public sealed class Physics2DPlugin : IPlugin
         var events = app.Resources.Insert(new CollisionEvents2D());
         var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, _config, events));
         app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics), SystemOrder.Physics);
+        app.WorldRestored += _ =>
+        {
+            physics.SyncBodies(); // bodies match a restored world before the next step
+            events.Clear(); // events from before the restore name entities that may be gone
+        };
+        if (app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var settings))
+            app.AddSystem(Phase.First, new SceneGravity2DSystem(physics, settings, _config.Gravity), SystemOrder.Engine + 200);
         app.OnShutdown(_ => physics.Dispose());
     }
 }
@@ -62,4 +78,26 @@ public sealed class Physics2DPlugin : IPlugin
 internal sealed class Physics2DSystem(PhysicsWorld2D physics) : GameSystem
 {
     protected override void OnUpdate() => physics.Step(Delta);
+}
+
+/// <summary>
+/// Applies <see cref="Scenes.SceneSettings.Gravity2D"/> when that field's effective value changes (not on every
+/// settings change), so gravity set by the game isn't overwritten by unrelated settings edits. Going back to unset
+/// restores the configured gravity.
+/// </summary>
+internal sealed class SceneGravity2DSystem(PhysicsWorld2D physics, Scenes.ActiveSceneSettings settings, System.Numerics.Vector2 configured) : GameSystem
+{
+    private int _version;
+    private System.Numerics.Vector2? _applied;
+
+    protected override void OnUpdate()
+    {
+        if (settings.Version == _version) return;
+        _version = settings.Version;
+        var gravity = settings.HasValue ? settings.Value.Gravity2D : null;
+        if (gravity == _applied) return;
+        if (gravity is { } g) physics.Gravity = g;
+        else physics.Gravity = configured;
+        _applied = gravity;
+    }
 }

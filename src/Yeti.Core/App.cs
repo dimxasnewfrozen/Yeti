@@ -99,6 +99,24 @@ public sealed class App
     /// <summary>True from <see cref="Startup"/> until an exit is requested.</summary>
     public bool IsRunning { get; private set; }
 
+    /// <summary>
+    /// Raised by <see cref="NotifyWorldRestored"/>: entities were deleted and recreated outside the normal frame (an
+    /// editor's Stop or undo, a save loaded mid-frame), so engine state mirrored from components is stale.
+    /// </summary>
+    /// <remarks>
+    /// Plugins that mirror entities into a backend subscribe to it and bring that mirror up to date at once, without
+    /// advancing anything: the physics plugins create, update and remove bodies to match the components (no simulation
+    /// step, no collision events), so queries such as raycasts made later in the same frame see the restored world.
+    /// </remarks>
+    public event Action<App>? WorldRestored;
+
+    /// <summary>
+    /// Tells plugins that the world's entities were restored or replaced in bulk (see <see cref="WorldRestored"/>). Call
+    /// it after recreating entities outside the normal update, e.g. after restoring a snapshot. Cheap when nothing
+    /// subscribes; safe to call more than once.
+    /// </summary>
+    public void NotifyWorldRestored() => WorldRestored?.Invoke(this);
+
     /// <summary>Adds a plugin, ignoring repeats of the same type.</summary>
     public App AddPlugin<T>() where T : IPlugin, new() => AddPlugin(new T());
 

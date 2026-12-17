@@ -48,6 +48,12 @@ public sealed class Window
         }
     }
 
+    /// <summary>
+    /// The active scene's <see cref="Scenes.SceneSettings.ClearColor"/>, which replaces <c>WindowConfig.ClearColor</c>
+    /// as the frame's background while set. Written by the scene settings system.
+    /// </summary>
+    internal Color? SceneClearColor { get; set; }
+
     /// <summary>Whether the window has keyboard focus.</summary>
     public bool IsFocused { get; private set; } = true;
 

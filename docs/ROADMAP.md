@@ -112,7 +112,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Rebuild physics bodies immediately on Stop
 - [ ] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards` (failed once with "2.68 ticks off"): fix in the testing milestone
 
-## M7: Game essentials ✅ (branch `m7-game-essentials`, awaiting merge approval)
+## M7: Game essentials ✅ (merged 2026-12-16)
 - [x] Scene manager: async single and additive loads, fade transitions, `Persistent`, unload, events; waits for scene assets; editor Play/Stop aware (core; D-027/D-028)
 - [x] Timers, tweens with easing, coroutines; save games with migration; settings (core)
 - [x] Audio (`AudioPlayer`, sounds and music, buses, spatial sources, crossfade, silent fallback); window settings; VSync fallback cap (client)
@@ -127,8 +127,17 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Coroutines waiting on tweens (`Wait.ForTween`)
 - [ ] Check your NVIDIA "Vertical sync" setting (the driver ignores vsync on the dev machine; Yeti now caps at the refresh rate)
 
-## M8: Level editing
-- Drag prefabs from the asset browser into the scene, grid and snap placement, multi-select, copy/paste, align and distribute, scene-level settings (gravity, lighting, default camera), hiding the game's `Draw.Screen` in edit mode, UI layout editing
+## M8: Level editing ✅ (branch `m8-level-editing`, awaiting merge approval)
+- [x] `SceneSettings` applied by the engine (gravity, clear colour, ambient light and fog, default camera), each value re-applied only when it changes (core, physics, client; D-029)
+- [x] Grid with absolute snapping, prefab placement (surface hit in 3D), multi-select with box select and group gizmos, copy/paste through the clipboard, align/distribute (tools)
+- [x] Scene Settings panel, UI layout editing (rect gizmo, anchor presets), hide HUD, mesh-triangle 3D picking, `App.WorldRestored` physics sync (tools, core, physics)
+- [x] Review pass and fixes: multi-root undo references, paste lifetime, remapping references from outside the restored set, clipboard caps (qa → tools)
+
+**M8 follow-ups (not blocking):**
+- [ ] Human check: F2 in Sandbox3D (drag `ball.scene.json` in, box-select, Ctrl+C/V, Align) and in Platformer (select and resize a menu button, anchor presets)
+- [ ] A window-size flag for the samples, to try UI editing at a non-unit `ScaleWithScreen` scale
+- [ ] Moving UI elements inside a `UiStack` has no effect (the stack controls their position); show a hint
+- [ ] Physics2D: changing gravity doesn't wake sleeping Box2D bodies
 
 ## M9: Rendering and effects
 - Particles, render-to-texture and camera targets, post-processing (bloom, tone mapping, color grading), shadows, skeletal animation (glTF)

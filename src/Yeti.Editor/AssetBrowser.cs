@@ -5,8 +5,8 @@ namespace Yeti.Editor;
 
 /// <summary>
 /// The files under <see cref="AssetServer.Root"/> as a folder tree, with a filter. Rescanned on Refresh, after a hot
-/// reload event or a scene save; never per frame. Drag a file onto an asset field in the inspector to assign it;
-/// double-click a scene to open it.
+/// reload event or a scene save; never per frame. Drag a file onto an asset field in the inspector to assign it, or a
+/// scene, prefab or (2D) texture into the viewport to place it (<see cref="Placement"/>); double-click a scene to open it.
 /// </summary>
 internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
 {
@@ -76,7 +76,8 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
         ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.SpanAvailWidth);
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip(file.Kind == "Scene" ? $"{file.Path}  (double-click to open)" : file.Path);
+            ImGui.SetTooltip(file.Kind == "Scene" ? $"{file.Path}  (double-click to open; drag into the view to place)"
+                : file.Kind == "Prefab" ? $"{file.Path}  (drag into the view to place)" : file.Path);
             if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && file.Kind == "Scene") openScene(file.Path);
         }
         if (ImGui.BeginDragDropSource())
@@ -131,6 +132,7 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
     private static string KindOf(string fileName)
     {
         var name = fileName.ToLowerInvariant();
+        if (name.EndsWith(".prefab.json")) return "Prefab";
         if (name.EndsWith(".scene.json") || name.EndsWith(".scene")) return "Scene";
         return Path.GetExtension(name) switch
         {

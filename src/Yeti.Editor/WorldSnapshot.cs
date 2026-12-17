@@ -22,6 +22,7 @@ internal sealed class WorldSnapshot
     private readonly List<Item> _items = [];
     private readonly Dictionary<Entity, int> _index = new();
     private readonly List<Entity> _entities = [];
+    private readonly List<int> _rootIndices = [];
 
     private sealed class Item
     {
@@ -40,6 +41,9 @@ internal sealed class WorldSnapshot
     /// <summary>The captured entities (their handles at capture time), by snapshot index.</summary>
     public IReadOnlyList<Entity> Entities => _entities;
 
+    /// <summary>The snapshot indices of the top-level entities, in capture order.</summary>
+    public IReadOnlyList<int> RootIndices => _rootIndices;
+
     /// <summary>Copies <paramref name="roots"/> with their subtrees, parents before children.</summary>
     public static WorldSnapshot Capture(ReadOnlySpan<Entity> roots)
     {
@@ -49,6 +53,7 @@ internal sealed class WorldSnapshot
         {
             if (!root.IsAlive || snapshot._index.ContainsKey(root)) continue;
             snapshot.RootCount++;
+            snapshot._rootIndices.Add(snapshot._items.Count);
             stack.Push((root, -1));
             while (stack.Count > 0)
             {
@@ -84,7 +89,15 @@ internal sealed class WorldSnapshot
     /// Creates a copy of the snapshot's entities in <paramref name="world"/> and returns them by snapshot index.
     /// Top-level entities become children of <paramref name="parent"/> if it is alive.
     /// </summary>
-    public Entity[] Restore(World world, Entity parent = default)
+    public Entity[] Restore(World world, Entity parent = default) => Restore(world, parent, null);
+
+    /// <summary>
+    /// Like <see cref="Restore(World, Entity)"/>, but each top-level entity goes under its own parent:
+    /// <paramref name="rootParents"/>[k] for the k-th root (<see cref="RootIndices"/>), if alive.
+    /// </summary>
+    public Entity[] Restore(World world, IReadOnlyList<Entity> rootParents) => Restore(world, default, rootParents);
+
+    private Entity[] Restore(World world, Entity parent, IReadOnlyList<Entity>? rootParents)
     {
         var created = new Entity[_items.Count];
         for (var i = 0; i < _items.Count; i++)
@@ -118,9 +131,47 @@ internal sealed class WorldSnapshot
         {
             var p = _items[i].ParentIndex;
             if (p >= 0) created[p].AddChild(created[i]);
-            else if (parent.IsAlive) parent.AddChild(created[i]);
+            else if (rootParents == null) { if (parent.IsAlive) parent.AddChild(created[i]); }
         }
+        if (rootParents != null)
+            for (var k = 0; k < _rootIndices.Count && k < rootParents.Count; k++)
+                if (rootParents[k].IsAlive) rootParents[k].AddChild(created[_rootIndices[k]]);
         return created;
+    }
+
+    /// <summary>
+    /// Points <see cref="Entity"/> fields anywhere in <paramref name="world"/> that name a key of <paramref name="map"/>
+    /// at its value: after a restore recreated entities under new ids, references from outside the restored set (a
+    /// <see cref="SceneSettings.DefaultCamera"/>, a follow target) follow them. Only archetypes with a component that
+    /// has <see cref="Entity"/> fields are visited. Returns how many fields changed.
+    /// </summary>
+    public static int RemapReferences(World world, IReadOnlyDictionary<Entity, Entity> map)
+    {
+        if (map.Count == 0) return 0;
+        var changed = 0;
+        foreach (var archetype in world.Store.Archetypes)
+        {
+            if (archetype.Count == 0) continue;
+            foreach (var type in archetype.ComponentTypes)
+            {
+                var paths = EntityFields.Of(type.Type);
+                if (paths.Length == 0 || ComponentInfo.For(type.Type) is not { IsTag: false } info) continue;
+                foreach (var handle in archetype.Entities)
+                {
+                    var box = info.Meta.Get!(handle);
+                    var dirty = false;
+                    foreach (var path in paths)
+                    {
+                        if (!map.TryGetValue(ReadPath(box, path), out var now)) continue;
+                        SceneSchema.SetPath(box, path, 0, now);
+                        dirty = true;
+                        changed++;
+                    }
+                    if (dirty) info.Meta.Set!(handle, box);
+                }
+            }
+        }
+        return changed;
     }
 
     private static Entity ReadPath(object box, FieldInfo[] path)

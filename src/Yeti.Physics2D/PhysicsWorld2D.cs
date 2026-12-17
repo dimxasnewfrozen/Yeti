@@ -265,6 +265,35 @@ public sealed class PhysicsWorld2D : IDisposable
     {
         if (_disposed) return;
         _events.Clear();
+        SyncBodies();
+
+        // 3: step.
+        b2World_Step(_worldId, dt, _subSteps);
+
+        // 4: write moving bodies back.
+        for (var i = 0; i < _recordCount; i++)
+        {
+            ref var rec = ref _records[i];
+            if (rec.RigidBody.Type == BodyType2D.Static) continue;
+            WriteBack(ref rec);
+        }
+
+        // 5: events.
+        CollectEvents();
+        for (var i = 0; i < _retiredShapes.Count; i++)
+            _entityByShape.Remove(_retiredShapes[i]);
+        _retiredShapes.Clear();
+    }
+
+    /// <summary>
+    /// Brings the backend in line with the components without stepping: creates bodies for new entities, applies changed
+    /// settings and edited transforms, and removes bodies whose entity is gone. The first part of every step; also run
+    /// on <see cref="App.WorldRestored"/> (an editor Stop or undo), so queries made before the next step see the
+    /// restored bodies.
+    /// </summary>
+    internal void SyncBodies()
+    {
+        if (_disposed) return;
         _stamp++;
 
         // 1 + 2: create bodies, apply changed settings, push edited transforms.
@@ -300,23 +329,6 @@ public sealed class PhysicsWorld2D : IDisposable
             if (_records[i].Stamp != _stamp)
                 RemoveRecordAt(i);
         }
-
-        // 3: step.
-        b2World_Step(_worldId, dt, _subSteps);
-
-        // 4: write moving bodies back.
-        for (var i = 0; i < _recordCount; i++)
-        {
-            ref var rec = ref _records[i];
-            if (rec.RigidBody.Type == BodyType2D.Static) continue;
-            WriteBack(ref rec);
-        }
-
-        // 5: events.
-        CollectEvents();
-        for (var i = 0; i < _retiredShapes.Count; i++)
-            _entityByShape.Remove(_retiredShapes[i]);
-        _retiredShapes.Clear();
     }
 
     private int FindRecord(Entity entity)

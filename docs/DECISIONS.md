@@ -182,7 +182,7 @@ The human asked that only authorized clients can connect and that traffic is pro
   - **Networked apps** (with a `NetClient` or `NetServer`): Play/Stop is disabled, replicated entities are read-only, and edit mode doesn't pause, so the connection keeps running.
   - Edit view captures keyboard, mouse **and gamepads** (`InputDevices.GamepadCapturedByUI`).
   - Asset-field undo commands hold their own references until they leave the stack.
-- **Known limits:** gizmo snapping applies to the change, not the absolute value; 2D rotation is mirrored under a mirrored parent; 3D picking uses bounding spheres; physics bodies are stale for one step after Stop; editor labels allocate. `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
+- **Known limits:** 2D rotation is mirrored under a mirrored parent; editor labels allocate. (Fixed in M8: snapping is absolute, D-029; 3D picking hits mesh triangles; physics bodies are rebuilt at once on Stop and undo through `App.NotifyWorldRestored`.) `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
 - **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
 
 **D-026: Roadmap reprioritised for making games** (2026-12-16)
@@ -244,3 +244,28 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **VSync:** frames are capped at the monitor's refresh rate as a fallback. On the dev machine the driver ignores vsync, as a bare-raylib test with no Yeti code confirmed.
   - **Timers:** `Every` fires at most 4 times per frame when catching up.
   - **Cancellation:** a cancelled scene load raises `Failed` with "Cancelled".
+
+**D-029: Scene settings and level-editing model** (2026-12-16, M8)
+- **`SceneSettings`** (Core, `Yeti.Scenes`) is one plain-data component per scene. Its nullable fields cover gravity 2D/3D, clear colour, ambient light, fog and a default camera. Engine plugins apply whichever values are set when the scene becomes active (the active Single scene wins), and unset values leave current settings alone. Physics and the client each apply their own part.
+- **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits mesh or model triangles, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the human declined links and overrides).
+- **Copy/paste:** copies go onto the system clipboard as scene JSON, through the same writer and reader as scenes, so they work between scenes and editor sessions.
+- **Grid snapping** is absolute: positions snap to multiples of the step, not by the step relative to where the drag started.
+- **Controls** (edit view):
+
+  | Input | Action |
+  |---|---|
+  | Click | Select the entity under the cursor (game UI first, then the world); clicking a member of a multi-selection makes it active |
+  | Ctrl-click | Toggle the entity in the selection |
+  | Shift-click | Add the entity to the selection |
+  | Box drag (press on empty space) | Select every entity inside; with Ctrl or Shift, add to the selection |
+  | Ctrl while dragging (gizmo, UI rect, placement) | Flip snapping for that drag |
+  | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste through the system clipboard (paste offsets the originals by one grid step) |
+  | Ctrl+Shift+V | Paste centred on the cursor |
+  | Ctrl+D | Duplicate |
+  | Delete | Delete the selection |
+- **Review notes (M8):**
+  - **Settings application:** `ActiveSceneSettings` picks the active scene's settings; each setting is re-applied only when its own value changes, so values a game set at runtime aren't overwritten by unrelated edits.
+  - **Placing and pasting:** placed and pasted `SceneSettings` are stripped. Paste is capped at 4 MB of text and 20,000 entities.
+  - **Undo across roots:** multi-root paste, delete and duplicate are single commands, so references between roots survive undo and redo. References from outside a restored set are remapped too.
+  - **Physics sync:** `App.WorldRestored` / `NotifyWorldRestored()` lets physics rebuild bodies without stepping. The editor fires it after Stop, undo, redo and each recorded edit.
+  - **Scaling a multi-selection** uses the group's axes, approximated with rotation and scale where an exact result would need shear.

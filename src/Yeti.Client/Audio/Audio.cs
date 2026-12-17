@@ -61,8 +61,11 @@ public sealed class AudioPlayer
     private Vector3 _listenerPos;
     private Vector3 _listenerRight = Vector3.UnitX;
 
-    internal AudioPlayer(World world, Time time, AssetServer assets)
+    private readonly Scenes.ActiveSceneSettings? _sceneSettings;
+
+    internal AudioPlayer(World world, Time time, AssetServer assets, Scenes.ActiveSceneSettings? sceneSettings = null)
     {
+        _sceneSettings = sceneSettings;
         _world = world;
         _time = time;
         _assets = assets;
@@ -770,6 +773,17 @@ public sealed class AudioPlayer
             SetListener(chunk.Span1[0].Value, chunk.Entities[0].Has<Transform3D>());
             return;
         }
+        // The active scene's default camera, if it is a live camera.
+        if (_sceneSettings is { HasValue: true } settings && settings.Value.DefaultCamera is { IsAlive: true } scene
+            && scene.TryGet<RenderMatrix>(out var sceneMat))
+        {
+            var is3D = scene.Has<Camera3D>();
+            if (is3D || scene.Has<Camera2D>())
+            {
+                SetListener(sceneMat.Value, is3D);
+                return;
+            }
+        }
         var bestOrder = int.MaxValue;
         foreach (var chunk in _camera3D.Chunks)
         {
@@ -894,7 +908,8 @@ internal sealed class AudioPlugin : IPlugin
     public void Build(App app)
     {
         var assets = app.Resources.Get<AssetServer>();
-        var audio = app.Resources.Insert(new AudioPlayer(app.World, app.Time, assets));
+        var audio = app.Resources.Insert(new AudioPlayer(app.World, app.Time, assets,
+            app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings) ? sceneSettings : null));
         var sounds = app.Resources.Insert(new Sounds(assets, audio));
         var musics = app.Resources.Insert(new Musics(assets, audio));
         app.OnStartup(a => a.AddSystem(Phase.PostUpdate, new AudioSystem(audio), SystemOrder.Final));

@@ -124,14 +124,22 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
         return new Scene(path, version, entities, _assets.ToArray());
     }
 
+    /// <summary>Throws if a parent chain loops. Linear: each entity is walked once, by colouring (0 new, 1 on the current path, 2 known acyclic).</summary>
     private void CheckNoCycles(SceneEntity[] entities)
     {
+        var state = new byte[entities.Length];
         for (var i = 0; i < entities.Length; i++)
         {
-            var steps = 0;
-            for (var p = entities[i].ParentIndex; p >= 0; p = entities[p].ParentIndex)
-                if (++steps > entities.Length)
-                    throw new InvalidDataException($"{path}: entity {entities[i].LocalId} is its own ancestor.");
+            if (state[i] != 0) continue;
+            var p = i;
+            while (p >= 0 && state[p] == 0)
+            {
+                state[p] = 1;
+                p = entities[p].ParentIndex;
+            }
+            if (p >= 0 && state[p] == 1)
+                throw new InvalidDataException($"{path}: entity {entities[p].LocalId} is its own ancestor.");
+            for (p = i; p >= 0 && state[p] == 1; p = entities[p].ParentIndex) state[p] = 2;
         }
     }
 

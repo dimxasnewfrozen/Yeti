@@ -14,17 +14,29 @@ public sealed class EditorConfig
     /// <summary>The scene path the toolbar's Open/Save box starts with, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
     public string ScenePath { get; init; } = "editor.scene.json";
 
-    /// <summary>Gizmo move snapping (hold Ctrl) for 2D scenes, in world units (pixels). Default 8.</summary>
+    /// <summary>
+    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute (D-029): positions
+    /// land on multiples of the step. The toolbar's Grid menu changes it at runtime.
+    /// </summary>
     public float SnapMove2D { get; init; } = 8f;
 
-    /// <summary>Gizmo move snapping (hold Ctrl) for 3D scenes, in world units. Default 0.25.</summary>
+    /// <summary>The 3D grid step and position snap, in world units. Default 0.25.</summary>
     public float SnapMove3D { get; init; } = 0.25f;
 
-    /// <summary>Gizmo rotation snapping (hold Ctrl), in degrees. Default 15.</summary>
+    /// <summary>Rotation snap, in degrees: rotations land on multiples of it. Default 15.</summary>
     public float SnapAngleDegrees { get; init; } = 15f;
 
-    /// <summary>Gizmo scale snapping (hold Ctrl). Default 0.1.</summary>
+    /// <summary>Scale snap: scales land on multiples of it. Default 0.1.</summary>
     public float SnapScale { get; init; } = 0.1f;
+
+    /// <summary>Whether the edit view starts with the grid shown (toolbar toggle). Default true.</summary>
+    public bool ShowGrid { get; init; } = true;
+
+    /// <summary>
+    /// Whether snapping starts on (toolbar toggle). Default false. Holding Ctrl while dragging a gizmo or placing a
+    /// prefab inverts it for that drag.
+    /// </summary>
+    public bool Snap { get; init; }
 }
 
 /// <summary>
@@ -41,7 +53,13 @@ public sealed class EditorConfig
 /// </para>
 /// <para>
 /// While editing (edit mode, game not running), the scene is drawn through an editor camera, left-click selects the entity
-/// under the cursor, and W/E/R switch the move/rotate/scale gizmo; game input actions don't fire at all. Ctrl+Z and
+/// under the cursor, and W/E/R switch the move/rotate/scale gizmo; game input actions don't fire at all. Level editing
+/// (D-029): a grid with absolute snapping (toolbar toggles; Ctrl while dragging a gizmo inverts snapping), prefabs
+/// dragged from the asset browser into the view, multi-select (Ctrl-click toggles, Shift-click adds, drag on empty
+/// space for a box), Ctrl+C/X/V through the system clipboard, and align/distribute. The Scene Settings tab edits the effective
+/// <see cref="SceneSettings"/>. Game UI canvases stay visible and editable in the edit view (click to select, drag to
+/// move, handles to resize, anchor presets in the inspector), while the game's <c>Draw.Screen</c> drawing is hidden
+/// (toolbar "Hide HUD"). 3D picking and prefab drops hit mesh triangles. Ctrl+Z and
 /// Ctrl+Y (or Ctrl+Shift+Z) undo and redo edits; Play, Stop and opening a scene clear the history, and edits made while
 /// playing aren't recorded (Stop discards them). The editor's shortcuts apply only in the edit view or while an editor
 /// window has focus. In a networked app (a <c>NetClient</c> or <c>NetServer</c> resource) Play/Stop are off and
@@ -76,14 +94,29 @@ public sealed class EditorPlugin : IPlugin
         // Hidden check: --editor-undotest moves the selection through the command stack, undoes, redoes, and exits.
         var undotest = Array.IndexOf(args, "--editor-undotest") >= 0;
 
-        var state = app.Resources.Insert(new EditorState(app, Config.ScenePath));
+        // Hidden check: --editor-leveltest places a prefab, multi-selects, moves with snapping, aligns, copies, pastes,
+        // undoes and redoes (logging positions), saves editor-leveltest.png and exits.
+        var leveltest = Array.IndexOf(args, "--editor-leveltest") >= 0;
+
+        // Hidden check: --editor-m8test creates scene settings and undoes, resizes a UI button and undoes, picks a box
+        // behind a bigger sphere's bounds (3D), and raycasts physics right after Stop; saves screenshots and exits.
+        var m8test = Array.IndexOf(args, "--editor-m8test") >= 0;
+
+        // Hidden check: --editor-reftest checks that references between roots survive paste, multi-delete and
+        // duplicate with undo/redo, and that undoing the default camera's delete revives SceneSettings.DefaultCamera.
+        var reftest = Array.IndexOf(args, "--editor-reftest") >= 0;
+
+        var state = app.Resources.Insert(new EditorState(app, Config));
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
-            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest));
-            if (startInEditMode || playtest != null || undotest) state.EditMode = true;
+            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest, leveltest, m8test, reftest));
+            if (startInEditMode || playtest != null || undotest || leveltest || m8test || reftest) state.EditMode = true;
         });
+        // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
+        Graphics.Draw? draw = null;
+        app.AddSystem(Phase.Update, new Systems.ActionSystem(() => state.Grid.Record3D(draw ??= app.Resources.Get<Graphics.Draw>())), SystemOrder.Late);
     }
 }
 
@@ -101,8 +134,9 @@ public sealed class EditorPlugin : IPlugin
 /// <para>
 /// The snapshot holds every component, including <c>[Transient]</c> ones, and every tag; entity references inside it are
 /// remapped, and asset handles are kept as they are. Entities the engine made (tile-map layers, cameras, physics bodies)
-/// are ordinary entities and are restored like the rest; physics bodies are rebuilt from their components on the next
-/// step. <b>Not restored:</b> resources (scores, level data, handles a game stored to entities, which point at deleted
+/// are ordinary entities and are restored like the rest; Stop (and every undo or redo) calls
+/// <see cref="App.NotifyWorldRestored"/>, so the physics plugins rebuild their bodies at once, before the next query.
+/// <b>Not restored:</b> resources (scores, level data, handles a game stored to entities, which point at deleted
 /// entities after Stop: look entities up with queries instead), and state outside components, such as physics
 /// velocities and contacts, playing sounds and loaded assets. Restored entities get new ids.
 /// </para>
@@ -117,12 +151,17 @@ public sealed class EditorState
     private bool _editMode;
     private bool _pausedByEditor;
 
-    internal EditorState(App app, string scenePath)
+    internal EditorState(App app, EditorConfig config)
     {
         _app = app;
         _log = app.CreateLogger<EditorState>();
-        ScenePath = scenePath;
+        ScenePath = config.ScenePath;
+        Grid = new GridSettings(config);
+        Undo.Restored = app.NotifyWorldRestored; // undo may recreate entities: physics bodies follow at once
     }
+
+    /// <summary>Grid display and snapping (toolbar toggles and steps).</summary>
+    internal GridSettings Grid { get; }
 
     /// <summary>The undo history. Cleared by Play, Stop and opening a scene; nothing is recorded while playing.</summary>
     internal UndoStack Undo { get; } = new();
@@ -205,8 +244,95 @@ public sealed class EditorState
     /// <summary>True between <see cref="Play"/> and <see cref="Stop"/>: a snapshot of the edited world exists.</summary>
     public bool IsPlaying => _snapshot != null;
 
-    /// <summary>The entity the inspector shows, or the null entity.</summary>
-    public Entity Selected { get; set; }
+    /// <summary>
+    /// The active entity: the one the inspector shows and the gizmo's pivot in Active mode, or the null entity. Setting
+    /// it selects only that entity (the null entity clears the selection).
+    /// </summary>
+    public Entity Selected
+    {
+        get => _active;
+        set
+        {
+            _selection.Clear();
+            _selected.Clear();
+            _active = value;
+            if (value == default) return;
+            _selection.Add(value);
+            _selected.Add(value);
+        }
+    }
+
+    private Entity _active;
+    private readonly List<Entity> _selection = [];
+    private readonly HashSet<Entity> _selected = [];
+
+    /// <summary>Every selected entity, in the order selected (the active one included).</summary>
+    internal IReadOnlyList<Entity> Selection => _selection;
+
+    internal bool IsSelected(Entity entity) => _selected.Contains(entity);
+
+    /// <summary>Adds <paramref name="entity"/> to the selection and makes it active.</summary>
+    internal void AddToSelection(Entity entity)
+    {
+        if (!entity.IsAlive) return;
+        if (_selected.Add(entity)) _selection.Add(entity);
+        _active = entity;
+    }
+
+    /// <summary>Ctrl-click: removes a selected entity (the newest remaining one becomes active), or adds it.</summary>
+    internal void ToggleSelection(Entity entity)
+    {
+        if (!_selected.Remove(entity))
+        {
+            AddToSelection(entity);
+            return;
+        }
+        _selection.Remove(entity);
+        if (_active == entity) _active = _selection.Count > 0 ? _selection[^1] : default;
+    }
+
+    /// <summary>Replaces the selection; <paramref name="active"/> (if alive) becomes active, else the last one.</summary>
+    internal void SetSelection(IReadOnlyList<Entity> entities, Entity active = default)
+    {
+        Selected = default;
+        foreach (var e in entities) AddToSelection(e);
+        if (active.IsAlive && _selected.Contains(active)) _active = active;
+    }
+
+    /// <summary>Follows entities recreated by undo/redo and drops dead ones. Once per frame; allocates nothing.</summary>
+    internal void ResolveSelection(UndoStack undo)
+    {
+        var changed = false;
+        for (var i = _selection.Count - 1; i >= 0; i--)
+        {
+            var now = undo.Resolve(_selection[i]);
+            if (now == _selection[i] && now.IsAlive) continue;
+            changed = true;
+            if (now.IsAlive && !_selected.Contains(now)) _selection[i] = now;
+            else _selection.RemoveAt(i);
+        }
+        var active = undo.Resolve(_active);
+        if (!changed && active == _active && (active == default || active.IsAlive)) return;
+        _selected.Clear();
+        foreach (var e in _selection) _selected.Add(e);
+        _active = active.IsAlive && _selected.Contains(active) ? active : _selection.Count > 0 ? _selection[^1] : default;
+    }
+
+    /// <summary>
+    /// The selected entities that no other selected entity contains, so an edit moves each subtree once; optionally only
+    /// those the editor may change. Fills <paramref name="into"/> (cleared first).
+    /// </summary>
+    internal void RootMost(List<Entity> into, EntityLabels? editableOnly = null)
+    {
+        into.Clear();
+        foreach (var e in _selection)
+        {
+            if (!e.IsAlive || (editableOnly != null && IsReadOnly(e, editableOnly))) continue;
+            var nested = false;
+            for (var p = e.Parent; p.IsAlive && !nested; p = p.Parent) nested = _selected.Contains(p);
+            if (!nested) into.Add(e);
+        }
+    }
 
     /// <summary>The path in the toolbar's Open/Save box, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
     public string ScenePath { get; set; }
@@ -246,15 +372,21 @@ public sealed class EditorState
         Undo.Clear();
         Undo.Recording = true;
         var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
+        var others = new List<int>();
+        foreach (var e in _selection)
+            if (e.IsAlive && snapshot.IndexOf(e) is >= 0 and var index) others.Add(index);
         DeleteAll(_app.World);
         var created = snapshot.Restore(_app.World);
         // Cancel loads and fades started during play and put the instances (whose SceneMember entities just came
         // back) and the active scene back as they were at Play.
         if (_sceneState is { } sceneState && _app.Resources.TryGet<SceneManager>(out var manager)) manager.RestoreState(sceneState);
         _sceneState = null;
-        Selected = selected >= 0 ? created[selected] : default;
+        Selected = default;
+        foreach (var index in others) AddToSelection(created[index]);
+        if (selected >= 0) AddToSelection(created[selected]);
         _app.Time.Paused = true;
         _pausedByEditor = true;
+        _app.NotifyWorldRestored(); // physics bodies match the restored entities before anything queries them
         _log.LogInformation("Stop: restored {Entities} entities", created.Length);
     }
 
@@ -284,6 +416,7 @@ public sealed class EditorState
         Selected = default;
         _app.Time.Paused = true;
         _pausedByEditor = true;
+        _app.NotifyWorldRestored();
     }
 
     internal static List<Entity> CollectRoots(World world)

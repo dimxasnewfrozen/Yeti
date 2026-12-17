@@ -13,6 +13,9 @@ namespace Yeti.Graphics;
 /// The 3D overloads (<see cref="ScreenRay(Vector2)"/>, <see cref="WorldToScreen(Vector3)"/>) use the main 3D camera: the
 /// <see cref="Camera3D"/> entity with the lowest <see cref="Camera3D.Order"/>, or, when there is none (or it has no
 /// <see cref="RenderMatrix"/> yet, before its first frame), a default <c>new Camera3D()</c> at the origin looking down -Z.</para>
+/// <para>While the active scene's <see cref="Scenes.SceneSettings.DefaultCamera"/> is alive and has a
+/// <see cref="Camera2D"/> (or <see cref="Camera3D"/>) and a <see cref="RenderMatrix"/>, it is the main 2D (or 3D) camera
+/// instead, whatever its order. Render order is not affected.</para>
 /// <para>Conversions use the cameras' <see cref="RenderMatrix"/>, i.e. what was last drawn.</para>
 /// </remarks>
 public sealed class Cameras
@@ -20,10 +23,12 @@ public sealed class Cameras
     private readonly Window _window;
     private readonly Query<Camera2D, RenderMatrix> _query;
     private readonly Query<Camera3D, RenderMatrix> _query3D;
+    private readonly Scenes.ActiveSceneSettings? _settings;
 
-    internal Cameras(World world, Window window)
+    internal Cameras(World world, Window window, Scenes.ActiveSceneSettings? settings = null)
     {
         _window = window;
+        _settings = settings;
         _query = world.Query<Camera2D, RenderMatrix>();
         _query3D = world.Query<Camera3D, RenderMatrix>();
     }
@@ -66,8 +71,15 @@ public sealed class Cameras
         return CameraView.From3D(camera, camera.Get<Camera3D>(), camera.Get<RenderMatrix>().Value, _window.Width, _window.Height);
     }
 
+    /// <summary>The scene's default camera, if it is alive; the null entity otherwise.</summary>
+    private Entity SceneCamera() =>
+        _settings is { HasValue: true } s && s.Value.DefaultCamera.IsAlive ? s.Value.DefaultCamera : default;
+
     private CameraView MainView3D()
     {
+        var scene = SceneCamera();
+        if (scene.IsAlive && scene.TryGet<Camera3D>(out var sceneCam) && scene.TryGet<RenderMatrix>(out var sceneMat))
+            return CameraView.From3D(scene, sceneCam, sceneMat.Value, _window.Width, _window.Height);
         var found = false;
         var best = default(CameraView);
         foreach (var chunk in _query3D.Chunks)
@@ -109,6 +121,9 @@ public sealed class Cameras
 
     private CameraView MainView()
     {
+        var scene = SceneCamera();
+        if (scene.IsAlive && scene.TryGet<Camera2D>(out var sceneCam) && scene.TryGet<RenderMatrix>(out var sceneMat))
+            return CameraView.From(scene, sceneCam, sceneMat.Value, _window.Width, _window.Height);
         var found = false;
         var best = default(CameraView);
         foreach (var chunk in _query.Chunks)

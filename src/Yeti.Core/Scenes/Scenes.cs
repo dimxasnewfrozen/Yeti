@@ -231,7 +231,7 @@ public sealed class Scenes
     }
 
     /// <summary>Creates the scene's entities with their components, references and hierarchy; returns them by scene index.</summary>
-    private static Entity[] Instantiate(Scene data, World world)
+    internal static Entity[] Instantiate(Scene data, World world)
     {
         var entities = data.Entities;
         var created = new Entity[entities.Length];
@@ -299,6 +299,26 @@ public sealed class Scenes
 
     internal Scene Parse(byte[] utf8, string path) => new SceneReader(path, _log, _warnOnce).Read(utf8);
 
+    /// <summary>
+    /// Engine-internal (the editor's clipboard, D-029): writes <paramref name="roots"/> with their subtrees as scene JSON
+    /// in memory, with the same writer and rules as <see cref="Save(World, string, ReadOnlySpan{Entity})"/>.
+    /// </summary>
+    internal byte[] WriteToMemory(ReadOnlySpan<Entity> roots, string displayPath) => new SceneWriter(_assets, _log).Write(roots, displayPath);
+
+    /// <summary>
+    /// Engine-internal (the editor's clipboard, D-029): parses scene JSON that isn't a file and loads the assets it
+    /// names now. The returned scene holds those asset references until <see cref="Scene.ReleaseAssets"/>; spawn it
+    /// with <see cref="Instantiate"/>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The text isn't a valid scene.</exception>
+    /// <exception cref="NotSupportedException">The format version is too new, or a field type is unsupported.</exception>
+    internal Scene ParseFromMemory(byte[] utf8, string displayPath)
+    {
+        var scene = Parse(utf8, displayPath);
+        scene.ResolveAssets(_assets, synchronous: true, _log);
+        return scene;
+    }
+
     private sealed class SceneLoader(Scenes scenes) : IAssetLoader<Scene>
     {
         private static readonly string[] SceneExtensions = [".json", ".scene"];
@@ -318,8 +338,9 @@ public sealed class Scenes
 }
 
 /// <summary>
-/// Adds the <see cref="Scenes"/> and <see cref="SceneManager"/> resources, registers the <see cref="Scene"/> asset
-/// loader, and runs the scene manager in <see cref="Phase.First"/> (right after the asset server). <see cref="App"/>
+/// Adds the <see cref="Scenes"/>, <see cref="SceneManager"/> and <see cref="ActiveSceneSettings"/> resources, registers
+/// the <see cref="Scene"/> asset loader, and runs the scene manager in <see cref="Phase.First"/> (right after the asset
+/// server), followed by the <see cref="ActiveSceneSettings"/> update. <see cref="App"/>
 /// adds it automatically; it is headless and runs on servers.
 /// </summary>
 public sealed class ScenesPlugin : IPlugin
@@ -331,6 +352,13 @@ public sealed class ScenesPlugin : IPlugin
         var scenes = app.Resources.GetOrInsert(() => new Scenes(assets, app.CreateLogger<Scenes>()));
         var manager = app.Resources.GetOrInsert(() => new SceneManager(app.World, scenes, assets, app.Time, app.CreateLogger<SceneManager>()));
         app.AddSystem(Phase.First, new SceneManagerSystem(manager), SystemOrder.Engine + 100);
+        var settings = app.Resources.GetOrInsert(() => new ActiveSceneSettings(app.World, manager, app.CreateLogger<ActiveSceneSettings>()));
+        app.AddSystem(Phase.First, new SceneSettingsSystem(settings), SystemOrder.Engine + 101);
+    }
+
+    private sealed class SceneSettingsSystem(ActiveSceneSettings settings) : GameSystem
+    {
+        protected override void OnUpdate() => settings.Update();
     }
 
     private sealed class SceneManagerSystem(SceneManager manager) : GameSystem
