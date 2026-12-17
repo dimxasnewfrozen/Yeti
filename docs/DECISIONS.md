@@ -363,3 +363,31 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Custom codecs:** `Replicate<T>(NetComponentWriter<T>, NetComponentReader<T>)`.
   - Writers must be canonical: the same value always writes the same bytes.
   - Values are sent whole, and prediction compares them by bytes.
+
+- **Review notes (M10):**
+  - **Predicted systems:** they must be `QuerySystem`s, otherwise `AddPredictedSystem` throws. `IsReplaying` and `ReplayTick` let them skip side effects, such as sounds or particles, while a replay runs.
+  - **Prediction tolerance:** `NetPrecision.Tolerance` can set it per component or per field. It falls back to `PredictionTolerance`.
+  - **Replay hold:** when an entity's server state belongs to a later tick than the replay start, the replay holds that state until it reaches the entity's own tick.
+  - **Acknowledged input tick:** the tick a snapshot acknowledges is the minimum across input types.
+  - **Rate limit:** transports that don't secure sessions themselves get the engine-level connect rate limit (`ConnectRateLimit`, default 5/s, burst 10).
+  - **Reused peer ids:** a connect request whose peer id is still in use is rejected.
+  - **Seal window:** the seal's replay window for `ReliableUnordered` delivery is 65536.
+  - **Own entities:** `NetServer.OwnerAlwaysRelevant` is on by default, so the relevance filter can't hide a client's own entities.
+  - **Host player:** counts toward `MaxClients` and is covered by `DuplicateUserPolicy`.
+
+**D-036: Standalone editor that loads the game's code** (2026-12-17)
+- The human wants a separate Yeti editor executable that developers use to start games from a 2D or 3D template, as with Godot or Unity.
+- **Chosen model:** `YetiEditor.exe` builds the game's gameplay library and loads it into a collectible `AssemblyLoadContext`. After a code change it rebuilds and reloads the library without restarting. Game projects keep the samples' Shared/Client/Server layout.
+- **Rejected:** a hub that only launches each game in its in-game editor. That would be simpler, but the editor would stay inside each game's window.
+- **Kept:** the in-game editor plugin (F2) remains, for debugging a running game.
+- **Order:** the editor and templates come after M11 (extensibility), which they depend on, as M12. Shipping moves to M13 and Testing to M14.
+
+**D-037: Entity scripts on top of the ECS** (2026-12-17, planned for M12)
+- The human wants entities to be scriptable, as in Unity, while following Yeti's standards.
+- **Design, following Stride's `SyncScript`/`AsyncScript`:**
+  - A script is a game class derived from `Yeti.Script`, attached to an entity.
+  - The entity's `Scripts` component stays plain data: script type names and serialized field values. The live script instances are held by a `ScriptRunner` resource, so components never hold references (rule 5).
+  - Ordinary systems drive the script callbacks in the normal phases: Update, FixedUpdate and so on.
+- **Scripts are opt-in.** They add per-entity virtual calls, so they suit gameplay glue. ECS systems remain the recommended path for anything numerous.
+- **Field rules:** the same serialization rules as scenes. Scripts work in the editor's inspector and in hot reload through the game's `AssemblyLoadContext` (D-036).
+- **Servers:** server builds can run scripts too. They must not touch client-only types.

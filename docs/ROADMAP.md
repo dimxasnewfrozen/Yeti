@@ -154,8 +154,8 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 ## M10: Netcode (in progress, branch `m10-netcode`)
 - [x] Client-side prediction and reconciliation (opt-in `Predicted`, game-chosen replay systems), quantized replication (opt-in `NetPrecision`), wire v4 (D-033)
-- [ ] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit, D-034)
-- [ ] Review pass and fixes
+- [x] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit D-034, built D-035)
+- [x] Review pass (3 important, 4 medium, all fixed)
 
 ## M11: Extensibility (general-purpose audit, D-034)
 - [ ] Fonts: any codepoints/ranges (localization)
@@ -170,11 +170,37 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
 - [ ] Move editor self-check flags (`--editor-*test`) out of `src/`
 
-## M12: Shipping
-- `dotnet new` game template, game publishing and asset packaging (per OS), getting-started guide, package publishing
+## M12: Editor app and templates (D-036)
+- [ ] `YetiEditor.exe`, a standalone editor (Windows and Linux) with a project hub: new project from the **2D** or **3D template**, open, and recent projects
+- [ ] Game project layout: a gameplay library (`<Game>.Shared`, the `IPlugin`) plus thin `.Client` and `.Server` runners, which is the samples' layout
+- [ ] The editor builds the game's gameplay library and loads it into a collectible `AssemblyLoadContext`. After a code change it rebuilds and reloads it; world state survives through `WorldSnapshot` and scene JSON
+- [ ] Play in editor, a build and run button for the game's own `.Client`, and build output and errors shown in the editor
+- [ ] `dotnet new yeti-2d` / `yeti-3d` templates (the hub uses the same templates)
+- [ ] Unity-style authoring in the editor app:
+  - create, duplicate and parent entities
+  - add or remove any component (engine or game) from a searchable menu
+  - edit properties in the inspector, including assets by drag and drop
+  - create, open and save scenes and prefabs
+  - create materials and assign shaders (with M11's custom shaders), and edit post-process stacks
+  - asset import and preview
+- [ ] **Scripts** (Stride-style, D-037): a game class derived from `Script`, attached to an entity through a `Scripts` component.
+  - Lifecycle: `OnStart`, `OnUpdate`, `OnFixedUpdate`, `OnDestroy`, collision/trigger callbacks, and coroutines.
+  - The script's public fields are serialized in scenes and shown in the inspector.
+  - Scripts reach the entity, its components and resources through Yeti APIs.
+  - Code reloads after rebuilding, keeping field values.
+  - Scripts are a convenience layer that runs on top of ECS systems; systems stay the high-performance path.
 
-## M13: Testing
+## M13: Shipping
+- Game publishing and asset packaging (per OS), getting-started guide, package publishing
+
+## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
+- **M10 priorities.** None of these paths has tests yet:
+  1. **Reconciliation:** mixed acked ticks in one frame, an entity activated partway through the history, history wrap, owner changes, several input types.
+  2. **Quantized per-field deltas:** angle wrap, nested structs, strings, more than 64 fields, clamping, smallest-three edge cases.
+  3. **Relevance:** leaving and re-entering with lost parts, an acked seq whose view was overwritten, parts that only contain despawns.
+  4. **`MessageSeal` over `LoopbackNetwork`:** tampering, replay, reordering, gaps beyond the replay window, reconnecting.
+  5. **Host mode:** disconnect then reconnect, `MaxClients` accounting, `LocallyOwned` tagging, local message order.
 
-## Later (after M13)
+## Later (after M14)
 - Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)
