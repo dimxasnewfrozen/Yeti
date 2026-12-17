@@ -42,7 +42,7 @@ public sealed class Physics3DPlugin : IPlugin
     /// <summary>Creates the plugin.</summary>
     /// <param name="config">Settings; null for defaults.</param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// SubSteps or WorkerCount is below 1, or Gravity isn't finite.
+    /// A setting is out of its documented range (SubSteps, WorkerCount or SolverIterations below 1, Gravity not finite, ...).
     /// </exception>
     public Physics3DPlugin(Physics3DConfig? config)
     {
@@ -53,15 +53,21 @@ public sealed class Physics3DPlugin : IPlugin
             throw new ArgumentOutOfRangeException(nameof(config), "WorkerCount must be at least 1.");
         if (!float.IsFinite(config.Gravity.X) || !float.IsFinite(config.Gravity.Y) || !float.IsFinite(config.Gravity.Z))
             throw new ArgumentOutOfRangeException(nameof(config), "Gravity must be finite.");
+        if (config.SolverIterations < 1)
+            throw new ArgumentOutOfRangeException(nameof(config), "SolverIterations must be at least 1.");
+        if (!Positive(config.ContactFrequency) || !Positive(config.MaxRecoveryVelocity) || !Positive(config.JointFrequency))
+            throw new ArgumentOutOfRangeException(nameof(config), "ContactFrequency, MaxRecoveryVelocity and JointFrequency must be positive.");
+        if (!NonNegative(config.ContactDampingRatio) || !NonNegative(config.JointDampingRatio) || !NonNegative(config.SleepThreshold)
+            || !NonNegative(config.ContactBeginDistance) || !(config.ContactEndDistance >= config.ContactBeginDistance) || !float.IsFinite(config.ContactEndDistance))
+            throw new ArgumentOutOfRangeException(nameof(config),
+                "Damping ratios, SleepThreshold and ContactBeginDistance must be non-negative, and ContactEndDistance at least ContactBeginDistance.");
         // Copy so later edits to the caller's config don't half-apply.
-        _config = new Physics3DConfig
-        {
-            Gravity = config.Gravity,
-            SubSteps = config.SubSteps,
-            WorkerCount = config.WorkerCount,
-            EnableSleep = config.EnableSleep,
-        };
+        _config = config.Copy();
     }
+
+    private static bool Positive(float v) => v > 0 && float.IsFinite(v);
+
+    private static bool NonNegative(float v) => v >= 0 && float.IsFinite(v);
 
     /// <inheritdoc />
     public void Build(App app)

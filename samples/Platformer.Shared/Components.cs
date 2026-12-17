@@ -22,6 +22,9 @@ public struct Coin : ITag;
 /// <summary>Marks the level exit (a trigger collider at the map's <c>goal</c> point).</summary>
 public struct Goal : ITag;
 
+/// <summary>Marks a wobbly plank over a pit (a dynamic board on a <see cref="Yeti.Physics2D.Joint2D"/> hinge).</summary>
+public struct Plank : ITag;
+
 /// <summary>
 /// The one entity in a level scene (<c>level1.scene.json</c>, ...). When the scene manager switches to that scene,
 /// <see cref="LevelBuilderSystem"/> builds the level from it. The scene holds the map asset for as long as it is loaded.

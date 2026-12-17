@@ -80,6 +80,7 @@ public sealed class CollisionEvents2D
     internal readonly EventBuffer<ContactEvent2D> EndBuffer = new();
     internal readonly EventBuffer<TriggerEvent2D> EnterBuffer = new();
     internal readonly EventBuffer<TriggerEvent2D> ExitBuffer = new();
+    internal readonly EventBuffer<JointBrokenEvent2D> JointBrokenBuffer = new();
 
     internal CollisionEvents2D() { }
 
@@ -95,12 +96,19 @@ public sealed class CollisionEvents2D
     /// <summary>Colliders that stopped overlapping a trigger this step (or were destroyed while inside).</summary>
     public ReadOnlySpan<TriggerEvent2D> TriggerExit => ExitBuffer.Span;
 
+    /// <summary>
+    /// Joints that broke this step (<see cref="Joint2D.BreakForce"/>/<see cref="Joint2D.BreakTorque"/> exceeded) or lost
+    /// one of their bodies. Each break is reported once.
+    /// </summary>
+    public ReadOnlySpan<JointBrokenEvent2D> JointBroken => JointBrokenBuffer.Span;
+
     internal void Clear()
     {
         BeginBuffer.Clear();
         EndBuffer.Clear();
         EnterBuffer.Clear();
         ExitBuffer.Clear();
+        JointBrokenBuffer.Clear();
     }
 }
 

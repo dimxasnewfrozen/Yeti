@@ -34,7 +34,7 @@ namespace Yeti.Physics3D;
 /// three components.
 /// </para>
 /// </remarks>
-public sealed class PhysicsWorld3D : IDisposable
+public sealed partial class PhysicsWorld3D : IDisposable
 {
     private const float MinExtent = 0.001f; // meters; keeps shapes non-degenerate
 
@@ -90,6 +90,9 @@ public sealed class PhysicsWorld3D : IDisposable
         // World matrix of the parent chain at the last push (static/kinematic children only).
         public bool Parented;
         public Matrix4x4 ParentWorld;
+        // A shapeless kinematic body mirroring a static, created when a joint attaches to it (Bepu constraints need bodies).
+        public bool HasAnchor;
+        public BodyHandle Anchor;
     }
 
     internal PhysicsWorld3D(World world, Time time, Physics3DConfig config, CollisionEvents3D events)
@@ -98,16 +101,29 @@ public sealed class PhysicsWorld3D : IDisposable
         _time = time;
         _events = events;
         _query = world.Query<RigidBody3D, Collider3D, Transform3D>();
-        _sleepThreshold = config.EnableSleep ? 0.01f : -1f;
+        _jointQuery = world.Query<Joint3D>();
+        _sleepThreshold = config.EnableSleep ? config.SleepThreshold : -1f;
+        _subSteps = config.SubSteps;
+        _jointSpring = new BepuPhysics.Constraints.SpringSettings(config.JointFrequency, config.JointDampingRatio);
 
         _pool = new BufferPool();
         var workers = config.WorkerCount;
         if (workers > 1)
             _dispatcher = new ThreadDispatcher(workers);
-        _state = new BepuState(_pool, workers, config.Gravity);
+        _state = new BepuState(_pool, workers, config.Gravity)
+        {
+            BeginSlop = config.ContactBeginDistance,
+            StaySlop = config.ContactEndDistance,
+            FrictionCombine = config.FrictionCombine,
+            RestitutionCombine = config.RestitutionCombine,
+            ContactFrequency = config.ContactFrequency,
+            ContactDampingRatio = config.ContactDampingRatio,
+            MaxRecoveryVelocity = config.MaxRecoveryVelocity,
+        };
+        _state.World = this;
         _state.Touching = _touching;
         _sim = Simulation.Create(_pool, new NarrowPhaseCallbacks(_state), new PoseIntegratorCallbacks(_state),
-            new SolveDescription(2, config.SubSteps));
+            new SolveDescription(config.SolverIterations, config.SubSteps));
         if (workers > 1)
             _sim.Deterministic = true;
     }
@@ -136,6 +152,21 @@ public sealed class PhysicsWorld3D : IDisposable
 
     /// <summary>The number of live bodies.</summary>
     public int BodyCount => _recordCount;
+
+    /// <summary>
+    /// An extra test for whether two solid colliders may collide, run after their category and mask allow it; null
+    /// (the default) allows every such pair. Use it for rules masks can't express (same team, ...).
+    /// </summary>
+    /// <remarks>
+    /// It may be asked every step for every nearby pair, so keep it cheap, return a stable answer and don't change the
+    /// world from it. With <see cref="Physics3DConfig.WorkerCount"/> above 1 it runs on worker threads, concurrently.
+    /// Triggers aren't filtered. Allocation-free as long as the delegate is.
+    /// </remarks>
+    public ContactFilter3D? ContactFilter
+    {
+        get => _state.Filter;
+        set => _state.Filter = value;
+    }
 
     /// <summary>
     /// The number of awake (simulated) dynamic and kinematic bodies. Resting bodies fall asleep after a short while
@@ -331,6 +362,8 @@ public sealed class PhysicsWorld3D : IDisposable
         _retiredSerials.Clear();
         _touching.Clear();
         _touchingNext.Clear();
+        _jointCount = 0;
+        _jointByEntityId.Clear();
     }
 
     // ---------------------------------------------------------------- step
@@ -358,6 +391,7 @@ public sealed class PhysicsWorld3D : IDisposable
         }
 
         // 5: events.
+        CheckJointBreaks(dt);
         CollectEvents();
         for (var i = 0; i < _retiredSerials.Count; i++)
             _entityBySerial.Remove(_retiredSerials[i]);
@@ -408,6 +442,9 @@ public sealed class PhysicsWorld3D : IDisposable
             if (_records[i].Stamp != _stamp)
                 RemoveRecordAt(i);
         }
+
+        // 1c: joints, now that their bodies exist.
+        SyncJoints();
     }
 
     private int FindRecord(Entity entity)
@@ -573,7 +610,7 @@ public sealed class PhysicsWorld3D : IDisposable
 
         // A minimum speculative margin keeps resting and slowly separating pairs in the narrow phase, so touch
         // tracking (BepuState.StaySlop) sees them.
-        var collidable = new CollidableDescription(rec.Shape, BepuState.StaySlop, float.MaxValue,
+        var collidable = new CollidableDescription(rec.Shape, _state.StaySlop, float.MaxValue,
             rb.Bullet ? ContinuousDetection.Continuous(1e-3f, 1e-3f) : ContinuousDetection.Passive);
         var activity = new BodyActivityDescription(_sleepThreshold);
         BodyDescription body;
@@ -593,10 +630,22 @@ public sealed class PhysicsWorld3D : IDisposable
     /// <summary>Removes the Bepu static or body. With <paramref name="retire"/> false the serial lives on (a rebuild).</summary>
     private void DestroyCollidable(ref BodyRecord rec, bool retire = true)
     {
+        // Bepu removes a body's constraints with it; take the joints down first so their handles never go stale.
+        if (rec.HasAnchor)
+        {
+            DetachJoints(rec.Anchor);
+            _sim.Bodies.Remove(rec.Anchor);
+            rec.HasAnchor = false;
+        }
         if (rec.IsStatic)
+        {
             _sim.Statics.Remove(rec.Static);
+        }
         else
+        {
+            DetachJoints(rec.Body);
             _sim.Bodies.Remove(rec.Body);
+        }
         _sim.Shapes.Remove(rec.Shape);
         if (!retire) return;
         // Keep the entity resolvable until this step's events are out.
@@ -699,6 +748,8 @@ public sealed class PhysicsWorld3D : IDisposable
         {
             var description = new StaticDescription(pose, rec.Shape);
             _sim.Statics.ApplyDescription(rec.Static, description);
+            if (rec.HasAnchor)
+                MoveAnchor(rec.Anchor, pose);
         }
         else
         {
@@ -786,7 +837,7 @@ public sealed class PhysicsWorld3D : IDisposable
             ref var ib = ref _state.Info[b];
             if ((ia.Category & ib.Mask) == 0 || (ib.Category & ia.Mask) == 0)
                 continue; // filtered out since
-            if ((!IsAwake(a) && !IsAwake(b)) || (!p.Trigger && BoundsWithin(a, b, BepuState.StaySlop)))
+            if ((!IsAwake(a) && !IsAwake(b)) || (!p.Trigger && BoundsWithin(a, b, _state.StaySlop)))
                 next.Add(key, pair);
         }
         _separated.Clear();
@@ -856,6 +907,9 @@ public sealed class PhysicsWorld3D : IDisposable
         entity = default;
         return false;
     }
+
+    /// <summary>Serial to entity for <see cref="ContactFilter"/>; read-only, so safe from worker threads during a step.</summary>
+    internal bool TryGetSerialEntityForFilter(int serial, out Entity entity) => TryGetSerialEntity(serial, out entity);
 
     private bool TryGetEntity(CollidableReference c, out Entity entity) =>
         TryGetSerialEntity(_state.Info[c].Serial, out entity);

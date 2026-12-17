@@ -47,6 +47,7 @@ public sealed class SandboxPlugin : IPlugin
         var scenes = app.Resources.Get<Scenes>();
         var goal = app.Resources.Insert(new GoalCount());
         app.AddPlugin(new Physics3DPlugin());
+        app.AddPlugin(new ChainPlugin()); // M11: a ball-socket chain, C spawns more (Chain.cs)
         var physics = app.Resources.Get<PhysicsWorld3D>();
         var rng = new Random(Seed);
 

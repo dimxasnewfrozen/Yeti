@@ -19,6 +19,9 @@ public sealed class PlatformerPlugin : IPlugin
     /// <summary>Asset paths, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
     public const string Level1 = "level1.scene.json", CoinPrefab = "coin.scene.json";
 
+    /// <summary>The wobbly plank's size in pixels; it bridges a 3-tile pit with a little room to tip.</summary>
+    public static readonly Vector2 PlankSize = new(44, 8);
+
     public void Build(App app)
     {
         var actions = app.Resources.Get<InputActions>();
@@ -116,6 +119,22 @@ public sealed class LevelBuilderSystem(App app, Level level, Score score, GameEv
             _scenes.Spawn(_coin, world, parent: spot);
         score.LevelCollected = 0;
         score.LevelTotal = _coinSpots.Count;
+
+        // Each Tiled object of class "plank" becomes a wobbly plank over a pit: a board hinged to the world at its center,
+        // free to tip a little either way under the player's weight and sprung back to level.
+        foreach (var obj in objects.Objects)
+        {
+            if (obj.Class != "plank") continue;
+            var plank = world.CreateEntity(new Transform2D(obj.Position), RigidBody2D.Dynamic,
+                    Collider2D.Box(PlatformerPlugin.PlankSize) with { Density = 2f },
+                    Joint2D.Revolute(default, Vector2.Zero, obj.Position) with
+                    {
+                        EnableLimit = true, Lower = -0.35f, Upper = 0.35f,
+                        EnableSpring = true, Frequency = 1.5f, DampingRatio = 0.4f,
+                    });
+            plank.AddTag<Plank>();
+            plank.EnableInterpolation();
+        }
 
         if (objects.FindByName("goal") is { } goal)
             world.CreateEntity(new Transform2D(goal.Position), RigidBody2D.Static, Collider2D.Box(new Vector2(12, 32)) with { IsTrigger = true })

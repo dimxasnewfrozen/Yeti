@@ -38,7 +38,7 @@ public sealed class Physics2DPlugin : IPlugin
 
     /// <summary>Creates the plugin.</summary>
     /// <param name="config">Settings; null for defaults.</param>
-    /// <exception cref="ArgumentOutOfRangeException">PixelsPerMeter isn't positive or SubSteps is below 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is out of its documented range (PixelsPerMeter or ContactHertz not positive, SubSteps below 1, ...).</exception>
     public Physics2DPlugin(Physics2DConfig? config)
     {
         config ??= new Physics2DConfig();
@@ -46,13 +46,18 @@ public sealed class Physics2DPlugin : IPlugin
             throw new ArgumentOutOfRangeException(nameof(config), "PixelsPerMeter must be positive.");
         if (config.SubSteps < 1)
             throw new ArgumentOutOfRangeException(nameof(config), "SubSteps must be at least 1.");
+        if (!(config.ContactHertz > 0) || !float.IsFinite(config.ContactHertz))
+            throw new ArgumentOutOfRangeException(nameof(config), "ContactHertz must be positive.");
+        if (!(config.ContactDampingRatio >= 0) || !float.IsFinite(config.ContactDampingRatio))
+            throw new ArgumentOutOfRangeException(nameof(config), "ContactDampingRatio must be non-negative.");
+        if (config.ContactPushSpeed is { } push && !(push > 0))
+            throw new ArgumentOutOfRangeException(nameof(config), "ContactPushSpeed must be positive.");
+        if (config.RestitutionThreshold is { } rt && !(rt >= 0))
+            throw new ArgumentOutOfRangeException(nameof(config), "RestitutionThreshold must be non-negative.");
+        if (config.MaxLinearSpeed is { } max && !(max > 0))
+            throw new ArgumentOutOfRangeException(nameof(config), "MaxLinearSpeed must be positive.");
         // Copy so later edits to the caller's config don't half-apply.
-        _config = new Physics2DConfig
-        {
-            Gravity = config.Gravity,
-            PixelsPerMeter = config.PixelsPerMeter,
-            SubSteps = config.SubSteps,
-        };
+        _config = config.Copy();
     }
 
     /// <inheritdoc />

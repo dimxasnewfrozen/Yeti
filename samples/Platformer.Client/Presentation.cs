@@ -59,6 +59,11 @@ sealed class LevelDressing
             }
             _torches.Clear();
 
+            world.Query<Transform2D>().WithTag<Plank>().ForEach((ref Transform2D _, Entity plank) => _torches.Add(plank));
+            foreach (var plank in _torches)
+                Attach(plank, Vector2.Zero, new RectShape(PlatformerPlugin.PlankSize, new Color(150, 105, 60)));
+            _torches.Clear();
+
             world.Query<TiledObjectRef>().ForEach((ref TiledObjectRef obj, Entity e) =>
             {
                 if (maps.GetObject(obj).Class == "torch") _torches.Add(e);
