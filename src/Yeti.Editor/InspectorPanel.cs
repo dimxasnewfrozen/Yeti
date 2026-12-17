@@ -7,7 +7,7 @@ using Yeti.Scenes;
 
 namespace Yeti.Editor;
 
-/// <summary>The selected entity's name, tags and components, edited live.</summary>
+/// <summary>The active entity's name, tags and components, edited live (a multi-selection shows its count).</summary>
 internal sealed class InspectorPanel
 {
     private readonly EditorState _state;
@@ -35,6 +35,8 @@ internal sealed class InspectorPanel
             var entity = _state.Selected;
             if (entity.IsAlive)
             {
+                if (_state.Selection.Count > 1)
+                    Ui.Dim($"{_state.Selection.Count} selected; editing the active one ({_labels.Label(entity)}).");
                 // Networked (D-025 net guard): replicated entities belong to the replicator; look, don't touch.
                 var readOnly = _state.IsReadOnly(entity, _labels);
                 if (readOnly) Ui.Dim($"Replicated by the {_state.NetworkRole}: read-only.");

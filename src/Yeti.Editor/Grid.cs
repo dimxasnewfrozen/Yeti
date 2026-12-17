@@ -1,0 +1,136 @@
+using System.Numerics;
+using ImGuiNET;
+using Yeti.Graphics;
+
+namespace Yeti.Editor;
+
+/// <summary>
+/// The edit view's grid and snapping (D-029): the toolbar toggles and steps (seeded from <see cref="EditorConfig"/>),
+/// absolute snap helpers, the 2D grid (screen-space lines at the snap step that fade with zoom) and the 3D ground grid on
+/// y = 0 (minor and major lines, depth-tested through <see cref="Draw"/>).
+/// </summary>
+/// <remarks>
+/// Snapping is absolute: a position lands on a multiple of the step, a rotation on a multiple of the angle step, a
+/// scale on a multiple of the scale step. Holding Ctrl while dragging a gizmo or placing a prefab inverts the toggle.
+/// </remarks>
+internal sealed class GridSettings(EditorConfig config)
+{
+    public bool Show = config.ShowGrid;
+    public bool Snap = config.Snap;
+    public float Step2D = config.SnapMove2D;
+    public float Step3D = config.SnapMove3D;
+    public float AngleDegrees = config.SnapAngleDegrees;
+    public float ScaleStep = config.SnapScale;
+
+    /// <summary>Gizmo pivot: the selection's centre (true) or the active entity's origin.</summary>
+    public bool PivotCenter = true;
+
+    // Set by the editor UI each frame for the 3D grid system, which records in Update (before the render).
+    internal bool Visible3D;
+    internal CameraView View3D;
+
+    /// <summary>Major 2D lines every this many steps.</summary>
+    private const int Major2D = 8;
+
+    public float MoveStep(bool is3D) => is3D ? Step3D : Step2D;
+
+    /// <summary>Whether to snap now: the toggle, inverted while Ctrl is held.</summary>
+    public bool SnapNow(bool ctrl) => Snap != ctrl;
+
+    public static float SnapTo(float value, float step) => step > 0 ? MathF.Round(value / step) * step : value;
+
+    public Vector2 SnapPoint(Vector2 p) => new(SnapTo(p.X, Step2D), SnapTo(p.Y, Step2D));
+    public Vector3 SnapPoint(Vector3 p) => new(SnapTo(p.X, Step3D), SnapTo(p.Y, Step3D), SnapTo(p.Z, Step3D));
+
+    // ---------------------------------------------------------------- 2D
+
+    /// <summary>Draws the 2D grid on ImGui's background list (under the gizmos). The editor camera has no rotation.</summary>
+    public void Draw2D(in CameraView view)
+    {
+        if (!Show || Step2D <= 0) return;
+        var dl = ImGui.GetBackgroundDrawList();
+        var x0 = view.ViewportX;
+        var y0 = view.ViewportY;
+        var x1 = x0 + view.ViewportWidth;
+        var y1 = y0 + view.ViewportHeight;
+        var a = view.ScreenToWorld(new Vector2(x0, y0));
+        var b = view.ScreenToWorld(new Vector2(x1, y1));
+        var min = Vector2.Min(a, b);
+        var max = Vector2.Max(a, b);
+        var pixels = Step2D * view.Zoom;
+        // Minor lines fade out as they crowd together; major lines take over, then fade too.
+        Lines(dl, in view, min, max, Step2D, Fade(pixels), 0.16f);
+        Lines(dl, in view, min, max, Step2D * Major2D, Fade(pixels * Major2D), 0.32f);
+        // The world axes.
+        var o = view.WorldToScreen(Vector2.Zero);
+        if (o.X >= x0 && o.X <= x1) dl.AddLine(new Vector2(o.X, y0), new Vector2(o.X, y1), Col(0.36f, 0.82f, 0.30f, 0.55f), 1.5f);
+        if (o.Y >= y0 && o.Y <= y1) dl.AddLine(new Vector2(x0, o.Y), new Vector2(x1, o.Y), Col(0.92f, 0.26f, 0.26f, 0.55f), 1.5f);
+    }
+
+    private static void Lines(ImDrawListPtr dl, in CameraView view, Vector2 min, Vector2 max, float step, float fade, float alpha)
+    {
+        if (fade <= 0) return;
+        float x0 = view.ViewportX, y0 = view.ViewportY, x1 = x0 + view.ViewportWidth, y1 = y0 + view.ViewportHeight;
+        var col = Col(1, 1, 1, alpha * fade);
+        for (var x = MathF.Ceiling(min.X / step) * step; x <= max.X; x += step)
+        {
+            var sx = view.WorldToScreen(new Vector2(x, 0)).X;
+            dl.AddLine(new Vector2(sx, y0), new Vector2(sx, y1), col);
+        }
+        for (var y = MathF.Ceiling(min.Y / step) * step; y <= max.Y; y += step)
+        {
+            var sy = view.WorldToScreen(new Vector2(0, y)).Y;
+            dl.AddLine(new Vector2(x0, sy), new Vector2(x1, sy), col);
+        }
+    }
+
+    /// <summary>0 below 5 pixels between lines, 1 from 20 up.</summary>
+    private static float Fade(float pixels) => Math.Clamp((pixels - 5f) / 15f, 0f, 1f);
+
+    private static uint Col(float r, float g, float b, float a) => ImGui.GetColorU32(new Vector4(r, g, b, a));
+
+    // ---------------------------------------------------------------- 3D
+
+    /// <summary>
+    /// Records the ground grid on y = 0 around where the camera looks: minor lines at the snap step times a power of 4
+    /// (so they stay at least ~12 pixels apart), major lines every 4 minor ones, and the X (red) and Z (blue) axes.
+    /// Called in <see cref="Phase.Update"/> with the previous frame's editor view.
+    /// </summary>
+    public void Record3D(Draw draw)
+    {
+        if (!Visible3D || !Show || Step3D <= 0) return;
+        var view = View3D;
+        var focus = view.Forward.Y < -1e-3f
+            ? view.Position + view.Forward * (-view.Position.Y / view.Forward.Y)
+            : new Vector3(view.Position.X, 0, view.Position.Z);
+        var distance = MathF.Max(0.5f, Vector3.Distance(view.Position, focus));
+        if (distance > 500f) // looking at the horizon: keep the grid near the camera
+        {
+            focus = new Vector3(view.Position.X, 0, view.Position.Z);
+            distance = MathF.Max(0.5f, MathF.Abs(view.Position.Y));
+        }
+        var perPixel = 2f * distance / (MathF.Max(1e-6f, view.Projection.M22) * Math.Max(1, view.ViewportHeight));
+        var minor = Step3D;
+        while (minor / perPixel < 12f && minor < 1e5f) minor *= 4;
+        var major = minor * 4;
+        const int half = 40; // minor lines each way
+        var extent = minor * half;
+        var cx = MathF.Round(focus.X / major) * major;
+        var cz = MathF.Round(focus.Z / major) * major;
+        var minorCol = new Color(255, 255, 255, (byte)(40 * Math.Clamp((minor / perPixel - 12f) / 12f + 0.5f, 0f, 1f)));
+        var majorCol = new Color(255, 255, 255, 90);
+        for (var i = -half; i <= half; i++)
+        {
+            var x = cx + i * minor;
+            var z = cz + i * minor;
+            var isMajorX = MathF.Abs(SnapTo(x, major) - x) < minor * 0.01f;
+            var isMajorZ = MathF.Abs(SnapTo(z, major) - z) < minor * 0.01f;
+            var axisX = MathF.Abs(x) < minor * 0.01f;
+            var axisZ = MathF.Abs(z) < minor * 0.01f;
+            draw.Line3D(new Vector3(x, 0, cz - extent), new Vector3(x, 0, cz + extent),
+                axisX ? new Color(80, 130, 245, 200) : isMajorX ? majorCol : minorCol);
+            draw.Line3D(new Vector3(cx - extent, 0, z), new Vector3(cx + extent, 0, z),
+                axisZ ? new Color(235, 70, 70, 200) : isMajorZ ? majorCol : minorCol);
+        }
+    }
+}

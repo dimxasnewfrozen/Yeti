@@ -387,3 +387,59 @@ internal static class TransformMath
         return current;
     }
 }
+
+/// <summary>Several commands as one undo step (multi-entity delete, duplicate, reparent, paste, placement).</summary>
+internal sealed class CompositeCommand(List<EditorCommand> commands) : EditorCommand
+{
+    public int Count => commands.Count;
+
+    public override void Do(UndoStack stack)
+    {
+        foreach (var command in commands) command.Do(stack);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        for (var i = commands.Count - 1; i >= 0; i--) commands[i].Undo(stack);
+    }
+
+    public override void Discard()
+    {
+        foreach (var command in commands) command.Discard();
+    }
+}
+
+/// <summary>
+/// Sets one component on several entities (gizmo drags on a selection, align, distribute). With a merge key, a later
+/// command with the same key replaces the "after" values, so a drag is one undo step. Transforms are teleported.
+/// </summary>
+internal sealed class MultiSetCommand(ComponentInfo info, List<(Entity Entity, object Before, object After)> items, object? mergeKey) : EditorCommand
+{
+    private List<(Entity Entity, object Before, object After)> _items = items;
+
+    public override object? MergeKey => mergeKey;
+
+    public override void Do(UndoStack stack)
+    {
+        foreach (var item in _items) Apply(stack, item.Entity, item.After);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        foreach (var item in _items) Apply(stack, item.Entity, item.Before);
+    }
+
+    private void Apply(UndoStack stack, Entity entity, object value)
+    {
+        var e = stack.Resolve(entity);
+        if (e.IsAlive && info.Has(e)) info.Set!(e, value);
+    }
+
+    public override bool TryMerge(EditorCommand next, UndoStack stack)
+    {
+        if (next is not MultiSetCommand set || !Equals(set.MergeKey, MergeKey) || set._items.Count != _items.Count) return false;
+        for (var i = 0; i < _items.Count; i++)
+            _items[i] = (_items[i].Entity, _items[i].Before, set._items[i].After);
+        return true;
+    }
+}

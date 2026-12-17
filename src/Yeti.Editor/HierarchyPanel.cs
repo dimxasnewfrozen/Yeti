@@ -89,8 +89,9 @@ internal sealed class EntityLabels
 }
 
 /// <summary>
-/// The entity tree: select, create, duplicate, delete, drag to reparent (keeping the world transform; hold Alt while
-/// dropping to keep the local one), search. Every change is an undoable command.
+/// The entity tree: select (Ctrl-click toggles, Shift-click selects the range from the active entity), create,
+/// duplicate, delete, drag to reparent (keeping the world transform; hold Alt while dropping to keep the local one),
+/// search. Duplicate, delete and reparent act on every root-most selected entity. Every change is one undoable step.
 /// </summary>
 /// <remarks>
 /// Built for big worlds: the tree is flattened into rows (roots by id, open nodes' children below them) that are
@@ -169,25 +170,70 @@ internal sealed class HierarchyPanel
         ImGui.BeginDisabled(!selected.IsAlive || ReadOnly(selected));
         if (ImGui.Button("Child")) _state.Selected = Created(CreateChild(selected));
         ImGui.SameLine();
-        if (ImGui.Button("Duplicate")) _state.Selected = Created(Duplicate(selected));
+        if (ImGui.Button("Duplicate")) DuplicateSelected();
         ImGui.SameLine();
         if (ImGui.Button("Delete")) DeleteSelected();
         ImGui.EndDisabled();
+        if (_state.Selection.Count > 1)
+        {
+            ImGui.SameLine();
+            Ui.Dim($"{_state.Selection.Count} selected");
+        }
     }
 
-    /// <summary>Deletes the selection with its subtree (undoable). Also bound to the Delete key.</summary>
+    private readonly List<Entity> _scratch = [];
+
+    /// <summary>Deletes the root-most selected entities with their subtrees, as one undo step. Also bound to the Delete key.</summary>
     public void DeleteSelected()
     {
-        if (!_state.Selected.IsAlive || ReadOnly(_state.Selected)) return;
-        _undo.Execute(SubtreeCommand.Delete(_state.Selected));
+        _state.RootMost(_scratch, _labels);
+        if (_scratch.Count == 0) return;
+        var commands = new List<EditorCommand>(_scratch.Count);
+        foreach (var e in _scratch) commands.Add(SubtreeCommand.Delete(e));
+        _undo.Execute(new CompositeCommand(commands));
         _state.Selected = default;
     }
 
-    /// <summary>Duplicates the selection (undoable). Also bound to Ctrl+D.</summary>
+    /// <summary>Duplicates the root-most selected entities, as one undo step, and selects the copies. Also bound to Ctrl+D.</summary>
     public void DuplicateSelected()
     {
-        if (_state.Selected.IsAlive && !ReadOnly(_state.Selected)) _state.Selected = Created(Duplicate(_state.Selected));
+        _state.RootMost(_scratch, _labels);
+        if (_scratch.Count == 0) return;
+        var active = _state.Selected;
+        var copies = new List<Entity>(_scratch.Count);
+        var commands = new List<EditorCommand>(_scratch.Count);
+        var activeCopy = default(Entity);
+        foreach (var e in _scratch)
+        {
+            var copy = Duplicate(e);
+            copies.Add(copy);
+            commands.Add(SubtreeCommand.Created(copy));
+            if (e == active) activeCopy = copy;
+        }
+        _undo.Execute(new CompositeCommand(commands));
+        _state.SetSelection(copies, activeCopy);
     }
+
+    /// <summary>A click on a row: plain selects only it, Ctrl toggles it, Shift selects the visible range from the active entity.</summary>
+    private void Click(Entity entity, List<Entity>? rows)
+    {
+        var io = ImGui.GetIO();
+        if (io.KeyCtrl) _state.ToggleSelection(entity);
+        else if (io.KeyShift && rows != null && _state.Selected.IsAlive && RangeSelect(_state.Selected, entity, rows)) { }
+        else if (io.KeyShift) _state.AddToSelection(entity);
+        else _state.Selected = entity;
+    }
+
+    private bool RangeSelect(Entity from, Entity to, List<Entity> rows)
+    {
+        int a = rows.IndexOf(from), b = rows.IndexOf(to);
+        if (a < 0 || b < 0) return false;
+        for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++) _state.AddToSelection(rows[i]);
+        _state.AddToSelection(to);
+        return true;
+    }
+
+    private readonly List<Entity> _rowEntities = [];
 
     private Entity Created(Entity root)
     {
@@ -288,7 +334,7 @@ internal sealed class HierarchyPanel
         var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth
                     | ImGuiTreeNodeFlags.NoTreePushOnOpen;
         if (childCount == 0) flags |= ImGuiTreeNodeFlags.Leaf;
-        if (entity == _state.Selected) flags |= ImGuiTreeNodeFlags.Selected;
+        if (_state.IsSelected(entity)) flags |= ImGuiTreeNodeFlags.Selected;
         var wasOpen = childCount > 0 && _open.Contains(entity);
         ImGui.SetNextItemOpen(wasOpen);
 
@@ -301,7 +347,7 @@ internal sealed class HierarchyPanel
             else _open.Remove(entity);
             _rowsDirty = true;
         }
-        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) _state.Selected = entity;
+        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) Click(entity, RowEntities());
         if (scrollHere) ImGui.SetScrollHereY();
         DragAndDrop(entity, label);
         ImGui.SameLine();
@@ -342,7 +388,7 @@ internal sealed class HierarchyPanel
                 }
                 var label = _labels.Label(entity);
                 ImGui.PushID(entity.Id);
-                if (ImGui.Selectable(label, entity == _state.Selected)) _state.Selected = entity;
+                if (ImGui.Selectable(label, _state.IsSelected(entity))) Click(entity, _filtered);
                 DragAndDrop(entity, label);
                 ImGui.SameLine();
                 Ui.Dim(_labels.Of(entity).Summary);
@@ -379,7 +425,7 @@ internal sealed class HierarchyPanel
     {
         var size = ImGui.GetContentRegionAvail();
         ImGui.InvisibleButton("##roots", new Vector2(Math.Max(size.X, 1), Math.Max(size.Y, 24)));
-        if (ImGui.IsItemClicked()) _state.Selected = default;
+        if (ImGui.IsItemClicked() && !ImGui.GetIO().KeyCtrl && !ImGui.GetIO().KeyShift) _state.Selected = default;
         if (ImGui.BeginDragDropTarget())
         {
             if (ImGui.AcceptDragDropPayload(Payload).NativePtr != null && _dragged.IsAlive)
@@ -391,21 +437,40 @@ internal sealed class HierarchyPanel
         }
     }
 
-    /// <summary>Structural changes, after the tree has been drawn.</summary>
+    /// <summary>
+    /// Structural changes, after the tree has been drawn. Dragging a selected row moves every root-most selected entity
+    /// (one undo step); dragging an unselected row moves just it.
+    /// </summary>
     private void ApplyOp()
     {
         var op = _op;
         _op = Op.None;
         if (op == Op.None || !_opEntity.IsAlive || ReadOnly(_opEntity)) return;
         var keepWorld = !ImGui.GetIO().KeyAlt;
-        if (op == Op.MakeRoot)
+        _scratch.Clear();
+        if (_state.IsSelected(_opEntity)) _state.RootMost(_scratch, _labels);
+        else _scratch.Add(_opEntity);
+        var commands = new List<EditorCommand>();
+        foreach (var entity in _scratch)
         {
-            if (_opEntity.Parent.IsAlive) _undo.Execute(new ReparentCommand(_opEntity, default, keepWorld));
-            return;
+            if (op == Op.MakeRoot)
+            {
+                if (entity.Parent.IsAlive) commands.Add(new ReparentCommand(entity, default, keepWorld));
+                continue;
+            }
+            if (!_opTarget.IsAlive || _opTarget == entity || entity.Parent == _opTarget) continue;
+            var cycle = false;
+            for (var p = _opTarget.Parent; p.IsAlive && !cycle; p = p.Parent) cycle = p == entity; // not under its own descendant
+            if (!cycle) commands.Add(new ReparentCommand(entity, _opTarget, keepWorld));
         }
-        if (!_opTarget.IsAlive || _opTarget == _opEntity || _opEntity.Parent == _opTarget) return;
-        for (var p = _opTarget.Parent; p.IsAlive; p = p.Parent)
-            if (p == _opEntity) return; // can't move an entity under its own descendant
-        _undo.Execute(new ReparentCommand(_opEntity, _opTarget, keepWorld));
+        if (commands.Count > 0) _undo.Execute(new CompositeCommand(commands));
+    }
+
+    /// <summary>The tree's visible rows as entities, for Shift range selection (built on demand).</summary>
+    private List<Entity> RowEntities()
+    {
+        _rowEntities.Clear();
+        foreach (var (entity, _) in _rows) _rowEntities.Add(entity);
+        return _rowEntities;
     }
 }

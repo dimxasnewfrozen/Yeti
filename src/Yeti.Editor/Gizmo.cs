@@ -9,48 +9,76 @@ namespace Yeti.Editor;
 internal enum GizmoMode { Move, Rotate, Scale }
 
 /// <summary>
-/// Move/rotate/scale handles on the selected entity, drawn in screen space over the scene (ImGui's background draw
-/// list) and hit-tested through the editor camera. Each drag is one <see cref="SetComponentCommand"/> (merged while
-/// dragging), written with Teleport semantics like the inspector. Ctrl snaps.
+/// Move/rotate/scale handles on the selection, drawn in screen space over the scene (ImGui's background draw list) and
+/// hit-tested through the editor camera. The handles sit at the pivot: the selection's centre or the active entity's
+/// origin (<see cref="GridSettings.PivotCenter"/>); Local axes are the active entity's. A drag edits every root-most
+/// selected entity through <see cref="SelectionTransform"/>, as one undo step, with Teleport semantics like the
+/// inspector. Snapping is absolute; the toolbar toggle turns it on, and holding Ctrl while dragging inverts it.
 /// </summary>
-internal sealed class Gizmo(EditorConfig config, UndoStack undo)
+internal sealed class Gizmo(GridSettings grid, UndoStack undo)
 {
     private enum Handle { None, X, Y, Z, XY, YZ, XZ, Center, RotX, RotY, RotZ }
 
     private const float AxisPixels = 90f, PickPixels = 7f, RingSegments = 48;
-    private static readonly ComponentInfo Info2D = ComponentInfo.For(typeof(Transform2D))!;
-    private static readonly ComponentInfo Info3D = ComponentInfo.For(typeof(Transform3D))!;
 
     public GizmoMode Mode = GizmoMode.Move;
     public bool Local;
 
+    /// <summary>The transform engine the drags (and the hidden checks, align and distribute) go through.</summary>
+    public SelectionTransform Transform { get; } = new(grid, undo);
+
+    private readonly List<Entity> _targets = [];
     private Handle _hot, _drag;
     private object? _dragKey;
     private Vector2 _mouse0;
-    private Transform2D _start2D;
-    private Transform3D _start3D;
     private Vector3 _origin0, _hit0;
     private float _param0;
+    private readonly Vector3[] _axes3 = new Vector3[3];
 
     /// <summary>True while a handle is hovered or dragged: the click belongs to the gizmo, not to picking.</summary>
     public bool Busy => _hot != Handle.None || _drag != Handle.None;
 
     public bool Dragging => _drag != Handle.None;
 
-    /// <summary>Hit-tests, drags and draws the gizmo of <paramref name="entity"/>. Call once per frame in edit view.</summary>
-    public void Update(in CameraView view, bool is3D, Entity entity, bool viewportHovered)
+    /// <summary>
+    /// The entities in <paramref name="selection"/> (root-most, editable) that have this view's transform kind, the
+    /// reference (the active one if among them, else the first), and the pivot. False if there are none.
+    /// </summary>
+    public bool Resolve(IReadOnlyList<Entity> selection, Entity active, bool is3D, out Entity reference, out Vector3 pivot)
+    {
+        _targets.Clear();
+        reference = default;
+        pivot = default;
+        foreach (var e in selection)
+            if (e.IsAlive && e.Has<WorldMatrix>() && (is3D ? e.Has<Transform3D>() : e.Has<Transform2D>()))
+                _targets.Add(e);
+        if (_targets.Count == 0) return false;
+        reference = _targets.Contains(active) ? active : _targets[0];
+        if (grid.PivotCenter)
+        {
+            foreach (var e in _targets) pivot += e.Get<WorldMatrix>().Value.Translation;
+            pivot /= _targets.Count;
+        }
+        else pivot = reference.Get<WorldMatrix>().Value.Translation;
+        return true;
+    }
+
+    /// <summary>The entities the last <see cref="Resolve"/> kept.</summary>
+    public IReadOnlyList<Entity> Targets => _targets;
+
+    /// <summary>Hit-tests, drags and draws the gizmo of the selection. Call once per frame in edit view.</summary>
+    public void Update(in CameraView view, bool is3D, IReadOnlyList<Entity> selection, Entity active, bool viewportHovered)
     {
         var io = ImGui.GetIO();
-        if (!entity.IsAlive || !entity.TryGet<WorldMatrix>(out var world)
-            || (is3D ? !entity.Has<Transform3D>() : !entity.Has<Transform2D>()))
+        if (!Resolve(selection, active, is3D, out var reference, out var pivot))
         {
             _hot = _drag = Handle.None;
             return;
         }
-        var parent = entity.Parent.IsAlive && entity.Parent.TryGet<WorldMatrix>(out var pm) ? pm.Value : Matrix4x4.Identity;
+        var world = reference.Get<WorldMatrix>().Value;
         var draw = ImGui.GetBackgroundDrawList();
-        if (is3D) Update3D(in view, entity, world.Value, parent, io, viewportHovered, draw);
-        else Update2D(in view, entity, world.Value, parent, io, viewportHovered, draw);
+        if (is3D) Update3D(in view, reference, pivot, world, io, viewportHovered, draw);
+        else Update2D(in view, reference, pivot, world, io, viewportHovered, draw);
 
         if (_drag != Handle.None && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
         {
@@ -59,25 +87,21 @@ internal sealed class Gizmo(EditorConfig config, UndoStack undo)
         }
     }
 
-    private bool BeginDrag(Handle hot, bool viewportHovered)
+    private bool BeginDrag(Handle hot, bool viewportHovered, Entity reference, bool is3D, Vector3 pivot)
     {
         if (hot == Handle.None || _drag != Handle.None || !viewportHovered || !ImGui.IsMouseClicked(ImGuiMouseButton.Left)) return false;
         _drag = hot;
         _dragKey = new object(); // one undo step per drag
         _mouse0 = ImGui.GetIO().MousePos;
+        Transform.Begin(_targets, reference, is3D, pivot);
         return true;
     }
 
-    private void Write(Entity entity, ComponentInfo info, object before, object after) =>
-        undo.Execute(new SetComponentCommand(entity, info, before, after, _dragKey));
-
-    private static float Snap(float value, float step, bool on) => on && step > 0 ? MathF.Round(value / step) * step : value;
-
     // ---------------------------------------------------------------- 2D
 
-    private void Update2D(in CameraView view, Entity entity, Matrix4x4 world, Matrix4x4 parent, ImGuiIOPtr io, bool hovered, ImDrawListPtr dl)
+    private void Update2D(in CameraView view, Entity reference, Vector3 pivot, Matrix4x4 world, ImGuiIOPtr io, bool hovered, ImDrawListPtr dl)
     {
-        var origin = new Vector2(world.M41, world.M42);
+        var origin = new Vector2(pivot.X, pivot.Y);
         var os = view.WorldToScreen(origin);
         var local = Local || Mode == GizmoMode.Scale;
         var ax = local ? SafeNormalize(new Vector2(world.M11, world.M12), Vector2.UnitX) : Vector2.UnitX;
@@ -85,7 +109,7 @@ internal sealed class Gizmo(EditorConfig config, UndoStack undo)
         var sx = SafeNormalize(view.WorldToScreen(origin + ax) - os, Vector2.UnitX);
         var sy = SafeNormalize(view.WorldToScreen(origin + ay) - os, Vector2.UnitY);
         var mouse = io.MousePos;
-        var snap = io.KeyCtrl;
+        var snap = grid.SnapNow(io.KeyCtrl);
 
         // Hover.
         if (_drag == Handle.None)
@@ -102,53 +126,45 @@ internal sealed class Gizmo(EditorConfig config, UndoStack undo)
                 else if (SegmentDistance(mouse, os, os + sy * AxisPixels) < PickPixels) _hot = Handle.Y;
             }
         }
-        if (BeginDrag(_hot, hovered))
-        {
-            _start2D = entity.Get<Transform2D>();
-            _origin0 = new Vector3(origin, 0);
-        }
+        if (BeginDrag(_hot, hovered, reference, false, pivot)) _origin0 = pivot;
 
         // Drag.
         if (_drag != Handle.None && ImGui.IsMouseDown(ImGuiMouseButton.Left))
         {
-            var t = _start2D;
+            Vector3 x3 = new(ax, 0), y3 = new(ay, 0);
             switch (Mode)
             {
                 case GizmoMode.Move:
                 {
                     var delta = view.ScreenToWorld(mouse) - view.ScreenToWorld(_mouse0);
-                    var step = config.SnapMove2D;
-                    Vector2 move = _drag switch
+                    var d3 = new Vector3(delta, 0);
+                    _axes3[0] = x3;
+                    _axes3[1] = y3;
+                    switch (_drag)
                     {
-                        Handle.X => ax * Snap(Vector2.Dot(delta, ax), step, snap),
-                        Handle.Y => ay * Snap(Vector2.Dot(delta, ay), step, snap),
-                        _ => ax * Snap(Vector2.Dot(delta, ax), step, snap) + ay * Snap(Vector2.Dot(delta, ay), step, snap),
-                    };
-                    var newWorld = new Vector2(_origin0.X, _origin0.Y) + move;
-                    if (Matrix4x4.Invert(parent, out var inverse)) t.Position = Vector2.Transform(newWorld, inverse);
+                        case Handle.X: Transform.Move(x3 * Vector3.Dot(d3, x3), _axes3.AsSpan(0, 1), snap, _dragKey); break;
+                        case Handle.Y: Transform.Move(y3 * Vector3.Dot(d3, y3), _axes3.AsSpan(1, 1), snap, _dragKey); break;
+                        default: Transform.Move(x3 * Vector3.Dot(d3, x3) + y3 * Vector3.Dot(d3, y3), _axes3.AsSpan(0, 2), snap, _dragKey); break;
+                    }
                     break;
                 }
                 case GizmoMode.Rotate:
                 {
-                    var a0 = MathF.Atan2(_mouse0.Y - os.Y, _mouse0.X - os.X);
-                    var a1 = MathF.Atan2(mouse.Y - os.Y, mouse.X - os.X);
-                    var delta = WrapAngle(a1 - a0);
-                    t.Rotation = _start2D.Rotation + Snap(delta, config.SnapAngleDegrees * MathF.PI / 180f, snap);
+                    var o0 = view.WorldToScreen(new Vector2(_origin0.X, _origin0.Y));
+                    var a0 = MathF.Atan2(_mouse0.Y - o0.Y, _mouse0.X - o0.X);
+                    var a1 = MathF.Atan2(mouse.Y - o0.Y, mouse.X - o0.X);
+                    Transform.Rotate2D(WrapAngle(a1 - a0), snap, _dragKey);
                     break;
                 }
                 case GizmoMode.Scale:
                 {
-                    var factor = ScaleFactor(_drag == Handle.Y ? sy : sx, os, mouse);
-                    t.Scale = _drag switch
-                    {
-                        Handle.X => _start2D.Scale with { X = Snap(_start2D.Scale.X * factor, config.SnapScale, snap) },
-                        Handle.Y => _start2D.Scale with { Y = Snap(_start2D.Scale.Y * factor, config.SnapScale, snap) },
-                        _ => UniformScale(_start2D.Scale, mouse, snap),
-                    };
+                    _axes3[0] = x3;
+                    _axes3[1] = y3;
+                    if (_drag == Handle.Center) Transform.Scale(UniformFactor(mouse), -1, _axes3.AsSpan(0, 2), snap, _dragKey);
+                    else Transform.Scale(ScaleFactor(_drag == Handle.Y ? sy : sx, os, mouse), _drag == Handle.Y ? 1 : 0, _axes3.AsSpan(0, 2), snap, _dragKey);
                     break;
                 }
             }
-            Write(entity, Info2D, _start2D, t);
         }
 
         // Draw.
@@ -170,17 +186,13 @@ internal sealed class Gizmo(EditorConfig config, UndoStack undo)
         return MathF.Abs(p0) < 1f ? 1f : p1 / p0;
     }
 
-    private Vector2 UniformScale(Vector2 start, Vector2 mouse, bool snap)
-    {
-        var f = MathF.Max(0.01f, 1f + (mouse.X - _mouse0.X - (mouse.Y - _mouse0.Y)) / 100f);
-        return new Vector2(Snap(start.X * f, config.SnapScale, snap), Snap(start.Y * f, config.SnapScale, snap));
-    }
+    private float UniformFactor(Vector2 mouse) => MathF.Max(0.01f, 1f + (mouse.X - _mouse0.X - (mouse.Y - _mouse0.Y)) / 100f);
 
     // ---------------------------------------------------------------- 3D
 
-    private void Update3D(in CameraView view, Entity entity, Matrix4x4 world, Matrix4x4 parent, ImGuiIOPtr io, bool hovered, ImDrawListPtr dl)
+    private void Update3D(in CameraView view, Entity reference, Vector3 pivot, Matrix4x4 world, ImGuiIOPtr io, bool hovered, ImDrawListPtr dl)
     {
-        var origin = world.Translation;
+        var origin = _drag != Handle.None && Mode != GizmoMode.Move ? _origin0 : pivot;
         if (!view.TryWorldToScreen(origin, out var os)) return;
         var local = Local || Mode == GizmoMode.Scale;
         Span<Vector3> axes =
@@ -197,7 +209,7 @@ internal sealed class Gizmo(EditorConfig config, UndoStack undo)
             ends[i] = view.TryWorldToScreen(origin + axes[i] * length, out var s) ? s : os;
         var mouse = io.MousePos;
         var (rayOrigin, rayDir) = view.ScreenRay(mouse);
-        var snap = io.KeyCtrl;
+        var snap = grid.SnapNow(io.KeyCtrl);
 
         // Hover.
         if (_drag == Handle.None)
@@ -205,75 +217,67 @@ internal sealed class Gizmo(EditorConfig config, UndoStack undo)
             _hot = Handle.None;
             if (hovered) _hot = Hover3D(in view, origin, os, axes, ends, length, mouse);
         }
-        if (BeginDrag(_hot, hovered))
+        if (BeginDrag(_hot, hovered, reference, true, pivot))
         {
-            _start3D = entity.Get<Transform3D>();
             _origin0 = origin;
             _param0 = AxisParam(origin, AxisOf(_drag, axes), rayOrigin, rayDir);
             _hit0 = PlaneHit(origin, PlaneNormal(_drag, axes), rayOrigin, rayDir) ?? origin;
+            axes.CopyTo(_axes3);
         }
 
-        // Drag.
+        // Drag (axes as they were when it started, so Local axes don't turn under a rotation drag).
         if (_drag != Handle.None && ImGui.IsMouseDown(ImGuiMouseButton.Left))
         {
-            var t = _start3D;
-            var step = config.SnapMove3D;
+            ReadOnlySpan<Vector3> a = _axes3;
             switch (Mode)
             {
                 case GizmoMode.Move:
                 {
-                    Vector3 move;
                     if (_drag is Handle.X or Handle.Y or Handle.Z)
                     {
-                        var axis = AxisOf(_drag, axes);
-                        move = axis * Snap(AxisParam(_origin0, axis, rayOrigin, rayDir) - _param0, step, snap);
+                        var i = _drag - Handle.X;
+                        var axis = a[i];
+                        Transform.Move(axis * (AxisParam(_origin0, axis, rayOrigin, rayDir) - _param0), a.Slice(i, 1), snap, _dragKey);
                     }
-                    else if (PlaneHit(_origin0, PlaneNormal(_drag, axes), rayOrigin, rayDir) is { } hit)
+                    else if (PlaneHit(_origin0, PlaneNormal(_drag, a), rayOrigin, rayDir) is { } hit)
                     {
                         var d = hit - _hit0;
-                        move = default;
+                        Span<Vector3> used = stackalloc Vector3[3];
+                        var n = 0;
+                        var move = Vector3.Zero;
                         for (var i = 0; i < 3; i++)
-                            if (InPlane(_drag, i)) move += axes[i] * Snap(Vector3.Dot(d, axes[i]), step, snap);
+                        {
+                            if (!InPlane(_drag, i)) continue;
+                            move += a[i] * Vector3.Dot(d, a[i]);
+                            used[n++] = a[i];
+                        }
+                        Transform.Move(move, used[..n], snap, _dragKey);
                     }
-                    else break;
-                    if (Matrix4x4.Invert(parent, out var inverse)) t.Position = Vector3.Transform(_origin0 + move, inverse);
                     break;
                 }
                 case GizmoMode.Rotate:
                 {
-                    var axis = AxisOf(_drag, axes);
-                    var a0 = MathF.Atan2(_mouse0.Y - os.Y, _mouse0.X - os.X);
-                    var a1 = MathF.Atan2(mouse.Y - os.Y, mouse.X - os.X);
+                    var axis = AxisOf(_drag, a);
+                    if (!view.TryWorldToScreen(_origin0, out var o0)) break;
+                    var a0 = MathF.Atan2(_mouse0.Y - o0.Y, _mouse0.X - o0.X);
+                    var a1 = MathF.Atan2(mouse.Y - o0.Y, mouse.X - o0.X);
                     // Screen angles grow clockwise (y down); an axis pointing at the viewer turns counter-clockwise.
                     var angle = WrapAngle(a1 - a0) * (Vector3.Dot(axis, view.Forward) < 0 ? -1f : 1f);
-                    angle = Snap(angle, config.SnapAngleDegrees * MathF.PI / 180f, snap);
-                    var parentRotation = Matrix4x4.Decompose(parent, out _, out var pr, out _) ? pr : Quaternion.Identity;
-                    var worldRotation = Quaternion.Concatenate(Quaternion.Concatenate(_start3D.Rotation, parentRotation), Quaternion.CreateFromAxisAngle(axis, angle));
-                    t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(worldRotation, Quaternion.Inverse(parentRotation)));
+                    Transform.Rotate3D(axis, angle, snap, _dragKey);
                     break;
                 }
                 case GizmoMode.Scale:
                 {
-                    if (_drag == Handle.Center)
-                    {
-                        var f = MathF.Max(0.01f, 1f + (mouse.X - _mouse0.X - (mouse.Y - _mouse0.Y)) / 100f);
-                        t.Scale = new Vector3(Snap(_start3D.Scale.X * f, config.SnapScale, snap), Snap(_start3D.Scale.Y * f, config.SnapScale, snap),
-                            Snap(_start3D.Scale.Z * f, config.SnapScale, snap));
-                    }
+                    if (_drag == Handle.Center) Transform.Scale(UniformFactor(mouse), -1, a, snap, _dragKey);
                     else
                     {
-                        var p = AxisParam(_origin0, AxisOf(_drag, axes), rayOrigin, rayDir);
+                        var p = AxisParam(_origin0, AxisOf(_drag, a), rayOrigin, rayDir);
                         var f = MathF.Abs(_param0) < 1e-5f ? 1f : p / _param0;
-                        var s = _start3D.Scale;
-                        if (_drag == Handle.X) s.X = Snap(s.X * f, config.SnapScale, snap);
-                        if (_drag == Handle.Y) s.Y = Snap(s.Y * f, config.SnapScale, snap);
-                        if (_drag == Handle.Z) s.Z = Snap(s.Z * f, config.SnapScale, snap);
-                        t.Scale = s;
+                        Transform.Scale(f, _drag - Handle.X, a, snap, _dragKey);
                     }
                     break;
                 }
             }
-            Write(entity, Info3D, _start3D, t);
         }
 
         Draw3D(in view, dl, origin, os, axes, ends, length);
