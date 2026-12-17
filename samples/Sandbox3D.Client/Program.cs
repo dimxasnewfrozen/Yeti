@@ -262,7 +262,7 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
     /// <summary>Height of the two-line controls bar at the bottom; the robot label (Effects3D) sits just above it.</summary>
     public const int HelpBarHeight = 64;
     private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
-    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows";
+    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;
