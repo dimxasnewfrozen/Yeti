@@ -9,12 +9,25 @@ namespace Yeti.Client;
 /// <see cref="App.Startup"/>, so startup callbacks can load GPU resources.
 /// </summary>
 /// <remarks>
-/// Frame order: sample <see cref="Window"/> → <see cref="App.Update"/> → begin drawing, clear →
+/// Frame order: apply pending <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin drawing, clear →
 /// <see cref="App.Render"/> (cameras, then UI and overlays) → flush and take any queued screenshot → present →
 /// clear the <see cref="Draw"/> buffers.
 /// </remarks>
-internal sealed class RaylibRunner(WindowConfig config, Window window, Draw draw) : IAppRunner
+internal sealed class RaylibRunner : IAppRunner
 {
+    private readonly WindowConfig config;
+    private readonly Window window;
+    private readonly Draw draw;
+
+    /// <summary>Created while the app is built; hands the config's initial window settings to <see cref="Window"/>.</summary>
+    public RaylibRunner(WindowConfig config, Window window, Draw draw)
+    {
+        this.config = config;
+        this.window = window;
+        this.draw = draw;
+        window.Configure(config);
+    }
+
     /// <inheritdoc />
     public void Run(App app)
     {
@@ -27,9 +40,8 @@ internal sealed class RaylibRunner(WindowConfig config, Window window, Draw draw
 
         Raylib.InitWindow(config.Width, config.Height, window.Title);
         if (!config.ExitOnEscape) Raylib.SetExitKey(KeyboardKey.Null);
-        if (config.TargetFps > 0) Raylib.SetTargetFPS(config.TargetFps);
         Raylib.InitAudioDevice();
-        window.Opened();
+        window.Opened(); // applies fullscreen, monitor and frame cap from the config
 
         try
         {
@@ -37,6 +49,7 @@ internal sealed class RaylibRunner(WindowConfig config, Window window, Draw draw
             var clear = config.ClearColor.ToRaylib();
             while (app.IsRunning && !Raylib.WindowShouldClose())
             {
+                window.ApplyPending(); // size, fullscreen, vsync, fps and monitor changes, between frames
                 window.Refresh();
                 app.Update(Raylib.GetFrameTime());
 
@@ -51,7 +64,7 @@ internal sealed class RaylibRunner(WindowConfig config, Window window, Draw draw
         }
         finally
         {
-            app.Shutdown();
+            app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             window.Closed();
             Raylib.CloseAudioDevice();
             Raylib.CloseWindow();
