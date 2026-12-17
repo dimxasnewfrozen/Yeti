@@ -170,28 +170,48 @@ internal static class EntityFields
     private const int MaxDepth = 16;
     private static readonly Dictionary<Type, bool> HasCache = new();
     private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
+    private static readonly Dictionary<Type, int> InProgress = new(); // types being examined -> their depth
 
     /// <summary>Whether a value of <paramref name="type"/> can contain an <see cref="Entity"/>.</summary>
-    public static bool Has(Type type) => Has(type, 0);
+    public static bool Has(Type type) => Has(type, 0, out _);
 
-    private static bool Has(Type type, int depth)
+    /// <summary>
+    /// <paramref name="low"/> is the smallest depth of an in-progress type this answer assumed (a cycle back to it), or
+    /// -1 if the depth limit cut it short. A <c>true</c> answer is always final; a <c>false</c> one is cached only when it
+    /// assumed nothing above <paramref name="depth"/>, so a type in a mutually recursive group isn't cached as false
+    /// before the group is fully explored.
+    /// </summary>
+    private static bool Has(Type type, int depth, out int low)
     {
+        low = int.MaxValue;
         if (HasCache.TryGetValue(type, out var known)) return known;
-        if (depth > MaxDepth) return false;
+        if (depth > MaxDepth) { low = -1; return false; }
+        if (InProgress.TryGetValue(type, out var at)) { low = at; return false; } // a cycle: assume no entity on this path
         bool result;
         if (type == typeof(Entity)) result = true;
-        else if (Nullable.GetUnderlyingType(type) is { } inner) result = Has(inner, depth + 1);
-        else if (type.IsArray) result = Has(type.GetElementType()!, depth + 1);
-        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)) result = Has(type.GetGenericArguments()[0], depth + 1);
+        else if (Nullable.GetUnderlyingType(type) is { } inner) result = Has(inner, depth + 1, out low);
+        else if (type.IsArray) result = Has(type.GetElementType()!, depth + 1, out low);
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)) result = Has(type.GetGenericArguments()[0], depth + 1, out low);
         else if (type.IsValueType && !type.IsPrimitive && !type.IsEnum && !type.IsPointer && !type.IsByRefLike && type.Namespace != "System.Numerics")
         {
-            HasCache[type] = false; // a recursive struct (through a collection) doesn't loop
+            InProgress[type] = depth;
             result = false;
-            foreach (var field in Fields(type))
-                if (Has(field.FieldType, depth + 1)) { result = true; break; }
+            try
+            {
+                foreach (var field in Fields(type))
+                {
+                    if (Has(field.FieldType, depth + 1, out var fieldLow)) { result = true; break; }
+                    low = Math.Min(low, fieldLow);
+                }
+            }
+            finally
+            {
+                InProgress.Remove(type);
+            }
         }
         else result = false;
-        return HasCache[type] = result;
+        if (result || low >= depth) HasCache[type] = result; // final: an entity was found, or nothing outside this type was assumed
+        return result;
     }
 
     private static FieldInfo[] Fields(Type type)

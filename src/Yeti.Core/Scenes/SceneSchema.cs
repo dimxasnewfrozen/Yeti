@@ -203,26 +203,37 @@ internal static class SceneSchema
     public static StructMeta GetStruct(Type type)
     {
         if (Structs.TryGetValue(type, out var cached)) return cached;
-        _building ??= [];
-        if (!_building.Add(type))
-            throw new NotSupportedException(
-                $"Scene type {type.FullName} contains itself (through an array or list); recursive types can't be saved. Mark the field [Transient] or use a converter.");
-        try
+        lock (BuildLock)
         {
-            var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance)
-                .Where(f => !f.IsDefined(typeof(TransientAttribute), false))
-                .OrderBy(f => f.MetadataToken) // declaration order, stable across runs
-                .Select(f => new FieldMeta(f, GetValue(f.FieldType, $"{type.FullName}.{f.Name}")))
-                .ToArray();
-            return Structs.GetOrAdd(type, new StructMeta(type, fields));
-        }
-        finally
-        {
-            _building.Remove(type);
+            if (Structs.TryGetValue(type, out cached)) return cached;
+            _building ??= [];
+            if (!_building.Add(type))
+                throw new NotSupportedException(
+                    $"Scene type {type.FullName} contains itself (through an array or list); recursive types can't be saved. Mark the field [Transient] or use a converter.");
+            try
+            {
+                var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(f => !f.IsDefined(typeof(TransientAttribute), false))
+                    .OrderBy(f => f.MetadataToken) // declaration order, stable across runs
+                    .Select(f => new FieldMeta(f, GetValue(f.FieldType, $"{type.FullName}.{f.Name}")))
+                    .ToArray();
+                return Structs.GetOrAdd(type, new StructMeta(type, fields));
+            }
+            finally
+            {
+                _building.Remove(type);
+            }
         }
     }
 
-    /// <summary>Whether metadata for <paramref name="type"/> as a field value was already built (and cached).</summary>
+    /// <summary>
+    /// Held while struct and value metadata is built (reentrant: building recurses into field types), and by
+    /// <see cref="SceneValueConverters.Register"/> around its "already built?" check and add, so a converter registered
+    /// while a worker parses a scene is either used by that build or refused, never silently ignored.
+    /// </summary>
+    internal static readonly object BuildLock = new();
+
+    /// <summary>Whether metadata for <paramref name="type"/> as a field value was already built (and cached). Call under <see cref="BuildLock"/>.</summary>
     internal static bool IsValueBuilt(Type type) => Values.ContainsKey(type) || Structs.ContainsKey(type);
 
     /// <summary>
@@ -245,8 +256,12 @@ internal static class SceneSchema
     private static ValueMeta GetValue(Type type, string where)
     {
         if (Values.TryGetValue(type, out var cached)) return cached;
-        var meta = BuildValue(type, where);
-        return Values.GetOrAdd(type, meta);
+        lock (BuildLock) // a converter registered meanwhile is either seen here or refused by Register
+        {
+            if (Values.TryGetValue(type, out cached)) return cached;
+            var meta = BuildValue(type, where);
+            return Values.GetOrAdd(type, meta);
+        }
     }
 
     private static ValueMeta BuildValue(Type type, string where)

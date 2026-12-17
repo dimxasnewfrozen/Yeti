@@ -707,27 +707,34 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
-        pipeline.RunPasses(RenderStage.BeforeScene, pass);
-        DrawItems(view);
-        draw.Execute3D();
-        pass.Stage = RenderStage.AfterScene;
-        pipeline.RunPasses(RenderStage.AfterScene, pass);
-        pass.End();
+        try
+        {
+            pipeline.RunPasses(RenderStage.BeforeScene, pass); // logs a throwing hook and goes on
+            DrawItems(view);
+            draw.Execute3D();
+            pass.Stage = RenderStage.AfterScene;
+            pipeline.RunPasses(RenderStage.AfterScene, pass);
+        }
+        finally
+        {
+            // Also when a custom renderable throws: don't leave the pass active or 3D mode open for the next camera.
+            pass.End();
 
-        Raylib.EndMode3D();
-        if (shadowed)
-        {
-            Rlgl.ActiveTextureSlot(LitShader.ShadowSlot);
-            Rlgl.DisableTexture();
-            Rlgl.ActiveTextureSlot(0);
+            Raylib.EndMode3D();
+            if (shadowed)
+            {
+                Rlgl.ActiveTextureSlot(LitShader.ShadowSlot);
+                Rlgl.DisableTexture();
+                Rlgl.ActiveTextureSlot(0);
+            }
+            if (surface.Offscreen)
+            {
+                Rlgl.SetCullFace(1); // RL_CULL_FACE_BACK
+                Rlgl.DisableBackfaceCulling(); // off-screen surfaces draw 2D without culling
+            }
+            surface.ResetViewport();
+            if (!view.FullWindow) RenderSurface.EndScissor();
         }
-        if (surface.Offscreen)
-        {
-            Rlgl.SetCullFace(1); // RL_CULL_FACE_BACK
-            Rlgl.DisableBackfaceCulling(); // off-screen surfaces draw 2D without culling
-        }
-        surface.ResetViewport();
-        if (!view.FullWindow) RenderSurface.EndScissor();
     }
 
     /// <summary>Picks this camera's lights (the strongest visible point and spot lights) and starts the shader pass.</summary>

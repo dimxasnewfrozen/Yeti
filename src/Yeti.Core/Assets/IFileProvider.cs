@@ -57,7 +57,8 @@ public interface IFileProvider
     /// <c>null</c>: this provider can't notice changes, and hot reload is off for it.
     /// </summary>
     /// <param name="directory">The absolute directory to watch (the asset root).</param>
-    /// <param name="changed">Called with the absolute path of a file that was created, changed or renamed onto. May
+    /// <param name="changed">Called with the absolute path of a file that was created, changed, deleted, renamed onto or
+    /// renamed away (a deleted override in a <see cref="LayeredFileProvider"/> makes the next layer's file current). May
     /// be called from any thread, often several times per save; the asset server debounces.</param>
     /// <param name="error">Called when changes may have been missed. May be called from any thread.</param>
     /// <returns>Dispose it to stop watching; <c>null</c> when watching isn't supported.</returns>
@@ -105,7 +106,12 @@ public sealed class DiskFileProvider : IFileProvider
         FileSystemEventHandler onEvent = (_, e) => changed(e.FullPath);
         watcher.Changed += onEvent;
         watcher.Created += onEvent;
-        watcher.Renamed += (_, e) => changed(e.FullPath); // editors that save via a temp file end with a rename onto the asset
+        watcher.Deleted += onEvent; // deleting a loose override reloads the packed version under it (LayeredFileProvider)
+        watcher.Renamed += (_, e) =>
+        {
+            changed(e.OldFullPath); // renamed away: like a delete
+            changed(e.FullPath); // editors that save via a temp file end with a rename onto the asset
+        };
         if (error != null) watcher.Error += (_, e) => error(e.GetException());
         try
         {

@@ -36,7 +36,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var features = config.Features;
         app.Resources.Insert(config);
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
-        var assets = app.Resources.Get<AssetServer>();
+        var assets = app.Resources.Require<AssetServer>("ClientPlugin",
+            "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
@@ -49,7 +50,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var meshes = app.Resources.Insert(new Meshes(win, assets));
         var models = app.Resources.Insert(new Models(win, assets));
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
-        var pipeline = app.Resources.Insert(new RenderPipeline(pass));
+        var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var lit = new LitShader(lighting, shaders, textures, app.Time);
         pass.SetLit(lit);
         shaders.Unloaded = id =>

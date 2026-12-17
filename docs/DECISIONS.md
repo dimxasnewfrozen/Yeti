@@ -435,7 +435,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Built-in panels use the same API; Scene Settings is the first.
 - **Settings:** all editor keys, colours and grid, gizmo and camera defaults, plus the undo and clipboard limits, are `EditorConfig` settings. The overlay's key, start visibility, theme and layout file are `DebugOverlayConfig` settings.
 - **Collections:** collection fields are edited by replacing the whole collection. Undo and snapshots deep-copy values, and entity references are remapped inside collections.
-- **Self-checks** moved out of the engine into `tests/Yeti.Editor.Checks`; M14 turns them into tests.
+- **Self-checks** moved out of the engine into `tools/Yeti.Editor.Checks`; M14 turns them into tests.
 
 **D-041: Client extensibility** (2026-12-17, M11)
 - **Loaders:**

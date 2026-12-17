@@ -17,7 +17,9 @@ namespace Yeti.Client;
 /// resources and their systems. Without it the audio device isn't opened and those resources don't exist.</description></item>
 /// <item><term><see cref="UI"/></term><description>Game UI (<see cref="UI.UiPlugin"/>): <c>UiCanvas</c> entities and
 /// their widgets, <c>UiEvents</c>, <c>UiFocus</c>, <c>UiTheme</c>, and <c>ScreenFade</c> (which draws scene
-/// transitions). Without it UI components are ignored and transitions don't fade visibly.</description></item>
+/// transitions). Without it UI components are ignored and transitions don't fade visibly. Needs Core's input plugin
+/// (<see cref="DefaultPlugins.Input"/>) for its navigate, submit and cancel actions: with that plugin left out, clear this
+/// flag too, or building the app throws.</description></item>
 /// <item><term><see cref="Particles"/></term><description>The <see cref="Graphics.Particles"/> resource, its simulation
 /// and the 2D and 3D particle renderers. Without it <see cref="Graphics.ParticleEmitter"/> components are ignored.</description></item>
 /// <item><term><see cref="Animation"/></term><description>The <see cref="Graphics.Animators"/> resource, its system and
@@ -34,7 +36,7 @@ public enum ClientFeatures
     Input = 1 << 0,
     /// <summary>Audio playback.</summary>
     Audio = 1 << 1,
-    /// <summary>Game UI.</summary>
+    /// <summary>Game UI. Needs <see cref="DefaultPlugins.Input"/>.</summary>
     UI = 1 << 2,
     /// <summary>Particles.</summary>
     Particles = 1 << 3,

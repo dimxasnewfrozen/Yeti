@@ -52,10 +52,11 @@ internal static unsafe class RaylibFiles
     private static byte[]? Read(sbyte* fileName)
     {
         var context = _context;
-        var name = Marshal.PtrToStringUTF8((nint)fileName);
-        if (context == null || string.IsNullOrEmpty(name)) return null;
+        string? name = null;
         try
         {
+            name = Marshal.PtrToStringUTF8((nint)fileName);
+            if (context == null || string.IsNullOrEmpty(name)) return null;
             var path = context.Resolve(name);
             if (!context.Files.Exists(path))
             {
@@ -69,9 +70,11 @@ internal static unsafe class RaylibFiles
             }
             return context.Files.ReadAllBytes(path);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception)
         {
-            (_missing ??= []).Add(name);
+            // Nothing may escape an [UnmanagedCallersOnly] callback (the process would fail fast): a corrupt zip, a
+            // disposed provider or anything a custom provider throws just makes the file missing.
+            (_missing ??= []).Add(name ?? "?");
             return null;
         }
     }

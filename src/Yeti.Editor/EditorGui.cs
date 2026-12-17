@@ -255,11 +255,28 @@ public sealed class EditorGui
             LabelDim(StructCache<T>.Error ?? "");
             return false;
         }
-        var box = StructCache<T>.Box;
-        Unsafe.Unbox<T>(box) = value;
-        if (!_fields.DrawStruct(meta, box, id)) return false;
-        value = Unsafe.Unbox<T>(box);
-        return true;
+        // One box per nesting level, so a field drawer that calls Fields<T> for the same T (a nested value) doesn't
+        // overwrite the outer call's box. Boxes are made once per level and reused: no per-frame allocation.
+        var level = StructCache<T>.Depth++;
+        try
+        {
+            var boxes = StructCache<T>.Boxes;
+            if (level == boxes.Length)
+            {
+                Array.Resize(ref StructCache<T>.Boxes, boxes.Length * 2);
+                boxes = StructCache<T>.Boxes;
+                for (var i = level; i < boxes.Length; i++) boxes[i] = default(T);
+            }
+            var box = boxes[level];
+            Unsafe.Unbox<T>(box) = value;
+            if (!_fields.DrawStruct(meta, box, id)) return false;
+            value = Unsafe.Unbox<T>(box);
+            return true;
+        }
+        finally
+        {
+            StructCache<T>.Depth--;
+        }
     }
 
     /// <summary>The last asset path that failed to load in <see cref="Fields{T}"/>, or null.</summary>
@@ -267,7 +284,8 @@ public sealed class EditorGui
 
     private static class StructCache<T> where T : struct
     {
-        public static readonly object Box = default(T);
+        public static object[] Boxes = [default(T)]; // by nesting depth (main thread only)
+        public static int Depth;
         public static readonly StructMeta? Meta;
         public static readonly string? Error;
 

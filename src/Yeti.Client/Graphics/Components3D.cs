@@ -506,7 +506,12 @@ public struct Fog
 /// <para><b>Light limits.</b> <see cref="MaxDirectionalLights"/>, <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>
 /// size the shader's light arrays. They are compiled into every 3D surface shader as <c>#define MAX_DIRECTIONAL</c>,
 /// <c>MAX_POINT</c> and <c>MAX_SPOT</c> (inserted after the <c>#version</c> line), so set them while building the app;
-/// they are fixed once the renderer starts. Higher limits cost every lit pixel more.</para>
+/// they are fixed once the renderer starts (or a surface shader is first compiled). Higher limits cost every lit pixel more.</para>
+/// <para><b>Uniform budget.</b> OpenGL 3.3 only guarantees 1024 fragment uniform components (256 <c>vec4</c> slots), and
+/// drivers may give each array element a whole slot. A directional light takes 2 slots, a point light 3 and a spot light
+/// 5, and together they must fit in <see cref="LightUniformBudget"/> (160) slots, leaving the rest of a 200-slot budget for
+/// the engine's other uniforms (about 30) and a surface shader's own. The defaults (4/8/4) take 52. Each limit also has
+/// its own range; raising one past the budget throws, so lower the others first.</para>
 /// <para><b>Custom lit shaders.</b> <see cref="Shader"/> replaces the built-in lit shader for every surface without its
 /// own (<see cref="Material.Shader"/>, <see cref="ModelRenderer.Shader"/>). Load it with <see cref="Shaders.LoadSurface"/>:
 /// a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in <c>.vert</c> (otherwise the
@@ -564,46 +569,64 @@ public sealed class Lighting
     /// </summary>
     public Shader Shader { get; set; }
 
+    /// <summary>
+    /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light and
+    /// 5 per spot light (see the remarks). 160, which keeps a whole lit shader within about 200 of the 256 slots OpenGL
+    /// 3.3 guarantees.
+    /// </summary>
+    public const int LightUniformBudget = 160;
+
+    /// <summary>The <c>vec4</c> uniform slots the given light limits take (2 per directional, 3 per point, 5 per spot light).</summary>
+    public static int LightUniformSlots(int directional, int point, int spot) =>
+        2 * Math.Max(1, directional) + 3 * Math.Max(1, point) + 5 * Math.Max(1, spot); // arrays have at least one element
+
     /// <summary>How many <see cref="DirectionalLight"/>s are used at most, 1..16. Defaults to 4. Set while building the app.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">Outside 1..16.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 1..16, or the limits together would exceed <see cref="LightUniformBudget"/>.</exception>
     /// <exception cref="InvalidOperationException">The renderer has started.</exception>
     public int MaxDirectionalLights
     {
         get => _maxDirectional;
-        set => _maxDirectional = CheckLimit(value, 1, nameof(MaxDirectionalLights));
+        set => _maxDirectional = CheckLimit(value, 1, nameof(MaxDirectionalLights), 16, LightUniformSlots(value, _maxPoint, _maxSpot));
     }
 
     /// <summary>How many <see cref="PointLight"/>s light each camera at most, 0..64. Defaults to 8. Set while building the app.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64, or the limits together would exceed <see cref="LightUniformBudget"/>.</exception>
     /// <exception cref="InvalidOperationException">The renderer has started.</exception>
     public int MaxPointLights
     {
         get => _maxPoint;
-        set => _maxPoint = CheckLimit(value, 0, nameof(MaxPointLights), 64);
+        set => _maxPoint = CheckLimit(value, 0, nameof(MaxPointLights), 64, LightUniformSlots(_maxDirectional, value, _maxSpot));
     }
 
     /// <summary>How many <see cref="SpotLight"/>s light each camera at most, 0..64. Defaults to 4. Set while building the app.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64, or the limits together would exceed <see cref="LightUniformBudget"/>.</exception>
     /// <exception cref="InvalidOperationException">The renderer has started.</exception>
     public int MaxSpotLights
     {
         get => _maxSpot;
-        set => _maxSpot = CheckLimit(value, 0, nameof(MaxSpotLights), 64);
+        set => _maxSpot = CheckLimit(value, 0, nameof(MaxSpotLights), 64, LightUniformSlots(_maxDirectional, _maxPoint, value));
     }
 
-    /// <summary>Set when the renderer starts: the limits are compiled into the shaders from then on.</summary>
+    /// <summary>Set when the renderer starts or a surface shader is first compiled: the limits are in the shaders from then on.</summary>
     internal bool LimitsFrozen { get; set; }
 
-    /// <summary>The <c>#define</c> lines every 3D surface shader is compiled with.</summary>
-    internal string Defines =>
-        $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {Math.Max(1, _maxDirectional)}\n#define MAX_POINT {Math.Max(1, _maxPoint)}\n#define MAX_SPOT {Math.Max(1, _maxSpot)}\n";
+    /// <summary>The <c>#define</c> lines every 3D surface shader is compiled with. Reading them freezes the limits.</summary>
+    internal string FreezeDefines()
+    {
+        LimitsFrozen = true;
+        return $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {Math.Max(1, _maxDirectional)}\n#define MAX_POINT {Math.Max(1, _maxPoint)}\n#define MAX_SPOT {Math.Max(1, _maxSpot)}\n";
+    }
 
-    private int CheckLimit(int value, int min, string name, int max = 16)
+    private int CheckLimit(int value, int min, string name, int max, int slots)
     {
         if (LimitsFrozen)
             throw new InvalidOperationException($"Lighting.{name} is compiled into the 3D shaders; set it while building the app, before it starts.");
         ArgumentOutOfRangeException.ThrowIfLessThan(value, min, name);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(value, max, name);
+        if (slots > LightUniformBudget)
+            throw new ArgumentOutOfRangeException(name, value,
+                $"Lighting.{name} = {value} makes the light arrays take {slots} vec4 uniform slots, over the budget of {LightUniformBudget} "
+                + "(2 per directional, 3 per point, 5 per spot light). Lower the other limits first.");
         return value;
     }
 }

@@ -276,10 +276,16 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         var pass = pipeline.Pass;
         pass.BeginScreen(view, surface, stage);
-        pipeline.RunPasses(stage, pass);
-        pass.End();
-        Rlgl.DrawRenderBatchActive();
-        if (!view.FullWindow) RenderSurface.EndScissor();
+        try
+        {
+            pipeline.RunPasses(stage, pass); // logs a throwing hook and goes on
+        }
+        finally
+        {
+            pass.End();
+            Rlgl.DrawRenderBatchActive();
+            if (!view.FullWindow) RenderSurface.EndScissor();
+        }
     }
 
     private void DrawView(in CameraView view, in RenderSurface surface)
@@ -292,6 +298,21 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         view.WorldBounds(out var min, out var max);
         var pass = pipeline.Pass;
         pass.Begin2D(view, surface, min, max, RenderStage.BeforeScene);
+        try
+        {
+            DrawScene2D(view, pass, min, max);
+        }
+        finally
+        {
+            // A throwing custom renderable mustn't leave the pass active or 2D mode open for the next camera.
+            pass.End();
+            if (!view.IsScreen) Raylib.EndMode2D();
+            if (!view.FullWindow) RenderSurface.EndScissor();
+        }
+    }
+
+    private void DrawScene2D(in CameraView view, RenderPass pass, Vector2 min, Vector2 max)
+    {
         pipeline.RunPasses(RenderStage.BeforeScene, pass);
 
         // Cull.
@@ -319,10 +340,6 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
 
         draw.Execute();
         pipeline.RunPasses(RenderStage.AfterScene, pass);
-        pass.End();
-
-        if (!view.IsScreen) Raylib.EndMode2D();
-        if (!view.FullWindow) RenderSurface.EndScissor();
     }
 }
 

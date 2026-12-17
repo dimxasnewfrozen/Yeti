@@ -102,7 +102,7 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
         RlShader native;
         if (asset.Surface)
         {
-            var defines = lighting.Defines;
+            var defines = lighting.FreezeDefines();
             native = Raylib.LoadShaderFromMemory(
                 LitShader.InjectDefines(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
                 LitShader.InjectDefines(asset.Source, defines));

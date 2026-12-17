@@ -1,4 +1,5 @@
 using System.Numerics;
+using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using RlColor = Raylib_cs.Color;
 using RlMaterial = Raylib_cs.Material;
@@ -275,7 +276,10 @@ public sealed unsafe class RenderPass
         _inShader = false;
     }
 
-    /// <summary>Sets a <c>float</c> uniform on a loaded shader. Names the shader doesn't use are ignored.</summary>
+    /// <summary>
+    /// Sets a <c>float</c> uniform on a loaded shader. Names the shader doesn't use are ignored. Like every
+    /// <c>SetUniform</c>, it first flushes the pending 2D batch, so draws made before it keep the old value.
+    /// </summary>
     public void SetUniform(Shader shader, string name, float value) => SetValue(shader, name, &value, ShaderUniformDataType.Float);
 
     /// <summary>Sets a <c>vec2</c> uniform.</summary>
@@ -301,7 +305,9 @@ public sealed unsafe class RenderPass
         if (!_shaders.TryGetNative(shader.Id, out var native)) return;
         var location = Location(native, name);
         var texture = _textures.Resolve(value.Id);
-        if (location >= 0 && texture.Id != 0) Raylib.SetShaderValueTexture(native, location, texture);
+        if (location < 0 || texture.Id == 0) return;
+        Rlgl.DrawRenderBatchActive(); // draws already batched keep the texture they were made with
+        Raylib.SetShaderValueTexture(native, location, texture);
     }
 
     private void SetValue(Shader shader, string name, void* value, ShaderUniformDataType type)
@@ -309,7 +315,9 @@ public sealed unsafe class RenderPass
         Check();
         if (!_shaders.TryGetNative(shader.Id, out var native)) return;
         var location = Location(native, name);
-        if (location >= 0) Raylib.SetShaderValue(native, location, value, type);
+        if (location < 0) return;
+        Rlgl.DrawRenderBatchActive(); // draws already batched keep the value they were made with
+        Raylib.SetShaderValue(native, location, value, type);
     }
 
     private int Location(RlShader native, string name)
@@ -551,7 +559,14 @@ public sealed class RenderPipeline
 
     internal readonly record struct CustomRenderable3D(Renderable3D Renderable, CustomKind3D Kind);
 
-    internal RenderPipeline(RenderPass pass) => Pass = pass;
+    private readonly ILogger _log;
+    private readonly Dictionary<int, int> _failures = new(); // hook sequence -> times it threw
+
+    internal RenderPipeline(RenderPass pass, ILogger log)
+    {
+        Pass = pass;
+        _log = log;
+    }
 
     /// <summary>The pass object handed to every callback.</summary>
     internal RenderPass Pass { get; }
@@ -587,7 +602,8 @@ public sealed class RenderPipeline
 
     /// <summary>
     /// Runs <paramref name="draw"/> for every camera at <paramref name="stage"/> of its frame. Lower
-    /// <paramref name="order"/> runs first; equal orders run in the order added.
+    /// <paramref name="order"/> runs first; equal orders run in the order added. An exception thrown by
+    /// <paramref name="draw"/> is caught and logged (the first time, then every 600th), and the frame goes on.
     /// </summary>
     public void AddPass(RenderStage stage, Action<RenderPass> draw, int order = 0)
     {
@@ -627,8 +643,24 @@ public sealed class RenderPipeline
         foreach (var h in hooks)
         {
             if (h.Stage != stage) continue;
-            h.Draw(pass);
-            pass.EndShader();
+            try
+            {
+                h.Draw(pass);
+            }
+            catch (Exception e)
+            {
+                // A throwing hook mustn't take the frame down (or leave 3D mode or a pass open): log it and go on.
+                ref var count = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_failures, h.Sequence, out _);
+                count++;
+                if (count == 1)
+                    _log.LogError(e, "A render pass hook at {Stage} threw; it keeps running each frame, and further failures are counted", stage);
+                else if (count % 600 == 0)
+                    _log.LogError("A render pass hook at {Stage} has thrown {Count} times; last: {Reason}", stage, count, e.Message);
+            }
+            finally
+            {
+                pass.EndShader();
+            }
         }
     }
 }

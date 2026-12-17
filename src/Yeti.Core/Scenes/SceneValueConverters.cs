@@ -73,11 +73,16 @@ public static class SceneValueConverters
     {
         ArgumentNullException.ThrowIfNull(converter);
         var type = converter.Type ?? throw new ArgumentException("The converter has no Type.", nameof(converter));
-        if (SceneSchema.IsValueBuilt(type))
-            throw new InvalidOperationException(
-                $"Scene metadata for {type.FullName} was already built; register its converter before any scene or component using it is saved or loaded.");
-        if (!Converters.TryAdd(type, converter))
-            throw new InvalidOperationException($"A scene value converter for {type.FullName} is already registered.");
+        // Under the schema's build lock, so a scene parsed on a worker meanwhile either sees the converter or was
+        // built first and makes this throw.
+        lock (SceneSchema.BuildLock)
+        {
+            if (SceneSchema.IsValueBuilt(type))
+                throw new InvalidOperationException(
+                    $"Scene metadata for {type.FullName} was already built; register its converter before any scene or component using it is saved or loaded.");
+            if (!Converters.TryAdd(type, converter))
+                throw new InvalidOperationException($"A scene value converter for {type.FullName} is already registered.");
+        }
     }
 
     /// <summary>Whether a converter is registered for <paramref name="type"/>.</summary>

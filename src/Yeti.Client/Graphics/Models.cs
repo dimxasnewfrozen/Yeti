@@ -115,14 +115,27 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
             while (Path.GetRelativePath(root, file).StartsWith("..", StringComparison.Ordinal) && Path.GetDirectoryName(root) is { } parent)
                 root = parent;
         var staged = Path.Combine(Path.GetTempPath(), "yeti-obj-" + Guid.NewGuid().ToString("N"));
-        foreach (var file in files)
+        asset.StagedDirectory = staged; // set first, so a failed copy below still cleans the folder up
+        try
         {
-            var target = Path.Combine(staged, Path.GetRelativePath(root, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.WriteAllBytes(target, context.ReadAllBytes(file));
+            foreach (var file in files)
+            {
+                // A side file with no relative path from the root (another drive, say) would make Path.Combine return
+                // its own rooted path and overwrite the original: skip it, and raylib loads the OBJ without it.
+                var relative = Path.GetRelativePath(root, file);
+                if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || relative.StartsWith("../", StringComparison.Ordinal)) continue;
+                var target = Path.Combine(staged, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, context.ReadAllBytes(file));
+            }
+            asset.StagedPath = Path.Combine(staged, Path.GetRelativePath(root, context.Path));
         }
-        asset.StagedDirectory = staged;
-        asset.StagedPath = Path.Combine(staged, Path.GetRelativePath(root, context.Path));
+        catch
+        {
+            Unstage(asset);
+            throw;
+        }
     }
 
     private static void Unstage(ModelAsset asset)
@@ -147,6 +160,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         if (!window.IsOpen)
             throw new InvalidOperationException("Models need the window: load them in app.OnStartup or in a system, not while building the app.");
         RlModel native;
+        IReadOnlyList<string> missing = []; // only a routed load records missing files
         if (asset.StagedPath != null)
         {
             try
@@ -162,11 +176,11 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         {
             using (RaylibFiles.Route(context))
                 native = Raylib.LoadModel(context.Path);
+            missing = RaylibFiles.Missing;
         }
         if (native.MeshCount == 0 || native.Meshes == null)
         {
             if (native.MeshCount != 0 || native.MaterialCount != 0) Free(native);
-            var missing = RaylibFiles.Missing;
             throw new InvalidDataException($"Could not load model '{context.Path}'." +
                 (missing.Count > 0 ? $" Missing: {string.Join(", ", missing)}." : ""));
         }

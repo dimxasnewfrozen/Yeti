@@ -1,6 +1,6 @@
 # Yeti.Editor.Checks
 
-The editor's self-checks, kept out of the shipped `Yeti.Editor` package. Until M11 they were hidden `--editor-*` flags inside the engine. M14 will turn them into automated tests.
+The editor's self-checks, kept out of the shipped `Yeti.Editor` package. It lives in `tools/` (not `tests/`) because the samples reference it, and it is never packed (`IsPackable` is false). Until M11 they were hidden `--editor-*` flags inside the engine. M14 will turn them into automated tests.
 
 Each check starts the editor in edit mode, drives the editor's tools from an `EditorExtensions.AddUpdate` hook (one step per frame), logs what happened, and exits. The checks call the editor's internal tools (gizmo, placement, clipboard, undo stack) directly, so this project is listed in `Yeti.Editor`'s `InternalsVisibleTo`.
 

@@ -318,7 +318,7 @@ Each section says which milestone built it; anything not marked built is still p
   - The built-in Scene Settings panel is built on this same API.
   - Inspector support covers arrays and lists.
 - **Configuration (M11):** `EditorConfig` holds all keys (including F2 and W/E/R), colours, grid, gizmo and camera defaults, and the undo and clipboard limits. `DebugOverlayConfig` holds the F1 key and whether the overlay starts visible.
-- **Self-checks:** they live in `tests/Yeti.Editor.Checks`.
+- **Self-checks:** they live in `tools/Yeti.Editor.Checks`.
 - **Input:** game input (keyboard, mouse, gamepad) is captured while editing.
 - **Release builds:** they don't reference the editor.
 

@@ -12,7 +12,7 @@
     <PackageReference Include="rlImgui-cs" PrivateAssets="compile" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Test support (the editor self-checks, see tests/Yeti.Editor.Checks/README.md) drives the internal tools. -->
+    <!-- Test support (the editor self-checks, see tools/Yeti.Editor.Checks/README.md) drives the internal tools. -->
     <InternalsVisibleTo Include="Yeti.Editor.Checks" />
   </ItemGroup>
 </Project>

@@ -26,8 +26,10 @@ namespace Yeti.Editor;
 internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo, EntityLabels labels, GridSettings grid, ILogger log)
 {
     private const string DisplayPath = "<clipboard>";
-    private readonly Scenes.Scenes _scenes = app.Resources.Get<Scenes.Scenes>();
-    private readonly AssetServer _assets = app.Resources.Get<AssetServer>();
+    private readonly Scenes.Scenes _scenes = app.Resources.Require<Scenes.Scenes>("The editor's clipboard",
+        "It comes from Core's ScenesPlugin: keep DefaultPlugins.Scenes (and DefaultPlugins.Assets) in AppConfig.DefaultPlugins.");
+    private readonly AssetServer _assets = app.Resources.Require<AssetServer>("The editor's clipboard",
+        "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
     private readonly List<Entity> _roots = [];
     private readonly HashSet<int> _heldAssets = [];
 

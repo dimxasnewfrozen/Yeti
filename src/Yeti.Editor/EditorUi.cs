@@ -71,22 +71,25 @@ internal sealed partial class EditorUi : IImGuiLayer
         _cameraTip = "Editor camera. 2D: middle/right-drag pans, wheel zooms. 3D: right-drag orbits, middle-drag pans, wheel zooms."
             + (_keys.FrameSelection.Key == Key.None ? "" : $" {_keys.FrameSelection} frames the selection.");
         _gameViewHint = _keys.ToggleEditMode.Key == Key.None ? "" : $"{_keys.ToggleEditMode}: game view";
-        _draw = app.Resources.Get<Yeti.Graphics.Draw>();
+        _draw = app.Resources.Require<Yeti.Graphics.Draw>("The editor", "It comes from ClientPlugin: add ClientPlugin before EditorPlugin.");
         _grid = state.Grid;
         _undo = state.Undo;
-        _devices = app.Resources.Get<InputDevices>();
+        _devices = app.Resources.Require<InputDevices>("The editor",
+            "It comes from Core's InputPlugin: keep DefaultPlugins.Input in AppConfig.DefaultPlugins, or add your own InputPlugin through AppConfig.EarlyPlugins.");
         _layers = app.Resources.Get<ImGuiLayers>();
         _log = app.CreateLogger<EditorState>();
         _stats = new StatsView(app);
         var labels = _labels = new EntityLabels();
-        var gui = new EditorGui(app.Resources.Get<AssetServer>(), app.World, labels, extensions);
+        var assetServer = app.Resources.Require<AssetServer>("The editor",
+            "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
+        var gui = new EditorGui(assetServer, app.World, labels, extensions);
         _context = new EditorContext(app, state, config, gui, _undo, labels);
         _hierarchy = new HierarchyPanel(app.World, state, _undo, labels);
         _inspector = new InspectorPanel(app, state, _undo, labels, extensions, _context);
         // Scene Settings is built on the public extension API, like a game's panel; built-in panels come first.
         _sceneSettings = new SceneSettingsPanel(app);
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
-        _assets = new AssetBrowser(app.Resources.Get<AssetServer>(), OpenScene);
+        _assets = new AssetBrowser(assetServer, OpenScene);
         _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
         _gizmo = new Gizmo(_grid, _undo, config);

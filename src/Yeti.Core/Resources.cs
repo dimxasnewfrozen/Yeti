@@ -20,6 +20,19 @@ public sealed class Resources
             ? value
             : throw new KeyNotFoundException($"Resource {typeof(T).Name} is not registered. Is its plugin added?");
 
+    /// <summary>
+    /// Gets a resource another part depends on, throwing a clear error if it is missing: for plugins whose dependency a
+    /// game can opt out of (a <see cref="DefaultPlugins"/> flag, say).
+    /// </summary>
+    /// <param name="requiredBy">What needs it, e.g. <c>"UiPlugin (ClientFeatures.UI)"</c>.</param>
+    /// <param name="howToFix">Where the resource comes from and how to provide it, or how to leave out what needs it.</param>
+    /// <exception cref="InvalidOperationException">The resource isn't registered; the message names
+    /// <paramref name="requiredBy"/> and <paramref name="howToFix"/>.</exception>
+    public T Require<T>(string requiredBy, string howToFix) where T : class =>
+        TryGet<T>(out var value)
+            ? value
+            : throw new InvalidOperationException($"{requiredBy} needs the {typeof(T).Name} resource, which isn't registered. {howToFix}");
+
     /// <summary>Gets a resource if present.</summary>
     public bool TryGet<T>([NotNullWhen(true)] out T? value) where T : class
     {

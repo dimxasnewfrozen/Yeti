@@ -31,6 +31,9 @@ public sealed partial class PhysicsWorld3D
         public Entity Entity;
         public Joint3D Joint; // as last applied
         public bool Built;
+        // Constraints were taken down because a body they use was destroyed (removed or rebuilt). The next sync either
+        // rebuilds them silently (the body came back: a shape change or restore) or reports BodyRemoved once.
+        public bool Detached;
         public BodyHandle A, B;
         public bool OneBody; // Target: a single-body constraint on A
         public Handles4 Handles;
@@ -127,6 +130,7 @@ public sealed partial class PhysicsWorld3D
         if (joint.Broken)
         {
             RemoveConstraints(ref rec);
+            rec.Detached = false;
             rec.Joint = joint;
             return;
         }
@@ -137,14 +141,16 @@ public sealed partial class PhysicsWorld3D
         var hasB = oneBody || ResolveSide(joint.BodyB, default, out sideB);
         if (!hasA || !hasB)
         {
-            if (rec.Built)
+            if (rec.Built || rec.Detached)
             {
                 RemoveConstraints(ref rec);
                 _events.JointBrokenBuffer.Add(new JointBrokenEvent3D(rec.Entity, JointBreakReason3D.BodyRemoved, 0f));
             }
+            rec.Detached = false;
             rec.Joint = joint;
             return;
         }
+        rec.Detached = false; // both bodies are present: a detached joint is rebuilt below without an event
         // Nothing to move: the same body twice, or no dynamic body (Bepu can't constrain only kinematics).
         var inert = oneBody ? !a.Dynamic : a.Handle.Value == sideB.Handle.Value || (!a.Dynamic && !sideB.Dynamic);
 
@@ -262,14 +268,20 @@ public sealed partial class PhysicsWorld3D
         }
     }
 
-    /// <summary>Removes the constraints of every joint attached to <paramref name="body"/>; they are rebuilt by the next joint sync.</summary>
+    /// <summary>
+    /// Removes the constraints of every joint attached to <paramref name="body"/> and marks them detached. The next joint
+    /// sync rebuilds them if both bodies still exist, or reports <see cref="JointBreakReason3D.BodyRemoved"/> once.
+    /// </summary>
     private void DetachJoints(BodyHandle body)
     {
         for (var i = 0; i < _jointCount; i++)
         {
             ref var rec = ref _joints[i];
             if (rec.Built && (rec.A.Value == body.Value || (!rec.OneBody && rec.B.Value == body.Value)))
+            {
                 RemoveConstraints(ref rec);
+                rec.Detached = true;
+            }
         }
     }
 

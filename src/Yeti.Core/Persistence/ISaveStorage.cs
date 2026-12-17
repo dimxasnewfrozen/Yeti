@@ -71,7 +71,8 @@ public sealed class FileSaveStorage : ISaveStorage
         if (Path.IsPathRooted(key)) throw new ArgumentException($"Save key '{key}' must be relative.", nameof(key));
         var full = Path.GetFullPath(Path.Combine(Root, key));
         var root = Path.TrimEndingDirectorySeparator(Root) + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        // Case-insensitive only where the file system is (Windows, macOS): on Linux "/saves" and "/Saves" are different folders.
+        if (!full.StartsWith(root, Assets.AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new ArgumentException($"Save key '{key}' reaches outside {Root}.", nameof(key));
         return full;
     }

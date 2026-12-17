@@ -45,16 +45,37 @@ public sealed class ZipFileProvider : IFileProvider, IDisposable
     public ZipFileProvider(Stream archive, string mountPoint)
     {
         ArgumentNullException.ThrowIfNull(archive);
-        ArgumentException.ThrowIfNullOrEmpty(mountPoint);
-        MountPoint = Path.GetFullPath(mountPoint, AppContext.BaseDirectory);
-        _mount = AssetServer.ToKey(MountPoint).TrimEnd('/') + "/";
-        _archive = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: false);
+        try
+        {
+            ArgumentException.ThrowIfNullOrEmpty(mountPoint);
+            MountPoint = Path.GetFullPath(mountPoint, AppContext.BaseDirectory);
+            _mount = AssetServer.ToKey(MountPoint).TrimEnd('/') + "/";
+            _archive = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: false);
+        }
+        catch
+        {
+            archive.Dispose(); // owned from the start: a bad mount point or a file that isn't a zip doesn't leak it
+            throw;
+        }
         _entries = new Dictionary<string, ZipArchiveEntry>(AssetServer.FilePathsIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (var entry in _archive.Entries)
         {
-            if (entry.FullName.EndsWith('/')) continue; // a directory entry
-            _entries[entry.FullName.Replace('\\', '/').TrimStart('/')] = entry;
+            var name = entry.FullName.Replace('\\', '/');
+            if (name.EndsWith('/') || !IsSafeEntryName(name)) continue; // a directory, or a name that escapes the mount point
+            _entries[name] = entry;
         }
+    }
+
+    /// <summary>
+    /// Whether an entry name stays under the mount point: relative (no leading slash, drive or UNC root) with no empty,
+    /// <c>.</c> or <c>..</c> segments. Other entries are left out of lookup and enumeration.
+    /// </summary>
+    private static bool IsSafeEntryName(string name)
+    {
+        if (name.Length == 0 || name.Contains(':') || Path.IsPathRooted(name)) return false;
+        foreach (var segment in name.Split('/'))
+            if (segment is "" or "." or "..") return false;
+        return true;
     }
 
     /// <summary>The absolute directory the archive is mounted at.</summary>
@@ -117,9 +138,12 @@ public sealed class ZipFileProvider : IFileProvider, IDisposable
 /// (loose files over a packed archive, a mod over the base game). Hot reload watches every layer that supports it.
 /// </summary>
 /// <param name="layers">The providers, highest priority first.</param>
-public sealed class LayeredFileProvider(params IFileProvider[] layers) : IFileProvider
+/// <remarks>It owns its layers: disposing it (an <see cref="AssetServer"/> disposes its provider at shutdown) disposes
+/// every layer that is <see cref="IDisposable"/>, such as a <see cref="ZipFileProvider"/>'s file.</remarks>
+public sealed class LayeredFileProvider(params IFileProvider[] layers) : IFileProvider, IDisposable
 {
     private readonly IFileProvider[] _layers = layers ?? throw new ArgumentNullException(nameof(layers));
+    private bool _disposed;
 
     /// <summary>The providers, highest priority first.</summary>
     public IReadOnlyList<IFileProvider> Layers => _layers;
@@ -151,18 +175,47 @@ public sealed class LayeredFileProvider(params IFileProvider[] layers) : IFilePr
     public IDisposable? Watch(string directory, Action<string> changed, Action<Exception>? error = null)
     {
         var watches = new List<IDisposable>();
+        try
+        {
+            foreach (var layer in _layers)
+            {
+                try
+                {
+                    if (layer.Watch(directory, changed, error) is { } watch) watches.Add(watch);
+                }
+                catch (IOException) when (_layers.Length > 1)
+                {
+                    // A layer that can't watch (e.g. no loose folder in a packed build) leaves the others watching.
+                }
+            }
+        }
+        catch
+        {
+            foreach (var w in watches) w.Dispose(); // a later layer failed: stop the watchers already started
+            throw;
+        }
+        return watches.Count == 0 ? null : new Watches(watches);
+    }
+
+    /// <summary>Disposes every layer that is <see cref="IDisposable"/> (an archive's file, say), highest priority first.</summary>
+    /// <exception cref="AggregateException">One or more layers threw; the others were still disposed.</exception>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        List<Exception>? errors = null;
         foreach (var layer in _layers)
         {
             try
             {
-                if (layer.Watch(directory, changed, error) is { } watch) watches.Add(watch);
+                (layer as IDisposable)?.Dispose();
             }
-            catch (IOException) when (_layers.Length > 1)
+            catch (Exception e)
             {
-                // A layer that can't watch (e.g. no loose folder in a packed build) leaves the others watching.
+                (errors ??= []).Add(e);
             }
         }
-        return watches.Count == 0 ? null : new Watches(watches);
+        if (errors != null) throw new AggregateException("A file provider layer failed to dispose.", errors);
     }
 
     private IFileProvider Find(string path)

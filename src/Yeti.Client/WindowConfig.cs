@@ -38,6 +38,15 @@ public sealed record WindowConfig
         }
     } = 4;
 
+    /// <summary>Obsolete: use <see cref="MsaaSamples"/>. <c>true</c> means 4 samples and <c>false</c> 0; reads as <c>MsaaSamples &gt; 0</c>.</summary>
+    [Obsolete("Use MsaaSamples (0 = off, 4 = 4x MSAA). Msaa = true maps to MsaaSamples = 4, false to 0.")]
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public bool Msaa
+    {
+        get => MsaaSamples > 0;
+        init => MsaaSamples = value ? 4 : 0;
+    }
+
     /// <summary>
     /// Which optional client features <see cref="ClientPlugin"/> adds; <see cref="ClientFeatures.All"/> by default. Clear
     /// a flag to leave that feature out, e.g. <c>ClientFeatures.All &amp; ~ClientFeatures.Audio</c>. The

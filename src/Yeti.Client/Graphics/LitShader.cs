@@ -151,7 +151,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
 
     public void Load(ILogger log)
     {
-        var defines = lighting.Defines;
+        var defines = lighting.FreezeDefines();
         var shader = Raylib.LoadShaderFromMemory(InjectDefines(ReadResource("lit.vert"), defines), InjectDefines(ReadResource("lit.frag"), defines));
         if (shader.Id == 0 || shader.Id == Rlgl.GetShaderIdDefault())
             log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit.");
