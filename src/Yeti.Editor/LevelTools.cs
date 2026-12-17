@@ -20,7 +20,7 @@ namespace Yeti.Editor;
 /// <see cref="MaxTextBytes"/> or a scene over <see cref="MaxEntities"/>. The editor keeps one reference to each distinct
 /// asset a paste named, so the instances' assets stay loaded (D-022) without holding every pasted scene. A pasted
 /// <see cref="SceneSettings"/> is dropped (the scene's own settings stay in effect; edit them in the Scene Settings
-/// panel). Paste is off in a networked app. If the system clipboard can't be read at all (another process holds it
+/// panel). Pasted entities are marked <see cref="Authored"/> with fresh ids (D-044). Paste is off in a networked app. If the system clipboard can't be read at all (another process holds it
 /// open), the editor's own last copy is pasted.
 /// </remarks>
 internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo, EntityLabels labels, GridSettings grid, ILogger log)
@@ -162,6 +162,7 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
             else if (root.TryGet<Transform2D>(out var t2)) root.Teleport(t2 with { Position = t2.Position + new Vector2(delta.X, delta.Y) });
         }
 
+        Authoring.MarkNew(roots); // pasted entities belong to the edited scene, with fresh ids at the next save
         undo.Execute(SubtreeCommand.Created(roots)); // one snapshot on undo: references between the roots survive
         state.SetSelection(roots);
         log.LogInformation("Editor: pasted {Count} entit{Y} ({Total} with children)", roots.Count, roots.Count == 1 ? "y" : "ies", created.Length);

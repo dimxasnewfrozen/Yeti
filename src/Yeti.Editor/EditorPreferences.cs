@@ -1,11 +1,10 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Yeti.Editor;
 
 /// <summary>
-/// The editor's own preferences (the UI zoom), kept in <see cref="EditorConfig.PreferencesFile"/> as a small JSON
+/// The editor's own preferences (the UI zoom, recently added types), kept in <see cref="EditorConfig.PreferencesFile"/> as a small JSON
 /// object, apart from game saves. Read once at startup; written when a value changes.
 /// </summary>
 internal sealed class EditorPreferences
@@ -25,6 +24,21 @@ internal sealed class EditorPreferences
     /// <summary>The user's zoom of the editor UI, on top of the display scale and <see cref="EditorConfig.UiScale"/>. 1 = 100%.</summary>
     public float UiZoom { get; set; } = 1f;
 
+    private readonly Dictionary<string, List<string>> _recent = new(StringComparer.Ordinal);
+
+    /// <summary>The recently picked type names of a list ("components", "scripts"...), newest first.</summary>
+    public IReadOnlyList<string> Recent(string key) => _recent.TryGetValue(key, out var list) ? list : [];
+
+    /// <summary>Puts <paramref name="name"/> first in the <paramref name="key"/> list (at most <paramref name="max"/>) and saves.</summary>
+    public void AddRecent(string key, string name, int max)
+    {
+        if (!_recent.TryGetValue(key, out var list)) _recent[key] = list = [];
+        list.Remove(name);
+        list.Insert(0, name);
+        if (list.Count > max) list.RemoveRange(max, list.Count - max);
+        Save();
+    }
+
     /// <summary><paramref name="zoom"/> rounded to whole percent and clamped to <see cref="MinZoom"/>–<see cref="MaxZoom"/>.</summary>
     public static float ClampZoom(float zoom) =>
         float.IsFinite(zoom) ? Math.Clamp(MathF.Round(zoom * 100f) / 100f, MinZoom, MaxZoom) : 1f;
@@ -40,6 +54,11 @@ internal sealed class EditorPreferences
             if (doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("uiZoom", out var zoom) && zoom.TryGetSingle(out var value))
                 prefs.UiZoom = ClampZoom(value);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("recent", out var recent) && recent.ValueKind == JsonValueKind.Object)
+                foreach (var list in recent.EnumerateObject())
+                    if (list.Value.ValueKind == JsonValueKind.Array)
+                        prefs._recent[list.Name] = list.Value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -56,7 +75,8 @@ internal sealed class EditorPreferences
         {
             var dir = Path.GetDirectoryName(Path.GetFullPath(_path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(_path, string.Create(CultureInfo.InvariantCulture, $"{{ \"uiZoom\": {UiZoom:0.##} }}\n"));
+            var json = new Dictionary<string, object> { ["uiZoom"] = MathF.Round(UiZoom * 100f) / 100f, ["recent"] = _recent };
+            File.WriteAllText(_path, JsonSerializer.Serialize(json, new JsonSerializerOptions { WriteIndented = true }) + "\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

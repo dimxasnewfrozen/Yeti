@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
+using Yeti.Assets;
 using Yeti.Client;
 using Yeti.Scenes;
+using Yeti.Scripting;
 
 namespace Yeti.Editor;
 
@@ -31,6 +33,14 @@ namespace Yeti.Editor;
 /// replicated entities are read-only. While playing
 /// unpaused, the game's cameras and input are back, and only editor windows under the mouse or with keyboard focus
 /// keep input from the game.
+/// </para>
+/// <para>
+/// <b>Authoring (M12, D-043/D-044):</b> opening a scene marks its entities <see cref="Authored"/>, and Save writes only
+/// authored entities, so what game code spawns at run time stays out of the file (the Hierarchy greys it). Scenes
+/// dragged into the view are placed as linked instances (Alt: a flat copy); their content is read-only, with Make Local
+/// and Open Source Scene. The inspector adds components, tags and scripts from searchable lists, edits scripts and data
+/// assets, previews assets, and while playing can keep component values or a whole entity after Stop. Asset renames
+/// rewrite references first. Unsaved changes are marked in the toolbar and asked about before another scene opens.
 /// </para>
 /// <para>
 /// Every shortcut, colour, grid and snap default, and the scene path are options on <see cref="EditorConfig"/>. Games
@@ -65,6 +75,7 @@ public sealed class EditorPlugin : IPlugin
             state.Ui = ui;
             layers.List.Add(ui);
             if (startInEditMode) state.EditMode = true;
+            state.UpdateScriptsRunning();
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
@@ -79,7 +90,10 @@ public sealed class EditorPlugin : IPlugin
 /// <para>
 /// <b>Play</b> copies every root entity, with its subtree, into an in-memory snapshot and unpauses. <b>Stop</b> deletes
 /// every root entity (with <see cref="Entity.DeleteTree"/>), recreates the snapshot and pauses, so changes made while
-/// playing are thrown away (D-025). With a <see cref="SceneManager"/>, Play also saves its loaded instances and active
+/// playing are thrown away (D-025), except the component values and entities marked "keep changes" while playing
+/// (<see cref="KeepComponent"/>, <see cref="KeepEntity"/>), which are re-applied onto the restored authored entities
+/// (matched by <see cref="Authored.Id"/>) as one undoable step. Scripts (<see cref="ScriptRunner"/>) run only while
+/// playing or in the game view: in edit mode they exist (the inspector edits them) but get no callbacks. With a <see cref="SceneManager"/>, Play also saves its loaded instances and active
 /// scene (keeping their assets loaded), and Stop cancels any scene load or fade in flight and puts them back. Play waits
 /// while a scene switch started in edit mode is still running.
 /// </para>
@@ -100,8 +114,13 @@ public sealed class EditorState
     private WorldSnapshot? _snapshot;
     private SceneManager.SavedState? _sceneState; // the scene manager's instances at Play, put back by Stop
     private SceneHandle _openScene;
+    private Scene? _openFresh; // the open scene when it was read fresh from disk (not the cached asset)
     private bool _editMode;
     private bool _pausedByEditor;
+    private long _savedChange; // Undo.ChangeCount at the last save or open; -1: dirty whatever happens
+    private bool _dirtyAtPlay;
+    private bool _warnedNoAuthored;
+    private readonly List<KeptItem> _kept = [];
 
     internal EditorState(App app, EditorConfig config)
     {
@@ -162,9 +181,25 @@ public sealed class EditorState
         return (bool)contains.Invoke(_app.Resources, null)!;
     }
 
-    /// <summary>Whether the editor must not change <paramref name="entity"/>: a replicated entity in a networked app.</summary>
+    /// <summary>
+    /// Whether the editor must not change <paramref name="entity"/>: a replicated entity in a networked app, or linked
+    /// scene content (it belongs to its source file: open that to edit it, or Make Local).
+    /// </summary>
     internal bool IsReadOnly(Entity entity, EntityLabels labels) =>
-        NetworkRole != null && entity.IsAlive && labels.Of(entity).Replicated;
+        entity.IsAlive && ((NetworkRole != null && labels.Of(entity).Replicated) || entity.HasTag<SceneLinkContent>());
+
+    /// <summary>Why <paramref name="entity"/> is read-only (see <see cref="IsReadOnly"/>), or null.</summary>
+    internal string? ReadOnlyReason(Entity entity, EntityLabels labels)
+    {
+        if (!entity.IsAlive) return null;
+        if (entity.HasTag<SceneLinkContent>())
+        {
+            var root = Authoring.LinkRootOf(entity);
+            var source = Authoring.SourcePath(root, _app.Resources.Get<AssetServer>()) ?? "its source scene";
+            return $"Part of a linked instance of {source}: read-only here. Open the source scene to edit it, or Make Local on the instance root.";
+        }
+        return NetworkRole != null && labels.Of(entity).Replicated ? $"Replicated by the {NetworkRole}: read-only." : null;
+    }
 
     /// <summary>
     /// Whether the editor panels show. Entering edit mode pauses the simulation (unless networked). Leaving it starts
@@ -189,6 +224,7 @@ public sealed class EditorState
                 _pausedByEditor = false;
             }
             else Play();
+            UpdateScriptsRunning();
         }
     }
 
@@ -217,6 +253,7 @@ public sealed class EditorState
             _selected.Clear();
             _active = value;
             if (value == default) return;
+            SelectedAsset = null;
             _selection.Add(value);
             _selected.Add(value);
         }
@@ -238,6 +275,7 @@ public sealed class EditorState
         if (!entity.IsAlive) return;
         if (_selected.Add(entity)) _selection.Add(entity);
         _active = entity;
+        SelectedAsset = null;
     }
 
     /// <summary>Ctrl-click: removes a selected entity (the newest remaining one becomes active), or adds it.</summary>
@@ -298,6 +336,153 @@ public sealed class EditorState
     /// <summary>The path in the toolbar's Open/Save box, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
     public string ScenePath { get; set; }
 
+    /// <summary>
+    /// The asset file the inspector shows (a data asset, or a file to preview), relative to the asset root; null when the
+    /// inspector shows the selected entity. Selecting an entity clears it.
+    /// </summary>
+    internal string? SelectedAsset { get; set; }
+
+    // ---------------------------------------------------------------- dirty tracking
+
+    /// <summary>
+    /// Whether the edited scene has changes that aren't saved: any edit, undo or redo since the last
+    /// <see cref="SaveScene"/> or <see cref="OpenScene"/>. Changes made while playing don't count (Stop throws them away),
+    /// but values kept after Stop do.
+    /// </summary>
+    public bool IsDirty => IsPlaying ? _dirtyAtPlay : Undo.ChangeCount != _savedChange;
+
+    /// <summary>Marks the scene as saved (not dirty) as of now.</summary>
+    internal void MarkSaved() => _savedChange = Undo.ChangeCount;
+
+    /// <summary>Marks the scene as having unsaved changes (e.g. a reload carried unsaved changes across).</summary>
+    internal void MarkDirty() => _savedChange = -1;
+
+    /// <summary>What the unsaved-changes prompt is asking about ("open another scene"), while it is up; else null.</summary>
+    internal string? PendingUnsavedAction { get; private set; }
+
+    private Action? _pendingProceed;
+
+    /// <summary>
+    /// Runs <paramref name="proceed"/> now if the scene has no unsaved changes (or
+    /// <see cref="EditorConfig.ConfirmUnsavedChanges"/> is off); otherwise the editor asks Save / Don't Save / Cancel
+    /// first, and runs it after a save (if the save worked) or Don't Save. For anything that replaces the edited world:
+    /// opening a scene, switching projects, reloading.
+    /// </summary>
+    /// <param name="action">What is about to happen, for the prompt ("open level2.scene.json").</param>
+    /// <param name="proceed">The action.</param>
+    public void ConfirmUnsaved(string action, Action proceed)
+    {
+        ArgumentNullException.ThrowIfNull(proceed);
+        if (!IsDirty || !Config.ConfirmUnsavedChanges || Ui == null)
+        {
+            proceed();
+            return;
+        }
+        PendingUnsavedAction = action;
+        _pendingProceed = proceed;
+    }
+
+    /// <summary>Answers the unsaved-changes prompt (the prompt's buttons; test support drives it directly).</summary>
+    internal void ResolveUnsaved(UnsavedChoice choice)
+    {
+        var proceed = _pendingProceed;
+        PendingUnsavedAction = null;
+        _pendingProceed = null;
+        if (proceed == null || choice == UnsavedChoice.Cancel) return;
+        if (choice == UnsavedChoice.Save)
+        {
+            try { SaveScene(ScenePath); }
+            catch (Exception e)
+            {
+                _log.LogError("Editor: not saved, so nothing else happened: {Message}", e.Message);
+                if (Ui != null) Ui.Context.Status = "Save failed: " + e.Message;
+                return;
+            }
+        }
+        proceed();
+    }
+
+    // ---------------------------------------------------------------- scripts
+
+    /// <summary>The script runner, if the app has scripts (<see cref="DefaultPlugins.Scripts"/>).</summary>
+    internal ScriptRunner? Scripts => _app.Resources.TryGet<ScriptRunner>(out var runner) ? runner : null;
+
+    /// <summary>
+    /// Scripts get callbacks only while the game runs: while playing, in the game view, or in a networked app (whose
+    /// edit mode doesn't pause). In edit mode they exist, so the inspector can edit them, but don't start or update.
+    /// </summary>
+    internal void UpdateScriptsRunning()
+    {
+        if (Scripts is { } runner) runner.Running = !_editMode || IsPlaying || NetworkRole != null;
+    }
+
+    // ---------------------------------------------------------------- keep changes (play mode)
+
+    /// <summary>What Stop re-applies: one component of one entity, or a whole entity's state (<see cref="Component"/> null).</summary>
+    internal sealed class KeptItem(Entity entity, int authoredId, ComponentInfo? component, string label)
+    {
+        public readonly Entity Entity = entity;
+        public readonly int AuthoredId = authoredId;
+        public readonly ComponentInfo? Component = component;
+        public readonly string Label = label;
+    }
+
+    /// <summary>The values marked to survive Stop, in the order marked.</summary>
+    internal IReadOnlyList<KeptItem> Kept => _kept;
+
+    /// <summary>
+    /// Why <paramref name="entity"/>'s changes can't be kept after Stop, or null if they can: only while playing, and only
+    /// for authored entities that existed at Play (not linked content, which follows its source file).
+    /// </summary>
+    internal string? WhyCantKeep(Entity entity)
+    {
+        if (!IsPlaying) return "Only while playing.";
+        if (!entity.IsAlive) return "The entity is gone.";
+        if (Authoring.IsLinkedContent(entity)) return "Linked scene content follows its source file; edit the source scene instead.";
+        if (!entity.TryGet<Authored>(out var a) || a.Id <= 0) return "Created by code while playing: it isn't part of the scene, so it has nothing to come back to.";
+        return null;
+    }
+
+    /// <summary>
+    /// While playing: re-applies <paramref name="componentType"/>'s value on <paramref name="entity"/> (as it is at Stop;
+    /// removed if it was removed) onto the restored entity after Stop. Returns false if it can't be kept (see
+    /// <see cref="WhyCantKeep"/>).
+    /// </summary>
+    public bool KeepComponent(Entity entity, Type componentType)
+    {
+        ArgumentNullException.ThrowIfNull(componentType);
+        if (WhyCantKeep(entity) != null || ComponentInfo.For(componentType) is not { } info || info.ReadOnly && !info.IsTag) return false;
+        if (IsKept(entity, info)) return true;
+        _kept.Add(new KeptItem(entity, entity.Get<Authored>().Id, info, $"{EntityName(entity)}: {info.Name}"));
+        return true;
+    }
+
+    /// <summary>
+    /// While playing: re-applies every saved component and tag of <paramref name="entity"/> (as at Stop: values, added
+    /// and removed ones) onto the restored entity after Stop. Children and the hierarchy aren't kept. Returns false if
+    /// it can't be kept.
+    /// </summary>
+    public bool KeepEntity(Entity entity)
+    {
+        if (WhyCantKeep(entity) != null) return false;
+        if (IsKept(entity, null)) return true;
+        _kept.Add(new KeptItem(entity, entity.Get<Authored>().Id, null, $"{EntityName(entity)} (whole entity)"));
+        return true;
+    }
+
+    /// <summary>Whether that component (or, with null, the whole entity) is marked to keep.</summary>
+    internal bool IsKept(Entity entity, ComponentInfo? component)
+    {
+        foreach (var k in _kept)
+            if (k.Entity == entity && k.Component == component) return true;
+        return false;
+    }
+
+    /// <summary>Unmarks one kept item.</summary>
+    internal void Unkeep(KeptItem item) => _kept.Remove(item);
+
+    private static string EntityName(Entity e) => e.TryGet<Name>(out var n) && !string.IsNullOrEmpty(n.Value) ? n.Value : $"Entity #{e.Id}";
+
     /// <summary>Snapshots the world (if not already playing) and unpauses. Does nothing in a networked app.</summary>
     public void Play()
     {
@@ -315,12 +500,17 @@ public sealed class EditorState
         if (PlayBlockedReason != null) return false;
         if (_snapshot != null) return true;
         if (PlayWaitReason != null) return false;
+        _dirtyAtPlay = IsDirty;
+        Authoring.AssignMissingIds(_app.World); // so "keep changes" can match entities created since the last save
+        Scripts?.Flush(); // script fields edited in edit mode are in the snapshot
+        _kept.Clear();
         var roots = CollectRoots(_app.World);
         _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
         // Scene instances live in the manager, not in components: save them too, holding their scenes' assets.
         _sceneState = _app.Resources.TryGet<SceneManager>(out var manager) ? manager.CaptureState() : null;
         Undo.Clear();
         Undo.Recording = false; // edits while playing are thrown away by Stop, so they aren't undoable either
+        UpdateScriptsRunning();
         _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
         return true;
     }
@@ -336,6 +526,7 @@ public sealed class EditorState
         var others = new List<int>();
         foreach (var e in _selection)
             if (e.IsAlive && snapshot.IndexOf(e) is >= 0 and var index) others.Add(index);
+        var kept = CaptureKept();
         DeleteAll(_app.World);
         var created = snapshot.Restore(_app.World);
         // Cancel loads and fades started during play and put the instances (whose SceneMember entities just came
@@ -347,36 +538,204 @@ public sealed class EditorState
         if (selected >= 0) AddToSelection(created[selected]);
         _app.Time.Paused = true;
         _pausedByEditor = true;
+        UpdateScriptsRunning();
+        if (_dirtyAtPlay) MarkDirty();
+        else MarkSaved();
         _app.NotifyWorldRestored(); // physics bodies match the restored entities before anything queries them
         _log.LogInformation("Stop: restored {Entities} entities", created.Length);
+        if (kept.Count > 0) ApplyKept(kept, snapshot, created);
     }
 
-    /// <summary>Saves every root entity of the world to a scene file (see <see cref="Scenes.Scenes.Save(World, string)"/>).</summary>
-    /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>
-    public void SaveScene(string path) => _app.Resources.Get<Scenes.Scenes>().Save(_app.World, path);
+    /// <summary>A kept item's values as they are at Stop: (component, value or null when the entity no longer has it).</summary>
+    private sealed record KeptValues(KeptItem Item, List<(ComponentInfo Info, object? Value)> Values);
+
+    /// <summary>Reads what the kept items hold now, before Stop deletes the played world.</summary>
+    private List<KeptValues> CaptureKept()
+    {
+        var result = new List<KeptValues>();
+        if (_kept.Count == 0) return result;
+        Scripts?.Flush(); // script field values live in the script objects until flushed into Scripts
+        foreach (var item in _kept)
+        {
+            var e = item.Entity;
+            var values = new List<(ComponentInfo, object?)>();
+            if (item.Component is { } one)
+                values.Add((one, !e.IsAlive || !one.Has(e) ? null : one.IsTag ? true : one.Get!(e)));
+            else if (e.IsAlive)
+            {
+                var info = Ui?.Labels.Of(e);
+                foreach (var c in info?.Components ?? [])
+                    if (Keepable(c)) values.Add((c, c.Get!(e)));
+                foreach (var t in info?.Tags ?? [])
+                    if (t.Addable) values.Add((t, true));
+            }
+            result.Add(new KeptValues(item, values));
+        }
+        _kept.Clear();
+        return result;
+    }
+
+    /// <summary>Components "keep entity state" carries: saved, editable ones; not the editor's and engine's bookkeeping.</summary>
+    private static bool Keepable(ComponentInfo c) =>
+        !c.ReadOnly && c.Type != typeof(Authored) && c.Type != typeof(SceneLink);
 
     /// <summary>
-    /// Replaces the world with a scene file: deletes every root entity, spawns the scene's top-level entities as roots
-    /// and pauses. Ends play mode without restoring. The scene stays loaded until the next open (D-022).
+    /// Re-applies kept values onto the restored entities, matched by <see cref="Authored.Id"/>, as one undoable step.
+    /// Entity references inside the values follow the restored entities.
+    /// </summary>
+    private void ApplyKept(List<KeptValues> kept, WorldSnapshot snapshot, Entity[] created)
+    {
+        var byId = Authoring.ById(_app.World);
+        Entity Remap(Entity e) => e != default && snapshot.IndexOf(e) is >= 0 and var i ? created[i] : e;
+        var commands = new List<EditorCommand>();
+        var applied = 0;
+        foreach (var (item, values) in kept)
+        {
+            if (!byId.TryGetValue(item.AuthoredId, out var target))
+            {
+                _log.LogWarning("Stop: can't keep {What}: no restored entity has authored id {Id}", item.Label, item.AuthoredId);
+                continue;
+            }
+            var present = new HashSet<ComponentInfo>();
+            foreach (var (info, value) in values)
+            {
+                if (value == null)
+                {
+                    if (info.Has(target)) commands.Add(new RemoveComponentCommand(target, info));
+                    continue;
+                }
+                present.Add(info);
+                if (info.IsTag)
+                {
+                    if (!info.Has(target)) commands.Add(new AddComponentCommand(target, info, null));
+                    continue;
+                }
+                var after = info.Copy(value);
+                if (EntityFields.Has(info.Type)) EntityFields.Remap(after, Remap);
+                commands.Add(info.Has(target)
+                    ? new SetComponentCommand(target, info, info.Get!(target), after, null)
+                    : new AddComponentCommand(target, info, after));
+            }
+            if (item.Component == null && Ui != null) // whole entity: what it lost while playing goes too
+            {
+                var info = Ui.Labels.Of(target);
+                foreach (var c in info.Components)
+                    if (Keepable(c) && !present.Contains(c)) commands.Add(new RemoveComponentCommand(target, c));
+                foreach (var t in info.Tags)
+                    if (t.Addable && !present.Contains(t)) commands.Add(new RemoveComponentCommand(target, t));
+            }
+            applied++;
+        }
+        if (commands.Count == 0) return;
+        Undo.Execute(new CompositeCommand(commands));
+        _log.LogInformation("Stop: kept {Count} item(s) from play mode ({Changes} changes; undo reverts them)", applied, commands.Count);
+    }
+
+    /// <summary>
+    /// Saves the edited scene: the authored entities (<see cref="SceneSaveOptions.Editor"/>), so entities game code
+    /// created at run time stay out of the file. A world without any authored entity (a game's own scene, inspected with
+    /// the in-game editor) is saved whole, as before, with a warning. With hot reload off, linked instances of the saved
+    /// file in the world are refreshed. Not while playing.
     /// </summary>
     /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>
-    public void OpenScene(string path)
+    /// <exception cref="InvalidOperationException">Playing: Stop first, or the played world would be saved.</exception>
+    public void SaveScene(string path)
+    {
+        if (IsPlaying) throw new InvalidOperationException("Stop before saving: the played world isn't the edited scene.");
+        var scenes = _app.Resources.Get<Scenes.Scenes>();
+        var authored = _app.World.Query<Authored>().Count > 0;
+        if (!authored && !_warnedNoAuthored)
+        {
+            _warnedNoAuthored = true;
+            _log.LogWarning("Editor: no entity is marked authored (the scene wasn't opened in the editor), so the whole world is saved, including entities game code created");
+        }
+        scenes.Save(_app.World, path, authored ? SceneSaveOptions.Editor : SceneSaveOptions.Default);
+        AfterFileSaved(path);
+        if (string.Equals(path, ScenePath, StringComparison.OrdinalIgnoreCase)) MarkSaved();
+    }
+
+    /// <summary>
+    /// After the editor wrote a scene or data file: with hot reload off, reload it now so linked instances and handles
+    /// follow (with hot reload on, the watcher does it).
+    /// </summary>
+    internal void AfterFileSaved(string path)
+    {
+        var assets = _app.Resources.Get<AssetServer>();
+        if (!assets.HotReload) assets.ReloadFile(path);
+    }
+
+    /// <summary>
+    /// Replaces the world with a scene file to edit: deletes every root entity, spawns the scene's top-level entities as
+    /// roots, marked authored (<see cref="SpawnOptions.Authored"/>), and pauses. Ends play mode without restoring. The
+    /// scene stays loaded until the next open (D-022). Doesn't ask about unsaved changes; wrap it in
+    /// <see cref="ConfirmUnsaved"/> for that.
+    /// </summary>
+    /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>
+    public void OpenScene(string path) => Open(path, SpawnOptions.Authored);
+
+    /// <summary>
+    /// Restores a session snapshot (<see cref="SceneSaveOptions.Session"/>) written before a reload: like
+    /// <see cref="OpenScene"/>, but spawned without <see cref="SpawnOptions.Authored"/>, so each entity comes back authored
+    /// exactly when it was, with its id. <see cref="ScenePath"/> is left to the caller.
+    /// </summary>
+    internal void RestoreSession(string sessionScene, bool dirty)
+    {
+        Open(sessionScene, SpawnOptions.None);
+        if (dirty) MarkDirty();
+    }
+
+    /// <summary>Writes a session snapshot of the whole world (<see cref="SceneSaveOptions.Session"/>) for <see cref="RestoreSession"/>.</summary>
+    internal void SaveSession(string path) => _app.Resources.Get<Scenes.Scenes>().Save(_app.World, path, SceneSaveOptions.Session);
+
+    private void Open(string path, SpawnOptions options)
     {
         var scenes = _app.Resources.Get<Scenes.Scenes>();
+        var assets = _app.Resources.Get<AssetServer>();
         var handle = scenes.Load(path); // throws before anything is deleted if the file is bad
+        Scene? fresh = null;
+        var file = Path.GetFullPath(path, assets.Root);
+        if ((handle == _openScene || assets.GetRefCount(handle.Id) > 1) && !AssetServer.IsVirtualPath(path) && File.Exists(file))
+        {
+            // Already cached (it is the open scene, or someone else holds it): the cache may predate the file on disk
+            // (a save, a rename's rewrite, an outside edit; reloads finish in the background). Read the file fresh.
+            try
+            {
+                using var stream = File.OpenRead(file);
+                fresh = scenes.Load(stream, path);
+            }
+            finally
+            {
+                scenes.Release(handle);
+            }
+            handle = default;
+        }
         _snapshot = null;
+        _kept.Clear();
         if (_sceneState is { } sceneState && _app.Resources.TryGet<SceneManager>(out var manager)) manager.ReleaseState(sceneState);
         _sceneState = null;
         Undo.Clear();
         Undo.Recording = true;
         DeleteAll(_app.World);
         if (_openScene.IsValid) scenes.Release(_openScene);
+        if (_openFresh != null) scenes.Unload(_openFresh);
         _openScene = handle;
-        var roots = new Entity[scenes.Get(handle).RootCount];
-        scenes.SpawnAll(handle, _app.World, roots);
+        _openFresh = fresh;
+        if (fresh != null)
+        {
+            var roots = new Entity[fresh.RootCount];
+            scenes.SpawnAll(fresh, _app.World, roots, default, options);
+        }
+        else
+        {
+            var roots = new Entity[scenes.Get(handle).RootCount];
+            scenes.SpawnAll(handle, _app.World, roots, default, options);
+        }
         Selected = default;
+        SelectedAsset = null;
         _app.Time.Paused = true;
         _pausedByEditor = true;
+        UpdateScriptsRunning();
+        MarkSaved();
         _app.NotifyWorldRestored();
     }
 
@@ -397,4 +756,15 @@ public sealed class EditorState
         foreach (var root in CollectRoots(world))
             if (root.IsAlive) root.DeleteTree();
     }
+}
+
+/// <summary>An answer to the editor's unsaved-changes prompt.</summary>
+internal enum UnsavedChoice
+{
+    /// <summary>Save the scene, then go on.</summary>
+    Save,
+    /// <summary>Go on without saving.</summary>
+    DontSave,
+    /// <summary>Stay.</summary>
+    Cancel,
 }

@@ -95,12 +95,13 @@ internal sealed partial class EditorUi : IImGuiLayer
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var gui = new EditorGui(assetServer, app.World, labels, extensions);
         _context = new EditorContext(app, state, config, gui, _undo, labels);
-        _hierarchy = new HierarchyPanel(app.World, state, _undo, labels);
-        _inspector = new InspectorPanel(app, state, _undo, labels, extensions, _context);
+        _hierarchy = new HierarchyPanel(app, state, _undo, labels, OpenScene);
+        _inspector = new InspectorPanel(app, state, _undo, labels, extensions, _context, _prefs, OpenScene, _hierarchy.MakeLocal);
         // Scene Settings is built on the public extension API, like a game's panel; built-in panels come first.
         _sceneSettings = new SceneSettingsPanel(app);
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
-        _assets = new AssetBrowser(assetServer, OpenScene);
+        RenderingInspectors.Register(extensions); // MaterialUniforms drawer, surface shader fields, Lighting panel
+        _assets = new AssetBrowser(app, state, OpenScene, _prefs);
         _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
         _gizmo = new Gizmo(_grid, _undo, config);
@@ -124,6 +125,8 @@ internal sealed partial class EditorUi : IImGuiLayer
     internal EntityLabels Labels => _labels;
     internal GridSettings Grid => _grid;
     internal UndoStack History => _undo;
+    internal InspectorPanel Inspector => _inspector;
+    internal AssetBrowser AssetBrowser => _assets;
 
     public void Draw()
     {
@@ -161,6 +164,8 @@ internal sealed partial class EditorUi : IImGuiLayer
         ImGui.End();
         DrawPanels();
         DockNewWindows();
+        DrawUnsavedPrompt();
+        if (_placement.LastError is { } placeError && placeError != _shownPlaceError) _context.Status = _shownPlaceError = placeError;
 
         // While the game runs, its keys are its own unless an editor window has focus.
         var keyboardFree = !io.WantTextInput;
@@ -230,6 +235,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             var ui = _uiTool.Pick(io.MousePos);
             var hit = ui.IsAlive ? ui : is3D ? _picking.Pick3D(in view, io.MousePos) : _picking.Pick2D(in view, io.MousePos);
+            hit = Authoring.Selectable(hit); // linked content is read-only: a click selects its instance root
             if (hit.IsAlive)
             {
                 if (io.KeyCtrl) _state.ToggleSelection(hit);
@@ -404,7 +410,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             if (ImGui.Button("Play")) _state.Play();
         }
-        else if (ImGui.Button("Stop")) _state.Stop();
+        else
+        {
+            if (ImGui.Button(_state.Kept.Count > 0 ? "Stop (keep)" : "Stop")) _state.Stop();
+            if (_state.Kept.Count > 0 && ImGui.IsItemHovered())
+                ImGui.SetTooltip($"Stop restores the edited world, then re-applies {_state.Kept.Count} kept item(s) as one undoable step (listed in the Inspector).");
+        }
         ImGui.EndDisabled();
         if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(why);
         // Before Play there is nothing to pause or resume: Play is the way to run (and the only way Stop can return).
@@ -462,17 +473,19 @@ internal sealed partial class EditorUi : IImGuiLayer
         DrawExtensionButtons();
 
         ImGui.Separator();
-        ImGui.TextUnformatted("Scene");
+        var dirty = _state.IsDirty;
+        ImGui.TextUnformatted(dirty ? "Scene*" : "Scene");
+        if (dirty && ImGui.IsItemHovered()) ImGui.SetTooltip("Unsaved changes");
         ImGui.SetNextItemWidth(UiScaling.Px(200));
         var path = _state.ScenePath;
         if (ImGui.InputText("##scene", ref path, 260)) _state.ScenePath = path;
-        if (ImGui.Button("Open")) OpenScene(_state.ScenePath);
-        if (ImGui.Button("Save"))
+        if (ImGui.Button("Open"))
         {
-            Try(() => { _state.SaveScene(_state.ScenePath); return $"Saved {_state.ScenePath}"; });
-            _assets.MarkDirty();
+            var target = _state.ScenePath;
+            _state.ConfirmUnsaved("open " + target, () => OpenScene(target));
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Saves every root entity; relative to the asset root");
+        if (ImGui.Button(dirty ? "Save*" : "Save")) Save();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Saves the scene's authored entities (not those created by code); relative to the asset root");
         if (_context.Status.Length > 0) Ui.Dim(_context.Status);
         ImGui.Separator();
         if (_gameViewHint.Length > 0) Ui.Dim(_gameViewHint);
@@ -653,10 +666,59 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(key);
     }
 
+    /// <summary>Opens a scene to edit (callers ask about unsaved changes first, through <see cref="EditorState.ConfirmUnsaved"/>).</summary>
     private void OpenScene(string path)
     {
         _state.ScenePath = path;
         Try(() => { _state.OpenScene(path); return $"Opened {path}"; });
+    }
+
+    /// <summary>Saves the edited scene (toolbar Save).</summary>
+    internal void Save()
+    {
+        Try(() => { _state.SaveScene(_state.ScenePath); return $"Saved {_state.ScenePath}"; });
+        _assets.MarkDirty();
+    }
+
+    private string? _shownPlaceError;
+    private bool _unsavedOpen;
+
+    /// <summary>The Save / Don't Save / Cancel prompt while <see cref="EditorState.PendingUnsavedAction"/> is set.</summary>
+    private void DrawUnsavedPrompt()
+    {
+        const string title = "Unsaved Changes";
+        if (_state.PendingUnsavedAction is not { } action)
+        {
+            _unsavedOpen = false;
+            return;
+        }
+        if (!_unsavedOpen)
+        {
+            _unsavedOpen = true;
+            ImGui.OpenPopup(title);
+        }
+        if (!ImGui.BeginPopupModal(title, ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            _state.ResolveUnsaved(UnsavedChoice.Cancel); // closed some other way
+            return;
+        }
+        ImGui.TextUnformatted($"{_state.ScenePath} has unsaved changes.");
+        ImGui.TextUnformatted($"Save them before you {action}?");
+        var width = UiScaling.Px(110);
+        if (ImGui.Button("Save", new Vector2(width, 0))) Resolve(UnsavedChoice.Save);
+        ImGui.SameLine();
+        if (ImGui.Button("Don't Save", new Vector2(width, 0))) Resolve(UnsavedChoice.DontSave);
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", new Vector2(width, 0)) || ImGui.IsKeyPressed(ImGuiKey.Escape)) Resolve(UnsavedChoice.Cancel);
+        ImGui.EndPopup();
+
+        void Resolve(UnsavedChoice choice)
+        {
+            ImGui.CloseCurrentPopup();
+            _unsavedOpen = false;
+            _state.ResolveUnsaved(choice);
+            if (choice == UnsavedChoice.Save) _assets.MarkDirty();
+        }
     }
 
     private void Try(Func<string> action)

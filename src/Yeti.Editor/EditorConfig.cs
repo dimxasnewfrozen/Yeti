@@ -99,6 +99,34 @@ public sealed class EditorConfig
     /// </summary>
     public string? PreferencesFile { get; init; } = "yeti-editor.json";
 
+    /// <summary>
+    /// Whether a scene dragged from the asset browser into the view is placed as a <b>linked</b> instance (true: it
+    /// follows its source file, D-043) or as a flat copy of its entities (false). Holding Alt while dropping places the
+    /// other kind. Default true.
+    /// </summary>
+    public bool PlaceLinkedByDefault { get; init; } = true;
+
+    /// <summary>
+    /// Whether opening another scene, switching projects or reloading with unsaved changes asks Save / Don't Save /
+    /// Cancel first. Default true.
+    /// </summary>
+    public bool ConfirmUnsavedChanges { get; init; } = true;
+
+    /// <summary>How many recently added component, tag and script types the Add menus list at the top. 0 hides the list. Default 6.</summary>
+    public int RecentTypeCount { get; init; } = 6;
+
+    /// <summary>
+    /// The edge of the asset preview in the inspector (texture thumbnails, the model turntable's render target), in
+    /// pixels at 100% UI scale. Default 192.
+    /// </summary>
+    public int AssetPreviewSize { get; init; } = 192;
+
+    /// <summary>How many lines of a text or JSON file the asset preview shows. Default 24.</summary>
+    public int AssetPreviewTextLines { get; init; } = 24;
+
+    /// <summary>The model preview's turntable speed, in degrees per second (0 holds it still). Default 30.</summary>
+    public float AssetPreviewTurntableSpeed { get; init; } = 30f;
+
     /// <summary>The editor's keyboard shortcuts.</summary>
     public EditorKeys Keys { get; init; } = new();
 
