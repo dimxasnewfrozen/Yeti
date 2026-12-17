@@ -207,6 +207,33 @@ public sealed class Scenes
     public SceneHandle Load(string path) => new(_assets.LoadNow<Scene>(path));
 
     /// <summary>
+    /// Like <see cref="Load(string)"/>, but with <paramref name="fresh"/> true a scene that is already cached is read
+    /// from its file again now (<see cref="AssetServer.ReloadNow"/>), so the result matches the file even while hot
+    /// reload is off or a background reload hasn't finished (after a save, a rename's rewrite or an outside edit). The
+    /// fresh version replaces the cached one under the same handle, for every holder, and linked instances of it
+    /// refresh as on a hot reload. Scenes it links to are not re-read. Adds a reference.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="InvalidDataException">The file isn't a valid scene; the message says where. A cached scene keeps its previous version, and no reference is added.</exception>
+    /// <exception cref="NotSupportedException">The file's format version is newer than this engine, or a component has an unsupported field type.</exception>
+    public SceneHandle Load(string path, bool fresh)
+    {
+        var cached = fresh && _assets.TryGetId<Scene>(path, out var id) && _assets.GetState(id) == LoadState.Loaded;
+        var handle = new SceneHandle(_assets.LoadNow<Scene>(path));
+        if (!cached) return handle;
+        try
+        {
+            _assets.ReloadNow(handle.Id);
+        }
+        catch
+        {
+            _assets.Release(handle.Id);
+            throw;
+        }
+        return handle;
+    }
+
+    /// <summary>
     /// Starts loading the scene at <paramref name="path"/> in the background and returns its handle at once. Adds a
     /// reference. <see cref="TryGet"/> succeeds once <see cref="GetState"/> is <see cref="LoadState.Loaded"/>; its assets
     /// may still be loading then.
