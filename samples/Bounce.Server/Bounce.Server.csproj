@@ -3,6 +3,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Yeti.Build: a publish fails if graphics libraries reach the output, and a Linux publish gets a Dockerfile. -->
+    <YetiHeadless>true</YetiHeadless>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Bounce.Shared/Bounce.Shared.csproj" />

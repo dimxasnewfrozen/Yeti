@@ -83,7 +83,13 @@ internal static class Dotnet
     }
 
     /// <summary>Runs <c>dotnet args…</c> to completion, adding each output line to <paramref name="log"/>. Returns the exit code.</summary>
-    public static async Task<int> RunAsync(string workingDirectory, OutputLog log, params string[] args)
+    public static Task<int> RunAsync(string workingDirectory, OutputLog log, params string[] args) => RunAsync(workingDirectory, log, CancellationToken.None, args);
+
+    /// <summary>
+    /// <see cref="RunAsync(string, OutputLog, string[])"/>, killing the process and its children (MSBuild nodes, the
+    /// <c>dotnet publish</c> runs a publish starts) when <paramref name="cancel"/> fires; it then returns -1.
+    /// </summary>
+    public static async Task<int> RunAsync(string workingDirectory, OutputLog log, CancellationToken cancel, params string[] args)
     {
         log.Add("> dotnet " + string.Join(' ', args.Select(Quote)), OutputKind.Process);
         using var p = new Process();
@@ -102,7 +108,17 @@ internal static class Dotnet
         p.StandardInput.Close();
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
-        await p.WaitForExitAsync().ConfigureAwait(false);
+        try
+        {
+            await p.WaitForExitAsync(cancel).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            try { p.Kill(entireProcessTree: true); } catch (Exception) { }
+            await p.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            log.Add("Cancelled.", OutputKind.Warning);
+            return -1;
+        }
         return p.ExitCode;
     }
 

@@ -19,9 +19,22 @@ dotnet run --project YetiGame.Server -- --ticks 300 # headless
 Or open the folder in the Yeti editor (`YetiEditor`): it builds `YetiGame.Shared`, loads `YetiGamePlugin`, and edits
 `assets/main.scene.json` in place. After changing code, press **Ctrl+R** (Rebuild & Reload); the world is kept.
 
+## Publish
+```sh
+./publish.ps1                                     # Windows (or: bash publish.sh on Linux/macOS)
+./publish.ps1 --rid win-x64 --version 1.0.0 --pack-assets --zip
+```
+Writes `dist/YetiGame-<version>-<rid>/` (a self-contained client, no .NET install needed) for `win-x64` and
+`linux-x64`, and `dist/YetiGame.Server-<version>-<rid>/` (a Linux one has a `Dockerfile`). Flags: `--rid`
+(also `osx-arm64`), `--version`, `--pack-assets` (one `assets.yetipak` instead of loose files), `--no-server`,
+`--no-client`, `--zip`, `--docker`, `--output`, `-p:Name=value`. In the Yeti editor: **Game > Publish...**. The
+`Yeti.Build` package does the work; every setting is in
+[docs/PUBLISHING.md](https://github.com/dimxasnewfrozen/Yeti/blob/main/docs/PUBLISHING.md).
+
 ## Engine packages
-`Directory.Build.props` sets the Yeti package version (`YetiVersion`). To work against a Yeti checkout instead, set
-`YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference.
+`Directory.Build.props` sets the Yeti package version (`YetiVersion`, also used for `Yeti.Build`). To work against a
+Yeti checkout instead, set `YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference,
+and `Yeti.Build` is imported from that `src` folder.
 
 ## Next steps
 - Scripts: `Bob.cs` is an example `Script`. Select an entity in the editor, **Add Script > Bob**, tune `Height` and
