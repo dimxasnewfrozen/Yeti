@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ImGuiNET;
 using rlImGui_cs;
 using Yeti.Client;
@@ -7,8 +8,8 @@ using Yeti.Input;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Sets up Dear ImGui on the raylib window and shows a stats overlay (toggle with F1).
-/// Requires <see cref="ClientPlugin"/>; add it after.
+/// Sets up Dear ImGui on the raylib window and shows a stats overlay (toggled with <see cref="DebugOverlayConfig.ToggleKey"/>,
+/// F1 by default). Requires <see cref="ClientPlugin"/>; add it after.
 /// </summary>
 /// <remarks>
 /// Each frame it reports ImGui's mouse/keyboard capture to <see cref="InputDevices.MouseCapturedByUI"/> and
@@ -21,6 +22,15 @@ namespace Yeti.Editor;
 /// </remarks>
 public sealed class DebugOverlayPlugin : IPlugin
 {
+    /// <summary>Creates the plugin with default options.</summary>
+    public DebugOverlayPlugin() : this(new DebugOverlayConfig()) { }
+
+    /// <summary>Creates the plugin.</summary>
+    public DebugOverlayPlugin(DebugOverlayConfig config) => Config = config ?? throw new ArgumentNullException(nameof(config));
+
+    /// <summary>The options.</summary>
+    public DebugOverlayConfig Config { get; }
+
     /// <inheritdoc />
     public void Build(App app)
     {
@@ -28,19 +38,41 @@ public sealed class DebugOverlayPlugin : IPlugin
             throw new InvalidOperationException($"{nameof(DebugOverlayPlugin)} requires {nameof(ClientPlugin)} to be added first.");
 
         var layers = app.Resources.GetOrInsert(() => new ImGuiLayers());
+        var iniPath = IntPtr.Zero;
         app.OnStartup(a =>
         {
-            rlImGui.Setup(darkTheme: true, enableDocking: true);
-            a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a, layers), SystemOrder.Final); // after the client's screen pass
+            rlImGui.Setup(darkTheme: Config.DarkTheme, enableDocking: true);
+            iniPath = SetLayoutFile(Config.LayoutFile);
+            a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a, layers, Config), SystemOrder.Final); // after the client's screen pass
         });
-        app.OnShutdown(_ => rlImGui.Shutdown());
+        app.OnShutdown(_ =>
+        {
+            rlImGui.Shutdown(); // saves the layout file, so the path is freed after
+            if (iniPath != IntPtr.Zero) Marshal.FreeCoTaskMem(iniPath);
+        });
     }
 
-    private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers) : GameSystem
+    /// <summary>Points ImGui's settings file at <paramref name="path"/> (null: no file). Returns the native string to free at shutdown.</summary>
+    private static unsafe IntPtr SetLayoutFile(string? path)
+    {
+        var io = ImGui.GetIO();
+        if (path == null)
+        {
+            io.NativePtr->IniFilename = null;
+            return IntPtr.Zero;
+        }
+        if (path == "imgui.ini") return IntPtr.Zero; // ImGui's own default
+        var native = Marshal.StringToCoTaskMemUTF8(path);
+        io.NativePtr->IniFilename = (byte*)native; // ImGui loads it on the first frame
+        return native;
+    }
+
+    private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers, DebugOverlayConfig config) : GameSystem
     {
         private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
         private readonly StatsView _stats = new(app);
-        private bool _visible = true;
+        private readonly string _hint = config.ToggleKey == Key.None ? "" : config.ToggleKey + " to hide";
+        private bool _visible = config.StartVisible;
 
         protected override void OnUpdate()
         {
@@ -56,7 +88,7 @@ public sealed class DebugOverlayPlugin : IPlugin
 
             rlImGui.Begin();
             var io = ImGui.GetIO();
-            if (_devices.WasKeyPressed(Key.F1) && !io.WantTextInput)
+            if (config.ToggleKey != Key.None && _devices.WasKeyPressed(config.ToggleKey) && !io.WantTextInput)
                 _visible = !_visible;
 
             var list = layers.List;
@@ -78,7 +110,7 @@ public sealed class DebugOverlayPlugin : IPlugin
             if (ImGui.Begin("Yeti", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoDocking))
             {
                 _stats.Draw();
-                ImGui.TextDisabled("F1 to hide");
+                if (_hint.Length > 0) ImGui.TextDisabled(_hint);
             }
             ImGui.End();
         }

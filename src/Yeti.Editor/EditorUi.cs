@@ -28,9 +28,15 @@ internal sealed partial class EditorUi : IImGuiLayer
     private readonly HierarchyPanel _hierarchy;
     private readonly InspectorPanel _inspector;
     private readonly SceneSettingsPanel _sceneSettings;
+    private readonly EditorExtensions _extensions;
+    private readonly EditorContext _context;
+    private readonly EditorKeys _keys;
+    private readonly EditorColors _colors;
+    private int _panelsDocked; // extension panels already checked for a dock node
+    private readonly string _moveTip, _rotateTip, _scaleTip, _cameraTip, _gameViewHint; // built once from the key settings
     private readonly UiLayoutTool _uiTool;
     private readonly Yeti.Graphics.Draw _draw;
-    private bool _hideScreenDraw = true; // the game's Draw.Screen (HUD text) in the edit view
+    private bool _hideScreenDraw; // the game's Draw.Screen (HUD text) in the edit view
     private readonly AssetBrowser _assets;
     private readonly EditorCamera _camera;
     private readonly Picking _picking;
@@ -43,7 +49,6 @@ internal sealed partial class EditorUi : IImGuiLayer
     private readonly UndoStack _undo;
     private readonly EntityLabels _labels;
     private readonly ILogger _log;
-    private string _status = "";
     private bool _layoutChecked;
     private readonly List<(string Window, string Partner)> _toDock = [];
 
@@ -52,21 +57,20 @@ internal sealed partial class EditorUi : IImGuiLayer
     private Vector2 _boxStart;
     private bool _yDown = true; // 2D: whether world +y points down the screen (top = min y)
 
-    // Hidden checks: --editor-playtest <seconds>, --editor-undotest, --editor-leveltest, --editor-m8test, --editor-reftest.
-    private readonly double? _playtest;
-    private readonly bool _undotest, _leveltest, _m8test, _reftest;
-    private int _testPhase;
-    private double _testStart;
-
-    public EditorUi(App app, EditorState state, EditorConfig config, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest)
+    public EditorUi(App app, EditorState state, EditorConfig config, EditorExtensions extensions)
     {
         _app = app;
         _state = state;
-        _playtest = playtest;
-        _undotest = undotest;
-        _leveltest = leveltest;
-        _m8test = m8test;
-        _reftest = reftest;
+        _extensions = extensions;
+        _keys = config.Keys;
+        _colors = config.Colors;
+        _hideScreenDraw = config.HideScreenDrawWhileEditing;
+        _moveTip = _keys.MoveTool.ToString();
+        _rotateTip = _keys.RotateTool.ToString();
+        _scaleTip = _keys.ScaleTool.ToString();
+        _cameraTip = "Editor camera. 2D: middle/right-drag pans, wheel zooms. 3D: right-drag orbits, middle-drag pans, wheel zooms."
+            + (_keys.FrameSelection.Key == Key.None ? "" : $" {_keys.FrameSelection} frames the selection.");
+        _gameViewHint = _keys.ToggleEditMode.Key == Key.None ? "" : $"{_keys.ToggleEditMode}: game view";
         _draw = app.Resources.Get<Yeti.Graphics.Draw>();
         _grid = state.Grid;
         _undo = state.Undo;
@@ -75,18 +79,37 @@ internal sealed partial class EditorUi : IImGuiLayer
         _log = app.CreateLogger<EditorState>();
         _stats = new StatsView(app);
         var labels = _labels = new EntityLabels();
+        var gui = new EditorGui(app.Resources.Get<AssetServer>(), app.World, labels, extensions);
+        _context = new EditorContext(app, state, config, gui, _undo, labels);
         _hierarchy = new HierarchyPanel(app.World, state, _undo, labels);
-        _inspector = new InspectorPanel(app, state, _undo, labels);
-        _sceneSettings = new SceneSettingsPanel(app, state, _undo, labels);
+        _inspector = new InspectorPanel(app, state, _undo, labels, extensions, _context);
+        // Scene Settings is built on the public extension API, like a game's panel; built-in panels come first.
+        _sceneSettings = new SceneSettingsPanel(app);
+        extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
         _assets = new AssetBrowser(app.Resources.Get<AssetServer>(), OpenScene);
-        _camera = new EditorCamera(app);
+        _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
-        _gizmo = new Gizmo(_grid, _undo);
+        _gizmo = new Gizmo(_grid, _undo, config);
         _placement = new Placement(app, state, _undo, _grid, _picking, _log);
         _uiTool = new UiLayoutTool(app, state, _undo, _grid, labels);
         _clipboard = new SceneClipboard(app, state, _undo, labels, _grid, _log);
         _aligner = new Aligner(state, labels, _gizmo, _picking);
     }
+
+    // For test support (InternalsVisibleTo: tests/Yeti.Editor.Checks), which drives the tools directly.
+    internal EditorContext Context => _context;
+    internal EditorCamera Camera => _camera;
+    internal Placement PlacementTool => _placement;
+    internal Gizmo GizmoTool => _gizmo;
+    internal SceneClipboard Clipboard => _clipboard;
+    internal Aligner Aligner => _aligner;
+    internal HierarchyPanel Hierarchy => _hierarchy;
+    internal UiLayoutTool UiTool => _uiTool;
+    internal SceneSettingsPanel SceneSettings => _sceneSettings;
+    internal Picking Picking => _picking;
+    internal EntityLabels Labels => _labels;
+    internal GridSettings Grid => _grid;
+    internal UndoStack History => _undo;
 
     public void Draw()
     {
@@ -94,13 +117,11 @@ internal sealed partial class EditorUi : IImGuiLayer
         _state.ResolveSelection(_undo); // follows entities recreated by undo, drops deleted ones
         _grid.Visible3D = false;
 
-        if (_devices.WasKeyPressed(Key.F2) && !io.WantTextInput)
+        if (!io.WantTextInput && Pressed(_keys.ToggleEditMode, repeat: false))
             _state.EditMode = !_state.EditMode;
-        if (_playtest is { } seconds) RunPlaytest(seconds);
-        if (_undotest) RunUndoTest();
-        if (_leveltest) RunLevelTest();
-        if (_m8test) RunM8Test();
-        if (_reftest) RunRefTest();
+        _context.IsEditView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        var updates = _extensions.Updates;
+        for (var i = 0; i < updates.Count; i++) updates[i](_context);
 
         _layers.HideOverlay = _state.EditMode;
         if (!_state.EditMode)
@@ -114,21 +135,23 @@ internal sealed partial class EditorUi : IImGuiLayer
         DrawToolbar();
         // After the toolbar, so Play/Stop/Pause clicked this frame take effect this frame (no stale edit view).
         var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
+        _context.IsEditView = editView;
         _layers.CaptureInput = editView; // clicks, keys and pads in the scene drive the editor, not the game
         // Client hook (internal): the game's immediate Draw.Screen isn't replayed in the edit view; UI canvases stay.
         _draw.SuppressScreen = editView && _hideScreenDraw;
         DrawDockSpace();
         _hierarchy.Draw();
         _inspector.Draw();
-        _sceneSettings.Draw();
         _assets.Draw();
         if (ImGui.Begin(StatsWindow)) _stats.Draw();
         ImGui.End();
+        DrawPanels();
         DockNewWindows();
 
         // While the game runs, its keys are its own unless an editor window has focus.
         var keyboardFree = !io.WantTextInput;
         if (keyboardFree && (editView || ImGui.IsWindowFocused(ImGuiFocusedFlags.AnyWindow))) Shortcuts(io, editView);
+        else _context.Viewport.Hovered = false;
         if (editView) UpdateScene(io, keyboardFree);
         else
         {
@@ -148,7 +171,10 @@ internal sealed partial class EditorUi : IImGuiLayer
         var view = _camera.View;
         var is3D = _camera.Is3D;
         var hovered = !io.WantCaptureMouse; // over the scene, not over an editor window
-        _camera.Control(hovered, keyboardFree, selected);
+        _camera.Control(hovered);
+        if (keyboardFree && selected.IsAlive && Pressed(_keys.FrameSelection)) _camera.Frame(selected);
+        _context.Viewport.View = view;
+        _context.Viewport.Hovered = hovered;
 
         if (is3D)
         {
@@ -169,6 +195,8 @@ internal sealed partial class EditorUi : IImGuiLayer
         _placement.Update(in view, is3D, overView);
 
         DrawSelection(in view, is3D);
+        var gizmos = _extensions.Gizmos;
+        for (var i = 0; i < gizmos.Count; i++) gizmos[i].Draw(_context);
         _state.RootMost(_rootMost, _labels);
         _gizmo.Update(in view, is3D, _rootMost, _state.Selected, hovered);
         // Game UI is screen space and drawn over the world: its rect gizmo and picking come before world picking.
@@ -209,8 +237,8 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (_boxDragging)
         {
             var dl = ImGui.GetForegroundDrawList();
-            dl.AddRectFilled(lo, hi, ImGui.GetColorU32(new Vector4(0.35f, 0.6f, 1f, 0.12f)));
-            dl.AddRect(lo, hi, ImGui.GetColorU32(new Vector4(0.35f, 0.6f, 1f, 0.8f)));
+            dl.AddRectFilled(lo, hi, EditorGui.ToU32(_colors.BoxSelectFill));
+            dl.AddRect(lo, hi, EditorGui.ToU32(_colors.BoxSelectOutline));
         }
         if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
         var add = io.KeyCtrl || io.KeyShift;
@@ -234,7 +262,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         foreach (var e in _state.Selection)
         {
             if (!e.IsAlive) continue;
-            var col = ImGui.GetColorU32(e == _state.Selected ? new Vector4(1f, 0.85f, 0.2f, 0.95f) : new Vector4(1f, 0.6f, 0.15f, 0.75f));
+            var col = EditorGui.ToU32(e == _state.Selected ? _colors.ActiveSelection : _colors.Selection);
             if (is3D)
             {
                 if (e.TryGet<WorldMatrix>(out var m) && view.TryWorldToScreen(m.Value.Translation, out var s))
@@ -256,36 +284,79 @@ internal sealed partial class EditorUi : IImGuiLayer
         }
     }
 
+    /// <summary>The editor's shortcuts (<see cref="EditorConfig.Keys"/>) and the extension menu items' shortcuts.</summary>
     private void Shortcuts(ImGuiIOPtr io, bool editView)
     {
-        if (io.KeyCtrl)
+        if (Pressed(_keys.Undo)) Undo();
+        else if (Pressed(_keys.Redo) || Pressed(_keys.RedoAlternate)) Redo();
+        else if (Pressed(_keys.Duplicate)) _hierarchy.DuplicateSelected();
+        else if (Pressed(_keys.Copy)) Copy();
+        else if (Pressed(_keys.Cut)) Cut();
+        else if (editView && !io.WantCaptureMouse && Pressed(_keys.PasteAtCursor)) Paste(atCursor: true);
+        else if (Pressed(_keys.Paste) || Pressed(_keys.PasteAtCursor)) Paste(atCursor: false);
+        else if (Pressed(_keys.Delete)) _hierarchy.DeleteSelected();
+
+        var items = _extensions.MenuItems;
+        for (var i = 0; i < items.Count; i++)
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.Z)) { if (io.KeyShift) Redo(); else Undo(); }
-            else if (ImGui.IsKeyPressed(ImGuiKey.Y)) Redo();
-            else if (ImGui.IsKeyPressed(ImGuiKey.D)) _hierarchy.DuplicateSelected();
-            else if (ImGui.IsKeyPressed(ImGuiKey.C)) Copy();
-            else if (ImGui.IsKeyPressed(ImGuiKey.X)) Cut();
-            else if (ImGui.IsKeyPressed(ImGuiKey.V)) Paste(io.KeyShift && editView && !io.WantCaptureMouse);
-            return;
+            var item = items[i];
+            if (Pressed(item.Shortcut, repeat: false) && (item.Enabled == null || item.Enabled(_context))) item.OnClick(_context);
         }
-        if (ImGui.IsKeyPressed(ImGuiKey.Delete)) _hierarchy.DeleteSelected();
+
         if (!editView || _gizmo.Dragging) return;
-        if (ImGui.IsKeyPressed(ImGuiKey.W)) _gizmo.Mode = GizmoMode.Move;
-        if (ImGui.IsKeyPressed(ImGuiKey.E)) _gizmo.Mode = GizmoMode.Rotate;
-        if (ImGui.IsKeyPressed(ImGuiKey.R)) _gizmo.Mode = GizmoMode.Scale;
+        if (Pressed(_keys.MoveTool)) _gizmo.Mode = GizmoMode.Move;
+        if (Pressed(_keys.RotateTool)) _gizmo.Mode = GizmoMode.Rotate;
+        if (Pressed(_keys.ScaleTool)) _gizmo.Mode = GizmoMode.Scale;
     }
+
+    /// <summary>
+    /// Whether <paramref name="shortcut"/> was pressed this frame with exactly its modifiers. Keys the UI library knows
+    /// go through it (key repeat while held, if <paramref name="repeat"/>); others through <see cref="InputDevices"/>.
+    /// </summary>
+    private bool Pressed(EditorShortcut shortcut, bool repeat = true)
+    {
+        if (shortcut.Key == Key.None) return false;
+        var io = ImGui.GetIO();
+        if (io.KeyCtrl != shortcut.Ctrl || io.KeyShift != shortcut.Shift || io.KeyAlt != shortcut.Alt) return false;
+        var key = ToImGuiKey(shortcut.Key);
+        return key != ImGuiKey.None ? ImGui.IsKeyPressed(key, repeat) : _devices.WasKeyPressed(shortcut.Key);
+    }
+
+    private static ImGuiKey ToImGuiKey(Key key) => key switch
+    {
+        >= Key.A and <= Key.Z => ImGuiKey.A + (key - Key.A),
+        >= Key.Zero and <= Key.Nine => ImGuiKey._0 + (key - Key.Zero),
+        >= Key.F1 and <= Key.F12 => ImGuiKey.F1 + (key - Key.F1),
+        >= Key.Keypad0 and <= Key.Keypad9 => ImGuiKey.Keypad0 + (key - Key.Keypad0),
+        Key.Delete => ImGuiKey.Delete,
+        Key.Backspace => ImGuiKey.Backspace,
+        Key.Insert => ImGuiKey.Insert,
+        Key.Space => ImGuiKey.Space,
+        Key.Enter => ImGuiKey.Enter,
+        Key.Escape => ImGuiKey.Escape,
+        Key.Tab => ImGuiKey.Tab,
+        Key.Home => ImGuiKey.Home,
+        Key.End => ImGuiKey.End,
+        Key.PageUp => ImGuiKey.PageUp,
+        Key.PageDown => ImGuiKey.PageDown,
+        Key.Left => ImGuiKey.LeftArrow,
+        Key.Right => ImGuiKey.RightArrow,
+        Key.Up => ImGuiKey.UpArrow,
+        Key.Down => ImGuiKey.DownArrow,
+        _ => ImGuiKey.None,
+    };
 
     private void Copy()
     {
         var n = _clipboard.Copy();
-        _status = n > 0 ? $"Copied {n}" : "Nothing to copy";
+        _context.Status = n > 0 ? $"Copied {n}" : "Nothing to copy";
     }
 
     private void Cut()
     {
         var n = _clipboard.Copy();
         if (n > 0) _hierarchy.DeleteSelected();
-        _status = n > 0 ? $"Cut {n}" : "Nothing to cut";
+        _context.Status = n > 0 ? $"Cut {n}" : "Nothing to cut";
     }
 
     /// <summary>Ctrl+V: the originals' places offset by one grid step; Ctrl+Shift+V over the view: centred on the cursor.</summary>
@@ -295,11 +366,11 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (atCursor)
             at = _placement.PlacementPoint(_camera.View, _camera.Is3D, ImGui.GetIO().MousePos, _grid.Snap);
         var pasted = _clipboard.Paste(at, _camera.Is3D);
-        _status = pasted != null ? $"Pasted {pasted.Count}" : "The clipboard holds no scene";
+        _context.Status = pasted != null ? $"Pasted {pasted.Count}" : "The clipboard holds no scene";
     }
 
-    private void Undo() => _status = _undo.Undo() ? "Undo" : "Nothing to undo";
-    private void Redo() => _status = _undo.Redo() ? "Redo" : "Nothing to redo";
+    private void Undo() => _context.Status = _undo.Undo() ? "Undo" : "Nothing to undo";
+    private void Redo() => _context.Status = _undo.Redo() ? "Redo" : "Nothing to redo";
 
     private void DrawToolbar()
     {
@@ -339,9 +410,9 @@ internal sealed partial class EditorUi : IImGuiLayer
         ImGui.EndDisabled();
 
         ImGui.Separator();
-        ModeButton("Move", GizmoMode.Move, "W");
-        ModeButton("Rotate", GizmoMode.Rotate, "E");
-        ModeButton("Scale", GizmoMode.Scale, "R");
+        ModeButton("Move", GizmoMode.Move, _moveTip);
+        ModeButton("Rotate", GizmoMode.Rotate, _rotateTip);
+        ModeButton("Scale", GizmoMode.Scale, _scaleTip);
         if (ImGui.Button(_gizmo.Local ? "Local" : "World")) _gizmo.Local = !_gizmo.Local;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Gizmo axes: the active entity's own (Local) or the world's.");
         if (ImGui.Button(_grid.PivotCenter ? "Centre" : "Active")) _grid.PivotCenter = !_grid.PivotCenter;
@@ -363,7 +434,10 @@ internal sealed partial class EditorUi : IImGuiLayer
         }
         DrawAlignMenu();
         if (ImGui.Button(_camera.Is3D ? "3D" : "2D")) _camera.Toggle();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Editor camera. 2D: middle/right-drag pans, wheel zooms. 3D: right-drag orbits, middle-drag pans, wheel zooms. F frames the selection.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(_cameraTip);
+        DrawWindowMenu();
+        DrawExtensionMenus();
+        DrawExtensionButtons();
 
         ImGui.Separator();
         ImGui.TextUnformatted("Scene");
@@ -377,10 +451,88 @@ internal sealed partial class EditorUi : IImGuiLayer
             _assets.MarkDirty();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Saves every root entity; relative to the asset root");
-        if (_status.Length > 0) Ui.Dim(_status);
+        if (_context.Status.Length > 0) Ui.Dim(_context.Status);
         ImGui.Separator();
-        Ui.Dim("F2: game view");
+        if (_gameViewHint.Length > 0) Ui.Dim(_gameViewHint);
         ImGui.EndMainMenuBar();
+    }
+
+
+    /// <summary>The toolbar's Window menu: shows and hides the extension panels (Scene Settings included).</summary>
+    private void DrawWindowMenu()
+    {
+        if (!ImGui.BeginMenu("Window")) return;
+        var panels = _extensions.Panels;
+        for (var i = 0; i < panels.Count; i++)
+        {
+            var p = panels[i];
+            if (ImGui.MenuItem(p.Panel.Title, "", p.Open)) p.Open = !p.Open;
+        }
+        ImGui.EndMenu();
+    }
+
+    /// <summary>The extension panels that are open, each in its own window with a close button.</summary>
+    private void DrawPanels()
+    {
+        var panels = _extensions.Panels;
+        for (var i = 0; i < panels.Count; i++)
+        {
+            var p = panels[i];
+            if (!p.Open) continue;
+            if (ImGui.Begin(p.Panel.Title, ref p.Open)) p.Panel.Draw(_context);
+            ImGui.End();
+        }
+    }
+
+    /// <summary>The menus named by <see cref="EditorExtensions.AddMenuItem"/>, each opened once with all its items.</summary>
+    private void DrawExtensionMenus() => DrawMenuLevel(null, 0);
+
+    /// <summary>The items and submenus whose path starts with <paramref name="owner"/>'s first <paramref name="depth"/> parts.</summary>
+    private void DrawMenuLevel(EditorExtensions.MenuEntry? owner, int depth)
+    {
+        var items = _extensions.MenuItems;
+        for (var i = 0; i < items.Count; i++)
+        {
+            var e = items[i];
+            if (owner != null && !SamePrefix(e, owner, depth)) continue;
+            if (e.Path.Length == depth + 1)
+            {
+                var enabled = e.Enabled == null || e.Enabled(_context);
+                if (ImGui.MenuItem(e.Path[depth], e.ShortcutText, false, enabled)) e.OnClick(_context);
+                continue;
+            }
+            // A (sub)menu opens once, at its first item, and holds every item that shares its path.
+            var first = true;
+            for (var j = 0; j < i && first; j++)
+                if (items[j].Path.Length > depth + 1 && SamePrefix(items[j], e, depth + 1)) first = false;
+            if (!first || !ImGui.BeginMenu(e.Path[depth])) continue;
+            DrawMenuLevel(e, depth + 1);
+            ImGui.EndMenu();
+        }
+    }
+
+    /// <summary>Whether the first <paramref name="count"/> path parts of <paramref name="a"/> and <paramref name="b"/> match.</summary>
+    private static bool SamePrefix(EditorExtensions.MenuEntry a, EditorExtensions.MenuEntry b, int count)
+    {
+        if (a.Path.Length < count || b.Path.Length < count) return false;
+        for (var k = 0; k < count; k++)
+            if (a.Path[k] != b.Path[k]) return false;
+        return true;
+    }
+
+    /// <summary>The buttons added with <see cref="EditorExtensions.AddToolbarButton"/>.</summary>
+    private void DrawExtensionButtons()
+    {
+        var buttons = _extensions.ToolbarButtons;
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            var b = buttons[i];
+            var on = b.IsOn != null && b.IsOn(_context);
+            if (on) ImGui.PushStyleColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive]);
+            if (ImGui.Button(b.Label)) b.OnClick(_context);
+            if (on) ImGui.PopStyleColor();
+            if (b.Tooltip != null && ImGui.IsItemHovered()) ImGui.SetTooltip(b.Tooltip);
+        }
     }
 
     private static void Toggle(string label, ref bool value, string tooltip)
@@ -427,13 +579,13 @@ internal sealed partial class EditorUi : IImGuiLayer
 
         void AlignItem(string label, int axis, AlignTo edge)
         {
-            if (ImGui.MenuItem(label)) _status = _aligner.Align(axis, edge, is3D) ? $"Aligned {label}" : "Select 2 or more entities with transforms";
+            if (ImGui.MenuItem(label)) _context.Status = _aligner.Align(axis, edge, is3D) ? $"Aligned {label}" : "Select 2 or more entities with transforms";
         }
 
         void DistributeItem(string label, int axis)
         {
             if (ImGui.MenuItem(label, "", false, _state.Selection.Count >= 3))
-                _status = _aligner.Distribute(axis, is3D) ? "Distributed" : "Select 3 or more entities with transforms";
+                _context.Status = _aligner.Distribute(axis, is3D) ? "Distributed" : "Select 3 or more entities with transforms";
         }
     }
 
@@ -456,10 +608,10 @@ internal sealed partial class EditorUi : IImGuiLayer
 
     private void Try(Func<string> action)
     {
-        try { _status = action(); }
+        try { _context.Status = action(); }
         catch (Exception e)
         {
-            _status = e.Message;
+            _context.Status = e.Message;
             _log.LogWarning("Editor: {Message}", e.Message);
         }
     }
@@ -471,7 +623,11 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (!_layoutChecked)
         {
             _layoutChecked = true;
-            if (DockBuilder.GetNode(id) == IntPtr.Zero) BuildDefaultLayout(id, viewport.WorkSize);
+            if (DockBuilder.GetNode(id) == IntPtr.Zero)
+            {
+                BuildDefaultLayout(id, viewport.WorkSize);
+                _panelsDocked = _extensions.Panels.Count;
+            }
             else
             {
                 // A stale imgui.ini (from before a window existed, or with it left floating): dock each editor window
@@ -480,15 +636,30 @@ internal sealed partial class EditorUi : IImGuiLayer
                     if (DockBuilder.SavedDockId(window) == 0) _toDock.Add((window, partner));
             }
         }
+        // Extension panels the layout doesn't know yet (registered later, or missing from imgui.ini): dock them once.
+        var panels = _extensions.Panels;
+        for (; _panelsDocked < panels.Count; _panelsDocked++)
+        {
+            var p = panels[_panelsDocked];
+            if (PartnerOf(p.Dock) is { } partner && DockBuilder.SavedDockId(p.Panel.Title) == 0) _toDock.Add((p.Panel.Title, partner));
+        }
         ImGui.DockSpaceOverViewport(id, viewport, ImGuiDockNodeFlags.PassthruCentralNode);
     }
+
+    /// <summary>The built-in window a panel docked at <paramref name="dock"/> shares a node with; null for floating.</summary>
+    private static string? PartnerOf(EditorDock dock) => dock switch
+    {
+        EditorDock.Right => InspectorWindow,
+        EditorDock.Left => HierarchyWindow,
+        EditorDock.Bottom => AssetBrowser.Window,
+        _ => null,
+    };
 
     /// <summary>Each editor window with the window it shares a node with in the default layout.</summary>
     private static readonly (string Window, string Partner)[] DefaultPartners =
     [
         (HierarchyWindow, StatsWindow), (StatsWindow, HierarchyWindow),
         (InspectorWindow, AssetBrowser.Window), (AssetBrowser.Window, InspectorWindow),
-        (SceneSettingsPanel.Window, InspectorWindow),
     ];
 
     /// <summary>Docks windows imgui.ini had no dock node for into their partner's node (they move on the next frame).</summary>
@@ -506,7 +677,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     }
 
     /// <summary>Hierarchy over Stats on the left, Inspector over Assets on the right, the scene in the middle. imgui.ini keeps later changes.</summary>
-    private static void BuildDefaultLayout(uint id, Vector2 size)
+    private void BuildDefaultLayout(uint id, Vector2 size)
     {
         DockBuilder.RemoveNode(id);
         DockBuilder.AddNode(id, DockBuilder.DockSpaceFlag | (int)ImGuiDockNodeFlags.PassthruCentralNode);
@@ -518,190 +689,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         DockBuilder.DockWindow(HierarchyWindow, leftTop);
         DockBuilder.DockWindow(StatsWindow, leftBottom);
         DockBuilder.DockWindow(InspectorWindow, rightTop);
-        DockBuilder.DockWindow(SceneSettingsPanel.Window, rightTop); // a tab next to the Inspector
         DockBuilder.DockWindow(AssetBrowser.Window, rightBottom);
+        foreach (var p in _extensions.Panels) // Scene Settings and the game's panels: tabs next to their partner
+        {
+            var node = p.Dock switch { EditorDock.Right => rightTop, EditorDock.Left => leftTop, EditorDock.Bottom => rightBottom, _ => 0u };
+            if (node != 0) DockBuilder.DockWindow(p.Panel.Title, node);
+        }
         DockBuilder.Finish(id);
-    }
-
-    // ---------------------------------------------------------------- hidden checks
-
-    /// <summary>--editor-playtest: Play, wait, Stop, and log the entity count and the selected entity's position each time.</summary>
-    private void RunPlaytest(double seconds)
-    {
-        var now = _app.Time.RealElapsed;
-        switch (_testPhase)
-        {
-            case 0 when now >= 0.5:
-                _log.LogInformation("Playtest before Play: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
-                _state.Play();
-                _testStart = now;
-                _testPhase = 1;
-                break;
-            case 1 when now >= _testStart + seconds:
-                _log.LogInformation("Playtest before Stop: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
-                _state.Stop();
-                _log.LogInformation("Playtest after Stop: {Count} entities, selected {Pos}, paused {Paused}",
-                    _app.World.Count, Describe(_state.Selected), _app.Time.Paused);
-                _testPhase = 2;
-                _app.RequestExit();
-                break;
-        }
-    }
-
-    /// <summary>
-    /// --editor-undotest: moves the selection like a gizmo drag would (one merged command over several steps), then
-    /// undoes and redoes it, logging the position each time; also deletes and restores it. Exits afterwards.
-    /// </summary>
-    private void RunUndoTest()
-    {
-        if (_testPhase != 0 || _app.Time.RealElapsed < 0.5) return;
-        _testPhase = 1;
-        var e = _state.Selected;
-        _log.LogInformation("Undotest selected {Pos}", Describe(e));
-        if (e.TryGet<Transform3D>(out var t3))
-        {
-            var info = ComponentInfo.For(typeof(Transform3D))!;
-            var key = new object();
-            for (var i = 1; i <= 5; i++) // a drag: five merged steps of +0.5 on X
-                _undo.Execute(new SetComponentCommand(e, info, t3, t3 with { Position = t3.Position + new Vector3(0.5f * i, 0, 0) }, key));
-        }
-        else if (e.TryGet<Transform2D>(out var t2))
-        {
-            var info = ComponentInfo.For(typeof(Transform2D))!;
-            var key = new object();
-            for (var i = 1; i <= 5; i++)
-                _undo.Execute(new SetComponentCommand(e, info, t2, t2 with { Position = t2.Position + new Vector2(8f * i, 0) }, key));
-        }
-        _undo.CloseMerge();
-        _log.LogInformation("Undotest after move: {Pos} ({Steps} undo step(s))", Describe(e), _undo.Count);
-        _undo.Undo();
-        _log.LogInformation("Undotest after undo: {Pos}", Describe(e));
-        _undo.Redo();
-        _log.LogInformation("Undotest after redo: {Pos}", Describe(e));
-        var count = _app.World.Count;
-        _undo.Execute(SubtreeCommand.Delete(e));
-        var afterDelete = _app.World.Count;
-        _undo.Undo();
-        var restored = _undo.Resolve(e);
-        _log.LogInformation("Undotest delete: {Before} -> {Deleted} -> undo {Restored} entities; restored {Pos}",
-            count, afterDelete, _app.World.Count, Describe(restored));
-        _undo.Undo();
-        _log.LogInformation("Undotest undo of the move on the restored entity: {Pos}", Describe(restored));
-        _app.RequestExit();
-    }
-
-    /// <summary>
-    /// --editor-leveltest: one step per frame (so world matrices catch up): place a prefab through the drop code path,
-    /// select 3 entities, move them with snapping, align, copy, paste, undo, redo; logs positions throughout, then
-    /// keeps the pasted selection, saves editor-leveltest.png and exits.
-    /// </summary>
-    private void RunLevelTest()
-    {
-        if (_app.Time.RealElapsed < 1.0 || !_camera.Active) return;
-        var is3D = _camera.Is3D;
-        var view = _camera.View;
-        switch (_testPhase++)
-        {
-            case 0:
-            {
-                var path = FindPrefab();
-                _log.LogInformation("Leveltest: snap {Snap}, steps 2D {Step2D} / 3D {Step3D}, {Mode} view; placing {Path}",
-                    _grid.Snap, _grid.Step2D, _grid.Step3D, is3D ? "3D" : "2D", path ?? "(none found)");
-                if (path == null || !_placement.Begin(path, is3D)) { _app.RequestExit(); return; }
-                var screen = new Vector2(view.ViewportX + view.ViewportWidth * 0.5f + 37, view.ViewportY + view.ViewportHeight * 0.5f + 23);
-                _placement.MoveTo(_placement.PlacementPoint(in view, is3D, screen, snap: true));
-                _testEntity = _placement.Commit();
-                _log.LogInformation("Leveltest placed: {Entity} at {Pos} (undo steps {Steps})", _labels.Label(_testEntity), Placement.Position(_testEntity), _undo.Count);
-                break;
-            }
-            case 1:
-            {
-                // The placed one plus the two lowest-id roots with visuals.
-                var picked = new List<Entity>();
-                foreach (var root in EditorState.CollectRoots(_app.World))
-                {
-                    if (picked.Count == 2) break;
-                    if (root == _testEntity || (is3D ? !root.Has<Transform3D>() : !root.Has<Transform2D>())) continue;
-                    if (is3D && root.Get<Transform3D>().Position.Y < 0) continue; // not the ground
-                    if (root.Has<Yeti.Graphics.MeshRenderer>() || root.Has<Yeti.Graphics.ModelRenderer>() || root.Has<Yeti.Graphics.Sprite>()
-                        || root.Has<Yeti.Graphics.RectShape>() || root.Has<Yeti.Graphics.CircleShape>())
-                        picked.Add(root);
-                }
-                picked.Add(_testEntity);
-                _state.SetSelection(picked, _testEntity);
-                LogSelection("selected");
-                break;
-            }
-            case 2:
-            {
-                _state.RootMost(_rootMost, _labels);
-                if (!_gizmo.Resolve(_rootMost, _state.Selected, is3D, out var reference, out var pivot)) break;
-                _gizmo.Transform.Begin(_gizmo.Targets, reference, is3D, pivot);
-                var key = new object();
-                Vector3[] axes = is3D ? [Vector3.UnitX, Vector3.UnitZ] : [Vector3.UnitX, Vector3.UnitY];
-                var raw = is3D ? new Vector3(0.37f, 0, 0.61f) : new Vector3(13f, 5f, 0);
-                for (var i = 1; i <= 4; i++) _gizmo.Transform.Move(raw * i / 4f, axes, snap: true, key); // a drag: merged
-                _undo.CloseMerge();
-                _log.LogInformation("Leveltest snapped move by raw {Raw} (pivot {Pivot}, reference {Ref}): {Steps} undo steps", raw, pivot, _labels.Label(reference), _undo.Count);
-                LogSelection("after move");
-                break;
-            }
-            case 3:
-                _aligner.Align(0, AlignTo.Min, is3D);
-                LogSelection("after align X min");
-                break;
-            case 4:
-            {
-                var before = _app.World.Count;
-                var copied = _clipboard.Copy();
-                var pasted = _clipboard.Paste(null, is3D);
-                _log.LogInformation("Leveltest copy {Copied}, paste {Pasted}: entities {Before} -> {After}", copied, pasted?.Count ?? 0, before, _app.World.Count);
-                LogSelection("pasted");
-                _undo.Undo();
-                _log.LogInformation("Leveltest undo paste: entities {Count}", _app.World.Count);
-                _undo.Redo();
-                _state.ResolveSelection(_undo);
-                _log.LogInformation("Leveltest redo paste: entities {Count}", _app.World.Count);
-                LogSelection("after redo");
-                // A non-scene clipboard is ignored.
-                var none = _clipboard.PasteText("hello, not a scene", null, is3D); // what Paste does with the clipboard's text
-                _log.LogInformation("Leveltest paste of plain text: {Result}", none == null ? "ignored" : "PASTED (wrong)");
-                break;
-            }
-            case 40:
-                _app.Resources.Get<Yeti.Graphics.Window>().Screenshot("editor-leveltest.png");
-                _log.LogInformation("Leveltest: screenshot editor-leveltest.png");
-                break;
-            case 43:
-                _app.RequestExit();
-                break;
-        }
-    }
-
-    private Entity _testEntity;
-
-    private void LogSelection(string what)
-    {
-        var parts = new List<string>();
-        foreach (var e in _state.Selection) parts.Add($"{_labels.Label(e)}{(e == _state.Selected ? "*" : "")} {Placement.Position(e)}");
-        _log.LogInformation("Leveltest {What} ({Count}): {List}", what, _state.Selection.Count, string.Join("; ", parts));
-    }
-
-    /// <summary>A prefab to place: the first *.prefab.json under the asset root, else the smallest *.scene.json.</summary>
-    private string? FindPrefab()
-    {
-        var root = _app.Resources.Get<AssetServer>().Root;
-        if (!Directory.Exists(root)) return null;
-        var prefab = Directory.GetFiles(root, "*.prefab.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal).FirstOrDefault()
-                     ?? Directory.GetFiles(root, "*.scene.json", SearchOption.AllDirectories).OrderBy(f => new FileInfo(f).Length).FirstOrDefault();
-        return prefab == null ? null : Path.GetRelativePath(root, prefab).Replace(Path.DirectorySeparatorChar, '/');
-    }
-
-    private static string Describe(Entity e)
-    {
-        if (!e.IsAlive) return "none";
-        if (e.TryGet<Transform2D>(out var t2)) return $"#{e.Id} at {t2.Position}";
-        if (e.TryGet<Transform3D>(out var t3)) return $"#{e.Id} at {t3.Position}";
-        return $"#{e.Id}";
     }
 }

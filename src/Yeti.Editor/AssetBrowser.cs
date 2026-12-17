@@ -4,7 +4,7 @@ using Yeti.Assets;
 namespace Yeti.Editor;
 
 /// <summary>
-/// The files under <see cref="AssetServer.Root"/> as a folder tree, with a filter. Rescanned on Refresh, after a hot
+/// The files under <see cref="AssetServer.Root"/> (as <see cref="AssetServer.Files"/> lists them) as a folder tree, with a filter. Rescanned on Refresh, after a hot
 /// reload event or a scene save; never per frame. Drag a file onto an asset field in the inspector to assign it, or a
 /// scene, prefab or (2D) texture into the viewport to place it (<see cref="Placement"/>); double-click a scene to open it.
 /// </summary>
@@ -92,41 +92,64 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
         ImGui.PopID();
     }
 
+    /// <summary>
+    /// Lists the files through <see cref="AssetServer.Files"/>, so zip archives and layered providers show what the game
+    /// would actually load, and builds the folder tree from their paths.
+    /// </summary>
     private void Scan()
     {
         _dirty = false;
         _all.Clear();
         _error = null;
-        var root = assets.Root;
-        if (!Directory.Exists(root))
+        _root = null;
+        var root = AssetServer.ToKey(Path.GetFullPath(assets.Root)).TrimEnd('/') + "/";
+        var comparison = AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var relativePaths = new List<string>();
+        try
         {
-            _error = $"The asset root {root} doesn't exist.";
+            foreach (var path in assets.Files.EnumerateFiles(assets.Root, recursive: true))
+            {
+                var key = path.Replace('\\', '/'); // providers return absolute forward-slash paths
+                if (key.StartsWith(root, comparison) && key.Length > root.Length) relativePaths.Add(key[root.Length..]);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { _error = e.Message; return; }
+        if (relativePaths.Count == 0)
+        {
+            _error = $"No asset files under {assets.Root}.";
             return;
         }
-        try { _root = ScanFolder(root, "", ""); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = e.Message; }
-    }
+        relativePaths.Sort(StringComparer.OrdinalIgnoreCase);
 
-    private Folder ScanFolder(string dir, string name, string relative)
-    {
-        var folder = new Folder(name, relative);
-        var subs = Directory.GetDirectories(dir);
-        Array.Sort(subs, StringComparer.OrdinalIgnoreCase);
-        foreach (var sub in subs)
+        _root = new Folder("", "");
+        foreach (var relative in relativePaths)
         {
-            var subName = Path.GetFileName(sub);
-            folder.Folders.Add(ScanFolder(sub, subName, relative.Length == 0 ? subName : relative + "/" + subName));
-        }
-        var files = Directory.GetFiles(dir);
-        Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-        foreach (var file in files)
-        {
-            var fileName = Path.GetFileName(file);
-            var entry = new FileEntry(fileName, relative.Length == 0 ? fileName : relative + "/" + fileName, KindOf(fileName));
+            var folder = _root;
+            var start = 0;
+            for (var slash = relative.IndexOf('/'); slash >= 0; slash = relative.IndexOf('/', start))
+            {
+                var name = relative[start..slash];
+                var next = folder.Folders.Find(f => string.Equals(f.Name, name, comparison));
+                if (next == null)
+                {
+                    next = new Folder(name, relative[..slash]);
+                    folder.Folders.Add(next);
+                }
+                folder = next;
+                start = slash + 1;
+            }
+            var fileName = relative[start..];
+            var entry = new FileEntry(fileName, relative, KindOf(fileName));
             folder.Files.Add(entry);
             _all.Add(entry);
         }
-        return folder;
+        SortFolders(_root);
+    }
+
+    private static void SortFolders(Folder folder)
+    {
+        folder.Folders.Sort(static (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        foreach (var sub in folder.Folders) SortFolders(sub);
     }
 
     private static string KindOf(string fileName)

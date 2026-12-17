@@ -15,6 +15,7 @@ namespace Yeti.Editor;
 /// </remarks>
 internal sealed class GridSettings(EditorConfig config)
 {
+    private readonly EditorColors _colors = config.Colors;
     public bool Show = config.ShowGrid;
     public bool Snap = config.Snap;
     public float Step2D = config.SnapMove2D;
@@ -23,7 +24,7 @@ internal sealed class GridSettings(EditorConfig config)
     public float ScaleStep = config.SnapScale;
 
     /// <summary>Gizmo pivot: the selection's centre (true) or the active entity's origin.</summary>
-    public bool PivotCenter = true;
+    public bool PivotCenter = config.PivotAtCenter;
 
     // Set by the editor UI each frame for the 3D grid system, which records in Update (before the render).
     internal bool Visible3D;
@@ -32,7 +33,7 @@ internal sealed class GridSettings(EditorConfig config)
     internal float Distance3D;   // and its distance from the camera
 
     /// <summary>Major 2D lines every this many steps.</summary>
-    private const int Major2D = 8;
+    private readonly int _major2D = Math.Max(1, config.GridMajorEvery2D);
 
     public float MoveStep(bool is3D) => is3D ? Step3D : Step2D;
 
@@ -61,19 +62,19 @@ internal sealed class GridSettings(EditorConfig config)
         var max = Vector2.Max(a, b);
         var pixels = Step2D * view.Zoom;
         // Minor lines fade out as they crowd together; major lines take over, then fade too.
-        Lines(dl, in view, min, max, Step2D, Fade(pixels), 0.16f);
-        Lines(dl, in view, min, max, Step2D * Major2D, Fade(pixels * Major2D), 0.32f);
+        Lines(dl, in view, min, max, Step2D, Fade(pixels), 0.16f, _colors.GridLine);
+        Lines(dl, in view, min, max, Step2D * _major2D, Fade(pixels * _major2D), 0.32f, _colors.GridLine);
         // The world axes.
         var o = view.WorldToScreen(Vector2.Zero);
-        if (o.X >= x0 && o.X <= x1) dl.AddLine(new Vector2(o.X, y0), new Vector2(o.X, y1), Col(0.36f, 0.82f, 0.30f, 0.55f), 1.5f);
-        if (o.Y >= y0 && o.Y <= y1) dl.AddLine(new Vector2(x0, o.Y), new Vector2(x1, o.Y), Col(0.92f, 0.26f, 0.26f, 0.55f), 1.5f);
+        if (o.X >= x0 && o.X <= x1) dl.AddLine(new Vector2(o.X, y0), new Vector2(o.X, y1), EditorGui.ToU32(_colors.AxisY.WithAlpha(0.55f)), 1.5f);
+        if (o.Y >= y0 && o.Y <= y1) dl.AddLine(new Vector2(x0, o.Y), new Vector2(x1, o.Y), EditorGui.ToU32(_colors.AxisX.WithAlpha(0.55f)), 1.5f);
     }
 
-    private static void Lines(ImDrawListPtr dl, in CameraView view, Vector2 min, Vector2 max, float step, float fade, float alpha)
+    private static void Lines(ImDrawListPtr dl, in CameraView view, Vector2 min, Vector2 max, float step, float fade, float alpha, Color line)
     {
         if (fade <= 0) return;
         float x0 = view.ViewportX, y0 = view.ViewportY, x1 = x0 + view.ViewportWidth, y1 = y0 + view.ViewportHeight;
-        var col = Col(1, 1, 1, alpha * fade);
+        var col = EditorGui.ToU32(line.WithAlpha(line.A / 255f * alpha * fade));
         // Integer line indices, not float accumulation: no drift, and the count is exact.
         long ix0 = (long)MathF.Ceiling(min.X / step), ix1 = (long)MathF.Floor(max.X / step);
         for (var i = ix0; i <= ix1; i++)
@@ -92,20 +93,18 @@ internal sealed class GridSettings(EditorConfig config)
     /// <summary>0 below 5 pixels between lines, 1 from 20 up.</summary>
     private static float Fade(float pixels) => Math.Clamp((pixels - 5f) / 15f, 0f, 1f);
 
-    private static uint Col(float r, float g, float b, float a) => ImGui.GetColorU32(new Vector4(r, g, b, a));
-
     // ---------------------------------------------------------------- 3D
+
+    /// <summary>The 3D grid's radius around the camera's target, in multiples of the camera's distance to it.</summary>
+    private readonly float _gridRadiusFactor = config.GridRadius3D;
 
     /// <summary>
     /// Records the ground grid on y = 0 around where the camera looks: minor lines at the snap step times a power of 4
     /// (so they stay at least ~12 pixels apart), major lines every 4 minor ones, and the X (red) and Z (blue) axes.
-    /// The grid is a disc around the editor camera's target (on y = 0), of radius <see cref="GridRadiusFactor"/> times the
+    /// The grid is a disc around the editor camera's target (on y = 0), of radius <see cref="EditorConfig.GridRadius3D"/> times the
     /// camera's distance to the target, so at low angles it ends near the scene instead of running out to the horizon.
     /// Called in <see cref="Phase.Update"/> with the previous frame's editor view.
     /// </summary>
-    /// <summary>The 3D grid's radius around the camera's target, in multiples of the camera's distance to it.</summary>
-    internal const float GridRadiusFactor = 2f;
-
     public void Record3D(Draw draw)
     {
         if (!Visible3D || !Show || Step3D <= 0) return;
@@ -126,11 +125,14 @@ internal sealed class GridSettings(EditorConfig config)
         const int half = 40; // minor lines each way
         // The disc's centre and radius: the orbit target and distance (the view's focus as a fallback).
         var center = Distance3D > 0 ? new Vector3(Target3D.X, 0, Target3D.Z) : focus;
-        var radius = MathF.Min(minor * half, MathF.Max(1f, Distance3D > 0 ? Distance3D : distance) * GridRadiusFactor);
+        var radius = MathF.Min(minor * half, MathF.Max(1f, Distance3D > 0 ? Distance3D : distance) * _gridRadiusFactor);
         var cx = MathF.Round(center.X / major) * major;
         var cz = MathF.Round(center.Z / major) * major;
-        var minorCol = new Color(255, 255, 255, (byte)(40 * Math.Clamp((minor / perPixel - 12f) / 12f + 0.5f, 0f, 1f)));
-        var majorCol = new Color(255, 255, 255, 90);
+        var line = _colors.GridLine;
+        var minorCol = line.WithAlpha((byte)(line.A * 40 / 255 * Math.Clamp((minor / perPixel - 12f) / 12f + 0.5f, 0f, 1f)));
+        var majorCol = line.WithAlpha((byte)(line.A * 90 / 255));
+        var axisXCol = _colors.AxisX.WithAlpha((byte)200);
+        var axisZCol = _colors.AxisZ.WithAlpha((byte)200);
         for (var i = -half; i <= half; i++)
         {
             var x = cx + i * minor;
@@ -145,14 +147,14 @@ internal sealed class GridSettings(EditorConfig config)
             {
                 var c = MathF.Sqrt(radius * radius - dx * dx);
                 draw.Line3D(new Vector3(x, 0, center.Z - c), new Vector3(x, 0, center.Z + c),
-                    axisX ? new Color(80, 130, 245, 200) : isMajorX ? majorCol : minorCol);
+                    axisX ? axisZCol : isMajorX ? majorCol : minorCol);
             }
             var dz = z - center.Z;
             if (MathF.Abs(dz) < radius)
             {
                 var c = MathF.Sqrt(radius * radius - dz * dz);
                 draw.Line3D(new Vector3(center.X - c, 0, z), new Vector3(center.X + c, 0, z),
-                    axisZ ? new Color(235, 70, 70, 200) : isMajorZ ? majorCol : minorCol);
+                    axisZ ? axisXCol : isMajorZ ? majorCol : minorCol);
             }
         }
     }

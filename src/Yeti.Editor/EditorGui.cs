@@ -1,0 +1,315 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using ImGuiNET;
+using Yeti.Assets;
+using Yeti.Scenes;
+
+namespace Yeti.Editor;
+
+/// <summary>
+/// The widgets editor extensions draw with: an immediate-mode facade over the editor's UI library, in Yeti types only.
+/// Each call draws one widget at the current position in the current window; the <c>bool</c> widgets return true on
+/// the frame the user changed the value or clicked.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Labels double as widget ids within a window, so two widgets with the same label conflict: add a hidden suffix
+/// (<c>"Speed##a"</c>, the part after <c>##</c> isn't shown) or wrap them in <see cref="PushId(int)"/>/<see cref="PopId"/>.
+/// <see cref="BeginWindow(string)"/>, <see cref="TreeNode"/>, <see cref="PushId(int)"/> and
+/// <see cref="BeginDisabled"/> must be paired with their end calls.
+/// </para>
+/// <para>
+/// The <c>Draw*</c> methods draw shapes in screen pixels behind the editor's windows, for viewport gizmos (see
+/// <see cref="EditorViewport"/> for world-to-screen mapping).
+/// </para>
+/// <para>Labels are drawn as given, never parsed as format strings. Calls don't allocate apart from the strings you pass.</para>
+/// </remarks>
+public sealed class EditorGui
+{
+    private readonly FieldEditor _fields;
+
+    internal EditorGui(AssetServer assets, World world, EntityLabels labels, EditorExtensions extensions)
+    {
+        _fields = new FieldEditor(assets, world, labels, extensions, this);
+    }
+
+    /// <summary>The asset loads the last <see cref="Fields{T}"/> edit took (handed to the undo command by <see cref="EditorContext.SetComponent{T}"/>).</summary>
+    internal (int Old, int New)[]? TakeAssetChanges() => _fields.TakeAssetChanges();
+
+    // ---------------------------------------------------------------- windows and layout
+
+    /// <summary>
+    /// Begins a window (dockable). Returns false while it is collapsed or hidden: skip its contents then, but always call
+    /// <see cref="EndWindow"/>.
+    /// </summary>
+    public bool BeginWindow(string title) => ImGui.Begin(title);
+
+    /// <summary>
+    /// Begins a window with a close button that clears <paramref name="open"/>. Returns false while it is collapsed or
+    /// hidden; always call <see cref="EndWindow"/>.
+    /// </summary>
+    public bool BeginWindow(string title, ref bool open) => ImGui.Begin(title, ref open);
+
+    /// <summary>Ends the window begun by <see cref="BeginWindow(string)"/>.</summary>
+    public void EndWindow() => ImGui.End();
+
+    /// <summary>Brings the window titled <paramref name="title"/> to the front (its tab, if docked) and focuses it.</summary>
+    public void FocusWindow(string title) => ImGui.SetWindowFocus(title);
+
+    /// <summary>A horizontal line.</summary>
+    public void Separator() => ImGui.Separator();
+
+    /// <summary>Puts the next widget on the same line as the previous one.</summary>
+    public void SameLine() => ImGui.SameLine();
+
+    /// <summary>A little vertical space.</summary>
+    public void Spacing() => ImGui.Spacing();
+
+    /// <summary>Indents the following widgets (undo with <see cref="Unindent"/>).</summary>
+    public void Indent() => ImGui.Indent();
+
+    /// <summary>Ends an <see cref="Indent"/>.</summary>
+    public void Unindent() => ImGui.Unindent();
+
+    /// <summary>
+    /// Splits the following widgets into <paramref name="count"/> columns (filled left to right with
+    /// <see cref="NextColumn"/>); <c>Columns(1)</c> ends them.
+    /// </summary>
+    public void Columns(int count, bool border = false) => ImGui.Columns(Math.Max(1, count), null, border);
+
+    /// <summary>Moves to the next column (see <see cref="Columns"/>).</summary>
+    public void NextColumn() => ImGui.NextColumn();
+
+    /// <summary>
+    /// The width of the next widget, in pixels; negative values leave that much room on the right (-1: fill the line).
+    /// </summary>
+    public void SetNextWidth(float width) => ImGui.SetNextItemWidth(width);
+
+    /// <summary>Scopes the ids of the following widgets (pair with <see cref="PopId"/>): use it in loops of same-labelled widgets.</summary>
+    public void PushId(int id) => ImGui.PushID(id);
+
+    /// <summary>Scopes the ids of the following widgets by a string (pair with <see cref="PopId"/>).</summary>
+    public void PushId(string id) => ImGui.PushID(id);
+
+    /// <summary>Ends a <see cref="PushId(int)"/>.</summary>
+    public void PopId() => ImGui.PopID();
+
+    /// <summary>Greys out and disables the following widgets while <paramref name="disabled"/> (pair with <see cref="EndDisabled"/>).</summary>
+    public void BeginDisabled(bool disabled = true) => ImGui.BeginDisabled(disabled);
+
+    /// <summary>Ends a <see cref="BeginDisabled"/>.</summary>
+    public void EndDisabled() => ImGui.EndDisabled();
+
+    /// <summary>
+    /// A collapsible tree node. When it returns true it is open: draw its children, then call <see cref="TreePop"/>.
+    /// </summary>
+    public bool TreeNode(string label, bool defaultOpen = false) =>
+        ImGui.TreeNodeEx(label, defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
+
+    /// <summary>Closes an open <see cref="TreeNode"/>.</summary>
+    public void TreePop() => ImGui.TreePop();
+
+    /// <summary>A full-width section header; true while expanded. Needs no closing call.</summary>
+    public bool CollapsingHeader(string label, bool defaultOpen = true) =>
+        ImGui.CollapsingHeader(label, defaultOpen ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None);
+
+    // ---------------------------------------------------------------- text
+
+    /// <summary>A line of text.</summary>
+    public void Label(string text) => ImGui.TextUnformatted(text);
+
+    /// <summary>A line of greyed-out text, for hints.</summary>
+    public void LabelDim(string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+        ImGui.TextUnformatted(text);
+        ImGui.PopStyleColor();
+    }
+
+    /// <summary>Text in <paramref name="color"/>.</summary>
+    public void LabelColored(Color color, string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, ToU32(color));
+        ImGui.TextUnformatted(text);
+        ImGui.PopStyleColor();
+    }
+
+    /// <summary>Text that wraps at the window's edge.</summary>
+    public void LabelWrapped(string text)
+    {
+        ImGui.PushTextWrapPos(0f);
+        ImGui.TextUnformatted(text);
+        ImGui.PopTextWrapPos();
+    }
+
+    /// <summary>Shows <paramref name="text"/> as a tooltip while the previous widget is hovered (also when disabled).</summary>
+    public void Tooltip(string text)
+    {
+        if (!ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) return;
+        ImGui.BeginTooltip();
+        ImGui.TextUnformatted(text);
+        ImGui.EndTooltip();
+    }
+
+    /// <summary>Whether the mouse is over the previous widget.</summary>
+    public bool IsItemHovered => ImGui.IsItemHovered();
+
+    // ---------------------------------------------------------------- buttons and fields
+
+    /// <summary>A button; true on the frame it is clicked. <paramref name="width"/>: 0 fits the label, -1 fills the line.</summary>
+    public bool Button(string label, float width = 0) => ImGui.Button(label, new Vector2(width, 0));
+
+    /// <summary>A button without frame padding, to sit inline with text.</summary>
+    public bool SmallButton(string label) => ImGui.SmallButton(label);
+
+    /// <summary>A selectable row; true on the frame it is clicked.</summary>
+    public bool Selectable(string label, bool selected = false) => ImGui.Selectable(label, selected);
+
+    /// <summary>A checkbox.</summary>
+    public bool Checkbox(string label, ref bool value) => ImGui.Checkbox(label, ref value);
+
+    /// <summary>
+    /// A float, dragged by <paramref name="speed"/> per pixel or typed after a double-click. With
+    /// <paramref name="min"/> &lt; <paramref name="max"/> the value is clamped to that range.
+    /// </summary>
+    public bool FloatField(string label, ref float value, float speed = 0.1f, float min = 0, float max = 0) =>
+        ImGui.DragFloat(label, ref value, speed, min, max);
+
+    /// <summary>An integer, dragged or typed; clamped like <see cref="FloatField"/>.</summary>
+    public bool IntField(string label, ref int value, float speed = 0.2f, int min = 0, int max = 0) =>
+        ImGui.DragInt(label, ref value, speed, min, max);
+
+    /// <summary>A 2-component vector.</summary>
+    public bool VectorField(string label, ref Vector2 value, float speed = 0.1f) => ImGui.DragFloat2(label, ref value, speed);
+
+    /// <summary>A 3-component vector.</summary>
+    public bool VectorField(string label, ref Vector3 value, float speed = 0.1f) => ImGui.DragFloat3(label, ref value, speed);
+
+    /// <summary>A 4-component vector.</summary>
+    public bool VectorField(string label, ref Vector4 value, float speed = 0.1f) => ImGui.DragFloat4(label, ref value, speed);
+
+    /// <summary>A colour with alpha: a swatch that opens a picker, plus RGBA fields.</summary>
+    public bool ColorField(string label, ref Color value)
+    {
+        var v = new Vector4(value.R, value.G, value.B, value.A) / 255f;
+        if (!ImGui.ColorEdit4(label, ref v, ImGuiColorEditFlags.AlphaBar)) return false;
+        v = Vector4.Clamp(v, Vector4.Zero, Vector4.One) * 255f + new Vector4(0.5f);
+        value = new Color((byte)v.X, (byte)v.Y, (byte)v.Z, (byte)v.W);
+        return true;
+    }
+
+    /// <summary>A single-line text box; <paramref name="maxLength"/> is in UTF-8 bytes.</summary>
+    public bool TextField(string label, ref string value, int maxLength = 256)
+    {
+        value ??= "";
+        return ImGui.InputText(label, ref value, (uint)Math.Max(1, maxLength));
+    }
+
+    /// <summary>A drop-down of <paramref name="items"/>; <paramref name="index"/> is the selected one (-1: none).</summary>
+    public bool Combo(string label, ref int index, string[] items)
+    {
+        if (!ImGui.BeginCombo(label, (uint)index < (uint)items.Length ? items[index] : "")) return false;
+        var changed = false;
+        for (var i = 0; i < items.Length; i++)
+        {
+            ImGui.PushID(i);
+            if (ImGui.Selectable(items[i], i == index))
+            {
+                index = i;
+                changed = true;
+            }
+            ImGui.PopID();
+        }
+        ImGui.EndCombo();
+        return changed;
+    }
+
+    /// <summary>A drop-down of an enum's named values.</summary>
+    public bool EnumField<T>(string label, ref T value) where T : struct, Enum
+    {
+        var values = EnumCache<T>.Values;
+        var index = Array.IndexOf(values, value);
+        if (!Combo(label, ref index, EnumCache<T>.Names)) return false;
+        value = values[index];
+        return true;
+    }
+
+    private static class EnumCache<T> where T : struct, Enum
+    {
+        public static readonly T[] Values = Enum.GetValues<T>();
+        public static readonly string[] Names = Array.ConvertAll(Values, v => v.ToString());
+    }
+
+    /// <summary>
+    /// Every field of <paramref name="value"/> that scenes can save, with the inspector's widgets (Euler-degree rotations,
+    /// colours, asset paths, entity references, nullable toggles, nested structs, and the field drawers registered with
+    /// <see cref="EditorExtensions.AddFieldDrawer{T}"/>). Returns true when a field changed; commit it with
+    /// <see cref="EditorContext.SetComponent{T}"/> for undo. <paramref name="id"/> keeps per-value widget state apart,
+    /// e.g. the entity id. A type with a field scenes can't store shows why instead.
+    /// </summary>
+    public bool Fields<T>(ref T value, int id = 0) where T : struct
+    {
+        var meta = StructCache<T>.Meta;
+        if (meta == null)
+        {
+            LabelDim(StructCache<T>.Error ?? "");
+            return false;
+        }
+        var box = StructCache<T>.Box;
+        Unsafe.Unbox<T>(box) = value;
+        if (!_fields.DrawStruct(meta, box, id)) return false;
+        value = Unsafe.Unbox<T>(box);
+        return true;
+    }
+
+    /// <summary>The last asset path that failed to load in <see cref="Fields{T}"/>, or null.</summary>
+    public string? FieldError => _fields.Error;
+
+    private static class StructCache<T> where T : struct
+    {
+        public static readonly object Box = default(T);
+        public static readonly StructMeta? Meta;
+        public static readonly string? Error;
+
+        static StructCache()
+        {
+            try { Meta = SceneSchema.GetStruct(typeof(T)); }
+            catch (NotSupportedException e) { Error = e.Message; }
+        }
+    }
+
+    // ---------------------------------------------------------------- viewport drawing
+
+    /// <summary>A line in screen pixels, behind the editor's windows.</summary>
+    public void DrawLine(Vector2 from, Vector2 to, Color color, float thickness = 1f) =>
+        ImGui.GetBackgroundDrawList().AddLine(from, to, ToU32(color), thickness);
+
+    /// <summary>A rectangle outline in screen pixels.</summary>
+    public void DrawRect(Vector2 min, Vector2 max, Color color, float thickness = 1f) =>
+        ImGui.GetBackgroundDrawList().AddRect(min, max, ToU32(color), 0f, ImDrawFlags.None, thickness);
+
+    /// <summary>A filled rectangle in screen pixels.</summary>
+    public void DrawRectFilled(Vector2 min, Vector2 max, Color color) =>
+        ImGui.GetBackgroundDrawList().AddRectFilled(min, max, ToU32(color));
+
+    /// <summary>A circle outline in screen pixels.</summary>
+    public void DrawCircle(Vector2 center, float radius, Color color, float thickness = 1f) =>
+        ImGui.GetBackgroundDrawList().AddCircle(center, radius, ToU32(color), 0, thickness);
+
+    /// <summary>A filled circle in screen pixels.</summary>
+    public void DrawCircleFilled(Vector2 center, float radius, Color color) =>
+        ImGui.GetBackgroundDrawList().AddCircleFilled(center, radius, ToU32(color));
+
+    /// <summary>Text at a screen position (its top-left corner).</summary>
+    public void DrawText(Vector2 at, Color color, string text) =>
+        ImGui.GetBackgroundDrawList().AddText(at, ToU32(color), text);
+
+    /// <summary>The mouse position in screen pixels.</summary>
+    public Vector2 MousePosition => ImGui.GetIO().MousePos;
+
+    /// <summary>Whether a text box has keyboard focus (so single-key shortcuts should be ignored).</summary>
+    public bool WantsTextInput => ImGui.GetIO().WantTextInput;
+
+    /// <summary>A colour in the UI library's packed form (ABGR bytes).</summary>
+    internal static uint ToU32(Color c) => ((uint)c.A << 24) | ((uint)c.B << 16) | ((uint)c.G << 8) | c.R;
+}

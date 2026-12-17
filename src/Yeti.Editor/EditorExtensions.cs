@@ -1,0 +1,347 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using Yeti.Assets;
+using Yeti.Graphics;
+
+namespace Yeti.Editor;
+
+/// <summary>A window a game adds to the editor (<see cref="EditorExtensions.AddPanel"/>).</summary>
+public interface IEditorPanel
+{
+    /// <summary>The window's title, unique among editor windows. Also its name in the toolbar's Window menu.</summary>
+    string Title { get; }
+
+    /// <summary>
+    /// Draws the window's contents with <see cref="EditorContext.Gui"/>. Called every frame in edit mode while the window
+    /// is open and not collapsed; the editor begins and ends the window around it.
+    /// </summary>
+    void Draw(EditorContext context);
+}
+
+/// <summary>
+/// Viewport drawing a game adds to the editor (<see cref="EditorExtensions.AddGizmo"/>): markers, bounds, paths,
+/// handles. Drawn in the edit view, over the scene and under the editor's windows.
+/// </summary>
+public interface IEditorGizmo
+{
+    /// <summary>
+    /// Draws with <see cref="EditorContext.Gui"/>'s <c>Draw*</c> methods, mapping world positions through
+    /// <see cref="EditorContext.Viewport"/>. Called every frame in the edit view, after the selection outlines.
+    /// </summary>
+    void Draw(EditorContext context);
+}
+
+/// <summary>
+/// Draws a component in the inspector instead of its default field list (<see cref="EditorExtensions.AddInspector{T}"/>).
+/// Return true after changing <paramref name="value"/>; the editor writes it to the entity as one undoable edit
+/// (consecutive edits of the same component merge while a widget is held).
+/// </summary>
+/// <typeparam name="T">The component type.</typeparam>
+/// <param name="context">The editor; draw with <see cref="EditorContext.Gui"/>.</param>
+/// <param name="entity">The inspected entity.</param>
+/// <param name="value">The component's current value.</param>
+public delegate bool ComponentDrawer<T>(EditorContext context, Entity entity, ref T value) where T : struct, IComponent;
+
+/// <summary>
+/// Draws one field of type <typeparamref name="T"/> wherever the inspector (or <see cref="EditorGui.Fields{T}"/>) meets
+/// it, in any component or nested struct (<see cref="EditorExtensions.AddFieldDrawer{T}"/>). Return true after changing
+/// <paramref name="value"/>.
+/// </summary>
+/// <typeparam name="T">The field type.</typeparam>
+/// <param name="gui">The widgets to draw with.</param>
+/// <param name="label">The field's name, to use as the widget label.</param>
+/// <param name="value">The field's current value.</param>
+public delegate bool FieldDrawer<T>(EditorGui gui, string label, ref T value);
+
+/// <summary>Where a panel docks in the editor's default layout.</summary>
+public enum EditorDock
+{
+    /// <summary>A tab next to the Inspector (right).</summary>
+    Right,
+    /// <summary>A tab next to the Hierarchy (left).</summary>
+    Left,
+    /// <summary>A tab next to the Assets browser (bottom right).</summary>
+    Bottom,
+    /// <summary>A floating window.</summary>
+    Floating,
+}
+
+/// <summary>
+/// Editor extension points, a resource added by <see cref="EditorPlugin"/>: games add their own panels, inspector
+/// drawers, menu items, toolbar buttons, viewport gizmos and per-frame editor hooks. Register while building or at
+/// startup (add <see cref="EditorPlugin"/> first; like the editor itself, only in Debug builds).
+/// </summary>
+/// <remarks>
+/// Everything here uses Yeti types only (<see cref="EditorGui"/>, <see cref="EditorContext"/>), so the same extensions
+/// work in any editor host. Extensions run on the main thread inside the editor's UI frame.
+/// <example>
+/// <code>
+/// #if DEBUG
+/// var editor = app.Resources.Get&lt;Yeti.Editor.EditorExtensions&gt;();
+/// editor.AddPanel(new WavesPanel());
+/// editor.AddMenuItem("Tools/Respawn all", ctx => RespawnAll(ctx.App));
+/// editor.AddInspector&lt;Health&gt;((EditorContext ctx, Entity e, ref Health h) => ctx.Gui.IntField("HP", ref h.Value));
+/// #endif
+/// </code>
+/// </example>
+/// </remarks>
+public sealed class EditorExtensions
+{
+    internal readonly List<PanelEntry> Panels = [];
+    internal readonly List<IEditorGizmo> Gizmos = [];
+    internal readonly List<MenuEntry> MenuItems = [];
+    internal readonly List<ToolbarEntry> ToolbarButtons = [];
+    internal readonly List<Action<EditorContext>> Updates = [];
+    internal readonly Dictionary<Type, IComponentDrawer> Inspectors = new();
+    internal readonly Dictionary<Type, IFieldDrawer> FieldDrawers = new();
+
+    internal EditorExtensions() { }
+
+    /// <summary>
+    /// Adds a window. It docks at <paramref name="dock"/> in the default layout (or, with a saved layout that doesn't
+    /// know it, the first time it shows), has a close button, and is listed in the toolbar's Window menu.
+    /// </summary>
+    public void AddPanel(IEditorPanel panel, EditorDock dock = EditorDock.Right, bool open = true)
+    {
+        ArgumentNullException.ThrowIfNull(panel);
+        foreach (var p in Panels)
+            if (p.Panel.Title == panel.Title) throw new ArgumentException($"An editor panel titled '{panel.Title}' already exists.", nameof(panel));
+        Panels.Add(new PanelEntry(panel, dock) { Open = open });
+    }
+
+    /// <summary>Adds viewport drawing for the edit view.</summary>
+    public void AddGizmo(IEditorGizmo gizmo) => Gizmos.Add(gizmo ?? throw new ArgumentNullException(nameof(gizmo)));
+
+    /// <summary>
+    /// Adds a menu item to the toolbar. <paramref name="path"/> is the menu, any submenus and the item, separated by
+    /// <c>/</c> ("Tools/Bake/Lighting"); a top-level menu is created the first time it is named. A
+    /// <paramref name="shortcut"/> also runs the item from the keyboard in edit mode (and is shown next to it).
+    /// <paramref name="enabled"/>, if given, greys the item out while it returns false.
+    /// </summary>
+    public void AddMenuItem(string path, Action<EditorContext> onClick, EditorShortcut shortcut = default, Func<EditorContext, bool>? enabled = null)
+    {
+        ArgumentNullException.ThrowIfNull(onClick);
+        var parts = (path ?? throw new ArgumentNullException(nameof(path))).Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < 2) throw new ArgumentException("A menu item path needs a menu and an item: \"Menu/Item\".", nameof(path));
+        MenuItems.Add(new MenuEntry(parts, onClick, shortcut, shortcut.ToString(), enabled));
+    }
+
+    /// <summary>
+    /// Adds a toolbar button after the built-in ones. <paramref name="isOn"/>, if given, shows it pressed while it
+    /// returns true (a toggle).
+    /// </summary>
+    public void AddToolbarButton(string label, Action<EditorContext> onClick, string? tooltip = null, Func<EditorContext, bool>? isOn = null)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(onClick);
+        ToolbarButtons.Add(new ToolbarEntry(label, onClick, tooltip, isOn));
+    }
+
+    /// <summary>
+    /// Runs <paramref name="update"/> every frame inside the editor's UI frame, in edit mode and in the game view, after
+    /// the edit-mode key and before the panels draw. For tools that watch the game or drive the editor (see
+    /// <see cref="EditorContext.State"/>).
+    /// </summary>
+    public void AddUpdate(Action<EditorContext> update) => Updates.Add(update ?? throw new ArgumentNullException(nameof(update)));
+
+    /// <summary>
+    /// Draws components of type <typeparamref name="T"/> in the inspector with <paramref name="drawer"/> instead of their
+    /// field list (under the same collapsible header). Replaces an earlier drawer for the type. Components the inspector
+    /// shows read-only (<c>[Transient]</c>, or with fields scenes can't store) stay read-only.
+    /// </summary>
+    public void AddInspector<T>(ComponentDrawer<T> drawer) where T : struct, IComponent =>
+        Inspectors[typeof(T)] = new ComponentDrawerBox<T>(drawer ?? throw new ArgumentNullException(nameof(drawer)));
+
+    /// <summary>Draws every field of type <typeparamref name="T"/> with <paramref name="drawer"/>. Replaces an earlier drawer for the type.</summary>
+    public void AddFieldDrawer<T>(FieldDrawer<T> drawer) =>
+        FieldDrawers[typeof(T)] = new FieldDrawerBox<T>(drawer ?? throw new ArgumentNullException(nameof(drawer)));
+
+    internal sealed class PanelEntry(IEditorPanel panel, EditorDock dock)
+    {
+        public readonly IEditorPanel Panel = panel;
+        public readonly EditorDock Dock = dock;
+        public bool Open;
+    }
+
+    internal sealed record MenuEntry(string[] Path, Action<EditorContext> OnClick, EditorShortcut Shortcut, string ShortcutText, Func<EditorContext, bool>? Enabled);
+
+    internal sealed record ToolbarEntry(string Label, Action<EditorContext> OnClick, string? Tooltip, Func<EditorContext, bool>? IsOn);
+
+    internal interface IComponentDrawer
+    {
+        /// <summary>Draws the boxed component; on true the box holds the edited value.</summary>
+        bool Draw(EditorContext context, Entity entity, object box);
+    }
+
+    internal interface IFieldDrawer
+    {
+        bool Draw(EditorGui gui, string label, ref object? value);
+    }
+
+    private sealed class ComponentDrawerBox<T>(ComponentDrawer<T> drawer) : IComponentDrawer where T : struct, IComponent
+    {
+        public bool Draw(EditorContext context, Entity entity, object box)
+        {
+            var value = Unsafe.Unbox<T>(box);
+            if (!drawer(context, entity, ref value)) return false;
+            Unsafe.Unbox<T>(box) = value;
+            return true;
+        }
+    }
+
+    private sealed class FieldDrawerBox<T>(FieldDrawer<T> drawer) : IFieldDrawer
+    {
+        public bool Draw(EditorGui gui, string label, ref object? value)
+        {
+            var v = value is T t ? t : default!;
+            if (!drawer(gui, label, ref v)) return false;
+            value = v;
+            return true;
+        }
+    }
+}
+
+/// <summary>
+/// What editor extensions work with: the app, the editor's state and options, the widgets, the viewport, and undoable
+/// edits. One per editor, handed to every extension call.
+/// </summary>
+public sealed class EditorContext
+{
+    private readonly UndoStack _undo;
+    private readonly AssetServer _assets;
+    private readonly EntityLabels _labels;
+
+    internal EditorContext(App app, EditorState state, EditorConfig config, EditorGui gui, UndoStack undo, EntityLabels labels)
+    {
+        App = app;
+        State = state;
+        Config = config;
+        Gui = gui;
+        _undo = undo;
+        _labels = labels;
+        _assets = app.Resources.Get<AssetServer>();
+    }
+
+    /// <summary>The app being edited.</summary>
+    public App App { get; }
+
+    /// <summary>Edit mode, the selection, Play/Stop and scene Open/Save.</summary>
+    public EditorState State { get; }
+
+    /// <summary>The editor's options.</summary>
+    public EditorConfig Config { get; }
+
+    /// <summary>The widgets to draw with.</summary>
+    public EditorGui Gui { get; }
+
+    /// <summary>
+    /// The scene as the editor camera shows it. Valid while <see cref="IsEditView"/>; otherwise it keeps the last edit
+    /// view's mapping.
+    /// </summary>
+    public EditorViewport Viewport { get; } = new();
+
+    /// <summary>
+    /// Whether the edit view is on: edit mode while the game isn't running (before Play, or paused). The scene is drawn
+    /// through the editor camera, and the editor takes all game input.
+    /// </summary>
+    public bool IsEditView { get; internal set; }
+
+    /// <summary>Whether the app is networked (a <c>NetClient</c> or <c>NetServer</c>): Play/Stop are off and replicated entities are read-only.</summary>
+    public bool IsNetworked => State.NetworkRole != null;
+
+    /// <summary>Whether the editor must not change <paramref name="entity"/> (a replicated entity in a networked app).</summary>
+    public bool IsReadOnly(Entity entity) => State.IsReadOnly(entity, _labels);
+
+    /// <summary>The entity's display label: its <see cref="Name"/>, or "Entity #id".</summary>
+    public string Label(Entity entity) => _labels.Label(entity);
+
+    /// <summary>Shows a short message in the toolbar.</summary>
+    public void SetStatus(string message) => Status = message ?? "";
+
+    internal string Status = "";
+
+    /// <summary>
+    /// Sets (or adds) a component as one undoable edit. Consecutive edits of the same component on the same entity
+    /// merge into one undo step while a widget is held (a drag); asset loads made by <see cref="EditorGui.Fields{T}"/>
+    /// just before are owned by the edit. Ignored for read-only entities.
+    /// </summary>
+    public void SetComponent<T>(Entity entity, in T value) where T : struct, IComponent
+    {
+        if (!entity.IsAlive || IsReadOnly(entity)) return;
+        var info = ComponentInfo.For(typeof(T)) ?? throw new ArgumentException($"{typeof(T).Name} isn't a scene component the editor can edit.");
+        var refs = Gui.TakeAssetChanges() is { } changes ? new AssetRefs(_assets, changes) : null;
+        if (entity.TryGet<T>(out var before))
+            _undo.Execute(new SetComponentCommand(entity, info, before, value, (entity, info), refs));
+        else
+            _undo.Execute(new AddComponentCommand(entity, info, value, (entity, info)));
+    }
+
+    /// <summary>Records entities the extension just created (each with its subtree) as one undoable step; undo deletes them.</summary>
+    public void RecordCreated(params Entity[] entities)
+    {
+        if (entities.Length > 0) _undo.Execute(SubtreeCommand.Created(entities));
+    }
+
+    /// <summary>Deletes an entity with its subtree as one undoable step. Ignored for read-only entities.</summary>
+    public void Delete(Entity entity)
+    {
+        if (entity.IsAlive && !IsReadOnly(entity)) _undo.Execute(SubtreeCommand.Delete(entity));
+    }
+
+    /// <summary>Undoes the last edit; false if there was none.</summary>
+    public bool Undo() => _undo.Undo();
+
+    /// <summary>Redoes the last undone edit; false if there was none.</summary>
+    public bool Redo() => _undo.Redo();
+}
+
+/// <summary>
+/// The edit view's mapping between the world and the screen (the editor camera), for gizmos and tools. Positions are
+/// in screen pixels.
+/// </summary>
+public sealed class EditorViewport
+{
+    internal CameraView View;
+
+    internal EditorViewport() { }
+
+    /// <summary>Whether the editor camera is the 3D one (else 2D).</summary>
+    public bool Is3D => View.Is3D;
+
+    /// <summary>The viewport's top-left corner, in screen pixels.</summary>
+    public Vector2 Position => new(View.ViewportX, View.ViewportY);
+
+    /// <summary>The viewport's size, in pixels.</summary>
+    public Vector2 Size => new(View.ViewportWidth, View.ViewportHeight);
+
+    /// <summary>2D: pixels per world unit.</summary>
+    public float Zoom => View.Zoom;
+
+    /// <summary>3D: the camera's position.</summary>
+    public Vector3 CameraPosition => View.Position;
+
+    /// <summary>3D: the camera's forward direction.</summary>
+    public Vector3 CameraForward => View.Forward;
+
+    /// <summary>
+    /// Whether the mouse is over the scene rather than over an editor window (so a tool may react to clicks).
+    /// </summary>
+    public bool Hovered { get; internal set; }
+
+    /// <summary>2D: a world point on screen.</summary>
+    public Vector2 WorldToScreen(Vector2 world) => View.WorldToScreen(world);
+
+    /// <summary>2D: the world point under a screen position.</summary>
+    public Vector2 ScreenToWorld(Vector2 screen) => View.ScreenToWorld(screen);
+
+    /// <summary>A world point on screen; false if it is behind the 3D camera. In 2D, uses X and Y.</summary>
+    public bool TryWorldToScreen(Vector3 world, out Vector2 screen)
+    {
+        if (View.Is3D) return View.TryWorldToScreen(world, out screen);
+        screen = View.WorldToScreen(new Vector2(world.X, world.Y));
+        return true;
+    }
+
+    /// <summary>3D: the camera ray through a screen position (origin on the near plane, normalized direction).</summary>
+    public (Vector3 Origin, Vector3 Direction) ScreenRay(Vector2 screen) => View.ScreenRay(screen);
+}

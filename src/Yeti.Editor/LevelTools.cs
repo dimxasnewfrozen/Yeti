@@ -31,11 +31,11 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
     private readonly List<Entity> _roots = [];
     private readonly HashSet<int> _heldAssets = [];
 
-    /// <summary>The largest clipboard text paste accepts (UTF-8 bytes).</summary>
-    public const int MaxTextBytes = 4 * 1024 * 1024;
+    /// <summary>The largest clipboard text paste accepts (UTF-8 bytes; <see cref="EditorConfig.ClipboardMaxBytes"/>).</summary>
+    public int MaxTextBytes { get; } = state.Config.ClipboardMaxBytes;
 
-    /// <summary>The most entities paste instantiates.</summary>
-    public const int MaxEntities = 20_000;
+    /// <summary>The most entities paste instantiates (<see cref="EditorConfig.ClipboardMaxEntities"/>).</summary>
+    public int MaxEntities { get; } = state.Config.ClipboardMaxEntities;
     private string? _lastCopy; // used when the system clipboard can't be read (another process holds it)
 
     /// <summary>Copies the root-most selected entities with their subtrees. Returns how many roots were copied.</summary>
@@ -111,7 +111,7 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
         }
         if (text.Length > MaxTextBytes || Encoding.UTF8.GetByteCount(text) > MaxTextBytes)
         {
-            log.LogWarning("Editor: paste ignored: the clipboard text is over {Max} MB", MaxTextBytes / (1024 * 1024));
+            log.LogWarning("Editor: paste ignored: the clipboard text is over {Max} MB", MaxTextBytes / (1024.0 * 1024.0));
             return null;
         }
         Scene scene;
