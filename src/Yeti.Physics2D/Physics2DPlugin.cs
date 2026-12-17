@@ -15,6 +15,10 @@ namespace Yeti.Physics2D;
 /// systems can take them through their constructors.
 /// </para>
 /// <para>
+/// <b>Restores:</b> on <see cref="App.WorldRestored"/> (an editor Stop or undo) bodies are created, updated and removed
+/// to match the components at once, without stepping, so raycasts and overlaps made in the same frame see them.
+/// </para>
+/// <para>
 /// <b>Scene settings:</b> while the active scene's <see cref="Scenes.SceneSettings.Gravity2D"/> is set, it replaces the
 /// gravity (applied in <see cref="Phase.First"/> when it changes); when it goes back to null, or the scene changes to
 /// one without it, the configured <c>Gravity</c> is restored.
@@ -59,6 +63,7 @@ public sealed class Physics2DPlugin : IPlugin
         var events = app.Resources.Insert(new CollisionEvents2D());
         var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, _config, events));
         app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics), SystemOrder.Physics);
+        app.WorldRestored += _ => physics.SyncBodies(); // bodies match a restored world before the next step
         if (app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var settings))
             app.AddSystem(Phase.First, new SceneGravity2DSystem(physics, settings, _config.Gravity), SystemOrder.Engine + 200);
         app.OnShutdown(_ => physics.Dispose());

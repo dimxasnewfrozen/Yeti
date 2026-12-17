@@ -56,7 +56,10 @@ public sealed class EditorConfig
 /// under the cursor, and W/E/R switch the move/rotate/scale gizmo; game input actions don't fire at all. Level editing
 /// (D-029): a grid with absolute snapping (toolbar toggles; Ctrl while dragging a gizmo inverts snapping), prefabs
 /// dragged from the asset browser into the view, multi-select (Ctrl-click toggles, Shift-click adds, drag on empty
-/// space for a box), Ctrl+C/X/V through the system clipboard, and align/distribute. Ctrl+Z and
+/// space for a box), Ctrl+C/X/V through the system clipboard, and align/distribute. The Scene Settings tab edits the effective
+/// <see cref="SceneSettings"/>. Game UI canvases stay visible and editable in the edit view (click to select, drag to
+/// move, handles to resize, anchor presets in the inspector), while the game's <c>Draw.Screen</c> drawing is hidden
+/// (toolbar "Hide HUD"). 3D picking and prefab drops hit mesh triangles. Ctrl+Z and
 /// Ctrl+Y (or Ctrl+Shift+Z) undo and redo edits; Play, Stop and opening a scene clear the history, and edits made while
 /// playing aren't recorded (Stop discards them). The editor's shortcuts apply only in the edit view or while an editor
 /// window has focus. In a networked app (a <c>NetClient</c> or <c>NetServer</c> resource) Play/Stop are off and
@@ -95,13 +98,17 @@ public sealed class EditorPlugin : IPlugin
         // undoes and redoes (logging positions), saves editor-leveltest.png and exits.
         var leveltest = Array.IndexOf(args, "--editor-leveltest") >= 0;
 
+        // Hidden check: --editor-m8test creates scene settings and undoes, resizes a UI button and undoes, picks a box
+        // behind a bigger sphere's bounds (3D), and raycasts physics right after Stop; saves screenshots and exits.
+        var m8test = Array.IndexOf(args, "--editor-m8test") >= 0;
+
         var state = app.Resources.Insert(new EditorState(app, Config));
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
-            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest, leveltest));
-            if (startInEditMode || playtest != null || undotest || leveltest) state.EditMode = true;
+            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest, leveltest, m8test));
+            if (startInEditMode || playtest != null || undotest || leveltest || m8test) state.EditMode = true;
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
@@ -123,8 +130,9 @@ public sealed class EditorPlugin : IPlugin
 /// <para>
 /// The snapshot holds every component, including <c>[Transient]</c> ones, and every tag; entity references inside it are
 /// remapped, and asset handles are kept as they are. Entities the engine made (tile-map layers, cameras, physics bodies)
-/// are ordinary entities and are restored like the rest; physics bodies are rebuilt from their components on the next
-/// step. <b>Not restored:</b> resources (scores, level data, handles a game stored to entities, which point at deleted
+/// are ordinary entities and are restored like the rest; Stop (and every undo or redo) calls
+/// <see cref="App.NotifyWorldRestored"/>, so the physics plugins rebuild their bodies at once, before the next query.
+/// <b>Not restored:</b> resources (scores, level data, handles a game stored to entities, which point at deleted
 /// entities after Stop: look entities up with queries instead), and state outside components, such as physics
 /// velocities and contacts, playing sounds and loaded assets. Restored entities get new ids.
 /// </para>
@@ -145,6 +153,7 @@ public sealed class EditorState
         _log = app.CreateLogger<EditorState>();
         ScenePath = config.ScenePath;
         Grid = new GridSettings(config);
+        Undo.Restored = app.NotifyWorldRestored; // undo may recreate entities: physics bodies follow at once
     }
 
     /// <summary>Grid display and snapping (toolbar toggles and steps).</summary>
@@ -373,6 +382,7 @@ public sealed class EditorState
         if (selected >= 0) AddToSelection(created[selected]);
         _app.Time.Paused = true;
         _pausedByEditor = true;
+        _app.NotifyWorldRestored(); // physics bodies match the restored entities before anything queries them
         _log.LogInformation("Stop: restored {Entities} entities", created.Length);
     }
 
@@ -402,6 +412,7 @@ public sealed class EditorState
         Selected = default;
         _app.Time.Paused = true;
         _pausedByEditor = true;
+        _app.NotifyWorldRestored();
     }
 
     internal static List<Entity> CollectRoots(World world)

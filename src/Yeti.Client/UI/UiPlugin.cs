@@ -40,7 +40,7 @@ public sealed class UiPlugin : IPlugin
     /// <inheritdoc />
     public void Build(App app)
     {
-        var frame = new UiFrame();
+        var frame = app.Resources.Insert(new UiFrame()); // internal type: the editor reads the laid-out nodes for picking
         var capture = new UiCapture();
         var events = app.Resources.Insert(new UiEvents());
         var focus = app.Resources.Insert(new UiFocus());

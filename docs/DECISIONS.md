@@ -182,7 +182,7 @@ The human asked that only authorized clients can connect and that traffic is pro
   - **Networked apps** (with a `NetClient` or `NetServer`): Play/Stop is disabled, replicated entities are read-only, and edit mode doesn't pause, so the connection keeps running.
   - Edit view captures keyboard, mouse **and gamepads** (`InputDevices.GamepadCapturedByUI`).
   - Asset-field undo commands hold their own references until they leave the stack.
-- **Known limits:** gizmo snapping applies to the change, not the absolute value; 2D rotation is mirrored under a mirrored parent; 3D picking uses bounding spheres; physics bodies are stale for one step after Stop; editor labels allocate. `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
+- **Known limits:** 2D rotation is mirrored under a mirrored parent; editor labels allocate. (Fixed in M8: snapping is absolute, D-029; 3D picking hits mesh triangles; physics bodies are rebuilt at once on Stop and undo through `App.NotifyWorldRestored`.) `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
 - **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
 
 **D-026: Roadmap reprioritised for making games** (2026-12-16)
@@ -250,3 +250,16 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits a collider or mesh, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the human declined links and overrides).
 - **Copy/paste:** copies go onto the system clipboard as scene JSON, through the same writer and reader as scenes, so they work between scenes and editor sessions.
 - **Grid snapping** is absolute: positions snap to multiples of the step, not by the step relative to where the drag started.
+- **Controls** (edit view):
+
+  | Input | Action |
+  |---|---|
+  | Click | Select the entity under the cursor (game UI first, then the world); clicking a member of a multi-selection makes it active |
+  | Ctrl-click | Toggle the entity in the selection |
+  | Shift-click | Add the entity to the selection |
+  | Box drag (press on empty space) | Select every entity inside; with Ctrl or Shift, add to the selection |
+  | Ctrl while dragging (gizmo, UI rect, placement) | Flip snapping for that drag |
+  | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste through the system clipboard (paste offsets the originals by one grid step) |
+  | Ctrl+Shift+V | Paste centred on the cursor |
+  | Ctrl+D | Duplicate |
+  | Delete | Delete the selection |

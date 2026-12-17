@@ -28,6 +28,8 @@ internal sealed class GridSettings(EditorConfig config)
     // Set by the editor UI each frame for the 3D grid system, which records in Update (before the render).
     internal bool Visible3D;
     internal CameraView View3D;
+    internal Vector3 Target3D;   // the orbit camera's target
+    internal float Distance3D;   // and its distance from the camera
 
     /// <summary>Major 2D lines every this many steps.</summary>
     private const int Major2D = 8;
@@ -94,8 +96,13 @@ internal sealed class GridSettings(EditorConfig config)
     /// <summary>
     /// Records the ground grid on y = 0 around where the camera looks: minor lines at the snap step times a power of 4
     /// (so they stay at least ~12 pixels apart), major lines every 4 minor ones, and the X (red) and Z (blue) axes.
+    /// The grid is a disc around the editor camera's target (on y = 0), of radius <see cref="GridRadiusFactor"/> times the
+    /// camera's distance to the target, so at low angles it ends near the scene instead of running out to the horizon.
     /// Called in <see cref="Phase.Update"/> with the previous frame's editor view.
     /// </summary>
+    /// <summary>The 3D grid's radius around the camera's target, in multiples of the camera's distance to it.</summary>
+    internal const float GridRadiusFactor = 2f;
+
     public void Record3D(Draw draw)
     {
         if (!Visible3D || !Show || Step3D <= 0) return;
@@ -114,9 +121,11 @@ internal sealed class GridSettings(EditorConfig config)
         while (minor / perPixel < 12f && minor < 1e5f) minor *= 4;
         var major = minor * 4;
         const int half = 40; // minor lines each way
-        var extent = minor * half;
-        var cx = MathF.Round(focus.X / major) * major;
-        var cz = MathF.Round(focus.Z / major) * major;
+        // The disc's centre and radius: the orbit target and distance (the view's focus as a fallback).
+        var center = Distance3D > 0 ? new Vector3(Target3D.X, 0, Target3D.Z) : focus;
+        var radius = MathF.Min(minor * half, MathF.Max(1f, Distance3D > 0 ? Distance3D : distance) * GridRadiusFactor);
+        var cx = MathF.Round(center.X / major) * major;
+        var cz = MathF.Round(center.Z / major) * major;
         var minorCol = new Color(255, 255, 255, (byte)(40 * Math.Clamp((minor / perPixel - 12f) / 12f + 0.5f, 0f, 1f)));
         var majorCol = new Color(255, 255, 255, 90);
         for (var i = -half; i <= half; i++)
@@ -127,10 +136,21 @@ internal sealed class GridSettings(EditorConfig config)
             var isMajorZ = MathF.Abs(SnapTo(z, major) - z) < minor * 0.01f;
             var axisX = MathF.Abs(x) < minor * 0.01f;
             var axisZ = MathF.Abs(z) < minor * 0.01f;
-            draw.Line3D(new Vector3(x, 0, cz - extent), new Vector3(x, 0, cz + extent),
-                axisX ? new Color(80, 130, 245, 200) : isMajorX ? majorCol : minorCol);
-            draw.Line3D(new Vector3(cx - extent, 0, z), new Vector3(cx + extent, 0, z),
-                axisZ ? new Color(235, 70, 70, 200) : isMajorZ ? majorCol : minorCol);
+            // Chords of the disc around the focus.
+            var dx = x - center.X;
+            if (MathF.Abs(dx) < radius)
+            {
+                var c = MathF.Sqrt(radius * radius - dx * dx);
+                draw.Line3D(new Vector3(x, 0, center.Z - c), new Vector3(x, 0, center.Z + c),
+                    axisX ? new Color(80, 130, 245, 200) : isMajorX ? majorCol : minorCol);
+            }
+            var dz = z - center.Z;
+            if (MathF.Abs(dz) < radius)
+            {
+                var c = MathF.Sqrt(radius * radius - dz * dz);
+                draw.Line3D(new Vector3(center.X - c, 0, z), new Vector3(center.X + c, 0, z),
+                    axisZ ? new Color(235, 70, 70, 200) : isMajorZ ? majorCol : minorCol);
+            }
         }
     }
 }

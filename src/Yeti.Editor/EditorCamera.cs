@@ -104,6 +104,10 @@ internal sealed class EditorCamera(App app)
         else _target = new Vector2(m.Value.M41, m.Value.M42);
     }
 
+    /// <summary>The 3D orbit camera's target point and its distance from the camera.</summary>
+    public Vector3 Pivot3D => _pivot;
+    public float Distance3D => _distance;
+
     /// <summary>World units per screen pixel at <paramref name="distance"/> in front of the 3D camera.</summary>
     public float WorldPerPixel3D(float distance) =>
         2f * distance * MathF.Tan(_fov * 0.5f * MathF.PI / 180f) / Math.Max(1, View.ViewportHeight);

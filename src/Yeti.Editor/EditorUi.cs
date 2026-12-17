@@ -16,7 +16,7 @@ namespace Yeti.Editor;
 /// not running: before Play, or while paused. While playing unpaused, the game's cameras and input are back and only
 /// the editor windows capture the mouse and keyboard when hovered or focused.
 /// </remarks>
-internal sealed class EditorUi : IImGuiLayer
+internal sealed partial class EditorUi : IImGuiLayer
 {
     public const string HierarchyWindow = "Hierarchy", InspectorWindow = "Inspector", StatsWindow = "Stats";
 
@@ -27,6 +27,10 @@ internal sealed class EditorUi : IImGuiLayer
     private readonly StatsView _stats;
     private readonly HierarchyPanel _hierarchy;
     private readonly InspectorPanel _inspector;
+    private readonly SceneSettingsPanel _sceneSettings;
+    private readonly UiLayoutTool _uiTool;
+    private readonly Yeti.Graphics.Draw _draw;
+    private bool _hideScreenDraw = true; // the game's Draw.Screen (HUD text) in the edit view
     private readonly AssetBrowser _assets;
     private readonly EditorCamera _camera;
     private readonly Picking _picking;
@@ -48,19 +52,21 @@ internal sealed class EditorUi : IImGuiLayer
     private Vector2 _boxStart;
     private bool _yDown = true; // 2D: whether world +y points down the screen (top = min y)
 
-    // Hidden checks: --editor-playtest <seconds>, --editor-undotest, --editor-leveltest.
+    // Hidden checks: --editor-playtest <seconds>, --editor-undotest, --editor-leveltest, --editor-m8test.
     private readonly double? _playtest;
-    private readonly bool _undotest, _leveltest;
+    private readonly bool _undotest, _leveltest, _m8test;
     private int _testPhase;
     private double _testStart;
 
-    public EditorUi(App app, EditorState state, EditorConfig config, double? playtest, bool undotest, bool leveltest)
+    public EditorUi(App app, EditorState state, EditorConfig config, double? playtest, bool undotest, bool leveltest, bool m8test)
     {
         _app = app;
         _state = state;
         _playtest = playtest;
         _undotest = undotest;
         _leveltest = leveltest;
+        _m8test = m8test;
+        _draw = app.Resources.Get<Yeti.Graphics.Draw>();
         _grid = state.Grid;
         _undo = state.Undo;
         _devices = app.Resources.Get<InputDevices>();
@@ -70,11 +76,13 @@ internal sealed class EditorUi : IImGuiLayer
         var labels = _labels = new EntityLabels();
         _hierarchy = new HierarchyPanel(app.World, state, _undo, labels);
         _inspector = new InspectorPanel(app, state, _undo, labels);
+        _sceneSettings = new SceneSettingsPanel(app, state, _undo, labels);
         _assets = new AssetBrowser(app.Resources.Get<AssetServer>(), OpenScene);
         _camera = new EditorCamera(app);
         _picking = new Picking(app);
         _gizmo = new Gizmo(_grid, _undo);
-        _placement = new Placement(app, state, _undo, _grid, _log);
+        _placement = new Placement(app, state, _undo, _grid, _picking, _log);
+        _uiTool = new UiLayoutTool(app, state, _undo, _grid, labels);
         _clipboard = new SceneClipboard(app, state, _undo, labels, _grid, _log);
         _aligner = new Aligner(state, labels, _gizmo, _picking);
     }
@@ -90,10 +98,12 @@ internal sealed class EditorUi : IImGuiLayer
         if (_playtest is { } seconds) RunPlaytest(seconds);
         if (_undotest) RunUndoTest();
         if (_leveltest) RunLevelTest();
+        if (_m8test) RunM8Test();
 
         _layers.HideOverlay = _state.EditMode;
         if (!_state.EditMode)
         {
+            _draw.SuppressScreen = false;
             _layers.CaptureInput = false;
             _camera.Release();
             return;
@@ -103,9 +113,12 @@ internal sealed class EditorUi : IImGuiLayer
         // After the toolbar, so Play/Stop/Pause clicked this frame take effect this frame (no stale edit view).
         var editView = _state.EditMode && (!_state.IsPlaying || _app.Time.Paused);
         _layers.CaptureInput = editView; // clicks, keys and pads in the scene drive the editor, not the game
+        // Client hook (internal): the game's immediate Draw.Screen isn't replayed in the edit view; UI canvases stay.
+        _draw.SuppressScreen = editView && _hideScreenDraw;
         DrawDockSpace();
         _hierarchy.Draw();
         _inspector.Draw();
+        _sceneSettings.Draw();
         _assets.Draw();
         if (ImGui.Begin(StatsWindow)) _stats.Draw();
         ImGui.End();
@@ -121,7 +134,7 @@ internal sealed class EditorUi : IImGuiLayer
             _placement.Cancel();
         }
 
-        if (!ImGui.IsAnyItemActive() && !_gizmo.Dragging) _undo.CloseMerge();
+        if (!ImGui.IsAnyItemActive() && !_gizmo.Dragging && !_uiTool.Dragging) _undo.CloseMerge();
     }
 
     /// <summary>The editor camera, grid, placement, gizmo, picking and box select over the scene.</summary>
@@ -139,6 +152,8 @@ internal sealed class EditorUi : IImGuiLayer
         {
             _grid.Visible3D = true; // recorded next Update, depth-tested
             _grid.View3D = view;
+            _grid.Target3D = _camera.Pivot3D;
+            _grid.Distance3D = _camera.Distance3D;
         }
         else
         {
@@ -154,11 +169,14 @@ internal sealed class EditorUi : IImGuiLayer
         DrawSelection(in view, is3D);
         _state.RootMost(_rootMost, _labels);
         _gizmo.Update(in view, is3D, _rootMost, _state.Selected, hovered);
-        BoxSelect(in view, io, hovered, is3D);
+        // Game UI is screen space and drawn over the world: its rect gizmo and picking come before world picking.
+        _uiTool.Update(io, hovered && !_gizmo.Busy);
+        BoxSelect(in view, io, hovered && !_uiTool.Busy, is3D);
     }
 
     /// <summary>
-    /// Left click: an entity under the cursor is selected (Ctrl toggles it, Shift adds it). A press on empty space
+    /// Left click: an entity under the cursor is selected (Ctrl toggles it, Shift adds it); a game UI element under the
+    /// cursor wins over the world, and a plain click on one also starts moving it. A press on empty space
     /// starts a box: dragging selects every entity whose origin (or 2D bounds centre) is inside, adding with Ctrl or
     /// Shift; a plain click on empty space clears the selection.
     /// </summary>
@@ -166,13 +184,15 @@ internal sealed class EditorUi : IImGuiLayer
     {
         if (hovered && !_gizmo.Busy && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
         {
-            var hit = is3D ? _picking.Pick3D(in view, io.MousePos) : _picking.Pick2D(in view, io.MousePos);
+            var ui = _uiTool.Pick(io.MousePos);
+            var hit = ui.IsAlive ? ui : is3D ? _picking.Pick3D(in view, io.MousePos) : _picking.Pick2D(in view, io.MousePos);
             if (hit.IsAlive)
             {
                 if (io.KeyCtrl) _state.ToggleSelection(hit);
                 else if (io.KeyShift) _state.AddToSelection(hit);
                 else if (!_state.IsSelected(hit) || _state.Selection.Count == 1) _state.Selected = hit;
                 else _state.AddToSelection(hit); // clicking a member of a selection makes it active
+                if (ui.IsAlive && !io.KeyCtrl && !io.KeyShift) _uiTool.BeginMove(ui, io.MousePos);
             }
             else
             {
@@ -325,6 +345,7 @@ internal sealed class EditorUi : IImGuiLayer
         if (ImGui.Button(_grid.PivotCenter ? "Centre" : "Active")) _grid.PivotCenter = !_grid.PivotCenter;
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Gizmo pivot: the selection's centre, or the active entity's origin.");
         Toggle("Grid", ref _grid.Show, "Show the grid in the edit view.");
+        Toggle("Hide HUD", ref _hideScreenDraw, "Hide the game's Draw.Screen drawing in the edit view.\nGame UI canvases stay visible: click them to select, drag to move, handles to resize.");
         Toggle("Snap", ref _grid.Snap, "Absolute snapping: positions, rotations and scales land on multiples of their steps.\nHold Ctrl while dragging a gizmo (or placing) to invert it.");
         if (ImGui.BeginMenu("Steps"))
         {
@@ -465,6 +486,7 @@ internal sealed class EditorUi : IImGuiLayer
     [
         (HierarchyWindow, StatsWindow), (StatsWindow, HierarchyWindow),
         (InspectorWindow, AssetBrowser.Window), (AssetBrowser.Window, InspectorWindow),
+        (SceneSettingsPanel.Window, InspectorWindow),
     ];
 
     /// <summary>Docks windows imgui.ini had no dock node for into their partner's node (they move on the next frame).</summary>
@@ -494,6 +516,7 @@ internal sealed class EditorUi : IImGuiLayer
         DockBuilder.DockWindow(HierarchyWindow, leftTop);
         DockBuilder.DockWindow(StatsWindow, leftBottom);
         DockBuilder.DockWindow(InspectorWindow, rightTop);
+        DockBuilder.DockWindow(SceneSettingsPanel.Window, rightTop); // a tab next to the Inspector
         DockBuilder.DockWindow(AssetBrowser.Window, rightBottom);
         DockBuilder.Finish(id);
     }

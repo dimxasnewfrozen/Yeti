@@ -31,6 +31,12 @@ internal sealed class UndoStack
     /// </summary>
     public bool Recording { get; set; } = true;
 
+    /// <summary>
+    /// Runs after every undo and redo, which may have recreated entities (the editor calls
+    /// <see cref="App.NotifyWorldRestored"/> from it, so physics bodies match before the next query).
+    /// </summary>
+    public Action? Restored { get; set; }
+
     public bool CanUndo => _done.Count > 0;
     public bool CanRedo => _undone.Count > 0;
     public int Count => _done.Count;
@@ -89,6 +95,7 @@ internal sealed class UndoStack
         command.Undo(this);
         _undone.Add(command);
         _open = false;
+        Restored?.Invoke();
         return true;
     }
 
@@ -100,6 +107,7 @@ internal sealed class UndoStack
         command.Do(this);
         _done.Add(command);
         _open = false;
+        Restored?.Invoke();
         return true;
     }
 

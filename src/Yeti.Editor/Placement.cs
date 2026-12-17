@@ -14,12 +14,12 @@ namespace Yeti.Editor;
 /// dropping keeps it as one undo step and selects it.
 /// </summary>
 /// <remarks>
-/// The placement point is the cursor's world position in 2D, and in 3D where the cursor's ray meets the y = 0 plane
-/// (ray hits on meshes or colliders are a follow-up: the editor has neither mesh boxes nor a physics reference). It
-/// snaps to the grid when snapping is on (Ctrl inverts). Placed instances are flat copies; the editor keeps each
+/// The placement point is the cursor's world position in 2D. In 3D it is where the cursor's ray first hits a mesh or
+/// model surface (its triangles, the ghost itself excluded), or the y = 0 plane when it hits none. It snaps to the grid
+/// when snapping is on (Ctrl inverts): in 3D on X and Z, keeping the surface height. Placed instances are flat copies; the editor keeps each
 /// prefab loaded so its assets stay alive for the instances (D-022).
 /// </remarks>
-internal sealed class Placement(App app, EditorState state, UndoStack undo, GridSettings grid, ILogger log)
+internal sealed class Placement(App app, EditorState state, UndoStack undo, GridSettings grid, Picking picking, ILogger log)
 {
     private readonly Scenes.Scenes _scenes = app.Resources.Get<Scenes.Scenes>();
     private readonly Textures _textures = app.Resources.Get<Textures>();
@@ -121,7 +121,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         _ghostPath = null;
     }
 
-    /// <summary>Where a drop at <paramref name="screen"/> lands: the cursor's world point in 2D, the ray on y = 0 in 3D.</summary>
+    /// <summary>Where a drop at <paramref name="screen"/> lands: the cursor's world point in 2D; in 3D the ray's first surface hit, else y = 0.</summary>
     public Vector3 PlacementPoint(in CameraView view, bool is3D, Vector2 screen, bool snap)
     {
         if (!is3D)
@@ -130,6 +130,8 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
             return new Vector3(snap ? grid.SnapPoint(p) : p, 0);
         }
         var (origin, direction) = view.ScreenRay(screen);
+        if (picking.Surface(origin, direction, 1000f, _ghost, out var surface))
+            return snap ? new Vector3(GridSettings.SnapTo(surface.X, grid.Step3D), surface.Y, GridSettings.SnapTo(surface.Z, grid.Step3D)) : surface;
         Vector3 hit;
         if (MathF.Abs(direction.Y) > 1e-5f && -origin.Y / direction.Y is var t and > 0 and < 1000f) hit = origin + direction * t;
         else

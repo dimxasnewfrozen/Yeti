@@ -217,6 +217,12 @@ public sealed class Draw : DrawList
     /// <summary>Screen-space drawing (pixels, top-left origin), drawn in <see cref="Phase.RenderUI"/> after all cameras.</summary>
     public ScreenDraw Screen { get; }
 
+    /// <summary>
+    /// When set, <see cref="Screen"/> is still recorded and cleared each frame but not replayed (drawn). Internal hook
+    /// for the editor, which hides the game's immediate screen drawing in its edit view; retained UI is unaffected.
+    /// </summary>
+    internal bool SuppressScreen { get; set; }
+
     /// <summary>The size of <paramref name="text"/> drawn in the default font at <paramref name="size"/>.</summary>
     /// <remarks>Needs the window, so call it from startup callbacks or systems, not while building the app.</remarks>
     public Vector2 MeasureText(string text, float size) => _fonts.Measure(default, text, size);

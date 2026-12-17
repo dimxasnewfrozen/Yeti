@@ -7,7 +7,8 @@ namespace Yeti.Editor;
 /// <summary>
 /// Finds the entity under the cursor. 2D: rect and circle shapes, sprites and text, tested as oriented boxes through
 /// <see cref="RenderMatrix"/>, topmost by <see cref="DrawOrder"/> (then by kind, as the renderer draws them). 3D: the
-/// ray against each mesh's or model's bounding sphere, nearest first. If nothing is hit, the entity whose origin is
+/// ray against the actual triangles of each mesh and model (<see cref="MeshRaycast"/>, culled by bounding spheres),
+/// nearest hit first. If nothing is hit, the entity whose origin is
 /// closest to the cursor (within a few pixels) is picked, so entities without visuals can be clicked too.
 /// </summary>
 internal sealed class Picking(App app)
@@ -17,14 +18,11 @@ internal sealed class Picking(App app)
     private readonly World _world = app.World;
     private readonly Textures _textures = app.Resources.Get<Textures>();
     private readonly Draw _draw = app.Resources.Get<Draw>();
-    private readonly Meshes _meshes = app.Resources.Get<Meshes>();
-    private readonly Models _models = app.Resources.Get<Models>();
     private readonly Query<RenderMatrix, RectShape> _rects = app.World.Query<RenderMatrix, RectShape>();
     private readonly Query<RenderMatrix, CircleShape> _circles = app.World.Query<RenderMatrix, CircleShape>();
     private readonly Query<RenderMatrix, Sprite> _sprites = app.World.Query<RenderMatrix, Sprite>();
     private readonly Query<RenderMatrix, Text2D> _texts = app.World.Query<RenderMatrix, Text2D>();
-    private readonly Query<RenderMatrix, MeshRenderer> _meshRenderers = app.World.Query<RenderMatrix, MeshRenderer>();
-    private readonly Query<RenderMatrix, ModelRenderer> _modelRenderers = app.World.Query<RenderMatrix, ModelRenderer>();
+    private readonly MeshRaycast _raycast = new(app.World, app.Resources.Get<Meshes>(), app.Resources.Get<Models>());
     private readonly Query<WorldMatrix> _all = app.World.Query<WorldMatrix>();
 
     // ---------------------------------------------------------------- 2D
@@ -123,46 +121,20 @@ internal sealed class Picking(App app)
     public Entity Pick3D(in CameraView view, Vector2 screen)
     {
         var (origin, direction) = view.ScreenRay(screen);
-        var best = default(Entity);
-        var bestT = float.PositiveInfinity;
-        foreach (var chunk in _meshRenderers.Chunks)
-            for (var i = 0; i < chunk.Length; i++)
-                if (_meshes.TryGet(chunk.Span2[i].Mesh.Id, out _, out var b))
-                    Test(chunk.Entities[i], chunk.Span1[i].Value, b.Center, b.Radius);
-        foreach (var chunk in _modelRenderers.Chunks)
-            for (var i = 0; i < chunk.Length; i++)
-                if (_models.TryGet(chunk.Span2[i].Model.Id, out var model))
-                    Test(chunk.Entities[i], chunk.Span1[i].Value, model.Bounds.Center, model.Bounds.Radius);
-        return best.IsAlive ? best : NearestOrigin(in view, screen, true);
-
-        void Test(Entity entity, in Matrix4x4 m, Vector3 localCenter, float localRadius)
-        {
-            var center = Vector3.Transform(localCenter, m);
-            var radius = localRadius * RenderQueue3D.MaxScale(m);
-            if (!RaySphere(origin, direction, center, radius, out var t) || t >= bestT) return;
-            bestT = t;
-            best = entity;
-        }
+        var hit = PickRay(origin, direction);
+        return hit.IsAlive ? hit : NearestOrigin(in view, screen, true);
     }
 
-    /// <summary>
-    /// The distance along the ray to the sphere. When the ray starts inside the sphere (the camera is inside a big
-    /// ground mesh's bounds), the exit distance counts, so smaller objects in front of it still win.
-    /// </summary>
-    private static bool RaySphere(Vector3 origin, Vector3 direction, Vector3 center, float radius, out float t)
+    /// <summary>The mesh or model whose triangles the ray hits first (bounding spheres only cull), or the null entity.</summary>
+    public Entity PickRay(Vector3 origin, Vector3 direction) =>
+        _raycast.Raycast(origin, direction, float.PositiveInfinity, out var hit) ? hit.Entity : default;
+
+    /// <summary>The nearest mesh or model surface along the ray, skipping <paramref name="ignoreRoot"/>'s subtree.</summary>
+    public bool Surface(Vector3 origin, Vector3 direction, float maxDistance, Entity ignoreRoot, out Vector3 point)
     {
-        var oc = origin - center;
-        var b = Vector3.Dot(oc, direction);
-        var c = oc.LengthSquared() - radius * radius;
-        var disc = b * b - c;
-        t = 0;
-        if (disc < 0) return false;
-        var sqrt = MathF.Sqrt(disc);
-        var near = -b - sqrt;
-        var far = -b + sqrt;
-        if (far < 0) return false;
-        t = near >= 0 ? near : far;
-        return true;
+        var found = _raycast.Raycast(origin, direction, maxDistance, out var hit, ignoreRoot);
+        point = hit.Point;
+        return found;
     }
 
     /// <summary>The bounding-sphere radius of an entity's mesh or model in world units (1 if it has none).</summary>

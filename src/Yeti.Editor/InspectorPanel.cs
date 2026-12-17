@@ -156,6 +156,7 @@ internal sealed class InspectorPanel
                     var refs = _fields.TakeAssetChanges() is { } changes ? new AssetRefs(_assets, changes) : null;
                     _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component), refs));
                 }
+                if (component.Type == typeof(UI.UiRect)) AnchorPresets.Draw(entity, _undo);
             }
             if (!keep) _toRemove = component;
         }
