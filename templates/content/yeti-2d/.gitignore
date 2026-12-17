@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.user
+# Yeti editor: per-project layout and the reload session
+.yeti/
+imgui.ini
+yeti-editor.json
+*-smoke*.png

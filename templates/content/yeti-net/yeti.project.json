@@ -1,0 +1,9 @@
+{
+  "name": "YetiGame",
+  "gameplayProject": "YetiGame.Shared/YetiGame.Shared.csproj",
+  "gamePlugin": "YetiGame.YetiGamePlugin",
+  "assets": "assets",
+  "startupScene": "main.scene.json",
+  "clientProject": "YetiGame.Client/YetiGame.Client.csproj",
+  "serverProject": "YetiGame.Server/YetiGame.Server.csproj"
+}
