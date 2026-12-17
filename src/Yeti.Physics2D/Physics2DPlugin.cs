@@ -69,7 +69,7 @@ public sealed class Physics2DPlugin : IPlugin
         var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, _config, events));
         // Tile maps (D-046): tilesets are data assets; without Core's DataAssets, maps collide with every tile solid.
         physics.ConfigureTiles(_config.TileCollision, app.Resources.TryGet<Assets.DataAssets>(out var dataAssets) ? dataAssets : null);
-        app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics), SystemOrder.Physics);
+        app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics, events, app.Resources), SystemOrder.Physics);
         app.WorldRestored += _ =>
         {
             physics.SyncBodies(); // bodies match a restored world before the next step
@@ -82,9 +82,18 @@ public sealed class Physics2DPlugin : IPlugin
 }
 
 /// <summary>Runs the physics sync and step once per fixed update.</summary>
-internal sealed class Physics2DSystem(PhysicsWorld2D physics) : GameSystem
+internal sealed class Physics2DSystem(PhysicsWorld2D physics, CollisionEvents2D events, Resources resources) : GameSystem
 {
-    protected override void OnUpdate() => physics.Step(Delta);
+    private Scripting.ScriptRunner? _scripts;
+
+    protected override void OnUpdate()
+    {
+        physics.Step(Delta);
+        // Scripts get this step's events right after it (ScriptsPlugin may be added after this plugin, so look it up
+        // until found; one dictionary lookup per step while there is none).
+        if (_scripts == null) resources.TryGet(out _scripts);
+        ScriptEventRaiser2D.Raise(_scripts, events);
+    }
 }
 
 /// <summary>
