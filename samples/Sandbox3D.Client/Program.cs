@@ -13,7 +13,7 @@ using Yeti.Transforms;
 var app = new App(new AppConfig { Name = "Sandbox3D" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
-    .AddPlugin<Yeti.Editor.DebugOverlayPlugin>()
+    .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
 #endif
     .AddPlugin<SandboxPlugin>();
 
@@ -36,6 +36,15 @@ app.OnStartup(a =>
     a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(0.5f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f));
     a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f));
     a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f));
+#if DEBUG
+    // The editor (F2, --editor) opens with the top box of the pyramid selected.
+    var (top, topY) = (default(Entity), float.MinValue);
+    a.World.Query<Transform3D, Collider3D>().ForEach((ref Transform3D t, ref Collider3D c, Entity e) =>
+    {
+        if (c.Shape == Shape3D.Box && e.Has<Prop>() && t.Position.Y > topY) (top, topY) = (e, t.Position.Y);
+    });
+    a.Resources.Get<Yeti.Editor.EditorState>().Selected = top;
+#endif
 });
 
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));

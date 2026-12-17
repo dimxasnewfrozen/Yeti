@@ -165,3 +165,22 @@ The human asked that only authorized clients can connect and that traffic is pro
     - The AEAD tag-mismatch exception is still thrown, but it sits behind the rate limit.
     - Volumetric DDoS protection belongs to the host or a relay.
 - **Out of scope:** anti-cheat (handled by server authority and input validation), volumetric DDoS (host or relay level), and integration with specific platform auth SDKs (the login service decides).
+
+**D-025: Editor model** (2026-12-16, M6)
+- **Where it lives:** the editor is in `Yeti.Editor`, which uses ImGui and is Debug-only, as an `EditorPlugin` the game adds in Debug builds. It runs **inside the game process**, like Godot and Bevy's in-game inspectors, rather than as a separate application.
+- **Edit and play modes:**
+  - **Edit mode** pauses the simulation (`Time.Paused`). Rendering, the editor UI and editor cameras keep running.
+  - **Play** saves the world to an in-memory scene (D-022) and resumes. **Stop** restores that scene, so changes made during play are thrown away, as in Unity.
+- **Inspector:** built from the same reflection metadata as scenes (`SceneSchema`), so any component a scene can save can also be edited. `Yeti.Name` gives entities readable names.
+- **Saving:** the editor opens and saves `*.scene.json` through `Scenes`.
+- **Play/Stop implementation:** Play/Stop uses an **in-memory copy** of every root entity and its subtree (`WorldSnapshot`), not a JSON scene round trip. A round trip would save code-made asset handles as empty and drop `[Transient]` runtime state, such as `SpriteAnimator`. The copy keeps all components including transient ones, tags, the hierarchy and remapped entity references. It doesn't restore resources, physics velocities or contacts, or audio. Restored entities get new ids, so games should find entities by query or `Name`, not by stored ids.
+- **Leaving edit mode:** F2 starts Play if nothing is playing, so Stop always returns to the edited world.
+- **Review notes:**
+  - Entity references are remapped by handle (id and revision) on Stop and on undo-delete.
+  - Pause, Resume and Step only apply after Play; Step before Play takes the snapshot first.
+  - No undo history is recorded during play.
+  - **Networked apps** (with a `NetClient` or `NetServer`): Play/Stop is disabled, replicated entities are read-only, and edit mode doesn't pause, so the connection keeps running.
+  - Edit view captures keyboard, mouse **and gamepads** (`InputDevices.GamepadCapturedByUI`).
+  - Asset-field undo commands hold their own references until they leave the stack.
+- **Known limits:** gizmo snapping applies to the change, not the absolute value; 2D rotation is mirrored under a mirrored parent; 3D picking uses bounding spheres; physics bodies are stale for one step after Stop; editor labels allocate. `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
+- **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.

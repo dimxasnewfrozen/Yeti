@@ -18,7 +18,8 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
   ├── Yeti.Client      window, 2D/3D cameras, shapes, sprites, animation, text, tile
   │     │              rendering, meshes/models/lighting, Draw API, GPU asset loaders,
   │     │              input backend                    (client only; references Yeti.Tiled)
-  │     └── Yeti.Editor   debug overlay and editor tooling                      (Debug builds only)
+  │     └── Yeti.Editor   in-game editor: hierarchy, inspector, gizmos, undo,
+  │                       play/stop, asset browser, stats overlay             (Debug builds only)
   ├── Yeti.Net         authoritative server/client, messages, input commands,
   │                    snapshot replication, interpolation (LiteNetLib)  (client + server)
   └── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
@@ -200,6 +201,16 @@ Each section says which milestone built it; anything not marked built is still p
 - **Unknown names** are skipped, so a server can load a client's scene.
 - **Lifetime:** a loaded scene holds its assets. Keep it loaded while its instances live. Spawned instances don't track their scene.
 - **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved) and arrays/lists in components. Two scenes that refer to each other keep each other loaded.
+
+### Editor (built in M6, `Yeti.Editor`, D-025)
+- **What it is:** an in-game editor for Debug builds. Add `EditorPlugin` in Debug; **F2** toggles edit mode, and `--editor` starts in it.
+- **Panels:** Dear ImGui docking, with a toolbar (Play/Stop/Pause/Step, Undo/Redo, gizmo mode, World/Local, 2D/3D, Open/Save), Hierarchy, Inspector, Assets and Stats.
+- **Hierarchy:** create, child, duplicate, delete, drag to reparent (keeps the world transform; Alt keeps the local one) and search. It's virtualised for large worlds.
+- **Inspector:** reflection-driven through the scene schema. It edits every scene-supported field type (including Euler-degree rotations, colours, asset paths and entity references), adds and removes components and tags, and shows transient components read-only.
+- **Editing the scene:** an editor camera (2D pan and zoom; 3D orbit, pan and zoom; F frames the selection), click-picking, and move/rotate/scale gizmos with Ctrl snapping. Undo/redo covers every edit.
+- **Play/Stop:** Play snapshots the world in memory, and Stop restores it.
+- **Input:** game input (keyboard, mouse, gamepad) is captured while editing.
+- **Release builds:** they don't reference the editor.
 
 ## Distribution
 

@@ -37,7 +37,7 @@ public struct MouseState
 /// </para>
 /// <para>
 /// UI capture: an immediate-mode UI that has the mouse or keyboard sets <see cref="MouseCapturedByUI"/> /
-/// <see cref="KeyboardCapturedByUI"/>. The raw queries on this class are unaffected; only
+/// <see cref="KeyboardCapturedByUI"/> / <see cref="GamepadCapturedByUI"/>. The raw queries on this class are unaffected; only
 /// <see cref="InputAction"/> bindings honour capture.
 /// </para>
 /// Storage is fixed-size arrays; nothing allocates per frame.
@@ -62,6 +62,8 @@ public sealed class InputDevices
     private readonly float[] _padAxes = new float[MaxGamepads * GamepadAxisCount];
     private readonly bool[] _keySuppressed = new bool[KeyCount];
     private readonly bool[] _mouseSuppressed = new bool[MouseButtonCount];
+    private readonly bool[] _padButtonSuppressed = new bool[MaxGamepads * GamepadButtonCount];
+    private readonly bool[] _padAxisSuppressed = new bool[MaxGamepads * GamepadAxisCount];
     private MouseState _mouseState;
 
     /// <summary>
@@ -80,10 +82,20 @@ public sealed class InputDevices
     /// Set by the UI while it owns the keyboard (e.g. a text field has focus). While true, key bindings of
     /// <see cref="InputAction"/>s contribute nothing, with the same release and re-press rules as
     /// <see cref="MouseCapturedByUI"/>. Raw queries (<see cref="IsKeyDown"/> etc.) still report the truth.
-    /// Gamepads are never captured.
+    /// Gamepads are captured separately, by <see cref="GamepadCapturedByUI"/>.
     /// </summary>
     /// <remarks>Persists until changed. The UI is expected to set it every frame; Core never sets it.</remarks>
     public bool KeyboardCapturedByUI { get; set; }
+
+    /// <summary>
+    /// Set by a UI that takes the gamepads too (e.g. an in-game editor while editing). While true, gamepad button,
+    /// axis and stick bindings of <see cref="InputAction"/>s contribute nothing, with the same release and re-press
+    /// rules as <see cref="MouseCapturedByUI"/>: a held button or a deflected axis (past the press threshold) stays
+    /// ignored by actions until it is released or returns to rest, so ending capture never creates a press edge.
+    /// Raw queries (<see cref="IsGamepadButtonDown"/>, <see cref="GetGamepadAxis"/> etc.) still report the truth.
+    /// </summary>
+    /// <remarks>Persists until changed. The UI is expected to set it every frame; Core never sets it.</remarks>
+    public bool GamepadCapturedByUI { get; set; }
 
     /// <summary>
     /// Starts a new frame: copies current button state to the previous-frame state and resets the
@@ -107,6 +119,9 @@ public sealed class InputDevices
     {
         UpdateSuppression(_keys, _keySuppressed, KeyboardCapturedByUI);
         UpdateSuppression(_mouse, _mouseSuppressed, MouseCapturedByUI);
+        UpdateSuppression(_padButtons, _padButtonSuppressed, GamepadCapturedByUI);
+        for (var i = 0; i < _padAxes.Length; i++) // an axis counts as held while deflected past the press threshold
+            _padAxisSuppressed[i] = MathF.Abs(_padAxes[i]) > InputAction.PressThreshold && (GamepadCapturedByUI || _padAxisSuppressed[i]);
     }
 
     private static void UpdateSuppression(bool[] down, bool[] suppressed, bool captured)
@@ -122,6 +137,19 @@ public sealed class InputDevices
     /// <summary>Mouse-button state as actions see it: false while captured by the UI or suppressed.</summary>
     internal bool IsMouseDownForActions(MouseButton button) =>
         (uint)button < MouseButtonCount && _mouse[(int)button] && !_mouseSuppressed[(int)button];
+
+    /// <summary>Gamepad button state as actions see it: false while captured by the UI or suppressed.</summary>
+    internal bool IsGamepadButtonDownForActions(int pad, GamepadButton button) =>
+        IsGamepadButtonDown(pad, button) && !_padButtonSuppressed[pad * GamepadButtonCount + (int)button];
+
+    /// <summary>A gamepad axis as actions see it: 0 while captured by the UI, or while deflected since capture.</summary>
+    internal float GetGamepadAxisForActions(int pad, GamepadAxis axis)
+    {
+        var v = GetGamepadAxis(pad, axis);
+        if (v == 0f) return 0f;
+        var i = pad * GamepadAxisCount + (int)axis;
+        return GamepadCapturedByUI || _padAxisSuppressed[i] ? 0f : v;
+    }
 
     // ---- Keyboard ----
 

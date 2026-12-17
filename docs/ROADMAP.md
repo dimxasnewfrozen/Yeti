@@ -101,8 +101,16 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] A LoginService HTTP test: deferred to the final testing milestone
 - [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
-## M6: Editor
-- [ ] Entity hierarchy, component inspector, gizmos, play/stop (tools)
+## M6: Editor ✅ (branch `m6-editor`, awaiting merge approval)
+- [x] Editor shell (ImGui docking), hierarchy (`Name`), reflection-driven inspector, add/remove components and tags, play/stop with an in-memory world snapshot, scene open/save (tools; D-025)
+- [x] Editor cameras, click picking, 2D/3D move/rotate/scale gizmos with snapping, undo/redo, asset browser with drag-to-field (tools)
+- [x] Review pass and fixes: entity-reference remapping, play guard, networked-app guard, asset refs in undo, gamepad capture, virtualised hierarchy (qa → tools)
+
+**M6 follow-ups (not blocking):**
+- [ ] Human check: F2 in Platformer and Sandbox3D; select, gizmo-drag, undo, Play/Stop, save and open a scene
+- [ ] Gizmo snapping in absolute values; mirrored-parent rotation; precise 3D picking (mesh triangles or physics raycast)
+- [ ] Rebuild physics bodies immediately on Stop
+- [ ] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards` (failed once with "2.68 ticks off"): fix in the testing milestone
 
 ## M7+: Later
 - Shadows and post-processing, skeletal animation, audio mixing, DotRecast navigation, `dotnet new` template, client prediction

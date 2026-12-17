@@ -24,7 +24,7 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
 | `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication, interpolation; optional **secure connections** (connect tokens, encrypted sessions) | ✅ |
 | `Yeti.Client` | window; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models and lighting; debug `Draw`; textures, fonts and models; keyboard, mouse and gamepad | ❌ |
-| `Yeti.Editor` | debug overlay and tooling (Debug builds) | ❌ |
+| `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, undo/redo, play/stop, scene open/save, asset browser | ❌ |
 
 ## Hello Yeti
 
@@ -78,7 +78,7 @@ Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Serve
 ```sh
 dotnet build
 dotnet test
-dotnet run --project samples/Platformer.Client           # windowed; F1 toggles the debug overlay
+dotnet run --project samples/Platformer.Client           # windowed; F1 stats overlay, F2 editor (or --editor)
 dotnet run --project samples/Platformer.Server           # same game, headless; Ctrl+C to stop
 dotnet run --project samples/Sandbox3D.Client
 dotnet run --project samples/Bounce.Server               # then, in two terminals:

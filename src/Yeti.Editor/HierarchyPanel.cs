@@ -1,0 +1,411 @@
+using System.Numerics;
+using System.Text;
+using ImGuiNET;
+using Yeti.Transforms;
+using FArchetype = Friflo.Engine.ECS.Archetype;
+
+namespace Yeti.Editor;
+
+/// <summary>ImGui helpers.</summary>
+internal static class Ui
+{
+    /// <summary>A list clipper (native; call <c>End</c> and <c>Destroy</c> when done).</summary>
+    public static unsafe ImGuiListClipperPtr NewClipper() => new(ImGuiNative.ImGuiListClipper_ImGuiListClipper());
+
+    /// <summary>Greyed-out text, not parsed as a format string.</summary>
+    public static void Dim(string text)
+    {
+        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+        ImGui.TextUnformatted(text);
+        ImGui.PopStyleColor();
+    }
+}
+
+/// <summary>
+/// Cached display strings: an entity's label (its <see cref="Name"/> or "Entity #id"), and per archetype its component
+/// summary and sorted component and tag lists. Rebuilt only when the name or archetype changes.
+/// </summary>
+internal sealed class EntityLabels
+{
+    private readonly Dictionary<int, (Entity Entity, string? Name, string Label)> _labels = new();
+    private readonly Dictionary<FArchetype, ArchetypeInfo> _archetypes = new();
+    private readonly StringBuilder _builder = new();
+
+    internal sealed class ArchetypeInfo(string summary, ComponentInfo[] components, ComponentInfo[] tags, bool replicated)
+    {
+        public readonly string Summary = summary;
+        public readonly ComponentInfo[] Components = components;
+        public readonly ComponentInfo[] Tags = tags;
+
+        /// <summary>Tagged <c>Yeti.Net.Replicated</c> (found by name: the editor doesn't reference Yeti.Net).</summary>
+        public readonly bool Replicated = replicated;
+    }
+
+    public string Label(Entity entity)
+    {
+        var name = entity.TryGet<Name>(out var n) ? n.Value : null;
+        if (_labels.TryGetValue(entity.Id, out var cached) && cached.Entity == entity && ReferenceEquals(cached.Name, name))
+            return cached.Label;
+        var label = string.IsNullOrEmpty(name) ? $"Entity #{entity.Id}" : name;
+        _labels[entity.Id] = (entity, name, label);
+        return label;
+    }
+
+    public ArchetypeInfo Of(Entity entity)
+    {
+        var archetype = entity.Handle.Archetype;
+        if (_archetypes.TryGetValue(archetype, out var info)) return info;
+
+        var components = new List<ComponentInfo>();
+        foreach (var type in archetype.ComponentTypes)
+            if (ComponentInfo.For(type.Type) is { } c) components.Add(c);
+        var tags = new List<ComponentInfo>();
+        var replicated = false;
+        foreach (var type in archetype.Tags)
+        {
+            if (type.Type.FullName == "Yeti.Net.Replicated") replicated = true;
+            if (ComponentInfo.For(type.Type) is { } t) tags.Add(t);
+        }
+        // Editable components first, then read-only (derived) ones; each by name.
+        components.Sort(static (a, b) => a.ReadOnly != b.ReadOnly ? a.ReadOnly.CompareTo(b.ReadOnly) : string.CompareOrdinal(a.Name, b.Name));
+        tags.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+
+        _builder.Clear();
+        foreach (var c in components)
+        {
+            if (c.Meta.Transient || c.Meta.Marker || c.Type == typeof(Name)) continue; // keep the summary short
+            if (_builder.Length > 0) _builder.Append(", ");
+            _builder.Append(c.Name);
+        }
+        foreach (var t in tags)
+        {
+            if (_builder.Length > 0) _builder.Append(", ");
+            _builder.Append('#').Append(t.Name);
+        }
+        info = new ArchetypeInfo(_builder.ToString(), components.ToArray(), tags.ToArray(), replicated);
+        _archetypes[archetype] = info;
+        return info;
+    }
+}
+
+/// <summary>
+/// The entity tree: select, create, duplicate, delete, drag to reparent (keeping the world transform; hold Alt while
+/// dropping to keep the local one), search. Every change is an undoable command.
+/// </summary>
+/// <remarks>
+/// Built for big worlds: the tree is flattened into rows (roots by id, open nodes' children below them) that are
+/// rebuilt only after a structural change (an entity created or deleted, or a reparent, seen through ECS events and
+/// the entity count) or when a node opens or closes, and drawn with a list clipper, so only the visible rows cost
+/// anything. The search results are cached the same way.
+/// </remarks>
+internal sealed class HierarchyPanel
+{
+    private const string Payload = "YETI_ENTITY";
+
+    private readonly World _world;
+    private readonly EditorState _state;
+    private readonly UndoStack _undo;
+    private readonly EntityLabels _labels;
+
+    private readonly List<Entity> _roots = [];
+    private readonly List<(Entity Entity, int Depth)> _rows = [];
+    private readonly List<Entity> _filtered = [];
+    private readonly HashSet<Entity> _open = [];
+    private int _version, _builtVersion = -1, _builtCount = -1;
+    private bool _rowsDirty = true;
+    private string _filteredFor = "";
+    private int _filteredVersion = -1, _filteredFrame;
+
+    private Entity _pathFor;
+    private bool _scrollToSelection;
+    private string _filter = "";
+    private Entity _dragged;
+
+    private enum Op { None, Reparent, MakeRoot }
+    private Op _op;
+    private Entity _opEntity, _opTarget;
+
+    public HierarchyPanel(World world, EditorState state, UndoStack undo, EntityLabels labels)
+    {
+        _world = world;
+        _state = state;
+        _undo = undo;
+        _labels = labels;
+        // A structural version for the cached rows. The editor lives as long as the app, so these stay subscribed.
+        world.Store.OnEntityCreate += _ => _version++;
+        world.Store.OnEntityDelete += _ => _version++;
+        world.Store.OnChildEntitiesChanged += _ => _version++;
+    }
+
+    public void Draw()
+    {
+        if (ImGui.Begin(EditorUi.HierarchyWindow))
+        {
+            DrawButtons();
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint("##search", "Search names and components", ref _filter, 64);
+            ImGui.Separator();
+            if (ImGui.BeginChild("tree"))
+            {
+                RefreshRoots();
+                TrackSelection();
+                if (_filter.Length == 0) DrawTree();
+                else DrawFiltered();
+                DrawRootDropZone();
+            }
+            ImGui.EndChild();
+        }
+        ImGui.End();
+        ApplyOp();
+    }
+
+    private bool ReadOnly(Entity entity) => _state.IsReadOnly(entity, _labels);
+
+    private void DrawButtons()
+    {
+        var selected = _state.Selected;
+        if (ImGui.Button("Create")) _state.Selected = Created(_world.CreateEntity(new Name("Entity")));
+        ImGui.SameLine();
+        ImGui.BeginDisabled(!selected.IsAlive || ReadOnly(selected));
+        if (ImGui.Button("Child")) _state.Selected = Created(CreateChild(selected));
+        ImGui.SameLine();
+        if (ImGui.Button("Duplicate")) _state.Selected = Created(Duplicate(selected));
+        ImGui.SameLine();
+        if (ImGui.Button("Delete")) DeleteSelected();
+        ImGui.EndDisabled();
+    }
+
+    /// <summary>Deletes the selection with its subtree (undoable). Also bound to the Delete key.</summary>
+    public void DeleteSelected()
+    {
+        if (!_state.Selected.IsAlive || ReadOnly(_state.Selected)) return;
+        _undo.Execute(SubtreeCommand.Delete(_state.Selected));
+        _state.Selected = default;
+    }
+
+    /// <summary>Duplicates the selection (undoable). Also bound to Ctrl+D.</summary>
+    public void DuplicateSelected()
+    {
+        if (_state.Selected.IsAlive && !ReadOnly(_state.Selected)) _state.Selected = Created(Duplicate(_state.Selected));
+    }
+
+    private Entity Created(Entity root)
+    {
+        _undo.Execute(SubtreeCommand.Created(root));
+        return root;
+    }
+
+    private Entity CreateChild(Entity parent)
+    {
+        // A child with a transform of the parent's kind, so the hierarchy places it.
+        var child = parent.Has<Transform2D>() ? _world.CreateEntity(new Name("Child"), Transform2D.Identity)
+            : parent.Has<Transform3D>() ? _world.CreateEntity(new Name("Child"), Transform3D.Identity)
+            : _world.CreateEntity(new Name("Child"));
+        parent.AddChild(child);
+        return child;
+    }
+
+    private Entity Duplicate(Entity entity)
+    {
+        var snapshot = WorldSnapshot.Capture([entity]);
+        var copy = snapshot.Restore(_world, entity.Parent)[0];
+        if (copy.TryGet<Name>(out var name) && !string.IsNullOrEmpty(name.Value))
+            copy.Set(new Name(name.Value + " (copy)"));
+        return copy;
+    }
+
+    /// <summary>Re-lists the roots (in id order) after a structural change; otherwise does nothing.</summary>
+    private void RefreshRoots()
+    {
+        var count = _world.Count;
+        if (_version == _builtVersion && count == _builtCount) return;
+        _builtVersion = _version;
+        _builtCount = count;
+        _roots.Clear();
+        foreach (var handle in _world.Store.Entities)
+            if (handle.Parent.IsNull) _roots.Add(new Entity(handle));
+        _roots.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        _open.RemoveWhere(static e => !e.IsAlive);
+        _rowsDirty = true;
+    }
+
+    /// <summary>When the selection changes, open its ancestors and scroll to it once.</summary>
+    private void TrackSelection()
+    {
+        var selected = _state.Selected;
+        if (selected == _pathFor) return;
+        _pathFor = selected;
+        if (!selected.IsAlive) return;
+        for (var p = selected.Parent; p.IsAlive; p = p.Parent) _rowsDirty |= _open.Add(p);
+        _scrollToSelection = true;
+    }
+
+    private void RebuildRows()
+    {
+        _rowsDirty = false;
+        _rows.Clear();
+        foreach (var root in _roots)
+            if (root.IsAlive) AddRows(root, 0);
+    }
+
+    private void AddRows(Entity entity, int depth)
+    {
+        _rows.Add((entity, depth));
+        if (entity.ChildCount == 0 || !_open.Contains(entity)) return;
+        foreach (var child in entity.Children) AddRows(child, depth + 1);
+    }
+
+    private void DrawTree()
+    {
+        if (_rowsDirty) RebuildRows();
+        var scrollRow = -1;
+        if (_scrollToSelection)
+        {
+            _scrollToSelection = false;
+            for (var i = 0; i < _rows.Count; i++)
+                if (_rows[i].Entity == _state.Selected) { scrollRow = i; break; }
+        }
+        var indent = ImGui.GetStyle().IndentSpacing;
+        var clipper = Ui.NewClipper();
+        clipper.Begin(_rows.Count);
+        if (scrollRow >= 0) clipper.IncludeItemByIndex(scrollRow);
+        while (clipper.Step())
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+                DrawRow(_rows[i].Entity, _rows[i].Depth * indent, i == scrollRow);
+        clipper.End();
+        clipper.Destroy();
+    }
+
+    private void DrawRow(Entity entity, float indent, bool scrollHere)
+    {
+        if (!entity.IsAlive)
+        {
+            ImGui.TextUnformatted(""); // deleted since the rows were built; they rebuild next frame
+            return;
+        }
+        if (indent > 0) ImGui.Indent(indent);
+        var childCount = entity.ChildCount;
+        var flags = ImGuiTreeNodeFlags.OpenOnArrow | ImGuiTreeNodeFlags.OpenOnDoubleClick | ImGuiTreeNodeFlags.SpanAvailWidth
+                    | ImGuiTreeNodeFlags.NoTreePushOnOpen;
+        if (childCount == 0) flags |= ImGuiTreeNodeFlags.Leaf;
+        if (entity == _state.Selected) flags |= ImGuiTreeNodeFlags.Selected;
+        var wasOpen = childCount > 0 && _open.Contains(entity);
+        ImGui.SetNextItemOpen(wasOpen);
+
+        ImGui.PushID(entity.Id);
+        var label = _labels.Label(entity);
+        var open = ImGui.TreeNodeEx(label, flags);
+        if (childCount > 0 && open != wasOpen)
+        {
+            if (open) _open.Add(entity);
+            else _open.Remove(entity);
+            _rowsDirty = true;
+        }
+        if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) _state.Selected = entity;
+        if (scrollHere) ImGui.SetScrollHereY();
+        DragAndDrop(entity, label);
+        ImGui.SameLine();
+        Ui.Dim(_labels.Of(entity).Summary);
+        ImGui.PopID();
+        if (indent > 0) ImGui.Unindent(indent);
+    }
+
+    private void DrawFiltered()
+    {
+        // Re-filtered when the search or the world's structure changes, and twice a second for renames.
+        var frame = ImGui.GetFrameCount();
+        if (_filter != _filteredFor || _version != _filteredVersion || frame - _filteredFrame > 30)
+        {
+            _filteredFor = _filter;
+            _filteredVersion = _version;
+            _filteredFrame = frame;
+            _filtered.Clear();
+            foreach (var handle in _world.Store.Entities)
+            {
+                var entity = new Entity(handle);
+                if (_labels.Label(entity).Contains(_filter, StringComparison.OrdinalIgnoreCase)
+                    || _labels.Of(entity).Summary.Contains(_filter, StringComparison.OrdinalIgnoreCase))
+                    _filtered.Add(entity);
+            }
+        }
+        var clipper = Ui.NewClipper();
+        clipper.Begin(_filtered.Count);
+        while (clipper.Step())
+        {
+            for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+            {
+                var entity = _filtered[i];
+                if (!entity.IsAlive)
+                {
+                    ImGui.TextUnformatted("");
+                    continue;
+                }
+                var label = _labels.Label(entity);
+                ImGui.PushID(entity.Id);
+                if (ImGui.Selectable(label, entity == _state.Selected)) _state.Selected = entity;
+                DragAndDrop(entity, label);
+                ImGui.SameLine();
+                Ui.Dim(_labels.Of(entity).Summary);
+                ImGui.PopID();
+            }
+        }
+        clipper.End();
+        clipper.Destroy();
+    }
+
+    private unsafe void DragAndDrop(Entity entity, string label)
+    {
+        if (ImGui.BeginDragDropSource())
+        {
+            _dragged = entity;
+            ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
+            ImGui.TextUnformatted(label);
+            ImGui.EndDragDropSource();
+        }
+        if (ImGui.BeginDragDropTarget())
+        {
+            if (ImGui.AcceptDragDropPayload(Payload).NativePtr != null && _dragged.IsAlive)
+            {
+                _op = Op.Reparent;
+                _opEntity = _dragged;
+                _opTarget = entity;
+            }
+            ImGui.EndDragDropTarget();
+        }
+    }
+
+    /// <summary>The empty space below the tree: dropping an entity there makes it a root.</summary>
+    private unsafe void DrawRootDropZone()
+    {
+        var size = ImGui.GetContentRegionAvail();
+        ImGui.InvisibleButton("##roots", new Vector2(Math.Max(size.X, 1), Math.Max(size.Y, 24)));
+        if (ImGui.IsItemClicked()) _state.Selected = default;
+        if (ImGui.BeginDragDropTarget())
+        {
+            if (ImGui.AcceptDragDropPayload(Payload).NativePtr != null && _dragged.IsAlive)
+            {
+                _op = Op.MakeRoot;
+                _opEntity = _dragged;
+            }
+            ImGui.EndDragDropTarget();
+        }
+    }
+
+    /// <summary>Structural changes, after the tree has been drawn.</summary>
+    private void ApplyOp()
+    {
+        var op = _op;
+        _op = Op.None;
+        if (op == Op.None || !_opEntity.IsAlive || ReadOnly(_opEntity)) return;
+        var keepWorld = !ImGui.GetIO().KeyAlt;
+        if (op == Op.MakeRoot)
+        {
+            if (_opEntity.Parent.IsAlive) _undo.Execute(new ReparentCommand(_opEntity, default, keepWorld));
+            return;
+        }
+        if (!_opTarget.IsAlive || _opTarget == _opEntity || _opEntity.Parent == _opTarget) return;
+        for (var p = _opTarget.Parent; p.IsAlive; p = p.Parent)
+            if (p == _opEntity) return; // can't move an entity under its own descendant
+        _undo.Execute(new ReparentCommand(_opEntity, _opTarget, keepWorld));
+    }
+}

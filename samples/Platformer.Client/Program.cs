@@ -13,7 +13,7 @@ using Yeti.Transforms;
 var app = new App(new AppConfig { Name = "Platformer" })
     .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #if DEBUG
-    .AddPlugin<Yeti.Editor.DebugOverlayPlugin>()
+    .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
 #endif
     .AddPlugin<PlatformerPlugin>();
 
@@ -35,6 +35,9 @@ app.OnStartup(a =>
 
     // The "foreground" tile layer draws over the player (layer 1); the others stay on layer 0.
     a.Resources.Get<TileMaps>().FindLayerEntity(level.Map, "foreground").Add(new DrawOrder(2));
+#if DEBUG
+    a.Resources.Get<Yeti.Editor.EditorState>().Selected = level.Player; // the inspector opens on the player
+#endif
 });
 
 app.AddSystem(Phase.Update, new AttachVisualsSystem(art));
@@ -140,19 +143,26 @@ sealed class HotReloadLogSystem(AssetServer assets, ILogger log) : GameSystem
 }
 
 /// <summary>Eases the camera towards the player's interpolated position, keeping the view inside the map.</summary>
+/// <remarks>Finds the player by query, not <c>Level.Player</c>, so it keeps following after the editor's Stop recreates the entities.</remarks>
 sealed class CameraFollowSystem(Level level, Window window) : QuerySystem<Transform2D, Camera2D>
 {
+    private Query<Player, RenderMatrix> _player = null!;
+
+    protected override void OnAttach() => _player = World.Query<Player, RenderMatrix>();
+
     protected override void OnUpdate()
     {
-        if (!level.Player.TryGet<RenderMatrix>(out var player)) return; // first frame: matrices not computed yet
-        var target = new Vector2(player.Value.M41, player.Value.M42);
+        var target = (Vector2?)null;
+        foreach (var chunk in _player.Chunks)
+            if (chunk.Length > 0) target = new Vector2(chunk.Span2[0].Value.M41, chunk.Span2[0].Value.M42);
+        if (target == null) return; // first frame: matrices not computed yet
         var ease = 1f - MathF.Exp(-8f * Delta);
         foreach (var chunk in Query.Chunks)
             for (var i = 0; i < chunk.Length; i++)
             {
                 ref var pos = ref chunk.Span1[i].Position;
                 var half = window.Size / (2f * chunk.Span2[i].Zoom);
-                pos = Vector2.Lerp(pos, target, ease);
+                pos = Vector2.Lerp(pos, target.Value, ease);
                 pos.X = level.Size.X > 2 * half.X ? Math.Clamp(pos.X, half.X, level.Size.X - half.X) : level.Size.X / 2;
                 pos.Y = level.Size.Y > 2 * half.Y ? Math.Clamp(pos.Y, half.Y, level.Size.Y - half.Y) : level.Size.Y / 2;
             }

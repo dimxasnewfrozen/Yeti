@@ -16,5 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
+    <!-- The editor renders through its own camera (Cameras.Override) and picks with the renderers' bounds. -->
+    <InternalsVisibleTo Include="Yeti.Editor" />
   </ItemGroup>
 </Project>
