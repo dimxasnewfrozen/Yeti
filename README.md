@@ -24,7 +24,7 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
 | `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication, interpolation; optional **secure connections** (connect tokens, encrypted sessions) | ✅ |
 | `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models and lighting; debug `Draw`; **game UI** (layout, widgets, gamepad navigation); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
-| `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, undo/redo, play/stop, scene open/save, asset browser | ❌ |
+| `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, undo/redo, play/stop, scene open/save, asset browser | ❌ |
 
 ## Hello Yeti
 

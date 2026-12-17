@@ -127,11 +127,17 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Coroutines waiting on tweens (`Wait.ForTween`)
 - [ ] Check your NVIDIA "Vertical sync" setting (the driver ignores vsync on the dev machine; Yeti now caps at the refresh rate)
 
-## M8: Level editing (D-029)
-- [ ] `SceneSettings` applied by the engine: physics gravity (2D/3D), clear color, ambient light and fog, default camera (core, physics, client)
-- [ ] Editor level tools: visible grid, absolute grid snapping (also fixes gizmo snapping), drag prefabs/scenes from the asset browser into the viewport, multi-select (Ctrl/Shift-click, box select), multi-object gizmos, copy/paste (system clipboard as scene JSON), align/distribute (tools)
-- [ ] Editor: Scene Settings panel; UI layout editing (select UI by clicking it, move/resize handles, anchor presets); hide the game's `Draw.Screen` in edit mode; precise 3D picking; physics rebuilt immediately on Stop (tools)
-- [ ] Review pass (qa, review only)
+## M8: Level editing ✅ (branch `m8-level-editing`, awaiting merge approval)
+- [x] `SceneSettings` applied by the engine (gravity, clear colour, ambient light and fog, default camera), each value re-applied only when it changes (core, physics, client; D-029)
+- [x] Grid with absolute snapping, prefab placement (surface hit in 3D), multi-select with box select and group gizmos, copy/paste through the clipboard, align/distribute (tools)
+- [x] Scene Settings panel, UI layout editing (rect gizmo, anchor presets), hide HUD, mesh-triangle 3D picking, `App.WorldRestored` physics sync (tools, core, physics)
+- [x] Review pass and fixes: multi-root undo references, paste lifetime, remapping references from outside the restored set, clipboard caps (qa → tools)
+
+**M8 follow-ups (not blocking):**
+- [ ] Human check: F2 in Sandbox3D (drag `ball.scene.json` in, box-select, Ctrl+C/V, Align) and in Platformer (select and resize a menu button, anchor presets)
+- [ ] A window-size flag for the samples, to try UI editing at a non-unit `ScaleWithScreen` scale
+- [ ] Moving UI elements inside a `UiStack` has no effect (the stack controls their position); show a hint
+- [ ] Physics2D: changing gravity doesn't wake sleeping Box2D bodies
 
 ## M9: Rendering and effects
 - Particles, render-to-texture and camera targets, post-processing (bloom, tone mapping, color grading), shadows, skeletal animation (glTF)

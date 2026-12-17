@@ -247,7 +247,7 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 
 **D-029: Scene settings and level-editing model** (2026-12-16, M8)
 - **`SceneSettings`** (Core, `Yeti.Scenes`) is one plain-data component per scene. Its nullable fields cover gravity 2D/3D, clear colour, ambient light, fog and a default camera. Engine plugins apply whichever values are set when the scene becomes active (the active Single scene wins), and unset values leave current settings alone. Physics and the client each apply their own part.
-- **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits a collider or mesh, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the human declined links and overrides).
+- **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits mesh or model triangles, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the human declined links and overrides).
 - **Copy/paste:** copies go onto the system clipboard as scene JSON, through the same writer and reader as scenes, so they work between scenes and editor sessions.
 - **Grid snapping** is absolute: positions snap to multiples of the step, not by the step relative to where the drag started.
 - **Controls** (edit view):
@@ -263,3 +263,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   | Ctrl+Shift+V | Paste centred on the cursor |
   | Ctrl+D | Duplicate |
   | Delete | Delete the selection |
+- **Review notes (M8):**
+  - **Settings application:** `ActiveSceneSettings` picks the active scene's settings; each setting is re-applied only when its own value changes, so values a game set at runtime aren't overwritten by unrelated edits.
+  - **Placing and pasting:** placed and pasted `SceneSettings` are stripped. Paste is capped at 4 MB of text and 20,000 entities.
+  - **Undo across roots:** multi-root paste, delete and duplicate are single commands, so references between roots survive undo and redo. References from outside a restored set are remapped too.
+  - **Physics sync:** `App.WorldRestored` / `NotifyWorldRestored()` lets physics rebuild bodies without stepping. The editor fires it after Stop, undo, redo and each recorded edit.
+  - **Scaling a multi-selection** uses the group's axes, approximated with rotation and scale where an exact result would need shear.

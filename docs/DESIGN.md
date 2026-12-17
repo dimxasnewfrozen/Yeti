@@ -231,6 +231,10 @@ Each section says which milestone built it; anything not marked built is still p
 - **Draw order:** after `Draw.Screen`, then the focus outline, then `ScreenFade`, then the editor.
 - **Text input:** `InputDevices.Text`, which also feeds the editor's ImGui.
 
+### Scene settings (built in M8, D-029)
+- **`SceneSettings`:** one component per scene, with nullable gravity 2D/3D, clear colour, ambient light, fog and a default camera.
+- **`ActiveSceneSettings`** resolves the effective settings each frame: the active Single scene's, otherwise the only one present. Physics and the client apply each value only when it changes and restore the previous value when it's unset.
+
 ### Window
 - **Settings:** `Window` has `SetSize`, `Fullscreen` (borderless or exclusive), `VSync`, `TargetFps`, `Monitors` and `MonitorIndex`, all applied at the next frame.
 - **VSync fallback:** with VSync on and no target FPS, frames are capped at the monitor's refresh rate, because some drivers ignore vsync.
@@ -241,6 +245,12 @@ Each section says which milestone built it; anything not marked built is still p
 - **Hierarchy:** create, child, duplicate, delete, drag to reparent (keeps the world transform; Alt keeps the local one) and search. It's virtualised for large worlds.
 - **Inspector:** reflection-driven through the scene schema. It edits every scene-supported field type (including Euler-degree rotations, colours, asset paths and entity references), adds and removes components and tags, and shows transient components read-only.
 - **Editing the scene:** an editor camera (2D pan and zoom; 3D orbit, pan and zoom; F frames the selection), click-picking, and move/rotate/scale gizmos with Ctrl snapping. Undo/redo covers every edit.
+- **Level editing (M8, D-029):**
+  - **Grid:** a visible grid with absolute snapping (Ctrl while dragging toggles snapping).
+  - **Placement:** drag `.scene.json`/`.prefab.json` files into the viewport. In 3D they land on the surface under the cursor (mesh-triangle raycast); in 2D you can also drop a texture to make a sprite.
+  - **Selection:** multi-select (Ctrl/Shift-click, box drag) with group gizmos around a Centre or Active pivot, copy/cut/paste through the system clipboard as scene JSON, and align/distribute.
+  - **Scene Settings panel**, and UI layout editing: click UI to select it, move and resize handles, anchor presets.
+  - **Hide HUD** hides the game's `Draw.Screen` while editing.
 - **Play/Stop:** Play snapshots the world in memory, and Stop restores it.
 - **Input:** game input (keyboard, mouse, gamepad) is captured while editing.
 - **Release builds:** they don't reference the editor.
