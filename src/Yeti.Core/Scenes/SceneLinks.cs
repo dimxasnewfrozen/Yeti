@@ -117,6 +117,19 @@ public sealed record SceneSaveOptions
     public static readonly SceneSaveOptions Editor = new() { AuthoredOnly = true };
 
     /// <summary>
+    /// What an editor uses for a session snapshot it restores itself (e.g. before restarting to reload game code): the
+    /// whole world, runtime entities included, with <see cref="Authored"/> marks and their ids written into the file
+    /// (as <c>"yeti.authored": {}</c> on each authored entity), linked instances as references. Spawn it back with
+    /// <see cref="Scenes.SpawnAll(SceneHandle, World, Span{Entity}, Entity)"/> <i>without</i>
+    /// <see cref="SpawnOptions.Authored"/>: each entity comes back authored exactly when it was, with the same id, so
+    /// a later <see cref="Editor"/> save still leaves runtime entities out and writes the same ids. Script fields are
+    /// flushed first, as for every save. Not saved: <see cref="TransientAttribute"/> components and linked content's
+    /// runtime state (the content is spawned again from its source). Same settings as <see cref="Default"/>, named for
+    /// clarity.
+    /// </summary>
+    public static readonly SceneSaveOptions Session = new();
+
+    /// <summary>
     /// Save only entities with <see cref="Authored"/> (default false). Others are skipped, but their authored
     /// descendants are still saved, as roots. <see cref="Authored"/> itself isn't written: every entity in the file is
     /// authored. Ids come from <see cref="Authored.Id"/>.

@@ -191,9 +191,30 @@ internal static class SceneSchema
             Marker = type.IsDefined(typeof(SceneMarkerAttribute), false),
         };
         var helper = typeof(SceneSchema).GetMethod(isTag ? nameof(InitTag) : nameof(InitComponent), BindingFlags.NonPublic | BindingFlags.Static)!;
-        helper.MakeGenericMethod(type).Invoke(null, [meta]);
+        try
+        {
+            helper.MakeGenericMethod(type).Invoke(null, [meta]);
+        }
+        catch (Exception e) when (e is TargetInvocationException or TypeInitializationException or InvalidOperationException or ArgumentException)
+        {
+            // The ECS builds its component schema once, from the assemblies loaded when the first world is created; a type
+            // from an assembly loaded later can't be stored in any world. Skip it (with a reason for the warning) rather
+            // than failing every scene load that scans assemblies.
+            Unregistered[meta.Name] =
+                $"{type.FullName} is in assembly {type.Assembly.GetName().Name}, which was loaded after the first World was created, " +
+                "so the ECS doesn't know its components; load that assembly before creating the first World (or App)";
+            return null;
+        }
         return meta;
     }
+
+    private static readonly ConcurrentDictionary<string, string> Unregistered = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Why a component or tag named <paramref name="name"/> exists as a type but can't be used (its assembly loaded after
+    /// the ECS schema was built), or null.
+    /// </summary>
+    internal static string? WhyUnusable(string name) => Unregistered.GetValueOrDefault(name);
 
     private static void InitComponent<T>(ComponentMeta meta) where T : struct, IComponent
     {

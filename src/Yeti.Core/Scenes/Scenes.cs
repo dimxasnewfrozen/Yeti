@@ -616,6 +616,8 @@ public sealed class Scenes
         if (!_warned.TryAdd(name, 0)) return;
         if (transient)
             _log.LogWarning("Scene data contains '{Name}', which is [Transient] (runtime-only); it is skipped", name);
+        else if (SceneSchema.WhyUnusable(name) is { } why)
+            _log.LogError("Scene data names '{Name}', which can't be used: {Reason}. It is skipped", name, why);
         else
             _log.LogWarning("Scene data names '{Name}', which no loaded type matches; it is skipped (this is expected on a server for client-only components)", name);
     }

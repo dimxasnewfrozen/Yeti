@@ -11,9 +11,10 @@ namespace Yeti;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Hosts can replace the lookup.</b> An editor that loads the game's code into a collectible
-/// <see cref="System.Runtime.Loader.AssemblyLoadContext"/> (D-036) sets <see cref="Resolver"/> to look in that context
-/// first, and calls <see cref="Forget"/> for the old assembly before unloading it, so no Yeti cache keeps it alive.
+/// <b>Hosts can replace the lookup</b> (rule 10), e.g. to restrict it to the game's assembly. The default finds types
+/// in every assembly in <see cref="AppDomain.GetAssemblies"/>, including one loaded from bytes (the editor loads the
+/// game DLL that way before the first world; it reloads game code by restarting, since the ECS fixes its component
+/// schema at the first world). <see cref="Forget"/> drops cached metadata for an assembly that goes away.
 /// </para>
 /// <para>
 /// The default (<see cref="ResolveDefault"/>) searches every loaded assembly that references Yeti.Core, newest first,
