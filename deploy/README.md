@@ -36,10 +36,10 @@ See `samples/Bounce.Client/README.md` for controls and flags.
 ## Docker
 
 There are two ways to build the image:
-- **From a published folder** (no SDK image): `samples/publish.sh Bounce --no-client --rid linux-x64 --docker` (or a
-  game's `publish.sh --no-client --rid linux-x64 --docker`) publishes the server to
+- **From a published folder** (no SDK image): `bash samples/publish.sh Bounce --no-client --rid linux-x64 --docker` (or a
+  game's `bash publish.sh --no-client --rid linux-x64 --docker`; on Windows `publish.cmd`) publishes the server to
   `dist/Bounce.Server-<version>-linux-x64/`, writes a `Dockerfile` there and, when Docker runs, builds
-  `bounce.server:<version>`. Without Docker it prints the `docker build` command for later. See `docs/PUBLISHING.md`.
+  `bounce.server:<version>-linux-x64` (and `bounce.server:<version>`). Without Docker it prints the `docker build` command for later. See `docs/PUBLISHING.md`.
 - **From source**, with `deploy/Dockerfile` and `docker-compose.yml` below. Both produce the same layout: the same
   self-contained server on the same `runtime-deps` base image.
 
@@ -85,7 +85,7 @@ deploy/run-server.ps1                                   # Windows (or pwsh on Li
 deploy/run-server.ps1 samples/Platformer.Server --ticks 600
 ```
 
-To run on a box without the SDK, publish once and copy the folder: `samples/publish.sh Bounce --no-client --rid
+To run on a box without the SDK, publish once and copy the folder: `bash samples/publish.sh Bounce --no-client --rid
 linux-x64` (or `dotnet publish <project> -c Release -r linux-x64`, which uses the same Yeti.Build defaults). The output
 is self-contained, so that box doesn't need .NET at all; `-p:SelfContained=false` makes it smaller but needs the .NET 10
 runtime there. Start it with `./<Name>`.

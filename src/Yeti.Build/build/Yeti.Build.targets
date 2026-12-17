@@ -17,6 +17,15 @@
   -->
 
   <!-- ===================================================================== per-project publish settings -->
+  <!--
+    -p:YetiAppVersion (the publish command's version) beats a <Version> in the project: this file is imported after the
+    project body, so it applies last. Yeti.Build.props sets it early too, for anything that reads Version before here.
+  -->
+  <PropertyGroup Condition="'$(YetiAppVersion)' != ''">
+    <Version>$(YetiAppVersion)</Version>
+    <InformationalVersion>$(YetiAppVersion)</InformationalVersion>
+  </PropertyGroup>
+
   <PropertyGroup>
     <!-- none | zip -->
     <YetiAssetPack Condition="'$(YetiAssetPack)' == ''">none</YetiAssetPack>
@@ -24,13 +33,21 @@
     <YetiAssetPackFile Condition="'$(YetiAssetPackFile)' == ''">assets.yetipak</YetiAssetPackFile>
     <!-- The asset folder in the publish output that gets packed. -->
     <YetiAssetFolder Condition="'$(YetiAssetFolder)' == ''">assets</YetiAssetFolder>
+    <!-- Files the pack (and YetiZip) store without compression, because they are compressed already. -->
+    <YetiZipStoredExtensions Condition="'$(YetiZipStoredExtensions)' == ''">.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak</YetiZipStoredExtensions>
+    <!-- The time stamp of every zip entry: SOURCE_DATE_EPOCH (Unix seconds) when set, else 1980-01-01. -->
+    <YetiZipTimestamp Condition="'$(YetiZipTimestamp)' == ''">$(SOURCE_DATE_EPOCH)</YetiZipTimestamp>
     <!-- Hot reload in published builds: false (default), true, or auto (leave it to AssetConfig's own default). -->
     <YetiHotReload Condition="'$(YetiHotReload)' == ''">false</YetiHotReload>
     <!-- A dedicated server: no graphics libraries allowed in its output. Server projects set it to true. -->
     <YetiHeadless Condition="'$(YetiHeadless)' == ''">false</YetiHeadless>
     <!-- The generated Dockerfile (headless projects, Linux RIDs). -->
     <YetiServerPort Condition="'$(YetiServerPort)' == ''">7777</YetiServerPort>
+    <!-- A floating tag: each docker build picks up the latest 10.0 patch. Pin a digest or a patch tag to freeze it. -->
+    <YetiDockerBaseImage Condition="'$(YetiDockerBaseImage)' == '' and $(RuntimeIdentifier.StartsWith('linux-musl'))">mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine</YetiDockerBaseImage>
     <YetiDockerBaseImage Condition="'$(YetiDockerBaseImage)' == ''">mcr.microsoft.com/dotnet/runtime-deps:10.0</YetiDockerBaseImage>
+    <!-- The user the server runs as, when the base image doesn't define APP_UID (Microsoft's .NET images do: 1654). -->
+    <YetiDockerUid Condition="'$(YetiDockerUid)' == ''">1654</YetiDockerUid>
     <YetiDockerfileTemplate Condition="'$(YetiDockerfileTemplate)' == ''">$(MSBuildThisFileDirectory)Dockerfile.server</YetiDockerfileTemplate>
     <YetiDockerfile Condition="'$(YetiDockerfile)' == '' and '$(YetiHeadless)' == 'true' and $(RuntimeIdentifier.StartsWith('linux'))">true</YetiDockerfile>
   </PropertyGroup>
@@ -41,6 +58,97 @@
     <RuntimeHostConfigurationOption Include="Yeti.Assets.PackFile" Value="$(YetiAssetPackFile)" Condition="'$(YetiAssetPack)' == 'zip'" />
   </ItemGroup>
 
+  <!--
+    A reproducible zip: entries sorted ordinally with forward-slash paths, one fixed time stamp, and already-compressed
+    file types stored as they are. The same input files give a byte-identical zip on the same OS.
+  -->
+  <UsingTask TaskName="YetiZipDirectory" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourceDirectory ParameterType="System.String" Required="true" />
+      <DestinationFile ParameterType="System.String" Required="true" />
+      <StoredExtensions ParameterType="System.String" />
+      <Timestamp ParameterType="System.String" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string root = Path.GetFullPath(SourceDirectory).TrimEnd('/', '\\') + Path.DirectorySeparatorChar;
+        var stored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string e in (StoredExtensions ?? "").Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            stored.Add(e.StartsWith(".") ? e : "." + e);
+
+        // Zip time stamps start in 1980 and have no time zone: SOURCE_DATE_EPOCH, clamped to that range, or 1980-01-01.
+        var time = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        long epoch;
+        if (!string.IsNullOrWhiteSpace(Timestamp)) {
+            if (!long.TryParse(Timestamp.Trim(), out epoch)) { Log.LogError("YetiZipDirectory: Timestamp/SOURCE_DATE_EPOCH '" + Timestamp + "' is not a number of seconds."); return false; }
+            var t = DateTimeOffset.FromUnixTimeSeconds(epoch);
+            if (t > time) time = t;
+            if (time.Year > 2107) time = new DateTimeOffset(2107, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        }
+
+        var files = new List<string>();
+        foreach (string f in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+            files.Add(f.Substring(root.Length).Replace('\\', '/'));
+        files.Sort(StringComparer.Ordinal);
+
+        string dest = Path.GetFullPath(DestinationFile);
+        Directory.CreateDirectory(Path.GetDirectoryName(dest));
+        string tmp = dest + ".tmp";
+        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create)) {
+            foreach (string rel in files) {
+                var level = stored.Contains(Path.GetExtension(rel)) ? CompressionLevel.NoCompression : CompressionLevel.Optimal;
+                ZipArchiveEntry entry = zip.CreateEntry(rel, level);
+                entry.LastWriteTime = time;
+                using (Stream input = File.OpenRead(Path.Combine(root, rel)))
+                using (Stream output = entry.Open())
+                    input.CopyTo(output);
+            }
+        }
+        if (File.Exists(dest)) File.Delete(dest);
+        File.Move(tmp, dest);
+        Log.LogMessage(MessageImportance.Low, "YetiZipDirectory: " + files.Count + " files -> " + dest);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!--
+    The global properties of this build (-p:Name=value on the command line) as "-p:Name=value" arguments, so YetiPublish
+    hands them to each inner dotnet publish: -p:YetiServerPort=9000 or -p:SelfContained=false reach the published
+    projects. Exclude lists the properties YetiPublish sets itself; MSBuild's own (MSBuild*, _*) are left out too.
+  -->
+  <UsingTask TaskName="YetiGlobalPropertyArgs" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Exclude ParameterType="System.String" />
+      <Result ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var skip = new HashSet<string>((Exclude ?? "").Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+        var names = new List<string>();
+        var engine = BuildEngine as IBuildEngine6;
+        IReadOnlyDictionary<string, string> globals = engine != null ? engine.GetGlobalProperties() : new Dictionary<string, string>();
+        foreach (string name in globals.Keys)
+            if (!skip.Contains(name) && !name.StartsWith("_") && !name.StartsWith("MSBuild", StringComparison.OrdinalIgnoreCase)) names.Add(name);
+        names.Sort(StringComparer.Ordinal);
+        var args = new StringBuilder();
+        foreach (string name in names) {
+            string value = (globals[name] ?? "").Replace(";", "%3B").Replace("\"", "%22");
+            if (value.EndsWith("\\")) value += "\\"; // a trailing backslash would escape the closing quote
+            args.Append(" \"-p:").Append(name).Append('=').Append(value).Append('"');
+        }
+        Result = args.ToString();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
   <Target Name="_YetiPublishPaths">
     <PropertyGroup>
       <_YetiPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_YetiPublishDir>
@@ -49,12 +157,32 @@
     </PropertyGroup>
   </Target>
 
-  <!-- -p:YetiAssetPack=zip: assets/ becomes one zip next to the executable, and the loose files go. -->
-  <Target Name="YetiPackAssets" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiAssetPack)' == 'zip'">
-    <Message Importance="high" Condition="!Exists('$(_YetiAssetDir)')" Text="$(MSBuildProjectName): no $(YetiAssetFolder) folder in the publish output; no asset pack written." />
-    <ZipDirectory Condition="Exists('$(_YetiAssetDir)')" SourceDirectory="$(_YetiAssetDir)" DestinationFile="$(_YetiPackPath)" Overwrite="true" />
-    <RemoveDir Condition="Exists('$(_YetiAssetDir)')" Directories="$(_YetiAssetDir)" />
-    <Message Importance="high" Condition="Exists('$(_YetiPackPath)')" Text="$(MSBuildProjectName) -> $(_YetiPackPath)" />
+  <!--
+    -p:YetiAssetPack=zip: assets/ becomes one zip next to the executable, and the loose files go. Incremental: the
+    pack is rewritten when a published asset is newer than it, or when the list of assets changed (a file added,
+    removed or renamed: the list is kept in obj/).
+  -->
+  <Target Name="_YetiPackInputs" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiAssetPack)' == 'zip'">
+    <ItemGroup>
+      <_YetiPackInput Include="$(_YetiAssetDir)**/*" Condition="Exists('$(_YetiAssetDir)')" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_YetiPackList>$(IntermediateOutputPath)yeti-pack-$(RuntimeIdentifier).txt</_YetiPackList>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_YetiPackList)" Lines="$(_YetiPackPath);@(_YetiPackInput->'%(RecursiveDir)%(Filename)%(Extension)');$(YetiZipStoredExtensions);$(YetiZipTimestamp)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'@(_YetiPackInput)' != ''" />
+    <Message Importance="high" Condition="'@(_YetiPackInput)' == ''" Text="$(MSBuildProjectName): no $(YetiAssetFolder) files in the publish output; no asset pack written." />
+  </Target>
+
+  <Target Name="YetiPackAssets" AfterTargets="_YetiPackInputs" Condition="'$(YetiAssetPack)' == 'zip' and '@(_YetiPackInput)' != ''"
+          Inputs="@(_YetiPackInput);$(_YetiPackList);$(MSBuildThisFileFullPath)" Outputs="$(_YetiPackPath)">
+    <YetiZipDirectory SourceDirectory="$(_YetiAssetDir)" DestinationFile="$(_YetiPackPath)" StoredExtensions="$(YetiZipStoredExtensions)" Timestamp="$(YetiZipTimestamp)" />
+    <Message Importance="high" Text="$(MSBuildProjectName) -> $(_YetiPackPath)" />
+  </Target>
+
+  <!-- The loose files go even when the pack was up to date. -->
+  <Target Name="_YetiRemoveLooseAssets" AfterTargets="YetiPackAssets" Condition="'$(YetiAssetPack)' == 'zip' and '@(_YetiPackInput)' != ''">
+    <RemoveDir Directories="$(_YetiAssetDir)" />
   </Target>
 
   <!-- Without a pack, a stale one from an earlier publish to the same folder would win over the loose files: remove it. -->
@@ -75,9 +203,11 @@
   <Target Name="YetiWriteDockerfile" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiDockerfile)' == 'true'">
     <PropertyGroup>
       <_YetiDockerImage>$(AssemblyName.ToLowerInvariant()):$(Version.Replace('+', '-'))</_YetiDockerImage>
-      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)'))</_YetiDockerfileText>
+      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)').Replace('@UID@', '$(YetiDockerUid)'))</_YetiDockerfileText>
     </PropertyGroup>
     <WriteLinesToFile File="$(_YetiPublishDir)Dockerfile" Lines="$(_YetiDockerfileText)" Overwrite="true" />
+    <!-- The build context is the published folder: keep the Dockerfile itself out of the image. -->
+    <WriteLinesToFile File="$(_YetiPublishDir).dockerignore" Lines="Dockerfile;.dockerignore" Overwrite="true" />
   </Target>
 
   <!-- ===================================================================== the one command -->
@@ -90,7 +220,7 @@
       YetiServerProject   default: this project if headless, else ../<Game>.Server/<Game>.Server.csproj if it exists
       YetiGameName        default: this project's AssemblyName without .Client/.Server
       YetiAppVersion      default: the project's Version
-      YetiAssetPack       none | zip                 YetiZip     true: also <folder>.zip
+      YetiAssetPack       none | zip                 YetiZip     true: also <folder>.zip (reproducible, like the pack)
       YetiDocker          true: docker build the Linux server's image (skipped with a message without Docker)
       YetiDistDir         default: ../dist from this project
       YetiConfiguration   default: Release           YetiPublishArgs  extra arguments for each dotnet publish
@@ -119,7 +249,14 @@
       <_YetiVersion>$(Version)</_YetiVersion>
       <_YetiDotnet>dotnet</_YetiDotnet>
       <_YetiDotnet Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(DOTNET_HOST_PATH)')">$(DOTNET_HOST_PATH)</_YetiDotnet>
-      <_YetiPublishCommon>-c $(YetiConfiguration) -nologo -tl:off -nodeReuse:false -p:YetiAppVersion=$(_YetiVersion) -p:YetiAssetPack=$(YetiAssetPack) $(YetiPublishArgs)</_YetiPublishCommon>
+    </PropertyGroup>
+
+    <!-- The command line's other properties go to each publish too (YetiServerPort, SelfContained, ...). -->
+    <YetiGlobalPropertyArgs Exclude="Configuration;Platform;RuntimeIdentifier;PublishDir;OutputPath;OutDir;Version;InformationalVersion;ExcludeRestorePackageImports;NuGetInteractive;RestoreUseStaticGraphEvaluation;YetiRids;YetiServerRids;YetiPublishClient;YetiPublishServer;YetiClientProject;YetiServerProject;YetiGameName;YetiAppVersion;YetiAssetPack;YetiZip;YetiDocker;YetiDistDir;YetiConfiguration;YetiPublishArgs">
+      <Output TaskParameter="Result" PropertyName="_YetiForwardedArgs" />
+    </YetiGlobalPropertyArgs>
+    <PropertyGroup>
+      <_YetiPublishCommon>-c $(YetiConfiguration) -nologo -tl:off -nodeReuse:false -p:YetiAppVersion=$(_YetiVersion) -p:YetiAssetPack=$(YetiAssetPack)$(_YetiForwardedArgs) $(YetiPublishArgs)</_YetiPublishCommon>
     </PropertyGroup>
 
     <ItemGroup>
@@ -143,7 +280,8 @@
     <Exec Condition="'@(_YetiServerJob)' != ''" StandardOutputImportance="high"
           Command="&quot;$(_YetiDotnet)&quot; publish &quot;$(YetiServerProject)&quot; -r %(_YetiServerJob.Identity) -o &quot;%(_YetiServerJob.OutDir)&quot; $(_YetiPublishCommon)" />
 
-    <ZipDirectory Condition="'$(YetiZip)' == 'true'" SourceDirectory="%(_YetiOutput.Identity)" DestinationFile="%(_YetiOutput.Identity).zip" Overwrite="true" />
+    <YetiZipDirectory Condition="'$(YetiZip)' == 'true'" SourceDirectory="%(_YetiOutput.Identity)" DestinationFile="%(_YetiOutput.Identity).zip"
+                      StoredExtensions="$(YetiZipStoredExtensions)" Timestamp="$(YetiZipTimestamp)" />
 
     <!-- Docker: only when asked, and only when a daemon answers; otherwise say so and carry on. -->
     <Exec Condition="'$(YetiDocker)' == 'true'" Command="docker info" EchoOff="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
@@ -155,9 +293,14 @@
     </ItemGroup>
     <Message Importance="high" Condition="'$(YetiDocker)' == 'true' and '@(_YetiDockerJob)' == ''" Text="YetiPublish: no Linux server was published, so there is no Docker image to build (add a linux-x64 server RID)." />
     <Message Importance="high" Condition="'$(YetiDocker)' == 'true' and '@(_YetiDockerJob)' != '' and '$(_YetiDockerExit)' != '0'"
-             Text="YetiPublish: Docker isn't available (docker info failed), so the image build was skipped. Build it later with: docker build -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-')) &quot;%(_YetiDockerJob.OutDir)&quot;" />
+             Text="YetiPublish: Docker isn't available (docker info failed), so the image build was skipped. Build it later with: docker build -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-'))-%(_YetiDockerJob.Identity) &quot;%(_YetiDockerJob.OutDir)&quot;" />
+    <!-- Each image is tagged name:version-<rid>; with a single Linux server RID, also name:version. -->
+    <PropertyGroup>
+      <_YetiDockerTag>$(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-'))</_YetiDockerTag>
+      <_YetiDockerPlainTag Condition="'@(_YetiDockerJob->Count())' == '1'">-t $(_YetiDockerTag)</_YetiDockerPlainTag>
+    </PropertyGroup>
     <Exec Condition="'$(YetiDocker)' == 'true' and '@(_YetiDockerJob)' != '' and '$(_YetiDockerExit)' == '0'" StandardOutputImportance="high" StandardErrorImportance="high" IgnoreStandardErrorWarningFormat="true"
-          Command="docker build -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-'))-%(_YetiDockerJob.Identity) -t $(_YetiServerName.ToLowerInvariant()):$(_YetiVersion.Replace('+', '-')) &quot;%(_YetiDockerJob.OutDir)&quot;" />
+          Command="docker build -t $(_YetiDockerTag)-%(_YetiDockerJob.Identity) $(_YetiDockerPlainTag) &quot;%(_YetiDockerJob.OutDir)&quot;" />
 
     <Message Importance="high" Text="YetiPublish: done:%0A@(_YetiOutput->'  %(Identity)', '%0A')" />
   </Target>

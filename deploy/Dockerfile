@@ -8,7 +8,7 @@
 #
 # PROJECT is the folder of the server project, relative to the repo root; its .csproj must have the folder's name.
 #
-# The server is published exactly like `samples/publish.sh <Sample> --no-client --rid linux-x64` (Yeti.Build, M13):
+# The server is published exactly like `bash samples/publish.sh <Sample> --no-client --rid linux-x64` (Yeti.Build, M13):
 # self-contained and ReadyToRun, with the headless check. That command also writes a Dockerfile next to its dist/
 # output, which builds the same image from an already published folder without the SDK image (see deploy/README.md).
 

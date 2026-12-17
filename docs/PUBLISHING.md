@@ -8,11 +8,13 @@ with the game. Games from the templates reference it already; the samples import
 
 | Where | Command |
 |---|---|
-| A game from a template | `./publish.ps1 [flags]` (Windows PowerShell 5.1 or PowerShell 7) or `bash publish.sh [flags]` |
-| A sample in this repo | `samples/publish.ps1 <Platformer\|Sandbox3D\|Bounce> [flags]`, or `samples/publish.sh` |
+| A game from a template | Windows: `publish.cmd [flags]`. Linux and macOS: `bash publish.sh [flags]` |
+| A sample in this repo | Windows: `samples\publish.cmd <Platformer\|Sandbox3D\|Bounce> [flags]`. Elsewhere: `bash samples/publish.sh ...` |
 | The Yeti editor | **Game > Publish...**: platforms, version, asset pack, server, Docker and output folder; the output goes to the Output panel |
 | Anything else | `dotnet msbuild <Game>.Client/<Game>.Client.csproj -restore -t:YetiPublish -p:...` |
 
+`publish.cmd` runs `publish.ps1` with `powershell -NoProfile -ExecutionPolicy Bypass`, so it works where the
+execution policy blocks scripts; from a PowerShell prompt that allows scripts, `./publish.ps1` takes the same flags.
 The scripts are thin wrappers that turn flags into properties for the `YetiPublish` target. The logic lives in that
 one MSBuild target rather than in two shell scripts or a `dotnet` tool: MSBuild runs the same on Windows, Linux and
 macOS, needs nothing beyond the .NET SDK, and is what the editor calls too.
@@ -20,14 +22,23 @@ macOS, needs nothing beyond the .NET SDK, and is what the editor calls too.
 | Flag | Property | Default |
 |---|---|---|
 | `--rid <rid>` (repeat, or `a,b`) | `YetiRids` (`YetiServerRids` for servers) | `win-x64` and `linux-x64`; `osx-arm64` on request |
-| `--version <v>` | `YetiAppVersion` | the project's `Version` |
+| `--version <v>` | `YetiAppVersion`; it beats a `<Version>` in the project | the project's `Version` |
 | `--pack-assets` | `YetiAssetPack=zip` | `none` (loose files) |
 | `--no-server` / `--no-client` | `YetiPublishServer=false` / `YetiPublishClient=false` | both |
 | `--zip` | `YetiZip=true` | off |
 | `--docker` | `YetiDocker=true` | off |
 | `--output <dir>` | `YetiDistDir` | `dist/` next to the game (`<repo>/dist` for samples) |
 | `-c <config>` | `YetiConfiguration` | `Release` |
-| `-p:Name=value` | any property below, or `YetiPublishArgs` (extra `dotnet publish` arguments) | |
+| `--prop Name=value` (or `-p:Name=value`) | any property below, or `YetiPublishArgs` (extra `dotnet publish` arguments) | |
+
+- **Versions need a dot** (`1.0`, `1.2.0-beta`): the scripts refuse `--version 2`. PowerShell turns an unquoted
+  `1.10` typed at its own prompt into the number 1.1, so `publish.ps1` refuses numbers too and asks for quotes:
+  `./publish.ps1 --version '1.10'`. Through `publish.cmd` or `bash`, `1.10` stays text.
+- **Properties reach every publish:** `YetiPublish` hands the command line's properties to each inner
+  `dotnet publish`, except the ones it sets itself, so `--prop YetiServerPort=9000` or `--prop SelfContained=false`
+  apply to the client and the server.
+- PowerShell splits `-p:Name=value` into two arguments; the script joins them again. `--prop Name=value` avoids the
+  question.
 
 The client is the project the target runs on; the server defaults to `../<Game>.Server/<Game>.Server.csproj`
 (`YetiClientProject`, `YetiServerProject` and `YetiGameName` override them).
@@ -78,27 +89,43 @@ reads through a `ZipFileProvider` mounted at `<exe folder>/assets`, and logs `Re
   `runtimeconfig.json`, so the runtime follows it) or `AssetConfig.PackFile`. **Another folder:** `-p:YetiAssetFolder=`.
 - **Full control:** set `AssetConfig.Files` (for example a `LayeredFileProvider` for mods over the pack).
 - A publish without a pack deletes a stale `assets.yetipak` from the same folder.
+- **Reproducible:** entries are sorted by path (ordinal, `/` separators) and share one time stamp, `SOURCE_DATE_EPOCH`
+  when it is set, else 1980-01-01. Already-compressed files are stored as they are (`YetiZipStoredExtensions`, default
+  `.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak`); everything else, `.wav` included, is deflated. The same assets give
+  a byte-identical pack on the same OS (the zip header records the OS it was made on). `--zip` folders are made the
+  same way.
+- **Incremental:** a plain `dotnet publish` rewrites the pack only when an asset is newer than it or the list of
+  assets changed (kept in `obj/`).
 
 ## Servers and Docker
 
 A server project sets `<YetiHeadless>true</YetiHeadless>`. Its publish then fails if raylib, ImGui, GLFW,
 `Yeti.Client` or `Yeti.Editor` reach the output (AGENTS.md rule 1), and a Linux publish writes a `Dockerfile` next to
-the server. That Dockerfile copies the folder into `mcr.microsoft.com/dotnet/runtime-deps:10.0`, which has no .NET
-and no graphics libraries, runs it as the image's non-root user, and exposes the UDP port:
+the server, plus a `.dockerignore` that keeps the Dockerfile out of the image. That Dockerfile copies the folder into
+`mcr.microsoft.com/dotnet/runtime-deps:10.0` (`10.0-alpine` for a `linux-musl-*` RID), which has no .NET and no
+graphics libraries, runs it as a non-root user, and exposes the UDP port:
 
 ```sh
-docker build -t mygame.server:1.0.0 dist/MyGame.Server-1.0.0-linux-x64
-docker run --rm -p 7777:7777/udp mygame.server:1.0.0 [server args...]
+docker build -t mygame.server:1.0.0-linux-x64 dist/MyGame.Server-1.0.0-linux-x64
+docker run --rm -p 7777:7777/udp mygame.server:1.0.0-linux-x64 [server args...]
 ```
 
 `--docker` runs that build for you when a Docker daemon answers `docker info`; otherwise it prints the command and
-carries on. Settings: `YetiServerPort` (7777), `YetiDockerBaseImage`, `YetiDockerfileTemplate`, and
-`YetiDockerfile=false` to skip the file. To build the image from source instead, see `deploy/README.md`.
+carries on. Each image is tagged `name:version-<rid>`; with a single Linux server RID it is also tagged
+`name:version`. Settings: `YetiServerPort` (7777), `YetiDockerBaseImage`, `YetiDockerUid`, `YetiDockerfileTemplate`,
+and `YetiDockerfile=false` to skip the file.
+
+- **The base tag floats:** `runtime-deps:10.0` moves to each new 10.0 patch, so two builds months apart differ. For a
+  frozen image, set `YetiDockerBaseImage` to a patch tag or a digest (`...runtime-deps:10.0@sha256:...`).
+- **BuildKit:** the Dockerfile uses `COPY --chmod`, which needs BuildKit (the default builder since Docker 23; set
+  `DOCKER_BUILDKIT=1` on older versions).
+- **The user:** Microsoft's .NET images define `APP_UID` (1654). For another base image the Dockerfile falls back to
+  `ARG APP_UID=1654` (`YetiDockerUid`), a numeric id that needs no account in the image. To build the image from source instead, see `deploy/README.md`.
 
 ## Known limits
-- **macOS:** `osx-arm64` builds are produced, but they are neither signed nor an `.app` bundle. Apple silicon refuses
-  unsigned native code, so build them on a Mac (the SDK signs ad hoc there) or run `codesign -s - <executable>`.
-  Notarization is not covered.
+- **macOS:** an `osx-arm64` cross-publish is offered but untested, and it is unsigned and not an `.app` bundle.
+  There is no macOS editor. Apple silicon refuses unsigned native code, so build on a Mac (the SDK signs ad hoc there)
+  or run `codesign -s - <executable>`. Notarization is not covered.
 - **Zips made on Windows** don't keep the Unix execute bit: after unzipping a Linux build, `chmod +x <Game>.Client`.
   The Dockerfile sets it itself.
 - **Zips hold the folder's contents**, not the folder itself.
