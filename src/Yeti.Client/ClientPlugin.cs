@@ -11,7 +11,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>
-/// and <see cref="Lighting"/>, and the keyboard/mouse/gamepad backend
+/// and <see cref="Lighting"/>, the audio resources (<c>Audio</c>, <c>Sounds</c>, <c>Musics</c>), and the keyboard/mouse/gamepad backend
 /// (<see cref="RaylibInputPlugin"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
 /// animation is last in <see cref="Phase.Update"/>, the camera
@@ -42,6 +42,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var lighting = app.Resources.Insert(new Lighting());
         app.Runner = new RaylibRunner(config, win, draw);
         app.AddPlugin(new RaylibInputPlugin());
+        app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         var tileLayers = new TileLayerKind();
