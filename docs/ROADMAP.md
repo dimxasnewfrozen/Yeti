@@ -139,7 +139,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Moving UI elements inside a `UiStack` has no effect (the stack controls their position); show a hint
 - [ ] Physics2D: changing gravity doesn't wake sleeping Box2D bodies
 
-## M9: Rendering and effects ✅ (branch `m9-rendering`, awaiting merge approval)
+## M9: Rendering and effects ✅ (merged)
 - [x] Render targets and camera targets, per-camera post-processing (bloom, tone mapping, color grading, user shader effects), directional shadow maps with PCF (client; D-030)
 - [x] 2D and 3D particle emitters, glTF skeletal animation with CPU skinning, crossfade and bone attachment (client; D-031)
 - [x] Samples: Sandbox3D shadows, bloom, minimap, impact sparks, animated robot (F6/F7/F8); Platformer dust and coin bursts
@@ -152,11 +152,14 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Lit and fogged particles, animation events
 - [ ] Render targets and `PostProcess.Effects` are not saved in scenes
 
-## M10: Gameplay systems
-- Navigation and pathfinding (DotRecast), client-side prediction and reconciliation, quantized replication
+## M10: Netcode (in progress, branch `m10-netcode`)
+- Client-side prediction and reconciliation, quantized replication (D-032: navigation deferred)
 
 ## M11: Shipping
 - `dotnet new` game template, game publishing and asset packaging (per OS), getting-started guide, package publishing
 
 ## M12: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
+
+## Later (after M12)
+- Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)

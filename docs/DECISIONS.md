@@ -306,3 +306,8 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Target sizes:** `RenderTarget.Texture` keeps the size it had when created. `RenderTargets.CurrentTexture` gives the size after a resize.
   - **Freeing skinned copies:** they are freed through raylib's `UnloadMesh` with only the buffers the copy owns, so the number of vertex buffers in the native build doesn't matter.
   - **Shadow depth range:** shadow casters outside the light's footprint no longer stretch it.
+
+**D-032: Pathfinding is deferred** (2026-12-17, M10 planning)
+- Navigation is not part of M10. M10 covers netcode only: client-side prediction and reconciliation, and quantized replication.
+- **Why:** how characters use paths (AI behaviour) is game logic, and many games never need pathfinding. The human chose to defer it rather than ship it now.
+- **If it comes back:** an opt-in `Yeti.Navigation` package, like physics. It would bake navmeshes with DotRecast for 3D, offer grid A* for 2D, and answer path queries. AI behaviour would stay in game code.
