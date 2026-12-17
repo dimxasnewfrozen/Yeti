@@ -35,6 +35,17 @@ jobs:
         with:
           name: packages
           path: artifacts/packages/*.nupkg
+      # One-command publish (M13, D-048). Nothing is pushed to any feed; the folders are uploaded as build artifacts.
+      - name: Publish Platformer client (self-contained, asset pack)
+        shell: pwsh
+        run: samples/publish.ps1 Platformer --no-server --rid ${{ matrix.os == 'windows-latest' && 'win-x64' || 'linux-x64' }} --pack-assets
+      - name: Publish Bounce server (linux-x64, headless check, Dockerfile)
+        if: matrix.os == 'ubuntu-latest'
+        run: bash samples/publish.sh Bounce --no-client --rid linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}
+          path: dist/
       - name: Debug build (samples reference tools/Yeti.Editor.Checks only in Debug)
         if: matrix.os == 'ubuntu-latest'
         run: dotnet build -c Debug

@@ -8,7 +8,7 @@ Everything here works for any `*.Server` project. The default is `samples/Bounce
 
 | File | What it does |
 |---|---|
-| `Dockerfile` | A multi-stage image: builds on `mcr.microsoft.com/dotnet/sdk:10.0`, publishes `linux-x64`, runs on `mcr.microsoft.com/dotnet/runtime:10.0` as a non-root user |
+| `Dockerfile` | A multi-stage image: builds on `mcr.microsoft.com/dotnet/sdk:10.0`, publishes `linux-x64` with Yeti.Build's defaults (self-contained, ReadyToRun, headless check), runs on `mcr.microsoft.com/dotnet/runtime-deps:10.0` as a non-root user |
 | `Dockerfile.dockerignore` | Keeps `bin/`, `obj/` and other local clutter out of the build context (BuildKit picks it up automatically) |
 | `docker-compose.yml` | Builds and runs one server with the UDP port mapped and a restart policy |
 | `run-server.sh` / `run-server.ps1` | Publishes the server and runs it without Docker |
@@ -34,6 +34,14 @@ dotnet run -- --connect localhost --latency 100 --loss 0.05     # simulated bad 
 See `samples/Bounce.Client/README.md` for controls and flags.
 
 ## Docker
+
+There are two ways to build the image:
+- **From a published folder** (no SDK image): `samples/publish.sh Bounce --no-client --rid linux-x64 --docker` (or a
+  game's `publish.sh --no-client --rid linux-x64 --docker`) publishes the server to
+  `dist/Bounce.Server-<version>-linux-x64/`, writes a `Dockerfile` there and, when Docker runs, builds
+  `bounce.server:<version>`. Without Docker it prints the `docker build` command for later. See `docs/PUBLISHING.md`.
+- **From source**, with `deploy/Dockerfile` and `docker-compose.yml` below. Both produce the same layout: the same
+  self-contained server on the same `runtime-deps` base image.
 
 Run these from the **repo root**, which is the build context:
 
@@ -77,8 +85,10 @@ deploy/run-server.ps1                                   # Windows (or pwsh on Li
 deploy/run-server.ps1 samples/Platformer.Server --ticks 600
 ```
 
-To run on a box without the SDK, publish once with `dotnet publish <project> -c Release -r linux-x64` and copy the
-output. That box then needs only the .NET 10 runtime. Add `--self-contained` to drop the runtime requirement too.
+To run on a box without the SDK, publish once and copy the folder: `samples/publish.sh Bounce --no-client --rid
+linux-x64` (or `dotnet publish <project> -c Release -r linux-x64`, which uses the same Yeti.Build defaults). The output
+is self-contained, so that box doesn't need .NET at all; `-p:SelfContained=false` makes it smaller but needs the .NET 10
+runtime there. Start it with `./<Name>`.
 
 ## Security: connect tokens (D-024)
 
@@ -156,5 +166,5 @@ Things to know:
   registered message types (D-023). Deploy the server whenever you ship a client that changes any of these, and bump
   `ProtocolVersion` when you change messages. Mismatched clients are rejected with a reason that says what differs.
 - **Logs** go to stdout, one line each (`docker logs`, `journalctl`).
-- **systemd.** Run `dotnet /opt/<game>/<Name>.dll` as the service's `ExecStart`. The default SIGTERM shuts it down
-  cleanly.
+- **systemd.** Run `/opt/<game>/<Name>` (a self-contained publish) or `dotnet /opt/<game>/<Name>.dll` (the
+  `run-server` output) as the service's `ExecStart`. The default SIGTERM shuts it down cleanly.
