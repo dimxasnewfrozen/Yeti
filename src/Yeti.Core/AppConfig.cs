@@ -26,6 +26,14 @@ public sealed record AppConfig
     /// <summary>Extra logging setup (filters, providers). A single-line console logger is always added.</summary>
     public Action<ILoggingBuilder>? ConfigureLogging { get; init; }
 
+    /// <summary>
+    /// The per-user folder for save games (in its <c>saves</c> subfolder) and settings (<c>settings.json</c>), see
+    /// <see cref="Persistence.SaveGames"/>. <c>null</c> (the default) means
+    /// <c>ApplicationData/&lt;sanitised Name&gt;</c>: <c>%APPDATA%</c> on Windows, <c>~/.config</c> on Linux. Set it for
+    /// tests, dedicated servers and portable installs.
+    /// </summary>
+    public string? DataDirectory { get; init; }
+
     /// <summary>Asset loading: root directory, hot reload and loader concurrency (see <see cref="Assets.AssetServer"/>).</summary>
     public Assets.AssetConfig Assets { get; init; } = new();
 }
