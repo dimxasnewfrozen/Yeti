@@ -177,7 +177,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Joint debug drawing; raycasts that can include triggers
 - [ ] Removing editor extensions (needed for M12 hot reload) and a public host constructor
 
-## M12: Editor app and templates ✅ (branch `m12-editor-app`, awaiting merge approval; D-036, D-037, D-043..D-047)
+## M12: Editor app and templates ✅ (merged; D-036, D-037, D-043..D-047)
 Build order follows D-043 (borrow the best, fix pain points):
 - [x] **Project hub:** `YetiEditor.exe` (Windows and Linux) with New project (**2D**, **3D** or **networked** template), Open and Recent; also available as `dotnet new yeti-2d/3d/net`
 - [x] **Game project layout:** a gameplay library (`<Game>.Shared`) plus thin `.Client`/`.Server` runners and a `yeti.project.json`
@@ -202,7 +202,7 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [ ] Editor Open clears the game's persistent roots (camera, UI)
 - [ ] Undo history and selection across Ctrl+R
 
-## M13: Shipping
+## M13: Shipping (in progress, branch `m13-shipping`)
 - One-command publish of client and server builds per OS, optional zip asset packs, a Docker server image
 - Getting-started guide and API docs; NuGet package publishing
 
