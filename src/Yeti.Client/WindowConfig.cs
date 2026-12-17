@@ -22,8 +22,28 @@ public sealed record WindowConfig
     /// <summary>Frame cap; 0 = uncapped with VSync off, or the monitor's refresh rate with VSync on (see <see cref="Yeti.Graphics.Window.VSync"/>).</summary>
     public int TargetFps { get; init; }
 
-    /// <summary>Enable 4x MSAA.</summary>
-    public bool Msaa { get; init; } = true;
+    /// <summary>
+    /// Multisample anti-aliasing samples for the window's framebuffer: 0 turns it off, 4 (the default) is 4x MSAA. The
+    /// bundled raylib desktop backend can only request 4 samples, so any positive value means 4x and a warning is logged
+    /// for other values. Render targets and post-processing buffers are not multisampled.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
+    public int MsaaSamples
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            field = value;
+        }
+    } = 4;
+
+    /// <summary>
+    /// Which optional client features <see cref="ClientPlugin"/> adds; <see cref="ClientFeatures.All"/> by default. Clear
+    /// a flag to leave that feature out, e.g. <c>ClientFeatures.All &amp; ~ClientFeatures.Audio</c>. The
+    /// <see cref="ClientFeatures"/> remarks list what each adds.
+    /// </summary>
+    public ClientFeatures Features { get; init; } = ClientFeatures.All;
 
     /// <summary>Color the window is cleared to each frame, before any camera draws.</summary>
     public Color ClearColor { get; init; } = new(24, 26, 33, 255);

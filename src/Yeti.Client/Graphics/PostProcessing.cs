@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using Yeti.Assets;
@@ -10,8 +11,9 @@ using RlTexture = Raylib_cs.Texture2D;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// A handle to a GLSL fragment shader loaded by <see cref="Shaders"/>, used by <see cref="PostEffect"/>s. Copy it
-/// freely; <c>default</c> is invalid.
+/// A handle to a GLSL shader loaded by <see cref="Shaders"/>: a screen shader (<see cref="PostEffect"/>s, 2D draws in a
+/// <see cref="RenderPass"/>) or a 3D surface shader (<see cref="Material.Shader"/>, <see cref="Lighting.Shader"/>). Copy
+/// it freely; <c>default</c> is invalid.
 /// </summary>
 /// <remarks>The handle wraps the shader's <see cref="AssetServer"/> id, so hot reloads swap the new code in under the same handle and scenes save it as its path.</remarks>
 public readonly struct Shader : IEquatable<Shader>, IAssetHandle<Shader>
@@ -52,25 +54,63 @@ public readonly struct Shader : IEquatable<Shader>, IAssetHandle<Shader>
     public override string ToString() => IsValid ? $"Shader({Id})" : "Shader(invalid)";
 }
 
-/// <summary>A compiled fragment shader.</summary>
+/// <summary>A compiled shader program: a screen shader (fragment over the full-screen vertex shader) or a 3D surface shader.</summary>
 internal sealed class ShaderAsset
 {
     public string Source = "";
+    public string? VertexSource;
+    public bool Surface;
     public RlShader Native;
 }
 
-/// <summary>Reads the GLSL source on a worker and compiles it (with the full-screen vertex shader) on the main thread.</summary>
-internal sealed class ShaderLoader(Window window) : IAssetLoader<ShaderAsset>
+/// <summary>
+/// Reads GLSL source on a worker (through the file provider) and compiles it on the main thread. A path ending in
+/// <c>?surface</c> is a 3D surface shader: compiled with a sibling <c>.vert</c> file if there is one (else the built-in lit
+/// vertex shader) and with <see cref="Lighting"/>'s light-limit defines. Otherwise it is a screen shader, compiled with
+/// the full-screen vertex shader.
+/// </summary>
+internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint> unloaded) : IAssetLoader<ShaderAsset>
 {
-    public IReadOnlyList<string> Extensions { get; } = [".frag", ".fs", ".glsl"];
+    /// <summary>The query that marks a surface shader's asset path.</summary>
+    public const string SurfaceSuffix = "?surface";
 
-    public ShaderAsset LoadOnWorker(AssetLoadContext context) => new() { Source = File.ReadAllText(context.Path) };
+    private static readonly string[] FragmentExtensions = [".frag", ".fs", ".glsl"];
+
+    public IReadOnlyList<string> Extensions => []; // the ?surface suffix hides the extension; checked below
+
+    public ShaderAsset LoadOnWorker(AssetLoadContext context)
+    {
+        var path = context.Path;
+        var surface = path.EndsWith(SurfaceSuffix, StringComparison.Ordinal);
+        var file = surface ? path[..^SurfaceSuffix.Length] : path;
+        if (Array.IndexOf(FragmentExtensions, Path.GetExtension(file).ToLowerInvariant()) < 0)
+            throw new NotSupportedException($"Can't load '{Path.GetExtension(file)}' files as shaders ({file}); expected .frag, .fs or .glsl.");
+        var full = surface ? context.Dependency(file) : file; // the real file, so editing it hot-reloads the surface variant
+        var asset = new ShaderAsset { Surface = surface, Source = Encoding.UTF8.GetString(context.ReadAllBytes(full)) };
+        if (surface)
+        {
+            var vert = Path.ChangeExtension(full, ".vert");
+            if (context.Exists(vert)) asset.VertexSource = Encoding.UTF8.GetString(context.ReadAllBytes(context.Dependency(vert)));
+        }
+        return asset;
+    }
 
     public bool FinishOnMainThread(ShaderAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
-        var native = Raylib.LoadShaderFromMemory(LitShader.ReadResource("post.vert"), asset.Source);
+        RlShader native;
+        if (asset.Surface)
+        {
+            var defines = lighting.Defines;
+            native = Raylib.LoadShaderFromMemory(
+                LitShader.InjectDefines(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
+                LitShader.InjectDefines(asset.Source, defines));
+        }
+        else
+        {
+            native = Raylib.LoadShaderFromMemory(LitShader.ReadResource("post.vert"), asset.Source);
+        }
         if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
             throw new InvalidDataException($"The shader '{context.Path}' failed to compile (see the log for the GLSL error).");
         asset.Native = native;
@@ -79,17 +119,28 @@ internal sealed class ShaderLoader(Window window) : IAssetLoader<ShaderAsset>
 
     public void Unload(ShaderAsset asset)
     {
-        if (asset.Native.Id != 0 && asset.Native.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(asset.Native);
+        if (asset.Native.Id != 0 && asset.Native.Id != Rlgl.GetShaderIdDefault())
+        {
+            unloaded(asset.Native.Id);
+            Raylib.UnloadShader(asset.Native);
+        }
         asset.Native = default;
     }
 }
 
 /// <summary>
-/// Loads GLSL fragment shaders for <see cref="PostEffect"/>s through the <see cref="AssetServer"/> (so they hot reload).
-/// A resource added by <see cref="Client.ClientPlugin"/>.
+/// Loads GLSL shaders through the <see cref="AssetServer"/> (so they hot reload). A resource added by
+/// <see cref="Client.ClientPlugin"/>. Two kinds:
+/// <list type="bullet">
+/// <item><b>Screen shaders</b> (<see cref="Load"/>): a fragment shader over a textured quad, for <see cref="PostEffect"/>s
+/// and for 2D draws inside a <see cref="RenderPass"/> (<see cref="RenderPass.BeginShader"/>).</item>
+/// <item><b>Surface shaders</b> (<see cref="LoadSurface"/>): how 3D meshes are shaded, for <see cref="Material.Shader"/>,
+/// <see cref="ModelRenderer.Shader"/> and <see cref="Lighting.Shader"/>. The engine gives them the camera, lights,
+/// shadows and fog; <see cref="Lighting"/> lists the uniforms.</item>
+/// </list>
 /// </summary>
 /// <remarks>
-/// <para>A post shader is a GLSL 330 fragment shader that reads the image so far and writes the new one:</para>
+/// <para>A screen shader is a GLSL 330 fragment shader that reads the image so far and writes the new one:</para>
 /// <code>
 /// #version 330
 /// in vec2 fragTexCoord;          // 0..1 over the source image
@@ -108,30 +159,55 @@ public sealed class Shaders
     private readonly Window _window;
     private readonly AssetServer _assets;
 
-    internal Shaders(Window window, AssetServer assets)
+    internal Shaders(Window window, AssetServer assets, Lighting lighting)
     {
         _window = window;
         _assets = assets;
-        assets.Register(new ShaderLoader(window));
+        assets.Register(new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id)));
     }
 
-    /// <summary>Loads and compiles a fragment shader now, or returns the handle of the same file. Adds a reference.</summary>
+    /// <summary>Called with a native program id just before it is freed (the lit shaders forget its uniform locations).</summary>
+    internal Action<uint>? Unloaded { get; set; }
+
+    /// <summary>Loads and compiles a screen (fragment) shader now, or returns the handle of the same file. Adds a reference.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The shader didn't compile.</exception>
     /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
     public Shader Load(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (!_window.IsOpen)
-            throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
+        EnsureWindow();
         return new Shader(_assets.LoadNow<ShaderAsset>(path));
     }
 
-    /// <summary>Starts loading a fragment shader in the background and returns its handle at once. Adds a reference. Effects using it are skipped until it is loaded.</summary>
+    /// <summary>Starts loading a screen shader in the background and returns its handle at once. Adds a reference. Effects using it are skipped until it is loaded.</summary>
     public Shader LoadAsync(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         return new Shader(_assets.Load<ShaderAsset>(path));
+    }
+
+    /// <summary>
+    /// Loads and compiles a 3D surface shader now, or returns the handle of the same file. Adds a reference.
+    /// <paramref name="path"/> is the fragment shader; a vertex shader with the same name and the <c>.vert</c> extension
+    /// is used if it exists, otherwise the built-in lit vertex shader. Both get <see cref="Lighting"/>'s light limits as
+    /// <c>#define</c>s. The asset's path is <c>path?surface</c>, so the same file can also be a screen shader.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="InvalidDataException">The shader didn't compile.</exception>
+    /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
+    public Shader LoadSurface(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        EnsureWindow();
+        return new Shader(_assets.LoadNow<ShaderAsset>(path + ShaderLoader.SurfaceSuffix));
+    }
+
+    /// <summary>Starts loading a surface shader (see <see cref="LoadSurface"/>) in the background. Adds a reference. Surfaces use the default shader until it is loaded.</summary>
+    public Shader LoadSurfaceAsync(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return new Shader(_assets.Load<ShaderAsset>(path + ShaderLoader.SurfaceSuffix));
     }
 
     /// <summary>The shader's load state.</summary>
@@ -140,7 +216,7 @@ public sealed class Shaders
     /// <summary>Whether <paramref name="shader"/> is valid and compiled.</summary>
     public bool IsLoaded(Shader shader) => TryGetNative(shader.Id, out _);
 
-    /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>; the shader is freed when none are left.</summary>
+    /// <summary>Drops a reference added by a load; the shader is freed when none are left.</summary>
     public void Release(Shader shader)
     {
         if (shader.Id > 0) _assets.Release(shader.Id);
@@ -159,6 +235,12 @@ public sealed class Shaders
 
     /// <summary>Frees every shader. Called at shutdown, before the window closes.</summary>
     internal void UnloadAll() => _assets.UnloadAll<ShaderAsset>();
+
+    private void EnsureWindow()
+    {
+        if (!_window.IsOpen)
+            throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
+    }
 }
 
 /// <summary>

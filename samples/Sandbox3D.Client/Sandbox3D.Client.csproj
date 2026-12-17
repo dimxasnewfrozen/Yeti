@@ -11,5 +11,7 @@
   <ItemGroup>
     <!-- The animated robot (CC0, see assets/LICENSE.txt). -->
     <None Include="assets/robot.glb;assets/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M11: the toon surface shader used by CustomRendering.cs. -->
+    <None Include="assets/toon.frag" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -24,6 +24,9 @@ internal sealed class ParticlePool
     public Entity Owner;
     public long Stamp;
 
+    /// <summary>The most particles this pool may hold, whatever the emitter asks for (<see cref="Particles.MaxParticlesPerEmitter"/>).</summary>
+    public int Limit = Particles.DefaultMaxParticlesPerEmitter;
+
     public bool Playing, Started;
     public float Time, Accumulator;
     public readonly int[] Fired = new int[ParticleBursts.MaxBursts];
@@ -80,7 +83,10 @@ internal sealed class ParticlePool
 /// </remarks>
 public sealed class Particles
 {
-    private const int MaxParticlesLimit = 100_000;
+    /// <summary>The default for <see cref="MaxParticlesPerEmitter"/>: 100 000.</summary>
+    public const int DefaultMaxParticlesPerEmitter = 100_000;
+
+    private int _maxPerEmitter = DefaultMaxParticlesPerEmitter;
 
     private readonly Dictionary<int, ParticlePool> _byEntity = new();
     private readonly List<ParticlePool> _pools = [];
@@ -88,6 +94,22 @@ public sealed class Particles
     private long _frame;
 
     internal Particles() { }
+
+    /// <summary>
+    /// A safety cap on <see cref="ParticleEmitter.MaxParticles"/>: no emitter holds more live particles than this, whatever
+    /// its own setting. Defaults to 100 000. Applies to emitters as their state is (re)created.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
+    public int MaxParticlesPerEmitter
+    {
+        get => _maxPerEmitter;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxPerEmitter = value;
+            foreach (var pool in _pools) pool.Limit = value;
+        }
+    }
 
     /// <summary>The live particles of every emitter together.</summary>
     public int TotalCount
@@ -209,6 +231,7 @@ public sealed class Particles
     {
         var pool = _free.Count > 0 ? _free.Pop() : new ParticlePool();
         pool.Reset(entity);
+        pool.Limit = _maxPerEmitter;
         var seed = config.Seed != 0 ? (uint)config.Seed : (uint)entity.Id * 2654435761u;
         pool.Rng = seed == 0 ? 1u : seed;
         pool.Config = config;
@@ -383,7 +406,7 @@ public sealed class Particles
     private static void Spawn(ParticlePool pool, Vector3? at)
     {
         ref readonly var config = ref pool.Config;
-        var limit = Math.Clamp(config.MaxParticles, 0, MaxParticlesLimit);
+        var limit = Math.Clamp(config.MaxParticles, 0, pool.Limit);
         if (pool.Count >= limit) return;
         if (pool.Count == pool.Items.Length) Array.Resize(ref pool.Items, Math.Min(pool.Items.Length * 2, Math.Max(limit, 32)));
 

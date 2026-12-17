@@ -106,11 +106,17 @@ public enum CameraShadows
 }
 
 /// <summary>
-/// How a <see cref="MeshRenderer"/> surface looks under the built-in lighting shader.
+/// How a <see cref="MeshRenderer"/> surface looks: under the built-in lighting shader by default, or under a custom
+/// surface <see cref="Shader"/> with its own <see cref="Uniforms"/>.
 /// </summary>
 /// <remarks>
-/// <c>new Material()</c> is opaque white; <c>default(Material)</c> has a transparent black <see cref="Albedo"/> and draws
-/// nothing visible. Albedo alpha below 255 draws the object in the transparent pass (sorted back to front). Texture alpha alone does not: a textured material with an opaque albedo is drawn in the opaque pass, unsorted, so give it an albedo alpha of 254 or less when its texture has transparency.
+/// <para><c>new Material()</c> is opaque white; <c>default(Material)</c> has a transparent black <see cref="Albedo"/> and draws
+/// nothing visible. Albedo alpha below 255 draws the object in the transparent pass (sorted back to front). Texture alpha alone does not: a textured material with an opaque albedo is drawn in the opaque pass, unsorted, so give it an albedo alpha of 254 or less when its texture has transparency.</para>
+/// <para>A custom shader is a surface shader loaded with <see cref="Shaders.LoadSurface"/>; the engine still gives it the
+/// camera, lights, shadow map and fog (see <see cref="Lighting"/> for the uniform list), and <see cref="Albedo"/>,
+/// <see cref="Texture"/>, <see cref="Emissive"/> and <see cref="Unlit"/> still arrive as <c>colDiffuse</c>,
+/// <c>texture0</c>, <c>emissive</c> and <c>unlit</c>. A shader that isn't loaded (yet) draws with the default one. The
+/// shadow pass ignores it: casters are drawn with the engine's depth shader.</para>
 /// </remarks>
 public struct Material
 {
@@ -126,6 +132,15 @@ public struct Material
     /// <summary>Ignore lighting and draw the plain albedo (fog still applies).</summary>
     public bool Unlit;
 
+    /// <summary>
+    /// Optional surface shader (from <see cref="Shaders.LoadSurface"/>) used instead of the default lit shader
+    /// (<see cref="Lighting.Shader"/> or the built-in one). <c>default</c> means the default.
+    /// </summary>
+    public Shader Shader;
+
+    /// <summary>Extra named values for <see cref="Shader"/>: up to <see cref="MaterialUniforms.Capacity"/> floats, vectors, colors or textures.</summary>
+    public MaterialUniforms Uniforms;
+
     /// <summary>Creates an opaque white material.</summary>
     public Material() : this(Color.White) { }
 
@@ -134,6 +149,145 @@ public struct Material
     {
         Albedo = albedo;
         Texture = texture;
+    }
+}
+
+/// <summary>The type of a <see cref="MaterialUniform"/>, which decides the GLSL type it is uploaded as.</summary>
+public enum MaterialUniformKind : byte
+{
+    /// <summary>An empty slot.</summary>
+    None,
+    /// <summary><c>float</c>, from <see cref="MaterialUniform.Value"/>.X.</summary>
+    Float,
+    /// <summary><c>vec2</c>.</summary>
+    Vec2,
+    /// <summary><c>vec3</c>.</summary>
+    Vec3,
+    /// <summary><c>vec4</c> (a color is a <c>vec4</c> with channels 0..1).</summary>
+    Vec4,
+    /// <summary><c>int</c>, from <see cref="MaterialUniform.Value"/>.X.</summary>
+    Int,
+    /// <summary><c>sampler2D</c>, from <see cref="MaterialUniform.Texture"/>. Bound to texture units 1..4.</summary>
+    Texture,
+}
+
+/// <summary>One named shader value in <see cref="MaterialUniforms"/>.</summary>
+public struct MaterialUniform
+{
+    /// <summary>The GLSL uniform name. Null or empty marks an empty slot.</summary>
+    public string? Name;
+
+    /// <summary>The value's type.</summary>
+    public MaterialUniformKind Kind;
+
+    /// <summary>The value for numeric kinds (unused components are ignored).</summary>
+    public Vector4 Value;
+
+    /// <summary>The texture for <see cref="MaterialUniformKind.Texture"/>. A missing or loading texture binds the magenta checker.</summary>
+    public Texture Texture;
+}
+
+/// <summary>
+/// A fixed block of <see cref="Capacity"/> named uniforms for a custom material shader, so <see cref="Material"/> stays
+/// plain data that scenes can save. Fill it with the <c>Set</c> methods; setting a name again overwrites it.
+/// </summary>
+/// <remarks>
+/// Need more values? Pack them (four floats in one <c>vec4</c>, a lookup texture), or give the shader its own uniform
+/// buffer from a custom renderable (<see cref="Renderable3D"/>). Textures are bound to units 1..4 in slot order.
+/// </remarks>
+public struct MaterialUniforms
+{
+    /// <summary>The number of slots: 4.</summary>
+    public const int Capacity = 4;
+
+    /// <summary>Slot 0.</summary>
+    public MaterialUniform Uniform0;
+    /// <summary>Slot 1.</summary>
+    public MaterialUniform Uniform1;
+    /// <summary>Slot 2.</summary>
+    public MaterialUniform Uniform2;
+    /// <summary>Slot 3.</summary>
+    public MaterialUniform Uniform3;
+
+    /// <summary>Slot <paramref name="index"/> (0..3).</summary>
+    public readonly MaterialUniform this[int index] => index switch
+    {
+        0 => Uniform0,
+        1 => Uniform1,
+        2 => Uniform2,
+        3 => Uniform3,
+        _ => throw new ArgumentOutOfRangeException(nameof(index)),
+    };
+
+    /// <summary>Whether no slot is used.</summary>
+    public readonly bool IsEmpty => string.IsNullOrEmpty(Uniform0.Name) && string.IsNullOrEmpty(Uniform1.Name)
+                                    && string.IsNullOrEmpty(Uniform2.Name) && string.IsNullOrEmpty(Uniform3.Name);
+
+    /// <summary>Sets a <c>float</c> uniform.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, float value) => Put(name, MaterialUniformKind.Float, new Vector4(value, 0, 0, 0), default);
+
+    /// <summary>Sets a <c>vec2</c> uniform.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, Vector2 value) => Put(name, MaterialUniformKind.Vec2, new Vector4(value, 0, 0), default);
+
+    /// <summary>Sets a <c>vec3</c> uniform.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, Vector3 value) => Put(name, MaterialUniformKind.Vec3, new Vector4(value, 0), default);
+
+    /// <summary>Sets a <c>vec4</c> uniform.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, Vector4 value) => Put(name, MaterialUniformKind.Vec4, value, default);
+
+    /// <summary>Sets a <c>vec4</c> uniform to a color, each channel 0..1.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, Color value) =>
+        Put(name, MaterialUniformKind.Vec4, new Vector4(value.R, value.G, value.B, value.A) / 255f, default);
+
+    /// <summary>Sets an <c>int</c> uniform.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, int value) => Put(name, MaterialUniformKind.Int, new Vector4(value, 0, 0, 0), default);
+
+    /// <summary>Sets a <c>sampler2D</c> uniform.</summary>
+    /// <exception cref="InvalidOperationException">All slots hold other names.</exception>
+    public void Set(string name, Texture value) => Put(name, MaterialUniformKind.Texture, default, value);
+
+    /// <summary>Empties the slot holding <paramref name="name"/>, if any.</summary>
+    public void Remove(string name)
+    {
+        for (var i = 0; i < Capacity; i++)
+            if (string.Equals(Slot(i).Name, name, StringComparison.Ordinal)) Slot(i) = default;
+    }
+
+    private void Put(string name, MaterialUniformKind kind, Vector4 value, Texture texture)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var free = -1;
+        for (var i = 0; i < Capacity; i++)
+        {
+            ref var slot = ref Slot(i);
+            if (string.Equals(slot.Name, name, StringComparison.Ordinal))
+            {
+                free = i;
+                break;
+            }
+            if (free < 0 && string.IsNullOrEmpty(slot.Name)) free = i;
+        }
+        if (free < 0)
+            throw new InvalidOperationException($"A material has only {Capacity} uniform slots; '{name}' doesn't fit. Pack values into a vec4 or a texture.");
+        Slot(free) = new MaterialUniform { Name = name, Kind = kind, Value = value, Texture = texture };
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnscopedRef]
+    private ref MaterialUniform Slot(int i)
+    {
+        switch (i)
+        {
+            case 0: return ref Uniform0;
+            case 1: return ref Uniform1;
+            case 2: return ref Uniform2;
+            default: return ref Uniform3;
+        }
     }
 }
 
@@ -189,6 +343,16 @@ public struct ModelRenderer : IComponent
     /// <summary>Whether shadows darken the model. On by default.</summary>
     public bool ReceiveShadows;
 
+    /// <summary>
+    /// Optional surface shader (from <see cref="Shaders.LoadSurface"/>) for every mesh of the model. <c>default</c>
+    /// keeps each material's own shader if the model file brought one, else uses the default lit shader
+    /// (<see cref="Lighting.Shader"/> or the built-in one).
+    /// </summary>
+    public Shader Shader;
+
+    /// <summary>Extra named values for <see cref="Shader"/> (see <see cref="MaterialUniforms"/>).</summary>
+    public MaterialUniforms Uniforms;
+
     /// <summary>Creates a model renderer with no model and a white tint, casting and receiving shadows.</summary>
     public ModelRenderer() : this(default, Color.White) { }
 
@@ -207,7 +371,7 @@ public struct ModelRenderer : IComponent
 
 /// <summary>
 /// A light shining in one direction everywhere, like the sun. Its direction is the entity's forward axis (local -Z) from
-/// its <c>Transform3D</c>; position doesn't matter. Up to 4 are used.
+/// its <c>Transform3D</c>; position doesn't matter. Up to <see cref="Lighting.MaxDirectionalLights"/> (4 by default) are used.
 /// </summary>
 public struct DirectionalLight : IComponent
 {
@@ -219,7 +383,8 @@ public struct DirectionalLight : IComponent
 
     /// <summary>
     /// Whether this light casts shadows (shadow mapping, tuned by <see cref="Lighting.Shadows"/>). Only one light casts:
-    /// the first one found with this set. Off by default.
+    /// the first one found with this set (D-030: one shadow map per camera, no cascades); point and spot lights never
+    /// cast. Off by default.
     /// </summary>
     public bool CastShadows;
 
@@ -233,8 +398,9 @@ public struct DirectionalLight : IComponent
 }
 
 /// <summary>
-/// A light at the entity's position, fading smoothly to zero at <see cref="Range"/>. At most 8 point lights affect a
-/// camera: those in view, preferring bright and near ones.
+/// A light at the entity's position, fading smoothly to zero at <see cref="Range"/>. At most
+/// <see cref="Lighting.MaxPointLights"/> (8 by default) affect a camera: those in view, preferring bright and near ones.
+/// Casts no shadows.
 /// </summary>
 public struct PointLight : IComponent
 {
@@ -253,6 +419,40 @@ public struct PointLight : IComponent
         Color = color;
         Intensity = intensity;
         Range = range;
+    }
+}
+
+/// <summary>
+/// A cone of light from the entity's position along its forward axis (local -Z), like a flashlight or a stage light:
+/// full brightness inside <see cref="InnerAngle"/>, fading to nothing at <see cref="OuterAngle"/>, and with distance to
+/// zero at <see cref="Range"/>. At most <see cref="Lighting.MaxSpotLights"/> (4 by default) affect a camera: those in
+/// view, preferring bright and near ones. Casts no shadows.
+/// </summary>
+public struct SpotLight : IComponent
+{
+    /// <summary>Light color.</summary>
+    public Color Color;
+
+    /// <summary>Brightness multiplier at the light's center.</summary>
+    public float Intensity;
+
+    /// <summary>Distance in meters at which the light reaches zero.</summary>
+    public float Range;
+
+    /// <summary>Angle in degrees between the axis and the edge of the fully lit core, 0..<see cref="OuterAngle"/>.</summary>
+    public float InnerAngle;
+
+    /// <summary>Angle in degrees between the axis and the edge of the cone, where the light reaches zero; up to 89.</summary>
+    public float OuterAngle;
+
+    /// <summary>Creates a spot light. The angles are half-angles from the axis, in degrees.</summary>
+    public SpotLight(Color color, float intensity = 1f, float range = 10f, float innerAngle = 20f, float outerAngle = 30f)
+    {
+        Color = color;
+        Intensity = intensity;
+        Range = range;
+        InnerAngle = innerAngle;
+        OuterAngle = outerAngle;
     }
 }
 
@@ -297,14 +497,48 @@ public struct Fog
 }
 
 /// <summary>
-/// Scene-wide lighting settings for the built-in 3D shader. A resource added by <see cref="Client.ClientPlugin"/>.
+/// Scene-wide lighting settings for the 3D shaders. A resource added by <see cref="Client.ClientPlugin"/>.
 /// </summary>
 /// <remarks>
-/// Lights themselves are entities (<see cref="DirectionalLight"/>, <see cref="PointLight"/>). One directional light can
-/// cast shadows (<see cref="DirectionalLight.CastShadows"/>), configured by <see cref="Shadows"/>.
+/// <para>Lights themselves are entities (<see cref="DirectionalLight"/>, <see cref="PointLight"/>, <see cref="SpotLight"/>).
+/// One directional light can cast shadows (<see cref="DirectionalLight.CastShadows"/>), configured by <see cref="Shadows"/>;
+/// point and spot lights don't (D-030).</para>
+/// <para><b>Light limits.</b> <see cref="MaxDirectionalLights"/>, <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>
+/// size the shader's light arrays. They are compiled into every 3D surface shader as <c>#define MAX_DIRECTIONAL</c>,
+/// <c>MAX_POINT</c> and <c>MAX_SPOT</c> (inserted after the <c>#version</c> line), so set them while building the app;
+/// they are fixed once the renderer starts. Higher limits cost every lit pixel more.</para>
+/// <para><b>Custom lit shaders.</b> <see cref="Shader"/> replaces the built-in lit shader for every surface without its
+/// own (<see cref="Material.Shader"/>, <see cref="ModelRenderer.Shader"/>). Load it with <see cref="Shaders.LoadSurface"/>:
+/// a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in <c>.vert</c> (otherwise the
+/// built-in one is used). The engine provides, by these names (declare the ones you use; others are skipped):</para>
+/// <list type="bullet">
+/// <item>Attributes (raylib's names): <c>vertexPosition</c>, <c>vertexTexCoord</c>, <c>vertexNormal</c>, <c>vertexColor</c>,
+/// <c>vertexTangent</c>, <c>vertexTexCoord2</c>.</item>
+/// <item>Matrices: <c>mvp</c>, <c>matModel</c>, <c>matNormal</c>, <c>matView</c>, <c>matProjection</c>. The built-in
+/// vertex shader passes <c>fragPosition</c> (world), <c>fragTexCoord</c>, <c>fragColor</c> and <c>fragNormal</c> (world).</item>
+/// <item>Surface: <c>sampler2D texture0</c> (<see cref="Material.Texture"/>, white if none), <c>vec4 colDiffuse</c>
+/// (<see cref="Material.Albedo"/> or the model color times the tint), <c>float emissive</c>, <c>int unlit</c>,
+/// <c>int receiveShadows</c>, plus the material's <see cref="MaterialUniforms"/>.</item>
+/// <item>Camera: <c>vec3 viewPos</c>, <c>float time</c> (scaled seconds, <see cref="Time.Elapsed"/>), <c>int flipFacing</c>
+/// (1 when drawing off-screen, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
+/// <item>Lights: <c>vec3 ambient</c>; <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
+/// the light travels), <c>vec3 dirColor[]</c> (color times intensity); <c>int pointCount</c>, <c>vec3 pointPosition[MAX_POINT]</c>,
+/// <c>vec3 pointColor[]</c>, <c>float pointRange[]</c>; <c>int spotCount</c>, <c>vec3 spotPosition[MAX_SPOT]</c>,
+/// <c>vec3 spotDirection[]</c> (the direction it shines), <c>vec3 spotColor[]</c>, <c>float spotRange[]</c>,
+/// <c>vec2 spotCone[]</c> (cosines of the inner and outer half-angles).</item>
+/// <item>Fog: <c>int fogEnabled</c>, <c>vec3 fogColor</c>, <c>float fogStart</c>, <c>float fogEnd</c>.</item>
+/// <item>Shadows: <c>int shadowLight</c> (index into the directional arrays, -1 for none), <c>sampler2D shadowMap</c>
+/// (unit 14, depth in <c>.r</c>), <c>mat4 lightVP</c>, <c>float shadowTexel</c>, <c>shadowDepthBias</c>,
+/// <c>shadowNormalBias</c>, <c>shadowStrength</c>, <c>shadowDistance</c>, <c>int shadowKernel</c>.</item>
+/// <item><c>#define YETI_SURFACE 1</c> and the three light limits.</item>
+/// </list>
+/// <para>The built-in <c>lit.frag</c> (embedded in Yeti.Client, <c>Graphics/Shaders</c>) is the reference implementation
+/// to copy from. Write <c>finalColor</c> (<c>out vec4</c>).</para>
 /// </remarks>
 public sealed class Lighting
 {
+    private int _maxDirectional = 4, _maxPoint = 8, _maxSpot = 4;
+
     /// <summary>Directional shadow settings (distance, resolution, biases, strength, softness).</summary>
     public ShadowSettings Shadows { get; set; } = new();
 
@@ -315,13 +549,63 @@ public sealed class Lighting
     public Fog? Fog { get; set; }
 
     /// <summary>
-    /// Whether to light the scene with <see cref="DefaultLightDirection"/> when there is no <see cref="DirectionalLight"/>
-    /// and no <see cref="PointLight"/> entity, so meshes are visible without any setup. Defaults to true.
+    /// Whether to light the scene with <see cref="DefaultLightDirection"/> when there is no <see cref="DirectionalLight"/>,
+    /// <see cref="PointLight"/> or <see cref="SpotLight"/> entity, so meshes are visible without any setup. Defaults to true.
     /// </summary>
     public bool UseDefaultLight { get; set; } = true;
 
     /// <summary>The direction the default light shines in (it need not be normalized). Defaults to down, forward and to the right.</summary>
     public Vector3 DefaultLightDirection { get; set; } = new(-0.4f, -1f, -0.6f);
+
+    /// <summary>
+    /// A surface shader (from <see cref="Shaders.LoadSurface"/>) that replaces the built-in lit shader for every mesh and
+    /// model without a shader of its own. <c>default</c> (the default) uses the built-in one, as does a shader that isn't
+    /// loaded. See the remarks for what the engine provides to it. Can change at any time.
+    /// </summary>
+    public Shader Shader { get; set; }
+
+    /// <summary>How many <see cref="DirectionalLight"/>s are used at most, 1..16. Defaults to 4. Set while building the app.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 1..16.</exception>
+    /// <exception cref="InvalidOperationException">The renderer has started.</exception>
+    public int MaxDirectionalLights
+    {
+        get => _maxDirectional;
+        set => _maxDirectional = CheckLimit(value, 1, nameof(MaxDirectionalLights));
+    }
+
+    /// <summary>How many <see cref="PointLight"/>s light each camera at most, 0..64. Defaults to 8. Set while building the app.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64.</exception>
+    /// <exception cref="InvalidOperationException">The renderer has started.</exception>
+    public int MaxPointLights
+    {
+        get => _maxPoint;
+        set => _maxPoint = CheckLimit(value, 0, nameof(MaxPointLights), 64);
+    }
+
+    /// <summary>How many <see cref="SpotLight"/>s light each camera at most, 0..64. Defaults to 4. Set while building the app.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64.</exception>
+    /// <exception cref="InvalidOperationException">The renderer has started.</exception>
+    public int MaxSpotLights
+    {
+        get => _maxSpot;
+        set => _maxSpot = CheckLimit(value, 0, nameof(MaxSpotLights), 64);
+    }
+
+    /// <summary>Set when the renderer starts: the limits are compiled into the shaders from then on.</summary>
+    internal bool LimitsFrozen { get; set; }
+
+    /// <summary>The <c>#define</c> lines every 3D surface shader is compiled with.</summary>
+    internal string Defines =>
+        $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {Math.Max(1, _maxDirectional)}\n#define MAX_POINT {Math.Max(1, _maxPoint)}\n#define MAX_SPOT {Math.Max(1, _maxSpot)}\n";
+
+    private int CheckLimit(int value, int min, string name, int max = 16)
+    {
+        if (LimitsFrozen)
+            throw new InvalidOperationException($"Lighting.{name} is compiled into the 3D shaders; set it while building the app, before it starts.");
+        ArgumentOutOfRangeException.ThrowIfLessThan(value, min, name);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(value, max, name);
+        return value;
+    }
 }
 
 /// <summary>

@@ -451,6 +451,8 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         public int Entity;
         public Color Tint;
         public bool ReceiveShadows;
+        public Shader Shader;
+        public MaterialUniforms Uniforms;
     }
 
     private Models _models = null!;
@@ -493,6 +495,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Entity = entity, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
+            Shader = r.Shader, Uniforms = r.Uniforms,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)id & 0xFFFFF) << 36), r.Tint.A < 255,
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
@@ -504,24 +507,9 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
-            _shader.SetSurface(0f, false, p.ReceiveShadows);
-            var model = asset.Native;
             var instance = _animators.Find(p.Entity, asset);
-            var meshes = instance != null ? instance.Model.Meshes : model.Meshes;
-            for (var i = 0; i < model.MeshCount; i++)
-            {
-                var index = model.MeshMaterial != null ? model.MeshMaterial[i] : 0;
-                if ((uint)index >= (uint)model.MaterialCount) index = 0;
-                var material = model.Materials[index];
-                material.Shader = _shader.Shader;
-                ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
-                var original = map.Color;
-                map.Color = new Raylib_cs.Color(
-                    (byte)(original.R * p.Tint.R / 255), (byte)(original.G * p.Tint.G / 255),
-                    (byte)(original.B * p.Tint.B / 255), (byte)(original.A * p.Tint.A / 255));
-                Raylib.DrawMesh(meshes[i], material, p.Transform);
-                map.Color = original;
-            }
+            var meshes = instance != null ? instance.Model.Meshes : asset.Native.Meshes;
+            ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
         }
     }
 

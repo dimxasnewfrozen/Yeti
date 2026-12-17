@@ -158,8 +158,15 @@ public sealed class Textures
     {
         _window = window;
         _assets = assets;
-        assets.Register(new TextureLoader(window, key => _filters.GetValueOrDefault(key)));
+        assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter));
     }
+
+    /// <summary>
+    /// The filter loaded textures start with, unless <see cref="SetFilter"/> chose one for that file:
+    /// <see cref="TextureFilter.Point"/> by default (crisp pixel art); <see cref="TextureFilter.Bilinear"/> suits
+    /// smooth, scaled art. Applies to textures loaded (or reloaded) after it is set. Created textures start Point.
+    /// </summary>
+    public TextureFilter DefaultFilter { get; set; } = TextureFilter.Point;
 
     /// <summary>The number of textures currently loaded, including created ones.</summary>
     public int Count
@@ -252,15 +259,14 @@ public sealed class Textures
     }
 
     /// <summary>
-    /// Sets how <paramref name="texture"/> is sampled. Textures start with <see cref="TextureFilter.Point"/>. For a
+    /// Sets how <paramref name="texture"/> is sampled. Loaded textures start with <see cref="DefaultFilter"/>. For a
     /// loaded texture the setting is kept for later reloads, and applies once an async load finishes.
     /// </summary>
     public void SetFilter(Texture texture, TextureFilter filter)
     {
         if (texture.Id > 0 && _assets.GetPath(texture.Id) is { } key)
         {
-            if (filter == TextureFilter.Point) _filters.Remove(key);
-            else _filters[key] = filter;
+            _filters[key] = filter;
         }
         var native = Native(texture.Id);
         if (native.Id != 0) ApplyFilter(native, filter);
