@@ -157,7 +157,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [x] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit D-034, built D-035)
 - [x] Review pass (3 important, 4 medium, all fixed)
 
-## M11: Extensibility ✅ (branch `m11-extensibility`, awaiting merge approval; D-034)
+## M11: Extensibility ✅ (merged; D-034)
 - [x] Fonts: any codepoints/ranges (localization)
 - [x] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
 - [x] Public custom renderable kinds and per-camera render pass hooks
