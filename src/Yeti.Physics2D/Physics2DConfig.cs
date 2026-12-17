@@ -18,4 +18,47 @@ public sealed class Physics2DConfig
 
     /// <summary>Solver sub-steps per fixed step. Must be at least 1. Defaults to 4.</summary>
     public int SubSteps { get; set; } = 4;
+
+    /// <summary>Whether resting bodies may fall asleep (stop simulating until touched). Defaults to true.</summary>
+    public bool EnableSleep { get; set; } = true;
+
+    /// <summary>
+    /// Whether dynamic bodies use continuous collision against static ones, so fast bodies don't tunnel through walls.
+    /// Defaults to true. (<see cref="RigidBody2D.Bullet"/> adds it against dynamic bodies.)
+    /// </summary>
+    public bool EnableContinuous { get; set; } = true;
+
+    /// <summary>How friction values of two colliders combine. Defaults to <see cref="CombineMode2D.GeometricMean"/>.</summary>
+    public CombineMode2D FrictionCombine { get; set; } = CombineMode2D.GeometricMean;
+
+    /// <summary>How restitution values of two colliders combine. Defaults to <see cref="CombineMode2D.Maximum"/>.</summary>
+    public CombineMode2D RestitutionCombine { get; set; } = CombineMode2D.Maximum;
+
+    /// <summary>
+    /// Contact stiffness in Hz: higher resolves overlap faster but can jitter. Must be positive. Defaults to 30.
+    /// </summary>
+    public float ContactHertz { get; set; } = 30f;
+
+    /// <summary>Contact damping ratio (how bouncy overlap recovery is). Must be non-negative. Defaults to 10.</summary>
+    public float ContactDampingRatio { get; set; } = 10f;
+
+    /// <summary>
+    /// The most speed, in px/s, at which overlapping bodies are pushed apart. Null (the default) uses 3 m/s
+    /// (3 × <see cref="PixelsPerMeter"/> px/s).
+    /// </summary>
+    public float? ContactPushSpeed { get; set; }
+
+    /// <summary>
+    /// Impacts slower than this (px/s) don't bounce, whatever the restitution. Null (the default) uses 1 m/s
+    /// (<see cref="PixelsPerMeter"/> px/s).
+    /// </summary>
+    public float? RestitutionThreshold { get; set; }
+
+    /// <summary>
+    /// A safety cap on body speed, in px/s. Null (the default) uses 400 m/s (400 × <see cref="PixelsPerMeter"/> px/s);
+    /// raise it for very fast projectiles.
+    /// </summary>
+    public float? MaxLinearSpeed { get; set; }
+
+    internal Physics2DConfig Copy() => (Physics2DConfig)MemberwiseClone();
 }

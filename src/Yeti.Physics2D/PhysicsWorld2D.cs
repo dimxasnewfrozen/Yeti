@@ -37,12 +37,13 @@ namespace Yeti.Physics2D;
 /// three components.
 /// </para>
 /// </remarks>
-public sealed class PhysicsWorld2D : IDisposable
+public sealed partial class PhysicsWorld2D : IDisposable
 {
     private const float MinExtent = 0.001f; // meters; Box2D asserts on degenerate shapes
 
     private static readonly b2CastResultFcn s_rayFcn = RayCallback;
     private static readonly b2OverlapResultFcn s_overlapFcn = OverlapCallback;
+    private static readonly b2CustomFilterFcn s_filterFcn = FilterCallback;
 
     private readonly World _world;
     private readonly Query<RigidBody2D, Collider2D, Transform2D> _query;
@@ -51,7 +52,9 @@ public sealed class PhysicsWorld2D : IDisposable
     private readonly float _mpp;
     private readonly int _subSteps;
     private B2WorldId _worldId;
+    private B2BodyId _ground; // a shapeless static body at the origin: the "world" side of joints
     private bool _disposed;
+    private ContactFilter2D? _contactFilter;
 
     private BodyRecord[] _records = new BodyRecord[64];
     private int _recordCount;
@@ -91,10 +94,48 @@ public sealed class PhysicsWorld2D : IDisposable
         _mpp = 1f / _ppm;
         _subSteps = config.SubSteps;
         _query = world.Query<RigidBody2D, Collider2D, Transform2D>();
+        _jointQuery = world.Query<Joint2D>();
 
         var def = b2DefaultWorldDef();
         def.gravity = ToMeters(config.Gravity);
+        def.enableSleep = config.EnableSleep;
+        def.enableContinuous = config.EnableContinuous;
+        def.contactHertz = config.ContactHertz;
+        def.contactDampingRatio = config.ContactDampingRatio;
+        if (config.ContactPushSpeed is { } push) def.contactSpeed = push * _mpp;
+        if (config.RestitutionThreshold is { } rt) def.restitutionThreshold = rt * _mpp;
+        if (config.MaxLinearSpeed is { } maxSpeed) def.maximumLinearSpeed = maxSpeed * _mpp;
+        // Box2D's defaults are geometric mean and maximum; skip the callback for those.
+        var friction = config.FrictionCombine;
+        if (friction != CombineMode2D.GeometricMean)
+            def.frictionCallback = (a, _, b, _) => Combine(friction, a, b);
+        var restitution = config.RestitutionCombine;
+        if (restitution != CombineMode2D.Maximum)
+            def.restitutionCallback = (a, _, b, _) => Combine(restitution, a, b);
         _worldId = b2CreateWorld(def);
+        var ground = b2DefaultBodyDef();
+        ground.type = B2BodyType.b2_staticBody;
+        _ground = b2CreateBody(_worldId, ground);
+    }
+
+    /// <summary>
+    /// An extra test for whether two solid colliders may collide, run after their category and mask allow it; null
+    /// (the default) allows every such pair. Use it for rules masks can't express (same team, one-way platforms decided
+    /// per pair, ...).
+    /// </summary>
+    /// <remarks>
+    /// It is asked when a pair's bounding boxes start to overlap, and the answer holds until they separate, so return a
+    /// stable answer, and don't change the world from it. Triggers aren't filtered. Allocation-free as long as the
+    /// delegate is.
+    /// </remarks>
+    public ContactFilter2D? ContactFilter
+    {
+        get => _contactFilter;
+        set
+        {
+            _contactFilter = value;
+            b2World_SetCustomFilterCallback(WorldId, value == null ? null! : s_filterFcn, this);
+        }
     }
 
     /// <summary>World gravity in px/s², +Y down.</summary>
@@ -256,6 +297,8 @@ public sealed class PhysicsWorld2D : IDisposable
         _recordByEntityId.Clear();
         _entityByShape.Clear();
         _retiredShapes.Clear();
+        _jointCount = 0;
+        _jointByEntityId.Clear();
     }
 
     // ---------------------------------------------------------------- step
@@ -279,6 +322,7 @@ public sealed class PhysicsWorld2D : IDisposable
         }
 
         // 5: events.
+        CheckJointBreaks();
         CollectEvents();
         for (var i = 0; i < _retiredShapes.Count; i++)
             _entityByShape.Remove(_retiredShapes[i]);
@@ -329,6 +373,9 @@ public sealed class PhysicsWorld2D : IDisposable
             if (_records[i].Stamp != _stamp)
                 RemoveRecordAt(i);
         }
+
+        // 1c: joints, now that their bodies exist.
+        SyncJoints();
     }
 
     private int FindRecord(Entity entity)
@@ -448,6 +495,7 @@ public sealed class PhysicsWorld2D : IDisposable
         def.isSensor = col.IsTrigger;
         def.enableSensorEvents = true;
         def.enableContactEvents = true;
+        def.enableCustomFiltering = true; // only consulted while a ContactFilter is set
         def.filter.categoryBits = col.Category;
         def.filter.maskBits = col.Mask;
         def.userData = B2UserData.Signed(entity.Id);
@@ -628,6 +676,16 @@ public sealed class PhysicsWorld2D : IDisposable
         return true;
     }
 
+    private static bool FilterCallback(B2ShapeId shapeA, B2ShapeId shapeB, object context)
+    {
+        var self = (PhysicsWorld2D)context;
+        var filter = self._contactFilter;
+        if (filter == null || !self._entityByShape.TryGetValue(ShapeKey(shapeA), out var a)
+            || !self._entityByShape.TryGetValue(ShapeKey(shapeB), out var b))
+            return true;
+        return filter(a, b);
+    }
+
     private static float RayCallback(B2ShapeId shapeId, B2Vec2 point, B2Vec2 normal, float fraction, object context)
     {
         if (b2Shape_IsSensor(shapeId))
@@ -660,6 +718,15 @@ public sealed class PhysicsWorld2D : IDisposable
     private B2Vec2 ToMeters(Vector2 px) => new(px.X * _mpp, px.Y * _mpp);
 
     private Vector2 ToPixels(B2Vec2 m) => new(m.X * _ppm, m.Y * _ppm);
+
+    private static float Combine(CombineMode2D mode, float a, float b) => mode switch
+    {
+        CombineMode2D.Average => (a + b) * 0.5f,
+        CombineMode2D.Minimum => MathF.Min(a, b),
+        CombineMode2D.Maximum => MathF.Max(a, b),
+        CombineMode2D.Multiply => a * b,
+        _ => MathF.Sqrt(MathF.Max(a, 0f) * MathF.Max(b, 0f)),
+    };
 
     private static float WrapPi(float a) => MathF.IEEERemainder(a, MathF.Tau);
 

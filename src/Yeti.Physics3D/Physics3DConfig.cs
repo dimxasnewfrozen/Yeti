@@ -24,4 +24,52 @@ public sealed class Physics3DConfig
 
     /// <summary>Whether resting bodies may fall asleep (stop simulating until touched). Defaults to true.</summary>
     public bool EnableSleep { get; set; } = true;
+
+    /// <summary>
+    /// How slow a body must move to start falling asleep (a squared-speed-like energy measure, see BepuPhysics). Must be
+    /// non-negative. Defaults to 0.01. Only used with <see cref="EnableSleep"/>.
+    /// </summary>
+    public float SleepThreshold { get; set; } = 0.01f;
+
+    /// <summary>
+    /// Solver velocity iterations per sub-step. Must be at least 1. Defaults to 2; raise it (or <see cref="SubSteps"/>)
+    /// for tall stacks and long joint chains.
+    /// </summary>
+    public int SolverIterations { get; set; } = 2;
+
+    /// <summary>How friction values of two colliders combine. Defaults to <see cref="CombineMode3D.GeometricMean"/>.</summary>
+    public CombineMode3D FrictionCombine { get; set; } = CombineMode3D.GeometricMean;
+
+    /// <summary>How restitution values of two colliders combine. Defaults to <see cref="CombineMode3D.Maximum"/>.</summary>
+    public CombineMode3D RestitutionCombine { get; set; } = CombineMode3D.Maximum;
+
+    /// <summary>Contact stiffness in Hz. Must be positive. Defaults to 30.</summary>
+    public float ContactFrequency { get; set; } = 30f;
+
+    /// <summary>Contact damping ratio for non-bouncy pairs. Must be non-negative. Defaults to 1.</summary>
+    public float ContactDampingRatio { get; set; } = 1f;
+
+    /// <summary>The most speed (m/s) at which overlapping non-bouncy bodies are pushed apart. Must be positive. Defaults to 2.</summary>
+    public float MaxRecoveryVelocity { get; set; } = 2f;
+
+    /// <summary>
+    /// A solid pair reports <see cref="CollisionEvents3D.Begin"/> once its gap drops to this many meters. Must be
+    /// non-negative. Defaults to 0.005.
+    /// </summary>
+    public float ContactBeginDistance { get; set; } = 0.005f;
+
+    /// <summary>
+    /// A touching solid pair reports <see cref="CollisionEvents3D.End"/> once its gap exceeds this many meters; the
+    /// hysteresis stops a settling body from flickering End/Begin. Must be at least
+    /// <see cref="ContactBeginDistance"/>. Defaults to 0.05.
+    /// </summary>
+    public float ContactEndDistance { get; set; } = 0.05f;
+
+    /// <summary>Joint stiffness in Hz (how rigidly joints hold). Must be positive. Defaults to 30.</summary>
+    public float JointFrequency { get; set; } = 30f;
+
+    /// <summary>Joint damping ratio. Must be non-negative. Defaults to 1.</summary>
+    public float JointDampingRatio { get; set; } = 1f;
+
+    internal Physics3DConfig Copy() => (Physics3DConfig)MemberwiseClone();
 }

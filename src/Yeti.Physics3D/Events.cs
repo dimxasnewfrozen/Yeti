@@ -83,6 +83,7 @@ public sealed class CollisionEvents3D
     internal readonly EventBuffer<ContactEvent3D> EndBuffer = new();
     internal readonly EventBuffer<TriggerEvent3D> EnterBuffer = new();
     internal readonly EventBuffer<TriggerEvent3D> ExitBuffer = new();
+    internal readonly EventBuffer<JointBrokenEvent3D> JointBrokenBuffer = new();
 
     internal CollisionEvents3D() { }
 
@@ -98,12 +99,19 @@ public sealed class CollisionEvents3D
     /// <summary>Colliders that stopped overlapping a trigger this step (or were destroyed while inside).</summary>
     public ReadOnlySpan<TriggerEvent3D> TriggerExit => ExitBuffer.Span;
 
+    /// <summary>
+    /// Joints that broke this step (<see cref="Joint3D.BreakForce"/>/<see cref="Joint3D.BreakTorque"/> exceeded) or lost
+    /// one of their bodies. Each break is reported once.
+    /// </summary>
+    public ReadOnlySpan<JointBrokenEvent3D> JointBroken => JointBrokenBuffer.Span;
+
     internal void Clear()
     {
         BeginBuffer.Clear();
         EndBuffer.Clear();
         EnterBuffer.Clear();
         ExitBuffer.Clear();
+        JointBrokenBuffer.Clear();
     }
 }
 
