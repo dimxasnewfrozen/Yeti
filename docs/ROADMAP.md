@@ -182,17 +182,17 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [x] **Project hub:** `YetiEditor.exe` (Windows and Linux) with New project (**2D**, **3D** or **networked** template), Open and Recent; also available as `dotnet new yeti-2d/3d/net`
 - [x] **Game project layout:** a gameplay library (`<Game>.Shared`) plus thin `.Client`/`.Server` runners and a `yeti.project.json`
 - [x] **Fast iteration:** Ctrl+R builds the gameplay project and restarts the editor process (about 3.7 s), keeping world state; build errors show in the editor and stop the restart (D-045)
-- [ ] **Authored vs runtime entities:** only authored entities are saved. Entities created by code are marked and skipped.
+- [x] **Authored vs runtime entities:** only authored entities are saved. Entities created by code are marked and skipped.
 - [x] **Scripts** (Stride-style, D-037): `Script` classes with `OnStart`, `OnUpdate`, `OnFixedUpdate`, `OnDestroy`, collision callbacks and coroutines. Their fields show in the inspector and are saved, and they survive reloads.
 - [x] **Typed data assets** (Unreal/Unity-style): game-defined data types stored as JSON assets, edited in the inspector and referenced by handle
 - [x] **Linked nested scenes** (Godot-style, D-043): an instance of a scene updates when its source changes. There are no per-instance overrides; "make local copy" unlinks one.
-- [ ] **Authoring:** a searchable add-component menu (engine and game components), material and shader assignment, post-process editing, asset preview
-- [ ] **Tilemap painting** in the editor (tile layers, a solid layer, object placement), with Tiled import kept
-- [ ] **Safe asset renames:** renaming or moving an asset in the asset browser rewrites references in scenes, prefabs and data assets
-- [ ] **Play mode:** "keep changes" on a selected entity or component when stopping
-- [ ] **Multiplayer play:** one click starts a headless server plus N clients from the editor
+- [x] **Authoring:** a searchable add-component menu (engine and game components), material and shader assignment, post-process editing, asset preview
+- [x] **Tilemap painting** in the editor (tile layers, a solid layer, object placement), with Tiled import kept
+- [x] **Safe asset renames:** renaming or moving an asset in the asset browser rewrites references in scenes, prefabs and data assets
+- [x] **Play mode:** "keep changes" on a selected entity or component when stopping
+- [x] **Multiplayer play:** one click starts a headless server plus N clients from the editor
 - [x] **Diff-friendly scenes:** stable entity ids, stable key order, one component per line
-- [ ] **Samples reworked to be editor-authored:** Platformer's player, goal, planks and torches become prefabs placed in scenes, proving the workflow
+- [x] **Samples reworked to be editor-authored:** Platformer's player, goal, planks and torches become prefabs placed in scenes, proving the workflow
 
 ## M13: Shipping
 - One-command publish of client and server builds per OS, optional zip asset packs, a Docker server image

@@ -24,7 +24,7 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
 | `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication with optional quantization, interpolation, opt-in **client-side prediction**, **host mode** (listen server), per-client relevance, pluggable transports (UDP default); optional **secure connections** (connect tokens, encrypted sessions) | ✅ |
 | `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models, lighting (directional, point, spot) and shadows; custom surface shaders and render passes; render targets and post-processing (bloom, tone mapping, color grading); particles; skeletal animation (glTF); debug `Draw`; **game UI** (layout, widgets, gamepad navigation); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
-| `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, undo/redo, play/stop, scene open/save, asset browser; extension API for game panels, inspectors, menus and gizmos | ❌ |
+| `Yeti.Editor` | editor panels used by `YetiEditor` and the in-game editor (Debug builds, **F2**): tile map painting, scripts, data assets, linked prefabs, add-component menu, asset previews, hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, undo/redo, play/stop, scene open/save, asset browser; extension API for game panels, inspectors, menus and gizmos | ❌ |
 
 ## Hello Yeti
 
@@ -67,11 +67,22 @@ To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and an
 | Sample | Shows |
 |---|---|
 | `samples/Bounce.*` | ECS basics, hierarchy (orbiting moons), input actions, pause, time scale and step; **networked mode**: a dedicated server plus clients that each steer a predicted player ball (`--connect host`, `--latency ms`), or host and play in one app (`--host`) |
-| `samples/Platformer.*` | **a small complete game**: main menu, two levels with fade transitions, music and sound effects, pause and settings menus, save/continue, Tiled maps, 2D physics, sprites, particles, tweens and coroutines |
+| `samples/Platformer.*` | **a small complete game**: main menu, two levels with fade transitions, music and sound effects, pause and settings menus, save/continue, **editor-authored levels** (tile maps, linked prefabs, scripts), 2D physics, sprites, particles, tweens and coroutines |
 | `samples/LoginService` | sample login service that issues connect tokens for secured servers (`Bounce.Server --key`, `Bounce.Client --login`) |
 | `samples/Sandbox3D.*` | 3D rendering, lighting and shadows, bloom and tone mapping (F6/F7), a render-target minimap, particles, an animated glTF robot (F8), BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9) |
 
 Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server`.
+
+## Make a game
+
+```sh
+dotnet run --project src/Yeti.EditorApp     # YetiEditor: New Project -> 2D, 3D or networked template
+# or, from the command line:
+dotnet new install templates/               # once
+dotnet new yeti-2d -n MyGame                # also yeti-3d, yeti-net
+```
+
+See [templates/README.md](templates/README.md) and [src/Yeti.EditorApp/README.md](src/Yeti.EditorApp/README.md).
 
 ## Build and run
 

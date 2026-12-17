@@ -539,3 +539,22 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - The game and the editor must use the same Yeti version.
   - Undo history and the selection don't survive a reload.
   - In-process reload would need a Friflo schema-reset API upstream.
+
+**D-046: Built-in tile maps with Tiled import** (2026-12-17, M12)
+- **Data:** `TileMap2D` and the `TileSet` data asset are headless plain data in Core (`Yeti.Tilemaps`).
+  - Core is the only place both Physics2D and Client can use them without adding a package dependency.
+  - Layers are `TileGrid`s with change counters that grow as you paint. Scenes save them as run-length rows through a built-in converter.
+- **Drawing:** the client draws them with Tiled's placement rules, so imported maps are pixel-identical.
+- **Collision:** Physics2D builds one runtime-only static body per map from `Collision` layers, made of merged boxes, and rebuilds it on change.
+- **Tiled:** `Yeti.Tiled` keeps its read-only loader and adds a one-way `TiledImport`.
+- **Objects** are entities and prefabs; there is no object layer.
+
+**D-047: Physics events reach scripts inside the step; samples are editor-authored** (2026-12-17, M12)
+- **Events:** Physics2D and Physics3D deliver `CollisionEnter/Exit`, `TriggerEnter/Exit` and joint-broken events to scripts through `ScriptRunner.Raise`.
+  - Both entities in a pair receive the event.
+  - Delivery happens inside the physics step system, right after `CollisionEvents2D/3D` are filled, so before fixed systems at `Default`.
+  - It costs nothing without scripts.
+- **Platformer:** levels are `TileMap2D` scenes with linked prefabs (player, coin, goal, plank, torch), and per-entity behaviour lives in scripts.
+  - The `.tmj` files are kept as an import source: `--import-tiled` regenerates the scenes and overwrites any editor changes to them.
+  - The code that built level entities went from 101 lines to 0.
+- **Editor save with nothing authored:** the editor saves the whole world, with a warning. That's the in-game F2 case on a scene the game loaded itself.

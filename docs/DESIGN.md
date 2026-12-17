@@ -259,6 +259,27 @@ Each section says which milestone built it; anything not marked built is still p
 - **Contact policy (M11):** a `ContactFilter` callback per world, and friction/restitution combine modes. Solver and contact tuning are config settings.
 - **Servers:** both libraries are pure C#, so physics runs headless.
 
+### Tile maps (built in M12, `Yeti.Tilemaps`, D-046)
+- **Data:** `TileMap2D` is plain data in Core. It holds a `DataAsset<TileSet>`, a cell size and `TileMapLayer[]`.
+  - Each layer's `TileGrid` grows as you paint, allows negative coordinates and keeps a change counter.
+  - Scenes store each grid row as run-length text.
+- **Drawing:** `TileMap2DKind` uses Tiled's placement rules, so an imported map draws pixel-identical.
+- **Collision:** Physics2D builds one static body per map from the layers flagged `Collision`, merging tiles into boxes.
+  - Tiles count as solid according to the `TileSet` rules.
+  - The body is runtime-only, never saved, and rebuilt when the map changes.
+  - `TileCollider2D` is optional and sets material and filtering; `Physics2DConfig.TileCollision` turns the whole mechanism off.
+- **Editor:** the Tile Map panel has paint, erase, rect, fill and pick tools, multi-tile stamps and layer management. Each stroke is one undo step, and the keys are set in `EditorConfig.Tiles`.
+- **Objects:** there is no object layer. Objects are ordinary entities and prefabs.
+- **Tiled:** `TiledImport` converts a Tiled map into `TileMap2D` entities and tileset data assets. The read-only Tiled loader still works.
+
+### Scripts and data assets (built in M12, `Yeti.Scripting`, D-037/D-044)
+- **Scripts:** a game class derived from `Script` (`OnStart`, `OnUpdate`, `OnFixedUpdate`, `OnDestroy`, coroutines), attached through the plain-data `Scripts` component.
+  - The `ScriptRunner` resource holds the live instances.
+  - Public and `[SerializeField]` fields are saved in scenes and shown in the inspector.
+  - Physics delivers collision, trigger and joint-broken events through `IScriptHandler<T>`, inside the physics step.
+  - Scripts cost nothing when no entity has any. Servers run them too.
+- **Data assets:** `[DataAsset]` types stored in `<name>.data.json` and loaded as `DataAsset<T>`, with hot reload. They are edited in the inspector.
+
 ### Tiled maps (built in M2, `Yeti.Tiled`)
 - **Loading:** `TileMaps.Load` reads .tmx and .tmj files, with external .tsx/.tsj tilesets, into immutable data: `TileMap`, `TileLayer` (decoded `TileRef`s with flip flags), `Tileset`, `ObjectLayer`/`TiledObject` and `TiledProperties`.
 - **Spawning:** `Spawn` creates a root entity with one child per tile layer and one per object. `FindLayerEntity`/`FindObjectEntity` look them up.
@@ -282,6 +303,14 @@ Each section says which milestone built it; anything not marked built is still p
 - **Lifetime:** a loaded scene holds its assets. Keep it loaded while its instances live. Spawned instances don't track their scene.
 - **Collections and converters (M11):** components can hold arrays and `List<T>` of supported types, deep-copied per spawn. `SceneValueConverters` handle other types. `Scenes.Save`/`Load` also take a `Stream`.
 - **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved). Two scenes that refer to each other keep each other loaded.
+
+- **Authored entities (M12, D-044):** `Authored{Id}` marks entities placed in the editor. Editor saves keep only those, with stable ids; code-created entities are skipped.
+- **Linked scenes (M12, D-043/D-044):** `SpawnOptions.Linked` places a scene as a `SceneLink` root.
+  - Saving writes a reference to the source scene.
+  - When the source changes, the content refreshes in place.
+  - `MakeLocal` unlinks an instance, and cycles are errors.
+- **File layout (M12):** one component per line, sorted. Re-saving an unchanged scene gives identical bytes.
+- **Renames (M12):** `AssetReferences.Rewrite` updates the references in files, and `AssetServer.Rename` re-keys loaded assets.
 
 ### Scene management (built in M7, `Yeti.Scenes`, D-027/D-028)
 - **Loading:** `SceneManager.Load(path, Single|Additive, SceneTransition.Fade(s))` loads asynchronously. It waits for the scene's assets, including those of scenes it references, then switches at a frame boundary.
@@ -350,6 +379,24 @@ Each section says which milestone built it; anything not marked built is still p
 - **Self-checks:** they live in `tools/Yeti.Editor.Checks`.
 - **Input:** game input (keyboard, mouse, gamepad) is captured while editing.
 - **Release builds:** they don't reference the editor.
+
+### Editor app (built in M12, `YetiEditor`, D-036/D-045)
+- **What it is:** `YetiEditor.exe` opens to a project hub: New Project from the `yeti-2d`, `yeti-3d` or `yeti-net` template, Open, and Recent.
+  - A project is `<Game>.Shared/.Client/.Server` plus `yeti.project.json` and `assets/`.
+- **Editing:** it builds the gameplay project, then runs the same `Yeti.Editor` panels against the project's source `assets/`, so saves land in source.
+- **Reload (Ctrl+R):** build, save a session snapshot, then restart the editor process (about 3.7 s). This works around Friflo's static schema (D-045).
+- **Running the game:** Build & Run launches the game's client. Run Server + N Clients starts a headless server plus connected clients.
+- **Authoring (M12):**
+  - searchable Add Component, Tag and Script menus
+  - a section per script in the inspector
+  - data asset editing
+  - material and post-processing editors
+  - asset previews
+  - linked prefab placement (Alt places a plain copy)
+  - safe rename and move
+  - Play-mode "keep changes"
+  - unsaved-changes prompts
+- **Note:** opening a project builds and runs its code, so treat projects like any code you run.
 
 ## Distribution
 
