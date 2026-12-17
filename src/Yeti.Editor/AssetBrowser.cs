@@ -341,14 +341,16 @@ internal sealed class AssetBrowser
         if (to.Length == 0) return "Give it a name.";
         if (string.Equals(from, to, StringComparison.Ordinal)) return "That's its current name.";
         if (_state.IsPlaying) return "Stop first: renames rewrite scene files.";
-        if (to.Contains("..") || Path.IsPathRooted(to)) return "Stay inside the asset folder.";
+        // Reject traversal segments only: "a..b.png" is a legal name.
+        if (Path.IsPathRooted(to) || to.Split('/', '\\').Any(part => part is ".." or ".")) return "Stay inside the asset folder.";
         var source = Path.Combine(_assets.Root, from);
         var target = Path.Combine(_assets.Root, to);
         if (!File.Exists(source) && !Directory.Exists(source)) return $"{from} doesn't exist.";
         // A case-only rename on a case-insensitive file system names the same file: allow it.
         var sameFile = string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase) && AssetServer.FilePathsIgnoreCase;
         if (!sameFile && (File.Exists(target) || Directory.Exists(target))) return $"{to} already exists; nothing is overwritten.";
-        return null;
+        // An asset in use still cached under the new path would make the re-key fail after the files changed: ask first.
+        return _assets.CheckRename(from, to);
     }
 
     /// <summary>
@@ -414,22 +416,30 @@ internal sealed class AssetBrowser
         try
         {
             // Loaded assets keep their ids under the new path, so the open world (unsaved edits included) already
-            // matches the rewritten files and saves the new path; no reopen.
+            // matches the rewritten files and saves the new path; no reopen. CheckMove ruled out conflicts, and unused
+            // assets cached under the new path are evicted.
             _assets.Rename(from, to);
         }
         catch (InvalidOperationException e)
         {
-            // Something is still cached under the new path: fall back to opening the scene again from disk.
-            _log.LogWarning("Editor: rename: {Message}; reopening {Scene}", e.Message, _state.ScenePath);
-            var sceneFile = Path.GetFullPath(Path.Combine(_assets.Root, _state.ScenePath));
-            if (File.Exists(sceneFile))
+            // Never reopen here: that would discard unsaved edits without asking. The world keeps the old handles.
+            _log.LogError("Editor: rename: {Message}; the open scene keeps its old asset paths, save or reopen it to pick up the rename", e.Message);
+            Status("Renamed, but " + e.Message);
+        }
+        if (!_assets.HotReload)
+        {
+            // Linked instances and data follow the rewritten files. Files inside a moved folder now live at the new path.
+            var fromFull = AssetServer.ToKey(Path.GetFullPath(source)).TrimEnd('/');
+            var toFull = AssetServer.ToKey(Path.GetFullPath(target)).TrimEnd('/');
+            var comparison = AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            foreach (var f in result.ChangedFiles)
             {
-                try { _openScene(_state.ScenePath); }
-                catch (Exception e2) { _log.LogWarning("Editor: couldn't reopen {Scene}: {Message}", _state.ScenePath, e2.Message); }
+                var key = AssetServer.ToKey(f);
+                if (string.Equals(key, fromFull, comparison)) key = toFull;
+                else if (key.StartsWith(fromFull + "/", comparison)) key = toFull + key[fromFull.Length..];
+                _assets.ReloadFile(key);
             }
         }
-        foreach (var f in result.ChangedFiles)
-            if (!_assets.HotReload) _assets.ReloadFile(f); // linked instances and data follow the rewritten files
         if (result.Warnings.Count > 0)
         {
             _warnings = result.Warnings;

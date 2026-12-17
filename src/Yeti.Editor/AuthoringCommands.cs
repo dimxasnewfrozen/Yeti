@@ -26,6 +26,12 @@ internal sealed class MakeLocalCommand(Scenes.Scenes scenes, Entity root) : Edit
     {
         var e = stack.Resolve(root);
         if (!e.IsAlive || !_link.Scene.IsValid) return;
+        var before = new List<Entity>();
+        foreach (var child in _content)
+        {
+            var c = stack.Resolve(child);
+            if (c.IsAlive) Collect(c, before);
+        }
         foreach (var child in _content)
         {
             var c = stack.Resolve(child);
@@ -34,6 +40,19 @@ internal sealed class MakeLocalCommand(Scenes.Scenes scenes, Entity root) : Edit
         _content = [];
         e.Add(_link);
         scenes.RefreshLink(e, onlyIfEmpty: true);
+
+        // The content was spawned again with new ids: later commands (redo of edits made after Make Local) find their
+        // entities through the stack, in the same depth-first order as the source scene spawns them.
+        var after = new List<Entity>();
+        foreach (var child in e.Children)
+            if (child.HasTag<SceneLinkContent>()) Collect(child, after);
+        for (var i = 0; i < before.Count && i < after.Count; i++) stack.Remap(before[i], after[i]);
+    }
+
+    private static void Collect(Entity entity, List<Entity> into)
+    {
+        into.Add(entity);
+        foreach (var child in entity.Children) Collect(child, into);
     }
 }
 
