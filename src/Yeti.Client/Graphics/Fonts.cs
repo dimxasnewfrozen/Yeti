@@ -11,8 +11,8 @@ namespace Yeti.Graphics;
 /// without loading anything.
 /// </summary>
 /// <remarks>
-/// A loaded font's handle wraps its <see cref="AssetServer"/> id; scenes save it as its path, with the pixel size as
-/// <c>?size=N</c> unless it is 32 (e.g. <c>fonts/ui.ttf?size=48</c>). <see cref="BaseSize"/> is the size the handle was
+/// A loaded font's handle wraps its <see cref="AssetServer"/> id; scenes save it as its path, with the options as a
+/// query unless they are the defaults (e.g. <c>fonts/ui.ttf?size=48&amp;glyphs=ascii,latin1</c>; see <see cref="FontOptions"/>). <see cref="BaseSize"/> is the size the handle was
 /// made with; a handle from <see cref="FromAssetId"/> doesn't know it, so use <see cref="Fonts.GetBaseSize"/>.
 /// </remarks>
 public readonly struct Font : IEquatable<Font>, IAssetHandle<Font>
@@ -69,6 +69,7 @@ public readonly struct Font : IEquatable<Font>, IAssetHandle<Font>
 internal sealed unsafe class FontAsset
 {
     public int BaseSize;
+    public TextureFilter Filter;
     public GlyphInfo* Glyphs;
     public Rectangle* Recs;
     public int GlyphCount;
@@ -77,54 +78,53 @@ internal sealed unsafe class FontAsset
 }
 
 /// <summary>
-/// Rasterizes TTF/OTF fonts on a worker and uploads the atlas on the main thread. The path may end in
-/// <c>?size=N</c> (the default is 32).
+/// Rasterizes TTF/OTF fonts on a worker and uploads the atlas on the main thread. The path may end in a query naming
+/// the pixel size, the glyphs and the filter (see <see cref="FontKey"/>); the defaults are 32 px, ASCII, bilinear.
 /// </summary>
 internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
 {
-    public const int DefaultSize = 32;
+    public const int DefaultSize = FontOptions.DefaultSize;
     private const int Padding = 4; // raylib's FONT_TTF_DEFAULT_CHARS_PADDING
 
     private static readonly string[] FontExtensions = [".ttf", ".otf"];
 
-    public IReadOnlyList<string> Extensions => []; // the ?size suffix hides the extension; checked below
+    public IReadOnlyList<string> Extensions => []; // the query hides the extension; checked below
 
-    /// <summary>Splits <c>file?size=N</c> into the file and the size.</summary>
+    /// <summary>Splits <c>file?size=N</c> (and any other options) into the file and the size.</summary>
     public static (string File, int Size) Split(string path)
     {
-        var q = path.LastIndexOf("?size=", StringComparison.Ordinal);
-        if (q < 0) return (path, DefaultSize);
-        if (!int.TryParse(path.AsSpan(q + 6), NumberStyles.None, CultureInfo.InvariantCulture, out var size) || size <= 0)
-            throw new ArgumentException($"Invalid font size in '{path}'.", nameof(path));
-        return (path[..q], size);
+        var key = FontKey.Parse(path);
+        return (key.File, key.Size);
     }
 
-    /// <summary>The canonical asset path for a file at a size.</summary>
-    public static string Join(string file, int size) =>
-        size == DefaultSize ? file : file + "?size=" + size.ToString(CultureInfo.InvariantCulture);
+    /// <summary>The canonical asset path for a file at a size, with the default glyphs and filter.</summary>
+    public static string Join(string file, int size) => FontKey.Join(file, new FontOptions { Size = size });
 
     public FontAsset LoadOnWorker(AssetLoadContext context)
     {
-        var (file, size) = Split(context.Path);
+        var key = FontKey.Parse(context.Path);
+        var file = key.File;
         if (Array.IndexOf(FontExtensions, Path.GetExtension(file).ToLowerInvariant()) < 0)
             throw new NotSupportedException($"Can't load '{Path.GetExtension(file)}' files as fonts ({file}); expected .ttf, .otf.");
         var full = context.Dependency(file); // the real file, so editing it hot-reloads every size
-        var bytes = File.ReadAllBytes(full);
+        var bytes = context.ReadAllBytes(full);
+        var codepoints = FontKey.Codepoints(key.Glyphs);
 
-        var asset = new FontAsset { BaseSize = size };
+        var asset = new FontAsset { BaseSize = key.Size, Filter = key.Filter };
         int count;
         fixed (byte* data = bytes)
-            asset.Glyphs = Raylib.LoadFontData(data, bytes.Length, size, null, 0, FontType.Default, &count);
+        fixed (int* cps = codepoints)
+            asset.Glyphs = Raylib.LoadFontData(data, bytes.Length, key.Size, cps, codepoints.Length, FontType.Default, &count);
         asset.GlyphCount = count;
         if (asset.Glyphs == null || count == 0)
             throw new InvalidDataException($"Could not load font '{full}'.");
         Rectangle* recs = null;
-        asset.Atlas = Raylib.GenImageFontAtlas(asset.Glyphs, &recs, count, size, Padding, 0);
+        asset.Atlas = Raylib.GenImageFontAtlas(asset.Glyphs, &recs, count, key.Size, Padding, 0);
         asset.Recs = recs;
         if (asset.Atlas.Data == null)
         {
             Unload(asset);
-            throw new InvalidDataException($"Could not build the glyph atlas for '{full}'.");
+            throw new InvalidDataException($"Could not build the glyph atlas for '{full}' ({count} glyphs at {key.Size} px).");
         }
         return asset;
     }
@@ -137,7 +137,7 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
         Raylib.UnloadImage(asset.Atlas);
         asset.Atlas = default;
         if (texture.Id == 0) throw new InvalidDataException($"Could not upload the font atlas for '{context.Path}'.");
-        Raylib.SetTextureFilter(texture, Raylib_cs.TextureFilter.Bilinear);
+        Textures.ApplyFilter(texture, asset.Filter);
         asset.Native = new RlFont
         {
             BaseSize = asset.BaseSize,
@@ -174,8 +174,8 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
 /// Everything still loaded is freed at shutdown.
 /// </summary>
 /// <remarks>
-/// <para>Each file and pixel size is one asset (path <c>file?size=N</c>, or just <c>file</c> for 32). Each load adds a
-/// reference; <see cref="Release"/> drops one. With hot reload on, saving the font file reloads every size of it.</para>
+/// <para>Each file and set of <see cref="FontOptions"/> is one asset (path <c>file?size=N&amp;glyphs=...</c>, or just
+/// <c>file</c> for the defaults: 32 px, ASCII, bilinear). Each load adds a reference; <see cref="Release"/> drops one. With hot reload on, saving the font file reloads every size of it.</para>
 /// <para>Text in a font that is still loading, failed, or was unloaded draws in the default font.</para>
 /// <para>Load fonts once the window exists: in <c>app.OnStartup</c> callbacks or in systems.</para>
 /// </remarks>
@@ -196,29 +196,51 @@ public sealed class Fonts
 
     /// <summary>
     /// Loads a TTF/OTF font rasterized at <paramref name="baseSize"/> pixels (ASCII glyphs) now, or returns the handle
-    /// for the same file and size. Adds a reference. Fonts are bilinear-filtered so they scale smoothly.
+    /// for the same file and size. Adds a reference. Fonts are bilinear-filtered so they scale smoothly. For other
+    /// glyphs (accents, Cyrillic, Greek, CJK, symbols) use <see cref="Load(string, FontOptions)"/>.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The file could not be loaded as a font.</exception>
     /// <exception cref="NotSupportedException">The file isn't .ttf or .otf.</exception>
     /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
-    public Font Load(string path, int baseSize = 32)
+    public Font Load(string path, int baseSize = FontOptions.DefaultSize) => Load(path, new FontOptions { Size = baseSize });
+
+    /// <summary>
+    /// Loads a TTF/OTF font with the given size, glyph ranges and filter now, or returns the handle for the same file
+    /// and options. Adds a reference. The asset's path records the options (<c>file?size=48&amp;glyphs=ascii,cyrillic</c>),
+    /// so scenes save and reload them; the same file with other options is another asset.
+    /// </summary>
+    /// <remarks>
+    /// Only the listed codepoints are rasterized; others draw as the font's fallback glyph (usually <c>?</c>). Text is
+    /// drawn left to right, one glyph per codepoint: right-to-left scripts, bidirectional text and shaping (Arabic
+    /// joining, Indic clusters, ligatures) are not supported. A big glyph set (thousands of CJK characters) makes a big
+    /// atlas; prefer <see cref="UnicodeRanges.FromText"/> with the text the game actually shows.
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="InvalidDataException">The file could not be loaded as a font.</exception>
+    /// <exception cref="NotSupportedException">The file isn't .ttf or .otf.</exception>
+    /// <exception cref="ArgumentException">The options are invalid (size not positive, an empty or reversed range).</exception>
+    /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
+    public Font Load(string path, FontOptions options)
     {
-        var key = Key(path, baseSize);
+        var key = Key(path, options);
         if (!_window.IsOpen)
             throw new InvalidOperationException("Fonts need the window: load them in app.OnStartup or in a system, not while building the app.");
         var id = _assets.LoadNow<FontAsset>(key);
-        return new Font(id, baseSize);
+        return new Font(id, options.Size);
     }
 
     /// <summary>
     /// Starts loading a font in the background and returns its handle at once. Adds a reference. Text in it draws in
     /// the default font until it is <see cref="LoadState.Loaded"/>.
     /// </summary>
-    public Font LoadAsync(string path, int baseSize = 32)
+    public Font LoadAsync(string path, int baseSize = FontOptions.DefaultSize) => LoadAsync(path, new FontOptions { Size = baseSize });
+
+    /// <summary>Starts loading a font with options (see <see cref="Load(string, FontOptions)"/>) in the background. Adds a reference.</summary>
+    public Font LoadAsync(string path, FontOptions options)
     {
-        var id = _assets.Load<FontAsset>(Key(path, baseSize));
-        return new Font(id, baseSize);
+        var id = _assets.Load<FontAsset>(Key(path, options));
+        return new Font(id, options.Size);
     }
 
     /// <summary>The font's load state; <see cref="LoadState.Loaded"/> for the default font.</summary>
@@ -228,7 +250,7 @@ public sealed class Fonts
     public int GetBaseSize(Font font) =>
         font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) ? asset.BaseSize : font.BaseSize;
 
-    /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>; the font is unloaded when none are left.</summary>
+    /// <summary>Drops a reference added by <see cref="Load(string, FontOptions)"/> or <see cref="LoadAsync(string, FontOptions)"/>; the font is unloaded when none are left.</summary>
     public void Release(Font font)
     {
         if (font.Id > 0) _assets.Release(font.Id);
@@ -263,10 +285,11 @@ public sealed class Fonts
     /// <summary>Frees everything. Called at shutdown, before the window closes.</summary>
     internal void UnloadAll() => _assets.UnloadAll<FontAsset>();
 
-    private static string Key(string path, int baseSize)
+    private static string Key(string path, FontOptions options)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(baseSize);
-        return FontLoader.Join(path, baseSize);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Size, nameof(options));
+        return FontKey.Join(path, options);
     }
 }

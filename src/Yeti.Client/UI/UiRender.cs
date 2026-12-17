@@ -268,7 +268,10 @@ internal sealed class UiRenderSystem(
         new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 }
 
-/// <summary>Allocation-free text measuring, wrapping and drawing over spans (raylib's helpers need whole strings).</summary>
+/// <summary>
+/// Allocation-free text measuring, wrapping and drawing over spans (raylib's helpers need whole strings). Works in
+/// codepoints: surrogate pairs are one glyph. Left to right only; no shaping.
+/// </summary>
 internal static unsafe class UiTextDraw
 {
     /// <summary>Advance of one code point at <paramref name="size"/>, without spacing.</summary>
@@ -337,7 +340,9 @@ internal static unsafe class UiTextDraw
                 if (pos == text.Length) pos++; // a trailing newline adds no empty line
                 return true;
             }
-            var adv = Advance(font, c, size) + (i > start ? spacing : 0);
+            var next = i;
+            var cp = CodePointAt(text, ref next); // a surrogate pair is one glyph and never split
+            var adv = Advance(font, cp, size) + (i > start ? spacing : 0);
             if (w + adv > maxWidth && i > start)
             {
                 if (lastSpace > start)
@@ -354,7 +359,7 @@ internal static unsafe class UiTextDraw
             }
             if (c == ' ') lastSpace = i;
             w += adv;
-            i++;
+            i = next;
         }
         length = i - start;
         pos = text.Length + 1;

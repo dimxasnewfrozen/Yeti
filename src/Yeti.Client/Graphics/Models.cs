@@ -58,12 +58,19 @@ internal sealed class ModelAsset
     public BoundingSphere Bounds;
     /// <summary>The model's own root transform, in System.Numerics order.</summary>
     public Matrix4x4 Transform = Matrix4x4.Identity;
+    /// <summary>
+    /// For an OBJ read from a provider other than the disk: a temporary folder holding copies of the OBJ, its material
+    /// libraries and textures, and the OBJ's path there. raylib's OBJ loader opens <c>.mtl</c> files itself (not through
+    /// its file callbacks), so they must exist on disk. Deleted once the model is loaded.
+    /// </summary>
+    public string? StagedDirectory, StagedPath;
 }
 
 /// <summary>
 /// Loads model files. raylib parses and uploads a model in one call, so the worker only reads the file to find the
 /// textures and buffers it references (declared as dependencies for hot reload); the model itself loads on the main
-/// thread.
+/// thread, with raylib's file reads (the model and every side file) routed to the asset server's
+/// <see cref="IFileProvider"/> through <see cref="RaylibFiles"/>, so models load from packed archives too.
 /// </summary>
 internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
 {
@@ -71,28 +78,97 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
 
     public ModelAsset LoadOnWorker(AssetLoadContext context)
     {
-        if (!File.Exists(context.Path)) throw new FileNotFoundException($"Model file not found: {context.Path}", context.Path);
+        if (!context.Exists(context.Path)) throw new FileNotFoundException($"Model file not found: {context.Path}", context.Path);
         try
         {
-            foreach (var dependency in FindDependencies(context.Path))
+            foreach (var dependency in FindDependencies(context))
                 context.Dependency(dependency);
         }
         catch (Exception e) when (e is JsonException or InvalidDataException or IOException or ArgumentException)
         {
             // Dependencies are only for hot reload; raylib reports a broken file when it loads it.
         }
-        return new ModelAsset();
+        var asset = new ModelAsset();
+        if (context.Files is not DiskFileProvider && Path.GetExtension(context.Path).Equals(".obj", StringComparison.OrdinalIgnoreCase))
+            Stage(asset, context);
+        return asset;
+    }
+
+    /// <summary>Copies an OBJ and the files it names (from <see cref="FindDependencies"/>) into a temporary folder, keeping their relative layout.</summary>
+    private static void Stage(ModelAsset asset, AssetLoadContext context)
+    {
+        var files = new List<string> { context.Path };
+        try
+        {
+            foreach (var dependency in FindDependencies(context))
+            {
+                var full = context.Resolve(dependency);
+                if (context.Exists(full)) files.Add(full);
+            }
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or ArgumentException)
+        {
+            // Load the OBJ alone; raylib then draws it with default materials.
+        }
+        var root = Path.GetDirectoryName(context.Path)!;
+        foreach (var file in files)
+            while (Path.GetRelativePath(root, file).StartsWith("..", StringComparison.Ordinal) && Path.GetDirectoryName(root) is { } parent)
+                root = parent;
+        var staged = Path.Combine(Path.GetTempPath(), "yeti-obj-" + Guid.NewGuid().ToString("N"));
+        foreach (var file in files)
+        {
+            var target = Path.Combine(staged, Path.GetRelativePath(root, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllBytes(target, context.ReadAllBytes(file));
+        }
+        asset.StagedDirectory = staged;
+        asset.StagedPath = Path.Combine(staged, Path.GetRelativePath(root, context.Path));
+    }
+
+    private static void Unstage(ModelAsset asset)
+    {
+        if (asset.StagedDirectory == null) return;
+        try
+        {
+            Directory.Delete(asset.StagedDirectory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A temp folder left behind is harmless.
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+        asset.StagedDirectory = asset.StagedPath = null;
     }
 
     public unsafe bool FinishOnMainThread(ModelAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Models need the window: load them in app.OnStartup or in a system, not while building the app.");
-        var native = Raylib.LoadModel(context.Path);
+        RlModel native;
+        if (asset.StagedPath != null)
+        {
+            try
+            {
+                native = Raylib.LoadModel(asset.StagedPath); // a staged OBJ: raylib reads the copies on disk
+            }
+            finally
+            {
+                Unstage(asset);
+            }
+        }
+        else
+        {
+            using (RaylibFiles.Route(context))
+                native = Raylib.LoadModel(context.Path);
+        }
         if (native.MeshCount == 0 || native.Meshes == null)
         {
             if (native.MeshCount != 0 || native.MaterialCount != 0) Free(native);
-            throw new InvalidDataException($"Could not load model '{context.Path}'.");
+            var missing = RaylibFiles.Missing;
+            throw new InvalidDataException($"Could not load model '{context.Path}'." +
+                (missing.Count > 0 ? $" Missing: {string.Join(", ", missing)}." : ""));
         }
         asset.Native = native;
         // raylib stores matrices transposed relative to System.Numerics' row-vector order.
@@ -104,6 +180,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
 
     public void Unload(ModelAsset asset)
     {
+        Unstage(asset);
         if (asset.Native.MeshCount != 0) Free(asset.Native);
         asset.Native = default;
     }
@@ -131,18 +208,21 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         Raylib.UnloadModel(model);
     }
 
-    /// <summary>The external files a model references: glTF images and buffers, OBJ material libraries and their texture maps.</summary>
-    internal static List<string> FindDependencies(string path)
+    /// <summary>
+    /// The external files a model references: glTF images and buffers, OBJ material libraries and their texture maps.
+    /// Reads through <paramref name="context"/>'s file provider; relative results resolve against the model's directory.
+    /// </summary>
+    internal static List<string> FindDependencies(AssetLoadContext context)
     {
         var found = new List<string>();
-        var dir = Path.GetDirectoryName(path) ?? "";
+        var path = context.Path;
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
             case ".gltf":
-                AddGltfUris(File.ReadAllBytes(path), found);
+                AddGltfUris(context.ReadAllBytes(), found);
                 break;
             case ".glb":
-                var glb = File.ReadAllBytes(path);
+                var glb = context.ReadAllBytes();
                 // Header (magic, version, length), then the JSON chunk (length, type "JSON", data).
                 if (glb.Length >= 20 && BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(16)) == 0x4E4F534A)
                 {
@@ -152,16 +232,16 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
                 }
                 break;
             case ".obj":
-                foreach (var line in File.ReadLines(path))
+                foreach (var line in Lines(context.ReadAllBytes()))
                 {
                     var t = line.Trim();
                     if (!t.StartsWith("mtllib ", StringComparison.Ordinal)) continue;
                     var mtl = t[7..].Trim();
                     found.Add(mtl);
-                    var mtlPath = Path.GetFullPath(mtl, dir);
-                    if (!File.Exists(mtlPath)) continue;
-                    var mtlDir = Path.GetDirectoryName(mtlPath) ?? dir;
-                    foreach (var mtlLine in File.ReadLines(mtlPath))
+                    var mtlPath = context.Resolve(mtl);
+                    if (!context.Exists(mtlPath)) continue;
+                    var mtlDir = Path.GetDirectoryName(mtlPath) ?? context.Directory;
+                    foreach (var mtlLine in Lines(context.ReadAllBytes(mtlPath)))
                     {
                         var m = mtlLine.Trim();
                         if (!m.StartsWith("map_", StringComparison.OrdinalIgnoreCase) && !m.StartsWith("bump ", StringComparison.OrdinalIgnoreCase)) continue;
@@ -173,6 +253,8 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         }
         return found;
     }
+
+    private static string[] Lines(byte[] text) => Encoding.UTF8.GetString(text).Split('\n');
 
     private static void AddGltfUris(byte[] json, List<string> found)
     {

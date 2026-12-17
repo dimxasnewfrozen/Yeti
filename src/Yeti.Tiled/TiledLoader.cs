@@ -9,10 +9,14 @@ internal static class TiledLoader
 {
     private const uint GidMask = 0x0FFFFFFF;
 
-    /// <summary>Loads the map at <paramref name="fullPath"/>; declares its external tilesets on <paramref name="context"/>.</summary>
+    /// <summary>
+    /// Loads the map at <paramref name="fullPath"/>, reading it and its external tilesets through
+    /// <paramref name="context"/>'s file provider (the disk without one), and declares the tilesets as dependencies.
+    /// </summary>
     public static TileMap Load(string fullPath, AssetLoadContext? context = null)
     {
-        if (!File.Exists(fullPath))
+        var exists = context != null ? context.Exists(fullPath) : File.Exists(fullPath);
+        if (!exists)
             throw new FileNotFoundException($"Tiled map not found: {fullPath}", fullPath);
         var ext = Path.GetExtension(fullPath).ToLowerInvariant();
         if (ext is not (".tmx" or ".tmj" or ".json"))
@@ -21,7 +25,10 @@ internal static class TiledLoader
         DT.Map map;
         try
         {
-            map = DT.Serialization.Loader.Default().LoadMap(fullPath);
+            var loader = context != null
+                ? DT.Serialization.Loader.DefaultWith(resourceReader: new ProviderReader(context))
+                : DT.Serialization.Loader.Default();
+            map = loader.LoadMap(fullPath);
         }
         catch (Exception e) when (e is not (FileNotFoundException or DirectoryNotFoundException))
         {
@@ -55,6 +62,16 @@ internal static class TiledLoader
     }
 
     private sealed record Context(DT.Map Map, Tileset[] Tilesets, int[] ByGid, string Path);
+
+    /// <summary>Gives DotTiled the map and its tilesets from the asset server's file provider.</summary>
+    private sealed class ProviderReader(AssetLoadContext context) : DT.Serialization.IResourceReader
+    {
+        public string Read(string resourcePath)
+        {
+            using var reader = new StreamReader(context.OpenRead(context.Resolve(resourcePath)), System.Text.Encoding.UTF8);
+            return reader.ReadToEnd();
+        }
+    }
 
     private static void Flatten(Context ctx, List<DT.BaseLayer> layers, Vector2 offset, float opacity, bool visible,
         List<TileLayer> tileLayers, List<ObjectLayer> objectLayers)
