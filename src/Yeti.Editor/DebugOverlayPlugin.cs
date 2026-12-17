@@ -42,6 +42,7 @@ public sealed class DebugOverlayPlugin : IPlugin
         app.OnStartup(a =>
         {
             rlImGui.Setup(darkTheme: Config.DarkTheme, enableDocking: true);
+            UiScaling.CaptureBaseStyle();
             iniPath = SetLayoutFile(Config.LayoutFile);
             a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a, layers, Config), SystemOrder.Final); // after the client's screen pass
         });
@@ -70,6 +71,7 @@ public sealed class DebugOverlayPlugin : IPlugin
     private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers, DebugOverlayConfig config) : GameSystem
     {
         private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
+        private readonly Window _window = app.Resources.Get<Window>();
         private readonly StatsView _stats = new(app);
         private readonly string _hint = config.ToggleKey == Key.None ? "" : config.ToggleKey + " to hide";
         private bool _visible = config.StartVisible;
@@ -85,6 +87,10 @@ public sealed class DebugOverlayPlugin : IPlugin
                 for (var i = 0; i < typed.Length; i++)
                     input.AddInputCharacterUTF16(typed[i]);
             }
+
+            // Display scale × the overlay's and the editor's UI scale; fonts and style are rebuilt only when it changes.
+            var scale = _window.ContentScale * config.UiScale * layers.Scale;
+            if (UiScaling.Differs(scale)) UiScaling.Apply(scale);
 
             rlImGui.Begin();
             var io = ImGui.GetIO();
@@ -105,7 +111,7 @@ public sealed class DebugOverlayPlugin : IPlugin
 
         private void DrawOverlay()
         {
-            ImGui.SetNextWindowPos(new System.Numerics.Vector2(10, 10), ImGuiCond.FirstUseEver);
+            ImGui.SetNextWindowPos(new System.Numerics.Vector2(UiScaling.Px(10)), ImGuiCond.FirstUseEver);
             ImGui.SetNextWindowBgAlpha(0.75f);
             if (ImGui.Begin("Yeti", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoDocking))
             {
@@ -133,6 +139,9 @@ internal sealed class ImGuiLayers
 
     /// <summary>Set by a layer (the editor while editing) that takes all mouse and keyboard input from game actions.</summary>
     public bool CaptureInput;
+
+    /// <summary>A layer's extra UI scale (the editor's <see cref="EditorConfig.UiScale"/> × zoom), on top of the overlay's.</summary>
+    public float Scale = 1f;
 }
 
 /// <summary>The frame stats, shared by the F1 overlay and the editor's Stats panel.</summary>

@@ -34,6 +34,11 @@ internal sealed partial class EditorUi : IImGuiLayer
     private readonly EditorColors _colors;
     private int _panelsDocked; // extension panels already checked for a dock node
     private readonly string _moveTip, _rotateTip, _scaleTip, _cameraTip, _gameViewHint; // built once from the key settings
+    private readonly string _zoomInKeys, _zoomOutKeys, _zoomResetKeys;
+    private readonly EditorPreferences _prefs;
+    private readonly float _uiScale;
+    private string _zoomLabel = "";
+    private float _zoomLabelScale = -1f; // the UiScaling.Current the label was built for
     private readonly UiLayoutTool _uiTool;
     private readonly Yeti.Graphics.Draw _draw;
     private bool _hideScreenDraw; // the game's Draw.Screen (HUD text) in the edit view
@@ -71,12 +76,18 @@ internal sealed partial class EditorUi : IImGuiLayer
         _cameraTip = "Editor camera. 2D: middle/right-drag pans, wheel zooms. 3D: right-drag orbits, middle-drag pans, wheel zooms."
             + (_keys.FrameSelection.Key == Key.None ? "" : $" {_keys.FrameSelection} frames the selection.");
         _gameViewHint = _keys.ToggleEditMode.Key == Key.None ? "" : $"{_keys.ToggleEditMode}: game view";
+        _zoomInKeys = _keys.ZoomIn.ToString();
+        _zoomOutKeys = _keys.ZoomOut.ToString();
+        _zoomResetKeys = _keys.ZoomReset.ToString();
         _draw = app.Resources.Require<Yeti.Graphics.Draw>("The editor", "It comes from ClientPlugin: add ClientPlugin before EditorPlugin.");
         _grid = state.Grid;
         _undo = state.Undo;
         _devices = app.Resources.Require<InputDevices>("The editor",
             "It comes from Core's InputPlugin: keep DefaultPlugins.Input in AppConfig.DefaultPlugins, or add your own InputPlugin through AppConfig.EarlyPlugins.");
         _layers = app.Resources.Get<ImGuiLayers>();
+        _uiScale = config.UiScale > 0 && float.IsFinite(config.UiScale) ? config.UiScale : 1f;
+        _prefs = EditorPreferences.Load(config.PreferencesFile, app.CreateLogger<EditorState>());
+        SetZoom(_prefs.UiZoom, save: false);
         _log = app.CreateLogger<EditorState>();
         _stats = new StatsView(app);
         var labels = _labels = new EntityLabels();
@@ -234,14 +245,14 @@ internal sealed partial class EditorUi : IImGuiLayer
             }
         }
         if (!_boxPressed) return;
-        if (ImGui.IsMouseDragging(ImGuiMouseButton.Left, 4f)) _boxDragging = true;
+        if (ImGui.IsMouseDragging(ImGuiMouseButton.Left, UiScaling.Px(4f))) _boxDragging = true;
         var lo = Vector2.Min(_boxStart, io.MousePos);
         var hi = Vector2.Max(_boxStart, io.MousePos);
         if (_boxDragging)
         {
             var dl = ImGui.GetForegroundDrawList();
             dl.AddRectFilled(lo, hi, EditorGui.ToU32(_colors.BoxSelectFill));
-            dl.AddRect(lo, hi, EditorGui.ToU32(_colors.BoxSelectOutline));
+            dl.AddRect(lo, hi, EditorGui.ToU32(_colors.BoxSelectOutline), 0f, ImDrawFlags.None, UiScaling.Px(1f));
         }
         if (ImGui.IsMouseDown(ImGuiMouseButton.Left)) return;
         var add = io.KeyCtrl || io.KeyShift;
@@ -269,21 +280,21 @@ internal sealed partial class EditorUi : IImGuiLayer
             if (is3D)
             {
                 if (e.TryGet<WorldMatrix>(out var m) && view.TryWorldToScreen(m.Value.Translation, out var s))
-                    dl.AddCircle(s, 6f, col, 16, 2f);
+                    dl.AddCircle(s, UiScaling.Px(6f), col, 16, UiScaling.Px(2f));
                 continue;
             }
             if (!_picking.Shape2D(e, out var shape))
             {
-                if (e.TryGet<WorldMatrix>(out var m)) dl.AddCircle(view.WorldToScreen(new Vector2(m.Value.M41, m.Value.M42)), 5f, col, 12, 1.5f);
+                if (e.TryGet<WorldMatrix>(out var m)) dl.AddCircle(view.WorldToScreen(new Vector2(m.Value.M41, m.Value.M42)), UiScaling.Px(5f), col, 12, UiScaling.Px(1.5f));
                 continue;
             }
             if (shape.Radius > 0)
             {
-                dl.AddCircle(view.WorldToScreen(shape.Center), shape.Radius * view.Zoom, col, 48, 1.5f);
+                dl.AddCircle(view.WorldToScreen(shape.Center), shape.Radius * view.Zoom, col, 48, UiScaling.Px(1.5f));
                 continue;
             }
             dl.AddQuad(view.WorldToScreen(shape.Corner(0)), view.WorldToScreen(shape.Corner(1)),
-                view.WorldToScreen(shape.Corner(3)), view.WorldToScreen(shape.Corner(2)), col, 1.5f);
+                view.WorldToScreen(shape.Corner(3)), view.WorldToScreen(shape.Corner(2)), col, UiScaling.Px(1.5f));
         }
     }
 
@@ -298,6 +309,9 @@ internal sealed partial class EditorUi : IImGuiLayer
         else if (editView && !io.WantCaptureMouse && Pressed(_keys.PasteAtCursor)) Paste(atCursor: true);
         else if (Pressed(_keys.Paste) || Pressed(_keys.PasteAtCursor)) Paste(atCursor: false);
         else if (Pressed(_keys.Delete)) _hierarchy.DeleteSelected();
+        else if (Pressed(_keys.ZoomIn)) SetZoom(_prefs.UiZoom + EditorPreferences.ZoomStep);
+        else if (Pressed(_keys.ZoomOut)) SetZoom(_prefs.UiZoom - EditorPreferences.ZoomStep);
+        else if (Pressed(_keys.ZoomReset, repeat: false)) SetZoom(1f);
 
         var items = _extensions.MenuItems;
         for (var i = 0; i < items.Count; i++)
@@ -332,6 +346,10 @@ internal sealed partial class EditorUi : IImGuiLayer
         >= Key.F1 and <= Key.F12 => ImGuiKey.F1 + (key - Key.F1),
         >= Key.Keypad0 and <= Key.Keypad9 => ImGuiKey.Keypad0 + (key - Key.Keypad0),
         Key.Delete => ImGuiKey.Delete,
+        Key.Minus => ImGuiKey.Minus,
+        Key.Equal => ImGuiKey.Equal,
+        Key.KeypadAdd => ImGuiKey.KeypadAdd,
+        Key.KeypadSubtract => ImGuiKey.KeypadSubtract,
         Key.Backspace => ImGuiKey.Backspace,
         Key.Insert => ImGuiKey.Insert,
         Key.Space => ImGuiKey.Space,
@@ -425,26 +443,27 @@ internal sealed partial class EditorUi : IImGuiLayer
         Toggle("Snap", ref _grid.Snap, "Absolute snapping: positions, rotations and scales land on multiples of their steps.\nHold Ctrl while dragging a gizmo (or placing) to invert it.");
         if (ImGui.BeginMenu("Steps"))
         {
-            ImGui.SetNextItemWidth(90);
+            ImGui.SetNextItemWidth(UiScaling.Px(90));
             ImGui.DragFloat("2D step (px)", ref _grid.Step2D, 0.5f, 0.5f, 1024f, "%.1f");
-            ImGui.SetNextItemWidth(90);
+            ImGui.SetNextItemWidth(UiScaling.Px(90));
             ImGui.DragFloat("3D step (m)", ref _grid.Step3D, 0.01f, 0.01f, 100f, "%.2f");
-            ImGui.SetNextItemWidth(90);
+            ImGui.SetNextItemWidth(UiScaling.Px(90));
             ImGui.DragFloat("Angle (deg)", ref _grid.AngleDegrees, 0.5f, 0.5f, 180f, "%.1f");
-            ImGui.SetNextItemWidth(90);
+            ImGui.SetNextItemWidth(UiScaling.Px(90));
             ImGui.DragFloat("Scale step", ref _grid.ScaleStep, 0.01f, 0.01f, 10f, "%.2f");
             ImGui.EndMenu();
         }
         DrawAlignMenu();
         if (ImGui.Button(_camera.Is3D ? "3D" : "2D")) _camera.Toggle();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(_cameraTip);
+        DrawViewMenu();
         DrawWindowMenu();
         DrawExtensionMenus();
         DrawExtensionButtons();
 
         ImGui.Separator();
         ImGui.TextUnformatted("Scene");
-        ImGui.SetNextItemWidth(200);
+        ImGui.SetNextItemWidth(UiScaling.Px(200));
         var path = _state.ScenePath;
         if (ImGui.InputText("##scene", ref path, 260)) _state.ScenePath = path;
         if (ImGui.Button("Open")) OpenScene(_state.ScenePath);
@@ -460,6 +479,37 @@ internal sealed partial class EditorUi : IImGuiLayer
         ImGui.EndMainMenuBar();
     }
 
+
+    /// <summary>The toolbar's View menu: the editor UI zoom.</summary>
+    private void DrawViewMenu()
+    {
+        if (!ImGui.BeginMenu("View")) return;
+        var zoom = _prefs.UiZoom;
+        if (ImGui.MenuItem("Zoom In", _zoomInKeys, false, zoom < EditorPreferences.MaxZoom)) SetZoom(zoom + EditorPreferences.ZoomStep);
+        if (ImGui.MenuItem("Zoom Out", _zoomOutKeys, false, zoom > EditorPreferences.MinZoom)) SetZoom(zoom - EditorPreferences.ZoomStep);
+        if (ImGui.MenuItem("Reset Zoom", _zoomResetKeys, false, zoom != 1f)) SetZoom(1f);
+        ImGui.Separator();
+        if (_zoomLabelScale != UiScaling.Current) // rebuilt only when the scale changes
+        {
+            _zoomLabelScale = UiScaling.Current;
+            _zoomLabel = $"Zoom {zoom * 100:0}%  (UI scale {UiScaling.Current * 100:0}%)";
+        }
+        Ui.Dim(_zoomLabel);
+        ImGui.EndMenu();
+    }
+
+    /// <summary>Sets the editor UI zoom (clamped, in steps), applies it from the next frame and saves it.</summary>
+    private void SetZoom(float zoom, bool save = true)
+    {
+        zoom = EditorPreferences.ClampZoom(zoom);
+        var changed = zoom != _prefs.UiZoom;
+        _prefs.UiZoom = zoom;
+        _layers.Scale = _uiScale * zoom; // the overlay rebuilds fonts and style before its next frame
+        _zoomLabelScale = -1f;
+        if (!save || !changed) return;
+        _prefs.Save();
+        _context.Status = $"Zoom {zoom * 100:0}%";
+    }
 
     /// <summary>The toolbar's Window menu: shows and hides the extension panels (Scene Settings included).</summary>
     private void DrawWindowMenu()

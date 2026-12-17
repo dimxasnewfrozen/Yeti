@@ -11,7 +11,8 @@ using Yeti.Scenes;
 using Yeti.Transforms;
 
 var app = new App(new AppConfig { Name = "Sandbox3D" })
-    .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
+    // --maximized (hidden, for checks): open the window maximized.
+    .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }))
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
@@ -258,11 +259,14 @@ sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem
     }
 }
 
-/// <summary>Goal and body counts top-right, the minimap bottom-right, controls bottom-left, in screen pixels.</summary>
+/// <summary>
+/// Goal and body counts top-right, the minimap bottom-right, controls bottom-left, in screen pixels multiplied by the
+/// display scale (Window.ContentScale), so the text keeps its size on high-DPI screens.
+/// </summary>
 sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets targets, Func<RenderTarget> minimap) : GameSystem
 {
-    /// <summary>Height of the two-line controls bar at the bottom; the robot label (Effects3D) sits just above it.</summary>
-    public const int HelpBarHeight = 64;
+    /// <summary>Height of the two-line controls bar at the bottom, in window pixels; the robot label (Effects3D) sits just above it.</summary>
+    public static float HelpBarHeight(Window window) => 64 * window.ContentScale;
     private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
     private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
@@ -280,20 +284,22 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
             _text = $"In goal {_shownGoal}   Bodies {_shownBodies}";
         }
         var screen = draw.Screen;
-        var width = draw.MeasureText(_text, 28).X;
-        screen.Rect(new Vector2(window.Width - width - 36, 12), new Vector2(width + 24, 42), Panel);
-        screen.Text(_text, new Vector2(window.Width - width - 24, 19), 28, Color.Gold);
+        var k = window.ContentScale;
+        var bar = HelpBarHeight(window);
+        var width = draw.MeasureText(_text, 28 * k).X;
+        screen.Rect(new Vector2(window.Width - width - 36 * k, 12 * k), new Vector2(width + 24 * k, 42 * k), Panel);
+        screen.Text(_text, new Vector2(window.Width - width - 24 * k, 19 * k), 28 * k, Color.Gold);
         var map = minimap();
         var size = targets.Size(map); // the current size, which a handle doesn't track across Resize
         if (size.X > 0)
         {
-            var at = new Vector2(window.Width - size.X - 16, window.Height - size.Y - HelpBarHeight - 16);
+            var at = new Vector2(window.Width - size.X - 16 * k, window.Height - size.Y - bar - 16 * k);
             screen.Rect(at - new Vector2(4), size + new Vector2(8), Panel);
             screen.Texture(map, new Rect(at.X, at.Y, size.X, size.Y));
         }
-        var barWidth = MathF.Max(draw.MeasureText(Help1, 20).X, draw.MeasureText(Help2, 20).X) + 20;
-        screen.Rect(new Vector2(0, window.Height - HelpBarHeight), new Vector2(barWidth, HelpBarHeight), Panel);
-        screen.Text(Help1, new Vector2(10, window.Height - HelpBarHeight + 8), 20, Color.OffWhite);
-        screen.Text(Help2, new Vector2(10, window.Height - HelpBarHeight + 34), 20, Color.OffWhite);
+        var barWidth = MathF.Max(draw.MeasureText(Help1, 20 * k).X, draw.MeasureText(Help2, 20 * k).X) + 20 * k;
+        screen.Rect(new Vector2(0, window.Height - bar), new Vector2(barWidth, bar), Panel);
+        screen.Text(Help1, new Vector2(10 * k, window.Height - bar + 8 * k), 20 * k, Color.OffWhite);
+        screen.Text(Help2, new Vector2(10 * k, window.Height - bar + 34 * k), 20 * k, Color.OffWhite);
     }
 }

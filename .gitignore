@@ -17,3 +17,4 @@ BenchmarkDotNet.Artifacts/
 __pycache__/
 platformer-*.png
 editor-*.png
+yeti-editor.json

@@ -31,7 +31,7 @@ internal sealed class RaylibRunner : IAppRunner
     /// <inheritdoc />
     public void Run(App app)
     {
-        var flags = (ConfigFlags)0;
+        var flags = ConfigFlags.HiddenWindow; // shown by Window.Opened once it has its monitor and display-scaled size
         if (config.Resizable) flags |= ConfigFlags.ResizableWindow;
         if (config.VSync) flags |= ConfigFlags.VSyncHint;
         if (config.MsaaSamples > 0) flags |= ConfigFlags.Msaa4xHint; // raylib's desktop backend only requests 4 samples

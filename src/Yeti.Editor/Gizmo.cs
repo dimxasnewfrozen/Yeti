@@ -19,8 +19,11 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
 {
     private enum Handle { None, X, Y, Z, XY, YZ, XZ, Center, RotX, RotY, RotZ }
 
-    private const float PickPixels = 7f, RingSegments = 48;
-    private readonly float _axisPixels = config.GizmoSize;
+    private const float RingSegments = 48;
+
+    // Screen sizes are at 100% and grow with the editor's UI scale (display scale × UiScale × zoom).
+    private static float PickPixels => UiScaling.Px(7f);
+    private float _axisPixels => UiScaling.Px(config.GizmoSize);
 
     public GizmoMode Mode = GizmoMode.Move;
     public bool Local = config.GizmoLocalAxes;
@@ -122,7 +125,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
                 {
                     if (MathF.Abs(Vector2.Distance(mouse, os) - _axisPixels * 0.8f) < PickPixels) _hot = Handle.RotZ;
                 }
-                else if (InSquare(mouse, os, 8)) _hot = Handle.Center;
+                else if (InSquare(mouse, os, UiScaling.Px(8))) _hot = Handle.Center;
                 else if (SegmentDistance(mouse, os, os + sx * _axisPixels) < PickPixels) _hot = Handle.X;
                 else if (SegmentDistance(mouse, os, os + sy * _axisPixels) < PickPixels) _hot = Handle.Y;
             }
@@ -172,12 +175,12 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
         var active = _drag != Handle.None ? _drag : _hot;
         if (Mode == GizmoMode.Rotate)
         {
-            dl.AddCircle(os, _axisPixels * 0.8f, Col(active == Handle.RotZ ? Hot : Blue), 64, 2.5f);
+            dl.AddCircle(os, _axisPixels * 0.8f, Col(active == Handle.RotZ ? Hot : Blue), 64, UiScaling.Px(2.5f));
             return;
         }
         DrawAxis(dl, os, sx, active == Handle.X ? Hot : Red, Mode == GizmoMode.Scale);
         DrawAxis(dl, os, sy, active == Handle.Y ? Hot : Green, Mode == GizmoMode.Scale);
-        dl.AddRectFilled(os - new Vector2(7), os + new Vector2(7), Col(active == Handle.Center ? Hot : White with { W = 0.55f }));
+        dl.AddRectFilled(os - new Vector2(UiScaling.Px(7)), os + new Vector2(UiScaling.Px(7)), Col(active == Handle.Center ? Hot : White with { W = 0.55f }));
     }
 
     private float ScaleFactor(Vector2 axisScreen, Vector2 os, Vector2 mouse)
@@ -187,7 +190,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
         return MathF.Abs(p0) < 1f ? 1f : p1 / p0;
     }
 
-    private float UniformFactor(Vector2 mouse) => MathF.Max(0.01f, 1f + (mouse.X - _mouse0.X - (mouse.Y - _mouse0.Y)) / 100f);
+    private float UniformFactor(Vector2 mouse) => MathF.Max(0.01f, 1f + (mouse.X - _mouse0.X - (mouse.Y - _mouse0.Y)) / UiScaling.Px(100f));
 
     // ---------------------------------------------------------------- 3D
 
@@ -299,7 +302,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
             }
             return best;
         }
-        if (InSquare(mouse, os, 8)) return Handle.Center;
+        if (InSquare(mouse, os, UiScaling.Px(8))) return Handle.Center;
         if (Mode == GizmoMode.Move)
             for (var i = 0; i < 3; i++)
             {
@@ -337,7 +340,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
             if (dir.LengthSquared() < 1) continue;
             DrawAxis(dl, os, Vector2.Normalize(dir), active == Handle.X + i ? Hot : colors[i], Mode == GizmoMode.Scale, dir.Length());
         }
-        dl.AddRectFilled(os - new Vector2(6), os + new Vector2(6), Col(active == Handle.Center ? Hot : White with { W = 0.55f }));
+        dl.AddRectFilled(os - new Vector2(UiScaling.Px(6)), os + new Vector2(UiScaling.Px(6)), Col(active == Handle.Center ? Hot : White with { W = 0.55f }));
     }
 
     private static Handle PlaneHandle(int a, int b) => (a, b) switch
@@ -424,7 +427,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
         {
             var angle = i / RingSegments * MathF.Tau;
             var ok = view.TryWorldToScreen(origin + (u * MathF.Cos(angle) + v * MathF.Sin(angle)) * radius, out var p);
-            if (ok && have) dl.AddLine(prev, p, col, 2.5f);
+            if (ok && have) dl.AddLine(prev, p, col, UiScaling.Px(2.5f));
             prev = p;
             have = ok;
         }
@@ -445,14 +448,14 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
         if (length < 0) length = _axisPixels;
         var col = Col(color);
         var end = from + dir * length;
-        dl.AddLine(from, end, col, 3f);
+        dl.AddLine(from, end, col, UiScaling.Px(3f));
         if (box)
         {
-            dl.AddRectFilled(end - new Vector2(5), end + new Vector2(5), col);
+            dl.AddRectFilled(end - new Vector2(UiScaling.Px(5)), end + new Vector2(UiScaling.Px(5)), col);
             return;
         }
         var side = new Vector2(-dir.Y, dir.X);
-        dl.AddTriangleFilled(end + dir * 12, end + side * 6, end - side * 6, col);
+        dl.AddTriangleFilled(end + dir * UiScaling.Px(12), end + side * UiScaling.Px(6), end - side * UiScaling.Px(6), col);
     }
 
     private static Vector2 SafeNormalize(Vector2 v, Vector2 fallback) => v.LengthSquared() > 1e-12f ? Vector2.Normalize(v) : fallback;

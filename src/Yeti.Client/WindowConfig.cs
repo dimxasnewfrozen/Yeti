@@ -7,11 +7,25 @@ public sealed record WindowConfig
     /// <summary>Window title. Defaults to <see cref="AppConfig.Name"/>.</summary>
     public string? Title { get; init; }
 
-    /// <summary>Initial width in pixels.</summary>
+    /// <summary>
+    /// Initial width of the drawable area. With <see cref="ScaleWithDpi"/> on (the default) it is a logical size,
+    /// multiplied by the display's content scale; with it off, physical pixels.
+    /// </summary>
     public int Width { get; init; } = 1280;
 
-    /// <summary>Initial height in pixels.</summary>
+    /// <summary>Initial height of the drawable area; logical or physical as for <see cref="Width"/>.</summary>
     public int Height { get; init; } = 720;
+
+    /// <summary>
+    /// Whether the window opens at <see cref="Width"/> × <see cref="Height"/> times the display's content scale
+    /// (<see cref="Graphics.Window.ContentScale"/>), clamped to the monitor's usable area: 1280×720 opens as 1920×1080
+    /// on a 150% display. Default true. Off, the size is taken as physical pixels. Either way the window, the mouse and
+    /// rendering all work in physical pixels; only the initial size changes.
+    /// </summary>
+    public bool ScaleWithDpi { get; init; } = true;
+
+    /// <summary>Open the window maximized (windowed, filling the monitor's usable area). Default false.</summary>
+    public bool Maximized { get; init; }
 
     /// <summary>Whether the window can be resized.</summary>
     public bool Resizable { get; init; } = true;
