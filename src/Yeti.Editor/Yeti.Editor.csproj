@@ -14,5 +14,8 @@
   <ItemGroup>
     <!-- Test support (the editor self-checks, see tools/Yeti.Editor.Checks/README.md) drives the internal tools. -->
     <InternalsVisibleTo Include="Yeti.Editor.Checks" />
+    <!-- The standalone editor app (src/Yeti.EditorApp, assembly YetiEditor) hosts the same UI: it adds its hub and app
+         chrome as ImGui layers and carries the editor camera across a reload (D-045). Not packed. -->
+    <InternalsVisibleTo Include="YetiEditor" />
   </ItemGroup>
 </Project>
