@@ -437,7 +437,12 @@ public sealed class AssetServer : IDisposable
     /// <param name="newPath">The new path.</param>
     /// <returns>How many assets were re-keyed (0 if none was loaded from <paramref name="oldPath"/>).</returns>
     /// <exception cref="ArgumentException">A path is empty or virtual.</exception>
-    /// <exception cref="InvalidOperationException">An asset of the same type is already cached under one of the new paths; nothing is changed.</exception>
+    /// <remarks>
+    /// An asset of the same type already cached under a new path is evicted when nothing uses it: it has no
+    /// references and isn't pinned, or it failed to load (its file wasn't there). It is unloaded and forgotten by
+    /// path, so the renamed asset takes its place; its id stays valid but no longer resolves from the path.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">An asset of the same type that is in use (referenced or pinned, and not failed) is already cached under one of the new paths; nothing is changed.</exception>
     public int Rename(string oldPath, string newPath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -447,22 +452,19 @@ public sealed class AssetServer : IDisposable
         var to = ResolvePath(newPath).TrimEnd('/');
         if (string.Equals(from, to, StringComparison.Ordinal)) return 0; // a case-only rename still re-keys
 
-        string? Map(string key) =>
-            PathComparer.Equals(key, from) ? to
-            : key.Length > from.Length && key[from.Length] == '/' && PathComparer.Equals(key[..from.Length], from) ? to + key[from.Length..]
-            : null;
+        string? Map(string key) => MapRenamed(key, from, to);
 
         // Check every type's cache first, so a conflict changes nothing.
-        var moves = new List<(Dictionary<string, int> ByPath, string Old, string New, int Id)>();
-        foreach (var byPath in _ids.Values)
-            foreach (var (key, id) in byPath)
-                if (Map(key) is { } mapped)
-                {
-                    if (byPath.TryGetValue(mapped, out var existing) && existing != id)
-                        throw new InvalidOperationException($"Can't rename {key} to {mapped}: an asset is already cached under {mapped}.");
-                    moves.Add((byPath, key, mapped, id));
-                }
+        if (PlanRename(from, to, out var moves, out var evict) is { } conflict)
+            throw new InvalidOperationException(conflict);
 
+        foreach (var (byPath, id) in evict)
+        {
+            var slot = _slots[id];
+            Unload(slot);
+            if (_dependents.TryGetValue(slot.Key, out var own)) own.Remove(id);
+            byPath.Remove(slot.Key);
+        }
         foreach (var (byPath, key, _, _) in moves) byPath.Remove(key);
         foreach (var (byPath, _, mapped, id) in moves)
         {
@@ -501,6 +503,45 @@ public sealed class AssetServer : IDisposable
         return moves.Count;
     }
 
+    /// <summary>
+    /// Why <see cref="Rename"/> from <paramref name="oldPath"/> to <paramref name="newPath"/> would throw (an asset in
+    /// use is cached under a new path), or null if it wouldn't. Changes nothing; tools ask before touching any file.
+    /// </summary>
+    internal string? CheckRename(string oldPath, string newPath)
+    {
+        if (IsVirtualPath(oldPath) || IsVirtualPath(newPath)) return "Virtual asset paths can't be renamed.";
+        var from = ResolvePath(oldPath).TrimEnd('/');
+        var to = ResolvePath(newPath).TrimEnd('/');
+        return string.Equals(from, to, StringComparison.Ordinal) ? null : PlanRename(from, to, out _, out _);
+    }
+
+    private static string? MapRenamed(string key, string from, string to) =>
+        PathComparer.Equals(key, from) ? to
+        : key.Length > from.Length && key[from.Length] == '/' && PathComparer.Equals(key[..from.Length], from) ? to + key[from.Length..]
+        : null;
+
+    /// <summary>The re-keys a rename makes and the unused slots it evicts; a message when an asset in use is in the way.</summary>
+    private string? PlanRename(string from, string to, out List<(Dictionary<string, int> ByPath, string Old, string New, int Id)> moves,
+        out List<(Dictionary<string, int> ByPath, int Id)> evict)
+    {
+        moves = [];
+        evict = [];
+        foreach (var byPath in _ids.Values)
+            foreach (var (key, id) in byPath)
+                if (MapRenamed(key, from, to) is { } mapped)
+                {
+                    if (byPath.TryGetValue(mapped, out var existing) && existing != id)
+                    {
+                        var other = _slots[existing];
+                        var unused = other.State == LoadState.Failed || (other.RefCount == 0 && !other.Pinned);
+                        if (!unused) return $"Can't rename {key} to {mapped}: an asset in use is already cached under {mapped}.";
+                        evict.Add((byPath, existing));
+                    }
+                    moves.Add((byPath, key, mapped, id));
+                }
+        return null;
+    }
+
     /// <summary>Gets the asset behind <paramref name="id"/> if it is loaded as <typeparamref name="TAsset"/>.</summary>
     /// <returns>False for invalid ids, ids of another asset type, and assets that aren't loaded (yet).</returns>
     public bool TryGet<TAsset>(int id, [MaybeNullWhen(false)] out TAsset asset) where TAsset : class
@@ -536,6 +577,14 @@ public sealed class AssetServer : IDisposable
     public int GetRefCount(int id) => TryGetSlot(id, out var slot) ? slot.RefCount : 0;
 
     // ---------------------------------------------------------------- references
+
+    /// <summary>
+    /// Counts the versions of the asset behind <paramref name="id"/>: it goes up by one each time a load or a reload
+    /// makes a new version current, and never goes down (also not on unload). Compare two values to tell whether the
+    /// asset changed in between, e.g. whether data copied from it (such as spawned scene content) is stale. 0 for an
+    /// invalid id or an asset that never finished loading.
+    /// </summary>
+    public int GetRevision(int id) => TryGetSlot(id, out var slot) ? slot.Revision : 0;
 
     /// <summary>Adds a reference, e.g. when a second owner keeps the id. It doesn't start a load.</summary>
     /// <exception cref="ArgumentException">The id is invalid.</exception>
@@ -732,6 +781,7 @@ public sealed class AssetServer : IDisposable
         slot.State = LoadState.Loaded;
         slot.Error = null;
         slot.Reloading = false;
+        slot.Revision++;
         SetDependencies(slot, dependencies);
         Raise(slot, replaced ? AssetEventKind.Reloaded : AssetEventKind.Loaded);
         if (replaced) _log.LogInformation("Reloaded {Path}", slot.Key);
@@ -909,6 +959,7 @@ public sealed class AssetServer : IDisposable
         public int RefCount;
         public bool Pinned;
         public int Generation;   // bumped by every new load and by unloading; older requests are stale
+        public int Revision;     // bumped each time a version is committed (load or reload); see GetRevision
         public bool Reloading;   // a hot reload of a Loaded asset is in progress
         public bool ReloadQueued; // a change arrived while loading/reloading; reload again when done
         public bool LoadingNow;   // inside LoadNow's Run/Finish; a nested LoadNow of it returns the id instead of recursing

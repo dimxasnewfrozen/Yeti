@@ -30,8 +30,9 @@ public sealed record AssetRewriteResult(IReadOnlyList<string> ChangedFiles, int 
 /// <para>
 /// <b>Limits.</b> Components and data types must be loaded to be understood; files using unknown ones are still
 /// rewritten where possible, and each unknown name is reported in <see cref="AssetRewriteResult.Warnings"/> if its JSON
-/// contains the old path. Values of <see cref="SceneValueConverters"/> types are opaque and not rewritten. Comments in
-/// hand-written files are dropped when the file is rewritten.
+/// contains the old path. Values of <see cref="SceneValueConverters"/> types are opaque and not rewritten. A file with
+/// JSON comments (hand-written) that holds a reference is not rewritten, since rewriting would drop the comments: it is
+/// listed in <see cref="AssetRewriteResult.Warnings"/>, to be fixed by hand.
 /// </para>
 /// </remarks>
 public static class AssetReferences
@@ -133,10 +134,31 @@ public static class AssetReferences
                 return false;
             }
 
+            if (HasComments(text))
+            {
+                Warnings.Add($"{file}: has JSON comments, so its {Count - before} reference(s) weren't rewritten (that would drop the comments); update them by hand");
+                Count = before;
+                return false;
+            }
+
             var temp = file + ".tmp";
             File.WriteAllBytes(temp, bytes);
             File.Move(temp, file, overwrite: true);
             return true;
+        }
+
+        private static bool HasComments(string text)
+        {
+            if (!text.Contains("//", StringComparison.Ordinal) && !text.Contains("/*", StringComparison.Ordinal)) return false;
+            var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(text),
+                new JsonReaderOptions { CommentHandling = JsonCommentHandling.Allow, AllowTrailingCommas = true });
+            try
+            {
+                while (reader.Read())
+                    if (reader.TokenType == JsonTokenType.Comment) return true;
+            }
+            catch (JsonException) { return true; } // unreadable here, so don't risk losing anything
+            return false;
         }
 
         private void RewriteComponents(JsonObject components)

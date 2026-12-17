@@ -520,10 +520,12 @@ public sealed class Scenes
             if (p >= 0) created[p].AddChild(created[i]);
         }
 
-        // Linked instances inside this scene: spawn their content under them.
+        // Linked instances inside this scene: spawn their content under them, authored exactly when the root is (a
+        // session snapshot spawns without SpawnOptions.Authored, but its roots carry Authored from the file), as
+        // RefreshLink does.
         if (data.Server is { } server)
             foreach (var index in data.LinkIndices)
-                SceneLinks.Expand(created[index], created[index].Get<SceneLink>().Scene, server, authored, depth + 1);
+                SceneLinks.Expand(created[index], created[index].Get<SceneLink>().Scene, server, created[index].Has<Authored>(), depth + 1);
         return created;
     }
 
@@ -549,8 +551,9 @@ public sealed class Scenes
         if (!instance.IsAlive || !instance.Has<SceneLink>())
             throw new ArgumentException($"{instance} is not the root of a linked scene instance (it has no SceneLink).", nameof(instance));
         instance.Remove<SceneLink>();
+        var authored = instance.Has<Authored>(); // local content of an authored root is saved with it
         foreach (var child in SceneLinks.ContentChildren(instance))
-            SceneLinks.Unmark(child);
+            SceneLinks.Unmark(child, authored);
         return instance;
     }
 
@@ -715,6 +718,31 @@ public sealed class ScenesPlugin : IPlugin
         var settings = app.Resources.GetOrInsert(() => new ActiveSceneSettings(app.World, manager, app.CreateLogger<ActiveSceneSettings>()));
         app.AddSystem(Phase.First, new SceneSettingsSystem(settings), SystemOrder.Engine + 101);
         app.AddSystem(Phase.First, new SceneLinkSystem(scenes, assets, app.World), SystemOrder.Engine + 102);
+        app.WorldRestored += _ => RefreshStale(scenes, assets, app.World);
+    }
+
+    /// <summary>
+    /// After a bulk restore (an editor's Stop, an undo that recreates a subtree), restored linked instances may hold
+    /// content copied before their source was reloaded: refresh those whose source changed since (by
+    /// <see cref="AssetServer.GetRevision"/>).
+    /// </summary>
+    private static void RefreshStale(Scenes scenes, AssetServer assets, World world)
+    {
+        if (!scenes.AutoRefreshLinks) return;
+        List<Entity>? stale = null;
+        foreach (var chunk in world.Query<SceneLink>().Chunks)
+        {
+            var links = chunk.Span1;
+            var entities = chunk.Entities;
+            for (var i = 0; i < links.Length; i++)
+            {
+                var id = links[i].Scene.Id;
+                if (id > 0 && assets.GetState(id) == LoadState.Loaded && assets.GetRevision(id) != links[i].Revision)
+                    (stale ??= []).Add(entities[i]);
+            }
+        }
+        if (stale == null) return;
+        foreach (var root in stale) scenes.RefreshLink(root, onlyIfEmpty: false);
     }
 
     /// <summary>Refreshes linked instances whose source scene was reloaded (or finished loading after they spawned).</summary>

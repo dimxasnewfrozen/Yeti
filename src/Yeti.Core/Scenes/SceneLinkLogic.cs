@@ -25,6 +25,7 @@ internal static class SceneLinks
         var created = Scenes.Instantiate(nested, root.World, authored, content: true, depth);
         for (var i = 0; i < created.Length; i++)
             if (nested.Entities[i].ParentIndex < 0) root.AddChild(created[i]);
+        if (root.Has<SceneLink>()) root.Get<SceneLink>().Revision = server.GetRevision(scene.Id);
     }
 
     /// <summary>The direct children of <paramref name="root"/> that are its link content.</summary>
@@ -36,16 +37,36 @@ internal static class SceneLinks
         return list;
     }
 
-    /// <summary>Turns content into plain entities, down to (not into) nested linked instances.</summary>
-    public static void Unmark(Entity entity)
+    /// <summary>
+    /// Turns content into plain entities, down to (not into) nested linked instances. <paramref name="authored"/> marks
+    /// each one <see cref="Authored"/> (the unlinked root is authored, so its now-local content must be saved with it,
+    /// also when it was spawned unmarked, e.g. from a session snapshot).
+    /// </summary>
+    public static void Unmark(Entity entity, bool authored)
     {
         entity.RemoveTag<SceneLinkContent>();
         if (entity.Has<Authored>()) entity.Get<Authored>().Id = 0; // a fresh id in the parent file
-        if (entity.Has<SceneLink>()) return; // a nested instance: its content stays its own
+        else if (authored) entity.Add(new Authored());
+        if (entity.Has<SceneLink>())
+        {
+            // A nested instance: its content stays its own, but follows the root's authored mark.
+            if (authored) MarkAuthored(entity);
+            return;
+        }
         var children = new List<Entity>();
         foreach (var child in entity.Children)
             if (child.HasTag<SceneLinkContent>()) children.Add(child);
-        foreach (var child in children) Unmark(child);
+        foreach (var child in children) Unmark(child, authored);
+    }
+
+    /// <summary>Adds <see cref="Authored"/> to a linked instance's content (at any depth) where it is missing.</summary>
+    private static void MarkAuthored(Entity root)
+    {
+        foreach (var child in ContentChildren(root))
+        {
+            if (!child.Has<Authored>()) child.Add(new Authored());
+            MarkAuthored(child);
+        }
     }
 
     /// <summary>The scene asset ids <paramref name="scene"/> links to directly.</summary>

@@ -61,6 +61,13 @@ public struct SceneLink : IComponent
 {
     /// <summary>The source scene. Saved as its path; loading the parent scene loads it.</summary>
     public SceneHandle Scene;
+
+    /// <summary>
+    /// The source's <see cref="Assets.AssetServer.GetRevision"/> when the content was spawned (runtime only, not
+    /// saved). Copies of the root (an editor's snapshots) keep it, so a restore can tell whether the restored content
+    /// predates a reload of the source.
+    /// </summary>
+    internal int Revision;
 }
 
 /// <summary>
