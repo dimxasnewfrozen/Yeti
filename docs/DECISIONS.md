@@ -575,3 +575,21 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **No feed for now.** NuGet packages are only built as CI artifacts; nothing is published to GitHub Packages or nuget.org yet (the human's choice).
 - **API docs use DocFX.** It is a build-time tool pinned in `.config/dotnet-tools.json`, and it isn't shipped with Yeti.
 - **The docs site stays private.** CI builds it as an artifact only. There is no GitHub Pages deploy, because the repo is private.
+
+**D-049: One-command publishing via Yeti.Build** (2026-12-17, M13)
+- **Where it lives:** publishing is an MSBuild package, `Yeti.Build`. It is used only at build time and is marked as a development dependency, so none of it ships in a game. Its one-command `YetiPublish` target needs only the .NET SDK on any OS. `publish.ps1`/`.sh` and YetiEditor's Game → Publish… just call it.
+- **Publish defaults:**
+  - Publishing for a target platform is self-contained and ReadyToRun.
+  - Trimming stays off, because the ECS schema, scenes and scripts by type name, and the net codec all rely on reflection.
+- **Asset pack:** optional, a zip named `assets.yetipak` next to the executable.
+  - The runtime detects it automatically when `AssetConfig.Files` isn't set.
+  - In Debug, loose files are layered over it.
+  - `AssetConfig.PackFile = ""` opts out.
+  - Hot reload is off in published builds, through a runtime switch.
+- **Servers:** server projects declare `YetiHeadless`.
+  - Their publish fails if graphics libraries reach the output.
+  - A Linux publish gets a generated `runtime-deps` Dockerfile that runs as a non-root user.
+  - `--docker` builds the image only when a Docker daemon answers.
+- **Settings:** every default is an MSBuild property (rule 10).
+- **No feed:** nothing is published to a package feed (D-048). CI uploads `dist/` as an artifact.
+- **Size:** about 85–95 MB per published folder, of which about 70 MB is the .NET runtime.

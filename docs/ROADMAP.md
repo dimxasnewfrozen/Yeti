@@ -203,8 +203,10 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [ ] Undo history and selection across Ctrl+R
 
 ## M13: Shipping (in progress, branch `m13-shipping`)
-- One-command publish of client and server builds per OS, optional zip asset packs, a Docker server image
-- Getting-started guide and API docs; NuGet package publishing
+- [x] One-command publish of client and server builds per OS (`Yeti.Build`, `publish.ps1/.sh`, YetiEditor Game → Publish…), optional zip asset packs, a Docker server image (D-049)
+- [x] DocFX site with the API reference and 10 guides (getting started, first 2D game, first 3D scene, ECS, scripts and data, scenes and prefabs, editor, multiplayer, extending, coming from Unity/Godot/Unreal) (D-048)
+- [x] NuGet packages built as CI artifacts; publishing to a feed is deferred by the human (D-048)
+- [ ] Review pass and fixes
 
 ## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
