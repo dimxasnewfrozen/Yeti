@@ -184,3 +184,32 @@ The human asked that only authorized clients can connect and that traffic is pro
   - Asset-field undo commands hold their own references until they leave the stack.
 - **Known limits:** gizmo snapping applies to the change, not the absolute value; 2D rotation is mirrored under a mirrored parent; 3D picking uses bounding spheres; physics bodies are stale for one step after Stop; editor labels allocate. `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
 - **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
+
+**D-026: Roadmap reprioritised for making games** (2026-12-16)
+After M6, the human approved putting the game-making essentials first: M7 game essentials (scenes, audio, UI, timers, saves), M8 level editing, M9 rendering and effects, M10 gameplay systems, M11 shipping, M12 testing.
+
+**D-027: M7 game-essentials contracts** (2026-12-16)
+- **Scene manager** (Core, `Yeti.Scenes`):
+  - The `SceneManager` resource has `Load(string path, SceneLoadMode mode = Single, SceneTransition? transition = null)`, which returns a `SceneInstance` id, plus `Unload(SceneInstance)`, `Active`, `IsTransitioning` and per-frame `Events` (Loaded/Unloaded).
+  - **Loading:** asynchronous through `Scenes`/`AssetServer`. The switch happens at a frame boundary.
+  - **Single mode** deletes every root entity that isn't `Persistent` (an `ITag`), and also unloads additive scenes. Entities spawned by a scene carry `SceneMember { int Instance }` (transient), so `Unload` removes exactly that scene's entities.
+  - **Transitions** are headless data: `SceneTransition { float FadeOut; float FadeIn; Color Color; }`. The manager runs FadingOut → Loading → Switch → FadingIn and exposes `TransitionAlpha` (0..1) and `TransitionColor`. The **client draws the fade** as a full-screen overlay, above game UI and below the editor. Servers just wait out the timings.
+- **Timers, tweens, coroutines** (Core, `Yeti.Timing`):
+  - `Timers` with `After`/`Every`, returning a cancellable handle.
+  - `Tweens` animating a float over time with an `Ease` function, plus helpers for `Transform2D`/`Transform3D` position, rotation and scale.
+  - `Coroutines` running C# iterators that `yield return` waits for seconds, frames or a condition.
+  - All of them run on scaled time by default, with an option for unscaled. Creating one may allocate; running them doesn't.
+- **Save games and settings** (Core, `Yeti.Persistence`):
+  - `SaveGames` saves and loads typed JSON objects in named slots under the per-user app-data folder (`AppConfig.Name`). Writes are atomic (temp file + rename), slots carry a version, and slots can be listed and deleted. Entity state can be saved through `Scenes`.
+  - `Settings` is a typed settings object persisted as JSON. The client applies window and audio settings from it.
+- **Audio** (Client, `Yeti.Audio`):
+  - `Sound` (fully loaded) and `Music` (streamed) are asset handles through `AssetServer`, supporting wav, ogg, mp3 and flac.
+  - The `Audio` resource plays a sound with volume, pitch, pan and bus, returning a voice. It manages buses (Master, Music, Sfx, UI, plus custom) with volume and mute, and music with loop, fade and crossfade.
+  - `AudioSource` components support 2D/3D attenuation and panning relative to an `AudioListener` (the main camera by default). A voice limit and sound aliases give polyphony.
+- **Game UI** (Client, `Yeti.UI`):
+  - **Retained and built on entities**, like Unity's UGUI or Godot's Control nodes. That makes UI saveable in scenes and editable in the editor.
+  - `UiRect` (anchors, offsets, pivot, size) with parent/child layout, and `UiStack` (vertical or horizontal, spacing, padding).
+  - Widgets: `UiPanel` (colour, or a sprite with 9-slice), `UiImage`, `UiText`, `UiButton`, `UiToggle`, `UiSlider`, `UiTextField`.
+  - Interaction states and focus navigation by mouse, keyboard and gamepad (UI actions: Navigate, Submit, Cancel). Per-frame `UiEvents` report Clicked/Changed/Submitted.
+  - While the pointer is over UI, game mouse actions are captured. A reference resolution plus scale mode keep layouts consistent across window sizes.
+  - **Text input:** `InputDevices.Text`, a per-frame span of typed characters plus backspace and enter, filled by the raylib backend.
