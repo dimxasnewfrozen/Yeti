@@ -178,8 +178,9 @@ public struct AudioSource : IComponent
 
 /// <summary>
 /// Marks the entity spatial <see cref="AudioSource"/>s are heard from. It needs a transform. With several, the
-/// first one found is used. Without one, the main camera listens (the lowest-order <c>Camera3D</c>, else
-/// <c>Camera2D</c>).
+/// first one found is used. Without one, the main camera listens: the active scene's
+/// <see cref="Scenes.SceneSettings.DefaultCamera"/> if it is a live camera, else the lowest-order <c>Camera3D</c>, else
+/// <c>Camera2D</c>.
 /// </summary>
 public struct AudioListener : ITag
 {

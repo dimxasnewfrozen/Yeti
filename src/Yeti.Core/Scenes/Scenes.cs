@@ -318,8 +318,9 @@ public sealed class Scenes
 }
 
 /// <summary>
-/// Adds the <see cref="Scenes"/> and <see cref="SceneManager"/> resources, registers the <see cref="Scene"/> asset
-/// loader, and runs the scene manager in <see cref="Phase.First"/> (right after the asset server). <see cref="App"/>
+/// Adds the <see cref="Scenes"/>, <see cref="SceneManager"/> and <see cref="ActiveSceneSettings"/> resources, registers
+/// the <see cref="Scene"/> asset loader, and runs the scene manager in <see cref="Phase.First"/> (right after the asset
+/// server), followed by the <see cref="ActiveSceneSettings"/> update. <see cref="App"/>
 /// adds it automatically; it is headless and runs on servers.
 /// </summary>
 public sealed class ScenesPlugin : IPlugin
@@ -331,6 +332,13 @@ public sealed class ScenesPlugin : IPlugin
         var scenes = app.Resources.GetOrInsert(() => new Scenes(assets, app.CreateLogger<Scenes>()));
         var manager = app.Resources.GetOrInsert(() => new SceneManager(app.World, scenes, assets, app.Time, app.CreateLogger<SceneManager>()));
         app.AddSystem(Phase.First, new SceneManagerSystem(manager), SystemOrder.Engine + 100);
+        var settings = app.Resources.GetOrInsert(() => new ActiveSceneSettings(app.World, manager, app.CreateLogger<ActiveSceneSettings>()));
+        app.AddSystem(Phase.First, new SceneSettingsSystem(settings), SystemOrder.Engine + 101);
+    }
+
+    private sealed class SceneSettingsSystem(ActiveSceneSettings settings) : GameSystem
+    {
+        protected override void OnUpdate() => settings.Update();
     }
 
     private sealed class SceneManagerSystem(SceneManager manager) : GameSystem

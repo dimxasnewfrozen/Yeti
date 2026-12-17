@@ -15,6 +15,11 @@ namespace Yeti.Physics2D;
 /// systems can take them through their constructors.
 /// </para>
 /// <para>
+/// <b>Scene settings:</b> while the active scene's <see cref="Scenes.SceneSettings.Gravity2D"/> is set, it replaces the
+/// gravity (applied in <see cref="Phase.First"/> when it changes); when it goes back to null, or the scene changes to
+/// one without it, the configured <c>Gravity</c> is restored.
+/// </para>
+/// <para>
 /// Dynamic bodies should be root entities. Static and kinematic bodies may be children: they follow their
 /// parent's current world pose. Enable interpolation on dynamic bodies
 /// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
@@ -54,6 +59,8 @@ public sealed class Physics2DPlugin : IPlugin
         var events = app.Resources.Insert(new CollisionEvents2D());
         var physics = app.Resources.Insert(new PhysicsWorld2D(app.World, _config, events));
         app.AddSystem(Phase.FixedUpdate, new Physics2DSystem(physics), SystemOrder.Physics);
+        if (app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var settings))
+            app.AddSystem(Phase.First, new SceneGravity2DSystem(physics, settings, _config.Gravity), SystemOrder.Engine + 200);
         app.OnShutdown(_ => physics.Dispose());
     }
 }
@@ -62,4 +69,27 @@ public sealed class Physics2DPlugin : IPlugin
 internal sealed class Physics2DSystem(PhysicsWorld2D physics) : GameSystem
 {
     protected override void OnUpdate() => physics.Step(Delta);
+}
+
+/// <summary>Applies <see cref="Scenes.SceneSettings.Gravity2D"/> when the active scene settings change.</summary>
+internal sealed class SceneGravity2DSystem(PhysicsWorld2D physics, Scenes.ActiveSceneSettings settings, System.Numerics.Vector2 configured) : GameSystem
+{
+    private int _version;
+    private bool _overriding;
+
+    protected override void OnUpdate()
+    {
+        if (settings.Version == _version) return;
+        _version = settings.Version;
+        if (settings.HasValue && settings.Value.Gravity2D is { } gravity)
+        {
+            physics.Gravity = gravity;
+            _overriding = true;
+        }
+        else if (_overriding)
+        {
+            physics.Gravity = configured;
+            _overriding = false;
+        }
+    }
 }

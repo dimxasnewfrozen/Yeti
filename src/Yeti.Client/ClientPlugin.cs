@@ -37,11 +37,14 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var draw = app.Resources.Insert(new Draw(fonts));
-        var cameras = app.Resources.Insert(new Cameras(app.World, win));
+        app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings); // App always adds it (ScenesPlugin)
+        var cameras = app.Resources.Insert(new Cameras(app.World, win, sceneSettings));
         var meshes = app.Resources.Insert(new Meshes(win, assets));
         var models = app.Resources.Insert(new Models(win, assets));
         var lighting = app.Resources.Insert(new Lighting());
         app.Runner = new RaylibRunner(config, win, draw);
+        if (sceneSettings != null)
+            app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
         app.AddPlugin(new RaylibInputPlugin());
         app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 

@@ -49,7 +49,6 @@ internal sealed class RaylibRunner : IAppRunner
         try
         {
             app.Startup();
-            var clear = config.ClearColor.ToRaylib();
             while (app.IsRunning && !Raylib.WindowShouldClose())
             {
                 window.ApplyPending(); // size, fullscreen, vsync, fps and monitor changes, between frames
@@ -57,7 +56,7 @@ internal sealed class RaylibRunner : IAppRunner
                 app.Update(Raylib.GetFrameTime());
 
                 Raylib.BeginDrawing();
-                Raylib.ClearBackground(clear);
+                Raylib.ClearBackground((window.SceneClearColor ?? config.ClearColor).ToRaylib());
                 app.Render();
                 if (window.TakeScreenshotRequest() is { } path)
                     SaveScreenshot(app, path);
