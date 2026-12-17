@@ -121,6 +121,7 @@ public sealed class AssetServer : IDisposable
         Root = config.ResolveRoot();
         HotReload = config.ResolveHotReload();
         Files = config.Files ?? DiskFileProvider.Instance;
+        AddLoaderProvider(DataAssets.ProvideLoader);
     }
 
     /// <summary>
@@ -182,11 +183,34 @@ public sealed class AssetServer : IDisposable
         return loader != null;
     }
 
-    /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered.</summary>
-    public bool HasLoader<TAsset>() where TAsset : class => _loaders.ContainsKey(typeof(TAsset));
+    /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered (or a provider registers one now).</summary>
+    public bool HasLoader<TAsset>() where TAsset : class => HasLoader(typeof(TAsset));
 
-    /// <summary>Whether a loader for <paramref name="assetType"/> is registered.</summary>
-    public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType);
+    /// <summary>Whether a loader for <paramref name="assetType"/> is registered (or a provider registers one now).</summary>
+    public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType) || TryProvideLoader(assetType);
+
+    private readonly List<Func<AssetServer, Type, bool>> _providers = [];
+
+    /// <summary>
+    /// Adds a loader provider: asked, newest first, whenever an asset type without a loader is used (loaded, looked up,
+    /// or named by a scene). It may <see cref="Register{TAsset}(IAssetLoader{TAsset})"/> a loader for that type and return
+    /// true. For open families of asset types, such as one loader per data asset type (<see cref="DataAsset{T}"/>, whose
+    /// built-in provider is added by the constructor).
+    /// </summary>
+    /// <remarks>A loader registered directly always wins over providers; providers only fill gaps.</remarks>
+    public void AddLoaderProvider(Func<AssetServer, Type, bool> provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        _providers.Add(provider);
+    }
+
+    private bool TryProvideLoader(Type assetType)
+    {
+        for (var i = _providers.Count - 1; i >= 0; i--)
+            if (_providers[i](this, assetType) && _loaders.ContainsKey(assetType))
+                return true;
+        return false;
+    }
 
     /// <summary>
     /// <see cref="Load{TAsset}"/> for an asset type known only at run time, e.g. an <see cref="IAssetHandle{TSelf}.AssetType"/>.
@@ -203,6 +227,7 @@ public sealed class AssetServer : IDisposable
     private (Func<string, int> Load, Func<string, int> LoadNow) Untyped(Type assetType)
     {
         ArgumentNullException.ThrowIfNull(assetType);
+        if (!_untyped.ContainsKey(assetType)) TryProvideLoader(assetType);
         return _untyped.TryGetValue(assetType, out var ops)
             ? ops
             : throw new InvalidOperationException($"No asset loader is registered for {assetType.Name}. Is its plugin added?");
@@ -305,6 +330,46 @@ public sealed class AssetServer : IDisposable
         return _ids.TryGetValue(typeof(TAsset), out var byPath) && byPath.TryGetValue(ResolvePath(path), out id);
     }
 
+    /// <summary>The id <paramref name="path"/> has as <paramref name="assetType"/>, if it was ever loaded.</summary>
+    public bool TryGetId(Type assetType, string path, out int id)
+    {
+        id = 0;
+        return _ids.TryGetValue(assetType, out var byPath) && byPath.TryGetValue(ResolvePath(path), out id);
+    }
+
+    /// <summary>The asset type <paramref name="id"/> was loaded as, or null for invalid ids.</summary>
+    public Type? GetAssetType(int id) => TryGetSlot(id, out var slot) ? slot.AssetType : null;
+
+    /// <summary>
+    /// Reloads a loaded asset from its file now (in the background), as a hot reload would: on success it is swapped in
+    /// under the same id and <see cref="AssetEventKind.Reloaded"/> is raised. For tools that change files while
+    /// <see cref="HotReload"/> is off, e.g. an editor saving a scene or data asset. A failed asset is retried; one that
+    /// isn't loaded is left alone.
+    /// </summary>
+    /// <returns>False if the asset isn't loaded, loading or failed (nothing to reload).</returns>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    public bool Reload(int id)
+    {
+        var slot = GetSlot(id);
+        if (slot.State == LoadState.NotLoaded || IsVirtualPath(slot.Key)) return false;
+        if (slot.State == LoadState.Failed && slot.RefCount == 0 && !slot.Pinned) return false;
+        Reload(slot);
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="Reload(int)"/> for every loaded asset built from <paramref name="path"/> (its own file or a declared
+    /// dependency), whatever its type. Returns how many reloads started.
+    /// </summary>
+    public int ReloadFile(string path)
+    {
+        if (!_dependents.TryGetValue(ResolvePath(path), out var ids)) return 0;
+        var n = 0;
+        foreach (var id in ids.ToArray())
+            if (Reload(id)) n++;
+        return n;
+    }
+
     /// <summary>Gets the asset behind <paramref name="id"/> if it is loaded as <typeparamref name="TAsset"/>.</summary>
     /// <returns>False for invalid ids, ids of another asset type, and assets that aren't loaded (yet).</returns>
     public bool TryGet<TAsset>(int id, [MaybeNullWhen(false)] out TAsset asset) where TAsset : class
@@ -317,6 +382,15 @@ public sealed class AssetServer : IDisposable
         asset = null;
         return false;
     }
+
+    /// <summary>Gets the asset behind <paramref name="id"/> if it is loaded, whatever its type (for tools).</summary>
+    public bool TryGetAsset(int id, [NotNullWhen(true)] out object? asset)
+    {
+        asset = TryGetSlot(id, out var slot) ? slot.AssetObject : null;
+        return asset != null;
+    }
+
+    internal ILogger Log => _log;
 
     /// <summary>The asset's load state; <see cref="LoadState.NotLoaded"/> for invalid ids.</summary>
     public LoadState GetState(int id) => TryGetSlot(id, out var slot) ? slot.State : LoadState.NotLoaded;
@@ -666,6 +740,7 @@ public sealed class AssetServer : IDisposable
     private Slot<TAsset> GetOrCreateSlot<TAsset>(string path) where TAsset : class
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_loaders.ContainsKey(typeof(TAsset))) TryProvideLoader(typeof(TAsset));
         if (!_loaders.TryGetValue(typeof(TAsset), out var loader))
             throw new InvalidOperationException($"No asset loader is registered for {typeof(TAsset).Name}. Is its plugin added?");
         var key = ResolvePath(path);
@@ -710,6 +785,7 @@ public sealed class AssetServer : IDisposable
 
         public abstract Request CreateRequest(AssetServer server, bool reload);
         public abstract void UnloadAsset();
+        public abstract object? AssetObject { get; }
     }
 
     private sealed class Slot<TAsset>(IAssetLoader<TAsset> loader, int id, string key, string fullPath)
@@ -717,6 +793,7 @@ public sealed class AssetServer : IDisposable
     {
         public IAssetLoader<TAsset> Loader = loader; // the loader that made Asset; unloads it
         public TAsset? Asset;
+        public override object? AssetObject => Asset;
 
         public override Request CreateRequest(AssetServer server, bool reload) => new Request<TAsset>(server, this, reload);
 

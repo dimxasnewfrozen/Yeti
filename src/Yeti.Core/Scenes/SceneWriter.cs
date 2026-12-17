@@ -1,49 +1,66 @@
+using System.Buffers;
 using System.Globalization;
 using System.Numerics;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
 
 namespace Yeti.Scenes;
 
-/// <summary>Writes entities to scene JSON (format version <see cref="SceneFormat.Version"/>).</summary>
-internal sealed class SceneWriter(AssetServer assets, ILogger log)
+/// <summary>
+/// Writes entities to scene JSON (format version <see cref="SceneFormat.Version"/>), in the diff-friendly layout: one
+/// entity object per block, one component per line (<see cref="JsonLayout"/>), components sorted by name, fields in
+/// declaration order, and entity ids taken from <see cref="Authored.Id"/> when present so they stay stable.
+/// </summary>
+internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOptions? options = null)
 {
+    private readonly SceneSaveOptions _options = options ?? SceneSaveOptions.Default;
     private readonly List<Entity> _order = [];
     private readonly Dictionary<Entity, int> _ids = new();
     private readonly List<(ComponentMeta Meta, object? Box)> _components = [];
     private readonly List<string> _tags = [];
+    private readonly ArrayBufferWriter<byte> _buffer = new();
     private Utf8JsonWriter _json = null!;
     private string _path = "";
     private string _where = "";
 
-    public byte[] Write(ReadOnlySpan<Entity> roots, string displayPath)
+    /// <summary>Writes the roots and their subtrees.</summary>
+    /// <param name="roots">The entities to save, with their subtrees.</param>
+    /// <param name="displayPath">The name used in messages.</param>
+    /// <param name="targetKey">The asset key of the file being written, to refuse a scene that would contain itself; null for streams.</param>
+    public byte[] Write(ReadOnlySpan<Entity> roots, string displayPath, string? targetKey = null)
     {
         _path = displayPath;
         Collect(roots);
+        if (targetKey != null) CheckNoSelfLinks(targetKey);
+        AssignIds();
 
         using var stream = new MemoryStream();
-        using (_json = new Utf8JsonWriter(stream, new JsonWriterOptions
-               {
-                   Indented = true,
-                   NewLine = "\n", // the same bytes on every OS, for clean diffs
-                   Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // keep non-ASCII text readable
-               }))
+        using (var main = new Utf8JsonWriter(stream, JsonLayout.Indented))
         {
-            _json.WriteStartObject();
-            _json.WriteNumber("version", SceneFormat.Version);
-            _json.WriteStartArray("entities");
+            main.WriteStartObject();
+            main.WriteNumber("version", SceneFormat.Version);
+            main.WriteStartArray("entities");
             foreach (var entity in _order)
-                WriteEntity(entity);
-            _json.WriteEndArray();
-            _json.WriteEndObject();
+                WriteEntity(main, entity);
+            main.WriteEndArray();
+            main.WriteEndObject();
         }
         stream.WriteByte((byte)'\n');
         return stream.ToArray();
     }
 
-    /// <summary>Numbers the roots and their subtrees depth-first, parents before children, in hierarchy order.</summary>
+    // ---------------------------------------------------------------- what is saved
+
+    private bool Includes(Entity entity) => !_options.AuthoredOnly || entity.Has<Authored>();
+
+    private bool LinksAsReferences => _options.NestedScenes == NestedSceneSaveMode.Reference;
+
+    /// <summary>
+    /// Orders the roots and their subtrees depth-first, parents before children, in hierarchy order. Entities that aren't
+    /// saved (runtime ones in an authored-only save, linked content) are skipped; an authored-only save still visits the
+    /// children of a skipped runtime entity, which become roots.
+    /// </summary>
     private void Collect(ReadOnlySpan<Entity> roots)
     {
         // A root inside another root's subtree is saved with that ancestor, wherever it is in the list, so parents
@@ -52,20 +69,37 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
         foreach (var root in roots)
             if (root.IsAlive) given.Add(root);
 
-        var stack = new Stack<Entity>();
+        var sorted = new List<Entity>(roots.Length);
         foreach (var root in roots)
+            if (root.IsAlive && !HasAncestorIn(root, given)) sorted.Add(root);
+        // Authored roots in file-id order, so a re-save doesn't depend on runtime entity ids; then the rest, as given.
+        var stable = sorted.Select((e, i) => (Entity: e, Index: i))
+            .OrderBy(x => x.Entity.TryGet<Authored>(out var a) && a.Id > 0 ? 0 : 1)
+            .ThenBy(x => x.Entity.TryGet<Authored>(out var a) ? a.Id : 0)
+            .ThenBy(x => x.Index)
+            .Select(x => x.Entity)
+            .ToList();
+
+        var visited = new HashSet<Entity>();
+        var stack = new Stack<(Entity Entity, bool IsRoot)>();
+        foreach (var root in stable)
         {
-            if (!root.IsAlive || _ids.ContainsKey(root) || HasAncestorIn(root, given)) continue;
-            stack.Push(root);
+            stack.Push((root, true));
             while (stack.Count > 0)
             {
-                var entity = stack.Pop();
-                if (_ids.ContainsKey(entity)) continue;
-                _order.Add(entity);
-                _ids[entity] = _order.Count;
+                var (entity, isRoot) = stack.Pop();
+                if (!visited.Add(entity)) continue;
+                // Linked content belongs to its source file; a root given explicitly is still written (a flat copy).
+                if (!isRoot && LinksAsReferences && entity.HasTag<SceneLinkContent>()) continue;
+                if (Includes(entity)) _order.Add(entity);
                 var children = entity.Children;
                 for (var i = children.Count - 1; i >= 0; i--)
-                    stack.Push(children[i]);
+                {
+                    var child = children[i];
+                    // Children of a linked instance: its own extras are saved, its content only when flattening.
+                    if (LinksAsReferences && child.HasTag<SceneLinkContent>() && entity.Has<SceneLink>()) continue;
+                    stack.Push((child, false));
+                }
             }
         }
     }
@@ -77,62 +111,151 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
         return false;
     }
 
-    private void WriteEntity(Entity entity)
+    /// <summary>
+    /// Ids: an entity's <see cref="Authored.Id"/> when it has one that is still free, else one above the highest. New and
+    /// duplicate authored entities have their fresh id written back, so the next save keeps it.
+    /// </summary>
+    private void AssignIds()
+    {
+        var used = new HashSet<int>();
+        foreach (var entity in _order)
+            if (entity.TryGet<Authored>(out var a) && a.Id > 0 && used.Add(a.Id))
+                _ids[entity] = a.Id;
+        var next = used.Count > 0 ? used.Max() : 0;
+        foreach (var entity in _order)
+        {
+            if (_ids.ContainsKey(entity)) continue;
+            _ids[entity] = ++next;
+            if (entity.Has<Authored>()) entity.Get<Authored>().Id = next;
+        }
+    }
+
+    /// <summary>Refuses to write a linked instance of the file being written, directly or through other scenes.</summary>
+    private void CheckNoSelfLinks(string targetKey)
+    {
+        foreach (var entity in _order)
+        {
+            if (!entity.TryGet<SceneLink>(out var link) || !link.Scene.IsValid) continue;
+            var chain = new List<string>();
+            if (SceneLinks.Reaches(assets, link.Scene.Id, targetKey, chain))
+                throw new InvalidOperationException(
+                    $"Can't save {_path}: it would contain itself through a linked scene ({SceneLinks.Short(targetKey)} → {string.Join(" → ", chain)}). Make that instance local or remove it.");
+        }
+    }
+
+    // ---------------------------------------------------------------- entities
+
+    private void WriteEntity(Utf8JsonWriter main, Entity entity)
     {
         var id = _ids[entity];
         var parent = entity.Parent;
-        _json.WriteStartObject();
-        _json.WriteNumber("id", id);
-        _json.WriteNumber("parent", parent.IsAlive && _ids.TryGetValue(parent, out var parentId) ? parentId : 0);
+        main.WriteStartObject();
+        main.WriteNumber("id", id);
+        main.WriteNumber("parent", parent.IsAlive && _ids.TryGetValue(parent, out var parentId) ? parentId : 0);
 
         _components.Clear();
         foreach (var type in entity.Handle.Archetype.ComponentTypes)
         {
             var meta = SceneSchema.ForType(type.Type);
             if (meta == null || meta.Transient) continue;
+            if (_options.AuthoredOnly && meta.Type == typeof(Authored)) continue; // implied by the file
+            if (!LinksAsReferences && meta.Type == typeof(SceneLink)) continue;  // flattened: the content is written instead
+            if (_options.ComponentFilter is { } filter && !filter(entity, meta.Type)) continue;
             _components.Add((meta, meta.Marker ? null : meta.Get!(entity.Handle)));
         }
         _components.Sort(static (a, b) => string.CompareOrdinal(a.Meta.Name, b.Meta.Name));
 
-        _json.WriteStartObject("components");
+        main.WriteStartObject("components");
         foreach (var (meta, box) in _components)
         {
-            _json.WritePropertyName(meta.Name);
+            main.WritePropertyName(meta.Name);
             if (box == null)
             {
-                _json.WriteStartObject();
-                _json.WriteEndObject();
+                main.WriteRawValue("{}");
                 continue;
             }
             _where = $"scene entity {id}, {meta.Name}";
-            WriteStruct(meta.Struct, box);
+            main.WriteRawValue(OneLine(() => WriteStruct(meta.Struct, box)));
         }
-        _json.WriteEndObject();
+        main.WriteEndObject();
 
         _tags.Clear();
         foreach (var tag in entity.Handle.Tags)
-            if (SceneSchema.ForType(tag.Type) is { Transient: false } meta)
+            if (SceneSchema.ForType(tag.Type) is { Transient: false } meta
+                && (_options.ComponentFilter is not { } filter || filter(entity, meta.Type)))
                 _tags.Add(meta.Name);
         if (_tags.Count > 0)
         {
             _tags.Sort(StringComparer.Ordinal);
-            _json.WriteStartArray("tags");
-            foreach (var tag in _tags) _json.WriteStringValue(tag);
-            _json.WriteEndArray();
+            main.WritePropertyName("tags");
+            main.WriteRawValue(OneLine(() =>
+            {
+                _json.WriteStartArray();
+                foreach (var tag in _tags) _json.WriteStringValue(tag);
+                _json.WriteEndArray();
+            }));
         }
-        _json.WriteEndObject();
+        main.WriteEndObject();
     }
+
+    /// <summary>Runs <paramref name="write"/> against a compact writer and returns its output as one canonical line.</summary>
+    private string OneLine(Action write)
+    {
+        _buffer.ResetWrittenCount();
+        using (_json = new Utf8JsonWriter(_buffer, JsonLayout.Compact))
+            write();
+        return JsonLayout.OneLine(_buffer.WrittenSpan);
+    }
+
+    // ---------------------------------------------------------------- standalone values (scripts, data assets)
+
+    /// <summary>
+    /// One value as a canonical JSON line, by the scene rules. Entity values are written as null (there are no file ids
+    /// here); asset handles as paths.
+    /// </summary>
+    public string ValueToJson(ValueMeta meta, object? value, string where)
+    {
+        _where = where;
+        return OneLine(() => WriteValue(meta, value, ""));
+    }
+
+    /// <summary>
+    /// Writes the fields of <paramref name="box"/> as a JSON object on <paramref name="main"/>, one field per line with
+    /// one-line values (data asset files).
+    /// </summary>
+    public void WriteFieldsPerLine(Utf8JsonWriter main, StructMeta meta, object box, string where)
+    {
+        _where = where;
+        main.WriteStartObject();
+        foreach (var field in meta.Fields)
+        {
+            var value = field.Field.GetValue(box);
+            if (field.OmitDefault && IsDefault(value)) continue;
+            main.WritePropertyName(field.Name);
+            main.WriteRawValue(OneLine(() => WriteValue(field.Value, value, field.Name)));
+        }
+        main.WriteEndObject();
+    }
+
+    // ---------------------------------------------------------------- values
 
     private void WriteStruct(StructMeta meta, object box)
     {
         _json.WriteStartObject();
         foreach (var field in meta.Fields)
         {
+            var value = field.Field.GetValue(box);
+            if (field.OmitDefault && IsDefault(value)) continue;
             _json.WritePropertyName(field.Name);
-            WriteValue(field.Value, field.Field.GetValue(box), field.Name);
+            WriteValue(field.Value, value, field.Name);
         }
         _json.WriteEndObject();
     }
+
+    private static bool IsDefault(object? value) =>
+        value == null
+        || value is Array { Length: 0 }
+        || value is ValueType && value.Equals(Activator.CreateInstance(value.GetType()));
 
     private void WriteValue(ValueMeta meta, object? value, string field)
     {
@@ -154,6 +277,10 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
             case ValueKind.String:
                 if (value == null) _json.WriteNullValue();
                 else _json.WriteStringValue((string)value);
+                break;
+            case ValueKind.RawJson:
+                if (value is not string { Length: > 0 } raw) _json.WriteNullValue();
+                else _json.WriteRawValue(raw);
                 break;
             case ValueKind.Enum: _json.WriteStringValue(value!.ToString()); break;
             case ValueKind.Vector2: { var v = (Vector2)value!; _json.WriteRawValue($"[{F(v.X)}, {F(v.Y)}]"); break; }
@@ -208,11 +335,16 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
                 _path, _where, field, meta.Type.Name);
             return null;
         }
+        return RelativeAssetPath(assets.Root, key);
+    }
+
+    /// <summary>An asset key as files store it: relative to <paramref name="root"/> when under it, so the game folder can move.</summary>
+    internal static string RelativeAssetPath(string root, string key)
+    {
         if (AssetServer.IsVirtualPath(key)) return key;
-        // Under the asset root: relative, so the scene still works when the game folder moves.
-        var root = AssetServer.ToKey(assets.Root).TrimEnd('/') + "/";
-        return key.StartsWith(root, AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-            ? key[root.Length..]
+        var prefix = AssetServer.ToKey(root).TrimEnd('/') + "/";
+        return key.StartsWith(prefix, AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? key[prefix.Length..]
             : key;
     }
 
@@ -226,6 +358,10 @@ internal sealed class SceneWriter(AssetServer assets, ILogger log)
 /// <summary>Scene file format constants.</summary>
 internal static class SceneFormat
 {
-    /// <summary>The version this engine writes and the newest it reads.</summary>
+    /// <summary>
+    /// The version this engine writes and the newest it reads. Still 1 in M12: linked scenes are ordinary components
+    /// (<see cref="SceneLink"/>) and the one-component-per-line layout and stable ids change only whitespace and id
+    /// values, so every version-1 file reads as before.
+    /// </summary>
     public const int Version = 1;
 }

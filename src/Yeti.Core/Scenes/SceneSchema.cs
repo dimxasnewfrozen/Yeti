@@ -21,6 +21,8 @@ internal enum ValueKind
     List,
     /// <summary>A type with a registered <see cref="ISceneValueConverter"/>; <see cref="ValueMeta.Converter"/>.</summary>
     Custom,
+    /// <summary>A <see cref="string"/> field marked <see cref="RawJsonAttribute"/>: JSON text written as JSON.</summary>
+    RawJson,
 }
 
 /// <summary>Metadata for one value type: its kind and, for structs, nullables and collections, what's inside.</summary>
@@ -59,6 +61,10 @@ internal sealed class FieldMeta(FieldInfo field, ValueMeta value)
     public readonly FieldInfo Field = field;
     public readonly string Name = field.Name;
     public readonly ValueMeta Value = value;
+    /// <summary>Left out of files while it holds its default (<see cref="OmitDefaultAttribute"/>).</summary>
+    public readonly bool OmitDefault = field.IsDefined(typeof(OmitDefaultAttribute), false);
+    /// <summary>A string holding an asset path (<see cref="AssetPathAttribute"/>), rewritten by asset renames.</summary>
+    public readonly bool IsAssetPath = field.FieldType == typeof(string) && field.IsDefined(typeof(AssetPathAttribute), false);
 }
 
 /// <summary>The serialized fields of a struct, in declaration order.</summary>
@@ -212,10 +218,8 @@ internal static class SceneSchema
                     $"Scene type {type.FullName} contains itself (through an array or list); recursive types can't be saved. Mark the field [Transient] or use a converter.");
             try
             {
-                var fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance)
-                    .Where(f => !f.IsDefined(typeof(TransientAttribute), false))
-                    .OrderBy(f => f.MetadataToken) // declaration order, stable across runs
-                    .Select(f => new FieldMeta(f, GetValue(f.FieldType, $"{type.FullName}.{f.Name}")))
+                var fields = SerializedFields(type)
+                    .Select(f => new FieldMeta(f, FieldValue(f, $"{type.FullName}.{f.Name}")))
                     .ToArray();
                 return Structs.GetOrAdd(type, new StructMeta(type, fields));
             }
@@ -223,6 +227,96 @@ internal static class SceneSchema
             {
                 _building.Remove(type);
             }
+        }
+    }
+
+    /// <summary>
+    /// The fields scenes save for <paramref name="type"/>, base classes first, each type's in declaration order: public
+    /// instance fields and non-public ones marked <see cref="SerializeFieldAttribute"/>, without
+    /// <see cref="TransientAttribute"/> or <see cref="NonSerializedAttribute"/> ones.
+    /// </summary>
+    internal static IEnumerable<FieldInfo> SerializedFields(Type type)
+    {
+        var chain = new List<Type>();
+        for (var t = type; t != null && t != typeof(object) && t != typeof(ValueType); t = t.BaseType) chain.Add(t);
+        chain.Reverse();
+        foreach (var t in chain)
+        {
+            var declared = t.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+            Array.Sort(declared, static (a, b) => a.MetadataToken.CompareTo(b.MetadataToken)); // declaration order, stable across runs
+            foreach (var f in declared)
+            {
+                if (f.IsDefined(typeof(TransientAttribute), false) || f.IsDefined(typeof(NonSerializedAttribute), false)) continue;
+                if (!f.IsPublic && !f.IsDefined(typeof(SerializeFieldAttribute), false)) continue;
+                yield return f;
+            }
+        }
+    }
+
+    private static readonly ValueMeta RawJsonMeta = new(ValueKind.RawJson, typeof(string));
+
+    private static ValueMeta FieldValue(FieldInfo f, string where) =>
+        f.FieldType == typeof(string) && f.IsDefined(typeof(RawJsonAttribute), false) ? RawJsonMeta : GetValue(f.FieldType, where);
+
+    private static readonly ConcurrentDictionary<Type, (StructMeta Meta, string[] Skipped)> Lenient = new();
+
+    /// <summary>
+    /// Like <see cref="GetStruct"/>, for classes whose unsupported fields are runtime state rather than mistakes
+    /// (scripts): those fields are left out and named in <c>Skipped</c> instead of throwing. Fields holding entity or
+    /// asset references below the top level (inside structs, arrays other than <see cref="Entity"/> ones, nullables) are
+    /// left out too.
+    /// </summary>
+    internal static (StructMeta Meta, string[] Skipped) GetLenient(Type type) => Lenient.GetOrAdd(type, static t =>
+    {
+        var fields = new List<FieldMeta>();
+        var skipped = new List<string>();
+        foreach (var f in SerializedFields(t))
+        {
+            try
+            {
+                var value = FieldValue(f, $"{t.FullName}.{f.Name}");
+                var topLevelRef = value.Kind is ValueKind.Entity or ValueKind.AssetHandle
+                                  || value.Kind is ValueKind.Array or ValueKind.List && value.Element!.Kind == ValueKind.Entity;
+                if (!topLevelRef && HasReferences(value)) { skipped.Add(f.Name); continue; }
+                fields.Add(new FieldMeta(f, value));
+            }
+            catch (NotSupportedException)
+            {
+                skipped.Add(f.Name);
+            }
+        }
+        return (new StructMeta(t, fields.ToArray()), skipped.ToArray());
+    });
+
+    /// <summary>Scene value metadata for a field type (built and cached on first use).</summary>
+    /// <exception cref="NotSupportedException">Scenes can't store the type.</exception>
+    internal static ValueMeta GetValueMeta(Type type, string where) => GetValue(type, where);
+
+    /// <summary>
+    /// Drops every cached entry for types defined in <paramref name="assembly"/> (component and tag registrations,
+    /// struct, value and script metadata), so a collectible assembly can unload and its replacement registers afresh.
+    /// </summary>
+    internal static void Forget(Assembly assembly)
+    {
+        lock (Lock)
+        {
+            lock (BuildLock)
+            {
+                foreach (var key in ByType.Keys.Where(t => t.Assembly == assembly).ToList()) ByType.TryRemove(key, out _);
+                foreach (var pair in ByName.Where(p => Mentions(p.Value.Type, assembly)).ToList()) ByName.Remove(pair.Key);
+                foreach (var key in Structs.Keys.Where(t => Mentions(t, assembly)).ToList()) Structs.TryRemove(key, out _);
+                foreach (var key in Values.Keys.Where(t => Mentions(t, assembly)).ToList()) Values.TryRemove(key, out _);
+                foreach (var key in Lenient.Keys.Where(t => Mentions(t, assembly)).ToList()) Lenient.TryRemove(key, out _);
+                Scanned.Remove(assembly);
+                _scannedAssemblyCount = -1;
+            }
+        }
+
+        static bool Mentions(Type type, Assembly assembly)
+        {
+            if (type.Assembly == assembly) return true;
+            if (type.HasElementType && Mentions(type.GetElementType()!, assembly)) return true;
+            return type.IsGenericType && type.GetGenericArguments().Any(a => Mentions(a, assembly));
         }
     }
 
@@ -318,7 +412,7 @@ internal static class SceneSchema
         throw Unsupported(where, type, "scenes store primitives, enums, strings, vectors, quaternions, Color, Entity, asset handles, nullables, arrays and List<T> of these and plain structs of these, plus types with a registered SceneValueConverters converter");
     }
 
-    private static bool HasReferences(ValueMeta v) =>
+    internal static bool HasReferences(ValueMeta v) =>
         v.Kind is ValueKind.Entity or ValueKind.AssetHandle
         || v.Struct is { } s && s.Fields.Any(f => HasReferences(f.Value))
         || v.Element is { } e && HasReferences(e)

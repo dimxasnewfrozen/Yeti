@@ -49,7 +49,14 @@ namespace Yeti.Scenes;
 /// </para>
 /// <para>
 /// <b>Hot reload.</b> Saving the file reloads the <see cref="Scene"/> and raises <see cref="AssetEventKind.Reloaded"/>.
-/// Later spawns use the new version; instances already spawned are not changed (despawn and spawn again to update them).
+/// Later spawns use the new version. Flat copies already spawned are not changed (despawn and spawn again to update
+/// them); <see cref="SceneLink">linked instances</see> follow the new version (<see cref="RefreshLinks"/>, D-043).
+/// </para>
+/// <para>
+/// <b>Authoring (M12, D-044).</b> An editor opens a scene with <see cref="SpawnOptions.Authored"/>, places prefabs with
+/// <see cref="SpawnOptions.Linked"/> (or as flat copies), and saves with <see cref="SceneSaveOptions.Editor"/>: only
+/// <see cref="Authored"/> entities are written, with stable ids, so entities game code made at run time stay out of the
+/// file and re-saving an unchanged scene gives identical bytes.
 /// </para>
 /// </remarks>
 public sealed class Scenes
@@ -75,23 +82,48 @@ public sealed class Scenes
     // ---------------------------------------------------------------- saving
 
     /// <summary>
+    /// Raised at the start of every save (and of the editor's clipboard copy), before anything is written, with the world
+    /// being saved. Subscribers bring component data up to date first: <see cref="Scripting.ScriptRunner"/> writes its
+    /// scripts' field values into their <see cref="Scripting.Scripts"/> components here.
+    /// </summary>
+    public event Action<World>? Saving;
+
+    /// <summary>
     /// Saves <paramref name="roots"/>, each with its whole subtree, to <paramref name="path"/> (relative paths resolve
     /// against <see cref="AssetServer.Root"/>). Overwrites the file and creates its directory.
     /// </summary>
     /// <remarks>
     /// An <see cref="Entity"/> field pointing outside the saved entities is saved as null, and an asset handle without a
     /// path (made in code) as empty; both log a warning. Roots inside another root's subtree are saved once.
+    /// Uses <see cref="SceneSaveOptions.Default"/>: every entity, linked instances as references.
     /// </remarks>
     /// <exception cref="NotSupportedException">A component has a field type scenes can't store; the message names it.</exception>
-    /// <exception cref="InvalidOperationException">Two component types are saved under the same name.</exception>
-    public void Save(World world, string path, ReadOnlySpan<Entity> roots)
+    /// <exception cref="InvalidOperationException">Two component types are saved under the same name, or the file would
+    /// contain a linked instance of itself.</exception>
+    public void Save(World world, string path, ReadOnlySpan<Entity> roots) => Save(world, path, roots, SceneSaveOptions.Default);
+
+    /// <summary>
+    /// Saves <paramref name="roots"/>, each with its whole subtree, to <paramref name="path"/> with
+    /// <paramref name="options"/>. An editor saving the scene being edited passes <see cref="SceneSaveOptions.Editor"/>
+    /// (authored entities only; linked instances as references).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>Layout (diff-friendly, D-043).</b> One entity object per block, one component per line, components sorted by
+    /// name, fields in declaration order. An entity with <see cref="Authored"/> keeps its <see cref="Authored.Id"/> as its
+    /// file id; new and duplicated ones get fresh ids, written back. Saving an unchanged scene again writes the same bytes.
+    /// </para>
+    /// <para>Raises <see cref="Saving"/> first. Writes to the disk, whatever <see cref="AssetServer.Files"/> reads.</para>
+    /// </remarks>
+    /// <inheritdoc cref="Save(World, string, ReadOnlySpan{Entity})" path="/exception"/>
+    public void Save(World world, string path, ReadOnlySpan<Entity> roots, SceneSaveOptions options)
     {
         ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(options);
         var fullPath = ResolveFile(path);
-        foreach (var root in roots)
-            if (root.IsAlive && root.World != world)
-                throw new ArgumentException($"Entity {root.Id} belongs to another world.", nameof(roots));
-        var bytes = new SceneWriter(_assets, _log).Write(roots, fullPath);
+        CheckWorld(world, roots);
+        Saving?.Invoke(world);
+        var bytes = new SceneWriter(_assets, _log, options).Write(roots, fullPath, _assets.ResolvePath(fullPath));
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         File.WriteAllBytes(fullPath, bytes); // saving is an authoring action: always to disk, whatever AssetServer.Files reads
     }
@@ -103,22 +135,37 @@ public sealed class Scenes
     /// </summary>
     /// <exception cref="NotSupportedException">A component has a field type scenes can't store; the message names it.</exception>
     /// <exception cref="InvalidOperationException">Two component types are saved under the same name.</exception>
-    public void Save(World world, Stream stream, ReadOnlySpan<Entity> roots)
+    public void Save(World world, Stream stream, ReadOnlySpan<Entity> roots) => Save(world, stream, roots, SceneSaveOptions.Default);
+
+    /// <summary><see cref="Save(World, Stream, ReadOnlySpan{Entity})"/> with <paramref name="options"/>.</summary>
+    /// <inheritdoc cref="Save(World, Stream, ReadOnlySpan{Entity})" path="/exception"/>
+    public void Save(World world, Stream stream, ReadOnlySpan<Entity> roots, SceneSaveOptions options)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(options);
+        CheckWorld(world, roots);
+        Saving?.Invoke(world);
+        stream.Write(new SceneWriter(_assets, _log, options).Write(roots, "stream"));
+    }
+
+    private static void CheckWorld(World world, ReadOnlySpan<Entity> roots)
+    {
         foreach (var root in roots)
             if (root.IsAlive && root.World != world)
                 throw new ArgumentException($"Entity {root.Id} belongs to another world.", nameof(roots));
-        stream.Write(new SceneWriter(_assets, _log).Write(roots, "stream"));
     }
 
     /// <summary>Writes every root entity of <paramref name="world"/> (those without a parent), in id order, with their subtrees.</summary>
     /// <inheritdoc cref="Save(World, Stream, ReadOnlySpan{Entity})"/>
-    public void Save(World world, Stream stream)
+    public void Save(World world, Stream stream) => Save(world, stream, SceneSaveOptions.Default);
+
+    /// <summary>Writes every root entity of <paramref name="world"/> with their subtrees, with <paramref name="options"/>.</summary>
+    /// <inheritdoc cref="Save(World, Stream, ReadOnlySpan{Entity})" path="/exception"/>
+    public void Save(World world, Stream stream, SceneSaveOptions options)
     {
         ArgumentNullException.ThrowIfNull(world);
-        Save(world, stream, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)));
+        Save(world, stream, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)), options);
     }
 
     private static List<Entity> RootsOf(World world)
@@ -135,10 +182,17 @@ public sealed class Scenes
 
     /// <summary>Saves every root entity of <paramref name="world"/> (those without a parent), in id order, with their subtrees.</summary>
     /// <inheritdoc cref="Save(World, string, ReadOnlySpan{Entity})"/>
-    public void Save(World world, string path)
+    public void Save(World world, string path) => Save(world, path, SceneSaveOptions.Default);
+
+    /// <summary>
+    /// Saves every root entity of <paramref name="world"/> with their subtrees, with <paramref name="options"/>. The call
+    /// an editor makes to save the scene it is editing: <c>scenes.Save(world, path, SceneSaveOptions.Editor)</c>.
+    /// </summary>
+    /// <inheritdoc cref="Save(World, string, ReadOnlySpan{Entity}, SceneSaveOptions)"/>
+    public void Save(World world, string path, SceneSaveOptions options)
     {
         ArgumentNullException.ThrowIfNull(world);
-        Save(world, path, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)));
+        Save(world, path, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(RootsOf(world)), options);
     }
 
     // ---------------------------------------------------------------- loading
@@ -242,15 +296,57 @@ public sealed class Scenes
     public Entity Spawn(SceneHandle scene, World world, Entity parent = default) => Spawn(Get(scene), world, parent);
 
     /// <summary>
+    /// <see cref="Spawn(SceneHandle, World, Entity)"/> with <paramref name="options"/>: mark the entities
+    /// <see cref="SpawnOptions.Authored"/> (the editor opening or placing a scene), and/or make the result a
+    /// <see cref="SpawnOptions.Linked"/> instance that follows the source file (see <see cref="SceneLink"/>). Without
+    /// <see cref="SpawnOptions.Linked"/> the result is a flat copy, as before.
+    /// </summary>
+    /// <exception cref="ArgumentException">The scene isn't loaded.</exception>
+    /// <exception cref="InvalidOperationException">The scene contains itself through linked scenes; the message names the chain.</exception>
+    public Entity Spawn(SceneHandle scene, World world, Entity parent, SpawnOptions options)
+    {
+        var data = Get(scene);
+        if ((options & SpawnOptions.Linked) == 0) return Spawn(data, world, parent, options);
+        ArgumentNullException.ThrowIfNull(world);
+        SceneLinks.CheckCycles(_assets, scene.Id);
+        var authored = (options & SpawnOptions.Authored) != 0;
+
+        bool all2D = data.RootCount > 0, all3D = data.RootCount > 0;
+        foreach (var e in data.Entities)
+        {
+            if (e.ParentIndex >= 0) continue;
+            all2D &= e.Types.Has<Transform2D>();
+            all3D &= e.Types.Has<Transform3D>();
+        }
+        var root = all2D ? world.CreateEntity(new Transform2D(), new SceneLink { Scene = scene })
+            : all3D ? world.CreateEntity(new Transform3D(), new SceneLink { Scene = scene })
+            : world.CreateEntity(new SceneLink { Scene = scene });
+        if (authored) root.Add(new Authored());
+        SceneLinks.Expand(root, scene, _assets, authored);
+        if (parent.IsAlive) parent.AddChild(root);
+        return root;
+    }
+
+    /// <summary>
     /// <see cref="Spawn(SceneHandle, World, Entity)"/> for a <see cref="Scene"/> object, e.g. one from
     /// <see cref="Load(Stream, string?)"/> or <see cref="Get"/>. Keep it loaded while its instances exist.
     /// </summary>
-    public Entity Spawn(Scene data, World world, Entity parent = default)
+    public Entity Spawn(Scene data, World world, Entity parent = default) => Spawn(data, world, parent, SpawnOptions.None);
+
+    /// <summary>
+    /// <see cref="Spawn(Scene, World, Entity)"/> with <paramref name="options"/>. <see cref="SpawnOptions.Linked"/>
+    /// needs the scene to be a loaded asset (not one from <see cref="Load(Stream, string?)"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException"><see cref="SpawnOptions.Linked"/> for a scene that isn't a loaded asset.</exception>
+    /// <exception cref="InvalidOperationException">The scene contains itself through linked scenes.</exception>
+    public Entity Spawn(Scene data, World world, Entity parent, SpawnOptions options)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(world);
+        if ((options & SpawnOptions.Linked) != 0)
+            return Spawn(HandleOf(data), world, parent, options);
         var entities = data.Entities;
-        var created = Instantiate(data, world);
+        var created = Instantiate(data, world, (options & SpawnOptions.Authored) != 0);
 
         var rootCount = 0;
         var lastRoot = -1;
@@ -274,12 +370,20 @@ public sealed class Scenes
             root = all2D ? world.CreateEntity(new Transform2D())
                 : all3D ? world.CreateEntity(new Transform3D())
                 : world.CreateEntity();
+            if ((options & SpawnOptions.Authored) != 0) root.Add(new Authored());
             for (var i = 0; i < entities.Length; i++)
                 if (entities[i].ParentIndex < 0) root.AddChild(created[i]);
         }
 
         if (parent.IsAlive) parent.AddChild(root);
         return root;
+    }
+
+    private SceneHandle HandleOf(Scene data)
+    {
+        if (!data.IsStandalone && _assets.TryGetId<Scene>(data.Path, out var id) && _assets.TryGet<Scene>(id, out var loaded) && ReferenceEquals(loaded, data))
+            return new SceneHandle(id);
+        throw new ArgumentException($"Scene {data.Path} isn't a loaded scene asset, so it can't be linked; load it with Load or LoadAsync.", nameof(data));
     }
 
     /// <summary>
@@ -294,17 +398,30 @@ public sealed class Scenes
         SpawnAll(Get(scene), world, roots, parent);
 
     /// <summary>
+    /// <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity)"/> with <paramref name="options"/>. An editor opens
+    /// a scene for editing with <see cref="SpawnOptions.Authored"/>, so an authored-only save writes it back with the same
+    /// ids. <see cref="SpawnOptions.Linked"/> is ignored here: the top level of an opened scene isn't an instance.
+    /// </summary>
+    /// <inheritdoc cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity)" path="/exception"/>
+    public int SpawnAll(SceneHandle scene, World world, Span<Entity> roots, Entity parent, SpawnOptions options) =>
+        SpawnAll(Get(scene), world, roots, parent, options);
+
+    /// <summary>
     /// <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity)"/> for a <see cref="Scene"/> object, e.g. one from
     /// <see cref="Load(Stream, string?)"/>.
     /// </summary>
-    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent = default)
+    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent = default) =>
+        SpawnAll(data, world, roots, parent, SpawnOptions.None);
+
+    /// <summary><see cref="SpawnAll(Scene, World, Span{Entity}, Entity)"/> with <paramref name="options"/> (see <see cref="SpawnAll(SceneHandle, World, Span{Entity}, Entity, SpawnOptions)"/>).</summary>
+    public int SpawnAll(Scene data, World world, Span<Entity> roots, Entity parent, SpawnOptions options)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(world);
         if (roots.Length < data.RootCount)
             throw new ArgumentException($"The scene has {data.RootCount} top-level entities but {nameof(roots)} holds only {roots.Length}.", nameof(roots));
         var entities = data.Entities;
-        var created = Instantiate(data, world);
+        var created = Instantiate(data, world, (options & SpawnOptions.Authored) != 0);
         var n = 0;
         for (var i = 0; i < entities.Length; i++)
         {
@@ -316,7 +433,22 @@ public sealed class Scenes
     }
 
     /// <summary>Creates the scene's entities with their components, references and hierarchy; returns them by scene index.</summary>
-    internal static Entity[] Instantiate(Scene data, World world)
+    /// <remarks>Linked instances in the scene are expanded (their content spawned) when their source is loaded.</remarks>
+    internal static Entity[] Instantiate(Scene data, World world) => Instantiate(data, world, authored: false);
+
+    /// <exception cref="InvalidOperationException">The scene contains itself through linked scenes.</exception>
+    internal static Entity[] Instantiate(Scene data, World world, bool authored)
+    {
+        if (data.LinkIndices.Length > 0 && data.Server != null)
+            SceneLinks.CheckCycles(data.Server, data);
+        return Instantiate(data, world, authored, content: false, depth: 0);
+    }
+
+    /// <summary>
+    /// Creates the entities of <paramref name="data"/>. <paramref name="authored"/> adds <see cref="Authored"/> (with the
+    /// file id); <paramref name="content"/> tags them <see cref="SceneLinkContent"/> (they are a link's content).
+    /// </summary>
+    internal static Entity[] Instantiate(Scene data, World world, bool authored, bool content, int depth)
     {
         var entities = data.Entities;
         var created = new Entity[entities.Length];
@@ -324,7 +456,11 @@ public sealed class Scenes
         // Each entity is created directly in its final archetype, so there are no per-component moves.
         for (var i = 0; i < entities.Length; i++)
         {
-            var archetype = world.Store.GetArchetype(in entities[i].Types, in entities[i].Tags);
+            var types = entities[i].Types;
+            var tags = entities[i].Tags;
+            if (authored) types.Add(SceneLinks.AuthoredType);
+            if (content) tags.Add(SceneLinks.ContentTag);
+            var archetype = world.Store.GetArchetype(in types, in tags);
             created[i] = new Entity(archetype.CreateEntity());
         }
 
@@ -348,6 +484,7 @@ public sealed class Scenes
                 marker |= template.Meta.Marker;
             }
             if (marker) ResetInterpolation(created[i]); // after the transform is set
+            if (created[i].Has<Authored>()) created[i].Get<Authored>().Id = entities[i].LocalId;
         }
 
         for (var i = 0; i < entities.Length; i++)
@@ -355,7 +492,105 @@ public sealed class Scenes
             var p = entities[i].ParentIndex;
             if (p >= 0) created[p].AddChild(created[i]);
         }
+
+        // Linked instances inside this scene: spawn their content under them.
+        if (data.Server is { } server)
+            foreach (var index in data.LinkIndices)
+                SceneLinks.Expand(created[index], created[index].Get<SceneLink>().Scene, server, authored, depth + 1);
         return created;
+    }
+
+    // ---------------------------------------------------------------- linked instances
+
+    /// <summary>
+    /// Whether <see cref="SceneLink"/> instances follow their source automatically: when a source scene is reloaded or
+    /// finishes loading, <see cref="ScenesPlugin"/>'s system calls <see cref="RefreshLinks"/> for it. Default true;
+    /// turn it off to refresh by hand (e.g. at a safe moment in a game that hot-reloads levels).
+    /// </summary>
+    public bool AutoRefreshLinks { get; set; } = true;
+
+    /// <summary>
+    /// Unlinks a linked instance: removes its <see cref="SceneLink"/> and turns its content into plain entities that are
+    /// saved with the parent scene ("make local copy"). Linked instances nested inside it stay linked. Authored content
+    /// entities get fresh ids at the next save.
+    /// </summary>
+    /// <returns>The same root, now a plain entity.</returns>
+    /// <exception cref="ArgumentException"><paramref name="instance"/> isn't a linked instance root.</exception>
+    /// <remarks>Structural changes: don't call it while iterating a query.</remarks>
+    public Entity MakeLocal(Entity instance)
+    {
+        if (!instance.IsAlive || !instance.Has<SceneLink>())
+            throw new ArgumentException($"{instance} is not the root of a linked scene instance (it has no SceneLink).", nameof(instance));
+        instance.Remove<SceneLink>();
+        foreach (var child in SceneLinks.ContentChildren(instance))
+            SceneLinks.Unmark(child);
+        return instance;
+    }
+
+    /// <summary>
+    /// Re-spawns the content of every linked instance of <paramref name="scene"/> in <paramref name="world"/> from the
+    /// scene's current version, keeping each root (its transform, parent and components). Returns how many instances
+    /// were refreshed. Called automatically on reload while <see cref="AutoRefreshLinks"/> is on.
+    /// </summary>
+    /// <remarks>
+    /// An instance whose source now contains itself is left empty and the cycle is logged as an error. Structural
+    /// changes: don't call it while iterating a query.
+    /// </remarks>
+    public int RefreshLinks(World world, SceneHandle scene)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        var roots = new List<Entity>();
+        foreach (var chunk in world.Query<SceneLink>().Chunks)
+        {
+            var links = chunk.Span1;
+            var entities = chunk.Entities;
+            for (var i = 0; i < links.Length; i++)
+                if (links[i].Scene == scene) roots.Add(entities[i]);
+        }
+        foreach (var root in roots) RefreshLink(root, onlyIfEmpty: false);
+        return roots.Count;
+    }
+
+    /// <summary>Re-spawns one linked instance's content (or only fills it when it has none yet).</summary>
+    internal void RefreshLink(Entity root, bool onlyIfEmpty)
+    {
+        if (!root.IsAlive || !root.TryGet<SceneLink>(out var link)) return;
+        var existing = SceneLinks.ContentChildren(root);
+        if (onlyIfEmpty && existing.Count > 0) return;
+        try
+        {
+            SceneLinks.CheckCycles(_assets, link.Scene.Id);
+        }
+        catch (InvalidOperationException e)
+        {
+            _log.LogError("Linked scene instance {Entity} was not refreshed: {Reason}", root.Id, e.Message);
+            return;
+        }
+        foreach (var child in existing)
+            if (child.IsAlive) child.DeleteTree();
+        SceneLinks.Expand(root, link.Scene, _assets, root.Has<Authored>());
+    }
+
+    /// <summary>
+    /// Whether linking <paramref name="nested"/> into the scene file at <paramref name="scenePath"/> would make that file
+    /// contain itself (directly or through scenes <paramref name="nested"/> links to). The editor asks before placing a
+    /// linked instance; <see cref="Save(World, string, ReadOnlySpan{Entity}, SceneSaveOptions)"/> refuses such a file.
+    /// </summary>
+    /// <param name="scenePath">The scene file being edited (relative to <see cref="AssetServer.Root"/> or absolute).</param>
+    /// <param name="nested">The scene to link.</param>
+    /// <param name="chain">The chain of scene files that closes the cycle, for the message; null when there is none.</param>
+    public bool WouldContainItself(string scenePath, SceneHandle nested, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? chain)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scenePath);
+        var target = _assets.ResolvePath(scenePath);
+        var steps = new List<string>();
+        if (nested.IsValid && SceneLinks.Reaches(_assets, nested.Id, target, steps))
+        {
+            chain = SceneLinks.Short(target) + " → " + string.Join(" → ", steps);
+            return true;
+        }
+        chain = null;
+        return false;
     }
 
     private static void ResetInterpolation(Entity entity)
@@ -391,12 +626,16 @@ public sealed class Scenes
     /// Engine-internal (the editor's clipboard, D-029): writes <paramref name="roots"/> with their subtrees as scene JSON
     /// in memory, with the same writer and rules as <see cref="Save(World, string, ReadOnlySpan{Entity})"/>.
     /// </summary>
-    internal byte[] WriteToMemory(ReadOnlySpan<Entity> roots, string displayPath) => new SceneWriter(_assets, _log).Write(roots, displayPath);
+    internal byte[] WriteToMemory(ReadOnlySpan<Entity> roots, string displayPath)
+    {
+        if (roots.Length > 0 && roots[0].IsAlive) Saving?.Invoke(roots[0].World);
+        return new SceneWriter(_assets, _log).Write(roots, displayPath);
+    }
 
     /// <summary>
     /// Engine-internal (the editor's clipboard, D-029): parses scene JSON that isn't a file and loads the assets it
     /// names now. The returned scene holds those asset references until <see cref="Scene.ReleaseAssets"/>; spawn it
-    /// with <see cref="Instantiate"/>.
+    /// with <see cref="Instantiate(Scene, World)"/>.
     /// </summary>
     /// <exception cref="InvalidDataException">The text isn't a valid scene.</exception>
     /// <exception cref="NotSupportedException">The format version is too new, or a field type is unsupported.</exception>
@@ -446,6 +685,34 @@ public sealed class ScenesPlugin : IPlugin
         app.AddSystem(Phase.First, new SceneManagerSystem(manager), SystemOrder.Engine + 100);
         var settings = app.Resources.GetOrInsert(() => new ActiveSceneSettings(app.World, manager, app.CreateLogger<ActiveSceneSettings>()));
         app.AddSystem(Phase.First, new SceneSettingsSystem(settings), SystemOrder.Engine + 101);
+        app.AddSystem(Phase.First, new SceneLinkSystem(scenes, assets, app.World), SystemOrder.Engine + 102);
+    }
+
+    /// <summary>Refreshes linked instances whose source scene was reloaded (or finished loading after they spawned).</summary>
+    private sealed class SceneLinkSystem(Scenes scenes, AssetServer assets, World world) : GameSystem
+    {
+        private readonly Query<SceneLink> _links = world.Query<SceneLink>();
+        private readonly List<Entity> _roots = [];
+
+        protected override void OnUpdate()
+        {
+            if (!scenes.AutoRefreshLinks) return;
+            foreach (var e in assets.Events)
+            {
+                if (e.AssetType != typeof(Scene) || e.Kind == AssetEventKind.Failed) continue;
+                _roots.Clear();
+                foreach (var chunk in _links.Chunks)
+                {
+                    var links = chunk.Span1;
+                    var entities = chunk.Entities;
+                    for (var i = 0; i < links.Length; i++)
+                        if (links[i].Scene.Id == e.Id) _roots.Add(entities[i]);
+                }
+                foreach (var root in _roots)
+                    scenes.RefreshLink(root, onlyIfEmpty: e.Kind == AssetEventKind.Loaded);
+                _roots.Clear();
+            }
+        }
     }
 
     private sealed class SceneSettingsSystem(ActiveSceneSettings settings) : GameSystem

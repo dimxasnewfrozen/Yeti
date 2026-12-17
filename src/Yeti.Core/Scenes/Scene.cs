@@ -39,8 +39,14 @@ public sealed class Scene
         Version = version;
         Entities = entities;
         Assets = assets;
-        foreach (var e in entities)
-            if (e.ParentIndex < 0) RootCount++;
+        var links = new List<int>();
+        for (var i = 0; i < entities.Length; i++)
+        {
+            if (entities[i].ParentIndex < 0) RootCount++;
+            foreach (var c in entities[i].Components)
+                if (c.Meta.Type == typeof(SceneLink)) { links.Add(i); break; }
+        }
+        LinkIndices = links.ToArray();
     }
 
     /// <summary>The absolute path the scene was loaded from, or the name given to <see cref="Scenes.Load(Stream, string?)"/>.</summary>
@@ -61,46 +67,17 @@ public sealed class Scene
     internal SceneEntity[] Entities { get; }
     internal AssetRef[] Assets { get; }
 
+    /// <summary>Indices of the entities that carry a <see cref="SceneLink"/> (linked instances to expand on spawn).</summary>
+    internal int[] LinkIndices { get; }
+
+    /// <summary>The server that resolved the scene's assets (null before <see cref="ResolveAssets"/>); spawning expands links through it.</summary>
+    internal AssetServer? Server { get; private set; }
+
     /// <summary>Loads the assets the components refer to and writes their handles into the templates. Main thread.</summary>
     internal void ResolveAssets(AssetServer server, bool synchronous, ILogger log)
     {
-        foreach (var asset in Assets)
-        {
-            var type = asset.Ops.AssetType;
-            if (!server.HasLoader(type))
-            {
-                log.LogWarning("Scene {Scene}: no loader for {Type} (is its plugin added?); {Asset} stays empty", Path, type.Name, asset.AssetPath);
-                continue;
-            }
-            int id;
-            if (type == typeof(Scene) && IsSelf(server, asset.AssetPath, out var selfId))
-            {
-                // A scene that names itself: point the handle at it without a reference, which would otherwise keep
-                // the scene loaded forever (and, loaded synchronously, recurse).
-                SceneSchema.SetPath(asset.Target.Box, asset.FieldPath, 0, asset.Ops.FromId(selfId));
-                continue;
-            }
-            try
-            {
-                id = synchronous ? server.LoadNow(type, asset.AssetPath) : server.Load(type, asset.AssetPath);
-            }
-            catch (Exception e)
-            {
-                log.LogWarning("Scene {Scene}: could not load {Asset} as {Type}: {Reason}", Path, asset.AssetPath, type.Name, e.Message);
-                continue;
-            }
-            asset.LoadedId = id;
-            SceneSchema.SetPath(asset.Target.Box, asset.FieldPath, 0, asset.Ops.FromId(id));
-        }
-    }
-
-    private bool IsSelf(AssetServer server, string assetPath, out int id)
-    {
-        id = 0;
-        string key;
-        try { key = server.ResolvePath(assetPath); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
-        return AssetServer.PathComparer.Equals(key, server.ResolvePath(Path)) && server.TryGetId<Scene>(Path, out id);
+        Server = server;
+        AssetRef.ResolveAll(Assets, server, synchronous, log, Path, typeof(Scene));
     }
 
     /// <summary>
@@ -127,14 +104,7 @@ public sealed class Scene
     }
 
     /// <summary>Drops the references <see cref="ResolveAssets"/> added. Main thread.</summary>
-    internal void ReleaseAssets(AssetServer server)
-    {
-        foreach (var asset in Assets)
-        {
-            if (asset.LoadedId > 0) server.Release(asset.LoadedId);
-            asset.LoadedId = 0;
-        }
-    }
+    internal void ReleaseAssets(AssetServer server) => AssetRef.ReleaseAll(Assets, server);
 }
 
 /// <summary>One entity of a parsed scene.</summary>
@@ -158,12 +128,67 @@ internal sealed class ComponentTemplate(ComponentMeta meta, object box)
 /// <summary>An <see cref="Entity"/> field inside a component, pointing at another entity of the scene.</summary>
 internal readonly record struct EntityRef(PathStep[] Path, int TargetIndex);
 
-/// <summary>An asset handle field inside a component, loaded when the scene finishes loading.</summary>
-internal sealed class AssetRef(ComponentTemplate target, PathStep[] fieldPath, HandleOps ops, string assetPath)
+/// <summary>An asset handle field inside a boxed value (a component template, a data asset), loaded when its owner finishes loading.</summary>
+internal sealed class AssetRef(object targetBox, PathStep[] fieldPath, HandleOps ops, string assetPath)
 {
-    public readonly ComponentTemplate Target = target;
+    public readonly object TargetBox = targetBox;
     public readonly PathStep[] FieldPath = fieldPath;
     public readonly HandleOps Ops = ops;
     public readonly string AssetPath = assetPath;
     public int LoadedId;
+
+    /// <summary>
+    /// Loads every referenced asset (adding a reference each) and writes the handles into their boxes. An owner of
+    /// <paramref name="ownerType"/> that names itself gets its handle without a reference, which would otherwise keep it
+    /// loaded forever (and, loaded synchronously, recurse). Main thread.
+    /// </summary>
+    public static void ResolveAll(AssetRef[] refs, AssetServer server, bool synchronous, ILogger log, string ownerPath, Type ownerType)
+    {
+        foreach (var asset in refs)
+        {
+            var type = asset.Ops.AssetType;
+            if (!server.HasLoader(type))
+            {
+                log.LogWarning("{Owner}: no loader for {Type} (is its plugin added?); {Asset} stays empty", ownerPath, type.Name, asset.AssetPath);
+                continue;
+            }
+            if (type == ownerType && IsSelf(server, ownerPath, asset.AssetPath, ownerType, out var selfId))
+            {
+                SceneSchema.SetPath(asset.TargetBox, asset.FieldPath, 0, asset.Ops.FromId(selfId));
+                continue;
+            }
+            int id;
+            try
+            {
+                id = synchronous ? server.LoadNow(type, asset.AssetPath) : server.Load(type, asset.AssetPath);
+            }
+            catch (Exception e)
+            {
+                log.LogWarning("{Owner}: could not load {Asset} as {Type}: {Reason}", ownerPath, asset.AssetPath, type.Name, e.Message);
+                continue;
+            }
+            asset.LoadedId = id;
+            SceneSchema.SetPath(asset.TargetBox, asset.FieldPath, 0, asset.Ops.FromId(id));
+        }
+    }
+
+    /// <summary>Drops the references <see cref="ResolveAll"/> added. Main thread.</summary>
+    public static void ReleaseAll(AssetRef[] refs, AssetServer server)
+    {
+        foreach (var asset in refs)
+        {
+            if (asset.LoadedId > 0) server.Release(asset.LoadedId);
+            asset.LoadedId = 0;
+        }
+    }
+
+    private static bool IsSelf(AssetServer server, string ownerPath, string assetPath, Type ownerType, out int id)
+    {
+        id = 0;
+        string key;
+        try { key = server.ResolvePath(assetPath); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
+        if (!AssetServer.PathComparer.Equals(key, server.ResolvePath(ownerPath))) return false;
+        return server.TryGetId(ownerType, ownerPath, out id);
+    }
 }
