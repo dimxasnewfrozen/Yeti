@@ -150,6 +150,7 @@ public sealed class Textures
     private readonly HashSet<int> _ids = [];
     private readonly Dictionary<string, TextureFilter> _filters = new(AssetServer.PathComparer); // non-default, by path key
     private readonly List<RlTexture> _created = [default]; // procedural textures; index = -Id
+    private readonly List<bool> _external = [false]; // created entries owned elsewhere (render target views)
     private int _createdCount;
     private RlTexture _missing;
 
@@ -230,8 +231,24 @@ public sealed class Textures
         EnsureWindow();
         var native = Upload(width, height, pixels);
         _created.Add(native);
+        _external.Add(false);
         _createdCount++;
         return new Texture(-(_created.Count - 1), native.Width, native.Height);
+    }
+
+    /// <summary>Registers a texture owned elsewhere (a render target's color buffer) and returns its (negative) id.</summary>
+    internal int AddExternal(RlTexture native)
+    {
+        _created.Add(native);
+        _external.Add(true);
+        return -(_created.Count - 1);
+    }
+
+    /// <summary>Points an external entry at a new texture (after a render target resize), or clears it with <c>default</c>.</summary>
+    internal void SetExternal(int id, RlTexture native)
+    {
+        var index = -id;
+        if (index > 0 && index < _created.Count && _external[index]) _created[index] = native;
     }
 
     /// <summary>
@@ -262,6 +279,7 @@ public sealed class Textures
     /// <summary>
     /// Frees the texture's GPU memory now, whatever its references. Its handles become unloaded and draw nothing until
     /// it is loaded again. Unloading twice is harmless. Prefer <see cref="Release"/> when the texture may be shared.
+    /// A <see cref="RenderTarget"/>'s texture is ignored here; release the target with <see cref="RenderTargets.Release"/>.
     /// </summary>
     public void Unload(Texture texture)
     {
@@ -273,7 +291,7 @@ public sealed class Textures
             return;
         }
         var index = -texture.Id;
-        if (index <= 0 || index >= _created.Count || _created[index].Id == 0) return;
+        if (index <= 0 || index >= _created.Count || _created[index].Id == 0 || _external[index]) return;
         Raylib.UnloadTexture(_created[index]);
         _created[index] = default;
         _createdCount--;
@@ -307,9 +325,11 @@ public sealed class Textures
         _assets.UnloadAll<TextureAsset>();
         _ids.Clear();
         for (var i = 1; i < _created.Count; i++)
-            if (_created[i].Id != 0) Raylib.UnloadTexture(_created[i]);
+            if (_created[i].Id != 0 && !_external[i]) Raylib.UnloadTexture(_created[i]);
         _created.Clear();
         _created.Add(default);
+        _external.Clear();
+        _external.Add(false);
         _createdCount = 0;
         if (_missing.Id != 0) Raylib.UnloadTexture(_missing);
         _missing = default;

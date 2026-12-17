@@ -59,9 +59,25 @@ public struct Camera3D : IComponent
     /// <summary>If set, the viewport is filled with this color before the camera draws.</summary>
     public Color? ClearColor;
 
-    /// <summary>Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window.</summary>
+    /// <summary>
+    /// If valid, the camera draws into this <see cref="RenderTarget"/> instead of the window; <see cref="Viewport"/> is
+    /// then relative to the target. Cameras with a target render before window cameras. A released target draws
+    /// nothing. Not saved in scenes: set it in code.
+    /// </summary>
+    [Scenes.Transient]
+    public RenderTarget Target;
+
+    /// <summary>
+    /// Whether this camera draws directional-light shadows (when a <see cref="DirectionalLight"/> has
+    /// <see cref="DirectionalLight.CastShadows"/>). Each such camera renders its own shadow map fitted to its view, so
+    /// turn it off for cheap secondary cameras. The constructor sets it.
+    /// </summary>
+    public bool Shadows;
+
+    /// <summary>Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window, shadows on.</summary>
     public Camera3D()
     {
+        Shadows = true;
         FieldOfView = 60f;
         Near = 0.1f;
         Far = 1000f;
@@ -105,7 +121,11 @@ public struct Material
 }
 
 /// <summary>Draws a <see cref="Graphics.Mesh"/> at the entity's <c>Transform3D</c> (scale included).</summary>
-/// <remarks>The optional <see cref="DrawOrder"/> component's layer is tested against <see cref="Camera3D.LayerMask"/>.</remarks>
+/// <remarks>
+/// <para>The optional <see cref="DrawOrder"/> component's layer is tested against <see cref="Camera3D.LayerMask"/>.</para>
+/// <para>The constructors set <see cref="CastShadows"/> and <see cref="ReceiveShadows"/>; <c>default(MeshRenderer)</c>
+/// has both off. Transparent materials (albedo alpha below 255) never cast shadows.</para>
+/// </remarks>
 public struct MeshRenderer : IComponent
 {
     /// <summary>The mesh, from <see cref="Meshes"/>. An invalid or unloaded mesh draws nothing.</summary>
@@ -114,15 +134,30 @@ public struct MeshRenderer : IComponent
     /// <summary>The surface material.</summary>
     public Material Material;
 
-    /// <summary>Creates a mesh renderer.</summary>
+    /// <summary>Whether the mesh casts directional-light shadows. On by default.</summary>
+    public bool CastShadows;
+
+    /// <summary>Whether shadows darken the mesh. On by default.</summary>
+    public bool ReceiveShadows;
+
+    /// <summary>Creates a mesh renderer with no mesh, an opaque white material, casting and receiving shadows.</summary>
+    public MeshRenderer() : this(default, new Material()) { }
+
+    /// <summary>Creates a mesh renderer that casts and receives shadows.</summary>
     public MeshRenderer(Mesh mesh, Material material)
     {
         Mesh = mesh;
         Material = material;
+        CastShadows = true;
+        ReceiveShadows = true;
     }
 }
 
 /// <summary>Draws a <see cref="Graphics.Model"/> (all its meshes and materials) at the entity's <c>Transform3D</c>.</summary>
+/// <remarks>
+/// The constructors set <see cref="CastShadows"/> and <see cref="ReceiveShadows"/>; <c>default(ModelRenderer)</c> has
+/// both off (and a transparent tint, so it draws nothing). A tint with alpha below 255 never casts shadows.
+/// </remarks>
 public struct ModelRenderer : IComponent
 {
     /// <summary>The model, from <see cref="Models"/>. An invalid or unloaded model draws nothing.</summary>
@@ -131,14 +166,25 @@ public struct ModelRenderer : IComponent
     /// <summary>Multiplied with every material color of the model. <see cref="Color.White"/> keeps the file's colors.</summary>
     public Color Tint;
 
+    /// <summary>Whether the model casts directional-light shadows. On by default.</summary>
+    public bool CastShadows;
+
+    /// <summary>Whether shadows darken the model. On by default.</summary>
+    public bool ReceiveShadows;
+
+    /// <summary>Creates a model renderer with no model and a white tint, casting and receiving shadows.</summary>
+    public ModelRenderer() : this(default, Color.White) { }
+
     /// <summary>Creates a model renderer with a white tint.</summary>
     public ModelRenderer(Model model) : this(model, Color.White) { }
 
-    /// <summary>Creates a model renderer.</summary>
+    /// <summary>Creates a model renderer that casts and receives shadows.</summary>
     public ModelRenderer(Model model, Color tint)
     {
         Model = model;
         Tint = tint;
+        CastShadows = true;
+        ReceiveShadows = true;
     }
 }
 
@@ -154,11 +200,18 @@ public struct DirectionalLight : IComponent
     /// <summary>Brightness multiplier; 1 is full strength.</summary>
     public float Intensity;
 
+    /// <summary>
+    /// Whether this light casts shadows (shadow mapping, tuned by <see cref="Lighting.Shadows"/>). Only one light casts:
+    /// the first one found with this set. Off by default.
+    /// </summary>
+    public bool CastShadows;
+
     /// <summary>Creates a directional light.</summary>
-    public DirectionalLight(Color color, float intensity = 1f)
+    public DirectionalLight(Color color, float intensity = 1f, bool castShadows = false)
     {
         Color = color;
         Intensity = intensity;
+        CastShadows = castShadows;
     }
 }
 
@@ -230,11 +283,14 @@ public struct Fog
 /// Scene-wide lighting settings for the built-in 3D shader. A resource added by <see cref="Client.ClientPlugin"/>.
 /// </summary>
 /// <remarks>
-/// Lights themselves are entities (<see cref="DirectionalLight"/>, <see cref="PointLight"/>). Shadows aren't
-/// implemented yet.
+/// Lights themselves are entities (<see cref="DirectionalLight"/>, <see cref="PointLight"/>). One directional light can
+/// cast shadows (<see cref="DirectionalLight.CastShadows"/>), configured by <see cref="Shadows"/>.
 /// </remarks>
 public sealed class Lighting
 {
+    /// <summary>Directional shadow settings (distance, resolution, biases, strength, softness).</summary>
+    public ShadowSettings Shadows { get; set; } = new();
+
     /// <summary>Ambient light added to every lit surface. Defaults to a dim cool white.</summary>
     public AmbientLight Ambient { get; set; } = new(new Color(200, 210, 230), 0.3f);
 
@@ -249,4 +305,53 @@ public sealed class Lighting
 
     /// <summary>The direction the default light shines in (it need not be normalized). Defaults to down, forward and to the right.</summary>
     public Vector3 DefaultLightDirection { get; set; } = new(-0.4f, -1f, -0.6f);
+}
+
+/// <summary>
+/// How the shadow-casting <see cref="DirectionalLight"/> draws its shadows: one shadow map per 3D camera, fitted around
+/// the part of the camera's view within <see cref="Distance"/>.
+/// </summary>
+/// <remarks>Create it with <c>new ShadowSettings()</c> or an object initializer for the defaults; <c>default</c> disables shadows.</remarks>
+public struct ShadowSettings
+{
+    /// <summary>Master switch: false draws no shadows even with a casting light. On by default.</summary>
+    public bool Enabled;
+
+    /// <summary>
+    /// How far from the camera shadows reach, in meters (clamped to the camera's far plane). Shorter is sharper, since
+    /// the shadow map covers less ground. Shadows fade out over the last 10%. Defaults to 40.
+    /// </summary>
+    public float Distance;
+
+    /// <summary>The shadow map's width and height in pixels, 256..8192. Defaults to 2048.</summary>
+    public int Resolution;
+
+    /// <summary>How dark shadows are: 0 invisible, 1 removes all of the light's contribution. Defaults to 1.</summary>
+    public float Strength;
+
+    /// <summary>
+    /// Depth offset against self-shadowing ("acne"), in shadow-map texels, grown on surfaces at a grazing angle to the
+    /// light. Too high detaches shadows from their casters ("peter-panning"). Defaults to 1.
+    /// </summary>
+    public float DepthBias;
+
+    /// <summary>How far surfaces are pushed along their normal before the lookup, in shadow-map texels. Defaults to 1.5.</summary>
+    public float NormalBias;
+
+    /// <summary>
+    /// Percentage-closer filtering radius in texels: 0 is hard (1 sample), 1 is a 3x3 kernel, 2 a 5x5 kernel. Defaults to 1.
+    /// </summary>
+    public int Softness;
+
+    /// <summary>Creates the default settings: on, 40 m, 2048 px, full strength, biases 1 and 1.5 texels, 3x3 filtering.</summary>
+    public ShadowSettings()
+    {
+        Enabled = true;
+        Distance = 40f;
+        Resolution = 2048;
+        Strength = 1f;
+        DepthBias = 1f;
+        NormalBias = 1.5f;
+        Softness = 1;
+    }
 }
