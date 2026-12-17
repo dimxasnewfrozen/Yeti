@@ -485,3 +485,22 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Keep the logical window size when moving between monitors with different scales.
   - An optional TTF editor font, because ProggyClean looks blocky when large.
   - Verify on Linux.
+
+**D-043: Principles: best of Unity, Unreal, Godot and Stride, minus their pain points** (2026-12-17)
+- **Direction from the human:** don't recreate Unity. Combine what Unity, Unreal and Godot do well, and fix their common pain points within the milestones' scope. The list is in DESIGN.md, under "Principles".
+- **Nested scenes are linked, Godot-style.** An instance of a scene updates when its source changes. There are no per-instance overrides; "make local copy" unlinks an instance. This reverses the M7/D-029 choice of flat copies only: the human accepted linked nesting as part of this direction.
+- **M12 scope**, in build order:
+  1. Project hub and templates (2D, 3D, networked)
+  2. DLL-only hot reload
+  3. Authored vs runtime entities
+  4. Scripts
+  5. Typed data assets
+  6. Linked nested scenes
+  7. Authoring UI
+  8. Tilemap painting
+  9. Safe renames
+  10. Play-mode "keep changes"
+  11. One-click server and clients
+  12. Diff-friendly scenes
+  13. Editor-authored samples
+- **M13 and M14:** M13 adds one-command publishing. M14 adds public headless test helpers.

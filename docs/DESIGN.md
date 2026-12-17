@@ -7,6 +7,27 @@ Yeti is a 2D and 3D game engine for C# that uses an entity component system (ECS
 
 We build on standard open-source libraries wherever one fits, and only write engine code where nothing does.
 
+## Principles (D-043)
+Yeti is not a Unity clone. It takes what Unity, Unreal, Godot and Stride do well, fixes their best-known pain points, and stays a small C# SDK.
+- **Borrowed:**
+  - **Godot:** scenes as nested building blocks, a light editor, readable text scenes, a built-in tilemap editor.
+  - **Unity:** an inspector-first workflow, script fields that show in the inspector, Play mode.
+  - **Unreal:** typed data assets, play-in-editor with a server and several clients, a real build pipeline.
+  - **Stride:** C# scripts on top of the ECS.
+- **Pain points we fix:**
+  - **Slow iteration:** the editor reloads only the game DLL, and world state survives the reload.
+  - **Play-mode edits lost on Stop:** a "keep changes" action.
+  - **Scene files that merge badly:** diff-friendly JSON with stable ids and no meta files.
+  - **Renames that break references:** renaming updates every reference.
+  - **Second-class C#:** C# is the only language.
+  - **Painful multiplayer testing and dedicated servers:** one-click server plus clients, and servers are an ordinary build target.
+  - **Editor-only behaviour:** the editor and the game run the same runtime code.
+  - **Heavy engine:** small, opt-in packages.
+  - **Complex packaging:** one-command publish.
+  - **Gameplay tests that need the editor:** headless test helpers.
+- **Out of scope:** visual scripting, open-world streaming, a marketplace, an animation graph editor.
+- **Always:** mechanism, not policy (AGENTS.md rule 10). The SDK boundary holds (rule 2), and servers stay headless (rule 1).
+
 ## Packages
 
 ```

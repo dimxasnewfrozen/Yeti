@@ -177,31 +177,30 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Joint debug drawing; raycasts that can include triggers
 - [ ] Removing editor extensions (needed for M12 hot reload) and a public host constructor
 
-## M12: Editor app and templates (D-036)
-- [ ] `YetiEditor.exe`, a standalone editor (Windows and Linux) with a project hub: new project from the **2D** or **3D template**, open, and recent projects
-- [ ] Game project layout: a gameplay library (`<Game>.Shared`, the `IPlugin`) plus thin `.Client` and `.Server` runners, which is the samples' layout
-- [ ] The editor builds the game's gameplay library and loads it into a collectible `AssemblyLoadContext`. After a code change it rebuilds and reloads it; world state survives through `WorldSnapshot` and scene JSON
-- [ ] Play in editor, a build and run button for the game's own `.Client`, and build output and errors shown in the editor
-- [ ] `dotnet new yeti-2d` / `yeti-3d` templates (the hub uses the same templates)
-- [ ] Unity-style authoring in the editor app:
-  - create, duplicate and parent entities
-  - add or remove any component (engine or game) from a searchable menu
-  - edit properties in the inspector, including assets by drag and drop
-  - create, open and save scenes and prefabs
-  - create materials and assign shaders (with M11's custom shaders), and edit post-process stacks
-  - asset import and preview
-- [ ] **Scripts** (Stride-style, D-037): a game class derived from `Script`, attached to an entity through a `Scripts` component.
-  - Lifecycle: `OnStart`, `OnUpdate`, `OnFixedUpdate`, `OnDestroy`, collision/trigger callbacks, and coroutines.
-  - The script's public fields are serialized in scenes and shown in the inspector.
-  - Scripts reach the entity, its components and resources through Yeti APIs.
-  - Code reloads after rebuilding, keeping field values.
-  - Scripts are a convenience layer that runs on top of ECS systems; systems stay the high-performance path.
+## M12: Editor app and templates (in progress, branch `m12-editor-app`; D-036, D-037, D-043)
+Build order follows D-043 (borrow the best, fix pain points):
+- [ ] **Project hub:** `YetiEditor.exe` (Windows and Linux) with New project (**2D**, **3D** or **networked** template), Open and Recent; also available as `dotnet new yeti-2d/3d/net`
+- [ ] **Game project layout:** a gameplay library (`<Game>.Shared`) plus thin `.Client`/`.Server` runners and a `yeti.project.json`
+- [ ] **Fast iteration:** the editor builds the gameplay library and loads it into a collectible `AssemblyLoadContext`. After a code change it rebuilds and reloads only that library, keeping world state; build errors show in the editor.
+- [ ] **Authored vs runtime entities:** only authored entities are saved. Entities created by code are marked and skipped.
+- [ ] **Scripts** (Stride-style, D-037): `Script` classes with `OnStart`, `OnUpdate`, `OnFixedUpdate`, `OnDestroy`, collision callbacks and coroutines. Their fields show in the inspector and are saved, and they survive reloads.
+- [ ] **Typed data assets** (Unreal/Unity-style): game-defined data types stored as JSON assets, edited in the inspector and referenced by handle
+- [ ] **Linked nested scenes** (Godot-style, D-043): an instance of a scene updates when its source changes. There are no per-instance overrides; "make local copy" unlinks one.
+- [ ] **Authoring:** a searchable add-component menu (engine and game components), material and shader assignment, post-process editing, asset preview
+- [ ] **Tilemap painting** in the editor (tile layers, a solid layer, object placement), with Tiled import kept
+- [ ] **Safe asset renames:** renaming or moving an asset in the asset browser rewrites references in scenes, prefabs and data assets
+- [ ] **Play mode:** "keep changes" on a selected entity or component when stopping
+- [ ] **Multiplayer play:** one click starts a headless server plus N clients from the editor
+- [ ] **Diff-friendly scenes:** stable entity ids, stable key order, one component per line
+- [ ] **Samples reworked to be editor-authored:** Platformer's player, goal, planks and torches become prefabs placed in scenes, proving the workflow
 
 ## M13: Shipping
-- Game publishing and asset packaging (per OS), getting-started guide, package publishing
+- One-command publish of client and server builds per OS, optional zip asset packs, a Docker server image
+- Getting-started guide and API docs; NuGet package publishing
 
 ## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
+- Public headless test helpers for games (create an App, step frames, assert), used by the engine's own tests
 - **M11 priorities:**
   1. A joint whose body is destroyed, rebuilt or restored.
   2. End-to-end zip loading of every asset type, including corrupt entries.
