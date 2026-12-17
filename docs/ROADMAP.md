@@ -177,7 +177,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Joint debug drawing; raycasts that can include triggers
 - [ ] Removing editor extensions (needed for M12 hot reload) and a public host constructor
 
-## M12: Editor app and templates (in progress, branch `m12-editor-app`; D-036, D-037, D-043)
+## M12: Editor app and templates ✅ (branch `m12-editor-app`, awaiting merge approval; D-036, D-037, D-043..D-047)
 Build order follows D-043 (borrow the best, fix pain points):
 - [x] **Project hub:** `YetiEditor.exe` (Windows and Linux) with New project (**2D**, **3D** or **networked** template), Open and Recent; also available as `dotnet new yeti-2d/3d/net`
 - [x] **Game project layout:** a gameplay library (`<Game>.Shared`) plus thin `.Client`/`.Server` runners and a `yeti.project.json`
@@ -193,6 +193,14 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [x] **Multiplayer play:** one click starts a headless server plus N clients from the editor
 - [x] **Diff-friendly scenes:** stable entity ids, stable key order, one component per line
 - [x] **Samples reworked to be editor-authored:** Platformer's player, goal, planks and torches become prefabs placed in scenes, proving the workflow
+- [x] Review pass (4 important, 10 medium, 9 nits, all fixed)
+
+**M12 follow-ups (not blocking):**
+- [ ] Human check: YetiEditor New Project (2D/3D/net), Ctrl+R reload, Run Server + Clients, Platformer `--editor --open level1.scene.json` (move a coin, paint tiles, save)
+- [ ] Linux run of the EditorApp (child cleanup, private relaunch folder, DPI)
+- [ ] Joint anchors relative to a prefab's placement, and a world-position or teleport helper for linked content
+- [ ] Editor Open clears the game's persistent roots (camera, UI)
+- [ ] Undo history and selection across Ctrl+R
 
 ## M13: Shipping
 - One-command publish of client and server builds per OS, optional zip asset packs, a Docker server image
@@ -201,6 +209,12 @@ Build order follows D-043 (borrow the best, fix pain points):
 ## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
 - Public headless test helpers for games (create an App, step frames, assert), used by the engine's own tests
+- **M12 priorities:**
+  1. **Session reload round trip:** linked instances, Make Local, Save, script entity and asset fields.
+  2. **Renames:** folders, case-only renames, conflicts, a failed move after a rewrite, references in data assets and script fields.
+  3. **Links with undo and snapshots:** nested refresh, cycles through async loads.
+  4. **Script lifecycle under structural change:** physics handlers deleting bodies, `DisableOnException`.
+  5. **EditorApp supervision:** crashes with server and clients running, a killed supervisor, a failed build, relaunch handoff.
 - **M11 priorities:**
   1. A joint whose body is destroyed, rebuilt or restored.
   2. End-to-end zip loading of every asset type, including corrupt entries.
