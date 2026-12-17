@@ -1,0 +1,46 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "../src",
+          "files": [
+            "Yeti.Core/Yeti.Core.csproj",
+            "Yeti.Client/Yeti.Client.csproj",
+            "Yeti.Editor/Yeti.Editor.csproj",
+            "Yeti.Physics2D/Yeti.Physics2D.csproj",
+            "Yeti.Physics3D/Yeti.Physics3D.csproj",
+            "Yeti.Tiled/Yeti.Tiled.csproj",
+            "Yeti.Net/Yeti.Net.csproj"
+          ]
+        }
+      ],
+      "dest": "api",
+      "properties": { "Configuration": "Release" },
+      "includePrivateMembers": false,
+      "disableDefaultFilter": false,
+      "noRestore": false,
+      "namespaceLayout": "flattened",
+      "memberLayout": "samePage",
+      "enumSortOrder": "declaringOrder"
+    }
+  ],
+  "build": {
+    "content": [
+      { "files": [ "api/**.yml", "api/index.md" ] },
+      { "files": [ "index.md", "toc.yml", "guides/**.md", "guides/toc.yml", "project/toc.yml" ] },
+      { "files": [ "DESIGN.md", "DECISIONS.md", "ROADMAP.md", "PUBLISHING.md" ] }
+    ],
+    "output": "../artifacts/docs",
+    "template": [ "default", "modern" ],
+    "globalMetadata": {
+      "_appName": "Yeti",
+      "_appTitle": "Yeti",
+      "_appFooter": "Yeti game engine",
+      "_enableSearch": true,
+      "_disableContribution": true,
+      "pdf": false
+    }
+  }
+}
