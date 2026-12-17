@@ -190,7 +190,12 @@ Each section says which milestone built it; anything not marked built is still p
   - `NetServer.GetUser(ConnectionId)` gives gameplay the authenticated user.
   - `NetSecurity.None` (the default, for LAN and tests) logs an Error at startup.
   - `samples/LoginService` is a sample login service (ASP.NET minimal API).
-- **Not yet:** client-side prediction and reconciliation (owned entities lag by a round trip), quantization and per-field deltas (bandwidth), lag compensation, relays, encryption.
+- **Prediction (built in M10, D-033):**
+  - Opt in per entity with the `Predicted` tag (or `NetClientConfig.PredictOwned`).
+  - Gameplay registered with `NetEndpoint.AddPredictedSystem` runs on the server and, for predicted entities only, on the client. It reads input with `TryGetCommand<T>`.
+  - On a mismatch the client rewinds and replays its unacknowledged commands. The visible correction is smoothed (`PredictionSmoothing`); the simulation state is not.
+- **Quantization (built in M10, D-033):** `Replicate<T>(NetPrecision)`, exact by default. `NetPrecision.Transform` is a ready-made preset. Changed components are sent as per-field deltas.
+- **Not yet:** lag compensation and relays.
 - **Phases:**
   - client: apply snapshots and interpolate in `PreUpdate` at `Engine`; send inputs in `FixedUpdate` at `Final`
   - server: apply inputs in `FixedUpdate` at `Engine`; gather snapshots in `PostUpdate` at `Final − 100`

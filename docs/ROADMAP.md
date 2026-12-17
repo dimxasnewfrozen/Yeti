@@ -153,13 +153,28 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Render targets and `PostProcess.Effects` are not saved in scenes
 
 ## M10: Netcode (in progress, branch `m10-netcode`)
-- Client-side prediction and reconciliation, quantized replication (D-032: navigation deferred)
+- [x] Client-side prediction and reconciliation (opt-in `Predicted`, game-chosen replay systems), quantized replication (opt-in `NetPrecision`), wire v4 (D-033)
+- [ ] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit, D-034)
+- [ ] Review pass and fixes
 
-## M11: Shipping
+## M11: Extensibility (general-purpose audit, D-034)
+- [ ] Fonts: any codepoints/ranges (localization)
+- [ ] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
+- [ ] Public custom renderable kinds and per-camera render pass hooks
+- [ ] Physics joints (2D and 3D)
+- [ ] Opt-out of built-in plugins (audio, UI, particles, animation, scenes, timing, persistence)
+- [ ] Replaceable asset loaders and a pluggable file provider (packed assets); scene value converters, collections, stream save/load
+- [ ] `ISaveStorage` for saves (cloud, encryption, consoles)
+- [ ] Custom input sources (touch, virtual controls)
+- [ ] Public editor panel / inspector extension
+- [ ] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
+- [ ] Move editor self-check flags (`--editor-*test`) out of `src/`
+
+## M12: Shipping
 - `dotnet new` game template, game publishing and asset packaging (per OS), getting-started guide, package publishing
 
-## M12: Testing
+## M13: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
 
-## Later (after M12)
+## Later (after M13)
 - Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)

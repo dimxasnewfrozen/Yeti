@@ -151,7 +151,7 @@ The human asked that only authorized clients can connect and that traffic is pro
   - **Handshake:** only the connect request travels in plain text, and it carries the sealed token. The server registers the session before accepting, so the accept packet is already sealed.
   - **Rejections:** token rejections use `RejectForce`, which allocates nothing for the peer. The client is told only "Invalid or expired connect token."; the server log, rate-limited, records the exact reason.
   - **Replay cache:** 16,384 token ids, kept until each expires.
-  - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` is 3.
+  - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` was 3 (4 since M10, D-033).
   - **Review fixes:**
     - **Per-server session keys:** derived with HKDF-SHA256 from the token keys. The info is "yeti-net v1" + direction + the canonical server address, and the client sends the index of the address it chose.
     - **One use per token:** a token accepted once can't be reused by the client, and the client doesn't fall back to another server after one has accepted.
@@ -311,3 +311,36 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - Navigation is not part of M10. M10 covers netcode only: client-side prediction and reconciliation, and quantized replication.
 - **Why:** how characters use paths (AI behaviour) is game logic, and many games never need pathfinding. The human chose to defer it rather than ship it now.
 - **If it comes back:** an opt-in `Yeti.Navigation` package, like physics. It would bake navmeshes with DotRecast for 3D, offer grid A* for 2D, and answer path queries. AI behaviour would stay in game code.
+
+**D-033: Client-side prediction and quantized replication** (2026-12-17, M10)
+- **Prediction is opt-in per entity**, through the `Predicted` tag or `NetClientConfig.PredictOwned`.
+  - The game chooses what re-simulates. Systems added with `NetEndpoint.AddPredictedSystem` run normally on the server. On the client they are restricted to `Predicted` entities (through an internal `GameSystem.RequireTag` hook) and re-run in fixed-update order during replay.
+  - Shared gameplay reads input with `TryGetCommand<T>(entity)`.
+- **Reconciliation:**
+  - Each snapshot part carries the client tick of the newest command the server has applied.
+  - The client keeps `PredictionHistory` ticks of commands, plus each predicted entity's replicated component values.
+  - Server state is compared with the client's record for the same tick, field by field, within `PredictionTolerance` plus the field's quantization step.
+  - On a mismatch, every predicted entity rewinds and the commands since then are replayed in the same frame. When replay is impossible (no command applied yet, or the gap is too far back), the server state is taken as is.
+- **Smoothing:** a position offset decays with time constant `PredictionSmoothing` and is applied only to the rendered matrix, never to the simulation state. Corrections beyond `SnapDistance` snap.
+- **Limits:**
+  - Only predicted entities re-simulate: there is no rollback of other entities or physics unless the game adds it.
+  - Rotation isn't smoothed.
+  - Replay depth is bounded by `PredictionHistory`.
+- **Quantization:** `Replicate<T>(NetPrecision)`, exact by default.
+  - Floats and vectors are fixed point at a configurable `Step`.
+  - 2D angles use `AngleBits`; quaternions use smallest-three at `QuaternionBits`.
+  - `Fields` overrides precision per field.
+  - Precision is part of the handshake hash.
+- **Wire version 4:**
+  - Entry headers are varints that include a delta-coded net id.
+  - A changed flat component is sent as a per-field delta: a changed-field mask, raw bytes or zigzag differences.
+  - Both sides rebuild identical canonical bytes, so the baseline history matches the server's.
+- **Result:** Bounce snapshots went from 13.8 KB to 4.3 KB.
+
+**D-034: General-purpose audit** (2026-12-17)
+- The human asked that Yeti stay general-purpose and not make decisions that belong to games. This is now AGENTS.md rule 10: "mechanism, not policy."
+- A read-only audit found these gaps:
+  - **Blockers:** text beyond ASCII, custom mesh shaders, custom renderables or render passes, host-and-play in one app, physics joints, and pluggable transports.
+  - **Awkward:** plugins that can't be opted out, unreplaceable asset loaders, scene collections, save storage, interest management, input sources, lighting limits, and editor extension.
+  - **Hard-coded values:** debug keys, gamepad count, MSAA, particle limits.
+- **Plan:** the networking items go into M10. Everything else becomes a new milestone, M11 Extensibility. Shipping moves to M12 and Testing to M13.
