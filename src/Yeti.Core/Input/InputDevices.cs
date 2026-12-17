@@ -65,6 +65,8 @@ public sealed class InputDevices
     private readonly bool[] _padButtonSuppressed = new bool[MaxGamepads * GamepadButtonCount];
     private readonly bool[] _padAxisSuppressed = new bool[MaxGamepads * GamepadAxisCount];
     private MouseState _mouseState;
+    private char[] _text = new char[32];
+    private int _textCount;
 
     /// <summary>
     /// Set by the UI while it owns the mouse (e.g. the cursor is over a window or a widget is being
@@ -109,6 +111,7 @@ public sealed class InputDevices
         Array.Copy(_padButtons, _prevPadButtons, _padButtons.Length);
         _mouseState.Delta = Vector2.Zero;
         _mouseState.Wheel = 0;
+        _textCount = 0;
     }
 
     /// <summary>
@@ -167,6 +170,35 @@ public sealed class InputDevices
 
     /// <summary>Whether <paramref name="key"/> was let go this frame.</summary>
     public bool WasKeyReleased(Key key) => (uint)key < KeyCount && !_keys[(int)key] && _prevKeys[(int)key];
+
+    // ---- Text ----
+
+    /// <summary>
+    /// The characters typed this frame, in order, as UTF-16 (a character outside the BMP is a surrogate pair). It
+    /// holds printable text only, with the OS keyboard layout and key repeat applied; editing keys (Backspace,
+    /// Delete, Enter, arrows, Home/End) aren't in it, so read them with <see cref="WasKeyPressed"/>. Emptied by
+    /// <see cref="BeginFrame"/>. Unaffected by <see cref="KeyboardCapturedByUI"/>: a focused text field is what reads it.
+    /// </summary>
+    /// <remarks>The span is valid until the next <see cref="BeginFrame"/> or <see cref="AddText(int)"/>.</remarks>
+    public ReadOnlySpan<char> Text => _text.AsSpan(0, _textCount);
+
+    /// <summary>
+    /// Appends a typed Unicode code point to <see cref="Text"/>. Called by the platform backend in
+    /// <see cref="Phase.First"/>; control characters and invalid code points are ignored.
+    /// </summary>
+    public void AddText(int codePoint)
+    {
+        if (codePoint < 0x20 || codePoint is 0x7F or > 0x10FFFF || codePoint is >= 0xD800 and <= 0xDFFF) return;
+        if (_textCount + 2 > _text.Length) Array.Resize(ref _text, _text.Length * 2); // grows once, then reused
+        if (codePoint < 0x10000)
+        {
+            _text[_textCount++] = (char)codePoint;
+            return;
+        }
+        var v = codePoint - 0x10000;
+        _text[_textCount++] = (char)(0xD800 + (v >> 10));
+        _text[_textCount++] = (char)(0xDC00 + (v & 0x3FF));
+    }
 
     // ---- Mouse ----
 
