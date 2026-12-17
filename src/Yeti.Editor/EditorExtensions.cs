@@ -246,6 +246,14 @@ public sealed class EditorContext
     /// </summary>
     public bool IsEditView { get; internal set; }
 
+    /// <summary>
+    /// Set by a viewport tool (in an <see cref="EditorExtensions.AddUpdate"/> hook, every frame it wants it) to own the
+    /// edit view's left mouse button and single-key tool shortcuts this frame: the editor then skips click selection, box
+    /// select, the transform gizmo and its W/E/R keys. Camera pan and zoom still work. Reset by the editor at the start
+    /// of every frame, before the update hooks run.
+    /// </summary>
+    public bool CaptureViewport { get; set; }
+
     /// <summary>Whether the app is networked (a <c>NetClient</c> or <c>NetServer</c>): Play/Stop are off and replicated entities are read-only.</summary>
     public bool IsNetworked => State.NetworkRole != null;
 

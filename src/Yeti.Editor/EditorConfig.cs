@@ -130,6 +130,9 @@ public sealed class EditorConfig
     /// <summary>The editor's keyboard shortcuts.</summary>
     public EditorKeys Keys { get; init; } = new();
 
+    /// <summary>The tile map editor's shortcuts and options (painting <c>TileMap2D</c> layers).</summary>
+    public TileEditorConfig Tiles { get; init; } = new();
+
     /// <summary>The colours of the editor's viewport drawing (selection, gizmos, grid, background).</summary>
     public EditorColors Colors { get; init; } = new();
 

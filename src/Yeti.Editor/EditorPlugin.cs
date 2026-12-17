@@ -67,6 +67,7 @@ public sealed class EditorPlugin : IPlugin
 
         var state = app.Resources.Insert(new EditorState(app, Config));
         var extensions = app.Resources.Insert(new EditorExtensions());
+        Tiles.TileEditor.Install(app, extensions, Config.Tiles); // tile map painting, on the public extension API (D-046)
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {

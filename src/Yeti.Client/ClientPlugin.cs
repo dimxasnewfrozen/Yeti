@@ -67,7 +67,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         // Game kinds (RenderPipeline.Add) come after these.
         var tileLayers = new TileLayerKind();
-        List<RenderableKind> kinds = [tileLayers, new RectKind(), new CircleKind(), new SpriteKind()];
+        var tileMaps = new TileMap2DKind(); // Yeti-native maps (Yeti.Tilemaps, D-046)
+        List<RenderableKind> kinds = [tileLayers, tileMaps, new RectKind(), new CircleKind(), new SpriteKind()];
         List<RenderableKind3D> kinds3D = [new MeshRendererKind(), new ModelRendererKind { SkipAnimated = (features & ClientFeatures.Animation) != 0 }];
         Particles? particles = null;
         if ((features & ClientFeatures.Particles) != 0)
@@ -111,6 +112,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             targets.UnloadAll();
             shaders.UnloadAll();
             tileLayers.Shutdown();
+            tileMaps.Shutdown();
             models.UnloadAll();
             meshes.UnloadAll();
             fonts.UnloadAll();
