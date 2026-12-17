@@ -9,7 +9,7 @@
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The images; the map and tileset come with Platformer.Shared. -->
-    <None Include="assets/*.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Images, sounds, music and the menu backdrop; the maps, level scenes and tileset come with Platformer.Shared. -->
+    <None Include="assets/*.png;assets/*.wav;assets/menu.scene.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -19,7 +19,7 @@ public sealed record WindowConfig
     /// <summary>Sync presentation to the display refresh rate.</summary>
     public bool VSync { get; init; } = true;
 
-    /// <summary>Frame cap when VSync is off; 0 = uncapped.</summary>
+    /// <summary>Frame cap; 0 = uncapped with VSync off, or the monitor's refresh rate with VSync on (see <see cref="Yeti.Graphics.Window.VSync"/>).</summary>
     public int TargetFps { get; init; }
 
     /// <summary>Enable 4x MSAA.</summary>
@@ -27,6 +27,15 @@ public sealed record WindowConfig
 
     /// <summary>Color the window is cleared to each frame, before any camera draws.</summary>
     public Color ClearColor { get; init; } = new(24, 26, 33, 255);
+
+    /// <summary>Start fullscreen, in <see cref="FullscreenMode"/>. Change it at runtime with <see cref="Graphics.Window.Fullscreen"/>.</summary>
+    public bool Fullscreen { get; init; }
+
+    /// <summary>Borderless (the default) or exclusive fullscreen; see <see cref="Graphics.Window.FullscreenMode"/>.</summary>
+    public Graphics.FullscreenMode FullscreenMode { get; init; }
+
+    /// <summary>The monitor to open on (an index into <see cref="Graphics.Window.Monitors"/>); null = the system's choice. An index with no monitor is ignored.</summary>
+    public int? Monitor { get; init; }
 
     /// <summary>Exit when Escape is pressed (raylib default). Off by default; games usually use Escape for menus.</summary>
     public bool ExitOnEscape { get; init; }

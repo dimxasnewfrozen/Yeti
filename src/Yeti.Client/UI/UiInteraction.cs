@@ -1,0 +1,405 @@
+using System.Numerics;
+using Yeti.Input;
+
+namespace Yeti.UI;
+
+/// <summary>
+/// Input-capture bookkeeping shared by the pointer and render systems: the UI ORs its own capture into
+/// <see cref="InputDevices"/> early in the frame and restores the previous values before the editor overlay (which
+/// assigns them) runs, so both can own capture without fighting.
+/// </summary>
+internal sealed class UiCapture
+{
+    public bool BaseMouse, BaseKeyboard, BaseGamepad;
+    public bool WroteMouse, WroteKeyboard;
+    public bool Active;
+    public bool PointerHeld; // a widget is held down by the pointer (e.g. a slider drag)
+
+    /// <summary>Restores what the UI changed, if nobody changed it since. Called in RenderUI before the editor.</summary>
+    public void Restore(InputDevices devices)
+    {
+        if (!Active) return;
+        if (devices.MouseCapturedByUI == WroteMouse) devices.MouseCapturedByUI = BaseMouse;
+        if (devices.KeyboardCapturedByUI == WroteKeyboard) devices.KeyboardCapturedByUI = BaseKeyboard;
+        Active = false;
+    }
+}
+
+/// <summary>
+/// Pointer hit test in <see cref="Phase.First"/>, right after the device backend polled, so the capture it sets
+/// applies to this frame's action evaluation in <see cref="Phase.PreUpdate"/>. Uses last frame's layout.
+/// </summary>
+internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture capture, InputDevices devices) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        capture.BaseMouse = devices.MouseCapturedByUI;
+        capture.BaseKeyboard = devices.KeyboardCapturedByUI;
+        capture.BaseGamepad = devices.GamepadCapturedByUI;
+
+        var hovered = default(Entity);
+        var over = false;
+        if (!capture.BaseMouse)
+        {
+            var p = devices.Mouse.Position;
+            var nodes = frame.Nodes;
+            for (var i = nodes.Length - 1; i >= 0; i--)
+            {
+                ref readonly var n = ref nodes[i];
+                if (!n.Entity.IsAlive || !(n.Blocks || n.Widget != UiWidget.None) || !n.Hit(p)) continue;
+                over = n.Blocks;
+                hovered = SelectableSelfOrAncestor(i);
+                break;
+            }
+        }
+        focus.Hovered = hovered;
+        focus.IsPointerOverUi = over;
+
+        capture.WroteMouse = capture.BaseMouse || over || capture.PointerHeld;
+        capture.WroteKeyboard = capture.BaseKeyboard || focus.IsEditing;
+        devices.MouseCapturedByUI = capture.WroteMouse;
+        devices.KeyboardCapturedByUI = capture.WroteKeyboard;
+        capture.Active = true;
+    }
+
+    /// <summary>The enabled widget at node <paramref name="index"/> or its nearest widget ancestor (a label inside a button hits the button).</summary>
+    private Entity SelectableSelfOrAncestor(int index)
+    {
+        var nodes = frame.Nodes;
+        if (nodes[index].Selectable) return nodes[index].Entity;
+        for (var e = nodes[index].Entity.Parent; e.IsAlive; e = e.Parent)
+        {
+            var i = frame.IndexOf(e);
+            if (i < 0) break;
+            if (nodes[i].Widget != UiWidget.None) return nodes[i].Selectable ? e : default;
+        }
+        return default;
+    }
+}
+
+/// <summary>
+/// Clicks, drags, focus navigation and text editing in <see cref="Phase.PreUpdate"/>, after the input actions are
+/// evaluated; fills <see cref="UiEvents"/> and every widget's <see cref="UiInteractable"/>.
+/// </summary>
+internal sealed class UiInteractionSystem(
+    UiFrame frame, UiFocus focus, UiEvents events, UiCapture capture, InputDevices devices,
+    InputAction navigate, InputAction submit, InputAction cancel) : GameSystem
+{
+    private const float RepeatDelay = 0.4f, NavRepeat = 0.12f, KeyRepeat = 0.04f;
+
+    private Entity _pressed;
+    private Vector2 _lastNav;
+    private float _navTimer;
+    private Key _repeatKey;
+    private float _repeatTimer;
+
+    protected override void OnUpdate()
+    {
+        events.Clear();
+        var dt = (float)App.Time.RealDelta;
+        var nodes = frame.Nodes;
+
+        // Drop focus on elements that vanished, got hidden or disabled.
+        if (focus.Focused != default)
+        {
+            var fi = frame.IndexOf(focus.Focused);
+            if (fi < 0 || !nodes[fi].Selectable) focus.ClearFocus();
+        }
+        if (!_pressed.IsAlive || frame.IndexOf(_pressed) < 0) _pressed = default;
+
+        Pointer(nodes);
+
+        // While the editor (ImGui) owns the keyboard, a focused game text field keeps its edit state but takes no keys,
+        // so typing in an editor field doesn't also type into the game.
+        if (focus.IsEditing) { if (!capture.BaseKeyboard) EditText(dt); }
+        else Navigate(nodes, dt);
+
+        capture.PointerHeld = _pressed.IsAlive;
+
+        // Publish states.
+        foreach (ref readonly var n in nodes)
+        {
+            if (n.Widget == UiWidget.None || !n.Entity.IsAlive || !n.Entity.Has<UiInteractable>()) continue;
+            ref var s = ref n.Entity.Get<UiInteractable>();
+            s.Hovered = n.Entity == focus.Hovered;
+            s.Pressed = n.Entity == _pressed;
+            s.Focused = n.Entity == focus.Focused;
+            s.Disabled = n.Disabled;
+        }
+    }
+
+    private void Pointer(Span<UiNode> nodes)
+    {
+        if (capture.BaseMouse)
+        {
+            _pressed = default;
+            return;
+        }
+        var mouse = devices.Mouse;
+        if (mouse.Delta != Vector2.Zero) focus.ShowOutline = false;
+
+        if (devices.WasMousePressed(MouseButton.Left))
+        {
+            var hit = focus.Hovered;
+            if (hit.IsAlive)
+            {
+                _pressed = hit;
+                var editing = focus.IsEditing && focus.Focused == hit;
+                focus.Focused = hit;
+                focus.ShowOutline = false;
+                if (hit.Has<UiTextField>())
+                {
+                    if (!editing) focus.Caret = hit.Get<UiTextField>().Text?.Length ?? 0;
+                    focus.IsEditing = true;
+                }
+                else focus.IsEditing = false;
+            }
+            else if (focus.IsPointerOverUi || focus.Focused.IsAlive)
+            {
+                focus.ClearFocus();
+            }
+        }
+
+        if (_pressed.IsAlive && _pressed.Has<UiSlider>() && devices.IsMouseDown(MouseButton.Left))
+        {
+            var i = frame.IndexOf(_pressed);
+            if (i >= 0) DragSlider(in nodes[i], mouse.Position);
+        }
+
+        if (_pressed.IsAlive && !devices.IsMouseDown(MouseButton.Left))
+        {
+            if (_pressed == focus.Hovered) Activate(_pressed, fromPointer: true);
+            _pressed = default;
+        }
+    }
+
+    private void DragSlider(in UiNode node, Vector2 pointer)
+    {
+        ref var s = ref node.Entity.Get<UiSlider>();
+        var t = s.Axis == UiAxis.Vertical
+            ? (pointer.Y - node.Rect.Y) / MathF.Max(1, node.Rect.Height)
+            : (pointer.X - node.Rect.X) / MathF.Max(1, node.Rect.Width);
+        SetSlider(node.Entity, ref s, s.Min + Math.Clamp(t, 0f, 1f) * (s.Max - s.Min));
+    }
+
+    private void SetSlider(Entity e, ref UiSlider s, float value)
+    {
+        var lo = MathF.Min(s.Min, s.Max);
+        var hi = MathF.Max(s.Min, s.Max);
+        if (s.Step > 0) value = s.Min + MathF.Round((value - s.Min) / s.Step) * s.Step;
+        value = Math.Clamp(value, lo, hi);
+        if (value == s.Value) return;
+        s.Value = value;
+        events.AddChanged(e, value);
+    }
+
+    private void Activate(Entity e, bool fromPointer)
+    {
+        if (e.Has<UiButton>()) events.AddClicked(e);
+        if (e.Has<UiToggle>())
+        {
+            ref var t = ref e.Get<UiToggle>();
+            t.Value = !t.Value;
+            events.AddChanged(e, t.Value ? 1f : 0f);
+        }
+        if (!fromPointer && e.Has<UiTextField>())
+        {
+            focus.IsEditing = true;
+            focus.Caret = e.Get<UiTextField>().Text?.Length ?? 0;
+        }
+    }
+
+    private void Navigate(Span<UiNode> nodes, float dt)
+    {
+        // Direction, with the d-pad read directly (Core has no four-button Vector2 binding yet).
+        var v = navigate.Vector;
+        var gamepadActive = false;
+        if (!capture.BaseGamepad)
+        {
+            for (var pad = 0; pad < InputDevices.MaxGamepads; pad++)
+            {
+                if (!devices.IsGamepadConnected(pad)) continue;
+                if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceLeft)) v.X -= 1;
+                if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceRight)) v.X += 1;
+                if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceUp)) v.Y -= 1;
+                if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceDown)) v.Y += 1;
+                for (var b = GamepadButton.LeftFaceUp; b <= GamepadButton.RightThumb; b++)
+                    gamepadActive |= devices.WasGamepadButtonPressed(pad, b);
+                gamepadActive |= MathF.Abs(devices.GetGamepadAxis(pad, GamepadAxis.LeftX)) > 0.5f
+                                 || MathF.Abs(devices.GetGamepadAxis(pad, GamepadAxis.LeftY)) > 0.5f;
+            }
+        }
+
+        if (gamepadActive && !focus.Focused.IsAlive) FocusFirst(nodes);
+
+        var dir = Vector2.Zero;
+        if (MathF.Abs(v.X) > 0.5f || MathF.Abs(v.Y) > 0.5f)
+            dir = MathF.Abs(v.X) >= MathF.Abs(v.Y) ? new Vector2(MathF.Sign(v.X), 0) : new Vector2(0, MathF.Sign(v.Y));
+        var fire = false;
+        if (dir != Vector2.Zero)
+        {
+            if (dir != _lastNav) { fire = true; _navTimer = RepeatDelay; }
+            else if ((_navTimer -= dt) <= 0) { fire = true; _navTimer += NavRepeat; }
+        }
+        _lastNav = dir;
+
+        if (fire)
+        {
+            if (!focus.Focused.IsAlive) FocusFirst(nodes);
+            else Move(nodes, dir);
+            focus.ShowOutline = true;
+        }
+
+        if (submit.WasPressed && focus.Focused.IsAlive)
+        {
+            focus.ShowOutline = true;
+            Activate(focus.Focused, fromPointer: false);
+        }
+        if (cancel.WasPressed) events.SetCancel();
+    }
+
+    /// <summary>The topmost canvas (in draw order) that has an enabled widget, or -1. Navigation stays inside it.</summary>
+    private static int TopCanvas(Span<UiNode> nodes)
+    {
+        for (var i = nodes.Length - 1; i >= 0; i--)
+            if (nodes[i].Selectable) return nodes[i].Canvas;
+        return -1;
+    }
+
+    private void FocusFirst(Span<UiNode> nodes)
+    {
+        var top = TopCanvas(nodes);
+        foreach (ref readonly var n in nodes)
+        {
+            if (!n.Selectable || n.Canvas != top) continue;
+            focus.Focused = n.Entity;
+            focus.IsEditing = false;
+            focus.ShowOutline = true;
+            return;
+        }
+    }
+
+    private void Move(Span<UiNode> nodes, Vector2 dir)
+    {
+        var current = focus.Focused;
+        var fi = frame.IndexOf(current);
+        if (fi < 0) return;
+        var top = TopCanvas(nodes);
+        if (nodes[fi].Canvas != top)
+        {
+            // A canvas opened above the focused one (a pause menu, a dialog): navigation moves into it.
+            FocusFirst(nodes);
+            return;
+        }
+
+        // A focused slider consumes navigation along its own axis.
+        if (current.Has<UiSlider>())
+        {
+            ref var s = ref current.Get<UiSlider>();
+            var along = s.Axis == UiAxis.Vertical ? dir.Y : dir.X;
+            if (along != 0)
+            {
+                var step = s.Step > 0 ? s.Step : (s.Max - s.Min) * 0.1f;
+                SetSlider(current, ref s, s.Value + along * step);
+                return;
+            }
+        }
+
+        if (current.TryGet<UiNavigation>(out var nav))
+        {
+            var target = dir.X < 0 ? nav.Left : dir.X > 0 ? nav.Right : dir.Y < 0 ? nav.Up : nav.Down;
+            var ti = target.IsAlive ? frame.IndexOf(target) : -1;
+            if (ti >= 0 && nodes[ti].Selectable)
+            {
+                focus.Focused = target;
+                return;
+            }
+            // A missing, hidden or disabled explicit target falls back to the spatial search.
+        }
+
+        var from = nodes[fi].Rect.Center;
+        var best = -1;
+        var bestScore = float.MaxValue;
+        for (var i = 0; i < nodes.Length; i++)
+        {
+            if (i == fi || !nodes[i].Selectable || nodes[i].Canvas != top) continue;
+            var d = nodes[i].Rect.Center - from;
+            var along = Vector2.Dot(d, dir);
+            if (along <= 0.5f) continue;
+            var across = MathF.Abs(dir.X != 0 ? d.Y : d.X);
+            var score = along + across * 2f;
+            if (score < bestScore) { bestScore = score; best = i; }
+        }
+        if (best >= 0) focus.Focused = nodes[best].Entity;
+    }
+
+    private void EditText(float dt)
+    {
+        var e = focus.Focused;
+        if (!e.IsAlive || !e.Has<UiTextField>())
+        {
+            focus.IsEditing = false;
+            return;
+        }
+        ref var field = ref e.Get<UiTextField>();
+        var text = field.Text ?? "";
+        var caret = Math.Clamp(focus.Caret, 0, text.Length);
+
+        var typed = devices.Text;
+        if (!typed.IsEmpty)
+        {
+            var room = field.MaxLength > 0 ? Math.Max(0, field.MaxLength - text.Length) : typed.Length;
+            var take = Math.Min(room, typed.Length);
+            if (take > 0 && char.IsHighSurrogate(typed[take - 1])) take--; // don't split a pair
+            if (take > 0)
+            {
+                text = string.Concat(text.AsSpan(0, caret), typed[..take], text.AsSpan(caret));
+                caret += take;
+            }
+        }
+
+        if (Repeat(Key.Backspace, dt) && caret > 0)
+        {
+            var n = caret > 1 && char.IsLowSurrogate(text[caret - 1]) && char.IsHighSurrogate(text[caret - 2]) ? 2 : 1;
+            text = text.Remove(caret - n, n);
+            caret -= n;
+        }
+        if (Repeat(Key.Delete, dt) && caret < text.Length)
+        {
+            var n = caret + 1 < text.Length && char.IsHighSurrogate(text[caret]) ? 2 : 1;
+            text = text.Remove(caret, n);
+        }
+        if (Repeat(Key.Left, dt) && caret > 0) caret -= caret > 1 && char.IsLowSurrogate(text[caret - 1]) ? 2 : 1;
+        if (Repeat(Key.Right, dt) && caret < text.Length) caret += char.IsHighSurrogate(text[caret]) && caret + 1 < text.Length ? 2 : 1;
+        if (devices.WasKeyPressed(Key.Home)) caret = 0;
+        if (devices.WasKeyPressed(Key.End)) caret = text.Length;
+
+        if (!ReferenceEquals(text, field.Text ?? "")) field.Text = text;
+        focus.Caret = caret;
+
+        if (devices.WasKeyPressed(Key.Enter) || devices.WasKeyPressed(Key.KeypadEnter))
+        {
+            events.AddSubmitted(e, text);
+            focus.IsEditing = false;
+        }
+        else if (devices.WasKeyPressed(Key.Escape))
+        {
+            focus.IsEditing = false;
+        }
+    }
+
+    /// <summary>True on the press of <paramref name="key"/> and then repeatedly while it is held.</summary>
+    private bool Repeat(Key key, float dt)
+    {
+        if (devices.WasKeyPressed(key))
+        {
+            _repeatKey = key;
+            _repeatTimer = RepeatDelay;
+            return true;
+        }
+        if (_repeatKey != key || !devices.IsKeyDown(key)) return false;
+        if ((_repeatTimer -= dt) > 0) return false;
+        _repeatTimer += KeyRepeat;
+        return true;
+    }
+}

@@ -6,8 +6,9 @@
     <ProjectReference Include="../../src/Yeti.Tiled/Yeti.Tiled.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Map data and the coin prefab live next to the art in Platformer.Client/assets (so Tiled finds tiles.png); the server needs only these. -->
-    <None Include="../Platformer.Client/assets/level.tmj" Link="assets/level.tmj" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Map data, the level scenes and the coin prefab live next to the art in Platformer.Client/assets (so Tiled finds tiles.png); the server needs only these. -->
+    <None Include="../Platformer.Client/assets/level*.tmj" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Platformer.Client/assets/level*.scene.json" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Platformer.Client/assets/tiles.tsj" Link="assets/tiles.tsj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../Platformer.Client/assets/coin.scene.json" Link="assets/coin.scene.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

@@ -1,6 +1,7 @@
 using Yeti.Assets;
 using Yeti.Client.Input;
 using Yeti.Graphics;
+using Yeti.UI;
 
 namespace Yeti.Client;
 
@@ -11,8 +12,8 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>
-/// and <see cref="Lighting"/>, and the keyboard/mouse/gamepad backend
-/// (<see cref="RaylibInputPlugin"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
+/// and <see cref="Lighting"/>, the audio resources (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), the keyboard/mouse/gamepad backend
+/// (<see cref="RaylibInputPlugin"/>) and game UI (<see cref="UiPlugin"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
 /// animation is last in <see cref="Phase.Update"/>, the camera
 /// pass (2D and 3D cameras in one order, each drawing its renderables plus world-space <see cref="Draw"/>) is last in
@@ -42,6 +43,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var lighting = app.Resources.Insert(new Lighting());
         app.Runner = new RaylibRunner(config, win, draw);
         app.AddPlugin(new RaylibInputPlugin());
+        app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         var tileLayers = new TileLayerKind();
@@ -55,6 +57,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
+        app.AddPlugin(new UiPlugin()); // after the startup callback above: UI draws after Draw.Screen, below editor overlays
         // Registered here, so it runs after the shutdown callbacks of plugins added later (they may still hold handles),
         // and before AssetsPlugin's (added earlier) disposes the server. The runner closes the window after all of them,
         // so every GPU asset is freed while the context still exists. AssetServer.Dispose unloads nothing.

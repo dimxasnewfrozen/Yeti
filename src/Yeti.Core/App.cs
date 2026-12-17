@@ -71,6 +71,8 @@ public sealed class App
         // Every app has the asset server; client packages register GPU loaders on it, servers only data loaders.
         AddPlugin<Assets.AssetsPlugin>();
         AddPlugin<Scenes.ScenesPlugin>();
+        AddPlugin<Timing.TimingPlugin>();
+        AddPlugin<Persistence.PersistencePlugin>();
     }
 
     /// <summary>Settings this app was created with.</summary>

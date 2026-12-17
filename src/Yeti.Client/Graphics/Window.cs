@@ -62,10 +62,204 @@ public sealed class Window
         _pendingScreenshot = path;
     }
 
+    // ---------------------------------------------------------------- settings
+    // Setters record the wish; ApplyPending applies it at the start of the next frame (and once when the window opens).
+
+    private bool _fullscreen;
+    private FullscreenMode _fullscreenMode;
+    private bool _vsync = true;
+    private int _targetFps;
+    private int? _pendingMonitor;
+    private (int W, int H)? _pendingSize;
+    private (int W, int H) _windowedSize;
+    private FullscreenMode? _appliedFullscreen; // null = windowed
+    private bool _appliedVSync;
+    private int _appliedFps = -1;
+    private int _capMonitor = -1;   // monitor whose refresh rate is the VSync fallback cap
+    private int _capRefresh;
+    private int _monitorIndex;
+    private long _frame;
+    private long _monitorsFrame = -1;
+    private readonly List<MonitorInfo> _monitors = [];
+
+    /// <summary>Takes the initial settings from the config. Called while the app is being built.</summary>
+    internal void Configure(Client.WindowConfig config)
+    {
+        _fullscreen = config.Fullscreen;
+        _fullscreenMode = config.FullscreenMode;
+        _vsync = config.VSync;
+        _appliedVSync = config.VSync; // set as a window hint before the window is created
+        _targetFps = config.TargetFps;
+        _pendingMonitor = config.Monitor;
+        _windowedSize = (config.Width, config.Height);
+    }
+
+    /// <summary>
+    /// Resizes the window's drawable area, at the start of the next frame. In fullscreen, the size is kept and used
+    /// when the window returns to windowed mode.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not positive.</exception>
+    public void SetSize(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        _pendingSize = (width, height);
+    }
+
+    /// <summary>
+    /// Whether the window is fullscreen, in <see cref="FullscreenMode"/>. Setting it takes effect at the start of the
+    /// next frame; the getter returns the requested state.
+    /// </summary>
+    public bool Fullscreen
+    {
+        get => _fullscreen;
+        set => _fullscreen = value;
+    }
+
+    /// <summary>
+    /// How <see cref="Fullscreen"/> fills the screen: a borderless window the size of the monitor (the default; fast
+    /// to switch, friendly to alt-tab) or exclusive fullscreen at the monitor's resolution. Changing it while
+    /// fullscreen switches mode at the start of the next frame.
+    /// </summary>
+    public FullscreenMode FullscreenMode
+    {
+        get => _fullscreenMode;
+        set => _fullscreenMode = value;
+    }
+
+    /// <summary>
+    /// Sync presentation to the display's refresh rate. Takes effect at the start of the next frame. While it is on and
+    /// <see cref="TargetFps"/> is 0, the frame rate is also capped at the current monitor's refresh rate (60 if unknown),
+    /// re-read when the window moves to another monitor: a guard against drivers that ignore vsync, which would
+    /// otherwise spin the GPU at thousands of frames per second.
+    /// </summary>
+    public bool VSync
+    {
+        get => _vsync;
+        set => _vsync = value;
+    }
+
+    /// <summary>
+    /// Frame cap (mostly useful with <see cref="VSync"/> off); 0 = uncapped, or the monitor's refresh rate while
+    /// <see cref="VSync"/> is on. Takes effect at the start of the next frame.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
+    public int TargetFps
+    {
+        get => _targetFps;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _targetFps = value;
+        }
+    }
+
+    /// <summary>
+    /// The monitor the window is on (an index into <see cref="Monitors"/>). Setting it moves the window there (centered
+    /// when windowed) at the start of the next frame; the getter then returns the requested monitor.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The index is not a connected monitor (checked once the window is open).</exception>
+    public int MonitorIndex
+    {
+        get => _pendingMonitor ?? _monitorIndex;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            if (_open && value >= Raylib.GetMonitorCount()) throw new ArgumentOutOfRangeException(nameof(value), value, "There is no monitor with that index.");
+            _pendingMonitor = value;
+        }
+    }
+
+    /// <summary>
+    /// The connected monitors: name, size and refresh rate of each. Read from the system when first accessed in a
+    /// frame (allocates then); empty before the window opens. Call from the main thread.
+    /// </summary>
+    public IReadOnlyList<MonitorInfo> Monitors
+    {
+        get
+        {
+            if (!_open || _monitorsFrame == _frame) return _monitors;
+            _monitorsFrame = _frame;
+            _monitors.Clear();
+            var count = Raylib.GetMonitorCount();
+            for (var i = 0; i < count; i++)
+                _monitors.Add(new MonitorInfo(i, MonitorName(i), Raylib.GetMonitorWidth(i), Raylib.GetMonitorHeight(i), Raylib.GetMonitorRefreshRate(i)));
+            return _monitors;
+        }
+    }
+
+    private static unsafe string MonitorName(int index) =>
+        System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)Raylib.GetMonitorName(index)) ?? "";
+
+    /// <summary>Applies requested settings. Called by the runner at the start of each frame, before <see cref="Refresh"/>.</summary>
+    internal void ApplyPending()
+    {
+        if (!_open) return;
+        var wantMode = _fullscreen ? _fullscreenMode : (FullscreenMode?)null;
+        var monitor = _pendingMonitor;
+        _pendingMonitor = null;
+        if (monitor is { } m && (m >= Raylib.GetMonitorCount() || m == Raylib.GetCurrentMonitor())) monitor = null;
+
+        // Leave fullscreen first if it must end or change (mode or monitor).
+        if (_appliedFullscreen is { } current && (wantMode != current || monitor != null))
+        {
+            if (current == FullscreenMode.Borderless) Raylib.ToggleBorderlessWindowed();
+            else Raylib.ToggleFullscreen();
+            _appliedFullscreen = null;
+            Raylib.SetWindowSize(_windowedSize.W, _windowedSize.H);
+        }
+        if (monitor is { } target) Raylib.SetWindowMonitor(target);
+        if (_pendingSize is { } size)
+        {
+            _pendingSize = null;
+            _windowedSize = size;
+            if (_appliedFullscreen == null) Raylib.SetWindowSize(size.W, size.H);
+        }
+        if (wantMode is { } mode && _appliedFullscreen == null)
+        {
+            _windowedSize = (Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
+            if (mode == FullscreenMode.Borderless) Raylib.ToggleBorderlessWindowed();
+            else
+            {
+                var on = Raylib.GetCurrentMonitor();
+                Raylib.SetWindowSize(Raylib.GetMonitorWidth(on), Raylib.GetMonitorHeight(on));
+                Raylib.ToggleFullscreen();
+            }
+            _appliedFullscreen = mode;
+        }
+        if (_vsync != _appliedVSync)
+        {
+            if (_vsync) Raylib.SetWindowState(ConfigFlags.VSyncHint);
+            else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
+            _appliedVSync = _vsync;
+        }
+        var fps = _targetFps;
+        if (fps == 0 && _vsync) fps = MonitorRefreshCap();
+        if (fps != _appliedFps)
+        {
+            Raylib.SetTargetFPS(fps);
+            _appliedFps = fps;
+        }
+    }
+
+    /// <summary>The current monitor's refresh rate (60 when the system reports 0), re-read only when the monitor changes.</summary>
+    private int MonitorRefreshCap()
+    {
+        var monitor = Raylib.GetCurrentMonitor();
+        if (monitor != _capMonitor)
+        {
+            _capMonitor = monitor;
+            var hz = Raylib.GetMonitorRefreshRate(monitor);
+            _capRefresh = hz > 0 ? hz : 60;
+        }
+        return _capRefresh;
+    }
+
     /// <summary>Called by the runner once the native window exists.</summary>
     internal void Opened()
     {
         _open = true;
+        ApplyPending();
         Refresh();
     }
 
@@ -78,6 +272,8 @@ public sealed class Window
         Width = Raylib.GetScreenWidth();
         Height = Raylib.GetScreenHeight();
         IsFocused = Raylib.IsWindowFocused();
+        _monitorIndex = Raylib.GetCurrentMonitor();
+        _frame++;
     }
 
     /// <summary>Takes the queued screenshot path, if any.</summary>
@@ -88,3 +284,21 @@ public sealed class Window
         return path;
     }
 }
+
+/// <summary>How <see cref="Window.Fullscreen"/> fills the screen.</summary>
+public enum FullscreenMode
+{
+    /// <summary>A borderless window covering the monitor at its desktop resolution. The default.</summary>
+    Borderless,
+
+    /// <summary>Exclusive fullscreen; the monitor's video mode is set to the window size (the monitor's own resolution).</summary>
+    Exclusive,
+}
+
+/// <summary>A connected monitor, from <see cref="Window.Monitors"/>.</summary>
+/// <param name="Index">The monitor's index, for <see cref="Window.MonitorIndex"/>.</param>
+/// <param name="Name">The system's name for it.</param>
+/// <param name="Width">Current width in pixels.</param>
+/// <param name="Height">Current height in pixels.</param>
+/// <param name="RefreshRate">Refresh rate in Hz.</param>
+public readonly record struct MonitorInfo(int Index, string Name, int Width, int Height, int RefreshRate);

@@ -44,6 +44,16 @@ public sealed class DebugOverlayPlugin : IPlugin
 
         protected override void OnUpdate()
         {
+            // The raylib input backend drains raylib's char queue in First (into InputDevices.Text), so rlImGui's own
+            // GetCharPressed loop in Begin finds it empty: hand ImGui the typed characters here instead (no doubling).
+            var typed = _devices.Text;
+            if (!typed.IsEmpty)
+            {
+                var input = ImGui.GetIO();
+                for (var i = 0; i < typed.Length; i++)
+                    input.AddInputCharacterUTF16(typed[i]);
+            }
+
             rlImGui.Begin();
             var io = ImGui.GetIO();
             if (_devices.WasKeyPressed(Key.F1) && !io.WantTextInput)

@@ -94,7 +94,9 @@ public sealed class EditorPlugin : IPlugin
 /// <para>
 /// <b>Play</b> copies every root entity, with its subtree, into an in-memory snapshot and unpauses. <b>Stop</b> deletes
 /// every root entity (with <see cref="Entity.DeleteTree"/>), recreates the snapshot and pauses, so changes made while
-/// playing are thrown away (D-025).
+/// playing are thrown away (D-025). With a <see cref="SceneManager"/>, Play also saves its loaded instances and active
+/// scene (keeping their assets loaded), and Stop cancels any scene load or fade in flight and puts them back. Play waits
+/// while a scene switch started in edit mode is still running.
 /// </para>
 /// <para>
 /// The snapshot holds every component, including <c>[Transient]</c> ones, and every tag; entity references inside it are
@@ -110,6 +112,7 @@ public sealed class EditorState
     private readonly App _app;
     private readonly ILogger _log;
     private WorldSnapshot? _snapshot;
+    private SceneManager.SavedState? _sceneState; // the scene manager's instances at Play, put back by Stop
     private SceneHandle _openScene;
     private bool _editMode;
     private bool _pausedByEditor;
@@ -134,6 +137,15 @@ public sealed class EditorState
     /// <summary>Why Play/Stop are unavailable, or null if they are.</summary>
     internal string? PlayBlockedReason => NetworkRole == null ? null
         : $"Play/Stop are off in a networked {NetworkRole}: restoring a snapshot would give replicated entities new ids the replicator can't follow. Inspection only.";
+
+    /// <summary>
+    /// Why Play can't start right now, or null: a <see cref="SceneManager"/> switch is in flight in edit mode, and a
+    /// snapshot taken mid-switch would capture a half-changed world.
+    /// </summary>
+    internal string? PlayWaitReason =>
+        !IsPlaying && _app.Resources.TryGet<SceneManager>(out var scenes) && scenes.IsTransitioning
+            ? "A scene switch is in progress; Play is available once it finishes."
+            : null;
 
     internal void DetectNetwork()
     {
@@ -172,7 +184,7 @@ public sealed class EditorState
                 _pausedByEditor = NetworkRole == null && !_app.Time.Paused;
                 if (_pausedByEditor) _app.Time.Paused = true;
             }
-            else if (IsPlaying || NetworkRole != null)
+            else if (IsPlaying || NetworkRole != null || PlayWaitReason != null) // mid-switch: just resume, no snapshot
             {
                 if (_pausedByEditor) _app.Time.Paused = false;
                 _pausedByEditor = false;
@@ -215,8 +227,11 @@ public sealed class EditorState
     {
         if (PlayBlockedReason != null) return false;
         if (_snapshot != null) return true;
+        if (PlayWaitReason != null) return false;
         var roots = CollectRoots(_app.World);
         _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
+        // Scene instances live in the manager, not in components: save them too, holding their scenes' assets.
+        _sceneState = _app.Resources.TryGet<SceneManager>(out var manager) ? manager.CaptureState() : null;
         Undo.Clear();
         Undo.Recording = false; // edits while playing are thrown away by Stop, so they aren't undoable either
         _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
@@ -233,6 +248,10 @@ public sealed class EditorState
         var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
         DeleteAll(_app.World);
         var created = snapshot.Restore(_app.World);
+        // Cancel loads and fades started during play and put the instances (whose SceneMember entities just came
+        // back) and the active scene back as they were at Play.
+        if (_sceneState is { } sceneState && _app.Resources.TryGet<SceneManager>(out var manager)) manager.RestoreState(sceneState);
+        _sceneState = null;
         Selected = selected >= 0 ? created[selected] : default;
         _app.Time.Paused = true;
         _pausedByEditor = true;
@@ -253,6 +272,8 @@ public sealed class EditorState
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         var handle = scenes.Load(path); // throws before anything is deleted if the file is bad
         _snapshot = null;
+        if (_sceneState is { } sceneState && _app.Resources.TryGet<SceneManager>(out var manager)) manager.ReleaseState(sceneState);
+        _sceneState = null;
         Undo.Clear();
         Undo.Recording = true;
         DeleteAll(_app.World);

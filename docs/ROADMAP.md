@@ -101,7 +101,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] A LoginService HTTP test: deferred to the final testing milestone
 - [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
-## M6: Editor ✅ (branch `m6-editor`, awaiting merge approval)
+## M6: Editor ✅ (merged 2026-12-16)
 - [x] Editor shell (ImGui docking), hierarchy (`Name`), reflection-driven inspector, add/remove components and tags, play/stop with an in-memory world snapshot, scene open/save (tools; D-025)
 - [x] Editor cameras, click picking, 2D/3D move/rotate/scale gizmos with snapping, undo/redo, asset browser with drag-to-field (tools)
 - [x] Review pass and fixes: entity-reference remapping, play guard, networked-app guard, asset refs in undo, gamepad capture, virtualised hierarchy (qa → tools)
@@ -112,5 +112,32 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Rebuild physics bodies immediately on Stop
 - [ ] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards` (failed once with "2.68 ticks off"): fix in the testing milestone
 
-## M7+: Later
-- Shadows and post-processing, skeletal animation, audio mixing, DotRecast navigation, `dotnet new` template, client prediction
+## M7: Game essentials ✅ (branch `m7-game-essentials`, awaiting merge approval)
+- [x] Scene manager: async single and additive loads, fade transitions, `Persistent`, unload, events; waits for scene assets; editor Play/Stop aware (core; D-027/D-028)
+- [x] Timers, tweens with easing, coroutines; save games with migration; settings (core)
+- [x] Audio (`AudioPlayer`, sounds and music, buses, spatial sources, crossfade, silent fallback); window settings; VSync fallback cap (client)
+- [x] Game UI (layout, widgets, focus navigation, scaling, capture), text input, `ScreenFade` (client)
+- [x] Platformer as a complete game: menu, two levels, transitions, music and sound effects, pause and settings, save/continue (tools)
+- [x] Review pass and fixes: editor text input, no-audio crash, Play/Stop vs scenes, save migration errors, UI navigation scoping (qa → owners)
+
+**M7 follow-ups (not blocking):**
+- [ ] Human check: play the Platformer end to end with sound; try the gamepad in menus
+- [ ] Measure text in UI layout (auto-sized labels)
+- [ ] Gamepad text entry (an on-screen keyboard) and an option to focus without showing the outline
+- [ ] Coroutines waiting on tweens (`Wait.ForTween`)
+- [ ] Check your NVIDIA "Vertical sync" setting (the driver ignores vsync on the dev machine; Yeti now caps at the refresh rate)
+
+## M8: Level editing
+- Drag prefabs from the asset browser into the scene, grid and snap placement, multi-select, copy/paste, align and distribute, scene-level settings (gravity, lighting, default camera), hiding the game's `Draw.Screen` in edit mode, UI layout editing
+
+## M9: Rendering and effects
+- Particles, render-to-texture and camera targets, post-processing (bloom, tone mapping, color grading), shadows, skeletal animation (glTF)
+
+## M10: Gameplay systems
+- Navigation and pathfinding (DotRecast), client-side prediction and reconciliation, quantized replication
+
+## M11: Shipping
+- `dotnet new` game template, game publishing and asset packaging (per OS), getting-started guide, package publishing
+
+## M12: Testing
+- The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening

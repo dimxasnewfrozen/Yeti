@@ -202,6 +202,39 @@ Each section says which milestone built it; anything not marked built is still p
 - **Lifetime:** a loaded scene holds its assets. Keep it loaded while its instances live. Spawned instances don't track their scene.
 - **Not yet supported:** saving clips by name (so `SpriteAnimator` can be saved) and arrays/lists in components. Two scenes that refer to each other keep each other loaded.
 
+### Scene management (built in M7, `Yeti.Scenes`, D-027/D-028)
+- **Loading:** `SceneManager.Load(path, Single|Additive, SceneTransition.Fade(s))` loads asynchronously. It waits for the scene's assets, including those of scenes it references, then switches at a frame boundary.
+- **Single mode** deletes every root that isn't tagged `Persistent`. Spawned roots carry `SceneMember`, so `Unload(instance)` removes exactly that scene's entities.
+- **Transitions:** fade-out, then the switch, then fade-in, on real time. The client draws them through `ScreenFade`.
+- **Events:** Loaded, Unloaded and Failed (including "Cancelled"). A failed load keeps the current scene.
+- **Editor Play/Stop** captures and restores the manager's state.
+
+### Timing (built in M7, `Yeti.Timing`)
+- **What's there:** `Timers` (`After`/`Every`, with a catch-up cap), `Tweens` (floats plus `Transform2D/3D` move, rotate and scale; delays, loops, ping-pong, completion callbacks; the `Ease` set) and `Coroutines` (C# iterators with `Wait.Seconds/Frames/Until`, optionally tied to an entity).
+- **When they run:** in `Update` at `SystemOrder.Default - 100`, on scaled time by default, with an unscaled option. Ticking allocates nothing.
+
+### Persistence (built in M7, `Yeti.Persistence`)
+- **Save games:** `SaveGames` stores typed JSON slots under `<DataDirectory>/saves`, in a versioned envelope with a migration hook. Writes are atomic and slot names are validated.
+- **Settings:** `Settings<T>` (`app.AddSettings<T>()`) persists `settings.json` and falls back to defaults when the file is missing or corrupt.
+
+### Audio (built in M7, `Yeti.Audio`, client)
+- **Assets and playback:** `Sound`/`Music` asset handles with hot reload. The **`AudioPlayer`** resource plays voices (pooled aliases, a voice limit with stealing), runs a bus tree (Master, Music, Sfx, UI, plus custom buses with volume and mute; Sfx pauses with the game) and plays music on two decks with fades and crossfades.
+- **Sources:** `AudioSource` and `AudioListener` give 2D/3D attenuation and panning.
+- **No audio device:** loads become silent assets and one warning is logged. `YETI_DEBUG_NO_AUDIO=1` simulates this.
+
+### Game UI (built in M7, `Yeti.UI`, client)
+- **Built on entities**, so it's saveable in scenes:
+  - layout: `UiCanvas` (reference resolution, scale mode), `UiRect` (anchors, offsets, pivot, presets), `UiStack`/`UiLayoutElement`
+  - widgets: `UiPanel` (9-slice), `UiImage`, `UiText`, `UiButton`, `UiToggle`, `UiSlider`, `UiTextField`
+  - `UiMask`, `UiHidden`, `UiDisabled` (which applies to children)
+- **Interaction:** the pointer hits the topmost element, and UI under the pointer captures the mouse. Focus navigation works by keyboard and gamepad (`ui.navigate/submit/cancel`, spatial or explicit `UiNavigation`, scoped to the top canvas). `UiEvents` reports Clicked, ValueChanged and Submitted.
+- **Draw order:** after `Draw.Screen`, then the focus outline, then `ScreenFade`, then the editor.
+- **Text input:** `InputDevices.Text`, which also feeds the editor's ImGui.
+
+### Window
+- **Settings:** `Window` has `SetSize`, `Fullscreen` (borderless or exclusive), `VSync`, `TargetFps`, `Monitors` and `MonitorIndex`, all applied at the next frame.
+- **VSync fallback:** with VSync on and no target FPS, frames are capped at the monitor's refresh rate, because some drivers ignore vsync.
+
 ### Editor (built in M6, `Yeti.Editor`, D-025)
 - **What it is:** an in-game editor for Debug builds. Add `EditorPlugin` in Debug; **F2** toggles edit mode, and `--editor` starts in it.
 - **Panels:** Dear ImGui docking, with a toolbar (Play/Stop/Pause/Step, Undo/Redo, gizmo mode, World/Local, 2D/3D, Open/Save), Hierarchy, Inspector, Assets and Stats.

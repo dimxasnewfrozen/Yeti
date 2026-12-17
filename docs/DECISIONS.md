@@ -184,3 +184,63 @@ The human asked that only authorized clients can connect and that traffic is pro
   - Asset-field undo commands hold their own references until they leave the stack.
 - **Known limits:** gizmo snapping applies to the change, not the absolute value; 2D rotation is mirrored under a mirrored parent; 3D picking uses bounding spheres; physics bodies are stale for one step after Stop; editor labels allocate. `DockBuilder` reads an ImGui internal at a fixed offset; recheck it whenever ImGui.NET is upgraded.
 - **Not in scope:** a standalone editor executable, prefab overrides (the human declined those), and asset import pipelines.
+
+**D-026: Roadmap reprioritised for making games** (2026-12-16)
+After M6, the human approved putting the game-making essentials first: M7 game essentials (scenes, audio, UI, timers, saves), M8 level editing, M9 rendering and effects, M10 gameplay systems, M11 shipping, M12 testing.
+
+**D-027: M7 game-essentials contracts** (2026-12-16)
+- **Scene manager** (Core, `Yeti.Scenes`):
+  - The `SceneManager` resource has `Load(string path, SceneLoadMode mode = Single, SceneTransition? transition = null)`, which returns a `SceneInstance` id, plus `Unload(SceneInstance)`, `Active`, `IsTransitioning` and per-frame `Events` (Loaded/Unloaded).
+  - **Loading:** asynchronous through `Scenes`/`AssetServer`. The switch happens at a frame boundary.
+  - **Single mode** deletes every root entity that isn't `Persistent` (an `ITag`), and also unloads additive scenes. Entities spawned by a scene carry `SceneMember { int Instance }` (transient), so `Unload` removes exactly that scene's entities.
+  - **Transitions** are headless data: `SceneTransition { float FadeOut; float FadeIn; Color Color; }`. The manager runs FadingOut → Loading → Switch → FadingIn and exposes `TransitionAlpha` (0..1) and `TransitionColor`. The **client draws the fade** as a full-screen overlay, above game UI and below the editor. Servers just wait out the timings.
+- **Timers, tweens, coroutines** (Core, `Yeti.Timing`):
+  - `Timers` with `After`/`Every`, returning a cancellable handle.
+  - `Tweens` animating a float over time with an `Ease` function, plus helpers for `Transform2D`/`Transform3D` position, rotation and scale.
+  - `Coroutines` running C# iterators that `yield return` waits for seconds, frames or a condition.
+  - All of them run on scaled time by default, with an option for unscaled. Creating one may allocate; running them doesn't.
+- **Save games and settings** (Core, `Yeti.Persistence`):
+  - `SaveGames` saves and loads typed JSON objects in named slots under the per-user app-data folder (`AppConfig.Name`). Writes are atomic (temp file + rename), slots carry a version, and slots can be listed and deleted. Entity state can be saved through `Scenes`.
+  - `Settings` is a typed settings object persisted as JSON. The client applies window and audio settings from it.
+- **Audio** (Client, `Yeti.Audio`):
+  - `Sound` (fully loaded) and `Music` (streamed) are asset handles through `AssetServer`, supporting wav, ogg, mp3 and flac.
+  - The `Audio` resource plays a sound with volume, pitch, pan and bus, returning a voice. It manages buses (Master, Music, Sfx, UI, plus custom) with volume and mute, and music with loop, fade and crossfade.
+  - `AudioSource` components support 2D/3D attenuation and panning relative to an `AudioListener` (the main camera by default). A voice limit and sound aliases give polyphony.
+- **Game UI** (Client, `Yeti.UI`):
+  - **Retained and built on entities**, like Unity's UGUI or Godot's Control nodes. That makes UI saveable in scenes and editable in the editor.
+  - `UiRect` (anchors, offsets, pivot, size) with parent/child layout, and `UiStack` (vertical or horizontal, spacing, padding).
+  - Widgets: `UiPanel` (colour, or a sprite with 9-slice), `UiImage`, `UiText`, `UiButton`, `UiToggle`, `UiSlider`, `UiTextField`.
+  - Interaction states and focus navigation by mouse, keyboard and gamepad (UI actions: Navigate, Submit, Cancel). Per-frame `UiEvents` report Clicked/Changed/Submitted.
+  - While the pointer is over UI, game mouse actions are captured. A reference resolution plus scale mode keep layouts consistent across window sizes.
+  - **Text input:** `InputDevices.Text`, a per-frame span of typed characters plus backspace and enter, filled by the raylib backend.
+
+**D-028: M7 implementation notes** (2026-12-16)
+- **Scene manager:**
+  - Single loads delete every root that isn't `Persistent`, including entities created in code, as Unity does.
+  - Single loads and transitions share one queue, and a new Single load replaces anything queued.
+  - Additive loads without a transition load in parallel.
+  - Fades run on real (unscaled) time.
+  - A `Persistent` entity spawned by a scene outlives that scene's asset references, so hold its assets elsewhere.
+- **Timing:** timers, tweens and coroutines run in `Update` at `SystemOrder.Default - 100`, on scaled time by default; unscaled ones use `RealDelta`.
+- **Persistence:**
+  - Saves live in `<DataDirectory>/saves/<slot>.json`, and settings in `<DataDirectory>/settings.json`.
+  - The settings file has no version envelope, so players can edit it by hand.
+  - `AppConfig.DataDirectory` defaults to ApplicationData/<sanitised Name>.
+- **Audio:**
+  - The resource is named **`AudioPlayer`**, because a class named `Audio` inside the `Yeti.Audio` namespace is ambiguous, the same issue as `PhysicsWorld2D`.
+  - `default(AudioBus)` is Sfx.
+  - Custom bus ids follow the order buses are created in.
+  - Sfx pauses with the game; Music and UI don't.
+  - A stolen looping source retries after 0.5 s.
+  - Inverse attenuation is clamped OpenAL-style and never reaches silence.
+  - FLAC depends on the raylib build.
+- **UI:**
+  - Retained UI draws after the `Draw.Screen` replay. Then come the focus outline and the `ScreenFade` (driven by `SceneManager` transitions), and the editor last.
+  - UI input capture is ORed with the editor's.
+  - Text isn't measured for layout yet, so stack children need explicit sizes.
+- **Review notes:**
+  - **Editor and scenes:** editor Play/Stop captures and restores `SceneManager` state; Play is disabled during a transition, and Stop raises no Loaded/Unloaded events.
+  - **Audio:** with no audio device, loads finish as silent assets (`YETI_DEBUG_NO_AUDIO=1` simulates this).
+  - **VSync:** frames are capped at the monitor's refresh rate as a fallback. On the dev machine the driver ignores vsync, as a bare-raylib test with no Yeti code confirmed.
+  - **Timers:** `Every` fires at most 4 times per frame when catching up.
+  - **Cancellation:** a cancelled scene load raises `Failed` with "Cancelled".

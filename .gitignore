@@ -15,3 +15,4 @@ sandbox3d-smoke.png
 sandbox-save.scene.json
 BenchmarkDotNet.Artifacts/
 __pycache__/
+platformer-*.png

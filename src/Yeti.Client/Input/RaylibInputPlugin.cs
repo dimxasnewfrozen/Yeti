@@ -15,8 +15,8 @@ namespace Yeti.Client.Input;
 /// <para>
 /// The system runs in <see cref="Phase.First"/>, after <see cref="InputPlugin"/> has called
 /// <see cref="InputDevices.BeginFrame"/>. Gamepad triggers are remapped from raylib's -1..1
-/// (-1 at rest) to Core's 0..1; sticks pass through unchanged. Text (character) input is not
-/// captured yet.
+/// (-1 at rest) to Core's 0..1; sticks pass through unchanged. Typed characters from raylib's
+/// <c>GetCharPressed</c> queue go to <see cref="InputDevices.Text"/>.
 /// </para>
 /// <para>
 /// Axis values are raw: the raylib 6.0 bundled with Raylib-cs 8.1.0 applies no deadzone in
@@ -46,6 +46,8 @@ public sealed class RaylibInputPlugin : IPlugin
         {
             foreach (var key in Keys)
                 devices.SetKey(key, Raylib.IsKeyDown((KeyboardKey)(int)key));
+            for (var c = Raylib.GetCharPressed(); c != 0; c = Raylib.GetCharPressed())
+                devices.AddText(c);
 
             devices.SetMousePosition(Raylib.GetMousePosition());
             devices.SetMouseDelta(Raylib.GetMouseDelta());
