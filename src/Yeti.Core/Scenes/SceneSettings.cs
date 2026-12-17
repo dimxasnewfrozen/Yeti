@@ -5,7 +5,7 @@ namespace Yeti.Scenes;
 /// <summary>
 /// Scene-level settings, stored on one entity in a scene (usually its root) and saved with it. While its scene is the
 /// active one, the engine applies the values that are set: physics plugins use the gravity, the client uses the clear
-/// color, ambient light, fog and default camera. Unset (<c>null</c>) values leave the engine's own settings alone.
+/// color, ambient light, fog, shadow distance and strength, and default camera. Unset (<c>null</c>) values leave the engine's own settings alone.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -55,6 +55,12 @@ public struct SceneSettings : IComponent
 
     /// <summary>Distance where surfaces are fully fogged.</summary>
     public float? FogEnd;
+
+    /// <summary>How far from the camera directional shadows reach, in meters (<c>Lighting.Shadows.Distance</c>).</summary>
+    public float? ShadowDistance;
+
+    /// <summary>How dark directional shadows are, 0..1 (<c>Lighting.Shadows.Strength</c>).</summary>
+    public float? ShadowStrength;
 
     /// <summary>
     /// The camera entity to treat as main while this scene is active: the client's <c>Cameras</c> conversions use it (a

@@ -90,8 +90,9 @@ internal sealed class ParticleRenderer
             Array.Sort(_depth, _order, 0, count);
         }
 
+        // No culling changes: the quads wind like raylib's own (tl, bl, br, tr facing the viewer), so they pass whatever
+        // face culling the pass set up, including the flipped winding of off-screen 3D surfaces.
         Rlgl.DrawRenderBatchActive();
-        Rlgl.DisableBackfaceCulling();
         if (config.Blend == ParticleBlend.Additive) Raylib.BeginBlendMode(BlendMode.Additive);
         Rlgl.SetTexture(texture.Id);
         for (var k = 0; k < count; k++)
@@ -138,7 +139,6 @@ internal sealed class ParticleRenderer
         Rlgl.SetTexture(0);
         Rlgl.DrawRenderBatchActive();
         if (config.Blend == ParticleBlend.Additive) Raylib.EndBlendMode();
-        Rlgl.EnableBackfaceCulling();
     }
 
     private static byte ToByte(float v) => (byte)(Math.Clamp(v, 0f, 1f) * 255f + 0.5f);
@@ -240,6 +240,9 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
             queue.Add(Id, payload, pool.Order.Layer, 0, transparent: true, center, radius);
         }
     }
+
+    /// <summary>Particles cast no shadows.</summary>
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) { }
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {

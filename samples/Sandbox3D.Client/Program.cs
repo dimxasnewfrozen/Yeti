@@ -24,6 +24,7 @@ var actions = app.Resources.Get<InputActions>();
 var pan = actions.Vector2("pan").BindKeys(Key.A, Key.D, Key.W, Key.S).BindKeys(Key.Left, Key.Right, Key.Up, Key.Down);
 var shoot = actions.Button("shoot").Bind(MouseButton.Left);
 var sky = new Color(178, 200, 222);
+var minimap = default(RenderTarget);
 
 app.OnStartup(a =>
 {
@@ -31,9 +32,23 @@ app.OnStartup(a =>
     lighting.Ambient = new AmbientLight(new Color(190, 205, 235), 0.35f);
     lighting.Fog = new Fog(sky, 30f, 80f);
 
-    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f));
-    // The sun shines down its local -Z: pitched 50° down, turned a little.
-    a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(0.5f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f));
+    // The main camera: bloom on the bright highlights, ACES tone mapping and a light vignette (F6 toggles them).
+    var post = new PostProcess
+    {
+        Bloom = new Bloom { Enabled = true, Threshold = 0.9f, Intensity = 0.5f, Radius = 1.2f },
+        ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.1f },
+        ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.25f },
+    };
+    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, post, new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f));
+    // The sun shines down its local -Z: pitched 50° down, from the left of the starting view, so the shadows it
+    // casts (F7 toggles them) fall into view.
+    a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(-1.2f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f, castShadows: true));
+    lighting.Shadows = new ShadowSettings { Distance = 45f };
+
+    // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD.
+    minimap = a.Resources.Get<RenderTargets>().Create(220, 220);
+    a.World.CreateEntity(new Transform3D(new Vector3(0, 40, 0), Quaternion.CreateFromYawPitchRoll(0, -MathF.PI / 2, 0)),
+        new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap, Shadows = false });
     a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f));
     a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f));
 #if DEBUG
@@ -57,7 +72,8 @@ app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
     draw.Grid(30, 1f);
     draw.BoxWire(SandboxPlugin.GoalCenter, SandboxPlugin.GoalSize, new Color(40, 200, 90));
 }));
-app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window));
+app.AddSystem(Phase.Update, new ToggleSystem(devices, app.Resources.Get<Lighting>()));
+app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window, () => minimap));
 
 // --smoke <seconds>: save sandbox3d-smoke.png and exit (CI / quick checks).
 var smokeAt = Array.IndexOf(args, "--smoke");
@@ -226,10 +242,24 @@ sealed class ShootSystem(InputAction shoot, InputDevices devices, Cameras camera
     }
 }
 
-/// <summary>Goal and body counts top-right, controls bottom-left, in screen pixels.</summary>
-sealed class HudSystem(GoalCount goal, Draw draw, Window window) : GameSystem
+/// <summary>F6 toggles the main camera's post-processing, F7 the sun's shadows.</summary>
+sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem<PostProcess>
 {
-    private const string Help = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot   R: reset   F5/F9: save/load";
+    protected override void OnUpdate()
+    {
+        if (devices.WasKeyPressed(Key.F6))
+            foreach (var chunk in Query.Chunks)
+                foreach (ref var p in chunk.Span1)
+                    p.Enabled = !p.Enabled;
+        if (devices.WasKeyPressed(Key.F7))
+            lighting.Shadows = lighting.Shadows with { Enabled = !lighting.Shadows.Enabled };
+    }
+}
+
+/// <summary>Goal and body counts top-right, the minimap bottom-right, controls bottom-left, in screen pixels.</summary>
+sealed class HudSystem(GoalCount goal, Draw draw, Window window, Func<RenderTarget> minimap) : GameSystem
+{
+    private const string Help = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot   R: reset   F5/F9: save/load   F6: post-fx   F7: shadows";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;
@@ -248,6 +278,13 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window) : GameSystem
         var width = draw.MeasureText(_text, 28).X;
         screen.Rect(new Vector2(window.Width - width - 36, 12), new Vector2(width + 24, 42), Panel);
         screen.Text(_text, new Vector2(window.Width - width - 24, 19), 28, Color.Gold);
+        var map = minimap();
+        if (map.IsValid)
+        {
+            var at = new Vector2(window.Width - map.Width - 16, window.Height - map.Height - 56);
+            screen.Rect(at - new Vector2(4), new Vector2(map.Width + 8, map.Height + 8), Panel);
+            screen.Texture(map, new Rect(at.X, at.Y, map.Width, map.Height));
+        }
         screen.Rect(new Vector2(0, window.Height - 40), new Vector2(draw.MeasureText(Help, 20).X + 20, 40), Panel);
         screen.Text(Help, new Vector2(10, window.Height - 30), 20, Color.OffWhite);
     }

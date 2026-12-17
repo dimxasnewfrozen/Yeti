@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Raylib_cs;
+using Yeti.Client;
 
 namespace Yeti.Graphics;
 
@@ -147,12 +148,19 @@ internal abstract class RenderableKind<TPayload> : RenderableKind
 /// the world-space <see cref="Graphics.Draw"/> commands. 3D cameras are drawn by <see cref="Renderer3D"/>, which gathers
 /// once per frame if any 3D camera exists.
 /// </summary>
-internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D renderer3D) : GameSystem
+/// <remarks>
+/// Cameras with a <see cref="RenderTarget"/> come first and draw off-screen (each target is cleared once per frame
+/// before its first camera). A camera with an active <see cref="PostProcess"/> draws into an HDR buffer that
+/// <see cref="PostProcessor"/> then resolves into the camera's output.
+/// </remarks>
+internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D renderer3D,
+    Window window, WindowConfig config, RenderTargets targets, PostProcessor post) : GameSystem
 {
     private readonly RenderQueue _queue = new();
     private RenderItem[] _visible = new RenderItem[256];
     private CameraView[] _views = new CameraView[4];
     private RenderableKind[] _kinds = [];
+    private int[] _clearedTargets = new int[4];
 
     protected override void OnAttach()
     {
@@ -171,29 +179,71 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         _queue.Clear();
         foreach (var kind in _kinds)
             kind.Gather(_queue);
+        post.BeginFrame();
 
         var viewCount = cameras.Collect(ref _views);
         var gathered3D = false;
+        var cleared = 0;
+        var background = window.SceneClearColor ?? config.ClearColor;
         for (var v = 0; v < viewCount; v++)
         {
-            if (!_views[v].Is3D)
+            ref readonly var view = ref _views[v];
+            if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) continue;
+            if (view.Is3D)
             {
-                DrawView(in _views[v]);
+                if (!gathered3D)
+                {
+                    renderer3D.Gather();
+                    gathered3D = true;
+                }
+                renderer3D.RenderShadows(view); // its own framebuffer: before any surface is bound
+            }
+
+            // The output: the window, or the camera's target (cleared on its first use this frame).
+            RenderSurface output;
+            RenderTexture2D target = default;
+            if (view.HasTarget)
+            {
+                if (!targets.TryGet(view.TargetId, out target)) continue;
+                int w = target.Texture.Width, h = target.Texture.Height;
+                output = RenderSurface.Target(w, h, w, h);
+                if (Array.IndexOf(_clearedTargets, view.TargetId, 0, cleared) < 0)
+                {
+                    if (cleared == _clearedTargets.Length) Array.Resize(ref _clearedTargets, cleared * 2);
+                    _clearedTargets[cleared++] = view.TargetId;
+                    output.Begin(target);
+                    Raylib.ClearBackground((view.ClearColor ?? background).ToRaylib());
+                    RenderSurface.End();
+                }
+            }
+            else
+            {
+                output = RenderSurface.Window(window.Width, window.Height);
+            }
+
+            var settings = default(PostProcess);
+            var processed = view.Entity.IsAlive && view.Entity.TryGet(out settings) && post.IsActive(settings);
+            if (processed && post.Begin(output, view.ClearColor ?? background, out var scene))
+            {
+                DrawAny(view, scene);
+                post.End(settings, output, target, view);
                 continue;
             }
-            if (!gathered3D)
-            {
-                renderer3D.Gather();
-                gathered3D = true;
-            }
-            renderer3D.DrawView(in _views[v], draw);
+            if (output.Offscreen) output.Begin(target);
+            DrawAny(view, output);
+            if (output.Offscreen) RenderSurface.End();
         }
     }
 
-    private void DrawView(in CameraView view)
+    private void DrawAny(in CameraView view, in RenderSurface surface)
     {
-        if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
-        if (!view.FullWindow) Raylib.BeginScissorMode(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        if (view.Is3D) renderer3D.DrawView(view, surface, draw);
+        else DrawView(view, surface);
+    }
+
+    private void DrawView(in CameraView view, in RenderSurface surface)
+    {
+        if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         if (view.ClearColor is { } clear)
             Raylib.DrawRectangle(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight, clear.ToRaylib());
         if (!view.IsScreen) Raylib.BeginMode2D(view.ToRaylib());
@@ -225,7 +275,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         draw.Execute();
 
         if (!view.IsScreen) Raylib.EndMode2D();
-        if (!view.FullWindow) Raylib.EndScissorMode();
+        if (!view.FullWindow) RenderSurface.EndScissor();
     }
 }
 

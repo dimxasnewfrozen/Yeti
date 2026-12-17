@@ -436,6 +436,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         public int Model;
         public int Entity;
         public Color Tint;
+        public bool ReceiveShadows;
     }
 
     private Models _models = null!;
@@ -475,18 +476,21 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var id = r.Model.Id;
         if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;
         var bounds = model.Bounds;
-        var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Entity = entity, Tint = r.Tint });
-        queue.Add(Id, payload, layer, (ulong)((uint)id & 0xFFFFF) << 37, r.Tint.A < 255,
-            Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m));
+        var payload = AddPayload(new Item
+        {
+            Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Entity = entity, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
+        });
+        queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)id & 0xFFFFF) << 36), r.Tint.A < 255,
+            Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 
     public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        _shader.SetSurface(0f, false);
         foreach (ref readonly var item in run)
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
+            _shader.SetSurface(0f, false, p.ReceiveShadows);
             var model = asset.Native;
             var instance = _animators.Find(p.Entity, asset);
             var meshes = instance != null ? instance.Model.Meshes : model.Meshes;
@@ -504,6 +508,20 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 Raylib.DrawMesh(meshes[i], material, p.Transform);
                 map.Color = original;
             }
+        }
+    }
+
+    /// <summary>The shadow pass: each entity's posed meshes with the depth material.</summary>
+    public override unsafe void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth)
+    {
+        foreach (ref readonly var item in run)
+        {
+            ref readonly var p = ref Payload(item.Payload);
+            if (!_models.TryGet(p.Model, out var asset)) continue;
+            var instance = _animators.Find(p.Entity, asset);
+            var meshes = instance != null ? instance.Model.Meshes : asset.Native.Meshes;
+            for (var i = 0; i < asset.Native.MeshCount; i++)
+                Raylib.DrawMesh(meshes[i], depth, p.Transform);
         }
     }
 }
