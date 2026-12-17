@@ -161,14 +161,15 @@ internal sealed class EditorUi : IImGuiLayer
         if (!ImGui.BeginMainMenuBar()) return;
         var time = _app.Time;
         var blocked = _state.PlayBlockedReason;
-        ImGui.BeginDisabled(blocked != null);
+        var why = blocked ?? _state.PlayWaitReason; // networked, or a scene switch in flight in edit mode
+        ImGui.BeginDisabled(why != null);
         if (!_state.IsPlaying)
         {
             if (ImGui.Button("Play")) _state.Play();
         }
         else if (ImGui.Button("Stop")) _state.Stop();
         ImGui.EndDisabled();
-        if (blocked != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(blocked);
+        if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(why);
         // Before Play there is nothing to pause or resume: Play is the way to run (and the only way Stop can return).
         if (_state.IsPlaying || blocked != null)
         {

@@ -113,6 +113,24 @@ internal sealed class MusicAsset
     public float Duration;
 }
 
+/// <summary>Audio-device checks shared by the sound and music loaders.</summary>
+internal static class AudioDevice
+{
+    /// <summary>
+    /// Whether the audio device can take this load. False when the app runs without one, in which case the asset
+    /// finishes silent. Throws only for real misuse: finishing a load before the window (and so the device) was opened.
+    /// </summary>
+    public static bool Ready(AssetLoadContext context)
+    {
+        if (Rl.IsAudioDeviceReady()) return true;
+        if (!Rl.IsWindowReady())
+            throw new InvalidOperationException(
+                $"'{context.Path}' was loaded before the app started: load sounds and music in app.OnStartup or in a system, " +
+                "not while building the app.");
+        return false;
+    }
+}
+
 /// <summary>Decodes sound files on a worker and creates the playable sound on the main thread.</summary>
 internal sealed class SoundLoader(AudioPlayer audio) : IAssetLoader<SoundAsset>
 {
@@ -138,8 +156,14 @@ internal sealed class SoundLoader(AudioPlayer audio) : IAssetLoader<SoundAsset>
 
     public bool FinishOnMainThread(SoundAsset asset, AssetLoadContext context)
     {
-        if (!Rl.IsAudioDeviceReady())
-            throw new InvalidOperationException("Sounds need the audio device: load them in app.OnStartup or in a system, not while building the app.");
+        if (!AudioDevice.Ready(context))
+        {
+            // No audio device (headless box, no output, driver failure): keep the asset as a silent one. The runner
+            // logged the single warning; Play on it returns an invalid voice and sources skip it.
+            Rl.UnloadWave(asset.Wave);
+            asset.Wave = default;
+            return true;
+        }
         var sound = Rl.LoadSoundFromWave(asset.Wave);
         Rl.UnloadWave(asset.Wave);
         asset.Wave = default;
@@ -181,8 +205,7 @@ internal sealed class MusicLoader(AudioPlayer audio) : IAssetLoader<MusicAsset>
 
     public bool FinishOnMainThread(MusicAsset asset, AssetLoadContext context)
     {
-        if (!Rl.IsAudioDeviceReady())
-            throw new InvalidOperationException("Music needs the audio device: load it in app.OnStartup or in a system, not while building the app.");
+        if (!AudioDevice.Ready(context)) return true; // silent: no audio device (see SoundLoader)
         var stream = Rl.LoadMusicStream(context.Path);
         if (!Rl.IsMusicValid(stream))
             throw new InvalidDataException($"Could not open the music '{context.Path}'.");
@@ -228,7 +251,7 @@ public sealed class Sounds
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The file could not be decoded.</exception>
     /// <exception cref="NotSupportedException">The extension isn't a supported audio format.</exception>
-    /// <exception cref="InvalidOperationException">The audio device isn't open yet.</exception>
+    /// <exception cref="InvalidOperationException">Called before the app started (the window isn't open yet). Without an audio device the load still succeeds, silent.</exception>
     public Sound Load(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -245,7 +268,7 @@ public sealed class Sounds
     /// <summary>The sound's load state.</summary>
     public LoadState GetState(Sound sound) => _assets.GetState(sound.Id);
 
-    /// <summary>Whether the sound is loaded and can play.</summary>
+    /// <summary>Whether the sound is loaded and can play. False for a sound loaded silent because there is no audio device.</summary>
     public bool IsLoaded(Sound sound) => _assets.TryGet<SoundAsset>(sound.Id, out var a) && a.HasBase;
 
     /// <summary>The sound's length in seconds; 0 while it isn't loaded.</summary>
@@ -293,7 +316,7 @@ public sealed class Musics
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The file could not be opened as music.</exception>
     /// <exception cref="NotSupportedException">The extension isn't a supported music format.</exception>
-    /// <exception cref="InvalidOperationException">The audio device isn't open yet.</exception>
+    /// <exception cref="InvalidOperationException">Called before the app started (the window isn't open yet). Without an audio device the load still succeeds, silent.</exception>
     public Music Load(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -310,7 +333,7 @@ public sealed class Musics
     /// <summary>The track's load state.</summary>
     public LoadState GetState(Music music) => _assets.GetState(music.Id);
 
-    /// <summary>Whether the track is open and can play.</summary>
+    /// <summary>Whether the track is open and can play. False for a track loaded silent because there is no audio device.</summary>
     public bool IsLoaded(Music music) => _assets.TryGet<MusicAsset>(music.Id, out var a) && a.HasStream;
 
     /// <summary>The track's length in seconds; 0 while it isn't loaded.</summary>

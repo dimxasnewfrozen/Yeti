@@ -24,6 +24,8 @@ public enum UiScaleMode
 /// <remarks>
 /// Create it with <c>new UiCanvas()</c> or an object initializer, which run the defaults (1280x720 reference,
 /// <see cref="UiScaleMode.ScaleWithScreen"/>, match 0.5). <c>default(UiCanvas)</c> is constant-pixel.
+/// A canvas parented under another UI element is laid out as a child of it, filling it when it has no <see cref="UiRect"/>.
+/// Focus navigation stays on the topmost canvas (highest <see cref="SortOrder"/>) that has an enabled widget.
 /// </remarks>
 public struct UiCanvas : IComponent
 {
@@ -486,8 +488,8 @@ public struct UiMask : IComponent
 }
 
 /// <summary>
-/// Explicit focus neighbours for <c>ui.navigate</c>. A live entity overrides the spatial search in that direction; the
-/// null entity (the default) leaves it spatial.
+/// Explicit focus neighbours for <c>ui.navigate</c>. A live, visible, enabled entity overrides the spatial search in
+/// that direction; the null entity (the default), or a target that is hidden or disabled, leaves it spatial.
 /// </summary>
 public struct UiNavigation : IComponent
 {
@@ -509,7 +511,10 @@ public struct UiHidden : ITag
 {
 }
 
-/// <summary>Makes a widget non-interactable (the tag form of <see cref="UiButton.Interactable"/> = false).</summary>
+/// <summary>
+/// Makes a widget non-interactable (the tag form of <see cref="UiButton.Interactable"/> = false). On a container it
+/// disables every widget below it too.
+/// </summary>
 public struct UiDisabled : ITag
 {
 }

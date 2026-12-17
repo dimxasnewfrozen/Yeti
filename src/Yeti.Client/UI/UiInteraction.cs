@@ -109,8 +109,9 @@ internal sealed class UiInteractionSystem(
 
         Pointer(nodes);
 
-        var wasEditing = focus.IsEditing;
-        if (wasEditing) EditText(dt);
+        // While the editor (ImGui) owns the keyboard, a focused game text field keeps its edit state but takes no keys,
+        // so typing in an editor field doesn't also type into the game.
+        if (focus.IsEditing) { if (!capture.BaseKeyboard) EditText(dt); }
         else Navigate(nodes, dt);
 
         capture.PointerHeld = _pressed.IsAlive;
@@ -257,11 +258,20 @@ internal sealed class UiInteractionSystem(
         if (cancel.WasPressed) events.SetCancel();
     }
 
+    /// <summary>The topmost canvas (in draw order) that has an enabled widget, or -1. Navigation stays inside it.</summary>
+    private static int TopCanvas(Span<UiNode> nodes)
+    {
+        for (var i = nodes.Length - 1; i >= 0; i--)
+            if (nodes[i].Selectable) return nodes[i].Canvas;
+        return -1;
+    }
+
     private void FocusFirst(Span<UiNode> nodes)
     {
+        var top = TopCanvas(nodes);
         foreach (ref readonly var n in nodes)
         {
-            if (!n.Selectable) continue;
+            if (!n.Selectable || n.Canvas != top) continue;
             focus.Focused = n.Entity;
             focus.IsEditing = false;
             focus.ShowOutline = true;
@@ -274,6 +284,13 @@ internal sealed class UiInteractionSystem(
         var current = focus.Focused;
         var fi = frame.IndexOf(current);
         if (fi < 0) return;
+        var top = TopCanvas(nodes);
+        if (nodes[fi].Canvas != top)
+        {
+            // A canvas opened above the focused one (a pause menu, a dialog): navigation moves into it.
+            FocusFirst(nodes);
+            return;
+        }
 
         // A focused slider consumes navigation along its own axis.
         if (current.Has<UiSlider>())
@@ -291,12 +308,13 @@ internal sealed class UiInteractionSystem(
         if (current.TryGet<UiNavigation>(out var nav))
         {
             var target = dir.X < 0 ? nav.Left : dir.X > 0 ? nav.Right : dir.Y < 0 ? nav.Up : nav.Down;
-            if (target.IsAlive)
+            var ti = target.IsAlive ? frame.IndexOf(target) : -1;
+            if (ti >= 0 && nodes[ti].Selectable)
             {
-                var ti = frame.IndexOf(target);
-                if (ti >= 0 && nodes[ti].Selectable) focus.Focused = target;
+                focus.Focused = target;
                 return;
             }
+            // A missing, hidden or disabled explicit target falls back to the spatial search.
         }
 
         var from = nodes[fi].Rect.Center;
@@ -304,7 +322,7 @@ internal sealed class UiInteractionSystem(
         var bestScore = float.MaxValue;
         for (var i = 0; i < nodes.Length; i++)
         {
-            if (i == fi || !nodes[i].Selectable) continue;
+            if (i == fi || !nodes[i].Selectable || nodes[i].Canvas != top) continue;
             var d = nodes[i].Rect.Center - from;
             var along = Vector2.Dot(d, dir);
             if (along <= 0.5f) continue;

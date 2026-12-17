@@ -71,10 +71,13 @@ public sealed class GameEvents
     public event Action<Vector2>? CoinCollected;
     /// <summary>A level scene switched in and was built.</summary>
     public event Action<Level>? LevelStarted;
+    /// <summary>A level scene switched in but couldn't be built (its map failed to load): the scene path and why.</summary>
+    public event Action<string, string>? LevelFailed;
 
     internal void RaiseJumped() => Jumped?.Invoke();
     internal void RaiseLanded() => Landed?.Invoke();
     internal void RaiseGoalReached() => GoalReached?.Invoke();
     internal void RaiseCoinCollected(Vector2 at) => CoinCollected?.Invoke(at);
     internal void RaiseLevelStarted(Level level) => LevelStarted?.Invoke(level);
+    internal void RaiseLevelFailed(string scene, string reason) => LevelFailed?.Invoke(scene, reason);
 }

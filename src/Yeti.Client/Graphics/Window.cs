@@ -75,6 +75,8 @@ public sealed class Window
     private FullscreenMode? _appliedFullscreen; // null = windowed
     private bool _appliedVSync;
     private int _appliedFps = -1;
+    private int _capMonitor = -1;   // monitor whose refresh rate is the VSync fallback cap
+    private int _capRefresh;
     private int _monitorIndex;
     private long _frame;
     private long _monitorsFrame = -1;
@@ -125,14 +127,22 @@ public sealed class Window
         set => _fullscreenMode = value;
     }
 
-    /// <summary>Sync presentation to the display's refresh rate. Takes effect at the start of the next frame.</summary>
+    /// <summary>
+    /// Sync presentation to the display's refresh rate. Takes effect at the start of the next frame. While it is on and
+    /// <see cref="TargetFps"/> is 0, the frame rate is also capped at the current monitor's refresh rate (60 if unknown),
+    /// re-read when the window moves to another monitor: a guard against drivers that ignore vsync, which would
+    /// otherwise spin the GPU at thousands of frames per second.
+    /// </summary>
     public bool VSync
     {
         get => _vsync;
         set => _vsync = value;
     }
 
-    /// <summary>Frame cap (mostly useful with <see cref="VSync"/> off); 0 = uncapped. Takes effect at the start of the next frame.</summary>
+    /// <summary>
+    /// Frame cap (mostly useful with <see cref="VSync"/> off); 0 = uncapped, or the monitor's refresh rate while
+    /// <see cref="VSync"/> is on. Takes effect at the start of the next frame.
+    /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public int TargetFps
     {
@@ -223,11 +233,26 @@ public sealed class Window
             else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
             _appliedVSync = _vsync;
         }
-        if (_targetFps != _appliedFps)
+        var fps = _targetFps;
+        if (fps == 0 && _vsync) fps = MonitorRefreshCap();
+        if (fps != _appliedFps)
         {
-            Raylib.SetTargetFPS(_targetFps);
-            _appliedFps = _targetFps;
+            Raylib.SetTargetFPS(fps);
+            _appliedFps = fps;
         }
+    }
+
+    /// <summary>The current monitor's refresh rate (60 when the system reports 0), re-read only when the monitor changes.</summary>
+    private int MonitorRefreshCap()
+    {
+        var monitor = Raylib.GetCurrentMonitor();
+        if (monitor != _capMonitor)
+        {
+            _capMonitor = monitor;
+            var hz = Raylib.GetMonitorRefreshRate(monitor);
+            _capRefresh = hz > 0 ? hz : 60;
+        }
+        return _capRefresh;
     }
 
     /// <summary>Called by the runner once the native window exists.</summary>

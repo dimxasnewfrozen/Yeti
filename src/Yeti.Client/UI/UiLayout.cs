@@ -15,7 +15,8 @@ internal struct UiNode
     public float Scale;   // pixels per layout unit
     public UiWidget Widget;
     public bool Blocks;
-    public bool Disabled;
+    public bool Disabled; // own UiDisabled/Interactable, or inherited from a UiDisabled ancestor
+    public int Canvas;    // index of the root canvas, in draw order (higher is on top)
 
     public readonly bool HasClip => Clip.Width >= 0;
 
@@ -68,6 +69,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
     private Query<UiCanvas> _canvases = null!;
     private Entity[] _roots = new Entity[8];
     private int[] _rootOrder = new int[8];
+    private int _canvas; // root canvas being laid out
 
     protected override void OnAttach() => _canvases = World.Query<UiCanvas>();
 
@@ -109,10 +111,12 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         for (var r = 0; r < count; r++)
         {
             var root = _roots[r];
+            _canvas = r;
             var scale = CanvasScale(root.Get<UiCanvas>(), screen);
             var units = new Rect(0, 0, screen.X / scale, screen.Y / scale);
-            Emit(root, units, scale, UiFrame.NoClip);
-            LayoutChildren(root, units, scale, root.Has<UiMask>() ? new Rect(0, 0, screen.X, screen.Y) : UiFrame.NoClip);
+            var disabled = root.HasTag<UiDisabled>();
+            Emit(root, units, scale, UiFrame.NoClip, disabled);
+            LayoutChildren(root, units, scale, root.Has<UiMask>() ? new Rect(0, 0, screen.X, screen.Y) : UiFrame.NoClip, disabled);
         }
         Array.Clear(_roots, 0, count);
     }
@@ -137,30 +141,35 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         return new Rect(min.X, min.Y, MathF.Max(0, max.X - min.X), MathF.Max(0, max.Y - min.Y));
     }
 
-    private static bool Visible(Entity e) => e.Has<UiRect>() && !e.HasTag<UiHidden>();
+    /// <summary>A laid-out child: it has a <see cref="UiRect"/>, or is a nested <see cref="UiCanvas"/> (stretch-full without one).</summary>
+    private static bool Visible(Entity e) => (e.Has<UiRect>() || e.Has<UiCanvas>()) && !e.HasTag<UiHidden>();
 
-    private void LayoutChildren(Entity parent, Rect parentUnits, float scale, Rect clip)
+    /// <summary>The element's rect; a nested canvas without a <see cref="UiRect"/> fills its parent.</summary>
+    private static UiRect RectOf(Entity e) => e.TryGet<UiRect>(out var r) ? r : UiRect.Stretch();
+
+    private void LayoutChildren(Entity parent, Rect parentUnits, float scale, Rect clip, bool disabled)
     {
         if (parent.ChildCount == 0) return;
         if (parent.TryGet<UiStack>(out var stack))
         {
-            LayoutStack(parent, in stack, parentUnits, scale, clip);
+            LayoutStack(parent, in stack, parentUnits, scale, clip, disabled);
             return;
         }
         foreach (var child in parent.Children)
         {
             if (!Visible(child)) continue;
-            Place(child, Resolve(child.Get<UiRect>(), parentUnits), scale, clip);
+            Place(child, Resolve(RectOf(child), parentUnits), scale, clip, disabled);
         }
     }
 
-    private void Place(Entity e, Rect units, float scale, Rect clip)
+    private void Place(Entity e, Rect units, float scale, Rect clip, bool disabled)
     {
-        var px = Emit(e, units, scale, clip);
-        LayoutChildren(e, units, scale, e.Has<UiMask>() ? Intersect(clip, px) : clip);
+        disabled |= e.HasTag<UiDisabled>(); // UiDisabled applies to the whole subtree
+        var px = Emit(e, units, scale, clip, disabled);
+        LayoutChildren(e, units, scale, e.Has<UiMask>() ? Intersect(clip, px) : clip, disabled);
     }
 
-    private void LayoutStack(Entity parent, in UiStack stack, Rect parentUnits, float scale, Rect clip)
+    private void LayoutStack(Entity parent, in UiStack stack, Rect parentUnits, float scale, Rect clip, bool disabled)
     {
         var pad = stack.Padding;
         var content = new Rect(parentUnits.X + pad.X, parentUnits.Y + pad.Y,
@@ -208,14 +217,14 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
             var rect = vertical
                 ? new Rect(content.X + crossOffset, content.Y + cursor, cross, main)
                 : new Rect(content.X + cursor, content.Y + crossOffset, main, cross);
-            Place(child, rect, scale, clip);
+            Place(child, rect, scale, clip, disabled);
             cursor += main + stack.Spacing;
         }
     }
 
     private static void Measure(Entity child, Rect content, bool vertical, out float main, out float cross, out float flex)
     {
-        var own = Resolve(child.Get<UiRect>(), content).Size;
+        var own = Resolve(RectOf(child), content).Size;
         if (child.TryGet<UiLayoutElement>(out var le))
         {
             if (le.PreferredSize.X > 0) own.X = le.PreferredSize.X;
@@ -228,7 +237,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         cross = vertical ? own.X : own.Y;
     }
 
-    private Rect Emit(Entity e, Rect units, float scale, Rect clip)
+    private Rect Emit(Entity e, Rect units, float scale, Rect clip, bool inheritedDisabled)
     {
         var px = new Rect(units.X * scale, units.Y * scale, units.Width * scale, units.Height * scale);
         var computed = new UiComputedRect { Rect = px, Scale = scale };
@@ -240,7 +249,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
             : e.Has<UiSlider>() ? UiWidget.Slider
             : e.Has<UiTextField>() ? UiWidget.TextField
             : UiWidget.None;
-        var disabled = e.HasTag<UiDisabled>() || e.TryGet<UiButton>(out var button) && !button.Interactable;
+        var disabled = inheritedDisabled || e.HasTag<UiDisabled>() || e.TryGet<UiButton>(out var button) && !button.Interactable;
         if (widget != UiWidget.None && !e.Has<UiInteractable>()) e.Add(new UiInteractable());
         var blocks = e.TryGet<UiBlocker>(out var blocker) ? blocker.Blocks : widget != UiWidget.None || e.Has<UiPanel>();
 
@@ -253,6 +262,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
             Widget = widget,
             Blocks = blocks,
             Disabled = disabled,
+            Canvas = _canvas,
         });
         return px;
     }

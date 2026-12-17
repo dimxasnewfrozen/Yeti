@@ -99,11 +99,26 @@ public sealed class Scene
         return AssetServer.PathComparer.Equals(key, server.ResolvePath(Path)) && server.TryGetId<Scene>(Path, out id);
     }
 
-    /// <summary>Whether an asset <see cref="ResolveAssets"/> started is still loading. Main thread.</summary>
-    internal bool HasPendingAssets(AssetServer server)
+    /// <summary>
+    /// Whether an asset <see cref="ResolveAssets"/> started is still loading, including the assets of scenes this one
+    /// refers to (recursively, up to <see cref="MaxPendingDepth"/> levels, which also stops reference cycles). Main thread.
+    /// </summary>
+    internal bool HasPendingAssets(AssetServer server) => HasPendingAssets(server, 0);
+
+    /// <summary>How deep <see cref="HasPendingAssets(AssetServer)"/> follows scene-to-scene references.</summary>
+    internal const int MaxPendingDepth = 8;
+
+    private bool HasPendingAssets(AssetServer server, int depth)
     {
         foreach (var asset in Assets)
-            if (asset.LoadedId > 0 && server.GetState(asset.LoadedId) == LoadState.Loading) return true;
+        {
+            if (asset.LoadedId <= 0) continue;
+            if (server.GetState(asset.LoadedId) == LoadState.Loading) return true;
+            if (depth < MaxPendingDepth && asset.Ops.AssetType == typeof(Scene)
+                && server.TryGet<Scene>(asset.LoadedId, out var child) && !ReferenceEquals(child, this)
+                && child.HasPendingAssets(server, depth + 1))
+                return true;
+        }
         return false;
     }
 

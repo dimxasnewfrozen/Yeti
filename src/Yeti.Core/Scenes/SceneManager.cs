@@ -80,7 +80,11 @@ public enum SceneEventKind
     /// <summary>The instance's entities were deleted and its scene reference released.</summary>
     Unloaded,
 
-    /// <summary>The load failed, or was superseded by a later load; <see cref="SceneEvent.Error"/> says why. Nothing changed in the world.</summary>
+    /// <summary>
+    /// The load failed, was superseded by a later load, or was cancelled (<see cref="SceneManager.Unload"/> of a pending
+    /// instance; <see cref="SceneEvent.Error"/> is <c>"Cancelled"</c>); <see cref="SceneEvent.Error"/> says why. Nothing
+    /// changed in the world.
+    /// </summary>
     Failed,
 }
 
@@ -256,12 +260,80 @@ public sealed class SceneManager
         }
         if (_current != null && _current.Id == instance.Id && !_current.Cancelled)
         {
-            _current.Cancelled = true;
-            ReleaseRequest(_current);
+            Cancel(_current);
             return true;
         }
-        if (RemoveRequest(_queue, instance.Id, release: false)) return true;
-        return RemoveRequest(_background, instance.Id, release: true);
+        if (RemoveRequest(_queue, instance.Id)) return true;
+        return RemoveRequest(_background, instance.Id);
+    }
+
+    // ---------------------------------------------------------------- editor Play/Stop
+
+    /// <summary>What <see cref="CaptureState"/> saved: the loaded instances and <see cref="Active"/>.</summary>
+    internal sealed class SavedState
+    {
+        internal readonly List<(int Id, string Path, SceneHandle Handle)> Loaded = [];
+        internal SceneInstance Active;
+        internal bool Released;
+    }
+
+    /// <summary>
+    /// Saves the loaded instances and <see cref="Active"/> for the editor's Play, adding a reference to each instance's
+    /// scene so its assets survive level changes during play. Hand it back to <see cref="RestoreState"/> (Stop) or
+    /// <see cref="ReleaseState"/> (play ended without a restore).
+    /// </summary>
+    internal SavedState CaptureState()
+    {
+        var state = new SavedState { Active = Active };
+        foreach (var loaded in _loaded)
+        {
+            if (loaded.Handle.IsValid && _assets.GetRefCount(loaded.Handle.Id) > 0) _assets.AddRef(loaded.Handle.Id);
+            else continue; // nothing to keep alive
+            state.Loaded.Add((loaded.Id, loaded.Path, loaded.Handle));
+        }
+        return state;
+    }
+
+    /// <summary>
+    /// Returns to a <see cref="CaptureState"/> state for the editor's Stop, after the world's entities were restored:
+    /// cancels the running, queued and background loads, clears the fade, drops the instances loaded during play, and
+    /// makes the saved instances loaded again (their <see cref="SceneMember"/> entities came back with the world). The
+    /// references the capture added become those instances' own, so nothing extra stays held. No Loaded/Unloaded events
+    /// are raised: the world is put back, not changed.
+    /// </summary>
+    internal void RestoreState(SavedState state)
+    {
+        if (state.Released) throw new InvalidOperationException("The saved scene state was already restored or released.");
+        state.Released = true;
+        CancelAll();
+        foreach (var loaded in _loaded) ReleaseHandle(loaded.Handle);
+        _loaded.Clear();
+        foreach (var (id, path, handle) in state.Loaded)
+            _loaded.Add(new Loaded { Id = id, Path = path, Handle = handle });
+        Active = state.Active;
+    }
+
+    /// <summary>Drops the references a <see cref="CaptureState"/> added, when play ends without a restore.</summary>
+    internal void ReleaseState(SavedState state)
+    {
+        if (state.Released) return;
+        state.Released = true;
+        foreach (var (_, _, handle) in state.Loaded) ReleaseHandle(handle);
+    }
+
+    /// <summary>Cancels the running, queued and background loads and clears the fade.</summary>
+    private void CancelAll()
+    {
+        if (_current is { Cancelled: false } current) Cancel(current);
+        _current = null; // no fade back in: Stop shows the restored world at once
+        _stage = Stage.FadingOut;
+        TransitionAlpha = 0f;
+        foreach (var queued in _queue)
+            if (!queued.Cancelled) Cancel(queued);
+        _queue.Clear();
+        foreach (var pending in _background)
+            if (!pending.Cancelled) Cancel(pending);
+        _background.Clear();
     }
 
     /// <summary>Whether the instance is spawned in the world.</summary>
@@ -487,19 +559,29 @@ public sealed class SceneManager
         if (handle.IsValid && _assets.GetRefCount(handle.Id) > 0) _scenes.Release(handle);
     }
 
-    private bool RemoveRequest(List<Request> list, int id, bool release)
+    private bool RemoveRequest(List<Request> list, int id)
     {
         for (var i = 0; i < list.Count; i++)
         {
             if (list[i].Id != id) continue;
             var request = list[i];
             list.RemoveAt(i);
-            request.Cancelled = true;
-            if (release) ReleaseRequest(request);
+            Cancel(request);
             return true;
         }
         return false;
     }
+
+    /// <summary>Marks a pending load cancelled, releases what it started loading and reports it as Failed ("Cancelled").</summary>
+    private void Cancel(Request request)
+    {
+        request.Cancelled = true;
+        ReleaseRequest(request);
+        Raise(new SceneEvent(SceneEventKind.Failed, new SceneInstance(request.Id), request.Path, CancelledError));
+    }
+
+    /// <summary>The <see cref="SceneEvent.Error"/> of a load cancelled by <see cref="Unload"/> (or by the editor's Stop).</summary>
+    internal const string CancelledError = "Cancelled";
 
     private void DeleteNonPersistentRoots()
     {

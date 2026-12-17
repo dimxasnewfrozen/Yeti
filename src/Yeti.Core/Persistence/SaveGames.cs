@@ -164,7 +164,17 @@ public sealed class SaveGames
             if (version < _version && Migrate != null)
             {
                 envelope.Remove("data"); // detach, so the hook may return it or a new node
-                node = Migrate(version, node) ?? throw new InvalidDataException("The migration returned null.");
+                JsonNode? migrated;
+                try
+                {
+                    migrated = Migrate(version, node);
+                }
+                catch (Exception e)
+                {
+                    // The game's hook can throw anything (a bad cast, a missing field): it's a failed load, not a crash.
+                    return Warn(slot, $"its migration from version {version} threw {e.GetType().Name}: {e.Message}");
+                }
+                node = migrated ?? throw new InvalidDataException("The migration returned null.");
             }
             data = node.Deserialize<T>(JsonOptions);
             return data != null || Warn(slot, "its data is null");

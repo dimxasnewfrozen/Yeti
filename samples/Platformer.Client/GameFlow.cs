@@ -47,7 +47,7 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
     private int _banked;            // coins when the current level started
     private string _message = "A Yeti sample";
     private Screen _settingsReturn;
-    private SceneInstance _menuLoad;
+    private SceneInstance _menuLoad, _lastLoad; // _lastLoad: the newest scene load this flow made
     private bool _goalReached;
     private Entity _lastFocus;
 
@@ -71,6 +71,7 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
         BuildUi();
         var events = r.Get<GameEvents>();
         events.LevelStarted += OnLevelStarted;
+        events.LevelFailed += (scene, reason) => LevelFailed(scene, reason);
         events.GoalReached += () => _goalReached = true; // raised in the fixed step; handled in Update
     }
 
@@ -129,14 +130,18 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
     /// <summary>Loads the menu backdrop scene; the menu itself shows once it has switched in.</summary>
     public void Start()
     {
-        _menuLoad = _scenes.Load(MenuScene);
+        _menuLoad = _lastLoad = _scenes.Load(MenuScene);
         audio.MusicTo(audio.MenuMusic);
     }
 
     protected override void OnUpdate()
     {
         foreach (var ev in _scenes.Events)
+        {
             if (ev.Kind == SceneEventKind.Loaded && ev.Instance == _menuLoad) ShowMenu();
+            // A failed load of the newest scene we asked for (superseded ones are expected and ignored).
+            else if (ev.Kind == SceneEventKind.Failed && ev.Instance == _lastLoad) SceneFailed(ev.Instance, ev.Path, ev.Error);
+        }
 
         foreach (var click in _ui.Clicked) Click(click.Entity);
         foreach (var change in _ui.ValueChanged) Changed(change.Entity, change.Value);
@@ -196,7 +201,14 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
         else if (widget == BackButton) Open(Screen.Menu);
         else if (widget == SettingsBack)
         {
-            _settings.Save();
+            try
+            {
+                _settings.Save();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                app.Log.LogWarning("Couldn't save the settings: {Error}", e.Message); // they still apply this session
+            }
             Open(_settingsReturn);
         }
         else if (widget == ResumeButton) Resume();
@@ -238,7 +250,7 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
     private void StartLevel(string scene)
     {
         CurrentLevelScene = scene;
-        _scenes.Load(scene, SceneLoadMode.Single, LevelFade);
+        _lastLoad = _scenes.Load(scene, SceneLoadMode.Single, LevelFade);
         audio.MusicTo(audio.LevelMusic);
         Open(Screen.Playing); // the HUD shows once the level has switched in, under the fade
     }
@@ -282,13 +294,23 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
         _message = message;
         Ui.Show(HudCanvas, false);
         _coroutines.StopAll(IntroText);
-        _menuLoad = _scenes.Load(MenuScene, SceneLoadMode.Single, SceneTransition.Fade(0.6f));
+        _menuLoad = _lastLoad = _scenes.Load(MenuScene, SceneLoadMode.Single, SceneTransition.Fade(0.6f));
         audio.MusicTo(audio.MenuMusic);
         Screen = Screen.Menu; // the menu canvas shows once the menu scene has switched in
     }
 
-    public void Save() =>
-        _saves.Save(SaveSlot, new SaveData { Level = CurrentLevelScene, Coins = _banked, Name = PlayerName });
+    /// <summary>Writes the save slot; a disk error (full, read-only, locked) is logged and the game goes on.</summary>
+    public void Save()
+    {
+        try
+        {
+            _saves.Save(SaveSlot, new SaveData { Level = CurrentLevelScene, Coins = _banked, Name = PlayerName });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            app.Log.LogWarning("Couldn't write save slot {Slot}: {Error}", SaveSlot, e.Message);
+        }
+    }
 
     public void Pause()
     {
@@ -300,6 +322,25 @@ sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
     {
         app.Time.Paused = false;
         Open(Screen.Playing);
+    }
+
+    /// <summary>A scene load failed: a level goes back to the menu with the reason; a failed menu still shows the menu.</summary>
+    private void SceneFailed(SceneInstance instance, string path, string? error)
+    {
+        app.Log.LogWarning("Scene {Path} failed to load: {Error}", path, error);
+        if (instance == _menuLoad)
+        {
+            _message = "The menu scene didn't load.";
+            ShowMenu(); // over whatever is left; the buttons still work
+        }
+        else LevelFailed(path, error ?? "unknown error");
+    }
+
+    /// <summary>A level couldn't start (its scene or its map failed): back to the menu with a message, no save written.</summary>
+    private void LevelFailed(string scene, string reason)
+    {
+        app.Log.LogWarning("Level {Scene} couldn't start ({Reason}); back to the menu", scene, reason);
+        GoToMenu($"Couldn't load {Path.GetFileNameWithoutExtension(scene)}. Try again or pick another save.");
     }
 
     private void ShowMenu()

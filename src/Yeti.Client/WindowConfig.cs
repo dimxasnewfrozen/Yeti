@@ -19,7 +19,7 @@ public sealed record WindowConfig
     /// <summary>Sync presentation to the display refresh rate.</summary>
     public bool VSync { get; init; } = true;
 
-    /// <summary>Frame cap when VSync is off; 0 = uncapped.</summary>
+    /// <summary>Frame cap; 0 = uncapped with VSync off, or the monitor's refresh rate with VSync on (see <see cref="Yeti.Graphics.Window.VSync"/>).</summary>
     public int TargetFps { get; init; }
 
     /// <summary>Enable 4x MSAA.</summary>

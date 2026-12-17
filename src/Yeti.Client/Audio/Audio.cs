@@ -301,7 +301,9 @@ public sealed class AudioPlayer
     /// <summary>
     /// Fades the current track out while <paramref name="music"/> fades in, both over <paramref name="seconds"/>.
     /// With nothing playing it just fades in. Crossfading to the track already playing does nothing; to the track
-    /// still fading out, it fades back in.
+    /// still fading out, it fades back in. Called during another fade, it continues from the current volumes: the
+    /// louder of the two playing tracks fades out from where it is, and only the quieter one (two tracks can sound at
+    /// once) is dropped.
     /// </summary>
     /// <exception cref="ArgumentException">The handle is invalid.</exception>
     public void CrossfadeTo(Music music, float seconds, bool loop = true)
@@ -329,8 +331,14 @@ public sealed class AudioPlayer
             FadeOut(_outgoing, seconds);
             return;
         }
-        StopDeck(_outgoing);
-        (_current, _outgoing) = (_outgoing, _current);
+        // Keep the louder track fading out from its current gain; drop the quieter one to free its deck.
+        if (_outgoing.Active && (!_current.Active || _outgoing.Gain > _current.Gain))
+            StopDeck(_current);
+        else
+        {
+            StopDeck(_outgoing);
+            (_current, _outgoing) = (_outgoing, _current);
+        }
         FadeOut(_outgoing, seconds);
         StartDeck(_current, music.Id, loop, seconds);
     }

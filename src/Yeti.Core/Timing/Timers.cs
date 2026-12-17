@@ -34,7 +34,9 @@ public readonly record struct TimerHandle
 /// </para>
 /// <para>
 /// <b>Catch-up.</b> A repeating timer whose interval is shorter than a frame fires several times in that frame, so
-/// the number of calls matches the elapsed time.
+/// the number of calls matches the elapsed time, up to <see cref="MaxCatchUp"/> calls per frame. Beyond that (a long
+/// hitch, a tiny interval) the missed calls are dropped and the timer keeps its phase, so a stall never turns into a
+/// burst of hundreds of callbacks.
 /// </para>
 /// <para>
 /// <b>Allocations.</b> Starting a timer may allocate (the callback, the pool growing); ticking does not.
@@ -52,6 +54,9 @@ public sealed class Timers
         public bool Repeat;
         public bool Unscaled;
     }
+
+    /// <summary>The most times one repeating timer fires in a single frame; further missed intervals are dropped.</summary>
+    public const int MaxCatchUp = 4;
 
     private readonly SlotPool<Item> _pool = new();
     private readonly ILogger _log;
@@ -120,11 +125,18 @@ public sealed class Timers
             _pool.Items[index].Remaining -= unscaled ? real : scaled;
 
             // Re-read through the array each time: a callback may add timers and grow it.
+            var fired = 0;
             while (_pool.IsAlive(index) && _pool.Items[index].Remaining <= 0)
             {
                 ref var item = ref _pool.Items[index];
                 var callback = item.Callback;
-                if (item.Repeat) item.Remaining += item.Interval;
+                if (item.Repeat)
+                {
+                    item.Remaining += item.Interval;
+                    // The last allowed call this frame: drop whole missed intervals, keeping the phase.
+                    if (++fired == MaxCatchUp && item.Remaining <= 0)
+                        item.Remaining += (Math.Floor(-item.Remaining / item.Interval) + 1) * item.Interval; // now in (0, Interval]
+                }
                 else _pool.Kill(index);
                 try
                 {

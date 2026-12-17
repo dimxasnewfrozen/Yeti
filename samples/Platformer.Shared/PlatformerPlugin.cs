@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Numerics;
 using Yeti;
 using Yeti.Input;
@@ -77,7 +78,15 @@ public sealed class LevelBuilderSystem(App app, Level level, Score score, GameEv
     private void Build(in LevelDef def, string path)
     {
         var world = World;
-        var map = _maps.Get(def.Map);
+        if (!_maps.TryGet(def.Map, out var map))
+        {
+            // A missing or broken .tmx: nothing to build. Report it so the client can go back to the menu.
+            var reason = $"its map didn't load ({_maps.GetState(def.Map)})";
+            app.Log.LogError("Level {Number} ({Scene}) can't start: {Reason}", def.Number, path, reason);
+            level.Active = false;
+            events.RaiseLevelFailed(path, reason);
+            return;
+        }
         level.Active = true;
         level.Completed = false;
         level.Number = def.Number;

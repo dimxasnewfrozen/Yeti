@@ -40,7 +40,10 @@ internal sealed class RaylibRunner : IAppRunner
 
         Raylib.InitWindow(config.Width, config.Height, window.Title);
         if (!config.ExitOnEscape) Raylib.SetExitKey(KeyboardKey.Null);
-        Raylib.InitAudioDevice();
+        // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
+        if (Environment.GetEnvironmentVariable("YETI_DEBUG_NO_AUDIO") != "1") Raylib.InitAudioDevice();
+        if (!Raylib.IsAudioDeviceReady())
+            app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         window.Opened(); // applies fullscreen, monitor and frame cap from the config
 
         try
@@ -66,7 +69,7 @@ internal sealed class RaylibRunner : IAppRunner
         {
             app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             window.Closed();
-            Raylib.CloseAudioDevice();
+            if (Raylib.IsAudioDeviceReady()) Raylib.CloseAudioDevice();
             Raylib.CloseWindow();
         }
     }
