@@ -65,26 +65,65 @@ public static class BounceNet
 /// <summary>
 /// Server gameplay on top of <see cref="BouncePlugin"/>: replicates every ball, gives each connected client a player
 /// ball it steers with <see cref="BounceInput"/>, and removes it when the client leaves. Add after <c>NetServerPlugin</c>.
+/// Works the same on a dedicated server and on a host that plays (<c>NetServerConfig.LocalPlayer</c>): the host's
+/// own player is just another connection.
 /// </summary>
-public sealed class BounceServerPlugin : IPlugin
+/// <param name="relevanceRadius">Interest management demo: when above 0, each client is sent only the balls within
+/// this many pixels of its player ball (plus every player ball). 0 sends everything.</param>
+public sealed class BounceServerPlugin(float relevanceRadius) : IPlugin
 {
+    public BounceServerPlugin() : this(0) { }
+
     public void Build(App app)
     {
         var server = app.Resources.Get<NetServer>();
         BounceNet.Configure(server);
         var arena = app.Resources.GetOrInsert(() => new Arena(1280, 720));
-        app.AddSystem(Phase.PreUpdate, new PlayerLifecycleSystem(server.Events, arena));
+        var players = app.Resources.GetOrInsert(() => new BouncePlayers());
+        if (relevanceRadius > 0) server.Relevance = new NearPlayerRelevance(players, relevanceRadius);
+        app.AddSystem(Phase.PreUpdate, new PlayerLifecycleSystem(server.Events, arena, players));
         server.AddPredictedSystem(new PlayerControlSystem(server), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.PostUpdate, new ReplicateBallsSystem());
     }
 }
 
+/// <summary>Each connection's player ball, by <see cref="ConnectionId.Value"/>. A server resource.</summary>
+public sealed class BouncePlayers
+{
+    public readonly Dictionary<int, Entity> ByConnection = new();
+}
+
+/// <summary>
+/// A sample <see cref="IRelevanceFilter"/>: a client sees every player ball, and other balls only within
+/// <paramref name="radius"/> pixels of its own player ball (moons go with their planet). Balls leaving the circle
+/// despawn on that client and come back with their full state when they re-enter.
+/// </summary>
+public sealed class NearPlayerRelevance(BouncePlayers players, float radius) : IRelevanceFilter
+{
+    private readonly float _radiusSquared = radius * radius;
+    private Vector2 _center;
+    private bool _hasPlayer;
+
+    public void BeginConnection(ConnectionId connection)
+    {
+        _hasPlayer = players.ByConnection.TryGetValue(connection.Value, out var player) && player.IsAlive;
+        if (_hasPlayer) _center = player.Get<Transform2D>().Position;
+    }
+
+    public bool IsRelevant(ConnectionId connection, Entity entity)
+    {
+        if (!_hasPlayer || entity.Has<NetOwner>()) return true; // no player yet: everything; players: always
+        var root = entity.Parent.IsAlive ? entity.Parent : entity;
+        return !root.TryGet<Transform2D>(out var t) || Vector2.DistanceSquared(t.Position, _center) <= _radiusSquared;
+    }
+}
+
 /// <summary>Spawns a player ball when a client connects and deletes it (with its children) when it disconnects.</summary>
-public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena) : GameSystem
+public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena, BouncePlayers players) : GameSystem
 {
     public const float Radius = 22f;
     private static readonly Color[] Colors = [Color.Red, Color.SkyBlue, Color.Lime, Color.Orange, Color.Purple, Color.Pink, Color.Yellow, Color.Beige];
-    private readonly Dictionary<int, Entity> _players = new();
+    private readonly Dictionary<int, Entity> _players = players.ByConnection;
 
     protected override void OnUpdate()
     {

@@ -14,7 +14,10 @@ using Yeti.Net;
 // with --key (D-024). --latency ms / --loss 0..1 simulate a bad network on the client's receive side.
 // The player's own ball is predicted (D-033), so it responds at once even with --latency; --no-predict turns that
 // off to compare (the ball then lags by the round trip plus the interpolation delay). --bot steers the ball in a circle.
+// --host [--port P] [--relevance R]: a listen server. This app runs the server (as Bounce.Server does) and plays too,
+// as its local player; other clients --connect to it. --relevance R: see Bounce.Server.
 var connect = Arg("--connect");
+var hosting = args.Contains("--host");
 var login = Arg("--login");
 ConnectToken? token = null;
 if (login is not null)
@@ -36,7 +39,28 @@ var window = app.Resources.Get<Window>();
 var draw = app.Resources.Get<Draw>();
 var actions = app.Resources.Get<InputActions>();
 NetClient? client = null;
-if (connect is null)
+NetServer? hostServer = null;
+if (hosting)
+{
+    // Host mode: the dedicated server's plugins plus the local player's input, highlight and HUD. Gameplay is the
+    // server's own (BounceServerPlugin); the local player is one more connection, steered by this app's input.
+    app.AddPlugin(new NetServerPlugin(new NetServerConfig
+    {
+        GameId = BounceNet.GameId,
+        ProtocolVersion = BounceNet.ProtocolVersion,
+        Port = int.Parse(Arg("--port") ?? BounceNet.DefaultPort.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture),
+        LocalPlayer = true,
+    }));
+    app.AddPlugin(new BouncePlugin(globalPush: false)); // keys steer the host's player ball, not every ball
+    app.AddPlugin(new BounceServerPlugin(float.Parse(Arg("--relevance") ?? "0", CultureInfo.InvariantCulture)));
+    hostServer = app.Resources.Get<NetServer>();
+    app.AddSystem(Phase.FixedUpdate, new SendInputSystem(
+        BounceControls.Push(actions), BounceControls.Brake(actions), app.Resources.Get<NetInput<BounceInput>>(), args.Contains("--bot")),
+        SystemOrder.BeforePhysics - 10); // before the server's PlayerControlSystem reads it, so there's no added tick
+    app.AddSystem(Phase.PostUpdate, new HighlightOwnBallSystem(draw), SystemOrder.Late);
+    app.AddSystem(Phase.RenderUI, new HostHudSystem(hostServer, app.Time, draw, window));
+}
+else if (connect is null)
 {
     // Offline controls: time is local here, so pause and time scale exist only offline.
     app.AddPlugin<BouncePlugin>();
@@ -85,13 +109,14 @@ var smoke = Arg("--smoke");
 if (smoke is not null)
 {
     var after = double.Parse(smoke, CultureInfo.InvariantCulture);
-    var pauseAtOne = args.Contains("--smoke-pause") && client is null;
+    var pauseAtOne = args.Contains("--smoke-pause") && client is null && hostServer is null;
     app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
     {
         var t = app.Time.RealElapsed; // real time: scaled time stops while paused
         if (pauseAtOne && t >= 1.0) app.Time.Paused = true;
         if (t < after) return;
-        window.Screenshot(client is null ? "bounce-smoke.png" : $"bounce-smoke-{client.ConnectionId.Value}.png"); // end of this frame, HUD included
+        window.Screenshot(hostServer is not null ? "bounce-smoke-host.png"
+            : client is null ? "bounce-smoke.png" : $"bounce-smoke-{client.ConnectionId.Value}.png"); // end of this frame, HUD included
         app.RequestExit();
     }));
 }

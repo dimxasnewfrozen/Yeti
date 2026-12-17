@@ -65,16 +65,37 @@ Without `YETI_NET_KEY`, the login service generates a development key, saves it 
 path: start the server with `--key file:<that path>`. `--connect` against a secure server is rejected with "This
 server requires a connect token from the game's login service."; the server log names each player's user id.
 
+## Host and play (listen server)
+
+`--host` runs the server inside the client and plays as well (`NetServerConfig.LocalPlayer`): the host's ball is an
+ordinary player ball driven by the same server gameplay, with its input applied at once. Other clients join with
+`--connect`:
+
+```sh
+cd samples/Bounce.Client
+dotnet run -- --host                     # UDP port 7777; --port P for another
+dotnet run -- --connect localhost        # in a second terminal
+```
+
+## Interest management
+
+`--relevance R` (on `Bounce.Server`, or with `--host`) sends each client only the balls within `R` pixels of its own
+player ball, plus every player ball (`NearPlayerRelevance` in Bounce.Shared, an `IRelevanceFilter`). Balls leaving
+the circle disappear on that client and reappear with their full state when they come back. With `--relevance 200`
+a client receives about a sixth of the traffic.
+
 ## Command line
 
 | Flag | Where | What |
 |---|---|---|
-| `--smoke <s>` | client | Screenshot after `s` seconds, then exit: `bounce-smoke.png` offline, `bounce-smoke-<client id>.png` networked |
+| `--smoke <s>` | client | Screenshot after `s` seconds, then exit: `bounce-smoke.png` offline, `bounce-smoke-<client id>.png` networked, `bounce-smoke-host.png` hosting |
 | `--smoke-pause` | client, offline | Also pause at 1 s |
 | `--connect host[:port]` | client | Play networked against a server without security |
+| `--host` | client | Run the server in this app and play too (listen server); `--port`, `--relevance` apply |
 | `--login <url>`, `--user <u>`, `--password <p>` | client | Sign in at a login service and connect with its token (default user demo/demo) |
 | `--latency <ms>`, `--loss <0..1>` | client, networked | Simulated latency / packet loss |
 | `--ticks <n>` | server | Exit after `n` fixed ticks |
-| `--port <p>` | server | UDP port (default 7777) |
+| `--port <p>` | server, host | UDP port (default 7777) |
+| `--relevance <r>` | server, host | Send each client only balls within `r` pixels of its player ball |
 | `--key <base64\|env\|env:NAME\|file:PATH>` | server | Require connect tokens sealed with this key; `env` reads `YETI_NET_KEY` |
 | `--public <host:port>` | server, with `--key` | The address tokens must name (default `127.0.0.1:<port>`; repeatable) |

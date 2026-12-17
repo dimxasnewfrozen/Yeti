@@ -76,3 +76,30 @@ sealed class NetHudSystem(NetClient client, Time time, Draw draw, Window window)
         screen.Text(Help, new Vector2(10, y), 20, Color.OffWhite);
     }
 }
+
+/// <summary>Host mode: listening port, players, remote clients and upload rate, bottom-left. Text is rebuilt 4 times a second.</summary>
+sealed class HostHudSystem(NetServer server, Time time, Draw draw, Window window) : QuerySystem<NetOwner>
+{
+    private const string Help = "Hosting: WASD/arrows/stick push your ball (ringed)   Space: brake   others: --connect to this machine";
+    private static readonly Color Panel = Color.Black.WithAlpha((byte)170);
+    private double _nextText;
+    private string _status = "";
+
+    protected override void OnUpdate()
+    {
+        if (time.RealElapsed >= _nextText)
+        {
+            _nextText = time.RealElapsed + 0.25;
+            var s = server.Stats;
+            _status = server.IsRunning
+                ? $"Host on port {server.Port} as {server.LocalConnection}   players {Query.Count}   remote clients {server.ConnectionCount - (server.LocalConnection.IsClient ? 1 : 0)}   " +
+                  $"out {s.BytesOutPerSecond / 1024:0.0} KB/s   in {s.BytesInPerSecond / 1024:0.0} KB/s"
+                : "Starting...";
+        }
+        var screen = draw.Screen;
+        var y = window.Height - 30f;
+        screen.Rect(new Vector2(0, y - 36), new Vector2(MathF.Max(draw.MeasureText(Help, 20).X, draw.MeasureText(_status, 20).X) + 20, 66), Panel);
+        screen.Text(_status, new Vector2(10, y - 28), 20, Color.Lime);
+        screen.Text(Help, new Vector2(10, y), 20, Color.OffWhite);
+    }
+}

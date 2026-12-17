@@ -7,18 +7,18 @@ namespace Bounce;
 
 /// <summary>
 /// Spawns balls (some with orbiting moons) and simulates them at the fixed rate. Identical on client
-/// and server. The "push" action steers every ball; on a server nothing drives it, so it stays neutral.
+/// and server. The "push" action steers every ball; on a server nothing drives it, so it stays neutral. A host that
+/// plays passes <paramref name="globalPush"/> false: its keys steer its own player ball only.
 /// </summary>
-public sealed class BouncePlugin(int ballCount = 500) : IPlugin
+public sealed class BouncePlugin(int ballCount = 500, bool globalPush = true) : IPlugin
 {
     public BouncePlugin() : this(500) { }
 
     public void Build(App app)
     {
         var arena = app.Resources.GetOrInsert(() => new Arena(1280, 720));
-        var push = BounceControls.Push(app.Resources.Get<InputActions>());
 
-        app.AddSystem(Phase.FixedUpdate, new PushSystem(push));
+        if (globalPush) app.AddSystem(Phase.FixedUpdate, new PushSystem(BounceControls.Push(app.Resources.Get<InputActions>())));
         app.AddSystem(Phase.FixedUpdate, new MovementSystem(arena));
         app.AddSystem(Phase.FixedUpdate, new SpinSystem());
         app.OnStartup(a => Spawn(a.World, arena, ballCount));
