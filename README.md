@@ -18,12 +18,12 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 
 | Package | What | Servers? |
 |---|---|---|
-| `Yeti.Core` | ECS (`World`, `Entity`, queries, systems), app loop and phases, fixed timestep, transforms and hierarchy, input actions, asset server (async, refcounted, hot reload), scenes and prefabs (JSON) | ✅ |
+| `Yeti.Core` | ECS (`World`, `Entity`, queries, systems), app loop and phases, fixed timestep, transforms and hierarchy, input actions, asset server (async, refcounted, hot reload), scenes and prefabs (JSON), scene manager with transitions, timers/tweens/coroutines, save games and settings | ✅ |
 | `Yeti.Physics2D` | 2D rigid bodies, colliders, triggers, contacts, raycasts (pixels, y-down) | ✅ |
 | `Yeti.Physics3D` | 3D rigid bodies, colliders, triggers, contacts, raycasts (meters, y-up) | ✅ |
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
 | `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication, interpolation; optional **secure connections** (connect tokens, encrypted sessions) | ✅ |
-| `Yeti.Client` | window; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models and lighting; debug `Draw`; textures, fonts and models; keyboard, mouse and gamepad | ❌ |
+| `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models and lighting; debug `Draw`; **game UI** (layout, widgets, gamepad navigation); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
 | `Yeti.Editor` | in-game editor (Debug builds, **F2**): hierarchy, inspector, gizmos, undo/redo, play/stop, scene open/save, asset browser | ❌ |
 
 ## Hello Yeti
@@ -67,7 +67,7 @@ To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and an
 | Sample | Shows |
 |---|---|
 | `samples/Bounce.*` | ECS basics, hierarchy (orbiting moons), input actions, pause, time scale and step; **networked mode**: a dedicated server plus clients that each steer a player ball (`--connect host`) |
-| `samples/Platformer.*` | Tiled map, 2D physics, sprites and animation, follow camera, coin prefab, hot reload |
+| `samples/Platformer.*` | **a small complete game**: main menu, two levels with fade transitions, music and sound effects, pause and settings menus, save/continue, Tiled maps, 2D physics, sprites, tweens and coroutines |
 | `samples/LoginService` | sample login service that issues connect tokens for secured servers (`Bounce.Server --key`, `Bounce.Client --login`) |
 | `samples/Sandbox3D.*` | 3D rendering and lighting, BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9) |
 

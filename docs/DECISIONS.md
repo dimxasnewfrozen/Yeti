@@ -238,3 +238,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Retained UI draws after the `Draw.Screen` replay. Then come the focus outline and the `ScreenFade` (driven by `SceneManager` transitions), and the editor last.
   - UI input capture is ORed with the editor's.
   - Text isn't measured for layout yet, so stack children need explicit sizes.
+- **Review notes:**
+  - **Editor and scenes:** editor Play/Stop captures and restores `SceneManager` state; Play is disabled during a transition, and Stop raises no Loaded/Unloaded events.
+  - **Audio:** with no audio device, loads finish as silent assets (`YETI_DEBUG_NO_AUDIO=1` simulates this).
+  - **VSync:** frames are capped at the monitor's refresh rate as a fallback. On the dev machine the driver ignores vsync, as a bare-raylib test with no Yeti code confirmed.
+  - **Timers:** `Every` fires at most 4 times per frame when catching up.
+  - **Cancellation:** a cancelled scene load raises `Failed` with "Cancelled".

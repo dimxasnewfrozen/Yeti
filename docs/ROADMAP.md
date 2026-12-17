@@ -112,13 +112,20 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Rebuild physics bodies immediately on Stop
 - [ ] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards` (failed once with "2.68 ticks off"): fix in the testing milestone
 
-## M7: Game essentials (D-026, D-027)
-- [ ] Scene manager: async single and additive loads, transitions (fade), `Persistent` entities, unload, scene events (core)
-- [ ] Timers, tweens (with easing), coroutines; save games (slots, atomic writes, versioning) and persisted settings (core)
-- [ ] Audio: sounds and music through the asset server, buses and volumes, `AudioSource`/`AudioListener` with 2D/3D attenuation and panning, music crossfade; window settings (resolution, fullscreen, vsync) (client)
-- [ ] Game UI: entity-based widgets (panel, image, 9-slice, text, button, toggle, slider, text field), anchors and layout, gamepad and keyboard focus navigation, UI input capture, reference-resolution scaling; text input; the transition fade overlay (client)
-- [ ] Sample: Platformer gets a main menu, level transitions, music and sound effects, a pause menu with settings, and save/continue (tools)
-- [ ] Review pass (qa, review only)
+## M7: Game essentials ✅ (branch `m7-game-essentials`, awaiting merge approval)
+- [x] Scene manager: async single and additive loads, fade transitions, `Persistent`, unload, events; waits for scene assets; editor Play/Stop aware (core; D-027/D-028)
+- [x] Timers, tweens with easing, coroutines; save games with migration; settings (core)
+- [x] Audio (`AudioPlayer`, sounds and music, buses, spatial sources, crossfade, silent fallback); window settings; VSync fallback cap (client)
+- [x] Game UI (layout, widgets, focus navigation, scaling, capture), text input, `ScreenFade` (client)
+- [x] Platformer as a complete game: menu, two levels, transitions, music and sound effects, pause and settings, save/continue (tools)
+- [x] Review pass and fixes: editor text input, no-audio crash, Play/Stop vs scenes, save migration errors, UI navigation scoping (qa → owners)
+
+**M7 follow-ups (not blocking):**
+- [ ] Human check: play the Platformer end to end with sound; try the gamepad in menus
+- [ ] Measure text in UI layout (auto-sized labels)
+- [ ] Gamepad text entry (an on-screen keyboard) and an option to focus without showing the outline
+- [ ] Coroutines waiting on tweens (`Wait.ForTween`)
+- [ ] Check your NVIDIA "Vertical sync" setting (the driver ignores vsync on the dev machine; Yeti now caps at the refresh rate)
 
 ## M8: Level editing
 - Drag prefabs from the asset browser into the scene, grid and snap placement, multi-select, copy/paste, align and distribute, scene-level settings (gravity, lighting, default camera), hiding the game's `Draw.Screen` in edit mode, UI layout editing
