@@ -102,13 +102,17 @@ public sealed class EditorPlugin : IPlugin
         // behind a bigger sphere's bounds (3D), and raycasts physics right after Stop; saves screenshots and exits.
         var m8test = Array.IndexOf(args, "--editor-m8test") >= 0;
 
+        // Hidden check: --editor-reftest checks that references between roots survive paste, multi-delete and
+        // duplicate with undo/redo, and that undoing the default camera's delete revives SceneSettings.DefaultCamera.
+        var reftest = Array.IndexOf(args, "--editor-reftest") >= 0;
+
         var state = app.Resources.Insert(new EditorState(app, Config));
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
-            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest, leveltest, m8test));
-            if (startInEditMode || playtest != null || undotest || leveltest || m8test) state.EditMode = true;
+            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest, leveltest, m8test, reftest));
+            if (startInEditMode || playtest != null || undotest || leveltest || m8test || reftest) state.EditMode = true;
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;

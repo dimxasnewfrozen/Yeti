@@ -74,14 +74,17 @@ internal sealed class GridSettings(EditorConfig config)
         if (fade <= 0) return;
         float x0 = view.ViewportX, y0 = view.ViewportY, x1 = x0 + view.ViewportWidth, y1 = y0 + view.ViewportHeight;
         var col = Col(1, 1, 1, alpha * fade);
-        for (var x = MathF.Ceiling(min.X / step) * step; x <= max.X; x += step)
+        // Integer line indices, not float accumulation: no drift, and the count is exact.
+        long ix0 = (long)MathF.Ceiling(min.X / step), ix1 = (long)MathF.Floor(max.X / step);
+        for (var i = ix0; i <= ix1; i++)
         {
-            var sx = view.WorldToScreen(new Vector2(x, 0)).X;
+            var sx = view.WorldToScreen(new Vector2(i * step, 0)).X;
             dl.AddLine(new Vector2(sx, y0), new Vector2(sx, y1), col);
         }
-        for (var y = MathF.Ceiling(min.Y / step) * step; y <= max.Y; y += step)
+        long iy0 = (long)MathF.Ceiling(min.Y / step), iy1 = (long)MathF.Floor(max.Y / step);
+        for (var i = iy0; i <= iy1; i++)
         {
-            var sy = view.WorldToScreen(new Vector2(0, y)).Y;
+            var sy = view.WorldToScreen(new Vector2(0, i * step)).Y;
             dl.AddLine(new Vector2(x0, sy), new Vector2(x1, sy), col);
         }
     }

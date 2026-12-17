@@ -71,7 +71,11 @@ public sealed class Physics3DPlugin : IPlugin
         var events = app.Resources.Insert(new CollisionEvents3D());
         var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics), SystemOrder.Physics);
-        app.WorldRestored += _ => physics.SyncBodies(); // bodies match a restored world before the next step
+        app.WorldRestored += _ =>
+        {
+            physics.SyncBodies(); // bodies match a restored world before the next step
+            events.Clear(); // events from before the restore name entities that may be gone
+        };
         if (app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var settings))
             app.AddSystem(Phase.First, new SceneGravity3DSystem(physics, settings, _config.Gravity), SystemOrder.Engine + 200);
         app.OnShutdown(_ => physics.Dispose());
@@ -84,25 +88,24 @@ internal sealed class Physics3DSystem(PhysicsWorld3D physics) : GameSystem
     protected override void OnUpdate() => physics.Step(Delta);
 }
 
-/// <summary>Applies <see cref="Scenes.SceneSettings.Gravity3D"/> when the active scene settings change.</summary>
+/// <summary>
+/// Applies <see cref="Scenes.SceneSettings.Gravity3D"/> when that field's effective value changes (not on every
+/// settings change), so gravity set by the game isn't overwritten by unrelated settings edits. Going back to unset
+/// restores the configured gravity.
+/// </summary>
 internal sealed class SceneGravity3DSystem(PhysicsWorld3D physics, Scenes.ActiveSceneSettings settings, System.Numerics.Vector3 configured) : GameSystem
 {
     private int _version;
-    private bool _overriding;
+    private System.Numerics.Vector3? _applied;
 
     protected override void OnUpdate()
     {
         if (settings.Version == _version) return;
         _version = settings.Version;
-        if (settings.HasValue && settings.Value.Gravity3D is { } gravity)
-        {
-            physics.Gravity = gravity;
-            _overriding = true;
-        }
-        else if (_overriding)
-        {
-            physics.Gravity = configured;
-            _overriding = false;
-        }
+        var gravity = settings.HasValue ? settings.Value.Gravity3D : null;
+        if (gravity == _applied) return;
+        if (gravity is { } g) physics.Gravity = g;
+        else physics.Gravity = configured;
+        _applied = gravity;
     }
 }

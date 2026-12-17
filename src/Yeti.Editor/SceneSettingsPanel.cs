@@ -84,7 +84,9 @@ internal sealed class SceneSettingsPanel
         ImGui.Separator();
         if (_fields.Error is { } error) ImGui.TextWrapped(error.Replace("%", "%%"));
 
-        var readOnly = _state.IsReadOnly(source, _labels);
+        // Networked (D-025 net guard): settings are shared simulation state (gravity), so they are read-only here.
+        var readOnly = _state.NetworkRole != null || _state.IsReadOnly(source, _labels);
+        if (_state.NetworkRole != null) Ui.Dim($"Networked {_state.NetworkRole}: read-only.");
         ImGui.BeginDisabled(readOnly);
         ImGui.PushID(source.Id);
         var box = _info.ReadShared(source);

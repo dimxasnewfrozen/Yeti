@@ -239,4 +239,102 @@ internal sealed partial class EditorUi
             hitEntity = (Entity)box.GetType().GetField("Entity")!.GetValue(box)!;
         return hit;
     }
+
+    // ---------------------------------------------------------------- --editor-reftest
+
+    private bool _refDone;
+
+    /// <summary>
+    /// --editor-reftest, in one frame: two roots whose <see cref="UiNavigation"/> point at each other are copied and
+    /// pasted, the paste undone and redone, then the pair multi-deleted and undone, then duplicated; after each step the
+    /// pair must still point at each other. Then the scene's default camera (one is made if needed) is deleted and the
+    /// delete undone: <see cref="SceneSettings.DefaultCamera"/> must name the restored entity. Logs PASS/FAIL and exits.
+    /// </summary>
+    private void RunRefTest()
+    {
+        if (_refDone || _app.Time.RealElapsed < 1.0) return;
+        _refDone = true;
+        var failures = 0;
+        void Check(string what, bool ok)
+        {
+            if (!ok) failures++;
+            _log.LogInformation("Reftest {What}: {Result}", what, ok ? "PASS" : "FAIL");
+        }
+        bool Mutual(Entity a, Entity b) =>
+            a.IsAlive && b.IsAlive && a != b && a.TryGet<UiNavigation>(out var na) && b.TryGet<UiNavigation>(out var nb)
+            && na.Right == b && nb.Right == a;
+
+        // Two roots that reference each other.
+        var a = _app.World.CreateEntity(new Name("RefA"), Transform2D.Identity);
+        var b = _app.World.CreateEntity(new Name("RefB"), Transform2D.Identity);
+        a.Add(new UiNavigation { Right = b });
+        b.Add(new UiNavigation { Right = a });
+        _undo.Execute(SubtreeCommand.Created([a, b]));
+        Check("setup mutual", Mutual(a, b));
+
+        // Paste, undo, redo.
+        _state.SetSelection([a, b], a);
+        _clipboard.Copy();
+        var pasted = _clipboard.Paste(null, is3D: false);
+        Check("paste", pasted is { Count: 2 } && Mutual(pasted[0], pasted[1]));
+        if (pasted is { Count: 2 })
+        {
+            _undo.Undo();
+            Check("undo paste removes", !pasted[0].IsAlive && !pasted[1].IsAlive);
+            _undo.Redo();
+            Check("redo paste", Mutual(_undo.Resolve(pasted[0]), _undo.Resolve(pasted[1])));
+        }
+
+        // Multi-delete and undo.
+        _state.SetSelection([a, b], a);
+        _hierarchy.DeleteSelected();
+        Check("multi-delete", !a.IsAlive && !b.IsAlive);
+        _undo.Undo();
+        a = _undo.Resolve(a);
+        b = _undo.Resolve(b);
+        Check("undo multi-delete", Mutual(a, b));
+        _undo.Redo();
+        _undo.Undo();
+        a = _undo.Resolve(a);
+        b = _undo.Resolve(b);
+        Check("redo+undo multi-delete", Mutual(a, b));
+
+        // Duplicate: the copies point at each other.
+        _state.SetSelection([a, b], a);
+        _hierarchy.DuplicateSelected();
+        var copies = new List<Entity>(_state.Selection);
+        Check("duplicate", copies.Count == 2 && Mutual(copies[0], copies[1]) && Mutual(a, b));
+        _undo.Undo();
+        _undo.Redo();
+        Check("redo duplicate", copies.Count == 2 && Mutual(_undo.Resolve(copies[0]), _undo.Resolve(copies[1])));
+
+        // The default camera: delete, undo, and SceneSettings.DefaultCamera is alive again.
+        var source = _sceneSettings.Source;
+        if (!source.IsAlive) source = _sceneSettings.Create();
+        var camera = source.Get<SceneSettings>().DefaultCamera;
+        if (!camera.IsAlive)
+        {
+            camera = _app.World.CreateEntity(new Name("RefCam"), Transform2D.Identity);
+            _undo.Execute(SubtreeCommand.Created(camera));
+            var info = ComponentInfo.For(typeof(SceneSettings))!;
+            var before = source.Get<SceneSettings>();
+            _undo.Execute(new SetComponentCommand(source, info, before, before with { DefaultCamera = camera }, null));
+        }
+        _log.LogInformation("Reftest default camera: {Label} #{Id}", _labels.Label(camera), camera.Id);
+        _state.Selected = camera;
+        _hierarchy.DeleteSelected();
+        Check("delete camera", !camera.IsAlive && !source.Get<SceneSettings>().DefaultCamera.IsAlive);
+        _undo.Undo();
+        var settings = _undo.Resolve(source).Get<SceneSettings>();
+        Check("undo delete camera: DefaultCamera alive", settings.DefaultCamera.IsAlive && settings.DefaultCamera == _undo.Resolve(camera));
+
+        // A pasted SceneSettings is stripped (one set per scene).
+        _state.Selected = _undo.Resolve(source);
+        _clipboard.Copy();
+        var settingsCopy = _clipboard.Paste(null, is3D: false);
+        Check("paste strips SceneSettings", settingsCopy is { Count: 1 } && !settingsCopy[0].Has<SceneSettings>());
+
+        _log.LogInformation("Reftest done: {Result} ({Failures} failed)", failures == 0 ? "PASS" : "FAIL", failures);
+        _app.RequestExit();
+    }
 }

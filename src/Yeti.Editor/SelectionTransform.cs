@@ -9,10 +9,21 @@ namespace Yeti.Editor;
 /// started; each call computes from that start, so a drag never accumulates error.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Snapping uses the <b>reference</b> entity (the active one, or the first): its world position along the dragged
 /// world axes lands on multiples of the step, its rotation on multiples of the angle step and its scale on multiples
 /// of the scale step; the others move by the same amount, keeping their offsets. Along an axis that isn't a world axis
-/// (Local mode on a turned entity) the distance moved is snapped instead.
+/// (Local mode on a turned entity) the distance moved is snapped instead. Rotation snaps the reference's world angle
+/// (2D) or its angle around the dragged world axis (3D).
+/// </para>
+/// <para>
+/// <b>Scaling a group</b> along one axis stretches every entity along the group's gizmo axis, not its own: each world
+/// matrix is multiplied by the stretch and turned back into a local TRS transform. When the stretch isn't along an
+/// entity's own axes (it is turned relative to the gizmo), the exact result is a shear, which a TRS transform can't
+/// hold; the closest rotation and per-axis scale are kept (3D: <see cref="Matrix4x4.Decompose"/>; 2D: rotation from
+/// the X axis, scales from the axis lengths). Uniform scaling, and scaling a single entity, multiply its own scale
+/// exactly.
+/// </para>
 /// </remarks>
 internal sealed class SelectionTransform(GridSettings grid, UndoStack undo)
 {
@@ -24,7 +35,7 @@ internal sealed class SelectionTransform(GridSettings grid, UndoStack undo)
         public Entity Entity;
         public Transform2D Local2D;
         public Transform3D Local3D;
-        public Matrix4x4 World, ParentInverse;
+        public Matrix4x4 World, Parent, ParentInverse;
         public Quaternion ParentRotation;
     }
 
@@ -48,6 +59,7 @@ internal sealed class SelectionTransform(GridSettings grid, UndoStack undo)
             var item = new Item { Entity = e, World = world.Value };
             if (is3D ? !e.TryGet(out item.Local3D) : !e.TryGet(out item.Local2D)) continue;
             var parent = e.Parent.IsAlive && e.Parent.TryGet<WorldMatrix>(out var pm) ? pm.Value : Matrix4x4.Identity;
+            item.Parent = parent;
             if (!Matrix4x4.Invert(parent, out item.ParentInverse)) item.ParentInverse = Matrix4x4.Identity;
             item.ParentRotation = Matrix4x4.Decompose(parent, out _, out var pr, out _) ? pr : Quaternion.Identity;
             if (e == reference) _ref = _items.Count;
@@ -130,7 +142,7 @@ internal sealed class SelectionTransform(GridSettings grid, UndoStack undo)
         var a = raw;
         if (snap)
         {
-            var r0 = Ref.Local2D.Rotation;
+            var r0 = MathF.Atan2(Ref.World.M12, Ref.World.M11); // the world angle, like 3D
             a = GridSettings.SnapTo(r0 + raw, grid.AngleDegrees * MathF.PI / 180f) - r0;
         }
         var turn = Matrix3x2.CreateRotation(a);
@@ -217,23 +229,40 @@ internal sealed class SelectionTransform(GridSettings grid, UndoStack undo)
             }
         }
         Span<float> fs = [component is -1 or 0 ? f : 1, component is -1 or 1 ? f : 1, component is -1 or 2 ? f : 1];
+        // A group stretched along one axis: each entity along the group's axis, through world space (see remarks).
+        var stretch = Matrix4x4.Identity;
+        var group = component >= 0 && _items.Count > 1;
+        if (group)
+            for (var j = 0; j < axes.Length && j < 3; j++)
+            {
+                var a = axes[j];
+                var k = fs[j] - 1f;
+                stretch.M11 += k * a.X * a.X; stretch.M12 += k * a.X * a.Y; stretch.M13 += k * a.X * a.Z;
+                stretch.M21 += k * a.Y * a.X; stretch.M22 += k * a.Y * a.Y; stretch.M23 += k * a.Y * a.Z;
+                stretch.M31 += k * a.Z * a.X; stretch.M32 += k * a.Z * a.Y; stretch.M33 += k * a.Z * a.Z;
+            }
         var changes = new List<(Entity, object, object)>(_items.Count);
         foreach (var item in _items)
         {
             var offset = item.World.Translation - _pivot;
             var world = _pivot;
             for (var j = 0; j < axes.Length; j++) world += axes[j] * Vector3.Dot(offset, axes[j]) * fs[j];
+            var stretched = item.World with { M41 = 0, M42 = 0, M43 = 0 };
+            stretched = stretched * stretch;
+            stretched.Translation = world;
             if (_is3D)
             {
                 var t = item.Local3D;
-                t.Scale = new Vector3(t.Scale.X * fs[0], t.Scale.Y * fs[1], t.Scale.Z * fs[2]);
+                if (group) t = TransformMath.Local3D(stretched, item.Parent, t);
+                else t.Scale = new Vector3(t.Scale.X * fs[0], t.Scale.Y * fs[1], t.Scale.Z * fs[2]);
                 t.Position = Vector3.Transform(world, item.ParentInverse);
                 changes.Add((item.Entity, item.Local3D, t));
             }
             else
             {
                 var t = item.Local2D;
-                t.Scale = new Vector2(t.Scale.X * fs[0], t.Scale.Y * fs[1]);
+                if (group) t = TransformMath.Local2D(stretched, item.Parent, t);
+                else t.Scale = new Vector2(t.Scale.X * fs[0], t.Scale.Y * fs[1]);
                 t.Position = Vector2.Transform(new Vector2(world.X, world.Y), item.ParentInverse);
                 changes.Add((item.Entity, item.Local2D, t));
             }

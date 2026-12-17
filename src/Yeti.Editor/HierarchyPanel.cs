@@ -188,29 +188,36 @@ internal sealed class HierarchyPanel
     {
         _state.RootMost(_scratch, _labels);
         if (_scratch.Count == 0) return;
-        var commands = new List<EditorCommand>(_scratch.Count);
-        foreach (var e in _scratch) commands.Add(SubtreeCommand.Delete(e));
-        _undo.Execute(new CompositeCommand(commands));
+        _undo.Execute(SubtreeCommand.Delete(_scratch)); // one snapshot: references between the roots survive undo
         _state.Selected = default;
     }
 
-    /// <summary>Duplicates the root-most selected entities, as one undo step, and selects the copies. Also bound to Ctrl+D.</summary>
+    /// <summary>
+    /// Duplicates the root-most selected entities, as one undo step, and selects the copies. They are copied as one
+    /// snapshot, so references between the duplicated subtrees point at the copies (as paste does); references to
+    /// entities outside the selection stay. Also bound to Ctrl+D.
+    /// </summary>
     public void DuplicateSelected()
     {
         _state.RootMost(_scratch, _labels);
         if (_scratch.Count == 0) return;
         var active = _state.Selected;
-        var copies = new List<Entity>(_scratch.Count);
-        var commands = new List<EditorCommand>(_scratch.Count);
+        var snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_scratch));
+        var roots = snapshot.RootIndices;
+        var parents = new Entity[roots.Count];
+        for (var k = 0; k < roots.Count; k++) parents[k] = snapshot.Entities[roots[k]].Parent;
+        var created = snapshot.Restore(_world, parents);
+        var copies = new List<Entity>(roots.Count);
         var activeCopy = default(Entity);
-        foreach (var e in _scratch)
+        for (var k = 0; k < roots.Count; k++)
         {
-            var copy = Duplicate(e);
+            var copy = created[roots[k]];
+            if (copy.TryGet<Name>(out var name) && !string.IsNullOrEmpty(name.Value))
+                copy.Set(new Name(name.Value + " (copy)"));
             copies.Add(copy);
-            commands.Add(SubtreeCommand.Created(copy));
-            if (e == active) activeCopy = copy;
+            if (snapshot.Entities[roots[k]] == active) activeCopy = copy;
         }
-        _undo.Execute(new CompositeCommand(commands));
+        _undo.Execute(SubtreeCommand.Created(copies));
         _state.SetSelection(copies, activeCopy);
     }
 
@@ -249,15 +256,6 @@ internal sealed class HierarchyPanel
             : _world.CreateEntity(new Name("Child"));
         parent.AddChild(child);
         return child;
-    }
-
-    private Entity Duplicate(Entity entity)
-    {
-        var snapshot = WorldSnapshot.Capture([entity]);
-        var copy = snapshot.Restore(_world, entity.Parent)[0];
-        if (copy.TryGet<Name>(out var name) && !string.IsNullOrEmpty(name.Value))
-            copy.Set(new Name(name.Value + " (copy)"));
-        return copy;
     }
 
     /// <summary>Re-lists the roots (in id order) after a structural change; otherwise does nothing.</summary>

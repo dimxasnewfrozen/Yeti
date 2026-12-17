@@ -32,8 +32,10 @@ internal sealed class UndoStack
     public bool Recording { get; set; } = true;
 
     /// <summary>
-    /// Runs after every undo and redo, which may have recreated entities (the editor calls
-    /// <see cref="App.NotifyWorldRestored"/> from it, so physics bodies match before the next query).
+    /// Runs after every undo and redo, which may have recreated entities, and after every recorded edit: at once for a
+    /// one-off edit (placement, paste, delete, duplicate), and when the merge closes for a merged one (the end of a
+    /// gizmo drag), not on every frame of it. The editor calls <see cref="App.NotifyWorldRestored"/> from it, so physics
+    /// bodies match the world before the next query, also in paused edit mode.
     /// </summary>
     public Action? Restored { get; set; }
 
@@ -69,6 +71,7 @@ internal sealed class UndoStack
             command.Discard();
             return;
         }
+        if (_open) Restored?.Invoke(); // the open merged edit ends here
         _done.Add(command);
         if (_done.Count > Limit)
         {
@@ -76,6 +79,7 @@ internal sealed class UndoStack
             _done.RemoveAt(0);
         }
         _open = command.MergeKey != null;
+        if (!_open) Restored?.Invoke(); // a merged edit notifies when its merge closes
     }
 
     private static void DiscardAll(List<EditorCommand> commands)
@@ -85,7 +89,12 @@ internal sealed class UndoStack
     }
 
     /// <summary>Ends the current merge: the next edit starts a new undo step.</summary>
-    public void CloseMerge() => _open = false;
+    public void CloseMerge()
+    {
+        if (!_open) return;
+        _open = false;
+        Restored?.Invoke();
+    }
 
     public bool Undo()
     {
@@ -263,33 +272,40 @@ internal sealed class RemoveComponentCommand(Entity entity, ComponentInfo info) 
 }
 
 /// <summary>
-/// Creates or deletes an entity subtree. Delete snapshots the subtree first; undoing it restores the snapshot under the
-/// old parent and remaps the old handles. Create (and Duplicate) is the reverse: it is done by the caller, so
-/// <see cref="Created"/> starts undone-able at once.
+/// Creates or deletes entity subtrees: every root of one operation (a multi-delete, a paste, a duplicate) together, so
+/// references between the roots' subtrees survive undo and redo. Delete snapshots all the subtrees at once; restoring
+/// puts each root back under its old parent, remaps the old handles, and also points references from outside the
+/// restored set (<see cref="Scenes.SceneSettings.DefaultCamera"/>, a follow target) at the new entities. Create (and
+/// Duplicate, paste, placement) is the reverse: it is done by the caller, so <see cref="Created(IReadOnlyList{Entity})"/>
+/// starts undo-able at once.
 /// </summary>
 internal sealed class SubtreeCommand : EditorCommand
 {
     private readonly bool _isDelete;
     private readonly World _world;
-    private readonly Entity _root;
-    private Entity _parent;
+    private readonly Entity[] _roots;
+    private Entity[] _parents = [];
     private WorldSnapshot? _snapshot;
+    private bool _firstDo;
 
-    private SubtreeCommand(Entity root, bool isDelete)
+    private SubtreeCommand(IReadOnlyList<Entity> roots, bool isDelete)
     {
-        _root = root;
-        _world = root.World;
-        _parent = root.Parent;
+        _roots = [.. roots];
+        _world = _roots.Length > 0 ? _roots[0].World : null!;
         _isDelete = isDelete;
     }
 
+    /// <summary>A command that deletes <paramref name="roots"/> with their subtrees, as one snapshot.</summary>
+    public static SubtreeCommand Delete(IReadOnlyList<Entity> roots) => new(roots, true);
+
     /// <summary>A command that deletes <paramref name="root"/> with its subtree.</summary>
-    public static SubtreeCommand Delete(Entity root) => new(root, true);
+    public static SubtreeCommand Delete(Entity root) => new([root], true);
+
+    /// <summary>A command for subtrees the caller just created; executing it does nothing the first time.</summary>
+    public static SubtreeCommand Created(IReadOnlyList<Entity> roots) => new(roots, false) { _firstDo = true };
 
     /// <summary>A command for a subtree the caller just created; executing it does nothing the first time.</summary>
-    public static SubtreeCommand Created(Entity root) => new(root, false) { _firstDo = true };
-
-    private bool _firstDo;
+    public static SubtreeCommand Created(Entity root) => Created([root]);
 
     public override void Do(UndoStack stack)
     {
@@ -306,20 +322,34 @@ internal sealed class SubtreeCommand : EditorCommand
 
     private void Remove(UndoStack stack)
     {
-        var root = stack.Resolve(_root);
-        if (!root.IsAlive) return;
-        _parent = root.Parent;
-        _snapshot = WorldSnapshot.Capture([root]);
-        root.DeleteTree();
+        if (_roots.Length == 0) return;
+        var roots = new Entity[_roots.Length];
+        for (var i = 0; i < roots.Length; i++) roots[i] = stack.Resolve(_roots[i]);
+        _snapshot = WorldSnapshot.Capture(roots);
+        var captured = _snapshot.RootIndices;
+        _parents = new Entity[captured.Count];
+        for (var k = 0; k < captured.Count; k++) _parents[k] = _snapshot.Entities[captured[k]].Parent;
+        for (var k = 0; k < captured.Count; k++)
+        {
+            var root = _snapshot.Entities[captured[k]];
+            if (root.IsAlive) root.DeleteTree();
+        }
     }
 
     private void Restore(UndoStack stack)
     {
         if (_snapshot == null) return;
-        var parent = stack.Resolve(_parent);
-        var created = _snapshot.Restore(_world, parent);
+        var parents = new Entity[_parents.Length];
+        for (var k = 0; k < parents.Length; k++) parents[k] = stack.Resolve(_parents[k]);
+        var created = _snapshot.Restore(_world, parents);
         var originals = _snapshot.Entities;
-        for (var i = 0; i < created.Length; i++) stack.Remap(originals[i], created[i]);
+        var map = new Dictionary<Entity, Entity>(created.Length);
+        for (var i = 0; i < created.Length; i++)
+        {
+            stack.Remap(originals[i], created[i]);
+            map[originals[i]] = created[i];
+        }
+        WorldSnapshot.RemapReferences(_world, map); // references from outside the restored set
         _snapshot = null;
     }
 }

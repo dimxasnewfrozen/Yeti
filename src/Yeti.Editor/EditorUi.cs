@@ -52,13 +52,13 @@ internal sealed partial class EditorUi : IImGuiLayer
     private Vector2 _boxStart;
     private bool _yDown = true; // 2D: whether world +y points down the screen (top = min y)
 
-    // Hidden checks: --editor-playtest <seconds>, --editor-undotest, --editor-leveltest, --editor-m8test.
+    // Hidden checks: --editor-playtest <seconds>, --editor-undotest, --editor-leveltest, --editor-m8test, --editor-reftest.
     private readonly double? _playtest;
-    private readonly bool _undotest, _leveltest, _m8test;
+    private readonly bool _undotest, _leveltest, _m8test, _reftest;
     private int _testPhase;
     private double _testStart;
 
-    public EditorUi(App app, EditorState state, EditorConfig config, double? playtest, bool undotest, bool leveltest, bool m8test)
+    public EditorUi(App app, EditorState state, EditorConfig config, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest)
     {
         _app = app;
         _state = state;
@@ -66,6 +66,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         _undotest = undotest;
         _leveltest = leveltest;
         _m8test = m8test;
+        _reftest = reftest;
         _draw = app.Resources.Get<Yeti.Graphics.Draw>();
         _grid = state.Grid;
         _undo = state.Undo;
@@ -99,6 +100,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (_undotest) RunUndoTest();
         if (_leveltest) RunLevelTest();
         if (_m8test) RunM8Test();
+        if (_reftest) RunRefTest();
 
         _layers.HideOverlay = _state.EditMode;
         if (!_state.EditMode)

@@ -16,9 +16,12 @@ namespace Yeti.Editor;
 /// <remarks>
 /// A copied child is written at its world placement, because it pastes as a root. Paste puts the copies at their
 /// original positions offset by one grid step, or with their centre at a given point (Ctrl+Shift+V: the cursor); it is
-/// one undo step and selects the result. Text that isn't a scene is ignored (and logged). Pasted scenes stay parsed so
-/// the assets they name stay loaded for the instances (D-022). If the system clipboard can't be read at all (another
-/// process holds it open), the editor's own last copy is pasted.
+/// one undo step and selects the result. Text that isn't a scene is ignored (and logged), as is text over
+/// <see cref="MaxTextBytes"/> or a scene over <see cref="MaxEntities"/>. The editor keeps one reference to each distinct
+/// asset a paste named, so the instances' assets stay loaded (D-022) without holding every pasted scene. A pasted
+/// <see cref="SceneSettings"/> is dropped (the scene's own settings stay in effect; edit them in the Scene Settings
+/// panel). Paste is off in a networked app. If the system clipboard can't be read at all (another process holds it
+/// open), the editor's own last copy is pasted.
 /// </remarks>
 internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo, EntityLabels labels, GridSettings grid, ILogger log)
 {
@@ -26,7 +29,13 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
     private readonly Scenes.Scenes _scenes = app.Resources.Get<Scenes.Scenes>();
     private readonly AssetServer _assets = app.Resources.Get<AssetServer>();
     private readonly List<Entity> _roots = [];
-    private readonly List<Scene> _held = [];
+    private readonly HashSet<int> _heldAssets = [];
+
+    /// <summary>The largest clipboard text paste accepts (UTF-8 bytes).</summary>
+    public const int MaxTextBytes = 4 * 1024 * 1024;
+
+    /// <summary>The most entities paste instantiates.</summary>
+    public const int MaxEntities = 20_000;
     private string? _lastCopy; // used when the system clipboard can't be read (another process holds it)
 
     /// <summary>Copies the root-most selected entities with their subtrees. Returns how many roots were copied.</summary>
@@ -90,9 +99,19 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
     /// <summary>Pastes scene JSON <paramref name="text"/> (see <see cref="Paste"/>); null if it isn't a scene.</summary>
     public List<Entity>? PasteText(string? text, Vector3? at, bool is3D)
     {
+        if (state.NetworkRole != null)
+        {
+            log.LogInformation("Editor: paste is off in a networked {Role}", state.NetworkRole);
+            return null;
+        }
         if (string.IsNullOrWhiteSpace(text) || !text.TrimStart().StartsWith('{'))
         {
             log.LogInformation("Editor: paste ignored: the clipboard doesn't hold a scene");
+            return null;
+        }
+        if (text.Length > MaxTextBytes || Encoding.UTF8.GetByteCount(text) > MaxTextBytes)
+        {
+            log.LogWarning("Editor: paste ignored: the clipboard text is over {Max} MB", MaxTextBytes / (1024 * 1024));
             return null;
         }
         Scene scene;
@@ -108,8 +127,15 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
             log.LogInformation("Editor: paste ignored: the clipboard scene is empty");
             return null;
         }
-        _held.Add(scene);
+        if (scene.EntityCount > MaxEntities)
+        {
+            scene.ReleaseAssets(_assets);
+            log.LogWarning("Editor: paste ignored: the clipboard scene has {Count} entities (at most {Max})", scene.EntityCount, MaxEntities);
+            return null;
+        }
         var created = Scenes.Scenes.Instantiate(scene, app.World);
+        HoldAssets(scene);
+        SettingsStrip.Strip(created, "pasted copy", log);
         var roots = new List<Entity>();
         for (var i = 0; i < created.Length; i++)
             if (scene.Entities[i].ParentIndex < 0) roots.Add(created[i]);
@@ -134,12 +160,25 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
             else if (root.TryGet<Transform2D>(out var t2)) root.Teleport(t2 with { Position = t2.Position + new Vector2(delta.X, delta.Y) });
         }
 
-        var commands = new List<EditorCommand>(roots.Count);
-        foreach (var root in roots) commands.Add(SubtreeCommand.Created(root));
-        undo.Execute(new CompositeCommand(commands));
+        undo.Execute(SubtreeCommand.Created(roots)); // one snapshot on undo: references between the roots survive
         state.SetSelection(roots);
         log.LogInformation("Editor: pasted {Count} entit{Y} ({Total} with children)", roots.Count, roots.Count == 1 ? "y" : "ies", created.Length);
         return roots;
+    }
+
+    /// <summary>
+    /// Keeps one reference per distinct asset the parsed scene loaded and drops the rest, so the scene itself needn't
+    /// be kept: the instances' handles stay valid, and repeated pastes don't pile up references.
+    /// </summary>
+    private void HoldAssets(Scene scene)
+    {
+        foreach (var asset in scene.Assets)
+        {
+            var id = asset.LoadedId;
+            if (id <= 0) continue;
+            if (!_heldAssets.Add(id)) _assets.Release(id);
+            asset.LoadedId = 0;
+        }
     }
 }
 

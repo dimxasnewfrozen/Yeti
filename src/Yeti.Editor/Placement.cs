@@ -17,7 +17,9 @@ namespace Yeti.Editor;
 /// The placement point is the cursor's world position in 2D. In 3D it is where the cursor's ray first hits a mesh or
 /// model surface (its triangles, the ghost itself excluded), or the y = 0 plane when it hits none. It snaps to the grid
 /// when snapping is on (Ctrl inverts): in 3D on X and Z, keeping the surface height. Placed instances are flat copies; the editor keeps each
-/// prefab loaded so its assets stay alive for the instances (D-022).
+/// prefab loaded so its assets stay alive for the instances (D-022). A <see cref="SceneSettings"/> in the prefab is
+/// dropped from the instance (and the ghost), so placing a whole scene doesn't bring in a second set of settings; edit
+/// the scene's own in the Scene Settings panel. Placement is off in a networked app.
 /// </remarks>
 internal sealed class Placement(App app, EditorState state, UndoStack undo, GridSettings grid, Picking picking, ILogger log)
 {
@@ -46,7 +48,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         var path = AssetBrowser.DraggedPath;
         if (path == null) _failedPath = null;
         var dragging = ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Left);
-        if (path == null || !dragging || !overViewport || !CanPlace(path, is3D) || path == _failedPath)
+        if (path == null || !dragging || !overViewport || !CanPlace(path, is3D) || path == _failedPath || state.NetworkRole != null)
         {
             Cancel();
             return;
@@ -71,6 +73,7 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
             {
                 if (!_loaded.TryGetValue(path, out var handle)) _loaded[path] = handle = _scenes.Load(path);
                 root = _scenes.Spawn(handle, app.World);
+                SettingsStrip.StripTree(root, "placed copy", log);
                 if (!root.Has<Transform2D>() && !root.Has<Transform3D>())
                 {
                     if (is3D) root.Add(Transform3D.Identity);
@@ -153,4 +156,42 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
 
     internal static string Position(Entity e) =>
         e.TryGet<Transform3D>(out var t3) ? t3.Position.ToString() : e.TryGet<Transform2D>(out var t2) ? t2.Position.ToString() : "-";
+}
+
+/// <summary>Removes <see cref="SceneSettings"/> from placed and pasted entities (D-029: one set of settings per scene).</summary>
+internal static class SettingsStrip
+{
+    /// <summary>Removes it from <paramref name="entities"/>; logs one line if any had it. Returns how many.</summary>
+    public static int Strip(ReadOnlySpan<Entity> entities, string what, ILogger log)
+    {
+        var n = 0;
+        foreach (var e in entities)
+        {
+            if (!e.IsAlive || !e.Has<SceneSettings>()) continue;
+            e.Remove<SceneSettings>();
+            n++;
+        }
+        if (n > 0) Log(log, what);
+        return n;
+    }
+
+    /// <summary>Removes it from <paramref name="root"/> and its descendants; logs one line if any had it.</summary>
+    public static int StripTree(Entity root, string what, ILogger log)
+    {
+        var found = new List<Entity>();
+        var stack = new Stack<Entity>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var e = stack.Pop();
+            if (!e.IsAlive) continue;
+            if (e.Has<SceneSettings>()) found.Add(e);
+            var children = e.Children;
+            for (var i = 0; i < children.Count; i++) stack.Push(children[i]);
+        }
+        return Strip(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(found), what, log);
+    }
+
+    private static void Log(ILogger log, string what) =>
+        log.LogInformation("Editor: removed SceneSettings from the {What}; the scene's own settings stay in effect (edit them in the Scene Settings panel)", what);
 }
