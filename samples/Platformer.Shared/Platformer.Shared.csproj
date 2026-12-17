@@ -1,15 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Gameplay shared by client and server: Core + Physics2D + Tiled, no graphics. -->
+  <!-- Gameplay shared by client and server: Core + Physics2D, no graphics. -->
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
-    <ProjectReference Include="../../src/Yeti.Tiled/Yeti.Tiled.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Map data, the level scenes and the coin prefab live next to the art in Platformer.Client/assets (so Tiled finds tiles.png); the server needs only these. -->
-    <None Include="../Platformer.Client/assets/level*.tmj" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+    <!--
+      The level scenes, the prefabs they link and the tileset live next to the art in Platformer.Client/assets (where the
+      editor works on them); the server needs only these. Prefabs carry client-only components too (sprites, shapes,
+      audio): a server doesn't have those types and skips them when it loads the scenes.
+    -->
     <None Include="../Platformer.Client/assets/level*.scene.json" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../Platformer.Client/assets/tiles.tsj" Link="assets/tiles.tsj" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../Platformer.Client/assets/coin.scene.json" Link="assets/coin.scene.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Platformer.Client/assets/*.prefab.json" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Platformer.Client/assets/*.tileset.data.json" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

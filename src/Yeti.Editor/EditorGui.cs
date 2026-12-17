@@ -288,8 +288,43 @@ public sealed class EditorGui
         }
     }
 
-    /// <summary>The last asset path that failed to load in <see cref="Fields{T}"/>, or null.</summary>
+    /// <summary>The last asset path that failed to load in <see cref="Fields{T}"/> or <see cref="AssetField{T}"/>, or null.</summary>
     public string? FieldError => _fields.Error;
+
+    /// <summary>
+    /// An asset handle field, as the inspector draws one: the asset's path, a text box (type a path under the asset root
+    /// and press Enter) and a drop target for files dragged from the Assets panel. Returns true when it now holds another
+    /// asset; the load's reference is handed to the next <see cref="EditorContext.SetComponent{T}"/> (or to the inspector
+    /// when used inside a field drawer), so undo keeps the asset alive.
+    /// </summary>
+    /// <typeparam name="T">The handle type, such as <see cref="Graphics.Texture"/>.</typeparam>
+    public bool AssetField<T>(string label, ref T handle) where T : struct, IAssetHandle<T>
+    {
+        if (HandleCache<T>.Meta is not { } meta)
+        {
+            LabelDim(label + ": " + HandleCache<T>.Error);
+            return false;
+        }
+        var box = HandleCache<T>.Box; // reused: no allocation per frame
+        Unsafe.Unbox<T>(box) = handle;
+        object? value = box;
+        if (!_fields.DrawAssetHandle(label, meta, ref value) || value is not T changed) return false;
+        handle = changed;
+        return true;
+    }
+
+    private static class HandleCache<T> where T : struct, IAssetHandle<T>
+    {
+        public static readonly object Box = default(T);
+        public static readonly ValueMeta? Meta;
+        public static readonly string? Error;
+
+        static HandleCache()
+        {
+            try { Meta = SceneSchema.GetValueMeta(typeof(T), typeof(T).Name); }
+            catch (NotSupportedException e) { Error = e.Message; }
+        }
+    }
 
     private static class StructCache<T> where T : struct
     {

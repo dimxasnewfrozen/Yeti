@@ -82,6 +82,18 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
         if (_testPhase != 0 || _app.Time.RealElapsed < 0.5) return;
         _testPhase = 1;
         var e = _state.Selected;
+        if (!e.IsAlive)
+        {
+            // Nothing selected (e.g. a game that starts at its menu): use the first top-level entity with a transform.
+            foreach (var root in EditorState.CollectRoots(_app.World))
+                if (root.Has<Transform3D>() || root.Has<Transform2D>()) { e = root; break; }
+            if (!e.IsAlive)
+            {
+                _log.LogInformation("Undotest: nothing selected and no entity with a transform; skipped");
+                _app.RequestExit();
+                return;
+            }
+        }
         _log.LogInformation("Undotest selected {Pos}", Describe(e));
         if (e.TryGet<Transform3D>(out var t3))
         {

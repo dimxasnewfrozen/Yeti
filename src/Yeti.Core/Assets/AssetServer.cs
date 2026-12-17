@@ -121,6 +121,7 @@ public sealed class AssetServer : IDisposable
         Root = config.ResolveRoot();
         HotReload = config.ResolveHotReload();
         Files = config.Files ?? DiskFileProvider.Instance;
+        AddLoaderProvider(DataAssets.ProvideLoader);
     }
 
     /// <summary>
@@ -182,11 +183,34 @@ public sealed class AssetServer : IDisposable
         return loader != null;
     }
 
-    /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered.</summary>
-    public bool HasLoader<TAsset>() where TAsset : class => _loaders.ContainsKey(typeof(TAsset));
+    /// <summary>Whether a loader for <typeparamref name="TAsset"/> is registered (or a provider registers one now).</summary>
+    public bool HasLoader<TAsset>() where TAsset : class => HasLoader(typeof(TAsset));
 
-    /// <summary>Whether a loader for <paramref name="assetType"/> is registered.</summary>
-    public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType);
+    /// <summary>Whether a loader for <paramref name="assetType"/> is registered (or a provider registers one now).</summary>
+    public bool HasLoader(Type assetType) => _loaders.ContainsKey(assetType) || TryProvideLoader(assetType);
+
+    private readonly List<Func<AssetServer, Type, bool>> _providers = [];
+
+    /// <summary>
+    /// Adds a loader provider: asked, newest first, whenever an asset type without a loader is used (loaded, looked up,
+    /// or named by a scene). It may <see cref="Register{TAsset}(IAssetLoader{TAsset})"/> a loader for that type and return
+    /// true. For open families of asset types, such as one loader per data asset type (<see cref="DataAsset{T}"/>, whose
+    /// built-in provider is added by the constructor).
+    /// </summary>
+    /// <remarks>A loader registered directly always wins over providers; providers only fill gaps.</remarks>
+    public void AddLoaderProvider(Func<AssetServer, Type, bool> provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        _providers.Add(provider);
+    }
+
+    private bool TryProvideLoader(Type assetType)
+    {
+        for (var i = _providers.Count - 1; i >= 0; i--)
+            if (_providers[i](this, assetType) && _loaders.ContainsKey(assetType))
+                return true;
+        return false;
+    }
 
     /// <summary>
     /// <see cref="Load{TAsset}"/> for an asset type known only at run time, e.g. an <see cref="IAssetHandle{TSelf}.AssetType"/>.
@@ -203,6 +227,7 @@ public sealed class AssetServer : IDisposable
     private (Func<string, int> Load, Func<string, int> LoadNow) Untyped(Type assetType)
     {
         ArgumentNullException.ThrowIfNull(assetType);
+        if (!_untyped.ContainsKey(assetType)) TryProvideLoader(assetType);
         return _untyped.TryGetValue(assetType, out var ops)
             ? ops
             : throw new InvalidOperationException($"No asset loader is registered for {assetType.Name}. Is its plugin added?");
@@ -305,6 +330,218 @@ public sealed class AssetServer : IDisposable
         return _ids.TryGetValue(typeof(TAsset), out var byPath) && byPath.TryGetValue(ResolvePath(path), out id);
     }
 
+    /// <summary>The id <paramref name="path"/> has as <paramref name="assetType"/>, if it was ever loaded.</summary>
+    public bool TryGetId(Type assetType, string path, out int id)
+    {
+        id = 0;
+        return _ids.TryGetValue(assetType, out var byPath) && byPath.TryGetValue(ResolvePath(path), out id);
+    }
+
+    /// <summary>The asset type <paramref name="id"/> was loaded as, or null for invalid ids.</summary>
+    public Type? GetAssetType(int id) => TryGetSlot(id, out var slot) ? slot.AssetType : null;
+
+    /// <summary>
+    /// Reloads a loaded asset from its file now (in the background), as a hot reload would: on success it is swapped in
+    /// under the same id and <see cref="AssetEventKind.Reloaded"/> is raised. For tools that change files while
+    /// <see cref="HotReload"/> is off, e.g. an editor saving a scene or data asset. A failed asset is retried; one that
+    /// isn't loaded is left alone.
+    /// </summary>
+    /// <returns>False if the asset isn't loaded, loading or failed (nothing to reload).</returns>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    public bool Reload(int id)
+    {
+        var slot = GetSlot(id);
+        if (slot.State == LoadState.NotLoaded || IsVirtualPath(slot.Key)) return false;
+        if (slot.State == LoadState.Failed && slot.RefCount == 0 && !slot.Pinned) return false;
+        Reload(slot);
+        return true;
+    }
+
+    /// <summary>
+    /// Reloads <paramref name="id"/> from its file on the calling thread, including the main-thread finishing stage,
+    /// and swaps the result in under the same id (<see cref="AssetEventKind.Reloaded"/> is raised). The synchronous
+    /// counterpart of <see cref="Reload(int)"/>, for tools that need the file's current contents right away, e.g. an
+    /// editor opening a scene it saved or renamed. A background load or reload in progress is superseded; an asset
+    /// that is loading or failed is loaded fresh. References are unchanged.
+    /// </summary>
+    /// <returns>False if the asset isn't loaded, loading or failed, or has a virtual path (nothing to reload).</returns>
+    /// <exception cref="ArgumentException">The id is invalid.</exception>
+    /// <remarks>If the loader throws, the exception is rethrown; a loaded asset keeps its previous version.</remarks>
+    public bool ReloadNow(int id)
+    {
+        var slot = GetSlot(id);
+        if (slot.State == LoadState.NotLoaded || IsVirtualPath(slot.Key) || slot.LoadingNow) return false;
+        var reload = slot.State == LoadState.Loaded;
+        slot.Generation++; // queued and running loads of this asset are now stale
+        slot.ReloadQueued = false;
+        slot.Reloading = reload;
+        if (!reload)
+        {
+            slot.State = LoadState.Loading;
+            slot.Error = null;
+        }
+        var request = slot.CreateRequest(this, reload);
+        request.Context.IsSynchronous = true;
+        slot.LoadingNow = true;
+        try
+        {
+            request.Run();
+            if (request.Error == null)
+                while (!request.Finish()) { }
+        }
+        finally
+        {
+            slot.LoadingNow = false;
+        }
+        if (request.Error is { } error)
+        {
+            request.Discard();
+            if (reload)
+            {
+                slot.Reloading = false;
+            }
+            else
+            {
+                slot.State = LoadState.Failed;
+                slot.Error = error.Message;
+                Raise(slot, AssetEventKind.Failed);
+            }
+            ExceptionDispatchInfo.Throw(error);
+        }
+        request.Commit();
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="Reload(int)"/> for every loaded asset built from <paramref name="path"/> (its own file or a declared
+    /// dependency), whatever its type. Returns how many reloads started.
+    /// </summary>
+    public int ReloadFile(string path)
+    {
+        if (!_dependents.TryGetValue(ResolvePath(path), out var ids)) return 0;
+        var n = 0;
+        foreach (var id in ids.ToArray())
+            if (Reload(id)) n++;
+        return n;
+    }
+
+    /// <summary>
+    /// Tells the server that the file or folder <paramref name="oldPath"/> was renamed to <paramref name="newPath"/>:
+    /// every asset loaded from it (or from a file inside the folder) is re-keyed to the new path and keeps its id,
+    /// references and loaded version, so handles stay valid and <see cref="GetPath"/>, saves and later loads use the
+    /// new path. Recorded dependencies on the old paths move too. Call it after moving the file; it doesn't touch disk
+    /// or rewrite references in other files (see <see cref="AssetReferences.Rewrite(AssetServer, string, string, IEnumerable{string})"/>).
+    /// A load or reload in progress is restarted from the new path.
+    /// </summary>
+    /// <param name="oldPath">The old file or folder path; relative paths resolve against <see cref="Root"/>.</param>
+    /// <param name="newPath">The new path.</param>
+    /// <returns>How many assets were re-keyed (0 if none was loaded from <paramref name="oldPath"/>).</returns>
+    /// <exception cref="ArgumentException">A path is empty or virtual.</exception>
+    /// <remarks>
+    /// An asset of the same type already cached under a new path is evicted when nothing uses it: it has no
+    /// references and isn't pinned, or it failed to load (its file wasn't there). It is unloaded and forgotten by
+    /// path, so the renamed asset takes its place; its id stays valid but no longer resolves from the path.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">An asset of the same type that is in use (referenced or pinned, and not failed) is already cached under one of the new paths; nothing is changed.</exception>
+    public int Rename(string oldPath, string newPath)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (IsVirtualPath(oldPath) || IsVirtualPath(newPath))
+            throw new ArgumentException("Virtual asset paths can't be renamed.");
+        var from = ResolvePath(oldPath).TrimEnd('/');
+        var to = ResolvePath(newPath).TrimEnd('/');
+        if (string.Equals(from, to, StringComparison.Ordinal)) return 0; // a case-only rename still re-keys
+
+        string? Map(string key) => MapRenamed(key, from, to);
+
+        // Check every type's cache first, so a conflict changes nothing.
+        if (PlanRename(from, to, out var moves, out var evict) is { } conflict)
+            throw new InvalidOperationException(conflict);
+
+        foreach (var (byPath, id) in evict)
+        {
+            var slot = _slots[id];
+            Unload(slot);
+            if (_dependents.TryGetValue(slot.Key, out var own)) own.Remove(id);
+            byPath.Remove(slot.Key);
+        }
+        foreach (var (byPath, key, _, _) in moves) byPath.Remove(key);
+        foreach (var (byPath, _, mapped, id) in moves)
+        {
+            byPath[mapped] = id;
+            var slot = _slots[id];
+            slot.Key = mapped;
+            slot.FullPath = mapped.Replace('/', Path.DirectorySeparatorChar);
+        }
+
+        // Dependents: file key -> ids. Move the lists and remap each slot's recorded dependencies.
+        var keys = new List<string>();
+        foreach (var key in _dependents.Keys)
+            if (Map(key) != null) keys.Add(key);
+        foreach (var key in keys)
+        {
+            var ids = _dependents[key];
+            _dependents.Remove(key);
+            foreach (var id in ids) AddDependent(Map(key)!, id);
+        }
+        foreach (var slot in _slots)
+        {
+            if (slot == null) continue;
+            for (var i = 0; i < slot.Dependencies.Length; i++)
+                if (Map(slot.Dependencies[i]) is { } mapped)
+                    slot.Dependencies[i] = mapped;
+        }
+
+        // Loads in flight read the old path; start them again from the new one.
+        foreach (var (_, _, _, id) in moves)
+        {
+            var slot = _slots[id];
+            if (slot.LoadingNow) continue;
+            if (slot.State == LoadState.Loading) StartLoad(slot, reload: false);
+            else if (slot.Reloading) StartLoad(slot, reload: true);
+        }
+        return moves.Count;
+    }
+
+    /// <summary>
+    /// Why <see cref="Rename"/> from <paramref name="oldPath"/> to <paramref name="newPath"/> would throw (an asset in
+    /// use is cached under a new path), or null if it wouldn't. Changes nothing; tools ask before touching any file.
+    /// </summary>
+    internal string? CheckRename(string oldPath, string newPath)
+    {
+        if (IsVirtualPath(oldPath) || IsVirtualPath(newPath)) return "Virtual asset paths can't be renamed.";
+        var from = ResolvePath(oldPath).TrimEnd('/');
+        var to = ResolvePath(newPath).TrimEnd('/');
+        return string.Equals(from, to, StringComparison.Ordinal) ? null : PlanRename(from, to, out _, out _);
+    }
+
+    private static string? MapRenamed(string key, string from, string to) =>
+        PathComparer.Equals(key, from) ? to
+        : key.Length > from.Length && key[from.Length] == '/' && PathComparer.Equals(key[..from.Length], from) ? to + key[from.Length..]
+        : null;
+
+    /// <summary>The re-keys a rename makes and the unused slots it evicts; a message when an asset in use is in the way.</summary>
+    private string? PlanRename(string from, string to, out List<(Dictionary<string, int> ByPath, string Old, string New, int Id)> moves,
+        out List<(Dictionary<string, int> ByPath, int Id)> evict)
+    {
+        moves = [];
+        evict = [];
+        foreach (var byPath in _ids.Values)
+            foreach (var (key, id) in byPath)
+                if (MapRenamed(key, from, to) is { } mapped)
+                {
+                    if (byPath.TryGetValue(mapped, out var existing) && existing != id)
+                    {
+                        var other = _slots[existing];
+                        var unused = other.State == LoadState.Failed || (other.RefCount == 0 && !other.Pinned);
+                        if (!unused) return $"Can't rename {key} to {mapped}: an asset in use is already cached under {mapped}.";
+                        evict.Add((byPath, existing));
+                    }
+                    moves.Add((byPath, key, mapped, id));
+                }
+        return null;
+    }
+
     /// <summary>Gets the asset behind <paramref name="id"/> if it is loaded as <typeparamref name="TAsset"/>.</summary>
     /// <returns>False for invalid ids, ids of another asset type, and assets that aren't loaded (yet).</returns>
     public bool TryGet<TAsset>(int id, [MaybeNullWhen(false)] out TAsset asset) where TAsset : class
@@ -317,6 +554,15 @@ public sealed class AssetServer : IDisposable
         asset = null;
         return false;
     }
+
+    /// <summary>Gets the asset behind <paramref name="id"/> if it is loaded, whatever its type (for tools).</summary>
+    public bool TryGetAsset(int id, [NotNullWhen(true)] out object? asset)
+    {
+        asset = TryGetSlot(id, out var slot) ? slot.AssetObject : null;
+        return asset != null;
+    }
+
+    internal ILogger Log => _log;
 
     /// <summary>The asset's load state; <see cref="LoadState.NotLoaded"/> for invalid ids.</summary>
     public LoadState GetState(int id) => TryGetSlot(id, out var slot) ? slot.State : LoadState.NotLoaded;
@@ -331,6 +577,14 @@ public sealed class AssetServer : IDisposable
     public int GetRefCount(int id) => TryGetSlot(id, out var slot) ? slot.RefCount : 0;
 
     // ---------------------------------------------------------------- references
+
+    /// <summary>
+    /// Counts the versions of the asset behind <paramref name="id"/>: it goes up by one each time a load or a reload
+    /// makes a new version current, and never goes down (also not on unload). Compare two values to tell whether the
+    /// asset changed in between, e.g. whether data copied from it (such as spawned scene content) is stale. 0 for an
+    /// invalid id or an asset that never finished loading.
+    /// </summary>
+    public int GetRevision(int id) => TryGetSlot(id, out var slot) ? slot.Revision : 0;
 
     /// <summary>Adds a reference, e.g. when a second owner keeps the id. It doesn't start a load.</summary>
     /// <exception cref="ArgumentException">The id is invalid.</exception>
@@ -527,6 +781,7 @@ public sealed class AssetServer : IDisposable
         slot.State = LoadState.Loaded;
         slot.Error = null;
         slot.Reloading = false;
+        slot.Revision++;
         SetDependencies(slot, dependencies);
         Raise(slot, replaced ? AssetEventKind.Reloaded : AssetEventKind.Loaded);
         if (replaced) _log.LogInformation("Reloaded {Path}", slot.Key);
@@ -666,6 +921,7 @@ public sealed class AssetServer : IDisposable
     private Slot<TAsset> GetOrCreateSlot<TAsset>(string path) where TAsset : class
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_loaders.ContainsKey(typeof(TAsset))) TryProvideLoader(typeof(TAsset));
         if (!_loaders.TryGetValue(typeof(TAsset), out var loader))
             throw new InvalidOperationException($"No asset loader is registered for {typeof(TAsset).Name}. Is its plugin added?");
         var key = ResolvePath(path);
@@ -695,14 +951,15 @@ public sealed class AssetServer : IDisposable
     private abstract class Slot(int id, string key, string fullPath, Type assetType)
     {
         public readonly int Id = id;
-        public readonly string Key = key;
-        public readonly string FullPath = fullPath;
+        public string Key = key;           // changed only by Rename
+        public string FullPath = fullPath;  // changed only by Rename
         public readonly Type AssetType = assetType;
         public LoadState State;
         public string? Error;
         public int RefCount;
         public bool Pinned;
         public int Generation;   // bumped by every new load and by unloading; older requests are stale
+        public int Revision;     // bumped each time a version is committed (load or reload); see GetRevision
         public bool Reloading;   // a hot reload of a Loaded asset is in progress
         public bool ReloadQueued; // a change arrived while loading/reloading; reload again when done
         public bool LoadingNow;   // inside LoadNow's Run/Finish; a nested LoadNow of it returns the id instead of recursing
@@ -710,6 +967,7 @@ public sealed class AssetServer : IDisposable
 
         public abstract Request CreateRequest(AssetServer server, bool reload);
         public abstract void UnloadAsset();
+        public abstract object? AssetObject { get; }
     }
 
     private sealed class Slot<TAsset>(IAssetLoader<TAsset> loader, int id, string key, string fullPath)
@@ -717,6 +975,7 @@ public sealed class AssetServer : IDisposable
     {
         public IAssetLoader<TAsset> Loader = loader; // the loader that made Asset; unloads it
         public TAsset? Asset;
+        public override object? AssetObject => Asset;
 
         public override Request CreateRequest(AssetServer server, bool reload) => new Request<TAsset>(server, this, reload);
 

@@ -28,6 +28,13 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     public string? Error { get; private set; }
 
     /// <summary>
+    /// A suffix appended to a path typed or dropped into an asset field of the given handle type, when the path has no
+    /// options of its own: shader fields load surface shaders (<c>?surface</c>), since every saved shader field
+    /// (<c>Material.Shader</c>, <c>ModelRenderer.Shader</c>) takes one. Main thread only.
+    /// </summary>
+    public static readonly Dictionary<Type, (string Suffix, string Hint)> AssetKeyOptions = new();
+
+    /// <summary>
     /// The asset handles the last <see cref="DrawStruct"/> changed (old id, new id), or null. Each new id carries the
     /// reference its load took; the caller hands them to the undo command (<see cref="AssetRefs"/>).
     /// </summary>
@@ -54,6 +61,34 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         }
         return changed;
     }
+
+    /// <summary>
+    /// Draws every field of <paramref name="instance"/> (a class instance such as a script, or a box) without writing
+    /// anything: when one changes, reports it and its old and new values for the caller's undoable edit.
+    /// </summary>
+    public bool DrawFields(StructMeta meta, object instance, int entityId, out FieldMeta? changedField, out object? before, out object? after)
+    {
+        _entityId = entityId;
+        _assetChanges.Clear();
+        changedField = null;
+        before = after = null;
+        foreach (var field in meta.Fields)
+        {
+            var value = field.Field.GetValue(instance);
+            var old = value;
+            ImGui.PushID(field.Name);
+            var changed = DrawValue(field.Name, field.Value, field.Field, ref value);
+            ImGui.PopID();
+            if (!changed || changedField != null) continue;
+            changedField = field;
+            before = old;
+            after = value;
+        }
+        return changedField != null;
+    }
+
+    /// <summary>One asset handle field (<see cref="EditorGui.AssetField{T}"/>): a path box with drop target, as in the inspector.</summary>
+    public bool DrawAssetHandle(string label, ValueMeta meta, ref object? value) => DrawAsset(label, meta, ref value);
 
     private unsafe bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
     {
@@ -355,11 +390,27 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         return new Vector3(pitch, yaw, roll) * (180f / MathF.PI);
     }
 
-    private bool DrawEntity(string label, ref object? value)
+    private unsafe bool DrawEntity(string label, ref object? value)
     {
         var target = (Entity)value!;
         var preview = target.IsAlive ? labels.Label(target) : target == default ? "None" : "(deleted)";
-        if (!ImGui.BeginCombo(label, preview, ImGuiComboFlags.HeightLargest)) return false;
+        var open = ImGui.BeginCombo(label, preview, ImGuiComboFlags.HeightLargest);
+        if (!open)
+        {
+            // Drop an entity dragged from the hierarchy onto the closed combo.
+            if (ImGui.IsItemHovered() && !HierarchyPanel.DraggedEntity.IsAlive) ImGui.SetTooltip("Pick an entity, or drag one here from the Hierarchy.");
+            if (ImGui.BeginDragDropTarget())
+            {
+                var accepted = ImGui.AcceptDragDropPayload(HierarchyPanel.Payload).NativePtr != null && HierarchyPanel.DraggedEntity.IsAlive;
+                ImGui.EndDragDropTarget();
+                if (accepted)
+                {
+                    value = HierarchyPanel.DraggedEntity;
+                    return true;
+                }
+            }
+            return false;
+        }
         var appearing = ImGui.IsWindowAppearing();
         if (appearing)
         {
@@ -422,8 +473,11 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         var ops = meta.Handle!;
         var id = ops.GetId(value!);
         var path = PathOf(id);
+        var hasOptions = AssetKeyOptions.TryGetValue(meta.Type, out var options);
         var entered = ImGui.InputTextWithHint(label, id == 0 ? "(none: drop a file here)" : "(made in code)", ref path, 512, ImGuiInputTextFlags.EnterReturnsTrue);
-        if (!entered && ImGui.IsItemHovered()) ImGui.SetTooltip($"{ops.AssetType.Name} #{id}. Type a path under the asset root and press Enter, or drop a file from the Assets panel.");
+        if (!entered && ImGui.IsItemHovered())
+            ImGui.SetTooltip($"{ops.AssetType.Name} #{id}. Type a path under the asset root and press Enter, or drop a file from the Assets panel."
+                             + (hasOptions ? " " + options.Hint : ""));
         if (ImGui.BeginDragDropTarget())
         {
             if (ImGui.AcceptDragDropPayload(AssetBrowser.Payload).NativePtr != null && AssetBrowser.DraggedPath is { } dropped)
@@ -436,6 +490,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         if (!entered) return false;
 
         path = path.Trim();
+        if (hasOptions && path.Length > 0 && path.IndexOf('?') < 0) path += options.Suffix;
         int newId;
         if (path.Length == 0) newId = 0;
         else

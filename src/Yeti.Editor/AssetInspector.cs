@@ -1,0 +1,384 @@
+using System.Numerics;
+using System.Text;
+using ImGuiNET;
+using Microsoft.Extensions.Logging;
+using Raylib = Raylib_cs.Raylib;
+using Rectangle = Raylib_cs.Rectangle;
+using Camera3D = Raylib_cs.Camera3D;
+using CameraProjection = Raylib_cs.CameraProjection;
+using rlImGui_cs;
+using Yeti.Assets;
+using Yeti.Audio;
+using Yeti.Graphics;
+using Yeti.Scenes;
+
+namespace Yeti.Editor;
+
+/// <summary>
+/// The inspector for a file selected in the asset browser: a data asset's fields (Save, Revert, a dirty marker), and a
+/// preview: a texture thumbnail (with sprite-sheet frames), a model turntable rendered into an offscreen target, audio
+/// play/stop, the head of a text or JSON file, and a scene's summary (entities, components).
+/// </summary>
+/// <remarks>
+/// Cheap by design: everything is loaded once when the file is selected and released when another is; the turntable
+/// renders only on frames the inspector draws it (the window is open and the preview expanded), and nothing allocates
+/// per frame while it shows.
+/// </remarks>
+internal sealed class AssetInspector
+{
+    private readonly App _app;
+    private readonly EditorState _state;
+    private readonly FieldEditor _fields;
+    private readonly AssetServer _assets;
+    private readonly DataAssets? _data;
+    private readonly ILogger _log;
+    private readonly int _previewSize;
+    private readonly int _textLines;
+    private readonly float _turnSpeed;
+
+    private string? _path;
+    private string _kind = "";
+    private string? _error;
+
+    // data asset
+    private int _dataId;
+    private Type? _dataType;
+    private object? _dataBox; // a struct's working copy (classes are edited in place)
+    private bool _dataDirty;
+    private string _dataHeader = "";
+
+    // previews
+    private Texture _texture;
+    private int _columns = 1, _rows = 1;
+    private Model _model;
+    private RenderTarget _target;
+    private float _angle;
+    private Sound _sound;
+    private Voice _voice;
+    private string? _text;
+    private string? _sceneSummary;
+    private SceneHandle _scene;
+    private bool _previewOpen = true;
+
+    public AssetInspector(App app, EditorState state, FieldEditor fields)
+    {
+        _app = app;
+        _state = state;
+        _fields = fields;
+        _assets = app.Resources.Get<AssetServer>();
+        _data = app.Resources.TryGet<DataAssets>(out var data) ? data : null;
+        _log = app.CreateLogger<AssetInspector>();
+        _previewSize = Math.Clamp(state.Config.AssetPreviewSize, 32, 2048);
+        _textLines = Math.Max(1, state.Config.AssetPreviewTextLines);
+        _turnSpeed = state.Config.AssetPreviewTurntableSpeed;
+    }
+
+    /// <summary>Whether the selected data asset has unsaved edits.</summary>
+    public bool IsDataDirty => _dataDirty;
+
+    /// <summary>The selected data asset's object (a class instance, or the struct's working box), or null.</summary>
+    internal object? DataObject => _dataType == null ? null : _dataBox ?? (_data != null && _data.TryGetValue(_dataId, out var v) ? v.GetData() : null);
+
+    /// <summary>Draws the inspector for <paramref name="path"/> (relative to the asset root).</summary>
+    public void Draw(string path)
+    {
+        if (!string.Equals(path, _path, StringComparison.Ordinal)) Select(path);
+        ImGui.TextUnformatted(path);
+        Ui.Dim(_kind + (_dataDirty ? "  (unsaved changes)" : ""));
+        if (_error != null)
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextColored(new Vector4(1f, 0.45f, 0.4f, 1f), _error);
+            ImGui.PopTextWrapPos();
+        }
+        ImGui.Separator();
+        if (_dataType != null) DrawDataAsset();
+        ImGui.SetNextItemOpen(_previewOpen, ImGuiCond.Once);
+        _previewOpen = ImGui.CollapsingHeader("Preview", ImGuiTreeNodeFlags.DefaultOpen);
+        if (_previewOpen) DrawPreview();
+    }
+
+    /// <summary>Releases what the selected file loaded; the next <see cref="Draw"/> loads its file again.</summary>
+    public void Release()
+    {
+        if (_path == null) return;
+        if (_voice != default && _app.Resources.TryGet<AudioPlayer>(out var audio)) audio.Stop(_voice);
+        _voice = default;
+        if (_dataId > 0) _assets.Release(_dataId);
+        if (_texture.IsValid && _app.Resources.TryGet<Textures>(out var textures)) textures.Release(_texture);
+        if (_model.IsValid && _app.Resources.TryGet<Models>(out var models)) models.Release(_model);
+        if (_sound.IsValid && _app.Resources.TryGet<Sounds>(out var sounds)) sounds.Release(_sound);
+        if (_scene.IsValid && _app.Resources.TryGet<Scenes.Scenes>(out var scenes)) scenes.Release(_scene);
+        _dataId = 0;
+        _dataType = null;
+        _dataBox = null;
+        _dataDirty = false;
+        _texture = default;
+        _model = default;
+        _sound = default;
+        _scene = default;
+        _text = _sceneSummary = _error = null;
+        _path = null;
+    }
+
+    private void Select(string path)
+    {
+        if (_dataDirty && _path != null) _log.LogWarning("Editor: unsaved changes to {Path} were left in memory (not saved)", _path);
+        Release();
+        _path = path;
+        _columns = _rows = 1;
+        _kind = AssetBrowser.KindOf(Path.GetFileName(path));
+        try
+        {
+            switch (_kind)
+            {
+                case "Data":
+                    LoadData(path);
+                    break;
+                case "Texture":
+                    if (_app.Resources.TryGet<Textures>(out var textures)) _texture = textures.Load(path);
+                    break;
+                case "Model":
+                    if (_app.Resources.TryGet<Models>(out var models)) _model = models.Load(path);
+                    break;
+                case "Audio":
+                    if (_app.Resources.TryGet<Sounds>(out var sounds)) _sound = sounds.Load(path);
+                    break;
+                case "Scene" or "Prefab":
+                    SummarizeScene(path);
+                    break;
+            }
+            if (_kind is "JSON" or "Data" or "Scene" or "Prefab" or "Shader" or "Map" or "Tileset" or "txt" or "md" or "csv" or "xml" or "ini" or "cfg")
+                _text = Head(Path.Combine(_assets.Root, path), _textLines);
+        }
+        catch (Exception e)
+        {
+            _error = e.Message;
+        }
+    }
+
+    // ---------------------------------------------------------------- data assets
+
+    private void LoadData(string path)
+    {
+        if (_data == null) { _error = "No DataAssets resource (AssetsPlugin)."; return; }
+        _dataId = _data.LoadNow(path);
+        if (!_data.TryGetValue(_dataId, out var value)) { _error = "Not a loaded data asset."; return; }
+        _dataType = value.DataType;
+        _dataBox = _dataType.IsValueType ? value.GetData() : null;
+        _dataHeader = $"Data asset: {_dataType.FullName}";
+    }
+
+    private void DrawDataAsset()
+    {
+        if (_data == null || _dataType == null || !_data.TryGetValue(_dataId, out var value)) return;
+        // A reload (hot reload, Revert) swaps in a new object: follow it unless there are edits to keep.
+        if (_dataBox != null && !_dataDirty && ReloadedNow()) _dataBox = value.GetData();
+        Ui.Dim(_dataHeader);
+        if (ImGui.Button(_dataDirty ? "Save *" : "Save")) SaveData();
+        ImGui.SameLine();
+        ImGui.BeginDisabled(!_dataDirty);
+        if (ImGui.Button("Revert")) RevertData();
+        ImGui.EndDisabled();
+        ImGui.Separator();
+        var target = _dataBox ?? value.GetData();
+        if (target == null) return;
+        SerializedType meta;
+        try { meta = SerializedType.For(_dataType); }
+        catch (NotSupportedException e) { Ui.Dim(e.Message); return; }
+        if (_fields.DrawStruct(meta.Meta, target, _dataId))
+        {
+            _fields.TakeAssetChanges(); // the data asset holds the new handles; Save writes their paths
+            if (_dataBox != null) _data.SetData(_dataId, _dataBox);
+            _dataDirty = true;
+        }
+        if (_fields.Error is { } error) ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), error);
+    }
+
+    private bool ReloadedNow()
+    {
+        foreach (var e in _assets.Events)
+            if (e.Id == _dataId && e.Kind == AssetEventKind.Reloaded) return true;
+        return false;
+    }
+
+    /// <summary>Writes the selected data asset to its file.</summary>
+    internal bool SaveData()
+    {
+        if (_data == null || _dataId <= 0 || _path == null) return false;
+        try
+        {
+            _data.Save(_dataId);
+            _dataDirty = false;
+            _state.AfterFileSaved(_path);
+            if (_state.Ui is { } ui) ui.Context.Status = $"Saved {_path}";
+            return true;
+        }
+        catch (Exception e)
+        {
+            _error = "Save failed: " + e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Throws away the edits: reads the file again.</summary>
+    internal void RevertData()
+    {
+        if (_data == null || _dataId <= 0) return;
+        _assets.Reload(_dataId);
+        _dataDirty = false;
+        if (_data.TryGetValue(_dataId, out var value) && _dataBox != null) _dataBox = value.GetData();
+    }
+
+    // ---------------------------------------------------------------- previews
+
+    private void DrawPreview()
+    {
+        var size = UiScaling.Px(_previewSize);
+        if (_texture.IsValid) DrawTexture(size);
+        else if (_model.IsValid) DrawModel(size);
+        else if (_sound.IsValid) DrawSound();
+        if (_sceneSummary != null)
+        {
+            ImGui.PushTextWrapPos(0);
+            ImGui.TextUnformatted(_sceneSummary);
+            ImGui.PopTextWrapPos();
+        }
+        if (_text != null)
+        {
+            Ui.Dim($"First lines (up to {_textLines}):");
+            if (ImGui.BeginChild("text", new Vector2(-1, Math.Min(size * 1.5f, ImGui.GetTextLineHeightWithSpacing() * (_textLines + 1))), ImGuiChildFlags.Borders))
+                ImGui.TextUnformatted(_text);
+            ImGui.EndChild();
+        }
+        if (!_texture.IsValid && !_model.IsValid && !_sound.IsValid && _text == null && _sceneSummary == null && _dataType == null)
+            Ui.Dim("No preview for this kind of file.");
+    }
+
+    private void DrawTexture(float size)
+    {
+        if (!_app.Resources.TryGet<Textures>(out var textures)) return;
+        var native = textures.Native(_texture.Id);
+        if (native.Id == 0) { Ui.Dim("Loading..."); return; }
+        var w = native.Width;
+        var h = native.Height;
+        Ui.Dim($"{w} x {h} px");
+        var scale = Math.Min(size / Math.Max(1, w), size / Math.Max(1, h));
+        if (scale > 1 && w > 0) scale = MathF.Floor(scale); // pixel art stays crisp
+        var shown = new Vector2(w * scale, h * scale);
+        var origin = ImGui.GetCursorScreenPos();
+        rlImGui.ImageSize(native, (int)shown.X, (int)shown.Y);
+        // Sprite-sheet frames: a grid over the image and the frames cycling below.
+        ImGui.SetNextItemWidth(UiScaling.Px(120));
+        if (ImGui.InputInt("Columns", ref _columns)) _columns = Math.Clamp(_columns, 1, 256);
+        ImGui.SetNextItemWidth(UiScaling.Px(120));
+        if (ImGui.InputInt("Rows", ref _rows)) _rows = Math.Clamp(_rows, 1, 256);
+        if (_columns * _rows <= 1) return;
+        var dl = ImGui.GetWindowDrawList();
+        var col = ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.3f, 0.6f));
+        for (var c = 1; c < _columns; c++)
+        {
+            var x = origin.X + shown.X * c / _columns;
+            dl.AddLine(new Vector2(x, origin.Y), new Vector2(x, origin.Y + shown.Y), col);
+        }
+        for (var r = 1; r < _rows; r++)
+        {
+            var y = origin.Y + shown.Y * r / _rows;
+            dl.AddLine(new Vector2(origin.X, y), new Vector2(origin.X + shown.X, y), col);
+        }
+        var frames = _columns * _rows;
+        var frame = (int)(_app.Time.RealElapsed * 8) % frames; // 8 frames per second
+        var fw = (float)w / _columns;
+        var fh = (float)h / _rows;
+        var source = new Rectangle(frame % _columns * fw, frame / _columns * fh, fw, fh);
+        var fscale = Math.Min(size * 0.5f / fw, size * 0.5f / fh);
+        rlImGui.ImageRect(native, (int)(fw * fscale), (int)(fh * fscale), source);
+        ImGui.SameLine();
+        Ui.Dim($"frame {frame + 1}/{frames}");
+    }
+
+    /// <summary>Renders the model into the offscreen target, turning it, and shows it. Only while drawn.</summary>
+    private void DrawModel(float size)
+    {
+        if (!_app.Resources.TryGet<Models>(out var models) || !_app.Resources.TryGet<RenderTargets>(out var targets)) return;
+        if (!models.TryGet(_model.Id, out var asset)) { Ui.Dim("Loading..."); return; }
+        var px = Math.Max(32, (int)size);
+        if (!_target.IsValid) _target = targets.Create(px, px);
+        else if (targets.Size(_target).X != px) targets.Resize(_target, px, px);
+        if (!targets.TryGet(_target.Id, out var native)) return;
+
+        _angle = (_angle + _turnSpeed * (float)_app.Time.RealDelta) % 360f;
+        var radius = Math.Max(asset.Bounds.Radius, 0.001f);
+        var center = Vector3.Transform(asset.Bounds.Center, asset.Transform);
+        var camera = new Camera3D
+        {
+            Position = new Vector3(0, radius * 0.9f, radius * 2.6f),
+            Target = Vector3.Zero,
+            Up = Vector3.UnitY,
+            FovY = 45f,
+            Projection = CameraProjection.Perspective,
+        };
+        Raylib.BeginTextureMode(native);
+        Raylib.ClearBackground(new Raylib_cs.Color(48, 52, 60, 255));
+        Raylib.BeginMode3D(camera);
+        Raylib.DrawModelEx(asset.Native, Vector3.Transform(-center, Matrix4x4.CreateRotationY(_angle * MathF.PI / 180f)),
+            Vector3.UnitY, _angle, Vector3.One, Raylib_cs.Color.White);
+        Raylib.EndMode3D();
+        Raylib.EndTextureMode();
+        rlImGui.ImageRenderTexture(native);
+        Ui.Dim($"bounds radius {radius:0.###}");
+    }
+
+    private void DrawSound()
+    {
+        if (!_app.Resources.TryGet<AudioPlayer>(out var audio) || !_app.Resources.TryGet<Sounds>(out var sounds)) return;
+        var playing = _voice != default && audio.IsPlaying(_voice);
+        if (ImGui.Button(playing ? "Stop" : "Play"))
+        {
+            if (playing) audio.Stop(_voice);
+            else _voice = audio.Play(_sound, bus: AudioBus.UI); // the UI bus doesn't pause with the edited game
+        }
+        ImGui.SameLine();
+        Ui.Dim(sounds.IsLoaded(_sound) ? $"{sounds.Duration(_sound):0.00} s" : "Loading...");
+    }
+
+    private void SummarizeScene(string path)
+    {
+        if (!_app.Resources.TryGet<Scenes.Scenes>(out var scenes)) return;
+        _scene = scenes.Load(path);
+        var scene = scenes.Get(_scene);
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var links = 0;
+        foreach (var e in scene.Entities)
+            foreach (var c in e.Components)
+            {
+                var name = c.Meta.Type.Name;
+                counts[name] = counts.GetValueOrDefault(name) + 1;
+                if (c.Meta.Type == typeof(SceneLink)) links++;
+            }
+        var sb = new StringBuilder();
+        sb.Append($"{scene.EntityCount} entities, {scene.RootCount} at the top level");
+        if (links > 0) sb.Append($", {links} linked scene instance(s)");
+        sb.Append(".\nComponents: ");
+        var first = true;
+        foreach (var (name, n) in counts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (!first) sb.Append(", ");
+            sb.Append(name).Append(" x").Append(n);
+            first = false;
+        }
+        _sceneSummary = sb.ToString();
+    }
+
+    private static string Head(string file, int lines)
+    {
+        var sb = new StringBuilder();
+        var n = 0;
+        foreach (var line in File.ReadLines(file))
+        {
+            if (n++ >= lines) { sb.Append("..."); break; }
+            sb.Append(line.Length > 200 ? line[..200] + "..." : line).Append('\n');
+        }
+        return sb.ToString();
+    }
+}

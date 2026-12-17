@@ -76,6 +76,15 @@ public struct RaycastHit3D
 /// deletion); check <see cref="Entity.IsAlive"/> before touching their components. Spans are valid until the
 /// next step; don't keep them.
 /// </para>
+/// <para>
+/// <b>Scripts:</b> when a <see cref="Scripting.ScriptRunner"/> is running, the step system also raises each event on
+/// the scripts of the entities involved (<see cref="CollisionEnter3D"/>, <see cref="CollisionExit3D"/>,
+/// <see cref="TriggerEnter3D"/>, <see cref="TriggerExit3D"/>, and <see cref="JointBrokenEvent3D"/> on the joint's
+/// entity). That happens right after this resource is filled, in the same system at <see cref="SystemOrder.Physics"/>,
+/// so script handlers run before fixed systems at <see cref="SystemOrder.Default"/> read these spans (and before
+/// <see cref="Scripting.Script.OnFixedUpdate"/>). Order: begin contacts, end contacts, trigger enters, trigger exits,
+/// joint breaks; within a pair, A (or the trigger) first. Entities without scripts cost one lookup and get nothing.
+/// </para>
 /// </remarks>
 public sealed class CollisionEvents3D
 {

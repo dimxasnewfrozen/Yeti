@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    YetiEditor: the standalone editor app (M12, D-036/D-045). Project hub, project model, build and reload, run.
+    A tool, not a library: it is not packed. It hosts Yeti.Editor's panels and extension API, so the in-game
+    editor (F2) and the app share one codebase.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>YetiEditor</AssemblyName>
+    <RootNamespace>Yeti.EditorApp</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Every engine package, so a game's engine plugins (physics, net, maps) bind to the editor's own copies. -->
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
+    <ProjectReference Include="../Yeti.Editor/Yeti.Editor.csproj" />
+    <ProjectReference Include="../Yeti.Physics2D/Yeti.Physics2D.csproj" />
+    <ProjectReference Include="../Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <ProjectReference Include="../Yeti.Net/Yeti.Net.csproj" />
+    <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
+    <!-- The hub and the app chrome are drawn with Dear ImGui, like Yeti.Editor (a tool, so allowed; never in a public API). -->
+    <PackageReference Include="ImGui.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The dotnet new templates, shipped next to the app; the hub installs them from here (dotnet new install <folder>). -->
+    <None Include="../../templates/content/**/*" Exclude="../../templates/content/**/bin/**;../../templates/content/**/obj/**"
+          LinkBase="templates" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Where this build's engine source lives: the hub offers it as the "local source" option for new projects. -->
+    <AssemblyMetadata Include="YetiSource" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))" />
+    <AssemblyMetadata Include="YetiVersion" Value="$(Version)" />
+  </ItemGroup>
+</Project>

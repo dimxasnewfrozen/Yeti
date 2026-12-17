@@ -30,10 +30,14 @@ namespace Yeti;
 /// <item><term><see cref="Persistence"/></term><description><see cref="Yeti.Persistence.PersistencePlugin"/>: the
 /// <see cref="Yeti.Persistence.SaveGames"/> resource. Needs nothing.
 /// <see cref="Yeti.Persistence.PersistenceAppExtensions.AddSettings{T}"/> needs it.</description></item>
+/// <item><term><see cref="Scripts"/></term><description><see cref="Yeti.Scripting.ScriptsPlugin"/>: the
+/// <see cref="Yeti.Scripting.ScriptRunner"/> resource that runs <see cref="Yeti.Scripting.Script"/>s. Needs nothing;
+/// uses the asset server for script asset fields and <see cref="Yeti.Timing.Coroutines"/> for script coroutines when they
+/// are there. Costs nothing while no entity has scripts.</description></item>
 /// </list>
 /// <para>
 /// A plugin whose requirement is missing throws <see cref="InvalidOperationException"/> naming it when it builds.
-/// Nothing in Core needs <see cref="Transforms"/>, <see cref="Input"/>, <see cref="Timing"/> or
+/// Nothing in Core needs <see cref="Transforms"/>, <see cref="Input"/>, <see cref="Timing"/>, <see cref="Scripts"/> or
 /// <see cref="Persistence"/>, so a headless tool can turn them all off.
 /// </para>
 /// </remarks>
@@ -54,6 +58,8 @@ public enum DefaultPlugins
     Timing = 1 << 4,
     /// <summary><see cref="Yeti.Persistence.PersistencePlugin"/>.</summary>
     Persistence = 1 << 5,
+    /// <summary><see cref="Yeti.Scripting.ScriptsPlugin"/> (entity scripts, D-037).</summary>
+    Scripts = 1 << 6,
     /// <summary>Every built-in plugin (the default).</summary>
-    All = Transforms | Input | Assets | Scenes | Timing | Persistence,
+    All = Transforms | Input | Assets | Scenes | Timing | Persistence | Scripts,
 }

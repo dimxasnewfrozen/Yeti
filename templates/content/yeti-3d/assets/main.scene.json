@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Camera3D": {},
+        "Yeti.Name": { "Value": "Camera" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 3, 8], "Rotation": [-0.17844, 0, 0, 0.98395] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.DirectionalLight": { "Color": "#FFF4E0FF", "Intensity": 1 },
+        "Yeti.Name": { "Value": "Sun" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 5, 0], "Rotation": [-0.4215, 0.2228, 0.1076, 0.8724] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/plane?width=20&depth=20", "Material": { "Albedo": "#5AC54FFF" } },
+        "Yeti.Name": { "Value": "Ground" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0] }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1.5", "Material": { "Albedo": "#4DA6FFFF" } },
+        "Yeti.Name": { "Value": "Cube" },
+        "Yeti.Transforms.PreviousTransform3D": {},
+        "Yeti.Transforms.Transform3D": { "Position": [0, 1, 0] },
+        "YetiGame.Spin": { "Axis": [0, 1, 0], "Speed": 1 }
+      }
+    }
+  ]
+}

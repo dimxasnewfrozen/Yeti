@@ -1,6 +1,8 @@
 using System.Numerics;
 using System.Text;
 using ImGuiNET;
+using Yeti.Assets;
+using Yeti.Scenes;
 using Yeti.Transforms;
 using FArchetype = Friflo.Engine.ECS.Archetype;
 
@@ -73,7 +75,8 @@ internal sealed class EntityLabels
         _builder.Clear();
         foreach (var c in components)
         {
-            if (c.Meta.Transient || c.Meta.Marker || c.Type == typeof(Name)) continue; // keep the summary short
+            // Keep the summary short: no derived state, names, or the editor's own marks (the row style shows those).
+            if (c.Meta.Transient || c.Meta.Marker || c.Type == typeof(Name) || c.Type == typeof(Authored) || c.Type == typeof(SceneLink)) continue;
             if (_builder.Length > 0) _builder.Append(", ");
             _builder.Append(c.Name);
         }
@@ -94,6 +97,18 @@ internal sealed class EntityLabels
 /// search. Duplicate, delete and reparent act on every root-most selected entity. Every change is one undoable step.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>Authoring (D-044):</b> what the editor creates, duplicates or pastes is marked <see cref="Authored"/>. Entities
+/// without it were created by code and aren't saved: they are greyed, with a tooltip saying so (once the world has any
+/// authored entity, i.e. a scene was opened in the editor).
+/// </para>
+/// <para>
+/// <b>Linked scenes (D-043):</b> an instance root shows a link badge with its source; its content is read-only (dimmed).
+/// The context menu (right-click) has Make Local and Open Source Scene, and while playing "Keep entity state after
+/// Stop".
+/// </para>
+/// </remarks>
+/// <remarks>
 /// Built for big worlds: the tree is flattened into rows (roots by id, open nodes' children below them) that are
 /// rebuilt only after a structural change (an entity created or deleted, or a reparent, seen through ECS events and
 /// the entity count) or when a node opens or closes, and drawn with a list clipper, so only the visible rows cost
@@ -101,12 +116,24 @@ internal sealed class EntityLabels
 /// </remarks>
 internal sealed class HierarchyPanel
 {
-    private const string Payload = "YETI_ENTITY";
+    public const string Payload = "YETI_ENTITY";
 
     private readonly World _world;
     private readonly EditorState _state;
     private readonly UndoStack _undo;
     private readonly EntityLabels _labels;
+    private readonly Scenes.Scenes? _scenes;
+    private readonly AssetServer? _assets;
+    private readonly Action<string> _openScene;
+    private readonly Query<Authored> _authored;
+    private bool _authoring; // the world has authored entities: runtime ones are marked
+    private Entity _contextEntity;
+
+    /// <summary>The entity being dragged from the hierarchy (for drop targets elsewhere: entity fields), else the null entity.</summary>
+    public static Entity DraggedEntity { get; private set; }
+
+    private static readonly Vector4 LinkColor = new(0.45f, 0.75f, 1f, 1f);
+    private const string RuntimeTip = "Created by code, not saved: it isn't part of the scene file.";
 
     private readonly List<Entity> _roots = [];
     private readonly List<(Entity Entity, int Depth)> _rows = [];
@@ -126,12 +153,17 @@ internal sealed class HierarchyPanel
     private Op _op;
     private Entity _opEntity, _opTarget;
 
-    public HierarchyPanel(World world, EditorState state, UndoStack undo, EntityLabels labels)
+    public HierarchyPanel(App app, EditorState state, UndoStack undo, EntityLabels labels, Action<string> openScene)
     {
+        var world = app.World;
         _world = world;
         _state = state;
         _undo = undo;
         _labels = labels;
+        _openScene = openScene;
+        _scenes = app.Resources.TryGet<Scenes.Scenes>(out var scenes) ? scenes : null;
+        _assets = app.Resources.TryGet<AssetServer>(out var assets) ? assets : null;
+        _authored = world.Query<Authored>();
         // A structural version for the cached rows. The editor lives as long as the app, so these stay subscribed.
         world.Store.OnEntityCreate += _ => _version++;
         world.Store.OnEntityDelete += _ => _version++;
@@ -148,16 +180,19 @@ internal sealed class HierarchyPanel
             ImGui.Separator();
             if (ImGui.BeginChild("tree"))
             {
+                _authoring = _authored.Count > 0;
                 RefreshRoots();
                 TrackSelection();
                 if (_filter.Length == 0) DrawTree();
                 else DrawFiltered();
                 DrawRootDropZone();
+                DrawContextMenu();
             }
             ImGui.EndChild();
         }
         ImGui.End();
         ApplyOp();
+        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.IsMouseReleased(ImGuiMouseButton.Left)) DraggedEntity = default;
     }
 
     private bool ReadOnly(Entity entity) => _state.IsReadOnly(entity, _labels);
@@ -165,7 +200,7 @@ internal sealed class HierarchyPanel
     private void DrawButtons()
     {
         var selected = _state.Selected;
-        if (ImGui.Button("Create")) _state.Selected = Created(_world.CreateEntity(new Name("Entity")));
+        if (ImGui.Button("Create")) _state.Selected = Created(_world.CreateEntity(new Name("Entity"), new Authored()));
         ImGui.SameLine();
         ImGui.BeginDisabled(!selected.IsAlive || ReadOnly(selected));
         if (ImGui.Button("Child")) _state.Selected = Created(CreateChild(selected));
@@ -212,6 +247,7 @@ internal sealed class HierarchyPanel
         for (var k = 0; k < roots.Count; k++)
         {
             var copy = created[roots[k]];
+            Authoring.MarkNew(copy); // copies are authored, with fresh ids at the next save
             if (copy.TryGet<Name>(out var name) && !string.IsNullOrEmpty(name.Value))
                 copy.Set(new Name(name.Value + " (copy)"));
             copies.Add(copy);
@@ -251,9 +287,9 @@ internal sealed class HierarchyPanel
     private Entity CreateChild(Entity parent)
     {
         // A child with a transform of the parent's kind, so the hierarchy places it.
-        var child = parent.Has<Transform2D>() ? _world.CreateEntity(new Name("Child"), Transform2D.Identity)
-            : parent.Has<Transform3D>() ? _world.CreateEntity(new Name("Child"), Transform3D.Identity)
-            : _world.CreateEntity(new Name("Child"));
+        var child = parent.Has<Transform2D>() ? _world.CreateEntity(new Name("Child"), Transform2D.Identity, new Authored())
+            : parent.Has<Transform3D>() ? _world.CreateEntity(new Name("Child"), Transform3D.Identity, new Authored())
+            : _world.CreateEntity(new Name("Child"), new Authored());
         parent.AddChild(child);
         return child;
     }
@@ -338,7 +374,9 @@ internal sealed class HierarchyPanel
 
         ImGui.PushID(entity.Id);
         var label = _labels.Label(entity);
+        var dim = PushRowStyle(entity);
         var open = ImGui.TreeNodeEx(label, flags);
+        if (dim) ImGui.PopStyleColor();
         if (childCount > 0 && open != wasOpen)
         {
             if (open) _open.Add(entity);
@@ -346,8 +384,10 @@ internal sealed class HierarchyPanel
             _rowsDirty = true;
         }
         if (ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen()) Click(entity, RowEntities());
+        RowTooltipAndMenu(entity);
         if (scrollHere) ImGui.SetScrollHereY();
         DragAndDrop(entity, label);
+        DrawBadges(entity);
         ImGui.SameLine();
         Ui.Dim(_labels.Of(entity).Summary);
         ImGui.PopID();
@@ -386,8 +426,12 @@ internal sealed class HierarchyPanel
                 }
                 var label = _labels.Label(entity);
                 ImGui.PushID(entity.Id);
+                var dim = PushRowStyle(entity);
                 if (ImGui.Selectable(label, _state.IsSelected(entity))) Click(entity, _filtered);
+                if (dim) ImGui.PopStyleColor();
+                RowTooltipAndMenu(entity);
                 DragAndDrop(entity, label);
+                DrawBadges(entity);
                 ImGui.SameLine();
                 Ui.Dim(_labels.Of(entity).Summary);
                 ImGui.PopID();
@@ -402,6 +446,7 @@ internal sealed class HierarchyPanel
         if (ImGui.BeginDragDropSource())
         {
             _dragged = entity;
+            DraggedEntity = entity;
             ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
             ImGui.TextUnformatted(label);
             ImGui.EndDragDropSource();
@@ -462,6 +507,95 @@ internal sealed class HierarchyPanel
             if (!cycle) commands.Add(new ReparentCommand(entity, _opTarget, keepWorld));
         }
         if (commands.Count > 0) _undo.Execute(new CompositeCommand(commands));
+    }
+
+    /// <summary>Greys runtime entities (not saved) and linked content (read-only). True if a colour was pushed.</summary>
+    private bool PushRowStyle(Entity entity)
+    {
+        if (!Authoring.IsLinkedContent(entity) && (!_authoring || entity.Has<Authored>())) return false;
+        ImGui.PushStyleColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]);
+        return true;
+    }
+
+    /// <summary>A link badge on linked instance roots.</summary>
+    private void DrawBadges(Entity entity)
+    {
+        if (!Authoring.IsLinkRoot(entity)) return;
+        ImGui.SameLine();
+        ImGui.TextColored(LinkColor, "[link]");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(LinkTooltip(entity));
+    }
+
+    private string LinkTooltip(Entity root) =>
+        $"Linked instance of {SourceOf(root) ?? "(no source)"}.\nIt follows the source file; its content is read-only here.\nRight-click: Make Local, Open Source Scene.";
+
+    private string? SourceOf(Entity root) => _assets != null ? Authoring.SourcePath(root, _assets) : null;
+
+    /// <summary>The row's tooltip (runtime and linked entities) and right-click menu.</summary>
+    private void RowTooltipAndMenu(Entity entity)
+    {
+        if (ImGui.IsItemHovered() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left))
+        {
+            if (Authoring.IsLinkedContent(entity))
+                ImGui.SetTooltip($"Part of a linked instance of {SourceOf(Authoring.LinkRootOf(entity)) ?? "another scene"}: read-only.\nOpen the source scene to edit it.");
+            else if (_authoring && !entity.Has<Authored>()) ImGui.SetTooltip(RuntimeTip);
+        }
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+        {
+            if (!_state.IsSelected(entity)) _state.Selected = entity;
+            _contextEntity = entity;
+            ImGui.OpenPopup("##entity-menu");
+        }
+    }
+
+    /// <summary>The right-click menu of a row.</summary>
+    private void DrawContextMenu()
+    {
+        if (!ImGui.BeginPopup("##entity-menu")) return;
+        var e = _contextEntity;
+        if (!e.IsAlive)
+        {
+            ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+            return;
+        }
+        var linkRoot = Authoring.LinkRootOf(e);
+        if (linkRoot.IsAlive)
+        {
+            var source = SourceOf(linkRoot);
+            if (ImGui.MenuItem("Open Source Scene", "", false, source != null && !_state.IsPlaying))
+                _state.ConfirmUnsaved("open " + source, () => _openScene(source!));
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip(source ?? "");
+            ImGui.BeginDisabled(linkRoot != e || _scenes == null || _state.IsReadOnly(e, _labels));
+            if (ImGui.MenuItem("Make Local")) MakeLocal(e);
+            ImGui.EndDisabled();
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(linkRoot == e ? "Unlink: the content becomes ordinary entities of this scene (and stops following the source)." : "Select the instance root to unlink it.");
+            ImGui.Separator();
+        }
+        if (_state.IsPlaying)
+        {
+            var why = _state.WhyCantKeep(e);
+            var kept = _state.IsKept(e, null);
+            if (ImGui.MenuItem("Keep entity state after Stop", "", kept, why == null))
+            {
+                if (kept) foreach (var k in _state.Kept) { if (k.Entity == e && k.Component == null) { _state.Unkeep(k); break; } }
+                else _state.KeepEntity(e);
+            }
+            if (why != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(why);
+            ImGui.Separator();
+        }
+        var readOnly = _state.IsReadOnly(e, _labels);
+        if (ImGui.MenuItem("Duplicate", "", false, !readOnly)) DuplicateSelected();
+        if (ImGui.MenuItem("Delete", "", false, !readOnly)) DeleteSelected();
+        ImGui.EndPopup();
+    }
+
+    /// <summary>Unlinks a linked instance (<see cref="Scenes.Scenes.MakeLocal"/>) as one undoable step.</summary>
+    public void MakeLocal(Entity root)
+    {
+        if (_scenes == null || !Authoring.IsLinkRoot(root)) return;
+        _undo.Execute(new MakeLocalCommand(_scenes, root));
     }
 
     /// <summary>The tree's visible rows as entities, for Shift range selection (built on demand).</summary>

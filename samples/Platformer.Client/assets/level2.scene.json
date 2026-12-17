@@ -5,7 +5,137 @@
       "id": 1,
       "parent": 0,
       "components": {
-        "Platformer.LevelDef": { "Map": "level2.tmj", "Number": 2, "Next": "", "Sky": "#F2A65AFF" }
+        "Platformer.LevelDef": { "Number": 2, "Next": "", "Sky": "#F2A65AFF" },
+        "Yeti.Name": { "Value": "level2" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.tilemap-2d": { "TileSet": "tiles.tileset.data.json", "CellSize": [16, 16], "Layers": [{ "Name": "decor", "Hidden": false, "Locked": false, "Collision": false, "Opacity": 1, "Offset": [0, 0], "ZIndex": 0, "Tiles": { "size": [60, 17], "rows": ["", "", ".*17 7*3 .*22 7*2", ".*4 7*2 .*46 7*2", ".*30 7*2", "", "", "", "", "", "", "", "", "", ".*3 4 .*2 5 .*9 5 .*7 4 .*16 4 .*6 4 .*5 5", "", ""] } }, { "Name": "solid", "Hidden": false, "Locked": false, "Collision": true, "Opacity": 1, "Offset": [0, 0], "ZIndex": 0, "Tiles": { "size": [60, 17], "rows": ["", "", "", ".*59 2", ".*59 2", ".*59 2", ".*59 2", ".*59 2", ".*41 3*4 .*14 2", "2 .*24 3*5 .*29 2", "2 .*58 2", "2 .*35 3*5 .*18 2", "2 .*5 3*4 .*10 3*5 .*31 2*4", "2 .*32 0*3 .*20 2*4", "2 .*32 1*3 .*20 2*4", "0*12 .*3 0*13 .*3 0*14 .*3 0*12", "1*12 .*3 1*13 .*3 1*14 .*3 1*12"] } }] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.DrawOrder": { "Layer": 2, "Order": 0 },
+        "Yeti.Name": { "Value": "foreground" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.tilemap-2d": { "TileSet": "tiles.tileset.data.json", "CellSize": [16, 16], "Layers": [{ "Name": "foreground", "Hidden": false, "Locked": false, "Collision": false, "Opacity": 1, "Offset": [0, 0], "ZIndex": 0, "Tiles": { "size": [60, 17], "rows": ["", "", "", "", "", "", "", "", "", "", "", "", "", "", ".*9 6 .*13 6 .*8 6 .*7 6 .*9 6", "", ""] } }] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [120, 176], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [216, 200], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [360, 176], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [432, 128], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [472, 200], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [600, 160], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [680, 112], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [744, 200], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [800, 224], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Transforms.Transform2D": { "Position": [856, 224], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "coin.prefab.json" }
+      }
+    },
+    {
+      "id": 13,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Torch" },
+        "Yeti.Transforms.Transform2D": { "Position": [544, 200], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "torch.prefab.json" }
+      }
+    },
+    {
+      "id": 14,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Goal" },
+        "Yeti.Transforms.Transform2D": { "Position": [880, 224], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "goal.prefab.json" }
+      }
+    },
+    {
+      "id": 15,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Player" },
+        "Yeti.Transforms.Transform2D": { "Position": [56, 152], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scene-link": { "Scene": "player.prefab.json" }
       }
     }
   ]

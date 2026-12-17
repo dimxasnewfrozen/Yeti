@@ -218,8 +218,18 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     }
 
     private static void DrawTile(Texture2D texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
-        int x, int y, Vector2 cell)
+        int x, int y, Vector2 cell) =>
+        DrawTile(texture, source, tile.FlipH, tile.FlipV, tile.FlipD, tileOffset, item.Position, item.Scale, item.Tint, x, y, cell);
+
+    /// <summary>
+    /// Draws one tile at layer cell (<paramref name="x"/>, <paramref name="y"/>) the way Tiled places it. Shared with
+    /// <see cref="TileMap2DKind"/>, so Yeti-native maps draw exactly like Tiled layers.
+    /// </summary>
+    internal static void DrawTile(Texture2D texture, Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+        Vector2 position, Vector2 scale, RlColor tint, int x, int y, Vector2 cell)
     {
+        var tile = (FlipH: flipH, FlipV: flipV, FlipD: flipD);
+        var item = (Position: position, Scale: scale, Tint: tint);
         // Layer-local placement, as Tiled does it: the drawn footprint's bottom-left on the bottom-left of the cell,
         // plus the tileset offset. A diagonal flip transposes the image, so its footprint is h x w, not w x h.
         var w = source.Width;

@@ -1,6 +1,6 @@
 # Platformer sample
 
-A small complete side-scroller. It started as the showcase for M2 (a Tiled map, 2D physics, sprites and animation, a following camera) and M4 (assets, prefabs, hot reload), and now shows M7's game essentials: a main menu, two levels switched with scene fades, music and sound effects on audio buses, a spatial sound, a pause menu, settings, save/continue, and tweens, timers and coroutines for polish.
+A small complete side-scroller. It started as the showcase for M2 (a Tiled map, 2D physics, sprites and animation, a following camera) and M4 (assets, prefabs, hot reload), and now shows M7's game essentials: a main menu, two levels switched with scene fades, music and sound effects on audio buses, a spatial sound, a pause menu, settings, save/continue, and tweens, timers and coroutines for polish. Since M12 its levels are **editor-authored** (D-043): each level is a scene holding a `TileMap2D` and linked prefab instances, edited in the Yeti editor, with no level-building code.
 
 ## Run
 
@@ -9,6 +9,7 @@ dotnet run --project samples/Platformer.Client                    # play
 dotnet run --project samples/Platformer.Server -- --ticks 300     # headless level 1: logs tick, coins and player position
 (cd samples/Platformer.Client && dotnet run -- --smoke 3)        # writes platformer-smoke.png (the main menu) and exits
 dotnet run --project samples/Platformer.Client -- --editor        # Debug: start in the editor
+(cd samples/Platformer.Client && dotnet run -- --editor --open level1.scene.json)  # Debug: edit level 1
 ```
 
 Hidden checks, run from `samples/Platformer.Client` (they keep saves and settings in a temp folder, not yours):
@@ -51,13 +52,25 @@ Both live in the per-user data folder, `%APPDATA%\Platformer` on Windows and `~/
 
 ## How it is put together
 
-- **Scenes:** a level is a tiny scene, `level1.scene.json`, holding one `LevelDef` (its map asset, number, next level, sky color). When `SceneManager` switches it in, the shared `LevelBuilderSystem` builds the map, colliders, coins, goal and player. Everything it builds is a root, so the next Single load deletes it again. The camera and the UI canvases are tagged `Persistent` and survive every switch; the score, player name and current level live in resources and in `GameFlow`, so the player and HUD are rebuilt or refilled per level.
-- **Server:** `Platformer.Server` adds only `PlatformerPlugin` and loads `level1.scene.json` at startup. It has no UI, audio or menus; client-only components in scene files are skipped.
+- **Levels are scenes made in the editor.** `level1.scene.json` holds:
+  - the level's root: a `TileMap2D` (layers `decor` and `solid`; `solid` is a **collision layer**, so Yeti.Physics2D builds its merged static boxes) and the `LevelDef` (number, next level, sky color), editable in the inspector;
+  - a child `TileMap2D` with the `foreground` layer on draw layer 2, so it draws over the player (layer 1);
+  - **linked instances** (`SceneLink`) of the prefabs, at the positions of the old Tiled objects: the player, the coins, the goal, the plank and the torch. A linked instance is saved as a reference: change a prefab and every placed copy follows.
+- **Prefabs** (`*.prefab.json`) hold both the gameplay parts and the client's visuals: the player's `Sprite`, the coin's bobbing circle, the goal's flag, the plank's board, the torch's flame and its looping spatial `AudioSource`. A server doesn't have the client's types, so it skips those components when it loads the scenes (it logs each skipped type name once).
+- **Scripts** (`LevelScripts.cs`, in the shared project) carry the per-entity behaviour inside the prefabs. Physics raises trigger events on an entity's scripts right after each step (`IScriptHandler<TriggerEnter2D>`):
+  - `CoinPickup` counts the coin and removes its instance;
+  - `GoalTrigger` completes the level once;
+  - `PlankHinge` pins the plank's world hinge (a `Joint2D` with no body B) under the board, wherever the instance was placed.
+- **Systems** stay where they fit better: player movement (`PlayerMovementSystem`, fixed step, deterministic for prediction) and the fall respawn. `LevelStartSystem` only reads a level when `SceneManager` switches it in: it fills `Level` (bounds from the tile map, the player and its spawn point) and `Score` (the coin count) and raises `LevelStarted`. The player is the content of its linked instance, so code that needs its world position or teleports it goes through `WorldSpace`.
+- **Switching:** every root of a level scene carries `SceneMember`, so the next Single load deletes the whole level. The camera and the UI canvases are tagged `Persistent` and survive every switch; the score, player name and current level live in resources and in `GameFlow`.
+- **Server:** `Platformer.Server` adds only `PlatformerPlugin` and loads `level1.scene.json` at startup. It has no UI, audio or menus, and runs the same scripts and physics.
 - **Gameplay events:** the shared code raises `GameEvents` (jumped, landed, coin, goal, level started) from the fixed step; the client hangs sounds, effects and the game flow on them.
 
 ## Editor (Debug builds)
 
 Press F2, or start with `--editor`, to open the in-game editor (`EditorPlugin`). The game pauses and shows the hierarchy and stats (left), the inspector and asset browser (right; the player is selected once a level starts) and a toolbar.
+
+**Editing a level.** Start with `dotnet run -- --editor --open level1.scene.json` from this folder (or type the path in the toolbar's Open box). The hierarchy lists the level's map and its linked instances (`[link]`). Move a coin with the gizmo, drag `coin.prefab.json` from the Assets panel into the view to place another, paint tiles with the Tiles panel, edit the `LevelDef` in the inspector, then Save: only the changed lines of the scene file change. Opening a prefab (`coin.prefab.json`) edits it, and every instance follows when it is saved. The editor works on the copies in `bin/Debug/net10.0/assets`; copy the files you changed back into this folder's `assets/` to keep them.
 
 - **View:** the scene is drawn through an editor camera. Middle- or right-drag pans, the wheel zooms, F frames the selection. Game input is off while editing.
 - **Select and edit:** left-click an entity in the scene or the hierarchy. W/E/R switch the move/rotate/scale gizmo; hold Ctrl to snap. Edit any component in the inspector; drag a file from the Assets panel onto an asset field. Drag entities in the hierarchy to reparent them (hold Alt to keep the local transform instead of the world one).
@@ -70,36 +83,43 @@ Stop recreates every entity, so the camera finds the player by query rather than
 
 | Path | What |
 |---|---|
-| `../Platformer.Shared/` | Gameplay, which runs on both client and server: building a level when its scene loads, player movement, coins, the goal, respawn, `GameEvents` |
+| `../Platformer.Shared/` | Gameplay, which runs on both client and server: starting a level when its scene loads, player movement and respawn (systems), the coin, goal and plank scripts, `GameEvents` |
 | `Program.cs` | Client setup: input bindings, plugins, settings, the persistent camera |
 | `GameFlow.cs`, `Ui.cs` | Menus, HUD, pause, levels, saves; UI built from entities |
 | `GameAudio.cs`, `GameSettings.cs` | Sounds, music and buses; the settings and how they are applied |
-| `Presentation.cs` | Sprites, coin bobbing and pops, the goal flag, torches, the camera |
+| `Presentation.cs` | The player's animation, coin bobbing and pops, torch flicker, the camera |
 | `Smoke.cs` | The hidden `--smoke-*` checks |
+| `TiledLevelImport.cs` | The hidden `--import-tiled` flag: regenerates the level scenes from the Tiled maps |
 | `../Platformer.Server/` | Headless server with the same gameplay, on level 1 |
-| `assets/level1.tmj`, `assets/level2.tmj`, `assets/tiles.tsj` | The maps and their tileset |
-| `assets/level1.scene.json`, `assets/level2.scene.json` | The level scenes (one `LevelDef` each). Platformer.Shared copies these and the maps to the output, so the server gets them too |
+| `assets/level1.scene.json`, `assets/level2.scene.json` | The level scenes: tile maps, `LevelDef`, linked prefab instances |
+| `assets/player.prefab.json`, `coin`, `goal`, `plank`, `torch` | The prefabs. Platformer.Shared copies them, the level scenes and the tileset to the output, so the server gets them too |
+| `assets/tiles.tileset.data.json` | The `TileSet` data asset (image, tile size; every tile solid on a collision layer) |
+| `assets/level1.tmj`, `assets/level2.tmj`, `assets/tiles.tsj` | The original Tiled maps: the import source for `--import-tiled`, not used at run time |
 | `assets/menu.scene.json` | The menu backdrop (client only) |
-| `assets/coin.scene.json` | The coin prefab: a static trigger with the `Coin` tag, plus a visual child (`CircleShape`, `CoinBob`). One copy is spawned under each `coin` object with `Scenes.Spawn`. The server skips the client-only components |
 | `assets/*.png`, `assets/*.wav` | Art, sound effects and the two music loops (mono 22 kHz; music 8-bit, about 400 KB each), all made by `art-src/generate.py` (Python stdlib only). Re-run it after you edit the script |
 
-## Editing the map in Tiled
+## Tiled maps: the import source
 
-Open `assets/level1.tmj` or `level2.tmj` in [Tiled](https://www.mapeditor.org/) 1.10 or later. Keep the layer and object names, because the code looks them up by name:
+The levels started as Tiled maps, and the `.tmj` files are kept as the import source. Editing a level in the editor is the normal workflow now; Tiled is the alternative for reworking a map wholesale. After editing `assets/level1.tmj` or `level2.tmj` in [Tiled](https://www.mapeditor.org/) 1.10 or later, run this from this folder:
+
+```sh
+dotnet run -- --import-tiled
+```
+
+It regenerates `assets/level1.scene.json` and `level2.scene.json` (through `TiledImport`, the same converter as the editor's Tiles panel "Import Tiled Map") and exits. **It overwrites the scenes**, so editor changes to them are lost; it reuses `tiles.tileset.data.json` as it is. What it expects in the map:
 
 - **decor**: tiles drawn behind everything, with no collision.
-- **solid**: every tile on this layer collides. Neighbouring tiles are merged into a few static boxes (`TileMap.BuildCollisionRects`).
-- **foreground**: tiles drawn in front of the player, with no collision.
-- **objects**:
-  - one point named `spawn`, which is where the player starts and respawns after falling off the map;
-  - points of class `coin`, as many as you like;
-  - one point named `goal`, the exit (a flag on the client);
-  - points of class `torch`, each a flame with a looping spatial sound (client only).
+- **solid**: the collision layer; every tile on it collides, merged into a few static boxes.
+- **foreground**: tiles drawn in front of the player, with no collision (moved into its own child map on draw layer 2).
+- **objects**, each becoming a linked prefab instance at its position:
+  - one point named `spawn`: the player (`player.prefab.json`), which also respawns there after falling off the map;
+  - points of class `coin`, `torch` or `plank`: `coin.prefab.json`, `torch.prefab.json`, `plank.prefab.json`;
+  - one point named `goal`: `goal.prefab.json`.
 
-Save the map and `dotnet run` the game again; the build copies the updated map into the output. The tileset (`tiles.tsj`) has 8 tiles, in this order: grass, dirt, brick, plank, bush, flower, grass tuft, cloud.
+The level number, next level and sky color are set in `TiledLevelImport.cs`. The tileset (`tiles.tsj`) has 8 tiles, in this order: grass, dirt, brick, plank, bush, flower, grass tuft, cloud.
 
 ## Assets, prefabs and hot reload
 
-Asset paths in the code are relative (`"level1.scene.json"`, `"player.png"`, `"coin.scene.json"`). They resolve against `AssetServer.Root`, which is `<bin>/assets` by default; the build copies the files there.
+Asset paths are relative (`"level1.scene.json"` in the code, `"player.png"` and `"coin.prefab.json"` in the scene files). They resolve against `AssetServer.Root`, which is `<bin>/assets` by default; the build copies the files there.
 
-In Debug builds, hot reload watches that folder. Run the game, then edit and save `bin/Debug/net10.0/assets/tiles.png` or `player.png`: the new pixels swap in under the same handle, and the console logs `Hot reloaded ...`. Edits to the files in this source folder reach the game only after a rebuild. A changed `coin.scene.json` reloads too, but only affects later spawns.
+In Debug builds, hot reload watches that folder. Run the game, then edit and save `bin/Debug/net10.0/assets/tiles.png` or `player.png`: the new pixels swap in under the same handle, and the console logs `Hot reloaded ...`. Edits to the files in this source folder reach the game only after a rebuild. A changed prefab reloads too: its linked instances in the running level are replaced with the new version (runtime state inside them, such as the player's position, starts over).

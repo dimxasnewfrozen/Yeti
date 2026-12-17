@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless: the gameplay without a window or graphics. Runs on Windows and Linux. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../YetiGame.Shared/YetiGame.Shared.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Scenes are data: the server loads them too and skips the client-only components. -->
+    <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

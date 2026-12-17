@@ -1,14 +1,28 @@
 using ImGuiNET;
+using Microsoft.Extensions.Logging;
 using Yeti.Assets;
 
 namespace Yeti.Editor;
 
 /// <summary>
-/// The files under <see cref="AssetServer.Root"/> (as <see cref="AssetServer.Files"/> lists them) as a folder tree, with a filter. Rescanned on Refresh, after a hot
-/// reload event or a scene save; never per frame. Drag a file onto an asset field in the inspector to assign it, or a
-/// scene, prefab or (2D) texture into the viewport to place it (<see cref="Placement"/>); double-click a scene to open it.
+/// The files under <see cref="AssetServer.Root"/> (as <see cref="AssetServer.Files"/> lists them) as a folder tree, with
+/// a filter. Rescanned on Refresh, after a hot reload event or a scene save; never per frame.
 /// </summary>
-internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
+/// <remarks>
+/// <list type="bullet">
+/// <item>Click a file to inspect it (data assets are edited there; other files get a preview). Double-click a scene to
+/// open it.</item>
+/// <item>Drag a file onto an asset field in the inspector to assign it, or a scene, prefab or (2D) texture into the
+/// viewport to place it (<see cref="Placement"/>). Drag a file or folder onto a folder to move it.</item>
+/// <item>Right-click: Rename, and Create Data Asset (also a toolbar button), which lists the game's
+/// <see cref="DataAssetAttribute"/> types.</item>
+/// <item><b>Safe renames and moves (D-043):</b> references in scenes, prefabs and data assets are rewritten first
+/// (<see cref="AssetReferences.Rewrite(AssetServer, string, string, IEnumerable{string})"/>), then the file is moved.
+/// An existing file is never overwritten. Warnings (files that couldn't be checked) are shown. If the open scene
+/// changed, it is opened again from disk, so its handles use the new path (unsaved changes are asked about first).</item>
+/// </list>
+/// </remarks>
+internal sealed class AssetBrowser
 {
     public const string Window = "Assets", Payload = "YETI_ASSET";
 
@@ -24,22 +38,58 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
 
     private sealed record FileEntry(string Name, string Path, string Kind);
 
+    private readonly App _app;
+    private readonly AssetServer _assets;
+    private readonly EditorState _state;
+    private readonly Action<string> _openScene;
+    private readonly ILogger _log;
+    private readonly TypePicker _dataPicker;
     private Folder? _root;
     private readonly List<FileEntry> _all = [];
     private bool _dirty = true;
     private string _filter = "";
     private string? _error;
+    private bool _draggingFolder;
+
+    // dialogs
+    private string? _renameFrom;
+    private string _renameTo = "";
+    private bool _openRename, _openCreate, _openWarnings, _openDataPicker;
+    private Type? _createType;
+    private string _createPath = "";
+    private string _dialogError = "";
+    private IReadOnlyList<string> _warnings = [];
+    private string _warningsTitle = "";
+    private List<TypePicker.Item>? _dataItems;
+    private int _dataAssemblies = -1;
+    private string _currentFolder = "";
+
+    public AssetBrowser(App app, EditorState state, Action<string> openScene, EditorPreferences prefs)
+    {
+        _app = app;
+        _assets = app.Resources.Get<AssetServer>();
+        _state = state;
+        _openScene = openScene;
+        _log = app.CreateLogger<AssetBrowser>();
+        _dataPicker = new TypePicker("create-data", "data-assets", prefs, state.Config.RecentTypeCount);
+    }
 
     public void MarkDirty() => _dirty = true;
 
+    /// <summary>The last rename or move's warnings (for the dialog and test support).</summary>
+    internal IReadOnlyList<string> LastWarnings => _warnings;
+
     public void Draw()
     {
-        foreach (var e in assets.Events)
+        foreach (var e in _assets.Events)
             if (e.Kind == AssetEventKind.Reloaded) _dirty = true;
 
         if (ImGui.Begin(Window))
         {
             if (ImGui.Button("Refresh")) _dirty = true;
+            ImGui.SameLine();
+            if (ImGui.Button("Create Data Asset...")) _openDataPicker = true;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("A new .data.json file of one of the game's [DataAsset] types, in the selected folder.");
             ImGui.SameLine();
             ImGui.SetNextItemWidth(-1);
             ImGui.InputTextWithHint("##filter", "Filter files", ref _filter, 64);
@@ -54,43 +104,358 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
                         foreach (var file in _all)
                             if (file.Path.Contains(_filter, StringComparison.OrdinalIgnoreCase) || file.Kind.Contains(_filter, StringComparison.OrdinalIgnoreCase))
                                 DrawFile(file, file.Path);
+                    // Empty space: the root folder as a drop target, and its menu.
+                    var avail = ImGui.GetContentRegionAvail();
+                    ImGui.InvisibleButton("##root", new System.Numerics.Vector2(Math.Max(avail.X, 1), Math.Max(avail.Y, UiScaling.Px(24))));
+                    FolderDropTarget("");
+                    if (ImGui.BeginPopupContextItem("##root-menu"))
+                    {
+                        _currentFolder = "";
+                        if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
+                        ImGui.EndPopup();
+                    }
                 }
                 ImGui.EndChild();
             }
+            DrawDialogs();
         }
         ImGui.End();
-        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.IsMouseReleased(ImGuiMouseButton.Left)) DraggedPath = null;
+        if (!ImGui.IsMouseDown(ImGuiMouseButton.Left) && !ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+        {
+            DraggedPath = null;
+            _draggingFolder = false;
+        }
     }
 
     private void DrawFolder(Folder folder, bool isRoot)
     {
-        if (!isRoot && !ImGui.TreeNodeEx(folder.Name + "/", ImGuiTreeNodeFlags.SpanAvailWidth)) return;
-        foreach (var sub in folder.Folders) DrawFolder(sub, false);
+        if (!isRoot)
+        {
+            var open = ImGui.TreeNodeEx(folder.Name + "/", ImGuiTreeNodeFlags.SpanAvailWidth);
+            if (ImGui.IsItemClicked()) _currentFolder = folder.Path;
+            if (ImGui.BeginDragDropSource())
+            {
+                DraggedPath = folder.Path;
+                _draggingFolder = true;
+                ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
+                ImGui.TextUnformatted(folder.Path + "/");
+                ImGui.EndDragDropSource();
+            }
+            FolderDropTarget(folder.Path);
+            if (ImGui.BeginPopupContextItem("##folder-menu"))
+            {
+                _currentFolder = folder.Path;
+                if (ImGui.MenuItem("Rename...")) BeginRename(folder.Path);
+                if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
+                ImGui.EndPopup();
+            }
+            if (!open) return;
+        }
+        foreach (var sub in folder.Folders)
+        {
+            ImGui.PushID(sub.Name);
+            DrawFolder(sub, false);
+            ImGui.PopID();
+        }
         foreach (var file in folder.Files) DrawFile(file, file.Name);
         if (!isRoot) ImGui.TreePop();
+    }
+
+    /// <summary>Dropping a dragged file or folder onto a folder moves it there (with reference rewriting).</summary>
+    private unsafe void FolderDropTarget(string folder)
+    {
+        if (!ImGui.BeginDragDropTarget()) return;
+        if (ImGui.AcceptDragDropPayload(Payload).NativePtr != null && DraggedPath is { } dragged)
+        {
+            var name = dragged.TrimEnd('/');
+            name = name[(name.LastIndexOf('/') + 1)..];
+            var target = folder.Length == 0 ? name : folder + "/" + name;
+            if (!string.Equals(target, dragged, StringComparison.OrdinalIgnoreCase)
+                && !(_draggingFolder && (folder + "/").StartsWith(dragged + "/", StringComparison.OrdinalIgnoreCase)))
+                RequestMove(dragged, target);
+        }
+        ImGui.EndDragDropTarget();
     }
 
     private void DrawFile(FileEntry file, string label)
     {
         ImGui.PushID(file.Path);
-        ImGui.TreeNodeEx(label, ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.SpanAvailWidth);
+        var selected = string.Equals(_state.SelectedAsset, file.Path, StringComparison.Ordinal);
+        var flags = ImGuiTreeNodeFlags.Leaf | ImGuiTreeNodeFlags.NoTreePushOnOpen | ImGuiTreeNodeFlags.SpanAvailWidth;
+        if (selected) flags |= ImGuiTreeNodeFlags.Selected;
+        ImGui.TreeNodeEx(label, flags);
+        if (ImGui.IsItemClicked())
+        {
+            _state.SelectedAsset = file.Path;
+            var slash = file.Path.LastIndexOf('/');
+            _currentFolder = slash < 0 ? "" : file.Path[..slash];
+        }
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(file.Kind == "Scene" ? $"{file.Path}  (double-click to open; drag into the view to place)"
                 : file.Kind == "Prefab" ? $"{file.Path}  (drag into the view to place)" : file.Path);
-            if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && file.Kind == "Scene") openScene(file.Path);
+            if (ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left) && file.Kind == "Scene")
+                _state.ConfirmUnsaved("open " + file.Path, () => _openScene(file.Path));
         }
         if (ImGui.BeginDragDropSource())
         {
             DraggedPath = file.Path;
+            _draggingFolder = false;
             ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
             ImGui.TextUnformatted(file.Path);
             ImGui.EndDragDropSource();
+        }
+        if (ImGui.BeginPopupContextItem("##file-menu"))
+        {
+            var slash = file.Path.LastIndexOf('/');
+            _currentFolder = slash < 0 ? "" : file.Path[..slash];
+            if (ImGui.MenuItem("Rename...")) BeginRename(file.Path);
+            if (ImGui.MenuItem("Create Data Asset...")) _openDataPicker = true;
+            if (file.Kind == "Scene" && ImGui.MenuItem("Open Scene")) _state.ConfirmUnsaved("open " + file.Path, () => _openScene(file.Path));
+            ImGui.EndPopup();
         }
         ImGui.SameLine();
         Ui.Dim(file.Kind);
         ImGui.PopID();
     }
+
+    // ---------------------------------------------------------------- dialogs
+
+    private void BeginRename(string path)
+    {
+        _renameFrom = path;
+        _renameTo = path;
+        _dialogError = "";
+        _openRename = true;
+    }
+
+    private void DrawDialogs()
+    {
+        if (_openRename) { _openRename = false; ImGui.OpenPopup("Rename Asset"); }
+        if (_openCreate) { _openCreate = false; ImGui.OpenPopup("New Data Asset"); }
+        if (_openWarnings) { _openWarnings = false; ImGui.OpenPopup("Rename Warnings"); }
+        if (_openDataPicker) { _openDataPicker = false; _dataPicker.Open(); }
+
+        if (_dataPicker.Draw(DataItems(), null, DataItems().Count == 0 ? "No [DataAsset] types are loaded." : "[DataAsset] types, by namespace") is { } type)
+        {
+            _createType = type;
+            var folder = _currentFolder.Length > 0 ? _currentFolder + "/" : "";
+            _createPath = $"{folder}{type.Name}.data.json";
+            _dialogError = "";
+            _openCreate = true;
+        }
+
+        if (ImGui.BeginPopupModal("Rename Asset", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted($"Rename or move {_renameFrom}");
+            Ui.Dim("References in scenes, prefabs and data assets are updated first.");
+            ImGui.SetNextItemWidth(UiScaling.Px(380));
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            var enter = ImGui.InputText("##to", ref _renameTo, 260, ImGuiInputTextFlags.EnterReturnsTrue);
+            if (_dialogError.Length > 0) ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.4f, 1f), _dialogError);
+            if (ImGui.Button("Rename") || enter)
+            {
+                var to = _renameTo.Trim().Replace('\\', '/');
+                if (_renameFrom != null && CheckMove(_renameFrom, to) is { } why) _dialogError = why;
+                else
+                {
+                    ImGui.CloseCurrentPopup();
+                    if (_renameFrom != null) RequestMove(_renameFrom, to);
+                }
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+
+        if (ImGui.BeginPopupModal("New Data Asset", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted($"New {_createType?.FullName}");
+            ImGui.SetNextItemWidth(UiScaling.Px(380));
+            if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
+            var enter = ImGui.InputText("Path", ref _createPath, 260, ImGuiInputTextFlags.EnterReturnsTrue);
+            if (_dialogError.Length > 0) ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.4f, 1f), _dialogError);
+            if (ImGui.Button("Create") || enter)
+            {
+                string? error = "Pick a type.";
+                if (_createType != null && CreateDataAsset(_createType, _createPath.Trim(), out error)) ImGui.CloseCurrentPopup();
+                else _dialogError = error ?? "";
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel")) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+
+        if (ImGui.BeginPopupModal("Rename Warnings", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted(_warningsTitle);
+            Ui.Dim("Some references couldn't be checked:");
+            if (ImGui.BeginChild("list", new System.Numerics.Vector2(UiScaling.Px(560), UiScaling.Px(200)), ImGuiChildFlags.Borders))
+                foreach (var w in _warnings) ImGui.TextWrapped(w.Replace("%", "%%"));
+            ImGui.EndChild();
+            if (ImGui.Button("OK")) ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+        }
+    }
+
+    private IReadOnlyList<TypePicker.Item> DataItems()
+    {
+        var count = AppDomain.CurrentDomain.GetAssemblies().Length;
+        if (_dataItems != null && count == _dataAssemblies) return _dataItems;
+        _dataAssemblies = count;
+        _dataItems = [];
+        foreach (var type in GameTypes.FindDataAssets())
+            _dataItems.Add(new TypePicker.Item(type, type.Name, TypePicker.GroupOf(type), $"{type.FullName}\nfile type name: {GameTypes.NameOf(type)}"));
+        return _dataItems;
+    }
+
+    /// <summary>
+    /// Creates a data asset file of <paramref name="type"/> with its defaults at <paramref name="path"/> and selects it.
+    /// Refuses to overwrite a file.
+    /// </summary>
+    internal bool CreateDataAsset(Type type, string path, out string? error)
+    {
+        error = null;
+        if (!_app.Resources.TryGet<DataAssets>(out var data)) { error = "No DataAssets resource."; return false; }
+        if (path.Length == 0) { error = "Give it a path."; return false; }
+        if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) path += ".data.json";
+        if (File.Exists(Path.Combine(_assets.Root, path))) { error = $"{path} already exists."; return false; }
+        try
+        {
+            var id = data.Create(type, path);
+            _assets.Release(id); // the inspector holds its own reference while it shows the file
+        }
+        catch (Exception e) { error = e.Message; return false; }
+        _dirty = true;
+        _state.SelectedAsset = path.Replace('\\', '/');
+        Status($"Created {path}");
+        _log.LogInformation("Editor: created data asset {Path} ({Type})", path, type.FullName);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- rename and move
+
+    /// <summary>Why <paramref name="from"/> can't move to <paramref name="to"/>, or null if it can.</summary>
+    internal string? CheckMove(string from, string to)
+    {
+        if (to.Length == 0) return "Give it a name.";
+        if (string.Equals(from, to, StringComparison.Ordinal)) return "That's its current name.";
+        if (_state.IsPlaying) return "Stop first: renames rewrite scene files.";
+        // Reject traversal segments only: "a..b.png" is a legal name.
+        if (Path.IsPathRooted(to) || to.Split('/', '\\').Any(part => part is ".." or ".")) return "Stay inside the asset folder.";
+        var source = Path.Combine(_assets.Root, from);
+        var target = Path.Combine(_assets.Root, to);
+        if (!File.Exists(source) && !Directory.Exists(source)) return $"{from} doesn't exist.";
+        // A case-only rename on a case-insensitive file system names the same file: allow it.
+        var sameFile = string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase) && AssetServer.FilePathsIgnoreCase;
+        if (!sameFile && (File.Exists(target) || Directory.Exists(target))) return $"{to} already exists; nothing is overwritten.";
+        // An asset in use still cached under the new path would make the re-key fail after the files changed: ask first.
+        return _assets.CheckRename(from, to);
+    }
+
+    /// <summary>
+    /// Renames or moves <paramref name="from"/> to <paramref name="to"/> (paths relative to the asset root). The open
+    /// scene stays as it is in memory, unsaved changes included: its asset handles follow the rename
+    /// (<see cref="AssetServer.Rename"/>).
+    /// </summary>
+    internal void RequestMove(string from, string to)
+    {
+        if (CheckMove(from, to) is { } why)
+        {
+            Status(why);
+            return;
+        }
+        Move(from, to);
+    }
+
+    /// <summary>
+    /// The rename itself: rewrite references, move the file, re-key loaded assets (<see cref="AssetServer.Rename"/>) so
+    /// the open world's handles name the new path. Returns the result, or null on failure.
+    /// </summary>
+    internal AssetRewriteResult? Move(string from, string to)
+    {
+        if (CheckMove(from, to) is { } why) { Status(why); return null; }
+        var source = Path.Combine(_assets.Root, from);
+        var target = Path.Combine(_assets.Root, to);
+        AssetRewriteResult result;
+        try
+        {
+            result = AssetReferences.Rewrite(_assets, from, to, AssetReferences.FindFiles(_assets.Root));
+        }
+        catch (Exception e)
+        {
+            Status("Rename stopped: " + e.Message);
+            return null;
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
+            if (Directory.Exists(source)) Directory.Move(source, target);
+            else File.Move(source, target);
+        }
+        catch (Exception e)
+        {
+            // Put the references back: the file is where it was.
+            var undo = AssetReferences.Rewrite(_assets, to, from, result.ChangedFiles);
+            Status($"Rename failed ({e.Message}); {undo.References} reference(s) restored.");
+            _log.LogError("Editor: rename of {From} to {To} failed: {Message}", from, to, e.Message);
+            return null;
+        }
+        _dirty = true;
+        var message = $"Renamed {from} to {to}: {result.References} reference(s) in {result.ChangedFiles.Count} file(s) updated";
+        Status(message + (result.Warnings.Count > 0 ? $"; {result.Warnings.Count} warning(s)" : ""));
+        _log.LogInformation("Editor: {Message}", message);
+        foreach (var w in result.Warnings) _log.LogWarning("Editor: rename: {Warning}", w);
+
+        // Selection and the open scene follow.
+        if (_state.SelectedAsset is { } sel && (sel == from || sel.StartsWith(from + "/", StringComparison.Ordinal)))
+            _state.SelectedAsset = to + sel[from.Length..];
+        var scenePath = _state.ScenePath.Replace('\\', '/');
+        var sceneMoved = scenePath == from || scenePath.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase);
+        if (sceneMoved) _state.ScenePath = to + scenePath[from.Length..];
+        try
+        {
+            // Loaded assets keep their ids under the new path, so the open world (unsaved edits included) already
+            // matches the rewritten files and saves the new path; no reopen. CheckMove ruled out conflicts, and unused
+            // assets cached under the new path are evicted.
+            _assets.Rename(from, to);
+        }
+        catch (InvalidOperationException e)
+        {
+            // Never reopen here: that would discard unsaved edits without asking. The world keeps the old handles.
+            _log.LogError("Editor: rename: {Message}; the open scene keeps its old asset paths, save or reopen it to pick up the rename", e.Message);
+            Status("Renamed, but " + e.Message);
+        }
+        if (!_assets.HotReload)
+        {
+            // Linked instances and data follow the rewritten files. Files inside a moved folder now live at the new path.
+            var fromFull = AssetServer.ToKey(Path.GetFullPath(source)).TrimEnd('/');
+            var toFull = AssetServer.ToKey(Path.GetFullPath(target)).TrimEnd('/');
+            var comparison = AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            foreach (var f in result.ChangedFiles)
+            {
+                var key = AssetServer.ToKey(f);
+                if (string.Equals(key, fromFull, comparison)) key = toFull;
+                else if (key.StartsWith(fromFull + "/", comparison)) key = toFull + key[fromFull.Length..];
+                _assets.ReloadFile(key);
+            }
+        }
+        if (result.Warnings.Count > 0)
+        {
+            _warnings = result.Warnings;
+            _warningsTitle = message;
+            _openWarnings = true;
+        }
+        else _warnings = [];
+        return result;
+    }
+
+    private void Status(string message)
+    {
+        if (_state.Ui is { } ui) ui.Context.Status = message;
+    }
+
+    // ---------------------------------------------------------------- scan
 
     /// <summary>
     /// Lists the files through <see cref="AssetServer.Files"/>, so zip archives and layered providers show what the game
@@ -102,12 +467,12 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
         _all.Clear();
         _error = null;
         _root = null;
-        var root = AssetServer.ToKey(Path.GetFullPath(assets.Root)).TrimEnd('/') + "/";
+        var root = AssetServer.ToKey(Path.GetFullPath(_assets.Root)).TrimEnd('/') + "/";
         var comparison = AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var relativePaths = new List<string>();
         try
         {
-            foreach (var path in assets.Files.EnumerateFiles(assets.Root, recursive: true))
+            foreach (var path in _assets.Files.EnumerateFiles(_assets.Root, recursive: true))
             {
                 var key = path.Replace('\\', '/'); // providers return absolute forward-slash paths
                 if (key.StartsWith(root, comparison) && key.Length > root.Length) relativePaths.Add(key[root.Length..]);
@@ -116,7 +481,7 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { _error = e.Message; return; }
         if (relativePaths.Count == 0)
         {
-            _error = $"No asset files under {assets.Root}.";
+            _error = $"No asset files under {_assets.Root}.";
             return;
         }
         relativePaths.Sort(StringComparer.OrdinalIgnoreCase);
@@ -152,11 +517,13 @@ internal sealed class AssetBrowser(AssetServer assets, Action<string> openScene)
         foreach (var sub in folder.Folders) SortFolders(sub);
     }
 
-    private static string KindOf(string fileName)
+    /// <summary>A short kind label for a file name ("Scene", "Texture", "Data"...).</summary>
+    internal static string KindOf(string fileName)
     {
         var name = fileName.ToLowerInvariant();
         if (name.EndsWith(".prefab.json")) return "Prefab";
         if (name.EndsWith(".scene.json") || name.EndsWith(".scene")) return "Scene";
+        if (name.EndsWith(".data.json")) return "Data";
         return Path.GetExtension(name) switch
         {
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi" => "Texture",

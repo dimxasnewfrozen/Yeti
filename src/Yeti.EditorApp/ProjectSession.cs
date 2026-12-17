@@ -1,0 +1,141 @@
+using Microsoft.Extensions.Logging;
+using System.Numerics;
+using System.Reflection;
+using System.Text.Json;
+using Yeti.Assets;
+using Yeti.Client;
+using Yeti.Editor;
+
+namespace Yeti.EditorApp;
+
+/// <summary>
+/// What survives a reload (D-045): the world (saved as a scene next to this file, SceneSaveOptions.Session, so authored
+/// marks and ids survive), the scene path in the toolbar, whether it had unsaved changes, the editor camera and the
+/// window size. Kept in <c>.yeti/session.json</c> in the project.
+/// </summary>
+internal sealed class SessionState
+{
+    public string? ScenePath { get; set; }
+    public string? WorldScene { get; set; }
+    /// <summary>The scene had unsaved changes: they come back with the world, still marked unsaved.</summary>
+    public bool Dirty { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool Is3D { get; set; }
+    public bool ManualView { get; set; }
+    public bool Init2D { get; set; }
+    public float TargetX { get; set; }
+    public float TargetY { get; set; }
+    public float Zoom { get; set; } = 1;
+    public bool Init3D { get; set; }
+    public float PivotX { get; set; }
+    public float PivotY { get; set; }
+    public float PivotZ { get; set; }
+    public float Yaw { get; set; }
+    public float Pitch { get; set; }
+    public float Distance { get; set; } = 10;
+    /// <summary>When the reload started (UTC ticks), to report how long it took.</summary>
+    public long ReloadStartedUtc { get; set; }
+    public long BuildFinishedUtc { get; set; }
+    /// <summary>--smoke-reload: the entity count before the reload, the type the edit added, and the file it added.</summary>
+    public int SmokeEntities { get; set; }
+    public string? SmokeType { get; set; }
+    public string? SmokeFile { get; set; }
+
+    public static string PathFor(YetiProject project) => Path.Combine(project.StateDirectory, "session.json");
+
+    public static SessionState? Load(YetiProject project)
+    {
+        try
+        {
+            var path = PathFor(project);
+            return File.Exists(path) ? JsonSerializer.Deserialize<SessionState>(File.ReadAllText(path), YetiProject.Json) : null;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Yeti editor: ignoring the reload session: {e.Message}");
+            return null;
+        }
+    }
+
+    public void Save(YetiProject project)
+    {
+        Directory.CreateDirectory(project.StateDirectory);
+        File.WriteAllText(PathFor(project), JsonSerializer.Serialize(this, YetiProject.Json));
+    }
+
+    public void SetCamera(EditorCameraState c)
+    {
+        (Is3D, ManualView, Init2D, TargetX, TargetY, Zoom) = (c.Is3D, c.Manual, c.Init2D, c.Target.X, c.Target.Y, c.Zoom);
+        (Init3D, PivotX, PivotY, PivotZ, Yaw, Pitch, Distance) = (c.Init3D, c.Pivot.X, c.Pivot.Y, c.Pivot.Z, c.Yaw, c.Pitch, c.Distance);
+    }
+
+    public EditorCameraState Camera() =>
+        new(Is3D, ManualView, Init2D, new Vector2(TargetX, TargetY), Zoom, Init3D, new Vector3(PivotX, PivotY, PivotZ), Yaw, Pitch, Distance);
+}
+
+/// <summary>Project mode: one editor process with one game loaded (see <see cref="GameLoader"/>).</summary>
+internal static class ProjectSession
+{
+    public static int Run(EditorOptions options)
+    {
+        var log = new OutputLog();
+        YetiProject project;
+        App app;
+        ProjectHost host;
+        try
+        {
+            project = YetiProject.Load(options.Project!);
+            var dll = options.GameDll ?? BuildNow(project, log);
+            // Before the App: its World creates the ECS store, which fixes the component schema (GameLoader remarks).
+            GameLoader.LoadEngine();
+            var game = GameLoader.Load(dll, log);
+            var plugin = GameLoader.CreatePlugin(game, project.GamePlugin);
+            var session = options.Restore ? SessionState.Load(project) : null;
+            Directory.CreateDirectory(project.StateDirectory);
+
+            app = new App(new AppConfig
+            {
+                Name = project.Name,
+                // The source asset folder: scenes saved in the editor land in the project, not in bin/.
+                Assets = new AssetConfig { Root = project.AssetsPath },
+                ConfigureLogging = b => b.AddProvider(new OutputLoggerProvider(log)),
+            });
+            app.AddPlugin(new ClientPlugin(new WindowConfig
+            {
+                Title = project.Name + " - Yeti Editor",
+                Width = session is { Width: > 0 } ? session.Width : 1600,
+                Height = session is { Height: > 0 } ? session.Height : 900,
+                ScaleWithDpi = session is not { Width: > 0 }, // a restored size is already in physical pixels
+            }));
+            app.AddPlugin(plugin);
+            app.AddPlugin(new EditorPlugin(new EditorConfig
+            {
+                StartInEditMode = true,
+                ScenePath = project.StartupScene ?? "main.scene.json",
+                PreferencesFile = Path.Combine(EditorPaths.UserDirectory, "preferences.json"),
+                Overlay = new DebugOverlayConfig { StartVisible = false, LayoutFile = Path.Combine(project.StateDirectory, "layout.ini") },
+            }));
+            host = new ProjectHost(app, project, options, log, session, game, dll);
+        }
+        catch (Exception e)
+        {
+            var message = e is TargetInvocationException { InnerException: { } inner } ? inner.Message : e.Message;
+            log.Add("Could not open the project: " + message, OutputKind.Error);
+            Supervisor.RequestRelaunch(["--error", "Could not open the project: " + message]);
+            return Environment.ExitCode;
+        }
+        using (host)
+            app.Run();
+        return Environment.ExitCode;
+    }
+
+    /// <summary>Started on the command line without a built DLL: build it first (output to the console).</summary>
+    private static string BuildNow(YetiProject project, OutputLog log)
+    {
+        if (Dotnet.BuildAsync(project.GameplayProjectPath, log).GetAwaiter().GetResult() != 0)
+            throw new InvalidOperationException($"{Path.GetFileName(project.GameplayProject)} doesn't build; see the output.");
+        return Dotnet.TargetPathAsync(project.GameplayProjectPath).GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException("Could not find the gameplay project's output assembly.");
+    }
+}

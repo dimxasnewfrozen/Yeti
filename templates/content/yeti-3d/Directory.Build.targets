@@ -1,0 +1,9 @@
+<Project>
+  <!-- Turns each <YetiReference Include="Yeti.Core" /> into a package or a project reference (YetiSource in Directory.Build.props). -->
+  <ItemGroup Condition="'$(YetiSource)' == ''">
+    <PackageReference Include="@(YetiReference)" Version="$(YetiVersion)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(YetiSource)' != ''">
+    <ProjectReference Include="@(YetiReference->'$(YetiSource)/%(Identity)/%(Identity).csproj')" />
+  </ItemGroup>
+</Project>

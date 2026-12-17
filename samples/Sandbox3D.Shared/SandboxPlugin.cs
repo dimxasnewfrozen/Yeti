@@ -3,6 +3,7 @@ using Yeti;
 using Yeti.Input;
 using Yeti.Physics3D;
 using Yeti.Scenes;
+using Yeti.Scripting;
 using Yeti.Transforms;
 
 namespace Sandbox3D;
@@ -10,7 +11,7 @@ namespace Sandbox3D;
 /// <summary>A dynamic body the sandbox owns: deleted on reset, respawned when it falls off. Palette picks its color.</summary>
 public struct Prop : IComponent { public int Palette; }
 
-/// <summary>Marks the goal zone (a static trigger box).</summary>
+/// <summary>Marks the goal zone (the static trigger box in <c>goal-zone.scene.json</c>).</summary>
 public struct GoalZone : ITag;
 
 /// <summary>How many bodies are inside the goal zone. A resource kept up to date from trigger events.</summary>
@@ -34,6 +35,9 @@ public sealed class SandboxPlugin : IPlugin
     /// <summary>The ball prefab, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
     public const string BallPrefab = "ball.scene.json";
 
+    /// <summary>The goal zone prefab: a static trigger box with a <see cref="GoalZoneCounter"/> script.</summary>
+    public const string GoalZonePrefab = "goal-zone.scene.json";
+
     /// <summary>Where F5 saves the props: the working directory, not the asset root, so saving never triggers a hot reload.</summary>
     public static string SavePath => Path.GetFullPath("sandbox-save.scene.json");
 
@@ -45,7 +49,7 @@ public sealed class SandboxPlugin : IPlugin
         var load = actions.Button("load").Bind(Key.F9);
         var prefabs = app.Resources.Insert(new Prefabs());
         var scenes = app.Resources.Get<Scenes>();
-        var goal = app.Resources.Insert(new GoalCount());
+        app.Resources.Insert(new GoalCount()); // kept by the goal zone prefab's GoalZoneCounter script
         app.AddPlugin(new Physics3DPlugin());
         app.AddPlugin(new ChainPlugin()); // M11: a ball-socket chain, C spawns more (Chain.cs)
         var physics = app.Resources.Get<PhysicsWorld3D>();
@@ -53,14 +57,15 @@ public sealed class SandboxPlugin : IPlugin
 
         app.AddSystem(Phase.FixedUpdate, new ResetSystem(reset, rng), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new SaveLoadSystem(save, load, scenes), SystemOrder.BeforePhysics);
-        app.AddSystem(Phase.FixedUpdate, new GoalCountSystem(goal, app.Resources.Get<CollisionEvents3D>()));
         app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(physics, rng));
         app.OnStartup(a =>
         {
             // The ground's top sits 1 cm below y = 0, so a client's grid on the XZ plane doesn't z-fight with it.
             a.World.CreateEntity(new Transform3D(new Vector3(0, -GroundSize.Y / 2 - 0.01f, 0)), RigidBody3D.Static, Collider3D.Box(GroundSize));
-            a.World.CreateEntity(new Transform3D(GoalCenter), RigidBody3D.Static,
-                Collider3D.Box(GoalSize) with { IsTrigger = true }).AddTag<GoalZone>();
+            // The goal zone is a prefab placed as a linked instance; its script keeps GoalCount. The handle stays loaded,
+            // like the ball's, since a linked instance follows its source scene.
+            var zone = scenes.Spawn(scenes.Load(GoalZonePrefab), a.World, default, SpawnOptions.Linked);
+            zone.Get<Transform3D>().Position = GoalCenter;
             SpawnProps(a.World, rng);
             // Kept loaded for the whole run: the client spawns one per shot, and the loaded prefab is what holds the
             // ball's assets (its mesh) while balls exist (D-022).
@@ -174,16 +179,34 @@ public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes sc
     }
 }
 
-/// <summary>Counts bodies entering and leaving the goal zone (runs after the physics step, so it sees this step's events).</summary>
-public sealed class GoalCountSystem(GoalCount goal, CollisionEvents3D events) : GameSystem
+/// <summary>
+/// On the goal zone prefab: counts bodies entering and leaving it. Physics raises the trigger events on the zone's
+/// scripts right after each step. Deleted bodies still report their exit. Each zone keeps its own share of the count
+/// and takes it back when its script is destroyed, so a zone recreated by a prefab reload (whose new trigger reports
+/// enters for the bodies already inside) doesn't count them twice.
+/// </summary>
+public sealed class GoalZoneCounter : Script, IScriptHandler<TriggerEnter3D>, IScriptHandler<TriggerExit3D>
 {
-    protected override void OnUpdate()
+    private int _inside;
+
+    public void OnEvent(in TriggerEnter3D e)
     {
-        // Deleted bodies still report their exit, so the count never drifts; the trigger itself is never deleted.
-        foreach (var ev in events.TriggerEnter)
-            if (ev.Trigger.HasTag<GoalZone>()) goal.Value++;
-        foreach (var ev in events.TriggerExit)
-            if (ev.Trigger.HasTag<GoalZone>()) goal.Value--;
+        if (!e.SelfIsTrigger) return;
+        _inside++;
+        GetResource<GoalCount>().Value++;
+    }
+
+    public void OnEvent(in TriggerExit3D e)
+    {
+        if (!e.SelfIsTrigger || _inside == 0) return;
+        _inside--;
+        GetResource<GoalCount>().Value--;
+    }
+
+    public override void OnDestroy()
+    {
+        GetResource<GoalCount>().Value -= _inside;
+        _inside = 0;
     }
 }
 

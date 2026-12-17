@@ -14,12 +14,20 @@ namespace Yeti.Editor;
 /// dropping keeps it as one undo step and selects it.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The placement point is the cursor's world position in 2D. In 3D it is where the cursor's ray first hits a mesh or
 /// model surface (its triangles, the ghost itself excluded), or the y = 0 plane when it hits none. It snaps to the grid
-/// when snapping is on (Ctrl inverts): in 3D on X and Z, keeping the surface height. Placed instances are flat copies; the editor keeps each
-/// prefab loaded so its assets stay alive for the instances (D-022). A <see cref="SceneSettings"/> in the prefab is
-/// dropped from the instance (and the ghost), so placing a whole scene doesn't bring in a second set of settings; edit
-/// the scene's own in the Scene Settings panel. Placement is off in a networked app.
+/// when snapping is on (Ctrl inverts): in 3D on X and Z, keeping the surface height. Placement is off in a networked app.
+/// </para>
+/// <para>
+/// <b>Linked or flat (D-043):</b> a scene is placed as a <b>linked</b> instance (<see cref="SpawnOptions.Linked"/>: it
+/// follows its source file, and its content is read-only here) when <see cref="EditorConfig.PlaceLinkedByDefault"/> is on
+/// (the default), and as a flat copy of its entities otherwise; holding Alt places the other kind. Either way the
+/// placed entities are <see cref="Authored"/>. A linked drop that would make the edited scene contain itself is refused
+/// and the chain is shown as an error. The editor keeps each placed scene loaded so its assets stay alive for the
+/// instances (D-022). A flat copy's <see cref="SceneSettings"/> is dropped, so placing a whole scene doesn't bring in a
+/// second set of settings; edit the scene's own in the Scene Settings panel.
+/// </para>
 /// </remarks>
 internal sealed class Placement(App app, EditorState state, UndoStack undo, GridSettings grid, Picking picking, ILogger log)
 {
@@ -28,7 +36,13 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
     private readonly Dictionary<string, SceneHandle> _loaded = new(StringComparer.OrdinalIgnoreCase);
     private Entity _ghost;
     private string? _ghostPath, _failedPath;
-    private bool _ghost3D;
+    private bool _ghost3D, _ghostLinked, _failedLinked;
+
+    /// <summary>The last refused drop's reason (a cycle chain or a load error), shown by the editor; cleared by the next drag.</summary>
+    public string? LastError { get; private set; }
+
+    /// <summary>Whether a drop now places a linked instance: <see cref="EditorConfig.PlaceLinkedByDefault"/>, flipped while Alt is held.</summary>
+    public bool LinkedNow => state.Config.PlaceLinkedByDefault != ImGui.GetIO().KeyAlt;
 
     public static bool IsPrefab(string path) =>
         path.EndsWith(".scene.json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".prefab.json", StringComparison.OrdinalIgnoreCase)
@@ -47,49 +61,86 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
     {
         var path = AssetBrowser.DraggedPath;
         if (path == null) _failedPath = null;
+        var linked = LinkedNow;
         var dragging = ImGui.IsMouseDown(ImGuiMouseButton.Left) || ImGui.IsMouseReleased(ImGuiMouseButton.Left);
-        if (path == null || !dragging || !overViewport || !CanPlace(path, is3D) || path == _failedPath || state.NetworkRole != null)
+        if (path != null && path == _failedPath && linked == _failedLinked && LastError != null && dragging)
+        {
+            ImGui.BeginTooltip(); // the refused drop's reason (a cycle names its chain) follows the cursor
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.45f, 0.4f, 1f));
+            ImGui.PushTextWrapPos(UiScaling.Px(420));
+            ImGui.TextUnformatted(LastError);
+            ImGui.PopTextWrapPos();
+            ImGui.PopStyleColor();
+            ImGui.EndTooltip();
+        }
+        if (path == null || !dragging || !overViewport || !CanPlace(path, is3D) || (path == _failedPath && linked == _failedLinked) || state.NetworkRole != null)
         {
             Cancel();
             return;
         }
-        if (_ghostPath != path || _ghost3D != is3D || !_ghost.IsAlive)
+        if (_ghostPath != path || _ghost3D != is3D || !_ghost.IsAlive || (_ghostLinked != linked && IsPrefab(path)))
         {
             Cancel();
-            if (!Begin(path, is3D)) return;
+            if (!Begin(path, is3D, linked)) return;
         }
         MoveTo(PlacementPoint(in view, is3D, ImGui.GetIO().MousePos, grid.SnapNow(ImGui.GetIO().KeyCtrl)));
         if (ImGui.IsMouseReleased(ImGuiMouseButton.Left)) Commit();
     }
 
-    /// <summary>Spawns the ghost of <paramref name="path"/> (a prefab, or a texture in 2D). False (logged) if it can't.</summary>
-    public bool Begin(string path, bool is3D)
+    /// <summary>
+    /// Spawns the ghost of <paramref name="path"/> (a prefab, or a texture in 2D): a linked instance when
+    /// <paramref name="linked"/> (default: <see cref="EditorConfig.PlaceLinkedByDefault"/>), else a flat copy. False
+    /// (logged, and in <see cref="LastError"/>) if it can't, e.g. when linking would make the edited scene contain itself.
+    /// </summary>
+    public bool Begin(string path, bool is3D, bool? linked = null)
     {
         Cancel();
+        var link = linked ?? state.Config.PlaceLinkedByDefault;
+        LastError = null;
         try
         {
             Entity root;
             if (IsPrefab(path))
             {
                 if (!_loaded.TryGetValue(path, out var handle)) _loaded[path] = handle = _scenes.Load(path);
-                root = _scenes.Spawn(handle, app.World);
-                SettingsStrip.StripTree(root, "placed copy", log);
+                if (link && !string.IsNullOrEmpty(state.ScenePath) && _scenes.WouldContainItself(state.ScenePath, handle, out var chain))
+                {
+                    _failedPath = path;
+                    _failedLinked = link;
+                    LastError = $"Can't link {path} here: the scene would contain itself ({chain}). Hold Alt to place a flat copy.";
+                    log.LogError("Editor: {Error}", LastError);
+                    return false;
+                }
+                if (link)
+                {
+                    root = _scenes.Spawn(handle, app.World, default, SpawnOptions.Linked | SpawnOptions.Authored);
+                }
+                else
+                {
+                    root = _scenes.Spawn(handle, app.World, default, SpawnOptions.Authored);
+                    SettingsStrip.StripTree(root, "placed copy", log);
+                    Authoring.MarkNew(root); // a flat copy's entities are new to this scene: fresh ids at the next save
+                }
                 if (!root.Has<Transform2D>() && !root.Has<Transform3D>())
                 {
                     if (is3D) root.Add(Transform3D.Identity);
                     else root.Add(Transform2D.Identity);
                 }
+                if (link) root.Get<Authored>().Id = 0;
             }
-            else root = app.World.CreateEntity(Transform2D.Identity, new Sprite(_textures.Load(path)));
+            else root = app.World.CreateEntity(Transform2D.Identity, new Sprite(_textures.Load(path)), new Authored());
             if (!root.Has<Name>()) root.Add(new Name(Stem(path)));
             _ghost = root;
             _ghostPath = path;
             _ghost3D = is3D;
+            _ghostLinked = link;
             return true;
         }
         catch (Exception e)
         {
             _failedPath = path;
+            _failedLinked = link;
+            LastError = $"Can't place {path}: {e.Message}";
             log.LogWarning("Editor: can't place {Path}: {Message}", path, e.Message);
             return false;
         }
@@ -112,7 +163,8 @@ internal sealed class Placement(App app, EditorState state, UndoStack undo, Grid
         _ghostPath = null;
         undo.Execute(SubtreeCommand.Created(placed));
         state.Selected = placed;
-        log.LogInformation("Editor: placed {Name} at {Position}", placed.TryGet<Name>(out var n) ? n.Value : "entity", Position(placed));
+        log.LogInformation("Editor: placed {Name} at {Position}{Kind}", placed.TryGet<Name>(out var n) ? n.Value : "entity", Position(placed),
+            placed.Has<SceneLink>() ? " (linked)" : "");
         return placed;
     }
 

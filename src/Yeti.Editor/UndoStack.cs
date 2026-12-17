@@ -40,6 +40,16 @@ internal sealed class UndoStack
     /// </summary>
     public Action? Restored { get; set; }
 
+    /// <summary>
+    /// Counts changes to the world through the history: every executed command (merged ones too), undo and redo. The
+    /// editor compares it with the value at the last save or open to show the scene as dirty. Never reset, also not by
+    /// <see cref="Clear"/>.
+    /// </summary>
+    public long ChangeCount { get; private set; }
+
+    /// <summary>Counts a change made outside a command (e.g. Stop re-applying kept values without recording).</summary>
+    public void MarkChanged() => ChangeCount++;
+
     public bool CanUndo => _done.Count > 0;
     public bool CanRedo => _undone.Count > 0;
     public int Count => _done.Count;
@@ -61,6 +71,7 @@ internal sealed class UndoStack
     public void Execute(EditorCommand command)
     {
         command.Do(this);
+        ChangeCount++;
         if (!Recording)
         {
             command.Discard();
@@ -103,6 +114,7 @@ internal sealed class UndoStack
         var command = _done[^1];
         _done.RemoveAt(_done.Count - 1);
         command.Undo(this);
+        ChangeCount++;
         _undone.Add(command);
         _open = false;
         Restored?.Invoke();
@@ -115,6 +127,7 @@ internal sealed class UndoStack
         var command = _undone[^1];
         _undone.RemoveAt(_undone.Count - 1);
         command.Do(this);
+        ChangeCount++;
         _done.Add(command);
         _open = false;
         Restored?.Invoke();

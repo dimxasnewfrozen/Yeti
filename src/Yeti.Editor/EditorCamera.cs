@@ -5,6 +5,10 @@ using Yeti.Transforms;
 
 namespace Yeti.Editor;
 
+/// <summary>A saved <see cref="EditorCamera"/> placement (2D target and zoom, 3D orbit), carried across an editor restart.</summary>
+internal sealed record EditorCameraState(
+    bool Is3D, bool Manual, bool Init2D, Vector2 Target, float Zoom, bool Init3D, Vector3 Pivot, float Yaw, float Pitch, float Distance);
+
 /// <summary>
 /// The camera the scene is drawn through while editing (<see cref="Cameras.Override"/>): 2D pans with the middle (or
 /// right) mouse button and zooms with the wheel around the cursor; 3D orbits with the right button, pans with the middle
@@ -136,6 +140,18 @@ internal sealed class EditorCamera(App app, EditorConfig config)
 
     /// <summary>Back to the game's cameras.</summary>
     public void Release() => _cameras.Override = null;
+
+    /// <summary>The camera's placement, for a host that restarts the editor (the standalone editor's reload).</summary>
+    public EditorCameraState Capture() => new(Is3D, Manual, _init2D, _target, _zoom, _init3D, _pivot, _yaw, _pitch, _distance);
+
+    /// <summary>Puts back a placement from <see cref="Capture"/>; the game cameras' initial view is not re-read.</summary>
+    public void Restore(EditorCameraState s)
+    {
+        Is3D = s.Is3D;
+        Manual = s.Manual;
+        if (s.Init2D) { _init2D = true; _target = s.Target; _zoom = s.Zoom > 0 ? s.Zoom : 1; }
+        if (s.Init3D) { _init3D = true; _pivot = s.Pivot; _yaw = s.Yaw; _pitch = s.Pitch; _distance = s.Distance > 0 ? s.Distance : 10; }
+    }
 
     private void InitFromGame()
     {

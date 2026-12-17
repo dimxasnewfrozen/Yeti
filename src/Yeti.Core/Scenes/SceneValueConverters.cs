@@ -64,7 +64,11 @@ public abstract class SceneValueConverter<T> : ISceneValueConverter
 /// </remarks>
 public static class SceneValueConverters
 {
-    private static readonly ConcurrentDictionary<Type, ISceneValueConverter> Converters = new();
+    private static readonly ConcurrentDictionary<Type, ISceneValueConverter> Converters = new()
+    {
+        // Built-in: tile map layers save as run-length rows (Yeti.Tilemaps, D-046).
+        [typeof(Tilemaps.TileGrid)] = new Tilemaps.TileGridConverter(),
+    };
 
     /// <summary>Registers <paramref name="converter"/> for <see cref="ISceneValueConverter.Type"/>.</summary>
     /// <exception cref="InvalidOperationException">A converter for the type is already registered, or scene metadata

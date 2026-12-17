@@ -1,6 +1,5 @@
 using System.Numerics;
 using Yeti;
-using Yeti.Tiled;
 
 namespace Platformer;
 
@@ -16,22 +15,22 @@ public struct Player : IComponent
     public float Facing;
 }
 
-/// <summary>Marks a collectible coin (a trigger collider).</summary>
+/// <summary>Marks a collectible coin (the trigger in <c>coin.prefab.json</c>, collected by <see cref="CoinPickup"/>).</summary>
 public struct Coin : ITag;
 
-/// <summary>Marks the level exit (a trigger collider at the map's <c>goal</c> point).</summary>
+/// <summary>Marks the level exit (the trigger in <c>goal.prefab.json</c>, handled by <see cref="GoalTrigger"/>).</summary>
 public struct Goal : ITag;
 
-/// <summary>Marks a wobbly plank over a pit (a dynamic board on a <see cref="Yeti.Physics2D.Joint2D"/> hinge).</summary>
+/// <summary>Marks a wobbly plank over a pit (the dynamic board in <c>plank.prefab.json</c>, on a <see cref="Yeti.Physics2D.Joint2D"/> hinge).</summary>
 public struct Plank : ITag;
 
 /// <summary>
-/// The one entity in a level scene (<c>level1.scene.json</c>, ...). When the scene manager switches to that scene,
-/// <see cref="LevelBuilderSystem"/> builds the level from it. The scene holds the map asset for as long as it is loaded.
+/// On a level scene's root, next to its <see cref="Yeti.Tilemaps.TileMap2D"/> (<c>level1.scene.json</c>, ...); edit it in
+/// the editor's inspector. When the scene manager switches to that scene, <see cref="LevelStartSystem"/> starts the
+/// level from it.
 /// </summary>
 public struct LevelDef : IComponent
 {
-    public TileMapHandle Map;
     public int Number;
     /// <summary>The next level's scene, or empty for the last level.</summary>
     public string Next;
@@ -48,7 +47,7 @@ public sealed class Score
     public int LevelCollected, LevelTotal;
 }
 
-/// <summary>The current level. A resource, filled by <see cref="LevelBuilderSystem"/> when a level scene switches in.</summary>
+/// <summary>The current level. A resource, filled by <see cref="LevelStartSystem"/> when a level scene switches in.</summary>
 public sealed class Level
 {
     public bool Active;   // false in the menu
@@ -56,9 +55,10 @@ public sealed class Level
     public string ScenePath = "";
     public string Next = "";
     public Color Sky = Color.Black;
-    public Vector2 Size;
-    public Vector2 Spawn;
-    public Entity Map;    // the spawned map's root
+    public Vector2 Size;  // the tile map's extent in pixels
+    public Vector2 Spawn; // the player's starting point, in world pixels
+    public Entity Map;    // the level's root: the TileMap2D with the LevelDef
+    /// <summary>The player entity. <see cref="PlayerTrackSystem"/> finds it again when a reload of the player prefab recreates it.</summary>
     public Entity Player;
     /// <summary>Set when the player reaches the goal; movement input is ignored from then on.</summary>
     public bool Completed;
@@ -72,9 +72,9 @@ public sealed class GameEvents
 {
     public event Action? Jumped, Landed, GoalReached;
     public event Action<Vector2>? CoinCollected;
-    /// <summary>A level scene switched in and was built.</summary>
+    /// <summary>A level scene switched in and started.</summary>
     public event Action<Level>? LevelStarted;
-    /// <summary>A level scene switched in but couldn't be built (its map failed to load): the scene path and why.</summary>
+    /// <summary>A level scene switched in but couldn't start (it has no player): the scene path and why.</summary>
     public event Action<string, string>? LevelFailed;
 
     internal void RaiseJumped() => Jumped?.Invoke();

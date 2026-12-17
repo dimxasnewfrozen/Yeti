@@ -521,7 +521,17 @@ public sealed class SceneManager
             return;
         }
         if (_roots.Length < scene.RootCount) _roots = new Entity[Math.Max(scene.RootCount, _roots.Length * 2)];
-        var count = _scenes.SpawnAll(request.Handle, _world, _roots);
+        int count;
+        try
+        {
+            count = _scenes.SpawnAll(request.Handle, _world, _roots);
+        }
+        catch (InvalidOperationException e) // a scene that contains itself through linked scenes
+        {
+            request.StartError = e.Message;
+            Fail(request);
+            return;
+        }
         for (var i = 0; i < count; i++)
         {
             _roots[i].Add(new SceneMember { Instance = request.Id });

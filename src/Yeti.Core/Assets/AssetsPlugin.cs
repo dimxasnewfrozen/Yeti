@@ -1,7 +1,7 @@
 namespace Yeti.Assets;
 
 /// <summary>
-/// Adds the <see cref="AssetServer"/> resource, configured from <see cref="AppConfig.Assets"/>, and the
+/// Adds the <see cref="AssetServer"/> and <see cref="DataAssets"/> resources, configured from <see cref="AppConfig.Assets"/>, and the
 /// <see cref="Phase.First"/> system that finishes loads, applies hot reloads and publishes
 /// <see cref="AssetServer.Events"/>. <see cref="App"/> adds it automatically unless <see cref="AppConfig.DefaultPlugins"/> leaves it out; it is headless and runs on servers.
 /// </summary>
@@ -11,6 +11,7 @@ public sealed class AssetsPlugin : IPlugin
     public void Build(App app)
     {
         var server = app.Resources.GetOrInsert(() => new AssetServer(app.Config.Assets, app.CreateLogger<AssetServer>()));
+        app.Resources.GetOrInsert(() => new DataAssets(server, app.CreateLogger<DataAssets>()));
         app.AddSystem(Phase.First, new AssetUpdateSystem(server), SystemOrder.Engine);
         app.OnShutdown(_ => server.Dispose());
     }

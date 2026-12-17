@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Camera2D": {},
+        "Yeti.Name": { "Value": "Camera" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.RectShape": { "Size": [900, 40], "Color": "#5AC54FFF" },
+        "Yeti.Name": { "Value": "Ground" },
+        "Yeti.Physics2D.Collider2D": { "Shape": "Box", "Size": [900, 40] },
+        "Yeti.Physics2D.RigidBody2D": { "Type": "Static" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 220] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.CircleShape": { "Radius": 28, "Color": "#4DA6FFFF" },
+        "Yeti.Name": { "Value": "Ball" },
+        "Yeti.Physics2D.Collider2D": { "Shape": "Circle", "Radius": 28, "Size": [56, 56], "Restitution": 0.3 },
+        "Yeti.Physics2D.RigidBody2D": { "Type": "Dynamic" },
+        "Yeti.Transforms.PreviousTransform2D": {},
+        "Yeti.Transforms.Transform2D": { "Position": [0, -120] },
+        "YetiGame.Jumper": { "Speed": 600 }
+      }
+    }
+  ]
+}

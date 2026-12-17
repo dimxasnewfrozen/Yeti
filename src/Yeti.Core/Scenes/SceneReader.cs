@@ -16,7 +16,49 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
     private readonly List<(EntityRef Ref, int LocalId)> _entityRefs = [];
     private readonly List<AssetRef> _assets = [];
     private ComponentTemplate _current = null!;
+    private object _currentBox = null!;
+    private bool _standalone;
     private string _where = "";
+
+    /// <summary>The asset references collected by <see cref="ReadFields"/>, to resolve once on the main thread.</summary>
+    public AssetRef[] CollectedAssets => _assets.ToArray();
+
+    /// <summary>
+    /// Reads a JSON object into the fields of <paramref name="box"/> (a data asset: a class instance or a boxed
+    /// struct) by the scene rules, outside any scene. Asset paths are collected in <see cref="CollectedAssets"/>;
+    /// <see cref="Entity"/> fields are rejected, since there are no entities to point at.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The JSON doesn't match; the message names the file and field.</exception>
+    public void ReadFields(StructMeta meta, JsonElement json, object box, string where)
+    {
+        _standalone = true;
+        _where = where;
+        _currentBox = box;
+        _fieldPath.Clear();
+        if (json.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException($"{path}: {where}: expected an object.");
+        ReadStruct(meta, json, box);
+    }
+
+    /// <summary>
+    /// Reads one value by the scene rules, outside any scene (a script field). It must not contain entity or asset
+    /// references; callers handle those themselves.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The JSON doesn't match the type.</exception>
+    public object? ReadStandaloneValue(ValueMeta meta, JsonElement json, string where)
+    {
+        _standalone = true;
+        _where = where;
+        _fieldPath.Clear();
+        try
+        {
+            return ReadValue(meta, json, null);
+        }
+        catch (Exception e) when (e is InvalidOperationException or FormatException or OverflowException or ArgumentException or KeyNotFoundException or JsonException)
+        {
+            throw new InvalidDataException($"{path}: {where}: {e.Message}", e);
+        }
+    }
 
     /// <summary>Parses a scene file.</summary>
     /// <exception cref="InvalidDataException">The JSON is malformed or doesn't have the scene structure; the message names the file.</exception>
@@ -169,6 +211,7 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
         _where = $"scene entity {entityId}, {meta.Name}";
         var box = Activator.CreateInstance(meta.Type)!; // runs a parameterless constructor (e.g. Transform2D's unit scale)
         _current = new ComponentTemplate(meta, box);
+        _currentBox = box;
         var firstRef = _entityRefs.Count;
         if (!meta.Marker)
         {
@@ -242,8 +285,15 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
             case ValueKind.Vector4: { var a = Floats(json, 4); return new Vector4(a[0], a[1], a[2], a[3]); }
             case ValueKind.Quaternion: { var a = Floats(json, 4); return new Quaternion(a[0], a[1], a[2], a[3]); }
             case ValueKind.Color: return Color.FromHex(json.GetString() ?? throw new FormatException("expected a hex color string"));
+            case ValueKind.RawJson:
+                return json.ValueKind == JsonValueKind.Null ? null : json.GetRawText();
             case ValueKind.Entity:
             {
+                if (_standalone)
+                {
+                    if (json.ValueKind == JsonValueKind.Null || json.ValueKind == JsonValueKind.Number && json.GetInt32() == 0) return default(Entity);
+                    throw new FormatException("entity references can only be stored in scenes");
+                }
                 var id = json.ValueKind == JsonValueKind.Null ? 0 : json.GetInt32();
                 if (id != 0) _entityRefs.Add((new EntityRef(_fieldPath.ToArray(), 0), id));
                 return default(Entity);
@@ -251,7 +301,7 @@ internal sealed class SceneReader(string path, ILogger log, Action<string, bool>
             case ValueKind.AssetHandle:
             {
                 if (json.ValueKind != JsonValueKind.Null && json.GetString() is { Length: > 0 } assetPath)
-                    _assets.Add(new AssetRef(_current, _fieldPath.ToArray(), meta.Handle!, assetPath));
+                    _assets.Add(new AssetRef(_currentBox, _fieldPath.ToArray(), meta.Handle!, assetPath));
                 return Activator.CreateInstance(meta.Type); // empty until the scene finishes loading
             }
             case ValueKind.Struct:

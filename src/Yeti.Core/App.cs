@@ -78,6 +78,7 @@ public sealed class App
         if ((defaults & DefaultPlugins.Scenes) != 0) AddPlugin<Scenes.ScenesPlugin>();
         if ((defaults & DefaultPlugins.Timing) != 0) AddPlugin<Timing.TimingPlugin>();
         if ((defaults & DefaultPlugins.Persistence) != 0) AddPlugin<Persistence.PersistencePlugin>();
+        if ((defaults & DefaultPlugins.Scripts) != 0) AddPlugin<Scripting.ScriptsPlugin>();
     }
 
     /// <summary>Settings this app was created with.</summary>

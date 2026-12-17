@@ -76,7 +76,7 @@ public sealed class Physics3DPlugin : IPlugin
             throw new InvalidOperationException("Physics3DPlugin was already added.");
         var events = app.Resources.Insert(new CollisionEvents3D());
         var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
-        app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics), SystemOrder.Physics);
+        app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
         app.WorldRestored += _ =>
         {
             physics.SyncBodies(); // bodies match a restored world before the next step
@@ -89,9 +89,18 @@ public sealed class Physics3DPlugin : IPlugin
 }
 
 /// <summary>Runs the physics sync and step once per fixed update.</summary>
-internal sealed class Physics3DSystem(PhysicsWorld3D physics) : GameSystem
+internal sealed class Physics3DSystem(PhysicsWorld3D physics, CollisionEvents3D events, Resources resources) : GameSystem
 {
-    protected override void OnUpdate() => physics.Step(Delta);
+    private Scripting.ScriptRunner? _scripts;
+
+    protected override void OnUpdate()
+    {
+        physics.Step(Delta);
+        // Scripts get this step's events right after it (ScriptsPlugin may be added after this plugin, so look it up
+        // until found; one dictionary lookup per step while there is none).
+        if (_scripts == null) resources.TryGet(out _scripts);
+        ScriptEventRaiser3D.Raise(_scripts, events);
+    }
 }
 
 /// <summary>

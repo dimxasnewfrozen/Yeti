@@ -1,0 +1,16 @@
+{
+  "type": "yeti.tileset",
+  "version": 1,
+  "data": {
+    "Image": "tiles.png",
+    "TileWidth": 16,
+    "TileHeight": 16,
+    "Margin": 0,
+    "Spacing": 0,
+    "Columns": 8,
+    "TileCount": 8,
+    "TileOffset": [0, 0],
+    "SolidByDefault": true,
+    "Tiles": []
+  }
+}

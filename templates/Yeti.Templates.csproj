@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The Yeti dotnet new template pack: yeti-2d, yeti-3d and yeti-net (see README.md).
+      dotnet pack templates/Yeti.Templates.csproj -c Release    ->  artifacts/packages/Yeti.Templates.<version>.nupkg
+      dotnet new install Yeti.Templates::<version>              (or: dotnet new install templates/content, from source)
+    The templates are content only: nothing here is compiled.
+  -->
+  <PropertyGroup>
+    <PackageId>Yeti.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <Title>Yeti game templates</Title>
+    <Description>dotnet new templates for Yeti games: yeti-2d, yeti-3d and yeti-net (gameplay library, client, server, starter scene and yeti.project.json).</Description>
+    <PackageTags>yeti;game;template;dotnet-new</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)../artifacts/packages</PackageOutputPath>
+    <IsPackable>true</IsPackable>
+    <IncludeContentInPack>true</IncludeContentInPack>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <ContentTargetFolders>content</ContentTargetFolders>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="content/**/*" Exclude="content/**/bin/**;content/**/obj/**;content/**/.yeti/**" />
+  </ItemGroup>
+</Project>

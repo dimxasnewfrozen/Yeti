@@ -60,5 +60,12 @@ public sealed class Physics2DConfig
     /// </summary>
     public float? MaxLinearSpeed { get; set; }
 
+    /// <summary>
+    /// Whether <see cref="Tilemaps.TileMap2D"/> layers marked <see cref="Tilemaps.TileMapLayer.Collision"/> get static
+    /// collision bodies automatically (see <see cref="TileCollider2D"/>). Defaults to true; turn it off to build tile
+    /// collision yourself (for example with <see cref="Tilemaps.TileCollision.BuildRects"/>).
+    /// </summary>
+    public bool TileCollision { get; set; } = true;
+
     internal Physics2DConfig Copy() => (Physics2DConfig)MemberwiseClone();
 }

@@ -21,7 +21,14 @@ if (smoke != null)
     if (Directory.Exists(dataDirectory)) Directory.Delete(dataDirectory, recursive: true);
 }
 
-var app = new App(new AppConfig { Name = "Platformer", DataDirectory = dataDirectory });
+// --import-tiled: regenerate the level scenes in the source assets folder from the Tiled maps, then exit (TiledLevelImport.cs).
+var import = args.Contains(TiledLevelImport.Flag);
+var app = new App(new AppConfig
+{
+    Name = "Platformer",
+    DataDirectory = dataDirectory,
+    Assets = import ? new AssetConfig { Root = Path.GetFullPath("assets"), HotReload = false } : new AssetConfig(),
+});
 
 // Input. UiPlugin (added by ClientPlugin) only adds its default "ui.submit" (Enter, Space, gamepad A) if the game hasn't
 // defined it, so define it first without Space: Space is jump, and a focused button must not eat it. Escape and the
@@ -37,6 +44,15 @@ app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
 #endif
     .AddPlugin<PlatformerPlugin>()
     .AddSettings<GameSettings>(); // <DataDirectory>/settings.json, loaded now
+if (import) app.AddPlugin(new Yeti.Tiled.TiledPlugin());
+
+#if DEBUG
+// --open <scene>: with --editor, open a scene to edit (e.g. level1.scene.json) instead of starting at the main menu.
+var openAt = Array.IndexOf(args, "--open");
+var open = openAt >= 0 && openAt + 1 < args.Length ? args[openAt + 1] : null;
+#else
+string? open = null;
+#endif
 
 var level = app.Resources.Get<Level>();
 var window = app.Resources.Get<Window>();
@@ -45,6 +61,12 @@ GameFlow flow = null!;
 
 app.OnStartup(a =>
 {
+    if (import)
+    {
+        TiledLevelImport.Run(a);
+        a.RequestExit();
+        return;
+    }
     var sheet = new SpriteSheet(a.Resources.Get<Textures>().Load("player.png"), 16, 16);
     var clips = a.Resources.Get<SpriteAnimations>();
     art.Sheet = sheet;
@@ -52,18 +74,29 @@ app.OnStartup(a =>
     art.Run = clips.Add(sheet, first: 2, count: 4, fps: 12);
     art.Jump = clips.Add(sheet, first: 6, count: 1, fps: 1);
 
+#if DEBUG
+    // Opening a scene to edit replaces every root entity, so it comes first; the menus and game flow aren't started.
+    if (open != null)
+    {
+        var editor = a.Resources.Get<Yeti.Editor.EditorState>();
+        editor.ScenePath = open; // what the toolbar's Save writes
+        editor.OpenScene(open);
+    }
+#endif
+
     var audio = new GameAudio(a);
     GameSettings.Bind(a.Resources.Get<Settings<GameSettings>>(), audio.Player, window);
 
     // The camera outlives every scene switch; levels and the menu move it and set its sky.
     var camera = a.World.CreateEntity(new Transform2D(), new Camera2D { Zoom = 3, ClearColor = CameraFollowSystem.MenuSky });
     camera.AddTag<Persistent>();
-    _ = new LevelDressing(a, audio, camera);
+    _ = new LevelDressing(a, camera);
     _ = new Effects(a); // dust and coin particles
 #if DEBUG
     a.Resources.Get<GameEvents>().LevelStarted += l => a.Resources.Get<Yeti.Editor.EditorState>().Selected = l.Player;
 #endif
 
+    if (open != null) return;
     flow = new GameFlow(a, audio, pause);
     a.AddSystem(Phase.Update, flow);
     flow.Start();

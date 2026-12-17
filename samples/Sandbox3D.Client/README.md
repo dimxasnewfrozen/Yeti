@@ -5,7 +5,8 @@ A small 3D physics sandbox that shows off M3: Box3D bodies (boxes, spheres, caps
 and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
 - **Sandbox3D.Shared** (`SandboxPlugin`): the ground, a 30-box pyramid, spheres and capsules, the goal zone
-  (`GoalCount` resource from `TriggerEnter`/`TriggerExit`), respawn below y = -20, and the `reset` action.
+  (a prefab, `assets/goal-zone.scene.json`, placed as a linked instance; its `GoalZoneCounter` script keeps the
+  `GoalCount` resource from the `TriggerEnter3D`/`TriggerExit3D` events physics raises on scripts), respawn below y = -20, and the `reset` action.
   Deterministic layout and seed; runs identically on client and server.
 - **Sandbox3D.Client**: meshes for every collider, the orbit camera, shooting balls, lights, fog, grid and HUD.
 - **Sandbox3D.Server**: the same simulation headless; logs tick, body count and goal count once a second.

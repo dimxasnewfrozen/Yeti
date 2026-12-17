@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Audio.AudioSource": { "Sound": "torch.wav", "Volume": 1, "Pitch": 1, "Loop": true, "PlayOnSpawn": true, "Bus": { "Id": 3 }, "Spatial": true, "MinDistance": 24, "MaxDistance": 220 },
+        "Yeti.Name": { "Value": "Torch" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.DrawOrder": { "Layer": 1, "Order": 0 },
+        "Yeti.Graphics.RectShape": { "Size": [3, 12], "Pivot": [0.5, 0.5], "Color": "#785028FF" },
+        "Yeti.Name": { "Value": "Stick" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 6], "Rotation": 0, "Scale": [1, 1] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "components": {
+        "Flicker": { "Radius": 4 },
+        "Yeti.Graphics.CircleShape": { "Radius": 4, "Color": "#FFA100FF" },
+        "Yeti.Graphics.DrawOrder": { "Layer": 1, "Order": 0 },
+        "Yeti.Name": { "Value": "Flame" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, -2], "Rotation": 0, "Scale": [1, 1] }
+      }
+    }
+  ]
+}

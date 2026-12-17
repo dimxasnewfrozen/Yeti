@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Platformer.Player": { "Grounded": false, "Coyote": 0, "JumpBuffer": 0, "Facing": 1 },
+        "Yeti.Graphics.DrawOrder": { "Layer": 1, "Order": 0 },
+        "Yeti.Graphics.Sprite": { "Texture": "player.png", "Source": { "X": 0, "Y": 0, "Width": 16, "Height": 16 }, "Pivot": [0.5, 0.5], "Tint": "#FFFFFFFF", "FlipX": false, "FlipY": false, "Size": [0, 0] },
+        "Yeti.Name": { "Value": "Player" },
+        "Yeti.Physics2D.Collider2D": { "Shape": "Box", "Size": [10, 16], "Radius": 0, "Offset": [0, 0], "Density": 1, "Friction": 0, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295 },
+        "Yeti.Physics2D.RigidBody2D": { "Type": "Dynamic", "GravityScale": 1, "FixedRotation": true, "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.PreviousTransform2D": {},
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] }
+      }
+    }
+  ]
+}

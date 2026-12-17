@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Camera2D": {},
+        "Yeti.Name": { "Value": "Camera" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.CircleShape": { "Radius": 20, "Color": "#66BFFFFF" },
+        "Yeti.Name": { "Value": "Ball" },
+        "Yeti.Transforms.PreviousTransform2D": {},
+        "Yeti.Transforms.Transform2D": { "Position": [-200, -80] },
+        "YetiGame.Ball": { "Radius": 20, "Color": "#66BFFFFF" },
+        "YetiGame.Velocity2D": { "Value": [220, 160] }
+      }
+    }
+  ]
+}

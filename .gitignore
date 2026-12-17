@@ -18,3 +18,5 @@ __pycache__/
 platformer-*.png
 editor-*.png
 yeti-editor.json
+yeti-editor-*.png
+.yeti/
