@@ -46,7 +46,7 @@ sealed class Effects
         void Puff(int count)
         {
             if (!level.Player.IsAlive) return;
-            var at = level.Player.Get<Transform2D>().Position + Feet;
+            var at = WorldSpace.Position(level.Player) + Feet;
             particles.Emit(dust, count, new Vector3(at, 0));
         }
         events.Jumped += () => Puff(6);

@@ -9,7 +9,7 @@ using Yeti.Audio;
 sealed class GameAudio
 {
     public readonly AudioPlayer Player;
-    public readonly Sound Jump, Coin, Land, MenuMove, MenuSelect, LevelComplete, Torch;
+    public readonly Sound Jump, Coin, Land, MenuMove, MenuSelect, LevelComplete;
     public readonly Music MenuMusic, LevelMusic;
 
     public GameAudio(App app)
@@ -23,7 +23,6 @@ sealed class GameAudio
         MenuMove = sounds.Load("menu_move.wav");
         MenuSelect = sounds.Load("menu_select.wav");
         LevelComplete = sounds.Load("level_complete.wav");
-        Torch = sounds.Load("torch.wav");
         MenuMusic = musics.Load("music_menu.wav");
         LevelMusic = musics.Load("music_level.wav");
 

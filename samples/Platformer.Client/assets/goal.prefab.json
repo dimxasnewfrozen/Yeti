@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Goal" },
+        "Yeti.Physics2D.Collider2D": { "Shape": "Box", "Size": [12, 32], "Radius": 0, "Offset": [0, 0], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": true, "Category": 1, "Mask": 4294967295 },
+        "Yeti.Physics2D.RigidBody2D": { "Type": "Static", "GravityScale": 1, "FixedRotation": false, "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scripts": { "Items": [{ "Type": "Platformer.GoalTrigger" }] }
+      },
+      "tags": ["Platformer.Goal"]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.DrawOrder": { "Layer": 1, "Order": 0 },
+        "Yeti.Graphics.RectShape": { "Size": [2, 32], "Pivot": [0.5, 0.5], "Color": "#E6E6E6FF" },
+        "Yeti.Name": { "Value": "Pole" },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.DrawOrder": { "Layer": 1, "Order": 0 },
+        "Yeti.Graphics.RectShape": { "Size": [12, 8], "Pivot": [0.5, 0.5], "Color": "#E62937FF" },
+        "Yeti.Name": { "Value": "Flag" },
+        "Yeti.Transforms.Transform2D": { "Position": [7, -11], "Rotation": 0, "Scale": [1, 1] }
+      }
+    }
+  ]
+}

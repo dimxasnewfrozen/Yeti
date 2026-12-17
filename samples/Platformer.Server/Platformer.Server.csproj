@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Dedicated server: Core + Physics2D + Tiled via Platformer.Shared, no graphics. Gets level.tmj/tiles.tsj, not the PNGs. -->
+  <!-- Dedicated server: Core + Physics2D via Platformer.Shared, no graphics. Gets the level scenes, prefabs and tileset data, not the PNGs. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <InvariantGlobalization>true</InvariantGlobalization>

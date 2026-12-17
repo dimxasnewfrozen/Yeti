@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Physics2D.Collider2D": { "Shape": "Circle", "Size": [12, 12], "Radius": 6, "Offset": [0, 0], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": true, "Category": 1, "Mask": 4294967295 },
+        "Yeti.Physics2D.RigidBody2D": { "Type": "Static", "GravityScale": 1, "FixedRotation": false, "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] },
+        "yeti.scripts": { "Items": [{ "Type": "Platformer.CoinPickup" }] }
+      },
+      "tags": ["Platformer.Coin"]
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "CoinBob": {},
+        "Yeti.Graphics.CircleShape": { "Radius": 4.5, "Color": "#FFCB00FF" },
+        "Yeti.Graphics.DrawOrder": { "Layer": 1, "Order": 0 },
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] }
+      }
+    }
+  ]
+}

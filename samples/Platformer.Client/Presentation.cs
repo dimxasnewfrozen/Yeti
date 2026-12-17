@@ -3,10 +3,8 @@ using Microsoft.Extensions.Logging;
 using Platformer;
 using Yeti;
 using Yeti.Assets;
-using Yeti.Audio;
 using Yeti.Graphics;
 using Yeti.Physics2D;
-using Yeti.Tiled;
 using Yeti.Timing;
 using Yeti.Transforms;
 
@@ -17,32 +15,29 @@ sealed class PlayerArt
 }
 
 /// <summary>
-/// A coin's visual child (in coin.scene.json) bobs up and down; the coin itself (a static trigger) never moves.
+/// A coin's visual child (in coin.prefab.json) bobs up and down; the coin itself (a static trigger) never moves.
 /// The phase comes from the entity id, so prefab copies don't bob in step.
 /// </summary>
 struct CoinBob : IComponent;
 
-/// <summary>A torch flame flickers by changing its radius.</summary>
+/// <summary>A torch flame (in torch.prefab.json) flickers by changing its radius.</summary>
 struct Flicker : IComponent
 {
+#pragma warning disable CS0649 // set from the prefab file
     public float Radius;
+#pragma warning restore CS0649
 }
 
-struct HasVisuals : ITag;
-
 /// <summary>
-/// Client-only dressing for each level as it starts: the foreground layer over the player, a flag on the goal, and a
-/// flame with a looping, spatial <see cref="AudioSource"/> on each Tiled object of class <c>torch</c> (walk past it to
-/// hear it pan and fade). Also the coin pop when one is collected, and the camera's sky color.
+/// Client-only reactions to the level: the camera's sky and start position when a level starts, and the coin pop when
+/// one is collected. Everything a level shows (tiles, the player's sprite, coins, the goal flag, the plank's board, the
+/// torches with their looping spatial sound) comes from the level scene and its prefabs.
 /// </summary>
 sealed class LevelDressing
 {
-    private readonly List<Entity> _torches = [];
-
-    public LevelDressing(App app, GameAudio audio, Entity camera)
+    public LevelDressing(App app, Entity camera)
     {
         var world = app.World;
-        var maps = app.Resources.Get<TileMaps>();
         var tweens = app.Resources.Get<Tweens>();
         var events = app.Resources.Get<GameEvents>();
 
@@ -50,35 +45,9 @@ sealed class LevelDressing
         {
             camera.Get<Camera2D>().ClearColor = level.Sky;
             camera.Get<Transform2D>().Position = level.Spawn; // start on the player, under the fade-in
-            maps.FindLayerEntity(level.Map, "foreground").Add(new DrawOrder(2));
-            world.Query<Transform2D>().WithTag<Goal>().ForEach((ref Transform2D _, Entity goal) => _torches.Add(goal));
-            foreach (var goal in _torches)
-            {
-                Attach(goal, new Vector2(0, 0), new RectShape(new Vector2(2, 32), new Color(230, 230, 230)));
-                Attach(goal, new Vector2(7, -11), new RectShape(new Vector2(12, 8), Color.Red));
-            }
-            _torches.Clear();
-
-            world.Query<Transform2D>().WithTag<Plank>().ForEach((ref Transform2D _, Entity plank) => _torches.Add(plank));
-            foreach (var plank in _torches)
-                Attach(plank, Vector2.Zero, new RectShape(PlatformerPlugin.PlankSize, new Color(150, 105, 60)));
-            _torches.Clear();
-
-            world.Query<TiledObjectRef>().ForEach((ref TiledObjectRef obj, Entity e) =>
-            {
-                if (maps.GetObject(obj).Class == "torch") _torches.Add(e);
-            });
-            foreach (var torch in _torches)
-            {
-                Attach(torch, new Vector2(0, 6), new RectShape(new Vector2(3, 12), new Color(120, 80, 40)));
-                var flame = Attach(torch, new Vector2(0, -2), new CircleShape(4, Color.Orange));
-                flame.Add(new Flicker { Radius = 4 });
-                torch.Add(new AudioSource(audio.Torch) { Loop = true, Spatial = true, MinDistance = 24, MaxDistance = 220 });
-            }
-            _torches.Clear();
         };
 
-        // A collected coin pops up and shrinks away (the trigger itself was deleted by the shared pickup system).
+        // A collected coin pops up and shrinks away (the trigger itself was deleted by its CoinPickup script).
         events.CoinCollected += at =>
         {
             var pop = world.CreateEntity(new Transform2D(at), new CircleShape(4.5f, Color.Gold), new DrawOrder(3));
@@ -86,24 +55,20 @@ sealed class LevelDressing
             tweens.ScaleTo(pop, Vector2.Zero, 0.4f, Ease.BackIn).OnComplete(() => pop.Delete());
         };
     }
-
-    private static Entity Attach<T>(Entity parent, Vector2 offset, in T shape) where T : struct, IComponent
-    {
-        var e = parent.World.CreateEntity(new Transform2D(offset), shape, new DrawOrder(1));
-        parent.AddChild(e);
-        return e;
-    }
 }
 
-/// <summary>Gives the player its sprite, once per level. Coins bring their own visual from the prefab.</summary>
+/// <summary>
+/// Starts the player's animation: the player prefab has its <see cref="Sprite"/>, but a <see cref="SpriteAnimator"/>
+/// isn't saved in scenes (clips are registered in code), so it is added here.
+/// </summary>
 sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
 {
-    private Query<Player> _players = null!;
+    private Query<Player, Sprite> _players = null!;
     private CommandBuffer _commands = null!;
 
     protected override void OnAttach()
     {
-        _players = World.Query<Player>().WithoutTag<HasVisuals>();
+        _players = World.Query<Player, Sprite>().Without<SpriteAnimator>();
         _commands = World.CreateCommandBuffer();
     }
 
@@ -111,12 +76,7 @@ sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
     {
         foreach (var chunk in _players.Chunks)
             foreach (var id in chunk.Entities.Ids)
-            {
-                _commands.Add(id, art.Sheet.Sprite(0));
                 _commands.Add(id, new SpriteAnimator(art.Idle));
-                _commands.Add(id, new DrawOrder(1));
-                _commands.AddTag<HasVisuals>(id);
-            }
         _commands.Playback();
     }
 }
