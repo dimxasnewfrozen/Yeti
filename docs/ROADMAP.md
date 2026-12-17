@@ -110,7 +110,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Human check: F2 in Platformer and Sandbox3D; select, gizmo-drag, undo, Play/Stop, save and open a scene
 - [ ] Gizmo snapping in absolute values; mirrored-parent rotation; precise 3D picking (mesh triangles or physics raycast)
 - [ ] Rebuild physics bodies immediately on Stop
-- [ ] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards` (failed once with "2.68 ticks off"): fix in the testing milestone
+- [x] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards`: CI runner stalls dropped simulated time; the test now measures only on-time frame windows (skips if the machine is too busy)
 
 ## M7: Game essentials ✅ (merged 2026-12-16)
 - [x] Scene manager: async single and additive loads, fade transitions, `Persistent`, unload, events; waits for scene assets; editor Play/Stop aware (core; D-027/D-028)

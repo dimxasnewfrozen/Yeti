@@ -15,16 +15,26 @@ public class ServerTickTests
         Assert.False(c.IsServerTickSynced && c.ServerTick == 0);
         net.WaitFor(() => c.IsServerTickSynced, "tick sync");
 
+        // A busy machine (CI) can stall this real-time loop; the server then drops time and the client's estimate
+        // legitimately holds until it re-syncs. Measure only windows of on-time frames, retrying a few times.
         var last = c.ServerTick;
-        var worst = 0.0;
-        for (var i = 0; i < 90; i++)
+        double? worst = null;
+        for (var window = 0; window < 5 && worst == null; window++)
         {
-            net.Frame();
-            Assert.True(c.ServerTick >= last, $"ServerTick went back from {last} to {c.ServerTick}");
-            last = c.ServerTick;
-            if (i > 30)
-                worst = Math.Max(worst, Math.Abs(c.ServerTick - (server.Time.FixedTick + server.Time.FixedAlpha)));
+            var w = 0.0;
+            var hitched = false;
+            for (var i = 0; i < 90; i++)
+            {
+                net.Frame();
+                Assert.True(c.ServerTick >= last, $"ServerTick went back from {last} to {c.ServerTick}");
+                last = c.ServerTick;
+                hitched |= net.LastFrameHitched;
+                if (i > 30)
+                    w = Math.Max(w, Math.Abs(c.ServerTick - (server.Time.FixedTick + server.Time.FixedAlpha)));
+            }
+            if (!hitched) worst = w;
         }
+        if (worst == null) Assert.Skip("The machine was too busy for 90 on-time frames in a row; tick sync wasn't measured.");
         Assert.True(worst < 2.5, $"ServerTick was up to {worst:0.00} ticks off the server's");
         Assert.True(c.Rtt is > 0 and < 0.25, $"RTT {c.Rtt}");
         Assert.True(server.Resources.Get<NetServer>().GetRtt(c.ConnectionId) is > 0 and < 0.25);
