@@ -20,7 +20,8 @@ namespace Yeti.Editor;
 /// </remarks>
 internal sealed class UndoStack
 {
-    private const int Limit = 256;
+    /// <summary>How many edits are kept (<see cref="EditorConfig.UndoLimit"/>); older ones are dropped.</summary>
+    public int Limit { get; set; } = 256;
     private readonly List<EditorCommand> _done = [];
     private readonly List<EditorCommand> _undone = [];
     private readonly Dictionary<Entity, Entity> _remap = new();

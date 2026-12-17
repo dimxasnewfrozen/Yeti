@@ -1,0 +1,41 @@
+using System.Globalization;
+
+namespace Yeti.Editor.Checks;
+
+/// <summary>
+/// Adds the editor self-checks when a check flag is on the command line, and does nothing otherwise. Add it after
+/// <see cref="EditorPlugin"/>, in Debug builds only.
+/// </summary>
+/// <remarks>
+/// Flags (each starts in edit mode, logs its results and exits; see README.md):
+/// <list type="bullet">
+/// <item><c>--editor-playtest &lt;seconds&gt;</c>: Play, wait, Stop, and log what was restored.</item>
+/// <item><c>--editor-undotest</c>: a merged move of the selection, undo, redo, delete and undo.</item>
+/// <item><c>--editor-leveltest</c>: place a prefab, multi-select, snapped move, align, copy/paste, undo/redo; saves editor-leveltest.png.</item>
+/// <item><c>--editor-m8test</c>: scene settings create/undo, UI rect resize/undo, triangle picking, physics after Stop; saves screenshots.</item>
+/// <item><c>--editor-reftest</c>: entity references across paste, multi-delete and duplicate, and the default camera's undo.</item>
+/// </list>
+/// </remarks>
+public sealed class EditorChecksPlugin : IPlugin
+{
+    /// <inheritdoc />
+    public void Build(App app)
+    {
+        if (!app.HasPlugin<EditorPlugin>())
+            throw new InvalidOperationException($"{nameof(EditorChecksPlugin)} requires {nameof(EditorPlugin)} to be added first.");
+        var args = Environment.GetCommandLineArgs();
+        var playtestAt = Array.IndexOf(args, "--editor-playtest");
+        double? playtest = playtestAt >= 0 && playtestAt + 1 < args.Length
+            ? double.Parse(args[playtestAt + 1], CultureInfo.InvariantCulture)
+            : null;
+        var undotest = Array.IndexOf(args, "--editor-undotest") >= 0;
+        var leveltest = Array.IndexOf(args, "--editor-leveltest") >= 0;
+        var m8test = Array.IndexOf(args, "--editor-m8test") >= 0;
+        var reftest = Array.IndexOf(args, "--editor-reftest") >= 0;
+        if (playtest == null && !undotest && !leveltest && !m8test && !reftest) return;
+
+        var checks = new EditorChecks(app, playtest, undotest, leveltest, m8test, reftest);
+        app.Resources.Get<EditorExtensions>().AddUpdate(checks.Update);
+        app.OnStartup(a => a.Resources.Get<EditorState>().EditMode = true); // after the editor's own startup
+    }
+}

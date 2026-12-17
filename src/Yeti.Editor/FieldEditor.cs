@@ -8,9 +8,10 @@ namespace Yeti.Editor;
 
 /// <summary>
 /// Draws ImGui widgets for scene fields (<see cref="SceneSchema"/> value kinds) and writes edits back into boxed
-/// structs. The caller writes the box to the entity when anything changed.
+/// structs. The caller writes the box to the entity when anything changed. Field types with a drawer registered in
+/// <see cref="EditorExtensions.AddFieldDrawer{T}"/> use it instead.
 /// </summary>
-internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels labels)
+internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels labels, EditorExtensions extensions, EditorGui gui)
 {
     private readonly Dictionary<Type, (string[] Names, Array Values)> _enums = new();
     private readonly Dictionary<(int, FieldInfo), (Quaternion Q, Vector3 Euler)> _euler = new();
@@ -54,6 +55,9 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
 
     private unsafe bool DrawValue(string label, ValueMeta meta, FieldInfo field, ref object? value)
     {
+        if (extensions.FieldDrawers.Count > 0 && meta.Kind != ValueKind.Nullable
+            && extensions.FieldDrawers.TryGetValue(meta.Type, out var custom))
+            return custom.Draw(gui, label, ref value);
         switch (meta.Kind)
         {
             case ValueKind.Bool:

@@ -1,17 +1,237 @@
 using System.Numerics;
 using System.Reflection;
-using ImGuiNET;
 using Microsoft.Extensions.Logging;
+using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Scenes;
 using Yeti.Transforms;
 using Yeti.UI;
 
-namespace Yeti.Editor;
+namespace Yeti.Editor.Checks;
 
-/// <summary>The --editor-m8test hidden check (M8 phase 2).</summary>
-internal sealed partial class EditorUi
+/// <summary>
+/// The editor self-checks, moved out of the engine in M11. They drive the editor's internal tools directly (through
+/// <c>InternalsVisibleTo</c>) from an <see cref="EditorExtensions.AddUpdate"/> hook, one step per frame, log what
+/// happened, and exit the app. See README.md.
+/// </summary>
+internal sealed class EditorChecks(App app, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest)
 {
+    private readonly App _app = app;
+    private readonly ILogger _log = app.CreateLogger<EditorChecks>();
+    private readonly List<Entity> _rootMost = [];
+    private EditorUi _ui = null!;
+    private int _testPhase;
+    private double _testStart;
+
+    // The editor's tools, as the checks used them when they lived inside EditorUi.
+    private EditorState _state => _ui.Context.State;
+    private UndoStack _undo => _ui.History;
+    private EditorCamera _camera => _ui.Camera;
+    private GridSettings _grid => _ui.Grid;
+    private Placement _placement => _ui.PlacementTool;
+    private Gizmo _gizmo => _ui.GizmoTool;
+    private SceneClipboard _clipboard => _ui.Clipboard;
+    private Aligner _aligner => _ui.Aligner;
+    private HierarchyPanel _hierarchy => _ui.Hierarchy;
+    private UiLayoutTool _uiTool => _ui.UiTool;
+    private SceneSettingsPanel _sceneSettings => _ui.SceneSettings;
+    private Picking _picking => _ui.Picking;
+    private EntityLabels _labels => _ui.Labels;
+
+    /// <summary>Runs every frame in the editor's UI frame (before its panels), as the checks did in M6 to M8.</summary>
+    public void Update(EditorContext context)
+    {
+        _ui ??= context.State.Ui ?? throw new InvalidOperationException("The editor UI isn't running.");
+        if (playtest is { } seconds) RunPlaytest(seconds);
+        if (undotest) RunUndoTest();
+        if (leveltest) RunLevelTest();
+        if (m8test) RunM8Test();
+        if (reftest) RunRefTest();
+    }
+
+
+    /// <summary>--editor-playtest: Play, wait, Stop, and log the entity count and the selected entity's position each time.</summary>
+    private void RunPlaytest(double seconds)
+    {
+        var now = _app.Time.RealElapsed;
+        switch (_testPhase)
+        {
+            case 0 when now >= 0.5:
+                _log.LogInformation("Playtest before Play: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
+                _state.Play();
+                _testStart = now;
+                _testPhase = 1;
+                break;
+            case 1 when now >= _testStart + seconds:
+                _log.LogInformation("Playtest before Stop: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
+                _state.Stop();
+                _log.LogInformation("Playtest after Stop: {Count} entities, selected {Pos}, paused {Paused}",
+                    _app.World.Count, Describe(_state.Selected), _app.Time.Paused);
+                _testPhase = 2;
+                _app.RequestExit();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// --editor-undotest: moves the selection like a gizmo drag would (one merged command over several steps), then
+    /// undoes and redoes it, logging the position each time; also deletes and restores it. Exits afterwards.
+    /// </summary>
+    private void RunUndoTest()
+    {
+        if (_testPhase != 0 || _app.Time.RealElapsed < 0.5) return;
+        _testPhase = 1;
+        var e = _state.Selected;
+        _log.LogInformation("Undotest selected {Pos}", Describe(e));
+        if (e.TryGet<Transform3D>(out var t3))
+        {
+            var info = ComponentInfo.For(typeof(Transform3D))!;
+            var key = new object();
+            for (var i = 1; i <= 5; i++) // a drag: five merged steps of +0.5 on X
+                _undo.Execute(new SetComponentCommand(e, info, t3, t3 with { Position = t3.Position + new Vector3(0.5f * i, 0, 0) }, key));
+        }
+        else if (e.TryGet<Transform2D>(out var t2))
+        {
+            var info = ComponentInfo.For(typeof(Transform2D))!;
+            var key = new object();
+            for (var i = 1; i <= 5; i++)
+                _undo.Execute(new SetComponentCommand(e, info, t2, t2 with { Position = t2.Position + new Vector2(8f * i, 0) }, key));
+        }
+        _undo.CloseMerge();
+        _log.LogInformation("Undotest after move: {Pos} ({Steps} undo step(s))", Describe(e), _undo.Count);
+        _undo.Undo();
+        _log.LogInformation("Undotest after undo: {Pos}", Describe(e));
+        _undo.Redo();
+        _log.LogInformation("Undotest after redo: {Pos}", Describe(e));
+        var count = _app.World.Count;
+        _undo.Execute(SubtreeCommand.Delete(e));
+        var afterDelete = _app.World.Count;
+        _undo.Undo();
+        var restored = _undo.Resolve(e);
+        _log.LogInformation("Undotest delete: {Before} -> {Deleted} -> undo {Restored} entities; restored {Pos}",
+            count, afterDelete, _app.World.Count, Describe(restored));
+        _undo.Undo();
+        _log.LogInformation("Undotest undo of the move on the restored entity: {Pos}", Describe(restored));
+        _app.RequestExit();
+    }
+
+    /// <summary>
+    /// --editor-leveltest: one step per frame (so world matrices catch up): place a prefab through the drop code path,
+    /// select 3 entities, move them with snapping, align, copy, paste, undo, redo; logs positions throughout, then
+    /// keeps the pasted selection, saves editor-leveltest.png and exits.
+    /// </summary>
+    private void RunLevelTest()
+    {
+        if (_app.Time.RealElapsed < 1.0 || !_camera.Active) return;
+        var is3D = _camera.Is3D;
+        var view = _camera.View;
+        switch (_testPhase++)
+        {
+            case 0:
+            {
+                var path = FindPrefab();
+                _log.LogInformation("Leveltest: snap {Snap}, steps 2D {Step2D} / 3D {Step3D}, {Mode} view; placing {Path}",
+                    _grid.Snap, _grid.Step2D, _grid.Step3D, is3D ? "3D" : "2D", path ?? "(none found)");
+                if (path == null || !_placement.Begin(path, is3D)) { _app.RequestExit(); return; }
+                var viewport = _ui.Context.Viewport; // the editor camera as of the last frame, like _camera.View
+                var screen = viewport.Position + viewport.Size * 0.5f + new Vector2(37, 23);
+                _placement.MoveTo(_placement.PlacementPoint(in view, is3D, screen, snap: true));
+                _testEntity = _placement.Commit();
+                _log.LogInformation("Leveltest placed: {Entity} at {Pos} (undo steps {Steps})", _labels.Label(_testEntity), Placement.Position(_testEntity), _undo.Count);
+                break;
+            }
+            case 1:
+            {
+                // The placed one plus the two lowest-id roots with visuals.
+                var picked = new List<Entity>();
+                foreach (var root in EditorState.CollectRoots(_app.World))
+                {
+                    if (picked.Count == 2) break;
+                    if (root == _testEntity || (is3D ? !root.Has<Transform3D>() : !root.Has<Transform2D>())) continue;
+                    if (is3D && root.Get<Transform3D>().Position.Y < 0) continue; // not the ground
+                    if (root.Has<Yeti.Graphics.MeshRenderer>() || root.Has<Yeti.Graphics.ModelRenderer>() || root.Has<Yeti.Graphics.Sprite>()
+                        || root.Has<Yeti.Graphics.RectShape>() || root.Has<Yeti.Graphics.CircleShape>())
+                        picked.Add(root);
+                }
+                picked.Add(_testEntity);
+                _state.SetSelection(picked, _testEntity);
+                LogSelection("selected");
+                break;
+            }
+            case 2:
+            {
+                _state.RootMost(_rootMost, _labels);
+                if (!_gizmo.Resolve(_rootMost, _state.Selected, is3D, out var reference, out var pivot)) break;
+                _gizmo.Transform.Begin(_gizmo.Targets, reference, is3D, pivot);
+                var key = new object();
+                Vector3[] axes = is3D ? [Vector3.UnitX, Vector3.UnitZ] : [Vector3.UnitX, Vector3.UnitY];
+                var raw = is3D ? new Vector3(0.37f, 0, 0.61f) : new Vector3(13f, 5f, 0);
+                for (var i = 1; i <= 4; i++) _gizmo.Transform.Move(raw * i / 4f, axes, snap: true, key); // a drag: merged
+                _undo.CloseMerge();
+                _log.LogInformation("Leveltest snapped move by raw {Raw} (pivot {Pivot}, reference {Ref}): {Steps} undo steps", raw, pivot, _labels.Label(reference), _undo.Count);
+                LogSelection("after move");
+                break;
+            }
+            case 3:
+                _aligner.Align(0, AlignTo.Min, is3D);
+                LogSelection("after align X min");
+                break;
+            case 4:
+            {
+                var before = _app.World.Count;
+                var copied = _clipboard.Copy();
+                var pasted = _clipboard.Paste(null, is3D);
+                _log.LogInformation("Leveltest copy {Copied}, paste {Pasted}: entities {Before} -> {After}", copied, pasted?.Count ?? 0, before, _app.World.Count);
+                LogSelection("pasted");
+                _undo.Undo();
+                _log.LogInformation("Leveltest undo paste: entities {Count}", _app.World.Count);
+                _undo.Redo();
+                _state.ResolveSelection(_undo);
+                _log.LogInformation("Leveltest redo paste: entities {Count}", _app.World.Count);
+                LogSelection("after redo");
+                // A non-scene clipboard is ignored.
+                var none = _clipboard.PasteText("hello, not a scene", null, is3D); // what Paste does with the clipboard's text
+                _log.LogInformation("Leveltest paste of plain text: {Result}", none == null ? "ignored" : "PASTED (wrong)");
+                break;
+            }
+            case 40:
+                _app.Resources.Get<Yeti.Graphics.Window>().Screenshot("editor-leveltest.png");
+                _log.LogInformation("Leveltest: screenshot editor-leveltest.png");
+                break;
+            case 43:
+                _app.RequestExit();
+                break;
+        }
+    }
+
+    private Entity _testEntity;
+
+    private void LogSelection(string what)
+    {
+        var parts = new List<string>();
+        foreach (var e in _state.Selection) parts.Add($"{_labels.Label(e)}{(e == _state.Selected ? "*" : "")} {Placement.Position(e)}");
+        _log.LogInformation("Leveltest {What} ({Count}): {List}", what, _state.Selection.Count, string.Join("; ", parts));
+    }
+
+    /// <summary>A prefab to place: the first *.prefab.json under the asset root, else the smallest *.scene.json.</summary>
+    private string? FindPrefab()
+    {
+        var root = _app.Resources.Get<AssetServer>().Root;
+        if (!Directory.Exists(root)) return null;
+        var prefab = Directory.GetFiles(root, "*.prefab.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal).FirstOrDefault()
+                     ?? Directory.GetFiles(root, "*.scene.json", SearchOption.AllDirectories).OrderBy(f => new FileInfo(f).Length).FirstOrDefault();
+        return prefab == null ? null : Path.GetRelativePath(root, prefab).Replace(Path.DirectorySeparatorChar, '/');
+    }
+
+    private static string Describe(Entity e)
+    {
+        if (!e.IsAlive) return "none";
+        if (e.TryGet<Transform2D>(out var t2)) return $"#{e.Id} at {t2.Position}";
+        if (e.TryGet<Transform3D>(out var t3)) return $"#{e.Id} at {t3.Position}";
+        return $"#{e.Id}";
+    }
+
+
     private int _m8Phase, _m8Frame;
     private double _m8Wait;
     private Entity _m8Button, _m8Cube, _m8Sphere, _m8Body;
@@ -37,7 +257,7 @@ internal sealed partial class EditorUi
                 _log.LogInformation("M8test settings: source before {Source}", existing.IsAlive ? _labels.Label(existing) : "none");
                 if (!existing.IsAlive)
                 {
-                    var created = _sceneSettings.Create();
+                    var created = _sceneSettings.Create(_ui.Context);
                     _log.LogInformation("M8test settings: created {Label} #{Id}, has SceneSettings {Has}, root {Root}, undo steps {Steps}",
                         _labels.Label(created), created.Id, created.Has<SceneSettings>(), !created.Parent.IsAlive, _undo.Count);
                     _undo.Undo();
@@ -99,7 +319,7 @@ internal sealed partial class EditorUi
                 _log.LogInformation("M8test: screenshot editor-m8-ui.png");
                 break;
             case 2 when _m8Frame == 13:
-                ImGui.SetWindowFocus(SceneSettingsPanel.Window);
+                _ui.Context.Gui.FocusWindow(SceneSettingsPanel.Window);
                 break;
             case 2 when _m8Frame == 20:
                 _app.Resources.Get<Window>().Screenshot("editor-m8-settings.png");
@@ -195,9 +415,10 @@ internal sealed partial class EditorUi
     {
         var best = default(Entity);
         var bestKey = float.NegativeInfinity;
-        foreach (var handle in _app.World.Store.Entities)
+        foreach (var chunk in _app.World.Query<WorldMatrix>().Chunks)
+        for (var i = 0; i < chunk.Length; i++)
         {
-            var e = new Entity(handle);
+            var e = chunk.Entities[i];
             var is3D = HasComponentNamed(e, "Collider3D");
             if (!is3D && !HasComponentNamed(e, "Collider2D")) continue;
             if (!e.TryGet<WorldMatrix>(out var m)) continue;
@@ -310,7 +531,7 @@ internal sealed partial class EditorUi
 
         // The default camera: delete, undo, and SceneSettings.DefaultCamera is alive again.
         var source = _sceneSettings.Source;
-        if (!source.IsAlive) source = _sceneSettings.Create();
+        if (!source.IsAlive) source = _sceneSettings.Create(_ui.Context);
         var camera = source.Get<SceneSettings>().DefaultCamera;
         if (!camera.IsAlive)
         {

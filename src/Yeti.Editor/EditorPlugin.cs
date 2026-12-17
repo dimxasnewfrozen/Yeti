@@ -1,43 +1,8 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Yeti.Client;
 using Yeti.Scenes;
 
 namespace Yeti.Editor;
-
-/// <summary>Options for <see cref="EditorPlugin"/>.</summary>
-public sealed class EditorConfig
-{
-    /// <summary>Open in edit mode (paused, editor panels shown) instead of the game view. The <c>--editor</c> command-line flag does the same.</summary>
-    public bool StartInEditMode { get; init; }
-
-    /// <summary>The scene path the toolbar's Open/Save box starts with, relative to <see cref="Assets.AssetServer.Root"/>.</summary>
-    public string ScenePath { get; init; } = "editor.scene.json";
-
-    /// <summary>
-    /// The 2D grid step and position snap, in world units (pixels). Default 8. Snapping is absolute (D-029): positions
-    /// land on multiples of the step. The toolbar's Grid menu changes it at runtime.
-    /// </summary>
-    public float SnapMove2D { get; init; } = 8f;
-
-    /// <summary>The 3D grid step and position snap, in world units. Default 0.25.</summary>
-    public float SnapMove3D { get; init; } = 0.25f;
-
-    /// <summary>Rotation snap, in degrees: rotations land on multiples of it. Default 15.</summary>
-    public float SnapAngleDegrees { get; init; } = 15f;
-
-    /// <summary>Scale snap: scales land on multiples of it. Default 0.1.</summary>
-    public float SnapScale { get; init; } = 0.1f;
-
-    /// <summary>Whether the edit view starts with the grid shown (toolbar toggle). Default true.</summary>
-    public bool ShowGrid { get; init; } = true;
-
-    /// <summary>
-    /// Whether snapping starts on (toolbar toggle). Default false. Holding Ctrl while dragging a gizmo or placing a
-    /// prefab inverts it for that drag.
-    /// </summary>
-    public bool Snap { get; init; }
-}
 
 /// <summary>
 /// The in-game editor (D-025): a hierarchy of entities, a component inspector, Play/Pause/Step/Stop and scene
@@ -46,7 +11,7 @@ public sealed class EditorConfig
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>F2</b> switches between edit mode and the game view. Edit mode pauses the simulation (<see cref="Time.Paused"/>);
+/// <b>F2</b> (<see cref="EditorKeys.ToggleEditMode"/>) switches between edit mode and the game view. Edit mode pauses the simulation (<see cref="Time.Paused"/>);
 /// rendering and the editor keep running. In the game view only the F1 stats overlay shows. Start in edit mode with
 /// <see cref="EditorConfig.StartInEditMode"/> or the <c>--editor</c> command-line flag. See <see cref="EditorState"/>
 /// for Play/Stop.
@@ -67,6 +32,11 @@ public sealed class EditorConfig
 /// unpaused, the game's cameras and input are back, and only editor windows under the mouse or with keyboard focus
 /// keep input from the game.
 /// </para>
+/// <para>
+/// Every shortcut, colour, grid and snap default, and the scene path are options on <see cref="EditorConfig"/>. Games
+/// extend the editor with their own panels, inspector drawers, menu items, toolbar buttons and viewport gizmos through
+/// the <see cref="EditorExtensions"/> resource.
+/// </para>
 /// </remarks>
 public sealed class EditorPlugin : IPlugin
 {
@@ -82,37 +52,19 @@ public sealed class EditorPlugin : IPlugin
     /// <inheritdoc />
     public void Build(App app)
     {
-        app.AddPlugin<DebugOverlayPlugin>(); // ignored if already added; requires ClientPlugin
-        var args = Environment.GetCommandLineArgs();
-        var startInEditMode = Config.StartInEditMode || Array.IndexOf(args, "--editor") >= 0;
-        // Hidden check: --editor-playtest <seconds> plays, waits, stops and logs what was restored, then exits.
-        var playtestAt = Array.IndexOf(args, "--editor-playtest");
-        double? playtest = playtestAt >= 0 && playtestAt + 1 < args.Length
-            ? double.Parse(args[playtestAt + 1], CultureInfo.InvariantCulture)
-            : null;
-
-        // Hidden check: --editor-undotest moves the selection through the command stack, undoes, redoes, and exits.
-        var undotest = Array.IndexOf(args, "--editor-undotest") >= 0;
-
-        // Hidden check: --editor-leveltest places a prefab, multi-selects, moves with snapping, aligns, copies, pastes,
-        // undoes and redoes (logging positions), saves editor-leveltest.png and exits.
-        var leveltest = Array.IndexOf(args, "--editor-leveltest") >= 0;
-
-        // Hidden check: --editor-m8test creates scene settings and undoes, resizes a UI button and undoes, picks a box
-        // behind a bigger sphere's bounds (3D), and raycasts physics right after Stop; saves screenshots and exits.
-        var m8test = Array.IndexOf(args, "--editor-m8test") >= 0;
-
-        // Hidden check: --editor-reftest checks that references between roots survive paste, multi-delete and
-        // duplicate with undo/redo, and that undoing the default camera's delete revives SceneSettings.DefaultCamera.
-        var reftest = Array.IndexOf(args, "--editor-reftest") >= 0;
+        app.AddPlugin(new DebugOverlayPlugin(Config.Overlay)); // ignored if already added; requires ClientPlugin
+        var startInEditMode = Config.StartInEditMode || Array.IndexOf(Environment.GetCommandLineArgs(), "--editor") >= 0;
 
         var state = app.Resources.Insert(new EditorState(app, Config));
+        var extensions = app.Resources.Insert(new EditorExtensions());
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
-            layers.List.Add(new EditorUi(a, state, Config, playtest, undotest, leveltest, m8test, reftest));
-            if (startInEditMode || playtest != null || undotest || leveltest || m8test || reftest) state.EditMode = true;
+            var ui = new EditorUi(a, state, Config, extensions);
+            state.Ui = ui;
+            layers.List.Add(ui);
+            if (startInEditMode) state.EditMode = true;
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
@@ -155,10 +107,18 @@ public sealed class EditorState
     {
         _app = app;
         _log = app.CreateLogger<EditorState>();
+        Config = config;
         ScenePath = config.ScenePath;
         Grid = new GridSettings(config);
+        Undo.Limit = Math.Max(1, config.UndoLimit);
         Undo.Restored = app.NotifyWorldRestored; // undo may recreate entities: physics bodies follow at once
     }
+
+    /// <summary>The editor's options.</summary>
+    internal EditorConfig Config { get; }
+
+    /// <summary>The in-game editor UI, once started (for test support through <c>InternalsVisibleTo</c>).</summary>
+    internal EditorUi? Ui { get; set; }
 
     /// <summary>Grid display and snapping (toolbar toggles and steps).</summary>
     internal GridSettings Grid { get; }
@@ -267,12 +227,13 @@ public sealed class EditorState
     private readonly HashSet<Entity> _selected = [];
 
     /// <summary>Every selected entity, in the order selected (the active one included).</summary>
-    internal IReadOnlyList<Entity> Selection => _selection;
+    public IReadOnlyList<Entity> Selection => _selection;
 
-    internal bool IsSelected(Entity entity) => _selected.Contains(entity);
+    /// <summary>Whether <paramref name="entity"/> is selected.</summary>
+    public bool IsSelected(Entity entity) => _selected.Contains(entity);
 
     /// <summary>Adds <paramref name="entity"/> to the selection and makes it active.</summary>
-    internal void AddToSelection(Entity entity)
+    public void AddToSelection(Entity entity)
     {
         if (!entity.IsAlive) return;
         if (_selected.Add(entity)) _selection.Add(entity);
@@ -280,7 +241,7 @@ public sealed class EditorState
     }
 
     /// <summary>Ctrl-click: removes a selected entity (the newest remaining one becomes active), or adds it.</summary>
-    internal void ToggleSelection(Entity entity)
+    public void ToggleSelection(Entity entity)
     {
         if (!_selected.Remove(entity))
         {
@@ -292,7 +253,7 @@ public sealed class EditorState
     }
 
     /// <summary>Replaces the selection; <paramref name="active"/> (if alive) becomes active, else the last one.</summary>
-    internal void SetSelection(IReadOnlyList<Entity> entities, Entity active = default)
+    public void SetSelection(IReadOnlyList<Entity> entities, Entity active = default)
     {
         Selected = default;
         foreach (var e in entities) AddToSelection(e);

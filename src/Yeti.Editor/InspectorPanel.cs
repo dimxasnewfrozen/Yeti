@@ -16,16 +16,20 @@ internal sealed class InspectorPanel
     private readonly FieldEditor _fields;
     private readonly AssetServer _assets;
     private readonly Dictionary<Type, FieldInfo[]> _publicFields = new();
+    private readonly EditorExtensions _extensions;
+    private readonly EditorContext _context;
     private string _search = "";
     private ComponentInfo? _toAdd, _toRemove;
 
-    public InspectorPanel(App app, EditorState state, UndoStack undo, EntityLabels labels)
+    public InspectorPanel(App app, EditorState state, UndoStack undo, EntityLabels labels, EditorExtensions extensions, EditorContext context)
     {
+        _extensions = extensions;
+        _context = context;
         _state = state;
         _undo = undo;
         _labels = labels;
         _assets = app.Resources.Get<AssetServer>();
-        _fields = new FieldEditor(_assets, app.World, labels);
+        _fields = new FieldEditor(_assets, app.World, labels, extensions, context.Gui);
     }
 
     public void Draw()
@@ -149,11 +153,15 @@ internal sealed class InspectorPanel
             {
                 // A box reused every frame: reading the component doesn't allocate (field values still box).
                 var box = component.ReadShared(entity);
-                if (_fields.DrawStruct(component.Struct!, box, entity.Id))
+                var changed = _extensions.Inspectors.TryGetValue(component.Type, out var custom)
+                    ? custom.Draw(_context, entity, box) // a game's drawer (EditorExtensions.AddInspector)
+                    : _fields.DrawStruct(component.Struct!, box, entity.Id);
+                if (changed)
                 {
                     var before = component.Get!(entity); // the entity still holds the old value
                     var after = RuntimeHelpers.GetObjectValue(box)!; // a copy of the edited box
-                    var refs = _fields.TakeAssetChanges() is { } changes ? new AssetRefs(_assets, changes) : null;
+                    var loads = custom != null ? _context.Gui.TakeAssetChanges() : _fields.TakeAssetChanges();
+                    var refs = loads is { } changes ? new AssetRefs(_assets, changes) : null;
                     _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component), refs));
                 }
                 if (component.Type == typeof(UI.UiRect)) AnchorPresets.Draw(entity, _undo);

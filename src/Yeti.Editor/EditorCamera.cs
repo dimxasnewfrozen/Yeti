@@ -8,9 +8,9 @@ namespace Yeti.Editor;
 /// <summary>
 /// The camera the scene is drawn through while editing (<see cref="Cameras.Override"/>): 2D pans with the middle (or
 /// right) mouse button and zooms with the wheel around the cursor; 3D orbits with the right button, pans with the middle
-/// one and zooms with the wheel. F frames the selection. Game cameras are not touched.
+/// one and zooms with the wheel. <see cref="EditorKeys.FrameSelection"/> (F) frames the selection. Game cameras are not touched.
 /// </summary>
-internal sealed class EditorCamera(App app)
+internal sealed class EditorCamera(App app, EditorConfig config)
 {
     private readonly Cameras _cameras = app.Resources.Get<Cameras>();
     private readonly Query<Camera2D, RenderMatrix> _games2D = app.World.Query<Camera2D, RenderMatrix>();
@@ -25,7 +25,7 @@ internal sealed class EditorCamera(App app)
     private Vector3 _pivot;
     private float _yaw, _pitch = -0.4f, _distance = 10;
     private Color? _clear3D;
-    private float _fov = 60;
+    private float _fov = config.Camera3DFieldOfView;
 
     /// <summary>Whether the 3D camera is used (else 2D).</summary>
     public bool Is3D { get; private set; }
@@ -52,12 +52,11 @@ internal sealed class EditorCamera(App app)
     }
 
     /// <summary>Handles mouse input over the viewport. <paramref name="hovered"/>: the cursor is over the scene, not a window.</summary>
-    public void Control(bool hovered, bool keyboardFree, Entity selected)
+    public void Control(bool hovered)
     {
         var io = ImGui.GetIO();
         if (Is3D) Control3D(io, hovered);
         else Control2D(io, hovered);
-        if (keyboardFree && ImGui.IsKeyPressed(ImGuiKey.F) && selected.IsAlive) Frame(selected);
     }
 
     private void Control2D(ImGuiIOPtr io, bool hovered)
@@ -123,12 +122,12 @@ internal sealed class EditorCamera(App app)
         {
             var rotation = Rotation3D();
             var forward = Vector3.Transform(-Vector3.UnitZ, rotation);
-            o.Camera3D = new Camera3D { FieldOfView = _fov, Near = 0.05f, Far = 2000f, ClearColor = _clear3D ?? new Color(60, 64, 72) };
+            o.Camera3D = new Camera3D { FieldOfView = _fov, Near = config.Camera3DNear, Far = config.Camera3DFar, ClearColor = _clear3D ?? config.Colors.Background3D };
             o.Matrix = Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(_pivot - forward * _distance);
         }
         else
         {
-            o.Camera2D = new Camera2D { Zoom = _zoom, ClearColor = _clear2D ?? new Color(48, 52, 60) };
+            o.Camera2D = new Camera2D { Zoom = _zoom, ClearColor = _clear2D ?? config.Colors.Background2D };
             o.Matrix = Matrix4x4.CreateTranslation(_target.X, _target.Y, 0);
         }
         _cameras.Override = o;
