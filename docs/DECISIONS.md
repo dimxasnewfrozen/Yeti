@@ -570,3 +570,8 @@ After M6, the human approved putting the game-making essentials first: M7 game e
     - **Project files:** paths in `yeti.project.json` must stay inside the project.
     - **Templates:** the hub creates projects from a private template hive, and template parameters are escaped for XML and MSBuild.
     - **Trust prompt:** the first time a project path is opened, the hub warns that opening it builds and runs its code. Projects the hub creates are trusted automatically.
+
+**D-048 (planning): Package feed and API docs** (2026-12-17, M13)
+- **No feed for now.** NuGet packages are only built as CI artifacts; nothing is published to GitHub Packages or nuget.org yet (the human's choice).
+- **API docs use DocFX.** It is a build-time tool pinned in `.config/dotnet-tools.json`, and it isn't shipped with Yeti.
+- **The docs site stays private.** CI builds it as an artifact only. There is no GitHub Pages deploy, because the repo is private.
