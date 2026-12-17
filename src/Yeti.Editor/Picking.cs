@@ -176,7 +176,8 @@ internal sealed class Picking(App app)
     private Entity NearestOrigin(in CameraView view, Vector2 screen, bool is3D)
     {
         var best = default(Entity);
-        var bestDistance = OriginPickPixels * OriginPickPixels;
+        var radius = UiScaling.Px(OriginPickPixels); // grows with the editor UI scale
+        var bestDistance = radius * radius;
         foreach (var chunk in _all.Chunks)
             for (var i = 0; i < chunk.Length; i++)
             {

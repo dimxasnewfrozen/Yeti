@@ -18,7 +18,9 @@ namespace Yeti.Editor;
 /// </remarks>
 internal sealed class UiLayoutTool
 {
-    private const float HandleSize = 7f, HandleHit = 8f;
+    // At 100%; they grow with the editor UI scale (display scale × UiScale × zoom).
+    private static float HandleSize => UiScaling.Px(7f);
+    private static float HandleHit => UiScaling.Px(8f);
 
     private readonly EditorState _state;
     private readonly UndoStack _undo;
@@ -75,7 +77,7 @@ internal sealed class UiLayoutTool
         var dl = ImGui.GetBackgroundDrawList();
         foreach (var e in _state.Selection)
             if (e != _state.Selected && LaidOut(e, out var r, out _))
-                dl.AddRect(r.Position, r.Position + r.Size, EditorGui.ToU32(_state.Config.Colors.Selection), 0, ImDrawFlags.None, 1.5f);
+                dl.AddRect(r.Position, r.Position + r.Size, EditorGui.ToU32(_state.Config.Colors.Selection), 0, ImDrawFlags.None, UiScaling.Px(1.5f));
 
         var active = _state.Selected;
         _hot = -1;
@@ -87,7 +89,7 @@ internal sealed class UiLayoutTool
 
         DrawAnchors(dl, active);
         var yellow = EditorGui.ToU32(_state.Config.Colors.ActiveSelection);
-        dl.AddRect(px.Position, px.Position + px.Size, yellow, 0, ImDrawFlags.None, 1.5f);
+        dl.AddRect(px.Position, px.Position + px.Size, yellow, 0, ImDrawFlags.None, UiScaling.Px(1.5f));
 
         var mouse = io.MousePos;
         if (_drag < 0 && hovered)
@@ -284,7 +286,7 @@ internal sealed class UiLayoutTool
         // A triangle pointing at the anchor from outside the element's corner it holds, as Unity draws them.
         void Marker(Vector2 at, int sx, int sy)
         {
-            const float s = 9f;
+            var s = UiScaling.Px(9f);
             var a = at;
             var b = at + new Vector2(sx * s, sy * s * 0.45f);
             var c = at + new Vector2(sx * s * 0.45f, sy * s);

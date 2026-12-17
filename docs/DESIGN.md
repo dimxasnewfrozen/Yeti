@@ -299,6 +299,10 @@ Each section says which milestone built it; anything not marked built is still p
 ### Window
 - **Settings:** `Window` has `SetSize`, `Fullscreen` (borderless or exclusive), `VSync`, `TargetFps`, `Monitors` and `MonitorIndex`, all applied at the next frame.
 - **VSync fallback:** with VSync on and no target FPS, frames are capped at the monitor's refresh rate, because some drivers ignore vsync.
+- **Display scaling (D-042):** `Window.ContentScale` is the operating system's display scale, e.g. 1.5 at 150%. It updates when the window moves to another monitor.
+  - With `WindowConfig.ScaleWithDpi` on (the default), `Width`/`Height` are logical sizes: 1280×720 opens at 1920×1080 at 150%, clamped to the monitor's work area.
+  - Rendering, input and all sizes stay in physical pixels.
+  - `WindowConfig.Maximized` opens the window maximized.
 
 ### Editor (built in M6, `Yeti.Editor`, D-025)
 - **What it is:** an in-game editor for Debug builds. Add `EditorPlugin` in Debug; **F2** toggles edit mode, and `--editor` starts in it.
@@ -317,6 +321,10 @@ Each section says which milestone built it; anything not marked built is still p
   - Extensions draw through `EditorGui`, a Yeti facade with no ImGui types, and edit through `EditorContext` so changes go into undo.
   - The built-in Scene Settings panel is built on this same API.
   - Inspector support covers arrays and lists.
+- **UI scaling (D-042):** ImGui text and sizes follow `ContentScale × EditorConfig.UiScale × zoom`.
+  - The font atlas is rebuilt at the real pixel size, so text stays sharp.
+  - Zoom with the View menu or Ctrl+= / Ctrl+- / Ctrl+0. The zoom level is saved in `yeti-editor.json`.
+  - Gizmos, handles and pick radii scale too.
 - **Configuration (M11):** `EditorConfig` holds all keys (including F2 and W/E/R), colours, grid, gizmo and camera defaults, and the undo and clipboard limits. `DebugOverlayConfig` holds the F1 key and whether the overlay starts visible.
 - **Self-checks:** they live in `tools/Yeti.Editor.Checks`.
 - **Input:** game input (keyboard, mouse, gamepad) is captured while editing.

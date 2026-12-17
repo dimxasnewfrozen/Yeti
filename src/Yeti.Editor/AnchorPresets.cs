@@ -57,32 +57,34 @@ internal static class AnchorPresets
     /// <summary>A cell: the parent's square with the anchored element drawn in it (stretch fills the axis).</summary>
     private static bool Cell(float x, float y, bool current, bool alt)
     {
-        const float size = 40f;
+        var k = UiScaling.Current; // sizes at 100%, scaled with the editor UI
+        var size = 40f * k;
         var clicked = ImGui.InvisibleButton("cell", new Vector2(size));
         var lo = ImGui.GetItemRectMin();
         var dl = ImGui.GetWindowDrawList();
         var bg = ImGui.IsItemHovered() ? ImGuiCol.ButtonHovered : current ? ImGuiCol.ButtonActive : ImGuiCol.Button;
-        dl.AddRectFilled(lo, lo + new Vector2(size), ImGui.GetColorU32(bg), 3f);
-        var inner = lo + new Vector2(8);
-        const float box = size - 16f;
+        dl.AddRectFilled(lo, lo + new Vector2(size), ImGui.GetColorU32(bg), 3f * k);
+        var inner = lo + new Vector2(8 * k);
+        var box = size - 16f * k;
+        var t = 4f * k; // how far the anchor lines reach past the box
         dl.AddRect(inner, inner + new Vector2(box), ImGui.GetColorU32(new Vector4(1, 1, 1, 0.45f)));
         // The element: a small square at the anchor point, or a bar along a stretched axis.
-        var (x0, x1) = Span(x, box);
-        var (y0, y1) = Span(y, box);
+        var (x0, x1) = Span(x, box, k);
+        var (y0, y1) = Span(y, box, k);
         var col = alt ? new Vector4(0.35f, 0.75f, 1f, 1f) : new Vector4(1f, 1f, 1f, 0.9f);
         dl.AddRectFilled(inner + new Vector2(x0, y0), inner + new Vector2(x1, y1), ImGui.GetColorU32(col));
         // The anchor itself in red.
         var red = ImGui.GetColorU32(new Vector4(0.95f, 0.3f, 0.3f, 1f));
-        if (x >= 0) dl.AddLine(inner + new Vector2(x * box, -4), inner + new Vector2(x * box, box + 4), red);
-        else { dl.AddLine(inner + new Vector2(0, -4), inner + new Vector2(0, box + 4), red); dl.AddLine(inner + new Vector2(box, -4), inner + new Vector2(box, box + 4), red); }
-        if (y >= 0) dl.AddLine(inner + new Vector2(-4, y * box), inner + new Vector2(box + 4, y * box), red);
-        else { dl.AddLine(inner + new Vector2(-4, 0), inner + new Vector2(box + 4, 0), red); dl.AddLine(inner + new Vector2(-4, box), inner + new Vector2(box + 4, box), red); }
+        if (x >= 0) dl.AddLine(inner + new Vector2(x * box, -t), inner + new Vector2(x * box, box + t), red, k);
+        else { dl.AddLine(inner + new Vector2(0, -t), inner + new Vector2(0, box + t), red, k); dl.AddLine(inner + new Vector2(box, -t), inner + new Vector2(box, box + t), red, k); }
+        if (y >= 0) dl.AddLine(inner + new Vector2(-t, y * box), inner + new Vector2(box + t, y * box), red, k);
+        else { dl.AddLine(inner + new Vector2(-t, 0), inner + new Vector2(box + t, 0), red, k); dl.AddLine(inner + new Vector2(-t, box), inner + new Vector2(box + t, box), red, k); }
         return clicked;
 
-        static (float, float) Span(float a, float box)
+        static (float, float) Span(float a, float box, float k)
         {
-            const float s = 8f;
-            if (a < 0) return (2, box - 2);
+            var s = 8f * k;
+            if (a < 0) return (2 * k, box - 2 * k);
             var c = Math.Clamp(a * box, s * 0.5f, box - s * 0.5f);
             return (c - s * 0.5f, c + s * 0.5f);
         }

@@ -56,7 +56,7 @@ public sealed class EditorConfig
     /// <summary>Whether the gizmo starts with the active entity's own axes (true) or the world's. Default false.</summary>
     public bool GizmoLocalAxes { get; init; }
 
-    /// <summary>The gizmo's axis length on screen, in pixels. Default 90.</summary>
+    /// <summary>The gizmo's axis length on screen, in pixels at 100% UI scale (see <see cref="UiScale"/>). Default 90.</summary>
     public float GizmoSize { get; init; } = 90f;
 
     /// <summary>
@@ -84,6 +84,20 @@ public sealed class EditorConfig
 
     /// <summary>The 3D editor camera's far clip distance. Default 2000.</summary>
     public float Camera3DFar { get; init; } = 2000f;
+
+    /// <summary>
+    /// The editor's UI scale, multiplied by the display's content scale and <see cref="DebugOverlayConfig.UiScale"/>,
+    /// and by the user's zoom (View menu, <see cref="EditorKeys.ZoomIn"/>/<see cref="EditorKeys.ZoomOut"/>, 0.5–3).
+    /// It sizes the panels' text and widgets and the viewport's gizmos, handles, pick radii and grid lines. Default 1.
+    /// </summary>
+    public float UiScale { get; init; } = 1f;
+
+    /// <summary>
+    /// Where the editor's own preferences (the UI zoom) are saved, relative to the working directory, like
+    /// <see cref="DebugOverlayConfig.LayoutFile"/>; null to not save them. Default <c>yeti-editor.json</c>. Never in game
+    /// saves.
+    /// </summary>
+    public string? PreferencesFile { get; init; } = "yeti-editor.json";
 
     /// <summary>The editor's keyboard shortcuts.</summary>
     public EditorKeys Keys { get; init; } = new();
@@ -163,6 +177,15 @@ public sealed class EditorKeys
 
     /// <summary>Deletes the selection. Default Delete.</summary>
     public EditorShortcut Delete { get; init; } = new(Key.Delete);
+
+    /// <summary>Makes the editor UI larger (<see cref="EditorConfig.UiScale"/> zoom). Default Ctrl+=.</summary>
+    public EditorShortcut ZoomIn { get; init; } = EditorShortcut.WithCtrl(Key.Equal);
+
+    /// <summary>Makes the editor UI smaller. Default Ctrl+-.</summary>
+    public EditorShortcut ZoomOut { get; init; } = EditorShortcut.WithCtrl(Key.Minus);
+
+    /// <summary>Resets the editor UI zoom to 100%. Default Ctrl+0.</summary>
+    public EditorShortcut ZoomReset { get; init; } = EditorShortcut.WithCtrl(Key.Zero);
 }
 
 /// <summary>The colours of the editor's viewport drawing (<see cref="EditorConfig.Colors"/>).</summary>
@@ -213,6 +236,13 @@ public sealed class DebugOverlayConfig
 
     /// <summary>Whether the stats overlay is visible at start. Default true.</summary>
     public bool StartVisible { get; init; } = true;
+
+    /// <summary>
+    /// The size of the overlay's (and the editor's) text and widgets, multiplied by the display's content scale
+    /// (<c>Window.ContentScale</c>): at the default 1, a 150% display shows them 1.5 times as large. Fonts are rebuilt at
+    /// the scaled size, so text stays sharp. Clamped to 0.25–8 overall.
+    /// </summary>
+    public float UiScale { get; init; } = 1f;
 
     /// <summary>Dear ImGui's dark colour theme (true) or its light one. Default true.</summary>
     public bool DarkTheme { get; init; } = true;

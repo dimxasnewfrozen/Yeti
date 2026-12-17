@@ -73,7 +73,7 @@ internal sealed class InspectorPanel
         }
 
         var name = entity.TryGet<Name>(out var n) ? n.Value ?? "" : "";
-        ImGui.SetNextItemWidth(-60);
+        ImGui.SetNextItemWidth(-UiScaling.Px(60));
         if (ImGui.InputText("Name", ref name, 128))
         {
             var nameInfo = ComponentInfo.For(typeof(Name))!;
@@ -186,9 +186,9 @@ internal sealed class InspectorPanel
     {
         if (!ImGui.BeginPopup(id)) return;
         if (ImGui.IsWindowAppearing()) ImGui.SetKeyboardFocusHere();
-        ImGui.SetNextItemWidth(280);
+        ImGui.SetNextItemWidth(UiScaling.Px(280));
         ImGui.InputTextWithHint("##search", "Search", ref _search, 64);
-        if (ImGui.BeginChild("list", new Vector2(280, 300)))
+        if (ImGui.BeginChild("list", new Vector2(UiScaling.Px(280), UiScaling.Px(300))))
         {
             foreach (var info in catalog)
             {

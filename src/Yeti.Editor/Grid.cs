@@ -60,14 +60,14 @@ internal sealed class GridSettings(EditorConfig config)
         var b = view.ScreenToWorld(new Vector2(x1, y1));
         var min = Vector2.Min(a, b);
         var max = Vector2.Max(a, b);
-        var pixels = Step2D * view.Zoom;
+        var pixels = Step2D * view.Zoom / UiScaling.Current; // spacing in UI-scaled pixels, so the fade matches on high DPI
         // Minor lines fade out as they crowd together; major lines take over, then fade too.
         Lines(dl, in view, min, max, Step2D, Fade(pixels), 0.16f, _colors.GridLine);
         Lines(dl, in view, min, max, Step2D * _major2D, Fade(pixels * _major2D), 0.32f, _colors.GridLine);
         // The world axes.
         var o = view.WorldToScreen(Vector2.Zero);
-        if (o.X >= x0 && o.X <= x1) dl.AddLine(new Vector2(o.X, y0), new Vector2(o.X, y1), EditorGui.ToU32(_colors.AxisY.WithAlpha(0.55f)), 1.5f);
-        if (o.Y >= y0 && o.Y <= y1) dl.AddLine(new Vector2(x0, o.Y), new Vector2(x1, o.Y), EditorGui.ToU32(_colors.AxisX.WithAlpha(0.55f)), 1.5f);
+        if (o.X >= x0 && o.X <= x1) dl.AddLine(new Vector2(o.X, y0), new Vector2(o.X, y1), EditorGui.ToU32(_colors.AxisY.WithAlpha(0.55f)), UiScaling.Px(1.5f));
+        if (o.Y >= y0 && o.Y <= y1) dl.AddLine(new Vector2(x0, o.Y), new Vector2(x1, o.Y), EditorGui.ToU32(_colors.AxisX.WithAlpha(0.55f)), UiScaling.Px(1.5f));
     }
 
     private static void Lines(ImDrawListPtr dl, in CameraView view, Vector2 min, Vector2 max, float step, float fade, float alpha, Color line)
@@ -75,18 +75,19 @@ internal sealed class GridSettings(EditorConfig config)
         if (fade <= 0) return;
         float x0 = view.ViewportX, y0 = view.ViewportY, x1 = x0 + view.ViewportWidth, y1 = y0 + view.ViewportHeight;
         var col = EditorGui.ToU32(line.WithAlpha(line.A / 255f * alpha * fade));
+        var thickness = UiScaling.Px(1f);
         // Integer line indices, not float accumulation: no drift, and the count is exact.
         long ix0 = (long)MathF.Ceiling(min.X / step), ix1 = (long)MathF.Floor(max.X / step);
         for (var i = ix0; i <= ix1; i++)
         {
             var sx = view.WorldToScreen(new Vector2(i * step, 0)).X;
-            dl.AddLine(new Vector2(sx, y0), new Vector2(sx, y1), col);
+            dl.AddLine(new Vector2(sx, y0), new Vector2(sx, y1), col, thickness);
         }
         long iy0 = (long)MathF.Ceiling(min.Y / step), iy1 = (long)MathF.Floor(max.Y / step);
         for (var i = iy0; i <= iy1; i++)
         {
             var sy = view.WorldToScreen(new Vector2(0, i * step)).Y;
-            dl.AddLine(new Vector2(x0, sy), new Vector2(x1, sy), col);
+            dl.AddLine(new Vector2(x0, sy), new Vector2(x1, sy), col, thickness);
         }
     }
 
@@ -120,6 +121,7 @@ internal sealed class GridSettings(EditorConfig config)
         }
         var perPixel = 2f * distance / (MathF.Max(1e-6f, view.Projection.M22) * Math.Max(1, view.ViewportHeight));
         var minor = Step3D;
+        perPixel *= UiScaling.Current; // line spacing in UI-scaled pixels
         while (minor / perPixel < 12f && minor < 1e5f) minor *= 4;
         var major = minor * 4;
         const int half = 40; // minor lines each way

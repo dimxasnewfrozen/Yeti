@@ -81,9 +81,18 @@ public sealed class EditorGui
     public void NextColumn() => ImGui.NextColumn();
 
     /// <summary>
-    /// The width of the next widget, in pixels; negative values leave that much room on the right (-1: fill the line).
+    /// The width of the next widget, in pixels at 100% (multiplied by <see cref="UiScale"/>); negative values leave
+    /// that much room on the right (-1: fill the line).
     /// </summary>
-    public void SetNextWidth(float width) => ImGui.SetNextItemWidth(width);
+    public void SetNextWidth(float width) => ImGui.SetNextItemWidth(width * UiScaling.Current);
+
+    /// <summary>
+    /// The editor's current UI scale: the display's content scale × <see cref="DebugOverlayConfig.UiScale"/> ×
+    /// <see cref="EditorConfig.UiScale"/> × the user's zoom. Multiply fixed pixel sizes (gizmo handles, pick radii) by
+    /// it so they keep their size on high-DPI displays. Text and widgets already follow it; the <c>Draw*</c> thicknesses
+    /// are multiplied by it.
+    /// </summary>
+    public float UiScale => UiScaling.Current;
 
     /// <summary>Scopes the ids of the following widgets (pair with <see cref="PopId"/>): use it in loops of same-labelled widgets.</summary>
     public void PushId(int id) => ImGui.PushID(id);
@@ -298,21 +307,21 @@ public sealed class EditorGui
 
     // ---------------------------------------------------------------- viewport drawing
 
-    /// <summary>A line in screen pixels, behind the editor's windows.</summary>
+    /// <summary>A line in screen pixels, behind the editor's windows. <paramref name="thickness"/> is at 100% (× <see cref="UiScale"/>).</summary>
     public void DrawLine(Vector2 from, Vector2 to, Color color, float thickness = 1f) =>
-        ImGui.GetBackgroundDrawList().AddLine(from, to, ToU32(color), thickness);
+        ImGui.GetBackgroundDrawList().AddLine(from, to, ToU32(color), thickness * UiScaling.Current);
 
-    /// <summary>A rectangle outline in screen pixels.</summary>
+    /// <summary>A rectangle outline in screen pixels; <paramref name="thickness"/> × <see cref="UiScale"/>.</summary>
     public void DrawRect(Vector2 min, Vector2 max, Color color, float thickness = 1f) =>
-        ImGui.GetBackgroundDrawList().AddRect(min, max, ToU32(color), 0f, ImDrawFlags.None, thickness);
+        ImGui.GetBackgroundDrawList().AddRect(min, max, ToU32(color), 0f, ImDrawFlags.None, thickness * UiScaling.Current);
 
     /// <summary>A filled rectangle in screen pixels.</summary>
     public void DrawRectFilled(Vector2 min, Vector2 max, Color color) =>
         ImGui.GetBackgroundDrawList().AddRectFilled(min, max, ToU32(color));
 
-    /// <summary>A circle outline in screen pixels.</summary>
+    /// <summary>A circle outline in screen pixels; <paramref name="thickness"/> × <see cref="UiScale"/>.</summary>
     public void DrawCircle(Vector2 center, float radius, Color color, float thickness = 1f) =>
-        ImGui.GetBackgroundDrawList().AddCircle(center, radius, ToU32(color), 0, thickness);
+        ImGui.GetBackgroundDrawList().AddCircle(center, radius, ToU32(color), 0, thickness * UiScaling.Current);
 
     /// <summary>A filled circle in screen pixels.</summary>
     public void DrawCircleFilled(Vector2 center, float radius, Color color) =>

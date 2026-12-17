@@ -58,6 +58,21 @@ public sealed class Window
     public bool IsFocused { get; private set; } = true;
 
     /// <summary>
+    /// The operating system's content scale (display scaling) for the monitor the window is on: 1 at 100%, 1.5 at 150%.
+    /// Sampled each frame with <see cref="Width"/>; it changes when the window moves to a monitor with another scale or
+    /// the user changes the setting, and <see cref="ContentScaleVersion"/> then increases. 1 before the window opens.
+    /// </summary>
+    /// <remarks>
+    /// Yeti works in physical pixels throughout (window size, mouse, rendering), so this is only a hint for sizing
+    /// things meant to stay a constant physical size on screen, such as debug text, editor panels or a HUD drawn with
+    /// fixed pixel sizes. Game UI on a <c>UiCanvas</c> in <c>ScaleWithScreen</c> mode follows the window size instead.
+    /// </remarks>
+    public float ContentScale { get; private set; } = 1f;
+
+    /// <summary>Increases by one every time <see cref="ContentScale"/> changes; compare it with a stored value to react.</summary>
+    public int ContentScaleVersion { get; private set; }
+
+    /// <summary>
     /// Saves the current frame as a PNG at <paramref name="path"/> (relative paths are relative to the working
     /// directory). The capture happens at the end of the frame, after everything, UI and editor overlay included, has
     /// been drawn. Callable from any phase; if called several times in one frame, the last path wins.
@@ -72,6 +87,8 @@ public sealed class Window
     // Setters record the wish; ApplyPending applies it at the start of the next frame (and once when the window opens).
 
     private bool _fullscreen;
+    private bool _scaleWithDpi;
+    private bool _startMaximized;
     private FullscreenMode _fullscreenMode;
     private bool _vsync = true;
     private int _targetFps;
@@ -98,6 +115,8 @@ public sealed class Window
         _targetFps = config.TargetFps;
         _pendingMonitor = config.Monitor;
         _windowedSize = (config.Width, config.Height);
+        _scaleWithDpi = config.ScaleWithDpi;
+        _startMaximized = config.Maximized;
     }
 
     /// <summary>
@@ -261,12 +280,34 @@ public sealed class Window
         return _capRefresh;
     }
 
-    /// <summary>Called by the runner once the native window exists.</summary>
+    /// <summary>
+    /// Called by the runner once the native window exists (created hidden): moves it to the configured monitor, sizes it
+    /// for the display scale, shows it, then applies fullscreen and the frame cap.
+    /// </summary>
     internal void Opened()
     {
         _open = true;
+        if (_pendingMonitor is { } m && m < Raylib.GetMonitorCount() && m != Raylib.GetCurrentMonitor()) Raylib.SetWindowMonitor(m);
+        _pendingMonitor = null;
+        ContentScale = DisplayScale.Read();
+        if (_scaleWithDpi && MathF.Abs(ContentScale - 1f) > 0.01f) SizeForScale();
+        _windowedSize = (Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
+        Raylib.ClearWindowState(ConfigFlags.HiddenWindow);
+        if (_startMaximized) Raylib.MaximizeWindow();
         ApplyPending();
         Refresh();
+    }
+
+    /// <summary>Multiplies the window's logical size by <see cref="ContentScale"/>, clamped to the work area, and centres it there.</summary>
+    private void SizeForScale()
+    {
+        var (x, y, w, h) = DisplayScale.WorkArea();
+        // Leave room for the title bar and borders, which aren't part of the drawable size.
+        var frame = (int)MathF.Ceiling(32 * ContentScale);
+        var width = Math.Clamp((int)MathF.Round(_windowedSize.W * ContentScale), 1, Math.Max(1, w - frame / 2));
+        var height = Math.Clamp((int)MathF.Round(_windowedSize.H * ContentScale), 1, Math.Max(1, h - frame));
+        Raylib.SetWindowSize(width, height);
+        Raylib.SetWindowPosition(x + (w - width) / 2, y + Math.Max(frame, (h - height + frame) / 2));
     }
 
     /// <summary>Called by the runner before closing the native window.</summary>
@@ -278,6 +319,12 @@ public sealed class Window
         Width = Raylib.GetScreenWidth();
         Height = Raylib.GetScreenHeight();
         IsFocused = Raylib.IsWindowFocused();
+        var scale = DisplayScale.Read();
+        if (MathF.Abs(scale - ContentScale) > 0.001f)
+        {
+            ContentScale = scale;
+            ContentScaleVersion++;
+        }
         _monitorIndex = Raylib.GetCurrentMonitor();
         _frame++;
     }
