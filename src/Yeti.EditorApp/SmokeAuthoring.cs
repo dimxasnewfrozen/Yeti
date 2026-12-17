@@ -210,7 +210,7 @@ internal sealed partial class ProjectHost
                 foreach (var chunk in world.Query<SceneLink>().Chunks)
                     foreach (var link in chunk.Span1)
                         if (assets.GetPath(link.Scene.Id)?.EndsWith("SmokePrefabRenamed.prefab.json", StringComparison.OrdinalIgnoreCase) == true) links++;
-                return Check(links == 1, $"the reopened scene's instance uses the new path ({links})");
+                return Check(links == 1, $"the open scene's instance follows the rename (re-keyed, no reopen) ({links})");
             }
             case 12:
             {
