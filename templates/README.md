@@ -10,6 +10,9 @@ dotnet new yeti-2d -n MyGame                          # references the Yeti NuGe
 dotnet new yeti-3d -n MyGame --YetiSource <repo>/src  # engine development: project references to a Yeti checkout
 dotnet build MyGame/MyGame.slnx
 ```
+That installs them into your global `dotnet new` template list, which is the way to use them from the command line.
+The editor's hub doesn't touch that list: it installs and uses them from a private template store in its own data
+folder (`dotnet new --debug:custom-hive <editor data>/templates-hive`).
 To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Yeti.Templates.<version>.nupkg` to
 `artifacts/packages`. The pack is content only; nothing in `content/` is compiled by the repo build.
 
@@ -40,9 +43,13 @@ To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Y
 - `--YetiSource <path>`: a Yeti `src` folder. When set, the projects use project references instead of packages. Edit it
   later in `Directory.Build.props` to switch.
 
+Both values are taken literally: the templates write them through derived symbols (`YetiVersionEscaped`,
+`YetiSourceEscaped`) that XML-encode them and MSBuild-escape `% $ @ ; ' * ?` as `%XX`, so a path such as
+`C:/a&b;c/$(x)` doesn't break `Directory.Build.props` or expand as MSBuild syntax.
+
 ## Changing a template
 Edit the files under `content/<id>/`. `YetiGame` is the name placeholder (`sourceName`), and `YETI_VERSION` and
-`YETI_SOURCE` are the parameters. To check a change:
+`YETI_SOURCE` are replaced by the escaped forms of the parameters (the `forms` in `template.json`). To check a change:
 1. `dotnet new install templates/content --force`
 2. Create a game in a folder outside the repo.
 3. Build that game and run its client with `--smoke 2`.

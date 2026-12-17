@@ -21,15 +21,80 @@
       "type": "parameter",
       "datatype": "string",
       "defaultValue": "0.1.0-preview.1",
-      "replaces": "YETI_VERSION",
       "description": "The Yeti NuGet package version the projects reference."
     },
     "YetiSource": {
       "type": "parameter",
       "datatype": "string",
       "defaultValue": "",
-      "replaces": "YETI_SOURCE",
       "description": "Engine development: the src folder of a Yeti checkout. When set, the projects use project references to it instead of packages."
+    },
+    "YetiVersionEscaped": {
+      "type": "derived",
+      "valueSource": "YetiVersion",
+      "valueTransform": "msbuildXml",
+      "replaces": "YETI_VERSION",
+      "description": "YetiVersion, escaped for an MSBuild property in XML (& < > encoded; % $ @ ; ' * ? as %XX), so any path or version is taken literally."
+    },
+    "YetiSourceEscaped": {
+      "type": "derived",
+      "valueSource": "YetiSource",
+      "valueTransform": "msbuildXml",
+      "replaces": "YETI_SOURCE",
+      "description": "YetiSource, escaped for an MSBuild property in XML (& < > encoded; % $ @ ; ' * ? as %XX), so any path or version is taken literally."
+    }
+  },
+  "forms": {
+    "msbuildPercent": {
+      "identifier": "replace",
+      "pattern": "%",
+      "replacement": "%25"
+    },
+    "msbuildDollar": {
+      "identifier": "replace",
+      "pattern": "\\$",
+      "replacement": "%24"
+    },
+    "msbuildAt": {
+      "identifier": "replace",
+      "pattern": "@",
+      "replacement": "%40"
+    },
+    "msbuildSemicolon": {
+      "identifier": "replace",
+      "pattern": ";",
+      "replacement": "%3B"
+    },
+    "msbuildApostrophe": {
+      "identifier": "replace",
+      "pattern": "'",
+      "replacement": "%27"
+    },
+    "msbuildStar": {
+      "identifier": "replace",
+      "pattern": "\\*",
+      "replacement": "%2A"
+    },
+    "msbuildQuestion": {
+      "identifier": "replace",
+      "pattern": "\\?",
+      "replacement": "%3F"
+    },
+    "xmlEncoded": {
+      "identifier": "xmlEncode"
+    },
+    "msbuildXml": {
+      "identifier": "chain",
+      "steps": [
+        "msbuildPercent",
+        "msbuildDollar",
+        "msbuildAt",
+        "msbuildSemicolon",
+        "msbuildApostrophe",
+        "msbuildStar",
+        "msbuildQuestion",
+        "xmlEncoded"
+      ]
     }
   },
   "sources": [
