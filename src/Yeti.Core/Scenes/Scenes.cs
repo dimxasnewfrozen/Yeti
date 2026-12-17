@@ -231,7 +231,7 @@ public sealed class Scenes
     }
 
     /// <summary>Creates the scene's entities with their components, references and hierarchy; returns them by scene index.</summary>
-    private static Entity[] Instantiate(Scene data, World world)
+    internal static Entity[] Instantiate(Scene data, World world)
     {
         var entities = data.Entities;
         var created = new Entity[entities.Length];
@@ -298,6 +298,26 @@ public sealed class Scenes
     }
 
     internal Scene Parse(byte[] utf8, string path) => new SceneReader(path, _log, _warnOnce).Read(utf8);
+
+    /// <summary>
+    /// Engine-internal (the editor's clipboard, D-029): writes <paramref name="roots"/> with their subtrees as scene JSON
+    /// in memory, with the same writer and rules as <see cref="Save(World, string, ReadOnlySpan{Entity})"/>.
+    /// </summary>
+    internal byte[] WriteToMemory(ReadOnlySpan<Entity> roots, string displayPath) => new SceneWriter(_assets, _log).Write(roots, displayPath);
+
+    /// <summary>
+    /// Engine-internal (the editor's clipboard, D-029): parses scene JSON that isn't a file and loads the assets it
+    /// names now. The returned scene holds those asset references until <see cref="Scene.ReleaseAssets"/>; spawn it
+    /// with <see cref="Instantiate"/>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The text isn't a valid scene.</exception>
+    /// <exception cref="NotSupportedException">The format version is too new, or a field type is unsupported.</exception>
+    internal Scene ParseFromMemory(byte[] utf8, string displayPath)
+    {
+        var scene = Parse(utf8, displayPath);
+        scene.ResolveAssets(_assets, synchronous: true, _log);
+        return scene;
+    }
 
     private sealed class SceneLoader(Scenes scenes) : IAssetLoader<Scene>
     {

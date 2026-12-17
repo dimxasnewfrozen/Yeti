@@ -176,6 +176,29 @@ internal sealed class Picking(App app)
         return 1f;
     }
 
+    // ---------------------------------------------------------------- box select
+
+    /// <summary>
+    /// Every entity of this view's kind (cameras excepted) whose origin, or in 2D its visual's centre, is inside the
+    /// screen rectangle <paramref name="lo"/>..<paramref name="hi"/>. Fills <paramref name="into"/> (cleared first).
+    /// </summary>
+    public void InBox(in CameraView view, Vector2 lo, Vector2 hi, bool is3D, List<Entity> into)
+    {
+        into.Clear();
+        foreach (var chunk in _all.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var entity = chunk.Entities[i];
+                if (is3D ? !entity.Has<Transform3D>() : !entity.Has<Transform2D>()) continue;
+                if (entity.Has<Camera2D>() || entity.Has<Camera3D>()) continue;
+                var p = chunk.Span1[i].Value.Translation;
+                Vector2 s;
+                if (is3D) { if (!view.TryWorldToScreen(p, out s)) continue; }
+                else s = view.WorldToScreen(Shape2D(entity, out var shape) ? shape.ToWorld((shape.Lo + shape.Hi) * 0.5f) : new Vector2(p.X, p.Y));
+                if (s.X >= lo.X && s.X <= hi.X && s.Y >= lo.Y && s.Y <= hi.Y) into.Add(entity);
+            }
+    }
+
     // ---------------------------------------------------------------- fallback
 
     private Entity NearestOrigin(in CameraView view, Vector2 screen, bool is3D)
