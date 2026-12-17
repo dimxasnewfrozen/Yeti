@@ -54,9 +54,9 @@ app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
     if (app.Time.Elapsed >= nextReport)
     {
         nextReport += 1.0;
-        app.Log.LogInformation("tick {Tick}, {Entities} entities, {Clients} clients, out {Out:0.0} KB/s, in {In:0.0} KB/s",
+        app.Log.LogInformation("tick {Tick}, {Entities} entities, {Clients} clients, out {Out:0.0} KB/s, in {In:0.0} KB/s, snapshot {Snapshot:0} B avg",
             app.Time.FixedTick, app.World.Count, server.ConnectionCount,
-            server.Stats.BytesOutPerSecond / 1024, server.Stats.BytesInPerSecond / 1024);
+            server.Stats.BytesOutPerSecond / 1024, server.Stats.BytesInPerSecond / 1024, server.Stats.AverageSnapshotBytes);
     }
     if (app.Time.FixedTick >= maxTicks) app.RequestExit();
 }));

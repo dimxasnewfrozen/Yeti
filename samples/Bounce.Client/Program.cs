@@ -12,6 +12,8 @@ using Yeti.Net;
 // simulation and only mirrors what the server replicates (see Networked.cs). --login URL --user U --password P: sign
 // in at the login service (samples/LoginService) and connect with its connect token instead, for a server started
 // with --key (D-024). --latency ms / --loss 0..1 simulate a bad network on the client's receive side.
+// The player's own ball is predicted (D-033), so it responds at once even with --latency; --no-predict turns that
+// off to compare (the ball then lags by the round trip plus the interpolation delay). --bot steers the ball in a circle.
 var connect = Arg("--connect");
 var login = Arg("--login");
 ConnectToken? token = null;
@@ -50,6 +52,7 @@ if (connect is null)
 }
 else
 {
+    var predict = !args.Contains("--no-predict");
     var colon = connect.LastIndexOf(':');
     var host = colon > 0 ? connect[..colon] : connect;
     var port = colon > 0 ? int.Parse(connect[(colon + 1)..], CultureInfo.InvariantCulture) : BounceNet.DefaultPort;
@@ -61,13 +64,17 @@ else
         Port = port,
         SimulateLatencyMs = int.Parse(Arg("--latency") ?? "0", CultureInfo.InvariantCulture),
         SimulatePacketLoss = double.Parse(Arg("--loss") ?? "0", CultureInfo.InvariantCulture),
+        PredictOwned = predict,
+        SnapDistance = 200, // respawns and wall clamps beyond this snap instead of sliding
     }));
     client = app.Resources.Get<NetClient>();
     BounceNet.Configure(client);
+    if (predict) BounceNet.AddPrediction(app, client);
     if (token is not null) client.Connect(token);
     app.AddSystem(Phase.FixedUpdate, new SendInputSystem(
-        BounceControls.Push(actions), BounceControls.Brake(actions), app.Resources.Get<NetInput<BounceInput>>()), SystemOrder.BeforePhysics);
-    app.AddSystem(Phase.Update, new HighlightOwnBallSystem(draw));
+        BounceControls.Push(actions), BounceControls.Brake(actions), app.Resources.Get<NetInput<BounceInput>>(), args.Contains("--bot")),
+        SystemOrder.BeforePhysics);
+    app.AddSystem(Phase.PostUpdate, new HighlightOwnBallSystem(draw), SystemOrder.Late); // after propagation and smoothing
     app.AddSystem(Phase.RenderUI, new NetHudSystem(client, app.Time, draw, window));
 }
 app.AddSystem(Phase.Update, new BallVisualsSystem());

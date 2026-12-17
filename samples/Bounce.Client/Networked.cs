@@ -6,19 +6,26 @@ using Yeti.Input;
 using Yeti.Net;
 using Yeti.Transforms;
 
-/// <summary>Writes this fixed tick's <see cref="BounceInput"/>; the engine sends it to the server at the end of the step.</summary>
-sealed class SendInputSystem(InputAction push, InputAction brake, NetInput<BounceInput> input) : GameSystem
+/// <summary>
+/// Writes this fixed tick's <see cref="BounceInput"/>; the engine sends it to the server at the end of the step.
+/// With <paramref name="bot"/> it steers in a slow circle instead (smoke runs exercise prediction under motion).
+/// </summary>
+sealed class SendInputSystem(InputAction push, InputAction brake, NetInput<BounceInput> input, bool bot = false) : GameSystem
 {
     protected override void OnUpdate()
     {
         ref var cmd = ref input.Current;
-        cmd.Push = push.Vector;
+        var angle = App.Time.FixedTick * 0.02f; // from the tick, not the clock: replays see the same command anyway
+        cmd.Push = bot ? new Vector2(MathF.Cos(angle), MathF.Sin(angle)) : push.Vector;
         cmd.Buttons = brake.IsDown ? BounceInput.Brake : (byte)0;
     }
 }
 
-/// <summary>Rings the player ball this client owns (<see cref="LocallyOwned"/>).</summary>
-sealed class HighlightOwnBallSystem(Draw draw) : QuerySystem<Transform2D, Ball>
+/// <summary>
+/// Rings the player ball this client owns (<see cref="LocallyOwned"/>), where it is drawn: its <see cref="RenderMatrix"/>,
+/// which includes render interpolation and any fading prediction correction.
+/// </summary>
+sealed class HighlightOwnBallSystem(Draw draw) : QuerySystem<RenderMatrix, Ball>
 {
     protected override void OnAttach() => Query.WithTag<LocallyOwned>();
 
@@ -27,7 +34,8 @@ sealed class HighlightOwnBallSystem(Draw draw) : QuerySystem<Transform2D, Ball>
         foreach (var chunk in Query.Chunks)
             for (var i = 0; i < chunk.Length; i++)
             {
-                var pos = chunk.Span1[i].Position; // interpolated by the client in PreUpdate
+                ref readonly var m = ref chunk.Span1[i].Value;
+                var pos = new Vector2(m.M41, m.M42);
                 var r = chunk.Span2[i].Radius;
                 draw.CircleOutline(pos, r + 9, Color.White, 3);
                 draw.CircleOutline(pos, r + 5, Color.Gold, 3);
@@ -53,7 +61,10 @@ sealed class NetHudSystem(NetClient client, Time time, Draw draw, Window window)
             {
                 NetClientState.Connected =>
                     $"Connected as {client.ConnectionId}   RTT {client.Rtt * 1000:0} ms   in {s.BytesInPerSecond / 1024:0.0} KB/s   " +
-                    $"out {s.BytesOutPerSecond / 1024:0.0} KB/s   players {Query.Count}   entities {s.ReplicatedEntities}",
+                    $"out {s.BytesOutPerSecond / 1024:0.0} KB/s   players {Query.Count}   entities {s.ReplicatedEntities}" +
+                    (client.AcknowledgedInputTick > 0
+                        ? $"   predict +{time.FixedTick - client.AcknowledgedInputTick} ticks, {s.PredictionCorrectionsPerSecond:0.#} fixes/s"
+                        : ""),
                 NetClientState.Connecting => "Connecting...",
                 _ => $"Disconnected: {client.DisconnectReason ?? "not connected"}",
             };
