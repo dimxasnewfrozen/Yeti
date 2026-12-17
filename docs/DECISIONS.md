@@ -504,3 +504,38 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   12. Diff-friendly scenes
   13. Editor-authored samples
 - **M13 and M14:** M13 adds one-command publishing. M14 adds public headless test helpers.
+
+**D-044: Authoring runtime: scripts, data assets, authored entities, linked scenes** (2026-12-17, M12)
+- **Scripts:**
+  - Each entity's scripts live in a plain-data `Scripts` component (type names and serialized fields), plus a `ScriptRunner` resource; `ScriptsPlugin` is on by default.
+  - Scripts cost nothing when there are none and don't allocate per frame. Servers run them too.
+  - Plugins deliver events to scripts through `Raise` / `IScriptHandler<T>`. Type names resolve through `GameTypes.Resolver`.
+  - A script that throws is disabled (`ScriptsConfig.DisableOnException`).
+- **Data assets:** `[DataAsset]` types stored as `<name>.data.json` (type, version, data), loaded as `DataAsset<T>` through `AssetServer` loader providers, with hot reload.
+- **Authored entities:**
+  - An authored entity carries `Authored{Id}`.
+  - Editor saves (`SceneSaveOptions.Editor`) keep only authored entities, with stable ids.
+  - Session snapshots (`SceneSaveOptions.Session`) keep the whole world, including those marks.
+  - Components that game code adds to an authored entity at runtime are saved, unless they are `[Transient]` or filtered out.
+- **Linked nested scenes (D-043):**
+  - A `SceneLink` root holds content tagged `SceneLinkContent`. Saving writes the root as a reference to the source scene.
+  - When the source reloads, the content is refreshed in place: the root's transform, parent and identity are kept, and runtime state inside the content is lost.
+  - `MakeLocal` unlinks an instance. A scene that would contain itself is an error.
+- **Scene JSON:** one component per line, sorted, with stable ids. Re-saving an unchanged scene gives identical bytes, and the format stays version 1.
+- **Renames:** `AssetReferences.Rewrite` is schema-aware: it parses the file, rewrites only real references and keeps the layout.
+- **Load order:** component types must be loaded before the first World (Friflo's schema). Types from a later assembly are skipped, with an error that names the assembly.
+
+**D-045: Editor reload by process restart, not a collectible ALC** (2026-12-17, M12; replaces D-036's reload plan)
+- **Why not in-process reload:** Friflo.Engine.ECS builds its component schema once per process, from the assemblies loaded when the first `EntityStore` is created.
+  - Types from an assembly loaded later throw in `StructInfo<T>`/`TagInfo<T>`.
+  - Registered types pin their load context, so it can never be unloaded.
+  - So a game DLL can be loaded only once per process.
+- **What `YetiEditor` does instead:** it is a small supervisor that runs the editor as a child process. Rebuild & Reload (Ctrl+R):
+  1. Builds the gameplay project inside the running editor. Errors stay visible, and nothing restarts if the build fails.
+  2. Saves a session snapshot and the editor view to `.yeti/`.
+  3. Restarts the child process. It loads the engine and game assemblies from memory, before the first world, and restores the snapshot.
+- **Cost:** about 3.7 s on the 2D template.
+- **Consequences:**
+  - The game and the editor must use the same Yeti version.
+  - Undo history and the selection don't survive a reload.
+  - In-process reload would need a Friflo schema-reset API upstream.
