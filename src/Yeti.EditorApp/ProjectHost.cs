@@ -12,7 +12,7 @@ namespace Yeti.EditorApp;
 /// before the editor's toolbar, which appends to the same menu bar), the Output panel, Rebuild &amp; Reload, Build &amp;
 /// Run, Run Server + Clients, and the window title.
 /// </summary>
-internal sealed class ProjectHost : IImGuiLayer, IDisposable
+internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 {
     private const string RunDialog = "Run Server + Clients";
 
@@ -36,6 +36,7 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
     private volatile string? _pendingStatus; // set by background tasks, shown by the main thread
     private volatile bool _runBusy;
     private string _shownScenePath = "";
+    private bool _shownDirty;
 
     // Run Server + Clients dialog
     private bool _openRunDialog;
@@ -115,7 +116,8 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
         {
             if (restored)
             {
-                _state.OpenScene(_session!.WorldScene!);
+                // The whole world as it was, runtime entities too; each comes back authored exactly when it was.
+                _state.RestoreSession(_session!.WorldScene!, _session.Dirty);
                 _state.ScenePath = _session.ScenePath ?? _state.ScenePath;
                 _state.Ui?.Camera.Restore(_session.Camera());
                 var total = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - _session.ReloadStartedUtc).TotalSeconds;
@@ -143,10 +145,12 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
             _pendingStatus = null;
             _context?.SetStatus(status);
         }
-        if (!ReferenceEquals(_shownScenePath, _state.ScenePath))
+        var dirty = _state.IsDirty;
+        if (!ReferenceEquals(_shownScenePath, _state.ScenePath) || dirty != _shownDirty)
         {
             _shownScenePath = _state.ScenePath;
-            _window.Title = $"{_project.Name} - {_shownScenePath} - Yeti Editor";
+            _shownDirty = dirty;
+            _window.Title = $"{_project.Name} - {_shownScenePath}{(dirty ? "*" : "")} - Yeti Editor";
         }
         if (_reloadBuild is { IsCompleted: true } build)
         {
@@ -180,19 +184,19 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
     private void DrawFileMenu()
     {
         if (!ImGui.BeginMenu("File")) return;
-        if (ImGui.MenuItem("New Project...")) SwitchTo([]);
-        if (ImGui.MenuItem("Open Project...")) SwitchTo([]);
+        if (ImGui.MenuItem("New Project...")) SwitchTo([], "go to the project hub");
+        if (ImGui.MenuItem("Open Project...")) SwitchTo([], "go to the project hub");
         if (ImGui.BeginMenu("Recent Projects", _recent.Entries.Count > 0))
         {
             foreach (var e in _recent.Entries)
-                if (ImGui.MenuItem(e.Name, e.Path)) SwitchTo(["--open", e.Path]);
+                if (ImGui.MenuItem(e.Name, e.Path)) SwitchTo(["--open", e.Path], "open " + e.Name);
             ImGui.EndMenu();
         }
         ImGui.Separator();
-        if (ImGui.MenuItem("Save Scene", "Ctrl+S")) SaveScene();
+        if (ImGui.MenuItem(_state.IsDirty ? "Save Scene *" : "Save Scene", "Ctrl+S")) SaveScene();
         if (ImGui.MenuItem("Open Project Folder")) ShellOpen(_project.Directory);
         ImGui.Separator();
-        if (ImGui.MenuItem("Exit")) _app.RequestExit();
+        if (ImGui.MenuItem("Exit")) _state.ConfirmUnsaved("exit", _app.RequestExit);
         ImGui.EndMenu();
     }
 
@@ -250,18 +254,28 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
         }
     }
 
-    /// <summary>Leaves this project for the hub (no args) or another project (<c>--open path</c>).</summary>
-    private void SwitchTo(string[] args)
+    /// <summary>Leaves this project for the hub (no args) or another project (<c>--open path</c>), asking about unsaved changes first.</summary>
+    private void SwitchTo(string[] args, string what) => _state.ConfirmUnsaved(what, () =>
     {
         _processes.StopAll();
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
-    }
+    });
 
     // ------------------------------------------------------------------ reload
 
-    /// <summary>Rebuild &amp; Reload: builds the gameplay project; on success <see cref="FinishReload"/> restarts the editor process.</summary>
+    /// <summary>
+    /// Rebuild &amp; Reload: asks about unsaved changes (they survive the reload either way, still unsaved, but a save
+    /// first is safer if the new code throws), then builds the gameplay project; on success <see cref="FinishReload"/>
+    /// restarts the editor process.
+    /// </summary>
     private void StartReload()
+    {
+        if (_reloadBuild != null) return;
+        _state.ConfirmUnsaved("reload the game code (Don't Save carries the changes over, still unsaved)", BeginReloadBuild);
+    }
+
+    private void BeginReloadBuild()
     {
         if (_reloadBuild != null) return;
         _reloadStarted = DateTime.UtcNow.Ticks;
@@ -283,7 +297,7 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
         try
         {
             Directory.CreateDirectory(_project.StateDirectory);
-            _app.Resources.Get<Scenes.Scenes>().Save(_app.World, worldScene);
+            _state.SaveSession(worldScene); // the whole world with its authored marks and ids (SceneSaveOptions.Session)
         }
         catch (Exception e)
         {
@@ -294,6 +308,7 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
         var session = _pendingSmokeSession ?? new SessionState();
         session.ScenePath = _state.ScenePath;
         session.WorldScene = worldScene;
+        session.Dirty = _state.IsDirty;
         session.Width = _window.Width;
         session.Height = _window.Height;
         if (_state.Ui is { } ui) session.SetCamera(ui.Camera.Capture());
@@ -377,6 +392,7 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
                 _smokeStage = 2;
                 if (_options.SmokeReloadCheck) SmokeReloadCheck();
                 else if (_options.SmokeReload) SmokeReloadEdit();
+                else if (_options.SmokeAuthoring) _smokeStage = 10;
                 else if (_options.SmokeMultiplayer > 0)
                 {
                     RunServerAndClients(_options.SmokeMultiplayer, 7777, ["--smoke", "8"]);
@@ -398,6 +414,9 @@ internal sealed class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 4 when t > _smokeDeadline || _processes.RunningCount == 1: // only the server left: the clients finished
                 SmokeDone(true, $"server + {_options.SmokeMultiplayer} clients connected");
+                break;
+            case 10:
+                SmokeAuthoringStep();
                 break;
         }
     }

@@ -9,13 +9,16 @@ using Yeti.Editor;
 namespace Yeti.EditorApp;
 
 /// <summary>
-/// What survives a reload (D-045): the world (saved as a scene next to this file), the scene path in the toolbar, the
-/// editor camera and the window size. Kept in <c>.yeti/session.json</c> in the project.
+/// What survives a reload (D-045): the world (saved as a scene next to this file, SceneSaveOptions.Session, so authored
+/// marks and ids survive), the scene path in the toolbar, whether it had unsaved changes, the editor camera and the
+/// window size. Kept in <c>.yeti/session.json</c> in the project.
 /// </summary>
 internal sealed class SessionState
 {
     public string? ScenePath { get; set; }
     public string? WorldScene { get; set; }
+    /// <summary>The scene had unsaved changes: they come back with the world, still marked unsaved.</summary>
+    public bool Dirty { get; set; }
     public int Width { get; set; }
     public int Height { get; set; }
     public bool Is3D { get; set; }

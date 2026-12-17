@@ -14,6 +14,8 @@ using Yeti.EditorApp;
 //   --smoke <seconds>                 screenshot the hub (yeti-editor-hub.png) and the opened project
 //                                     (yeti-editor-project.png) in the working folder; exit after the project's
 //   --smoke-reload                    after the project screenshot: edit a .cs file, Rebuild & Reload, check the change
+//   --smoke-authoring                 after the project screenshot: the M12 authoring flows (add component and script,
+//                                     linked prefab + refresh + Make Local, data asset, rename, keep changes, unsaved prompt)
 //   --smoke-multiplayer <clients>     after the project screenshot: Run Server + N Clients, wait for them to connect, stop
 //   --smoke-new <template>            in the hub: create SmokeNew<n> from yeti-2d/3d/net in the working folder, then open it
 try
@@ -43,7 +45,7 @@ namespace Yeti.EditorApp
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
         public string? Error;
         public double? Smoke;
-        public bool SmokeReload, SmokeReloadCheck;
+        public bool SmokeReload, SmokeReloadCheck, SmokeAuthoring;
         public int SmokeMultiplayer;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
@@ -66,6 +68,7 @@ namespace Yeti.EditorApp
                     case "--smoke": o.Smoke = double.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-reload": o.SmokeReload = true; break;
                     case "--smoke-reload-check": o.SmokeReloadCheck = true; break;
+                    case "--smoke-authoring": o.SmokeAuthoring = true; break;
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-new": o.SmokeNew = Next(); break;
                     default:
@@ -83,6 +86,7 @@ namespace Yeti.EditorApp
             var list = new List<string>();
             if (Smoke is { } s) list.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
             if (SmokeReload) list.Add("--smoke-reload");
+            if (SmokeAuthoring) list.Add("--smoke-authoring");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
             return list;
         }

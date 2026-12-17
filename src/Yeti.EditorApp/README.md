@@ -56,8 +56,40 @@ It needs the .NET 10 SDK on PATH (the hub checks): it runs `dotnet new`, `dotnet
 - **Run Server + Clients** asks for N, the port and extra client arguments. It builds both projects, starts the server
   (`--port P`), then starts N clients (`--connect localhost:P`).
 - **Cleanup:** every game process started from the editor is stopped on exit, on reload and on switching projects.
-- **Window:** the title shows the project and scene. It scales with the display (D-042), and the layout is kept per
-  project in `.yeti/layout.ini`.
+- **Window:** the title shows the project and scene, with `*` while the scene has unsaved changes. It scales with the
+  display (D-042), and the layout is kept per project in `.yeti/layout.ini`.
+- **Unsaved changes:** opening another scene, switching projects, Exit and Rebuild & Reload ask Save / Don't Save /
+  Cancel first (`EditorConfig.ConfirmUnsavedChanges`). For a reload, Don't Save carries the changes over, still unsaved.
+
+## Authoring (M12 phase B)
+The editing tools live in `Yeti.Editor`, so the in-game editor (F2) has them too.
+- **Authored entities:** opening a scene spawns it with `SpawnOptions.Authored`. Create, child, duplicate, paste and
+  placement mark what they make `Authored` (fresh ids). Save uses `SceneSaveOptions.Editor`, so entities game code made
+  are left out. The Hierarchy greys them ("created by code, not saved"). A world with no authored entity at all, such as
+  a game's own scene seen through F2, is saved whole, with a warning.
+- **Linked scenes:** a scene dragged from Assets into the view is placed **linked** (`EditorConfig.PlaceLinkedByDefault`,
+  default true); hold Alt for a flat copy. A drop that would make the edited scene contain itself is refused, and the
+  chain is shown. Instance roots show `[link]`. Their content is read-only, and a click in the view selects the root.
+  Right-click (or the Inspector) offers **Make Local** (undoable) and **Open Source Scene**. Saving a nested scene
+  refreshes its instances: through hot reload, or `AssetServer.ReloadFile` when hot reload is off.
+- **Inspector:** Add Component (components and tags) and Add Script are searchable lists, grouped by namespace, with
+  recent picks on top (saved in the preferences file). Each script is its own section, with an enable toggle, its fields
+  (entity fields take drops from the Hierarchy, asset fields from Assets), Up/Down, remove, and a hint listing unsaved
+  field types. Script edits change the live object and are undoable. Scripts don't run in edit mode.
+- **Rendering:** `MaterialUniforms` has a drawer with named slots and typed editors; texture slots take drops. Shader
+  fields load surface shaders (`?surface`). PostProcess lists its runtime effects with toggles. **Window > Lighting**
+  shows the light limits against the uniform budget, plus ambient, the default light and the global surface shader.
+- **Assets:** click a file to inspect it. Data assets (`.data.json`) are edited there, with Save, Revert and an unsaved
+  marker. Other files get a preview: a texture (with a sprite-sheet frame grid), a model turntable (rendered offscreen,
+  only while shown), audio play/stop, the first lines of text files, and a scene summary. **Create Data Asset...** lists
+  the game's `[DataAsset]` types.
+- **Renames and moves:** use Rename in the right-click menu, or drag onto a folder. `AssetReferences.Rewrite` updates
+  scenes, prefabs and data assets first, then the file moves. Nothing is overwritten, and warnings are listed. If the
+  open scene changed, it is opened again from disk.
+- **Play mode "keep changes":** while playing, a component's right-click menu has "Keep component values after Stop".
+  The entity's has "Keep entity state after Stop". The Inspector lists the kept items. Stop restores the snapshot,
+  then re-applies them onto the restored entities, matched by `Authored.Id`, as one undoable step. The hierarchy and
+  children aren't kept.
 
 ## The reload model (D-045)
 The plan (D-036) was a collectible `AssemblyLoadContext` reloaded in-process. A spike showed it can't work with
@@ -86,12 +118,12 @@ So **one game DLL per process**, and a reload is a **fast process restart**:
 **Timing:** about 3.7 s on the 2D template, measured by `--smoke-reload` (build 2.2 s, restart 1.6 s). The Output panel
 prints each reload's timing.
 
-**Kept across a reload:** the world (as scene JSON), the open scene's path, the editor camera (2D/3D, position, zoom,
-orbit) and the window size.
+**Kept across a reload:** the world (as scene JSON, `SceneSaveOptions.Session`, so authored marks and ids survive, and
+runtime entities stay runtime), the open scene's path and whether it had unsaved changes, the editor camera (2D/3D,
+position, zoom, orbit) and the window size.
 
 **Lost:** undo history, the selection, Play state (Stop first), the window position, and anything scenes can't store.
-Code-made asset handles are saved empty, and `[Transient]` components are dropped. M12's authored-only saves (Core)
-will tighten this.
+Code-made asset handles are saved empty, and `[Transient]` components are dropped.
 
 **Loading details:**
 - Assemblies are read into memory (`LoadFromStream`, with their .pdb), so `dotnet build` can overwrite them while the
@@ -114,6 +146,13 @@ If a project editor process crashes (game code threw, say), the supervisor reope
   3. checks that the type is in the reloaded game and registered with the ECS, and that the world came back;
   4. screenshots `yeti-editor-reload.png`;
   5. removes the file.
+- `--smoke-authoring`: after the project screenshot, drives the authoring flows through the editor's tools and fails
+  at the first check that doesn't hold. It covers: Add Component and Add Script (plus a script field edit with undo);
+  a refused self-link; a linked prefab placed, then refreshed after its source is rewritten; Make Local with undo; Create
+  Data Asset, then edit and save it; a rename that rewrites the saved scene's reference; keep a component after
+  Play/Stop, then undo it; and the unsaved prompt (Cancel, then Don't Save). It needs a project with a `Script` and a
+  `[DataAsset]` type (the templates have `Bob` and `GameSettings`). It writes `yeti-editor-addcomponent.png`,
+  `-script`, `-data`, `-keep` and `-unsaved` screenshots. It saves the startup scene, so run it on a scratch project (`--smoke-new`).
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 
