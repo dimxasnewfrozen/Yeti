@@ -285,8 +285,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     {
         _models = app.Resources.Get<Models>();
         _shader = shader;
-        _plain = app.World.Query<RenderMatrix, ModelRenderer>().Without<DrawOrder>();
-        _ordered = app.World.Query<RenderMatrix, ModelRenderer, DrawOrder>();
+        _plain = app.World.Query<RenderMatrix, ModelRenderer>().Without<DrawOrder>().Without<Animator>(); // animated: AnimatedModelKind
+        _ordered = app.World.Query<RenderMatrix, ModelRenderer, DrawOrder>().Without<Animator>();
     }
 
     public override void Gather(RenderQueue3D queue)

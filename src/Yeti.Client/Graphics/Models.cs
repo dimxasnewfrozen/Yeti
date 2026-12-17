@@ -132,7 +132,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
     }
 
     /// <summary>The external files a model references: glTF images and buffers, OBJ material libraries and their texture maps.</summary>
-    private static List<string> FindDependencies(string path)
+    internal static List<string> FindDependencies(string path)
     {
         var found = new List<string>();
         var dir = Path.GetDirectoryName(path) ?? "";
@@ -194,13 +194,13 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
 /// at shutdown.
 /// </summary>
 /// <remarks>
-/// <para>Each load adds a reference; <see cref="Release"/> drops one. With hot reload on, saving the model file, or a
+/// <para>Each load adds a reference; <see cref="Release(Model)"/> drops one. With hot reload on, saving the model file, or a
 /// texture, buffer or material file it references, reloads it under the same handle. A model that is still loading
 /// draws nothing.</para>
 /// <para>Models live on the GPU, so load them once the window exists: in <c>app.OnStartup</c> callbacks or in systems,
 /// not while building the app. Call from the main thread. Draw them with <see cref="ModelRenderer"/>.</para>
 /// </remarks>
-public sealed class Models
+public sealed partial class Models
 {
     private readonly Window _window;
     private readonly AssetServer _assets;
@@ -211,6 +211,7 @@ public sealed class Models
         _window = window;
         _assets = assets;
         assets.Register(new ModelLoader(window));
+        assets.Register(new AnimationClipsLoader(window));
     }
 
     /// <summary>The number of models currently loaded.</summary>
@@ -270,7 +271,7 @@ public sealed class Models
 
     /// <summary>
     /// Frees the model and its textures now, whatever its references. Its handles become unloaded and draw nothing.
-    /// Unloading twice is harmless. Prefer <see cref="Release"/> when the model may be shared.
+    /// Unloading twice is harmless. Prefer <see cref="Release(Model)"/> when the model may be shared.
     /// </summary>
     public void Unload(Model model)
     {
@@ -285,6 +286,7 @@ public sealed class Models
     /// <summary>Frees everything. Called at shutdown, before the window closes.</summary>
     internal void UnloadAll()
     {
+        _assets.UnloadAll<AnimationClipsAsset>();
         _assets.UnloadAll<ModelAsset>();
         _ids.Clear();
     }

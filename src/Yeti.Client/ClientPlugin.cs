@@ -12,7 +12,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>
-/// and <see cref="Lighting"/>, the audio resources (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), the keyboard/mouse/gamepad backend
+/// <see cref="Lighting"/>, <see cref="Particles"/> and <see cref="Animators"/>, the audio resources (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), the keyboard/mouse/gamepad backend
 /// (<see cref="RaylibInputPlugin"/>) and game UI (<see cref="UiPlugin"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
 /// animation is last in <see cref="Phase.Update"/>, the camera
@@ -42,6 +42,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var meshes = app.Resources.Insert(new Meshes(win, assets));
         var models = app.Resources.Insert(new Models(win, assets));
         var lighting = app.Resources.Insert(new Lighting());
+        var particles = app.Resources.Insert(new Particles());
+        var animators = app.Resources.Insert(new Animators(models));
         app.Runner = new RaylibRunner(config, win, draw);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
@@ -50,8 +52,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
         var tileLayers = new TileLayerKind();
-        RenderableKind[] kinds = [tileLayers, new RectKind(), new CircleKind(), new SpriteKind(), new TextKind()];
-        var renderer3D = new Renderer3D(lighting, [new MeshRendererKind(), new ModelRendererKind()]);
+        var particleRenderer = new ParticleRenderer();
+        RenderableKind[] kinds = [tileLayers, new RectKind(), new CircleKind(), new SpriteKind(), new ParticleKind2D(particleRenderer), new TextKind()];
+        var renderer3D = new Renderer3D(lighting, [new MeshRendererKind(), new ModelRendererKind(), new AnimatedModelKind(), new ParticleKind3D(particleRenderer)]);
+        // M9 (D-031): particles simulate after transforms propagate; animators pose after gameplay, before PostUpdate.
+        app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
+        app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late);
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>
@@ -67,6 +73,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.OnShutdown(_ =>
         {
             renderer3D.Unload();
+            animators.UnloadAll(); // before models: instances share their data
             tileLayers.Shutdown();
             models.UnloadAll();
             meshes.UnloadAll();
