@@ -1,0 +1,5 @@
+robot.glb: "Robot" by Quaternius (https://quaternius.com), CC0 1.0 Universal (public domain dedication),
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Copied unchanged from raylib's example resources (raylib 6.0, examples/models/resources/models/gltf/robot.glb),
+whose license list marks it CC0: https://github.com/raysan5/raylib/blob/6.0/examples/models/resources/LICENSE.md

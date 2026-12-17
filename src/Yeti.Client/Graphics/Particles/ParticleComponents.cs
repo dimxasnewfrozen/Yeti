@@ -1,0 +1,437 @@
+using System.Numerics;
+
+namespace Yeti.Graphics;
+
+/// <summary>Where an emitter spawns its particles, in the emitter's local space.</summary>
+public enum ParticleShape
+{
+    /// <summary>At the emitter's origin, moving along <see cref="ParticleEmitter.Direction"/>.</summary>
+    Point,
+
+    /// <summary>
+    /// Inside a circle (2D, in the XY plane) or a sphere (3D) of <see cref="ParticleEmitter.Radius"/>, moving outwards
+    /// from the center.
+    /// </summary>
+    Sphere,
+
+    /// <summary>Inside a box of <see cref="ParticleEmitter.BoxSize"/> centered on the origin, moving along <see cref="ParticleEmitter.Direction"/>.</summary>
+    Box,
+
+    /// <summary>
+    /// At the origin (or within <see cref="ParticleEmitter.Radius"/> of it), moving along <see cref="ParticleEmitter.Direction"/>
+    /// spread by up to <see cref="ParticleEmitter.ConeAngle"/> degrees: a cone in 3D, an arc in 2D.
+    /// </summary>
+    Cone,
+}
+
+/// <summary>Which space live particles are simulated in.</summary>
+public enum ParticleSpace
+{
+    /// <summary>Particles stay where they were spawned when the emitter moves (trails, smoke, impacts).</summary>
+    World,
+
+    /// <summary>Particles move, rotate and scale with the emitter (an aura around a character).</summary>
+    Local,
+}
+
+/// <summary>How particles combine with what is behind them.</summary>
+public enum ParticleBlend
+{
+    /// <summary>Ordinary transparency.</summary>
+    Alpha,
+
+    /// <summary>Colors add up and brighten (fire, sparks, magic). Order-independent.</summary>
+    Additive,
+}
+
+/// <summary>What an untextured particle looks like.</summary>
+public enum ParticleLook
+{
+    /// <summary>A solid square.</summary>
+    Square,
+
+    /// <summary>A solid disc.</summary>
+    Circle,
+
+    /// <summary>A disc that fades out towards its edge (smoke, glow).</summary>
+    Soft,
+}
+
+/// <summary>A random range: each particle picks a value between <see cref="Min"/> and <see cref="Max"/>.</summary>
+public struct ParticleRange
+{
+    /// <summary>The smallest value.</summary>
+    public float Min;
+
+    /// <summary>The largest value.</summary>
+    public float Max;
+
+    /// <summary>A range from <paramref name="min"/> to <paramref name="max"/>.</summary>
+    public ParticleRange(float min, float max)
+    {
+        Min = min;
+        Max = max;
+    }
+
+    /// <summary>A constant value.</summary>
+    public ParticleRange(float value) : this(value, value) { }
+
+    /// <summary>The value at <paramref name="t"/> (0..1) between <see cref="Min"/> and <see cref="Max"/>.</summary>
+    public readonly float Lerp(float t) => Min + (Max - Min) * t;
+}
+
+/// <summary>One key of a <see cref="ParticleCurve"/>.</summary>
+public struct CurveKey
+{
+    /// <summary>Normalized lifetime, 0 (born) to 1 (dies).</summary>
+    public float Time;
+
+    /// <summary>The value at <see cref="Time"/>.</summary>
+    public float Value;
+
+    /// <summary>Creates a key.</summary>
+    public CurveKey(float time, float value)
+    {
+        Time = time;
+        Value = value;
+    }
+}
+
+/// <summary>
+/// A value over a particle's lifetime, linear between up to four keys sorted by time. With no keys
+/// (<see cref="Count"/> = 0, the default) it is 1 throughout.
+/// </summary>
+public struct ParticleCurve
+{
+    /// <summary>The maximum number of keys.</summary>
+    public const int MaxKeys = 4;
+
+    /// <summary>How many of the keys are used, 0..4.</summary>
+    public int Count;
+
+    /// <summary>The first key.</summary>
+    public CurveKey Key0;
+
+    /// <summary>The second key.</summary>
+    public CurveKey Key1;
+
+    /// <summary>The third key.</summary>
+    public CurveKey Key2;
+
+    /// <summary>The fourth key.</summary>
+    public CurveKey Key3;
+
+    /// <summary>A straight line from <paramref name="start"/> at birth to <paramref name="end"/> at death.</summary>
+    public static ParticleCurve Linear(float start, float end) =>
+        new() { Count = 2, Key0 = new CurveKey(0, start), Key1 = new CurveKey(1, end) };
+
+    /// <summary>Rises from <paramref name="start"/> to <paramref name="peak"/> at <paramref name="peakTime"/>, then falls to <paramref name="end"/>.</summary>
+    public static ParticleCurve Peak(float start, float peak, float peakTime, float end) =>
+        new() { Count = 3, Key0 = new CurveKey(0, start), Key1 = new CurveKey(peakTime, peak), Key2 = new CurveKey(1, end) };
+
+    /// <summary>The value at normalized lifetime <paramref name="t"/>.</summary>
+    public readonly float Evaluate(float t)
+    {
+        var count = Math.Min(Count, MaxKeys);
+        if (count <= 0) return 1f;
+        var previous = Key(0);
+        if (count == 1 || t <= previous.Time) return previous.Value;
+        for (var i = 1; i < count; i++)
+        {
+            var next = Key(i);
+            if (t <= next.Time)
+            {
+                var span = next.Time - previous.Time;
+                return span > 1e-6f ? previous.Value + (next.Value - previous.Value) * ((t - previous.Time) / span) : next.Value;
+            }
+            previous = next;
+        }
+        return previous.Value;
+    }
+
+    private readonly CurveKey Key(int i) => i switch { 0 => Key0, 1 => Key1, 2 => Key2, _ => Key3 };
+}
+
+/// <summary>One key of a <see cref="ColorGradient"/>.</summary>
+public struct GradientKey
+{
+    /// <summary>Normalized lifetime, 0 (born) to 1 (dies).</summary>
+    public float Time;
+
+    /// <summary>The color (with alpha) at <see cref="Time"/>.</summary>
+    public Color Color;
+
+    /// <summary>Creates a key.</summary>
+    public GradientKey(float time, Color color)
+    {
+        Time = time;
+        Color = color;
+    }
+}
+
+/// <summary>
+/// A color over a particle's lifetime, blended linearly between up to four keys sorted by time. With no keys
+/// (<see cref="Count"/> = 0, the default) it is white throughout.
+/// </summary>
+public struct ColorGradient
+{
+    /// <summary>The maximum number of keys.</summary>
+    public const int MaxKeys = 4;
+
+    /// <summary>How many of the keys are used, 0..4.</summary>
+    public int Count;
+
+    /// <summary>The first key.</summary>
+    public GradientKey Key0;
+
+    /// <summary>The second key.</summary>
+    public GradientKey Key1;
+
+    /// <summary>The third key.</summary>
+    public GradientKey Key2;
+
+    /// <summary>The fourth key.</summary>
+    public GradientKey Key3;
+
+    /// <summary>A blend from <paramref name="start"/> at birth to <paramref name="end"/> at death.</summary>
+    public static ColorGradient Linear(Color start, Color end) =>
+        new() { Count = 2, Key0 = new GradientKey(0, start), Key1 = new GradientKey(1, end) };
+
+    /// <summary>A blend through three colors, the middle one at <paramref name="middleTime"/>.</summary>
+    public static ColorGradient Three(Color start, Color middle, float middleTime, Color end) =>
+        new() { Count = 3, Key0 = new GradientKey(0, start), Key1 = new GradientKey(middleTime, middle), Key2 = new GradientKey(1, end) };
+
+    /// <summary>The color at normalized lifetime <paramref name="t"/>, as 0..1 RGBA.</summary>
+    public readonly Vector4 Evaluate(float t)
+    {
+        var count = Math.Min(Count, MaxKeys);
+        if (count <= 0) return Vector4.One;
+        var previous = Key(0);
+        if (count == 1 || t <= previous.Time) return ToVector(previous.Color);
+        for (var i = 1; i < count; i++)
+        {
+            var next = Key(i);
+            if (t <= next.Time)
+            {
+                var span = next.Time - previous.Time;
+                var k = span > 1e-6f ? (t - previous.Time) / span : 1f;
+                return Vector4.Lerp(ToVector(previous.Color), ToVector(next.Color), k);
+            }
+            previous = next;
+        }
+        return ToVector(previous.Color);
+    }
+
+    private static Vector4 ToVector(Color c) => new Vector4(c.R, c.G, c.B, c.A) * (1f / 255f);
+
+    private readonly GradientKey Key(int i) => i switch { 0 => Key0, 1 => Key1, 2 => Key2, _ => Key3 };
+}
+
+/// <summary>A burst: <see cref="Count"/> particles at once, at <see cref="Time"/> seconds into each emitter cycle.</summary>
+public struct ParticleBurst
+{
+    /// <summary>Seconds after the cycle starts.</summary>
+    public float Time;
+
+    /// <summary>How many particles; 0 disables the burst.</summary>
+    public int Count;
+
+    /// <summary>
+    /// How many times it fires per cycle: 0 or 1 fire once; a negative value repeats every <see cref="Interval"/>
+    /// until the cycle ends.
+    /// </summary>
+    public int Cycles;
+
+    /// <summary>Seconds between repeats when <see cref="Cycles"/> isn't 0 or 1 (at least 0.01).</summary>
+    public float Interval;
+
+    /// <summary>A burst that fires once.</summary>
+    public ParticleBurst(float time, int count)
+    {
+        Time = time;
+        Count = count;
+        Cycles = 1;
+    }
+
+    /// <summary>A burst that fires <paramref name="cycles"/> times (negative: until the cycle ends), <paramref name="interval"/> seconds apart.</summary>
+    public ParticleBurst(float time, int count, int cycles, float interval)
+    {
+        Time = time;
+        Count = count;
+        Cycles = cycles;
+        Interval = interval;
+    }
+}
+
+/// <summary>Up to four <see cref="ParticleBurst"/>s.</summary>
+public struct ParticleBursts
+{
+    /// <summary>The maximum number of bursts.</summary>
+    public const int MaxBursts = 4;
+
+    /// <summary>How many of the bursts are used, 0..4.</summary>
+    public int Count;
+
+    /// <summary>The first burst.</summary>
+    public ParticleBurst Burst0;
+
+    /// <summary>The second burst.</summary>
+    public ParticleBurst Burst1;
+
+    /// <summary>The third burst.</summary>
+    public ParticleBurst Burst2;
+
+    /// <summary>The fourth burst.</summary>
+    public ParticleBurst Burst3;
+
+    /// <summary>One burst.</summary>
+    public static ParticleBursts One(ParticleBurst burst) => new() { Count = 1, Burst0 = burst };
+
+    /// <summary>Burst <paramref name="i"/> (0..3).</summary>
+    public readonly ParticleBurst this[int i] => i switch { 0 => Burst0, 1 => Burst1, 2 => Burst2, _ => Burst3 };
+}
+
+/// <summary>
+/// Spawns, moves and draws particles: a client-only, cosmetic effect (servers never simulate it). Put it on an entity
+/// with a <c>Transform2D</c> for a 2D effect or a <c>Transform3D</c> for a 3D one; control it with <see cref="Particles"/>.
+/// </summary>
+/// <remarks>
+/// <para>Create it with <c>new ParticleEmitter()</c> or an object initializer, which run the defaults below;
+/// <c>default(ParticleEmitter)</c> emits nothing visible.</para>
+/// <para>2D emitters sort with other 2D renderables by <see cref="DrawOrder"/> (layer and order); 3D emitters draw as
+/// camera-facing billboards after opaque geometry, depth-tested but not writing depth, on <see cref="DrawOrder.Layer"/>
+/// (default 0). 2D is y-down: "up" is (0, -1, 0). Particles are unlit.</para>
+/// <para>Particles live in pooled arrays owned by <see cref="Particles"/>, kept per entity and freed when the entity or
+/// this component goes away. Changing fields takes effect for particles spawned afterwards (curves and colors apply to
+/// live ones at once).</para>
+/// </remarks>
+public struct ParticleEmitter : IComponent
+{
+    // ------------------------------------------------------------ emission
+
+    /// <summary>Start playing when the emitter first appears. Default true. Otherwise call <see cref="Particles.Play"/>.</summary>
+    public bool PlayOnStart;
+
+    /// <summary>Seconds per cycle. Bursts are timed within a cycle. Default 1.</summary>
+    public float Duration;
+
+    /// <summary>Start a new cycle when one ends (default true); otherwise stop emitting after one cycle.</summary>
+    public bool Loop;
+
+    /// <summary>For looping emitters: start as if one full cycle had already run, so the effect is already filled in.</summary>
+    public bool Prewarm;
+
+    /// <summary>Particles per second while playing. Default 10.</summary>
+    public float Rate;
+
+    /// <summary>Bursts fired at fixed times in each cycle.</summary>
+    public ParticleBursts Bursts;
+
+    /// <summary>The most particles alive at once; extra spawns are dropped. Default 200, at most 100 000.</summary>
+    public int MaxParticles;
+
+    /// <summary>Where particles spawn. Default <see cref="ParticleShape.Point"/>.</summary>
+    public ParticleShape Shape;
+
+    /// <summary>Radius of <see cref="ParticleShape.Sphere"/>, and of the base of <see cref="ParticleShape.Cone"/>.</summary>
+    public float Radius;
+
+    /// <summary>Full size of <see cref="ParticleShape.Box"/>.</summary>
+    public Vector3 BoxSize;
+
+    /// <summary>Half-angle in degrees of <see cref="ParticleShape.Cone"/>: 0 is a straight line, 180 every direction. Default 25.</summary>
+    public float ConeAngle;
+
+    /// <summary>The local direction particles move in (normalized when used). Default (0, 1, 0): up in 3D, down in 2D.</summary>
+    public Vector3 Direction;
+
+    /// <summary>Whether particles stay put in the world or move with the emitter. Default <see cref="ParticleSpace.World"/>.</summary>
+    public ParticleSpace Space;
+
+    /// <summary>Random seed; 0 (the default) derives one from the entity id.</summary>
+    public int Seed;
+
+    /// <summary>Delete the entity once it has stopped emitting and its last particle died (one-shot effects).</summary>
+    public bool DestroyWhenDone;
+
+    // ------------------------------------------------------------ particles
+
+    /// <summary>Lifetime in seconds. Default 1.</summary>
+    public ParticleRange Lifetime;
+
+    /// <summary>Start speed in units per second. Default 1–2.</summary>
+    public ParticleRange Speed;
+
+    /// <summary>Start size (diameter) in world units. Default 0.2; use pixel-sized values in 2D.</summary>
+    public ParticleRange Size;
+
+    /// <summary>Start rotation in degrees.</summary>
+    public ParticleRange Rotation;
+
+    /// <summary>Spin in degrees per second.</summary>
+    public ParticleRange AngularVelocity;
+
+    /// <summary>
+    /// Constant acceleration in units per second², e.g. (0, -9.8, 0) in 3D or (0, 400, 0) in 2D. In the simulation
+    /// space: world axes for <see cref="ParticleSpace.World"/>, the emitter's axes for <see cref="ParticleSpace.Local"/>.
+    /// </summary>
+    public Vector3 Gravity;
+
+    /// <summary>Air resistance: velocity shrinks by this fraction per second (0 none, 1 strong).</summary>
+    public float Drag;
+
+    /// <summary>Start color, multiplied by <see cref="ColorOverLifetime"/>. Default white.</summary>
+    public Color Tint;
+
+    /// <summary>Color (with alpha) over each particle's life. No keys: white.</summary>
+    public ColorGradient ColorOverLifetime;
+
+    /// <summary>Size multiplier over each particle's life. No keys: 1.</summary>
+    public ParticleCurve SizeOverLifetime;
+
+    /// <summary>Alpha multiplier over each particle's life. No keys: 1.</summary>
+    public ParticleCurve AlphaOverLifetime;
+
+    // ------------------------------------------------------------ rendering
+
+    /// <summary>Optional texture. Without one, particles draw as <see cref="Look"/>.</summary>
+    public Texture Texture;
+
+    /// <summary>Columns of sprite-sheet frames in <see cref="Texture"/>. Default 1.</summary>
+    public int SheetColumns;
+
+    /// <summary>Rows of sprite-sheet frames in <see cref="Texture"/>. Default 1.</summary>
+    public int SheetRows;
+
+    /// <summary>Frames per second through the sheet; 0 (the default) plays all frames once over each particle's life.</summary>
+    public float FrameRate;
+
+    /// <summary>Start each particle on a random frame (and stay there if <see cref="FrameRate"/> is 0).</summary>
+    public bool RandomFrame;
+
+    /// <summary>The shape of untextured particles. Default <see cref="ParticleLook.Soft"/>.</summary>
+    public ParticleLook Look;
+
+    /// <summary>How particles blend. Default <see cref="ParticleBlend.Alpha"/>.</summary>
+    public ParticleBlend Blend;
+
+    /// <summary>Creates an emitter with the defaults listed on each field: 10 soft white particles per second, looping.</summary>
+    public ParticleEmitter()
+    {
+        PlayOnStart = true;
+        Duration = 1f;
+        Loop = true;
+        Rate = 10f;
+        MaxParticles = 200;
+        ConeAngle = 25f;
+        Direction = Vector3.UnitY;
+        BoxSize = Vector3.One;
+        Lifetime = new ParticleRange(1f);
+        Speed = new ParticleRange(1f, 2f);
+        Size = new ParticleRange(0.2f);
+        Tint = Color.White;
+        SheetColumns = 1;
+        SheetRows = 1;
+        Look = ParticleLook.Soft;
+    }
+}

@@ -1,0 +1,714 @@
+using System.Numerics;
+using Microsoft.Extensions.Logging;
+using Raylib_cs;
+using Yeti.Assets;
+using RlColor = Raylib_cs.Color;
+using RlRenderTexture = Raylib_cs.RenderTexture2D;
+using RlShader = Raylib_cs.Shader;
+using RlTexture = Raylib_cs.Texture2D;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// A handle to a GLSL fragment shader loaded by <see cref="Shaders"/>, used by <see cref="PostEffect"/>s. Copy it
+/// freely; <c>default</c> is invalid.
+/// </summary>
+/// <remarks>The handle wraps the shader's <see cref="AssetServer"/> id, so hot reloads swap the new code in under the same handle and scenes save it as its path.</remarks>
+public readonly struct Shader : IEquatable<Shader>, IAssetHandle<Shader>
+{
+    internal Shader(int id) => Id = id;
+
+    /// <summary>The shader's <see cref="AssetServer"/> id; 0 means invalid.</summary>
+    public int Id { get; }
+
+    /// <summary>True if the handle came from <see cref="Shaders"/> (it may not be loaded).</summary>
+    public bool IsValid => Id > 0;
+
+    /// <summary>The <see cref="AssetServer"/> id; 0 for invalid handles.</summary>
+    public int AssetId => Id;
+
+    /// <summary>The asset type shaders are registered under.</summary>
+    public static Type AssetType => typeof(ShaderAsset);
+
+    /// <summary>A handle for an <see cref="AssetServer"/> id of <see cref="AssetType"/>.</summary>
+    public static Shader FromAssetId(int id) => new(id > 0 ? id : 0);
+
+    /// <inheritdoc />
+    public bool Equals(Shader other) => Id == other.Id;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Shader other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => Id;
+
+    /// <summary>Whether two handles refer to the same shader.</summary>
+    public static bool operator ==(Shader left, Shader right) => left.Equals(right);
+
+    /// <summary>Whether two handles refer to different shaders.</summary>
+    public static bool operator !=(Shader left, Shader right) => !left.Equals(right);
+
+    /// <inheritdoc />
+    public override string ToString() => IsValid ? $"Shader({Id})" : "Shader(invalid)";
+}
+
+/// <summary>A compiled fragment shader.</summary>
+internal sealed class ShaderAsset
+{
+    public string Source = "";
+    public RlShader Native;
+}
+
+/// <summary>Reads the GLSL source on a worker and compiles it (with the full-screen vertex shader) on the main thread.</summary>
+internal sealed class ShaderLoader(Window window) : IAssetLoader<ShaderAsset>
+{
+    public IReadOnlyList<string> Extensions { get; } = [".frag", ".fs", ".glsl"];
+
+    public ShaderAsset LoadOnWorker(AssetLoadContext context) => new() { Source = File.ReadAllText(context.Path) };
+
+    public bool FinishOnMainThread(ShaderAsset asset, AssetLoadContext context)
+    {
+        if (!window.IsOpen)
+            throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
+        var native = Raylib.LoadShaderFromMemory(LitShader.ReadResource("post.vert"), asset.Source);
+        if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
+            throw new InvalidDataException($"The shader '{context.Path}' failed to compile (see the log for the GLSL error).");
+        asset.Native = native;
+        return true;
+    }
+
+    public void Unload(ShaderAsset asset)
+    {
+        if (asset.Native.Id != 0 && asset.Native.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(asset.Native);
+        asset.Native = default;
+    }
+}
+
+/// <summary>
+/// Loads GLSL fragment shaders for <see cref="PostEffect"/>s through the <see cref="AssetServer"/> (so they hot reload).
+/// A resource added by <see cref="Client.ClientPlugin"/>.
+/// </summary>
+/// <remarks>
+/// <para>A post shader is a GLSL 330 fragment shader that reads the image so far and writes the new one:</para>
+/// <code>
+/// #version 330
+/// in vec2 fragTexCoord;          // 0..1 over the source image
+/// in vec4 fragColor;
+/// uniform sampler2D texture0;    // the image so far (linear HDR color before tone mapping is applied, else 0..1)
+/// uniform vec2 resolution;       // optional: the source size in pixels
+/// uniform float time;            // optional: seconds since start
+/// out vec4 finalColor;
+/// void main() { finalColor = texture(texture0, fragTexCoord); }
+/// </code>
+/// <para>Files ending in <c>.frag</c>, <c>.fs</c> or <c>.glsl</c>. A shader that fails to compile fails to load; the GLSL
+/// error is in the log. Shaders need the window: load them in <c>app.OnStartup</c> callbacks or in systems.</para>
+/// </remarks>
+public sealed class Shaders
+{
+    private readonly Window _window;
+    private readonly AssetServer _assets;
+
+    internal Shaders(Window window, AssetServer assets)
+    {
+        _window = window;
+        _assets = assets;
+        assets.Register(new ShaderLoader(window));
+    }
+
+    /// <summary>Loads and compiles a fragment shader now, or returns the handle of the same file. Adds a reference.</summary>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="InvalidDataException">The shader didn't compile.</exception>
+    /// <exception cref="InvalidOperationException">The window isn't open yet.</exception>
+    public Shader Load(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (!_window.IsOpen)
+            throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
+        return new Shader(_assets.LoadNow<ShaderAsset>(path));
+    }
+
+    /// <summary>Starts loading a fragment shader in the background and returns its handle at once. Adds a reference. Effects using it are skipped until it is loaded.</summary>
+    public Shader LoadAsync(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        return new Shader(_assets.Load<ShaderAsset>(path));
+    }
+
+    /// <summary>The shader's load state.</summary>
+    public LoadState GetState(Shader shader) => _assets.GetState(shader.Id);
+
+    /// <summary>Whether <paramref name="shader"/> is valid and compiled.</summary>
+    public bool IsLoaded(Shader shader) => TryGetNative(shader.Id, out _);
+
+    /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>; the shader is freed when none are left.</summary>
+    public void Release(Shader shader)
+    {
+        if (shader.Id > 0) _assets.Release(shader.Id);
+    }
+
+    internal bool TryGetNative(int id, out RlShader native)
+    {
+        if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.Native.Id != 0)
+        {
+            native = asset.Native;
+            return true;
+        }
+        native = default;
+        return false;
+    }
+
+    /// <summary>Frees every shader. Called at shutdown, before the window closes.</summary>
+    internal void UnloadAll() => _assets.UnloadAll<ShaderAsset>();
+}
+
+/// <summary>
+/// One user full-screen pass in a <see cref="PostProcess.Effects"/> list: a fragment <see cref="Graphics.Shader"/> plus the
+/// uniform values to give it. Effects run in list order, after bloom, tone mapping and color grading.
+/// </summary>
+/// <remarks>
+/// Uniforms are set by name with the typed <c>Set</c> overloads and kept until changed; set them once, or each frame for
+/// animated values (setting an existing name allocates nothing). A name the shader doesn't use is ignored. The effect
+/// also fills <c>uniform vec2 resolution</c> and <c>uniform float time</c> if the shader declares them.
+/// </remarks>
+public sealed class PostEffect
+{
+    private Param[] _params = new Param[4];
+    private int _count;
+    private uint _locationsFor; // native shader id the cached locations belong to
+    private int _locResolution = -1, _locTime = -1;
+    private Shader _shader;
+
+    private struct Param
+    {
+        public string Name;
+        public ShaderUniformDataType Type;
+        public Vector4 Value;
+        public int Location;
+    }
+
+    /// <summary>Creates an enabled effect running <paramref name="shader"/>.</summary>
+    public PostEffect(Shader shader) => _shader = shader;
+
+    /// <summary>The fragment shader. A shader that isn't loaded (yet) skips the effect.</summary>
+    public Shader Shader
+    {
+        get => _shader;
+        set
+        {
+            _shader = value;
+            _locationsFor = 0;
+        }
+    }
+
+    /// <summary>Whether the effect runs. On by default.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Sets a <c>float</c> uniform.</summary>
+    public void Set(string name, float value) => Put(name, ShaderUniformDataType.Float, new Vector4(value, 0, 0, 0));
+
+    /// <summary>Sets a <c>vec2</c> uniform.</summary>
+    public void Set(string name, Vector2 value) => Put(name, ShaderUniformDataType.Vec2, new Vector4(value, 0, 0));
+
+    /// <summary>Sets a <c>vec3</c> uniform.</summary>
+    public void Set(string name, Vector3 value) => Put(name, ShaderUniformDataType.Vec3, new Vector4(value, 0));
+
+    /// <summary>Sets a <c>vec4</c> uniform.</summary>
+    public void Set(string name, Vector4 value) => Put(name, ShaderUniformDataType.Vec4, value);
+
+    /// <summary>Sets a <c>vec4</c> uniform to a color, each channel 0..1.</summary>
+    public void Set(string name, Color value) => Set(name, new Vector4(value.R, value.G, value.B, value.A) / 255f);
+
+    /// <summary>Sets an <c>int</c> uniform.</summary>
+    public void Set(string name, int value) => Put(name, ShaderUniformDataType.Int, new Vector4(value, 0, 0, 0));
+
+    private void Put(string name, ShaderUniformDataType type, Vector4 value)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        for (var i = 0; i < _count; i++)
+        {
+            if (!string.Equals(_params[i].Name, name, StringComparison.Ordinal)) continue;
+            _params[i].Type = type;
+            _params[i].Value = value;
+            return;
+        }
+        if (_count == _params.Length) Array.Resize(ref _params, _count * 2);
+        _params[_count++] = new Param { Name = name, Type = type, Value = value, Location = -2 };
+    }
+
+    /// <summary>Uploads the uniforms to the compiled shader (looking locations up after a load or reload).</summary>
+    internal unsafe void Apply(RlShader native, Vector2 resolution, float time)
+    {
+        if (_locationsFor != native.Id)
+        {
+            _locationsFor = native.Id;
+            _locResolution = Raylib.GetShaderLocation(native, "resolution");
+            _locTime = Raylib.GetShaderLocation(native, "time");
+            for (var i = 0; i < _count; i++) _params[i].Location = -2;
+        }
+        if (_locResolution >= 0) Raylib.SetShaderValue(native, _locResolution, &resolution, ShaderUniformDataType.Vec2);
+        if (_locTime >= 0) Raylib.SetShaderValue(native, _locTime, &time, ShaderUniformDataType.Float);
+        for (var i = 0; i < _count; i++)
+        {
+            ref var p = ref _params[i];
+            if (p.Location == -2) p.Location = Raylib.GetShaderLocation(native, p.Name);
+            if (p.Location < 0) continue;
+            if (p.Type == ShaderUniformDataType.Int)
+            {
+                var v = (int)p.Value.X;
+                Raylib.SetShaderValue(native, p.Location, &v, ShaderUniformDataType.Int);
+            }
+            else
+            {
+                var v = p.Value;
+                Raylib.SetShaderValue(native, p.Location, &v, p.Type);
+            }
+        }
+    }
+}
+
+/// <summary>How <see cref="ToneMapping"/> maps HDR color into the displayable 0..1 range.</summary>
+public enum ToneMapper
+{
+    /// <summary>No curve: values above 1 clip.</summary>
+    None,
+
+    /// <summary>Reinhard, <c>c / (1 + c)</c>: soft, keeps hues, a little flat.</summary>
+    Reinhard,
+
+    /// <summary>The ACES filmic curve (Narkowicz fit): contrasty, film-like highlights.</summary>
+    Aces,
+}
+
+/// <summary>Glow around the bright parts of the image (see <see cref="PostProcess"/>).</summary>
+/// <remarks>Create it with <c>new Bloom()</c> for the defaults; it starts disabled.</remarks>
+public struct Bloom
+{
+    /// <summary>Whether bloom runs.</summary>
+    public bool Enabled;
+
+    /// <summary>Brightness (largest color channel, linear) above which pixels glow. Defaults to 1; lower it for LDR scenes.</summary>
+    public float Threshold;
+
+    /// <summary>How much the glow adds to the image. Defaults to 0.6.</summary>
+    public float Intensity;
+
+    /// <summary>How far the glow spreads, as a multiplier of the blur's tap spacing (about 0.5..3). Defaults to 1.</summary>
+    public float Radius;
+
+    /// <summary>How gradually pixels start to glow below the threshold, 0 (hard cut) .. 1. Defaults to 0.5.</summary>
+    public float SoftKnee;
+
+    /// <summary>Creates disabled bloom with the defaults: threshold 1, intensity 0.6, radius 1, soft knee 0.5.</summary>
+    public Bloom()
+    {
+        Threshold = 1f;
+        Intensity = 0.6f;
+        Radius = 1f;
+        SoftKnee = 0.5f;
+    }
+}
+
+/// <summary>Exposure and the HDR-to-display curve (see <see cref="PostProcess"/>).</summary>
+/// <remarks>Create it with <c>new ToneMapping()</c> for the defaults: no curve, exposure 1.</remarks>
+public struct ToneMapping
+{
+    /// <summary>The curve. <see cref="ToneMapper.None"/> by default.</summary>
+    public ToneMapper Mode;
+
+    /// <summary>Linear multiplier applied before the curve. Values &lt;= 0 are treated as 1. Defaults to 1.</summary>
+    public float Exposure;
+
+    /// <summary>Creates tone mapping off, at exposure 1.</summary>
+    public ToneMapping()
+    {
+        Mode = ToneMapper.None;
+        Exposure = 1f;
+    }
+}
+
+/// <summary>Final look adjustments after tone mapping (see <see cref="PostProcess"/>).</summary>
+/// <remarks>Create it with <c>new ColorGrading()</c> for neutral values; it starts disabled.</remarks>
+public struct ColorGrading
+{
+    /// <summary>Whether grading runs.</summary>
+    public bool Enabled;
+
+    /// <summary>Contrast around mid gray: 1 unchanged, above 1 punchier, below 1 flatter.</summary>
+    public float Contrast;
+
+    /// <summary>Saturation: 1 unchanged, 0 grayscale, above 1 more vivid.</summary>
+    public float Saturation;
+
+    /// <summary>Brightness multiplier: 1 unchanged.</summary>
+    public float Brightness;
+
+    /// <summary>Multiplied with the image; <see cref="Color.White"/> leaves it unchanged.</summary>
+    public Color Tint;
+
+    /// <summary>Darkening towards the corners: 0 none .. 1 strong.</summary>
+    public float Vignette;
+
+    /// <summary>How soft the vignette's edge is, 0..1. Defaults to 0.5.</summary>
+    public float VignetteSmoothness;
+
+    /// <summary>Creates disabled, neutral grading.</summary>
+    public ColorGrading()
+    {
+        Contrast = 1f;
+        Saturation = 1f;
+        Brightness = 1f;
+        Tint = Color.White;
+        VignetteSmoothness = 0.5f;
+    }
+}
+
+/// <summary>
+/// Post-processing for the camera on the same entity (a <see cref="Camera2D"/> or <see cref="Camera3D"/>): the camera
+/// renders into an internal HDR image (16-bit float color where supported), then bloom, exposure and tone mapping,
+/// color grading and the user <see cref="Effects"/> run as full-screen passes into the window (or the camera's
+/// <see cref="RenderTarget"/>).
+/// </summary>
+/// <remarks>
+/// <para>Costs nothing while nothing is enabled: the camera then draws straight to its output as before. With any
+/// effect on, the camera's viewport becomes opaque: it starts from the scene's clear color when the camera has no
+/// <see cref="Camera3D.ClearColor"/>, instead of showing cameras drawn before it.</para>
+/// <para>Create it with <c>new PostProcess()</c> (everything off but ready to enable) or an object initializer.
+/// <see cref="Effects"/> isn't saved in scenes; set it in code.</para>
+/// </remarks>
+public struct PostProcess : IComponent
+{
+    /// <summary>Master switch for this camera's post-processing. On by default.</summary>
+    public bool Enabled;
+
+    /// <summary>Glow around bright pixels.</summary>
+    public Bloom Bloom;
+
+    /// <summary>Exposure and tone-mapping curve.</summary>
+    public ToneMapping ToneMapping;
+
+    /// <summary>Contrast, saturation, brightness, tint and vignette.</summary>
+    public ColorGrading ColorGrading;
+
+    /// <summary>User shader passes, run in order after the built-in ones. Null or empty for none. Not saved in scenes.</summary>
+    [Scenes.Transient]
+    public PostEffect[]? Effects;
+
+    /// <summary>Creates enabled post-processing with every effect off and neutral settings.</summary>
+    public PostProcess()
+    {
+        Enabled = true;
+        Bloom = new Bloom();
+        ToneMapping = new ToneMapping();
+        ColorGrading = new ColorGrading();
+    }
+}
+
+/// <summary>
+/// Runs a camera's <see cref="PostProcess"/> stack: owns the built-in pass shaders and a small pool of HDR buffers keyed
+/// by size (reused across cameras and frames; buffers unused for a few seconds are freed).
+/// </summary>
+internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
+{
+    private const int MaxMips = 6;
+    private const int EvictAfterFrames = 300;
+
+    private sealed class Buffers
+    {
+        public int Width, Height, LastUsed;
+        public RlRenderTexture Scene, Ping, Pong;
+        public readonly RlRenderTexture[] Mips = new RlRenderTexture[MaxMips];
+        public int MipCount;
+    }
+
+    private readonly List<Buffers> _pool = [];
+    private Buffers? _current;
+    private int _frame;
+    private bool _loaded, _failed;
+    // The last buffer size the GPU refused; retried once the size changes (a resize, another camera's viewport).
+    private int _failedWidth, _failedHeight;
+    private RlShader _down, _up, _final;
+    private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locUpTexel, _locUpRadius;
+    private int _locBloomTex, _locBloomEnabled, _locBloomIntensity, _locExposure, _locToneMapper, _locGrading, _locContrast,
+        _locSaturation, _locBrightness, _locTint, _locVignette, _locVignetteSmoothness, _locViewRect;
+
+    public void Load(ILogger log)
+    {
+        var vert = LitShader.ReadResource("post.vert");
+        _down = Raylib.LoadShaderFromMemory(vert, LitShader.ReadResource("bloom_down.frag"));
+        _up = Raylib.LoadShaderFromMemory(vert, LitShader.ReadResource("bloom_up.frag"));
+        _final = Raylib.LoadShaderFromMemory(vert, LitShader.ReadResource("post_final.frag"));
+        var def = Rlgl.GetShaderIdDefault();
+        if (_down.Id == def || _up.Id == def || _final.Id == def || _down.Id == 0 || _up.Id == 0 || _final.Id == 0)
+        {
+            log.LogWarning("The built-in post-processing shaders failed to compile; PostProcess is ignored.");
+            _failed = true;
+        }
+        _locDownTexel = Raylib.GetShaderLocation(_down, "texelSize");
+        _locDownPrefilter = Raylib.GetShaderLocation(_down, "prefilter");
+        _locDownThreshold = Raylib.GetShaderLocation(_down, "threshold");
+        _locDownKnee = Raylib.GetShaderLocation(_down, "knee");
+        _locUpTexel = Raylib.GetShaderLocation(_up, "texelSize");
+        _locUpRadius = Raylib.GetShaderLocation(_up, "radius");
+        _locBloomTex = Raylib.GetShaderLocation(_final, "bloomTex");
+        _locBloomEnabled = Raylib.GetShaderLocation(_final, "bloomEnabled");
+        _locBloomIntensity = Raylib.GetShaderLocation(_final, "bloomIntensity");
+        _locExposure = Raylib.GetShaderLocation(_final, "exposure");
+        _locToneMapper = Raylib.GetShaderLocation(_final, "toneMapper");
+        _locGrading = Raylib.GetShaderLocation(_final, "grading");
+        _locContrast = Raylib.GetShaderLocation(_final, "contrast");
+        _locSaturation = Raylib.GetShaderLocation(_final, "saturation");
+        _locBrightness = Raylib.GetShaderLocation(_final, "brightness");
+        _locTint = Raylib.GetShaderLocation(_final, "tint");
+        _locVignette = Raylib.GetShaderLocation(_final, "vignette");
+        _locVignetteSmoothness = Raylib.GetShaderLocation(_final, "vignetteSmoothness");
+        _locViewRect = Raylib.GetShaderLocation(_final, "viewRect");
+        _loaded = true;
+    }
+
+    public void Unload()
+    {
+        foreach (var b in _pool) Free(b);
+        _pool.Clear();
+        if (!_loaded) return;
+        var def = Rlgl.GetShaderIdDefault();
+        if (_down.Id != 0 && _down.Id != def) Raylib.UnloadShader(_down);
+        if (_up.Id != 0 && _up.Id != def) Raylib.UnloadShader(_up);
+        if (_final.Id != 0 && _final.Id != def) Raylib.UnloadShader(_final);
+        _loaded = false;
+    }
+
+    /// <summary>Whether the component asks for any pass; false costs the camera nothing.</summary>
+    public bool IsActive(in PostProcess p)
+    {
+        if (_failed || !_loaded || !p.Enabled) return false;
+        if (p.Bloom.Enabled && p.Bloom.Intensity > 0) return true;
+        if (p.ToneMapping.Mode != ToneMapper.None || (p.ToneMapping.Exposure > 0 && p.ToneMapping.Exposure != 1f)) return true;
+        if (p.ColorGrading.Enabled) return true;
+        return CountEffects(p.Effects) > 0;
+    }
+
+    private int CountEffects(PostEffect[]? effects)
+    {
+        if (effects == null) return 0;
+        var n = 0;
+        foreach (var e in effects)
+            if (e is { Enabled: true } && shaders.TryGetNative(e.Shader.Id, out _)) n++;
+        return n;
+    }
+
+    /// <summary>Once per frame: frees buffers no camera used for a while.</summary>
+    public void BeginFrame()
+    {
+        _frame++;
+        for (var i = _pool.Count - 1; i >= 0; i--)
+        {
+            if (_frame - _pool[i].LastUsed <= EvictAfterFrames) continue;
+            Free(_pool[i]);
+            _pool.RemoveAt(i);
+        }
+    }
+
+    /// <summary>
+    /// Starts rendering a camera into the HDR scene buffer for <paramref name="output"/>, cleared to
+    /// <paramref name="background"/>. False if the buffer can't be made (the camera then draws straight to its output).
+    /// </summary>
+    public bool Begin(in RenderSurface output, Color background, out RenderSurface scene)
+    {
+        scene = default;
+        var buffers = Acquire(output.PixelWidth, output.PixelHeight);
+        if (buffers == null) return false;
+        _current = buffers;
+        scene = RenderSurface.Target(buffers.Width, buffers.Height, output.Width, output.Height);
+        scene.Begin(buffers.Scene);
+        Raylib.ClearBackground(background.ToRaylib());
+        return true;
+    }
+
+    /// <summary>
+    /// Ends <see cref="Begin"/>: runs the passes and writes the camera's viewport into <paramref name="output"/> (the
+    /// window, or <paramref name="outputTarget"/> when off-screen).
+    /// </summary>
+    public void End(in PostProcess p, in RenderSurface output, in RlRenderTexture outputTarget, in CameraView view)
+    {
+        RenderSurface.End();
+        var b = _current!;
+        _current = null;
+
+        var bloom = p.Bloom.Enabled && p.Bloom.Intensity > 0 && b.MipCount > 0;
+        if (bloom) RunBloom(p.Bloom, b);
+
+        // The viewport inside the scene buffer, in pixels and in uv.
+        var s = output.Scale;
+        var src = new Rectangle(view.ViewportX * s, view.ViewportY * s, view.ViewportWidth * s, view.ViewportHeight * s);
+        var viewRect = new Vector4(src.X / b.Width, src.Y / b.Height, src.Width / b.Width, src.Height / b.Height);
+
+        var effects = CountEffects(p.Effects);
+        // Composite pass: into the output, or into Ping when user effects follow.
+        Raylib.BeginShaderMode(_final);
+        SetFinalUniforms(p, bloom ? b.Mips[0].Texture : default, viewRect);
+        if (effects == 0)
+        {
+            ToOutput(b.Scene.Texture, src, output, outputTarget, view, bloomTexture: bloom ? b.Mips[0].Texture : default);
+        }
+        else
+        {
+            Pass(b.Scene.Texture, b.Ping, bloom ? b.Mips[0].Texture : default);
+        }
+        Raylib.EndShaderMode();
+        if (effects == 0) return;
+
+        // User effects, ping-ponging; the last one writes the output.
+        var source = b.Ping;
+        var spare = b.Pong;
+        var done = 0;
+        foreach (var e in p.Effects!)
+        {
+            if (e is not { Enabled: true } || !shaders.TryGetNative(e.Shader.Id, out var native)) continue;
+            done++;
+            Raylib.BeginShaderMode(native);
+            e.Apply(native, new Vector2(b.Width, b.Height), (float)time.Elapsed);
+            if (done == effects)
+            {
+                ToOutput(source.Texture, src, output, outputTarget, view, default);
+                Raylib.EndShaderMode();
+                break;
+            }
+            Pass(source.Texture, spare, default);
+            Raylib.EndShaderMode();
+            (source, spare) = (spare, source);
+        }
+    }
+
+    private void SetFinalUniforms(in PostProcess p, RlTexture bloomTexture, Vector4 viewRect)
+    {
+        var bloomOn = bloomTexture.Id != 0 ? 1 : 0;
+        var intensity = p.Bloom.Intensity;
+        var exposure = p.ToneMapping.Exposure > 0 && float.IsFinite(p.ToneMapping.Exposure) ? p.ToneMapping.Exposure : 1f;
+        var mapper = (int)p.ToneMapping.Mode;
+        ref readonly var g = ref p.ColorGrading;
+        var grading = g.Enabled ? 1 : 0;
+        float contrast = g.Contrast, saturation = g.Saturation, brightness = g.Brightness;
+        var tint = new Vector3(g.Tint.R, g.Tint.G, g.Tint.B) / 255f;
+        float vignette = Math.Clamp(g.Vignette, 0f, 1f), smooth = Math.Clamp(g.VignetteSmoothness, 0f, 1f);
+        Raylib.SetShaderValue(_final, _locBloomEnabled, &bloomOn, ShaderUniformDataType.Int);
+        Raylib.SetShaderValue(_final, _locBloomIntensity, &intensity, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locExposure, &exposure, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locToneMapper, &mapper, ShaderUniformDataType.Int);
+        Raylib.SetShaderValue(_final, _locGrading, &grading, ShaderUniformDataType.Int);
+        Raylib.SetShaderValue(_final, _locContrast, &contrast, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locSaturation, &saturation, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locBrightness, &brightness, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locTint, &tint, ShaderUniformDataType.Vec3);
+        Raylib.SetShaderValue(_final, _locVignette, &vignette, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locVignetteSmoothness, &smooth, ShaderUniformDataType.Float);
+        Raylib.SetShaderValue(_final, _locViewRect, &viewRect, ShaderUniformDataType.Vec4);
+    }
+
+    /// <summary>Dual-filter bloom: a thresholded 13-tap downsample chain, then tent upsamples added back up the chain into mip 0.</summary>
+    private void RunBloom(in Bloom bloom, Buffers b)
+    {
+        var threshold = MathF.Max(0f, bloom.Threshold);
+        var knee = MathF.Max(threshold * Math.Clamp(bloom.SoftKnee, 0f, 1f), 1e-5f);
+        var radius = Math.Clamp(float.IsFinite(bloom.Radius) ? bloom.Radius : 1f, 0.1f, 8f);
+
+        Raylib.BeginShaderMode(_down);
+        var source = b.Scene.Texture;
+        for (var i = 0; i < b.MipCount; i++)
+        {
+            var texel = new Vector2(1f / source.Width, 1f / source.Height);
+            var prefilter = i == 0 ? 1 : 0;
+            Raylib.SetShaderValue(_down, _locDownTexel, &texel, ShaderUniformDataType.Vec2);
+            Raylib.SetShaderValue(_down, _locDownPrefilter, &prefilter, ShaderUniformDataType.Int);
+            Raylib.SetShaderValue(_down, _locDownThreshold, &threshold, ShaderUniformDataType.Float);
+            Raylib.SetShaderValue(_down, _locDownKnee, &knee, ShaderUniformDataType.Float);
+            Pass(source, b.Mips[i], default);
+            source = b.Mips[i].Texture;
+        }
+        Raylib.EndShaderMode();
+
+        Raylib.BeginShaderMode(_up);
+        for (var i = b.MipCount - 1; i > 0; i--)
+        {
+            var small = b.Mips[i].Texture;
+            var texel = new Vector2(1f / small.Width, 1f / small.Height);
+            Raylib.SetShaderValue(_up, _locUpTexel, &texel, ShaderUniformDataType.Vec2);
+            Raylib.SetShaderValue(_up, _locUpRadius, &radius, ShaderUniformDataType.Float);
+            Pass(small, b.Mips[i - 1], default, additive: true);
+        }
+        Raylib.EndShaderMode();
+    }
+
+    /// <summary>Draws <paramref name="source"/> over the whole of <paramref name="target"/> with the current shader.</summary>
+    private void Pass(RlTexture source, in RlRenderTexture target, RlTexture bloomTexture, bool additive = false)
+    {
+        int w = target.Texture.Width, h = target.Texture.Height;
+        var surface = RenderSurface.Target(w, h, w, h);
+        surface.Begin(target);
+        if (bloomTexture.Id != 0) Raylib.SetShaderValueTexture(_final, _locBloomTex, bloomTexture);
+        if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
+        else Rlgl.DisableColorBlend();
+        Raylib.DrawTexturePro(source, new Rectangle(0, 0, source.Width, source.Height), new Rectangle(0, 0, w, h),
+            Vector2.Zero, 0f, RlColor.White);
+        Rlgl.DrawRenderBatchActive();
+        if (additive) Raylib.EndBlendMode();
+        else Rlgl.EnableColorBlend();
+        RenderSurface.End();
+    }
+
+    /// <summary>Draws the <paramref name="source"/> rectangle into the camera's viewport on the output, with the current shader.</summary>
+    private void ToOutput(RlTexture source, Rectangle sourceRect, in RenderSurface output, in RlRenderTexture outputTarget,
+        in CameraView view, RlTexture bloomTexture)
+    {
+        if (output.Offscreen) output.Begin(outputTarget);
+        if (bloomTexture.Id != 0) Raylib.SetShaderValueTexture(_final, _locBloomTex, bloomTexture);
+        Raylib.DrawTexturePro(source, sourceRect,
+            new Rectangle(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight), Vector2.Zero, 0f, RlColor.White);
+        Rlgl.DrawRenderBatchActive();
+        if (output.Offscreen) RenderSurface.End();
+    }
+
+    private Buffers? Acquire(int width, int height)
+    {
+        if (width <= 0 || height <= 0) return null;
+        if (width == _failedWidth && height == _failedHeight) return null;
+        foreach (var b in _pool)
+        {
+            if (b.Width != width || b.Height != height) continue;
+            b.LastUsed = _frame;
+            return b;
+        }
+        var created = new Buffers { Width = width, Height = height, LastUsed = _frame };
+        created.Scene = RenderSurface.CreateBuffer(width, height, hdr: true, depth: true);
+        created.Ping = RenderSurface.CreateBuffer(width, height, hdr: true, depth: false);
+        created.Pong = RenderSurface.CreateBuffer(width, height, hdr: true, depth: false);
+        int w = width, h = height;
+        for (var i = 0; i < MaxMips; i++)
+        {
+            w = Math.Max(1, w / 2);
+            h = Math.Max(1, h / 2);
+            if (Math.Min(w, h) < 4) break;
+            created.Mips[i] = RenderSurface.CreateBuffer(w, h, hdr: true, depth: false);
+            if (created.Mips[i].Id == 0) break;
+            created.MipCount++;
+        }
+        if (created.Scene.Id == 0 || created.Ping.Id == 0 || created.Pong.Id == 0)
+        {
+            Free(created);
+            // Don't retry this size every frame; another size (e.g. after a resize) gets a fresh attempt.
+            _failedWidth = width;
+            _failedHeight = height;
+            return null;
+        }
+        _pool.Add(created);
+        return created;
+    }
+
+    private static void Free(Buffers b)
+    {
+        if (b.Scene.Id != 0) Raylib.UnloadRenderTexture(b.Scene);
+        if (b.Ping.Id != 0) Raylib.UnloadRenderTexture(b.Ping);
+        if (b.Pong.Id != 0) Raylib.UnloadRenderTexture(b.Pong);
+        for (var i = 0; i < b.MipCount; i++) Raylib.UnloadRenderTexture(b.Mips[i]);
+        b.MipCount = 0;
+    }
+}

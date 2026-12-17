@@ -1,7 +1,7 @@
 #version 330
 
 // Yeti built-in lit shader (fragment): Lambert diffuse plus a little Blinn-Phong specular, up to 4 directional and
-// 8 point lights, ambient, emissive, unlit, and linear distance fog.
+// 8 point lights, ambient, emissive, unlit, linear distance fog, and a PCF-filtered shadow map for one directional light.
 
 #define MAX_DIRECTIONAL 4
 #define MAX_POINT 8
@@ -34,6 +34,21 @@ uniform vec3 fogColor;
 uniform float fogStart;
 uniform float fogEnd;
 
+// Off-screen passes flip Y, which swaps which side GL calls front-facing.
+uniform int flipFacing;
+
+// Directional shadow map (one light). shadowLight is the index into dirDirection, or -1 for none.
+uniform int shadowLight;
+uniform int receiveShadows;
+uniform sampler2D shadowMap;
+uniform mat4 lightVP;
+uniform float shadowTexel;       // 1 / resolution
+uniform float shadowDepthBias;   // in light depth units (0..1), per texel of bias
+uniform float shadowNormalBias;  // in meters
+uniform float shadowStrength;
+uniform float shadowDistance;
+uniform int shadowKernel;        // PCF radius in texels: 0, 1 or 2
+
 out vec4 finalColor;
 
 const float SPECULAR_STRENGTH = 0.25;
@@ -48,6 +63,34 @@ void addLight(vec3 n, vec3 v, vec3 l, vec3 radiance, inout vec3 diffuse, inout v
     specular += radiance * pow(max(dot(n, h), 0.0), SHININESS) * SPECULAR_STRENGTH;
 }
 
+float shadowFactor(vec3 n, vec3 l)
+{
+    float ndl = clamp(dot(n, l), 0.0, 1.0);
+    vec3 p = fragPosition + n * shadowNormalBias * (1.0 - ndl * 0.5);
+    vec4 ls = lightVP * vec4(p, 1.0);
+    vec3 c = ls.xyz / ls.w * 0.5 + 0.5;
+    if (c.z >= 1.0 || c.x <= 0.0 || c.y <= 0.0 || c.x >= 1.0 || c.y >= 1.0) return 1.0;
+    // Slope-scaled: grazing surfaces need more offset.
+    float bias = shadowDepthBias * (1.0 + 2.0 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.2));
+    float current = c.z - bias;
+    float lit = 0.0;
+    float taps = 0.0;
+    for (int y = -2; y <= 2; y++)
+    {
+        if (abs(y) > shadowKernel) continue;
+        for (int x = -2; x <= 2; x++)
+        {
+            if (abs(x) > shadowKernel) continue;
+            float d = texture(shadowMap, c.xy + vec2(x, y) * shadowTexel).r;
+            lit += current <= d ? 1.0 : 0.0;
+            taps += 1.0;
+        }
+    }
+    lit /= max(taps, 1.0);
+    float fade = smoothstep(shadowDistance * 0.9, shadowDistance, length(viewPos - fragPosition));
+    return mix(1.0, lit, shadowStrength * (1.0 - fade));
+}
+
 void main()
 {
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
@@ -56,7 +99,7 @@ void main()
     if (unlit == 0)
     {
         vec3 n = normalize(fragNormal);
-        if (!gl_FrontFacing) n = -n;
+        if (gl_FrontFacing == (flipFacing != 0)) n = -n;
         vec3 v = normalize(viewPos - fragPosition);
         vec3 diffuse = vec3(0.0);
         vec3 specular = vec3(0.0);
@@ -64,7 +107,9 @@ void main()
         for (int i = 0; i < MAX_DIRECTIONAL; i++)
         {
             if (i >= dirCount) break;
-            addLight(n, v, -dirDirection[i], dirColor[i], diffuse, specular);
+            vec3 radiance = dirColor[i];
+            if (i == shadowLight && receiveShadows != 0) radiance *= shadowFactor(n, -dirDirection[i]);
+            addLight(n, v, -dirDirection[i], radiance, diffuse, specular);
         }
         for (int i = 0; i < MAX_POINT; i++)
         {
@@ -77,7 +122,6 @@ void main()
             addLight(n, v, d / dist, pointColor[i] * falloff, diffuse, specular);
         }
 
-        // Shadow hook: multiply diffuse and specular by a shadow factor here once shadow maps exist.
         color = albedo.rgb * (ambient + diffuse) + specular;
         color = mix(color, albedo.rgb, clamp(emissive, 0.0, 1.0));
     }

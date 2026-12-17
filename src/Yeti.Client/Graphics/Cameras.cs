@@ -24,11 +24,13 @@ public sealed class Cameras
     private readonly Query<Camera2D, RenderMatrix> _query;
     private readonly Query<Camera3D, RenderMatrix> _query3D;
     private readonly Scenes.ActiveSceneSettings? _settings;
+    private readonly RenderTargets? _targets;
 
-    internal Cameras(World world, Window window, Scenes.ActiveSceneSettings? settings = null)
+    internal Cameras(World world, Window window, Scenes.ActiveSceneSettings? settings = null, RenderTargets? targets = null)
     {
         _window = window;
         _settings = settings;
+        _targets = targets;
         _query = world.Query<Camera2D, RenderMatrix>();
         _query3D = world.Query<Camera3D, RenderMatrix>();
     }
@@ -68,7 +70,23 @@ public sealed class Cameras
     {
         if (!camera.IsAlive || !camera.Has<Camera3D>() || !camera.Has<RenderMatrix>())
             throw new ArgumentException("The entity is not a 3D camera (it needs a Camera3D and a Transform3D).", nameof(camera));
-        return CameraView.From3D(camera, camera.Get<Camera3D>(), camera.Get<RenderMatrix>().Value, _window.Width, _window.Height);
+        var cam = camera.Get<Camera3D>();
+        SizeOf(cam.Target, out var w, out var h);
+        return CameraView.From3D(camera, cam, camera.Get<RenderMatrix>().Value, w, h);
+    }
+
+    /// <summary>The surface size a camera draws into: its target's (zero once released), else the window's.</summary>
+    private bool SizeOf(RenderTarget target, out int width, out int height)
+    {
+        if (!target.IsValid)
+        {
+            width = _window.Width;
+            height = _window.Height;
+            return true;
+        }
+        if (_targets != null && _targets.TrySize(target.Id, out width, out height)) return true;
+        width = height = 0;
+        return false;
     }
 
     /// <summary>The scene's default camera, if it is alive; the null entity otherwise.</summary>
@@ -79,7 +97,10 @@ public sealed class Cameras
     {
         var scene = SceneCamera();
         if (scene.IsAlive && scene.TryGet<Camera3D>(out var sceneCam) && scene.TryGet<RenderMatrix>(out var sceneMat))
-            return CameraView.From3D(scene, sceneCam, sceneMat.Value, _window.Width, _window.Height);
+        {
+            SizeOf(sceneCam.Target, out var sw, out var sh);
+            return CameraView.From3D(scene, sceneCam, sceneMat.Value, sw, sh);
+        }
         var found = false;
         var best = default(CameraView);
         foreach (var chunk in _query3D.Chunks)
@@ -89,9 +110,9 @@ public sealed class Cameras
             var entities = chunk.Entities;
             for (var i = 0; i < cams.Length; i++)
             {
-                var id = entities.Ids[i];
-                if (found && (cams[i].Order > best.Order || (cams[i].Order == best.Order && id > best.Entity.Id))) continue;
-                best = CameraView.From3D(entities[i], cams[i], mats[i].Value, _window.Width, _window.Height);
+                if (found && !Better(cams[i].Target.IsValid, cams[i].Order, entities.Ids[i], best)) continue;
+                SizeOf(cams[i].Target, out var w, out var h);
+                best = CameraView.From3D(entities[i], cams[i], mats[i].Value, w, h);
                 found = true;
             }
         }
@@ -116,14 +137,19 @@ public sealed class Cameras
     {
         if (!camera.IsAlive || !camera.Has<Camera2D>() || !camera.Has<RenderMatrix>())
             throw new ArgumentException("The entity is not a camera (it needs a Camera2D and a Transform2D).", nameof(camera));
-        return CameraView.From(camera, camera.Get<Camera2D>(), camera.Get<RenderMatrix>().Value, _window.Width, _window.Height);
+        var cam = camera.Get<Camera2D>();
+        SizeOf(cam.Target, out var w, out var h);
+        return CameraView.From(camera, cam, camera.Get<RenderMatrix>().Value, w, h);
     }
 
     private CameraView MainView()
     {
         var scene = SceneCamera();
         if (scene.IsAlive && scene.TryGet<Camera2D>(out var sceneCam) && scene.TryGet<RenderMatrix>(out var sceneMat))
-            return CameraView.From(scene, sceneCam, sceneMat.Value, _window.Width, _window.Height);
+        {
+            SizeOf(sceneCam.Target, out var sw, out var sh);
+            return CameraView.From(scene, sceneCam, sceneMat.Value, sw, sh);
+        }
         var found = false;
         var best = default(CameraView);
         foreach (var chunk in _query.Chunks)
@@ -133,35 +159,47 @@ public sealed class Cameras
             var entities = chunk.Entities;
             for (var i = 0; i < cams.Length; i++)
             {
-                var id = entities.Ids[i];
-                if (found && (cams[i].Order > best.Order || (cams[i].Order == best.Order && id > best.Entity.Id))) continue;
-                best = CameraView.From(entities[i], cams[i], mats[i].Value, _window.Width, _window.Height);
+                if (found && !Better(cams[i].Target.IsValid, cams[i].Order, entities.Ids[i], best)) continue;
+                SizeOf(cams[i].Target, out var w, out var h);
+                best = CameraView.From(entities[i], cams[i], mats[i].Value, w, h);
                 found = true;
             }
         }
         return found ? best : CameraView.Screen(_window.Width, _window.Height);
     }
 
+    /// <summary>Main-camera preference: window cameras before target cameras, then lower order, then lower id.</summary>
+    private static bool Better(bool hasTarget, int order, int id, in CameraView best)
+    {
+        if (hasTarget != best.HasTarget) return !hasTarget;
+        return order < best.Order || (order == best.Order && id < best.Entity.Id);
+    }
+
     /// <summary>
-    /// Fills <paramref name="views"/> with every camera, 2D and 3D, sorted by order (then entity id), growing it if
-    /// needed. Returns the count; with no camera entity, one default screen-space view.
+    /// Fills <paramref name="views"/> with every camera, 2D and 3D: cameras drawing into a <see cref="RenderTarget"/>
+    /// first, then by order (then entity id), growing it if needed. Cameras whose target was released are skipped.
+    /// Returns the count; with no window camera entity, a default screen-space view comes last. While
+    /// <see cref="Override"/> is set, the target cameras are followed by the override view only.
     /// </summary>
     internal int Collect(ref CameraView[] views)
     {
         int width = _window.Width, height = _window.Height;
-        if (Override is { } o)
-        {
-            views[0] = OverrideView(o, width, height);
-            return 1;
-        }
+        var overriding = Override.HasValue;
         var count = 0;
+        var windowViews = 0;
         foreach (var chunk in _query.Chunks)
         {
             var cams = chunk.Span1;
             var mats = chunk.Span2;
             var entities = chunk.Entities;
             for (var i = 0; i < cams.Length; i++)
-                Insert(ref views, ref count, CameraView.From(entities[i], cams[i], mats[i].Value, width, height));
+            {
+                var hasTarget = cams[i].Target.IsValid;
+                if (overriding && !hasTarget) continue;
+                if (!SizeOf(cams[i].Target, out var w, out var h)) continue;
+                Insert(ref views, ref count, CameraView.From(entities[i], cams[i], mats[i].Value, w, h));
+                if (!hasTarget) windowViews++;
+            }
         }
         foreach (var chunk in _query3D.Chunks)
         {
@@ -169,9 +207,17 @@ public sealed class Cameras
             var mats = chunk.Span2;
             var entities = chunk.Entities;
             for (var i = 0; i < cams.Length; i++)
-                Insert(ref views, ref count, CameraView.From3D(entities[i], cams[i], mats[i].Value, width, height));
+            {
+                var hasTarget = cams[i].Target.IsValid;
+                if (overriding && !hasTarget) continue;
+                if (!SizeOf(cams[i].Target, out var w, out var h)) continue;
+                Insert(ref views, ref count, CameraView.From3D(entities[i], cams[i], mats[i].Value, w, h));
+                if (!hasTarget) windowViews++;
+            }
         }
-        if (count == 0) views[count++] = CameraView.Screen(width, height);
+        if (count == views.Length) Array.Resize(ref views, views.Length * 2);
+        if (Override is { } o) views[count++] = OverrideView(o, width, height);
+        else if (windowViews == 0) views[count++] = CameraView.Screen(width, height);
         return count;
     }
 
@@ -203,7 +249,8 @@ public sealed class Cameras
     }
 
     private static bool Before(in CameraView a, in CameraView b) =>
-        a.Order < b.Order || (a.Order == b.Order && a.Entity.Id < b.Entity.Id);
+        a.HasTarget != b.HasTarget ? a.HasTarget
+        : a.Order < b.Order || (a.Order == b.Order && a.Entity.Id < b.Entity.Id);
 }
 
 /// <summary>A camera that replaces the camera entities while set on <see cref="Cameras.Override"/> (the editor's).</summary>
@@ -223,6 +270,11 @@ internal struct CameraView
 {
     public Entity Entity;
     public int Order;
+
+    /// <summary>The <see cref="RenderTarget"/> id the camera draws into; 0 for the window.</summary>
+    public int TargetId;
+
+    public readonly bool HasTarget => TargetId != 0;
     public uint LayerMask;
     public bool IsScreen;
     public Color? ClearColor;
@@ -245,6 +297,12 @@ internal struct CameraView
     public float Zoom;
 
     // --- 3D cameras only ---
+
+    /// <summary>Whether the camera draws directional shadows (<see cref="Camera3D.Shadows"/>, resolved against its target).</summary>
+    public bool Shadows;
+
+    /// <summary>Near and far clip distances.</summary>
+    public float Near, Far;
 
     /// <summary>Whether this is a <see cref="Camera3D"/> (the 2D fields above are unused).</summary>
     public bool Is3D;
@@ -303,6 +361,7 @@ internal struct CameraView
         {
             Entity = entity,
             Order = camera.Order,
+            TargetId = camera.Target.Id,
             LayerMask = camera.LayerMask,
             ClearColor = camera.ClearColor,
             ViewportX = x,
@@ -312,6 +371,9 @@ internal struct CameraView
             FullWindow = x == 0 && y == 0 && w == width && h == height,
             Zoom = 1f,
             Is3D = true,
+            Shadows = camera.Shadows == CameraShadows.On || (camera.Shadows == CameraShadows.Auto && !camera.Target.IsValid),
+            Near = near,
+            Far = far,
             Position = position,
             Forward = forward,
             Up = up,
@@ -385,6 +447,7 @@ internal struct CameraView
         {
             Entity = entity,
             Order = camera.Order,
+            TargetId = camera.Target.Id,
             LayerMask = camera.LayerMask,
             ClearColor = camera.ClearColor,
             ViewportX = x,

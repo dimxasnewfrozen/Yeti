@@ -42,6 +42,14 @@ public struct Camera2D : IComponent
     /// <summary>If set, the viewport is filled with this color before the camera draws.</summary>
     public Color? ClearColor;
 
+    /// <summary>
+    /// If valid, the camera draws into this <see cref="RenderTarget"/> instead of the window; <see cref="Viewport"/> is
+    /// then relative to the target. Cameras with a target render before window cameras. A released target draws
+    /// nothing. Not saved in scenes: set it in code.
+    /// </summary>
+    [Scenes.Transient]
+    public RenderTarget Target;
+
     /// <summary>Creates a camera with zoom 1, centered offset, all layers and a full-window viewport.</summary>
     public Camera2D()
     {

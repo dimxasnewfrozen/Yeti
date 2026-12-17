@@ -12,10 +12,15 @@ namespace Yeti.Graphics;
 public abstract class DrawList
 {
     private readonly Fonts _fonts;
+    private readonly Textures _textures;
     private DrawCommand[] _commands = new DrawCommand[64];
     private int _count;
 
-    private protected DrawList(Fonts fonts) => _fonts = fonts;
+    private protected DrawList(Fonts fonts, Textures textures)
+    {
+        _fonts = fonts;
+        _textures = textures;
+    }
 
     /// <summary>The number of commands recorded this frame.</summary>
     public int Count => _count;
@@ -62,6 +67,16 @@ public abstract class DrawList
         Add(new DrawCommand { Op = DrawOp.Text, A = position, F = size, Text = text, Color = color, Font = font });
     }
 
+    /// <summary>
+    /// Draws a whole texture stretched over <paramref name="destination"/>, tinted. Accepts a
+    /// <see cref="RenderTarget"/> (through its implicit conversion), for showing what a camera drew into it.
+    /// </summary>
+    public void Texture(Texture texture, Rect destination, Color tint) =>
+        Add(new DrawCommand { Op = DrawOp.Texture, A = destination.Position, B = destination.Size, Color = tint, TextureId = texture.Id });
+
+    /// <summary>Draws a whole texture stretched over <paramref name="destination"/>.</summary>
+    public void Texture(Texture texture, Rect destination) => Texture(texture, destination, Color.White);
+
     private void Add(in DrawCommand command)
     {
         if (_count == _commands.Length) Array.Resize(ref _commands, _commands.Length * 2);
@@ -96,6 +111,12 @@ public abstract class DrawList
                 case DrawOp.Text:
                     var font = _fonts.Native(c.Font);
                     Raylib.DrawTextEx(font, c.Text!, c.A, c.F, Fonts.Spacing(c.Font, c.F), color);
+                    break;
+                case DrawOp.Texture:
+                    var texture = _textures.Resolve(c.TextureId);
+                    if (texture.Id == 0) break;
+                    Raylib.DrawTexturePro(texture, new Rectangle(0, 0, texture.Width, texture.Height),
+                        new Rectangle(c.A.X, c.A.Y, c.B.X, c.B.Y), Vector2.Zero, 0f, color);
                     break;
             }
         }
@@ -208,10 +229,10 @@ public sealed class Draw : DrawList
         }
     }
 
-    internal Draw(Fonts fonts) : base(fonts)
+    internal Draw(Fonts fonts, Textures textures) : base(fonts, textures)
     {
         _fonts = fonts;
-        Screen = new ScreenDraw(fonts);
+        Screen = new ScreenDraw(fonts, textures);
     }
 
     /// <summary>Screen-space drawing (pixels, top-left origin), drawn in <see cref="Phase.RenderUI"/> after all cameras.</summary>
@@ -242,10 +263,10 @@ public sealed class Draw : DrawList
 /// <summary>Screen-space immediate drawing, in pixels from the window's top-left corner. Get it from <see cref="Draw.Screen"/>.</summary>
 public sealed class ScreenDraw : DrawList
 {
-    internal ScreenDraw(Fonts fonts) : base(fonts) { }
+    internal ScreenDraw(Fonts fonts, Textures textures) : base(fonts, textures) { }
 }
 
-internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text }
+internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text, Texture }
 
 internal struct DrawCommand
 {
@@ -255,6 +276,7 @@ internal struct DrawCommand
     public Color Color;
     public string? Text;
     public Font Font;
+    public int TextureId;
 }
 
 internal enum DrawOp3D : byte { Line, Box, BoxWire, Sphere, SphereWire, Grid }
