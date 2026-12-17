@@ -213,3 +213,28 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Interaction states and focus navigation by mouse, keyboard and gamepad (UI actions: Navigate, Submit, Cancel). Per-frame `UiEvents` report Clicked/Changed/Submitted.
   - While the pointer is over UI, game mouse actions are captured. A reference resolution plus scale mode keep layouts consistent across window sizes.
   - **Text input:** `InputDevices.Text`, a per-frame span of typed characters plus backspace and enter, filled by the raylib backend.
+
+**D-028: M7 implementation notes** (2026-12-16)
+- **Scene manager:**
+  - Single loads delete every root that isn't `Persistent`, including entities created in code, as Unity does.
+  - Single loads and transitions share one queue, and a new Single load replaces anything queued.
+  - Additive loads without a transition load in parallel.
+  - Fades run on real (unscaled) time.
+  - A `Persistent` entity spawned by a scene outlives that scene's asset references, so hold its assets elsewhere.
+- **Timing:** timers, tweens and coroutines run in `Update` at `SystemOrder.Default - 100`, on scaled time by default; unscaled ones use `RealDelta`.
+- **Persistence:**
+  - Saves live in `<DataDirectory>/saves/<slot>.json`, and settings in `<DataDirectory>/settings.json`.
+  - The settings file has no version envelope, so players can edit it by hand.
+  - `AppConfig.DataDirectory` defaults to ApplicationData/<sanitised Name>.
+- **Audio:**
+  - The resource is named **`AudioPlayer`**, because a class named `Audio` inside the `Yeti.Audio` namespace is ambiguous, the same issue as `PhysicsWorld2D`.
+  - `default(AudioBus)` is Sfx.
+  - Custom bus ids follow the order buses are created in.
+  - Sfx pauses with the game; Music and UI don't.
+  - A stolen looping source retries after 0.5 s.
+  - Inverse attenuation is clamped OpenAL-style and never reaches silence.
+  - FLAC depends on the raylib build.
+- **UI:**
+  - Retained UI draws after the `Draw.Screen` replay. Then come the focus outline and the `ScreenFade` (driven by `SceneManager` transitions), and the editor last.
+  - UI input capture is ORed with the editor's.
+  - Text isn't measured for layout yet, so stack children need explicit sizes.

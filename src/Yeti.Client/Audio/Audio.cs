@@ -9,7 +9,7 @@ namespace Yeti.Audio;
 
 /// <summary>
 /// Plays sounds and music, and mixes them through buses. A resource added by <see cref="Client.ClientPlugin"/>; get
-/// it with <c>app.Resources.Get&lt;Audio&gt;()</c>. Call it from the main thread (any phase, but not from workers).
+/// it with <c>app.Resources.Get&lt;AudioPlayer&gt;()</c>. Call it from the main thread (any phase, but not from workers).
 /// </summary>
 /// <remarks>
 /// <para><b>Voices.</b> <see cref="Play"/> starts one instance of a <see cref="Sound"/> and returns a <see cref="Voice"/>
