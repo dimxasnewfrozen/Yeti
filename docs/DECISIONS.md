@@ -244,3 +244,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **VSync:** frames are capped at the monitor's refresh rate as a fallback. On the dev machine the driver ignores vsync, as a bare-raylib test with no Yeti code confirmed.
   - **Timers:** `Every` fires at most 4 times per frame when catching up.
   - **Cancellation:** a cancelled scene load raises `Failed` with "Cancelled".
+
+**D-029: Scene settings and level-editing model** (2026-12-16, M8)
+- **`SceneSettings`** (Core, `Yeti.Scenes`) is one plain-data component per scene. Its nullable fields cover gravity 2D/3D, clear colour, ambient light, fog and a default camera. Engine plugins apply whichever values are set when the scene becomes active (the active Single scene wins), and unset values leave current settings alone. Physics and the client each apply their own part.
+- **Placing prefabs:** dropping a `.scene.json`/`.prefab.json` from the asset browser into the viewport spawns it with `Scenes.Spawn`. The placement point is the cursor's world position in 2D. In 3D it's where the camera ray hits a collider or mesh, or the y=0 plane otherwise. Placement snaps to the grid when snapping is on. These are flat copies, with no prefab links (the human declined links and overrides).
+- **Copy/paste:** copies go onto the system clipboard as scene JSON, through the same writer and reader as scenes, so they work between scenes and editor sessions.
+- **Grid snapping** is absolute: positions snap to multiples of the step, not by the step relative to where the drag started.

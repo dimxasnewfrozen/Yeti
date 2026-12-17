@@ -112,7 +112,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Rebuild physics bodies immediately on Stop
 - [ ] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards` (failed once with "2.68 ticks off"): fix in the testing milestone
 
-## M7: Game essentials ✅ (branch `m7-game-essentials`, awaiting merge approval)
+## M7: Game essentials ✅ (merged 2026-12-16)
 - [x] Scene manager: async single and additive loads, fade transitions, `Persistent`, unload, events; waits for scene assets; editor Play/Stop aware (core; D-027/D-028)
 - [x] Timers, tweens with easing, coroutines; save games with migration; settings (core)
 - [x] Audio (`AudioPlayer`, sounds and music, buses, spatial sources, crossfade, silent fallback); window settings; VSync fallback cap (client)
@@ -127,8 +127,11 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Coroutines waiting on tweens (`Wait.ForTween`)
 - [ ] Check your NVIDIA "Vertical sync" setting (the driver ignores vsync on the dev machine; Yeti now caps at the refresh rate)
 
-## M8: Level editing
-- Drag prefabs from the asset browser into the scene, grid and snap placement, multi-select, copy/paste, align and distribute, scene-level settings (gravity, lighting, default camera), hiding the game's `Draw.Screen` in edit mode, UI layout editing
+## M8: Level editing (D-029)
+- [ ] `SceneSettings` applied by the engine: physics gravity (2D/3D), clear color, ambient light and fog, default camera (core, physics, client)
+- [ ] Editor level tools: visible grid, absolute grid snapping (also fixes gizmo snapping), drag prefabs/scenes from the asset browser into the viewport, multi-select (Ctrl/Shift-click, box select), multi-object gizmos, copy/paste (system clipboard as scene JSON), align/distribute (tools)
+- [ ] Editor: Scene Settings panel; UI layout editing (select UI by clicking it, move/resize handles, anchor presets); hide the game's `Draw.Screen` in edit mode; precise 3D picking; physics rebuilt immediately on Stop (tools)
+- [ ] Review pass (qa, review only)
 
 ## M9: Rendering and effects
 - Particles, render-to-texture and camera targets, post-processing (bloom, tone mapping, color grading), shadows, skeletal animation (glTF)
