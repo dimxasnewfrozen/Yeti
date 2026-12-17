@@ -152,12 +152,12 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Lit and fogged particles, animation events
 - [ ] Render targets and `PostProcess.Effects` are not saved in scenes
 
-## M10: Netcode (in progress, branch `m10-netcode`)
+## M10: Netcode ✅ (merged)
 - [x] Client-side prediction and reconciliation (opt-in `Predicted`, game-chosen replay systems), quantized replication (opt-in `NetPrecision`), wire v4 (D-033)
 - [x] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit D-034, built D-035)
 - [x] Review pass (3 important, 4 medium, all fixed)
 
-## M11: Extensibility (general-purpose audit, D-034)
+## M11: Extensibility (in progress, branch `m11-extensibility`; general-purpose audit, D-034)
 - [ ] Fonts: any codepoints/ranges (localization)
 - [ ] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
 - [ ] Public custom renderable kinds and per-camera render pass hooks
