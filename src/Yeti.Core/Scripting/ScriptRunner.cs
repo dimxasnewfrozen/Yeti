@@ -49,6 +49,8 @@ public sealed class ScriptRunner
     private readonly Query<Scripts> _query;
     private readonly List<Entry> _entries = [];
     private readonly List<Entry> _pending = [];
+    private readonly List<(Entity Entity, ScriptData[]? Items)> _added = []; // Sync's collected changes, reused
+    private readonly List<(Entry Entry, ScriptData[]? Items)> _changed = [];
     private readonly Dictionary<Entity, Entry> _byEntity = new();
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
     private long _frame;
@@ -248,6 +250,10 @@ public sealed class ScriptRunner
         CurrentDelta = delta;
         MergePending();
 
+        // Only collect inside the chunk loop: building and destroying scripts runs user code (constructors,
+        // OnDestroy) that may change the world, which a Friflo chunk loop doesn't allow.
+        _added.Clear();
+        _changed.Clear();
         foreach (var chunk in _query.Chunks)
         {
             var data = chunk.Span1;
@@ -258,28 +264,54 @@ public sealed class ScriptRunner
                 var items = data[i].Items;
                 if (!_byEntity.TryGetValue(entity, out var entry))
                 {
-                    entry = new Entry { Entity = entity, Source = items, Scripts = Build(entity, items) };
-                    _byEntity[entity] = entry;
-                    Insert(entry);
+                    _added.Add((entity, items));
+                    continue;
                 }
-                else if (!ReferenceEquals(entry.Source, items))
-                {
-                    DestroyAll(entry);
-                    entry.Source = items;
-                    entry.Scripts = Build(entity, items);
-                }
+                if (!ReferenceEquals(entry.Source, items)) _changed.Add((entry, items));
                 entry.Seen = _frame;
             }
         }
 
-        for (var i = _entries.Count - 1; i >= 0; i--)
+        // Entries created by user code from here on (EntryFor) wait in _pending, so nothing shifts _entries while the
+        // backward removal loop walks it.
+        var wasIterating = _iterating;
+        _iterating = true;
+        try
         {
-            var entry = _entries[i];
-            if (entry.Seen == _frame) continue;
-            _entries.RemoveAt(i);
-            if (_byEntity.TryGetValue(entry.Entity, out var mapped) && ReferenceEquals(mapped, entry)) _byEntity.Remove(entry.Entity);
-            DestroyAll(entry);
+            for (var i = _entries.Count - 1; i >= 0; i--)
+            {
+                if (i >= _entries.Count) continue;
+                var entry = _entries[i];
+                if (entry.Seen == _frame) continue;
+                _entries.RemoveAt(i);
+                if (_byEntity.TryGetValue(entry.Entity, out var mapped) && ReferenceEquals(mapped, entry)) _byEntity.Remove(entry.Entity);
+                DestroyAll(entry);
+            }
+
+            foreach (var (entry, items) in _changed)
+            {
+                if (ReferenceEquals(entry.Source, items)) continue; // rebuilt meanwhile (EntryFor from user code)
+                DestroyAll(entry);
+                entry.Source = items;
+                entry.Scripts = Build(entry.Entity, items);
+            }
+
+            foreach (var (entity, items) in _added)
+            {
+                if (!entity.IsAlive || _byEntity.ContainsKey(entity)) continue; // deleted, or created meanwhile
+                var entry = new Entry { Entity = entity, Source = items, Seen = _frame };
+                _byEntity[entity] = entry;
+                entry.Scripts = Build(entity, items);
+                _pending.Add(entry);
+            }
         }
+        finally
+        {
+            _iterating = wasIterating;
+            _added.Clear();
+            _changed.Clear();
+        }
+        if (!_iterating) MergePending();
 
         if (!Running) return;
         _iterating = true;
