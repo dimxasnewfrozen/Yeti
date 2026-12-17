@@ -269,3 +269,40 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Undo across roots:** multi-root paste, delete and duplicate are single commands, so references between roots survive undo and redo. References from outside a restored set are remapped too.
   - **Physics sync:** `App.WorldRestored` / `NotifyWorldRestored()` lets physics rebuild bodies without stepping. The editor fires it after Stop, undo, redo and each recorded edit.
   - **Scaling a multi-selection** uses the group's axes, approximated with rotation and scale where an exact result would need shear.
+
+**D-030: Render targets, post-processing and shadows** (2026-12-17, M9)
+- **Render targets:** a `RenderTarget` is a handle from `RenderTargets` (RGBA8 color plus a depth renderbuffer), not an asset. Its texture view is an external entry in `Textures`, so every texture consumer accepts it.
+  - Targets and the camera `Target` fields are not saved in scenes (`[Transient]`).
+  - All off-screen rendering flips the projection's Y, so row 0 is the top of the image. To keep facing correct under the flip, 2D draws off-screen without culling, 3D culls front faces, and `lit.frag` takes a `flipFacing` uniform.
+  - Cameras render in this order: target cameras first, then by `Order`.
+- **Post-processing:** configured per camera with a `PostProcess` component (Unity/Godot style).
+  - The camera renders into a pooled RGBA16F buffer, or RGBA8 if float targets aren't available.
+  - Passes, in order: dual-filter bloom, then one composite pass (exposure, tone mapping, grading, vignette), then the user `PostEffect`s, ping-ponged in order.
+  - User effects are GLSL 330 fragment shaders loaded as `Shader` assets, so they hot reload.
+  - A camera with no effects enabled costs nothing extra.
+- **Directional shadows:** one casting light and one shadow map per 3D camera; there are no cascades.
+  - The light camera is fitted to a texel-snapped bounding sphere around the view frustum, out to the shadow distance.
+  - Biases are given in texels. Filtering is PCF up to 5×5, and shadows fade out at the edge of the shadow distance.
+  - The map is sampled from texture unit 14, above raylib's material maps.
+  - Scenes can override shadow distance and strength through `SceneSettings`.
+
+**D-031: Particles and skeletal animation** (2026-12-17, M9, client only)
+- **Particles:** `ParticleEmitter` is plain data. Its particles live in pooled arrays per entity, owned by the `Particles` resource and recycled when the entity or the component goes away.
+  - The simulation runs on the client in PostUpdate (Late) with the frame delta, after transform propagation, so new particles spawn at the emitter's current position. Servers never simulate particles.
+  - 2D emitters are a `RenderableKind` sorted by `DrawOrder`.
+  - 3D emitters are a transparent kind: unlit billboards, depth test on, depth write off, sorted back to front when alpha-blended. They cast no shadows.
+- **Skeletal animation:** uses raylib 6.0's model animations with CPU skinning, because the bundled native build has GPU skinning off.
+  - `ModelAnimations` is a separate asset type loaded from the same glTF/GLB, refcounted and hot-reloaded.
+  - Each animated entity owns a skinned copy of the model: its own mesh structs, dynamic buffers, pose and bone matrices. Static data, materials and the skeleton stay shared. The copy is re-skinned only when the pose changes, and the entity casts shadows with it.
+  - Crossfade uses raylib's two-clip blend.
+  - The bone API returns bone matrices both relative to the entity and in world space.
+  - This suits dozens of characters, not thousands.
+- **Follow-ups:** GPU skinning in the lit shader, animation events, lit and fogged particles.
+- **Review notes (M9):**
+  - **Recycled entity ids:** particle pools and animator state remember the full entity, not just its id. If a new entity reuses an id, it starts with fresh state instead of inheriting the old entity's particles or pose. This also holds after editor Stop.
+  - **Brand-new emitters:** `Emit` and `Play` on an emitter created this frame fall back to `WorldMatrix`, then to the entity's own transform (`Transform2D`/`Transform3D`), so they spawn at the right place, and prewarm still runs.
+  - **Shadows on target cameras:** `Camera3D.Shadows` is `CameraShadows { Auto, On, Off }`. `Auto` gives shadows to window cameras only, so minimaps and mirrors don't re-render the shadow map.
+  - **Post-processing buffers:** if creating the buffer fails, it is retried when the size changes, instead of turning post-processing off for good.
+  - **Target sizes:** `RenderTarget.Texture` keeps the size it had when created. `RenderTargets.CurrentTexture` gives the size after a resize.
+  - **Freeing skinned copies:** they are freed through raylib's `UnloadMesh` with only the buffers the copy owns, so the number of vertex buffers in the native build doesn't matter.
+  - **Shadow depth range:** shadow casters outside the light's footprint no longer stretch it.

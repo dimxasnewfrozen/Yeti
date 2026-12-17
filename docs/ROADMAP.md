@@ -127,7 +127,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Coroutines waiting on tweens (`Wait.ForTween`)
 - [ ] Check your NVIDIA "Vertical sync" setting (the driver ignores vsync on the dev machine; Yeti now caps at the refresh rate)
 
-## M8: Level editing ✅ (branch `m8-level-editing`, awaiting merge approval)
+## M8: Level editing ✅ (merged)
 - [x] `SceneSettings` applied by the engine (gravity, clear colour, ambient light and fog, default camera), each value re-applied only when it changes (core, physics, client; D-029)
 - [x] Grid with absolute snapping, prefab placement (surface hit in 3D), multi-select with box select and group gizmos, copy/paste through the clipboard, align/distribute (tools)
 - [x] Scene Settings panel, UI layout editing (rect gizmo, anchor presets), hide HUD, mesh-triangle 3D picking, `App.WorldRestored` physics sync (tools, core, physics)
@@ -139,8 +139,18 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Moving UI elements inside a `UiStack` has no effect (the stack controls their position); show a hint
 - [ ] Physics2D: changing gravity doesn't wake sleeping Box2D bodies
 
-## M9: Rendering and effects
-- Particles, render-to-texture and camera targets, post-processing (bloom, tone mapping, color grading), shadows, skeletal animation (glTF)
+## M9: Rendering and effects ✅ (branch `m9-rendering`, awaiting merge approval)
+- [x] Render targets and camera targets, per-camera post-processing (bloom, tone mapping, color grading, user shader effects), directional shadow maps with PCF (client; D-030)
+- [x] 2D and 3D particle emitters, glTF skeletal animation with CPU skinning, crossfade and bone attachment (client; D-031)
+- [x] Samples: Sandbox3D shadows, bloom, minimap, impact sparks, animated robot (F6/F7/F8); Platformer dust and coin bursts
+- [x] Review pass and fixes (qa → client)
+
+**M9 follow-ups (not blocking):**
+- [ ] Human check: Sandbox3D F6 post-processing, F7 shadows, F8 robot clips (crossfade), shoot to see impact sparks; Platformer jump dust and coin bursts
+- [ ] GPU skinning in the lit shader (CPU skinning suits dozens of characters, not thousands)
+- [ ] Cascaded shadow maps, point/spot light shadows, mesh instancing
+- [ ] Lit and fogged particles, animation events
+- [ ] Render targets and `PostProcess.Effects` are not saved in scenes
 
 ## M10: Gameplay systems
 - Navigation and pathfinding (DotRecast), client-side prediction and reconciliation, quantized replication

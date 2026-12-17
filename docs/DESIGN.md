@@ -141,7 +141,34 @@ Each section says which milestone built it; anything not marked built is still p
   - Frustum culling uses exact bounding spheres. Opaque items are sorted by batch; transparent ones (albedo alpha below 255) back to front.
   - `Draw` has 3D debug commands (lines, boxes, spheres, grid, rays), replayed per 3D camera.
   - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
-  - Shadows, instancing and model animation come later.
+  - Instancing and GPU skinning come later.
+- **Render targets (M9, D-030):**
+  - `RenderTargets.Create(w, h)` returns a `RenderTarget` handle.
+  - Setting `Camera2D.Target` or `Camera3D.Target` makes that camera draw into the target instead of the window. Target cameras render first.
+  - A target converts implicitly to `Texture`, so sprites, materials, `UiImage` and `Draw.Texture` can all show it.
+  - Off-screen rendering flips Y, so target textures draw upright everywhere.
+- **Post-processing (M9, D-030):** a `PostProcess` component on a camera has these parts:
+  - `Bloom`: threshold, intensity, radius, knee
+  - `ToneMapping`: None, Reinhard or ACES, plus exposure
+  - `ColorGrading`: contrast, saturation, brightness, tint, vignette
+  - `Effects`: an ordered list of user `PostEffect`s, which are GLSL 330 fragment shaders loaded as `Shader` assets, with typed uniforms
+
+  The camera renders into a pooled RGBA16F buffer; with nothing enabled, this costs nothing.
+- **Shadows (M9, D-030):**
+  - Set `DirectionalLight.CastShadows` on one light to make it cast.
+  - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`.
+  - `MeshRenderer`/`ModelRenderer` have `CastShadows`/`ReceiveShadows`.
+  - Each window 3D camera renders one shadow map fitted to its view frustum (no cascades). `Camera3D.Shadows` is `Auto`, which skips the map for render-target cameras; set it to `On` to include them.
+- **Particles (M9, D-031):**
+  - `ParticleEmitter` is plain data: rate, bursts, shape, ranges, gravity and drag, size/alpha curves and a colour gradient, sprite-sheet frames, blend mode, and local or world space.
+  - The `Particles` resource provides Play, Stop, Clear and Emit.
+  - 2D particles sort by `DrawOrder`. 3D particles are unlit billboards drawn after opaque geometry.
+  - Simulation runs client-only in PostUpdate (Late), from pooled arrays per entity.
+- **Skeletal animation (M9, D-031):**
+  - `Models.LoadAnimations` loads a glTF/GLB file's clips as a `ModelAnimations` asset.
+  - An `Animator` component next to a `ModelRenderer` plays a clip by name, with speed, looping and crossfade.
+  - The `Animators` resource provides Play and bone lookup, and returns bone matrices for attaching objects.
+  - Skinning runs on the CPU; each animated entity owns a skinned copy of the mesh buffers.
 
 ### Networking (built in M5, `Yeti.Net`, D-023)
 - **Model:** an authoritative server over LiteNetLib UDP, hidden behind Yeti types. An app runs either `NetServerPlugin` or `NetClientPlugin`. A dedicated server is `HeadlessRunner` + `NetServerPlugin`.
