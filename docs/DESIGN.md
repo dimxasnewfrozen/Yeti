@@ -171,7 +171,7 @@ Each section says which milestone built it; anything not marked built is still p
   - Skinning runs on the CPU; each animated entity owns a skinned copy of the mesh buffers.
 
 ### Networking (built in M5, `Yeti.Net`, D-023)
-- **Model:** an authoritative server over LiteNetLib UDP, hidden behind Yeti types. An app runs either `NetServerPlugin` or `NetClientPlugin`. A dedicated server is `HeadlessRunner` + `NetServerPlugin`.
+- **Model:** an authoritative server, hidden behind Yeti types. An app runs either `NetServerPlugin` or `NetClientPlugin`. A dedicated server is `HeadlessRunner` + `NetServerPlugin`. With `NetServerConfig.LocalPlayer`, the server app also plays as a socketless local connection (host mode, M10).
 - **Connections:**
   - The handshake checks `GameId`, `ProtocolVersion`, `FixedHz` and a hash of the registered message, input and replicated types. A mismatch is rejected with a reason the client can read.
   - `ConnectionId`s are never reused. `NetEvents` reports Connected/Disconnected per frame.
@@ -195,7 +195,16 @@ Each section says which milestone built it; anything not marked built is still p
   - Gameplay registered with `NetEndpoint.AddPredictedSystem` runs on the server and, for predicted entities only, on the client. It reads input with `TryGetCommand<T>`.
   - On a mismatch the client rewinds and replays its unacknowledged commands. The visible correction is smoothed (`PredictionSmoothing`); the simulation state is not.
 - **Quantization (built in M10, D-033):** `Replicate<T>(NetPrecision)`, exact by default. `NetPrecision.Transform` is a ready-made preset. Changed components are sent as per-field deltas.
-- **Not yet:** lag compensation and relays.
+- **Transports (M10, D-035):** `INetTransport` is public. `UdpTransport` (LiteNetLib) is the default, and `LoopbackNetwork` runs in-process. Relays, Steam or WebSockets can be written as transports.
+  - The engine always validates connect tokens.
+  - A transport that doesn't secure sessions itself gets an engine message seal (ChaCha20-Poly1305 with a replay window).
+- **Relevance (M10, D-035):**
+  - `NetServer.Relevance` takes an `IRelevanceFilter` that decides, per client, which entities that client receives. By default every client receives everything.
+  - An entity that stops being relevant despawns on that client; when it becomes relevant again it spawns with full state.
+- **Custom codecs (M10, D-035):** `Replicate<T>(writer, reader)` is for components the reflection codec can't express.
+- **Not yet:**
+  - lag compensation
+  - choosing message channels
 - **Phases:**
   - client: apply snapshots and interpolate in `PreUpdate` at `Engine`; send inputs in `FixedUpdate` at `Final`
   - server: apply inputs in `FixedUpdate` at `Engine`; gather snapshots in `PostUpdate` at `Final − 100`

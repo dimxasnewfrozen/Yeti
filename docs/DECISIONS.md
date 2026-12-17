@@ -344,3 +344,22 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Awkward:** plugins that can't be opted out, unreplaceable asset loaders, scene collections, save storage, interest management, input sources, lighting limits, and editor extension.
   - **Hard-coded values:** debug keys, gamepad count, MSAA, particle limits.
 - **Plan:** the networking items go into M10. Everything else becomes a new milestone, M11 Extensibility. Shipping moves to M12 and Testing to M13.
+
+**D-035: Host mode, pluggable transports, interest management, custom codecs** (2026-12-17, M10)
+- **Host mode:** `NetServerConfig.LocalPlayer` gives the server a socketless local connection (`LocalConnection`) instead of running a second world.
+  - Its commands are the app's own `NetInput<T>`, read live through `TryGetCommand`.
+  - The server tags the local player's entities `LocallyOwned`.
+  - Messages go through a local inbox (`ReceivedByLocalPlayer`, `SendFromLocalPlayer`) and are delivered the next frame.
+  - It counts as a client in `Connections`, events and `MaxClients`, and it receives no snapshots.
+- **Transport:** `INetTransport` is public and uses only Yeti types. It covers connect, accept or reject, sending by delivery mode and channel, poll, flush, disconnect, sizes, RTT and statistics.
+  - `UdpTransport` (LiteNetLib) is the default, and `LoopbackNetwork` runs in-process.
+  - The handshake and token validation stay in the engine.
+  - Session protection belongs to the transport when it sets `SecuresSessions`. For UDP that is the D-024 packet layer, the rate limit and the session-address rules.
+  - Otherwise the engine seals every message with ChaCha20-Poly1305 and a 1024-entry replay window per delivery mode.
+  - `Wire.Version` stays at 4.
+- **Interest management:** `NetServer.Relevance` takes an `IRelevanceFilter`; by default every entity is relevant to every client.
+  - The server keeps, per client and per history slot, a record of which entities that client was sent.
+  - It compares the client's view of the current snapshot with its view of the acknowledged baseline. Leaving the view is a despawn, and re-entering is a full spawn, so deltas stay exact.
+- **Custom codecs:** `Replicate<T>(NetComponentWriter<T>, NetComponentReader<T>)`.
+  - Writers must be canonical: the same value always writes the same bytes.
+  - Values are sent whole, and prediction compares them by bytes.
