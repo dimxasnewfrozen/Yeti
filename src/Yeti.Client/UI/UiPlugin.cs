@@ -61,6 +61,9 @@ public sealed class UiPlugin : IPlugin
 
         app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices), SystemOrder.Late); // after the backend's poll
         app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, navigate, submit, cancel));
+        // D-027: the scene manager's transition fade drives the screen fade (drawn above game UI, below the editor).
+        if (app.Resources.TryGet<Yeti.Scenes.SceneManager>(out var scenes))
+            app.AddSystem(Phase.PostUpdate, new SceneFadeSystem(scenes, fade), SystemOrder.Late);
         app.OnStartup(a =>
         {
             var window = a.Resources.Get<Window>();
@@ -68,5 +71,27 @@ public sealed class UiPlugin : IPlugin
             a.AddSystem(Phase.RenderUI, new UiRenderSystem(frame, focus, theme, fade, capture, devices,
                 a.Resources.Get<Textures>(), a.Resources.Get<Fonts>(), window), SystemOrder.Final);
         });
+    }
+}
+
+/// <summary>Copies the scene manager's transition fade into <see cref="ScreenFade"/> each frame.</summary>
+internal sealed class SceneFadeSystem(Yeti.Scenes.SceneManager scenes, ScreenFade fade) : GameSystem
+{
+    private bool _driving;
+
+    protected override void OnUpdate()
+    {
+        // Only take over the fade while a transition runs, so games can still use ScreenFade themselves.
+        if (scenes.IsTransitioning || scenes.TransitionAlpha > 0)
+        {
+            fade.Color = scenes.TransitionColor;
+            fade.Alpha = scenes.TransitionAlpha;
+            _driving = true;
+        }
+        else if (_driving)
+        {
+            fade.Alpha = 0;
+            _driving = false;
+        }
     }
 }
