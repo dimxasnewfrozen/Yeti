@@ -70,7 +70,8 @@ public struct Animator : IComponent
 /// </summary>
 internal sealed unsafe class SkinInstance
 {
-    public int EntityId;
+    /// <summary>The entity incarnation that owns the instance. Ids are reused, so lookups compare the full handle.</summary>
+    public Entity Owner;
     public long Stamp;
     public ModelAsset? Source;
     public RlModel Model;
@@ -141,15 +142,16 @@ internal sealed unsafe class SkinInstance
             for (var i = 0; i < Owned.Length; i++)
             {
                 if (!Owned[i]) continue;
+                // Let raylib free what UploadMesh allocated, so the VBO count always matches the native build's
+                // MAX_MESH_VERTEX_BUFFERS (7, or more with GPU skinning). Only the buffers this instance owns are set;
+                // every shared pointer stays null, which UnloadMesh skips.
                 var mesh = Model.Meshes[i];
-                Rlgl.UnloadVertexArray(mesh.VaoId);
-                if (mesh.VboId != null)
-                {
-                    for (var j = 0; j < MeshVertexBuffers; j++) Rlgl.UnloadVertexBuffer(mesh.VboId[j]);
-                    Raylib.MemFree(mesh.VboId);
-                }
-                Raylib.MemFree(mesh.AnimVertices);
-                Raylib.MemFree(mesh.AnimNormals);
+                var owned = default(RlMesh);
+                owned.VaoId = mesh.VaoId;
+                owned.VboId = mesh.VboId;
+                owned.AnimVertices = mesh.AnimVertices;
+                owned.AnimNormals = mesh.AnimNormals;
+                Raylib.UnloadMesh(owned);
             }
             Raylib.MemFree(Model.Meshes);
             Raylib.MemFree(Model.CurrentPose);
@@ -160,9 +162,6 @@ internal sealed unsafe class SkinInstance
         Source = null;
         Clips = null;
     }
-
-    /// <summary>raylib's <c>MAX_MESH_VERTEX_BUFFERS</c> without GPU skinning (the bundled build's default).</summary>
-    private const int MeshVertexBuffers = 7;
 
     /// <summary>Bone <paramref name="bone"/>'s current pose in model space, including the model's root transform.</summary>
     public Matrix4x4 BoneLocal(int bone)
@@ -209,7 +208,8 @@ public sealed class Animators
             ? clips.Duration(i) : 0f;
         animator.Playing = true;
         animator.Finished = false;
-        if (crossFade.HasValue && _byEntity.TryGetValue(entity.Id, out var instance)) instance.PendingFade = crossFade.Value;
+        if (crossFade.HasValue && _byEntity.TryGetValue(entity.Id, out var instance) && instance.Owner == entity)
+            instance.PendingFade = crossFade.Value;
     }
 
     /// <summary>The number of bones of the entity's animated model; 0 before it has been posed.</summary>
@@ -266,10 +266,14 @@ public sealed class Animators
     private bool TryGetInstance(Entity entity, out SkinInstance instance)
     {
         instance = null!;
-        return entity.IsAlive && _byEntity.TryGetValue(entity.Id, out instance!) && instance.IsValid && entity.Has<Animator>();
+        return entity.IsAlive && _byEntity.TryGetValue(entity.Id, out instance!) && instance.Owner == entity && instance.IsValid
+            && entity.Has<Animator>();
     }
 
-    /// <summary>The entity's posed copy, if it has a current one, for drawing.</summary>
+    /// <summary>
+    /// The entity's posed copy, if it has a current one, for drawing. Keyed by id alone: <see cref="Update"/> already
+    /// replaced any instance left behind by a deleted entity whose id was reused.
+    /// </summary>
     internal SkinInstance? Find(int entityId, ModelAsset source) =>
         _byEntity.TryGetValue(entityId, out var instance) && instance.IsValid && ReferenceEquals(instance.Source, source) ? instance : null;
 
@@ -284,12 +288,22 @@ public sealed class Animators
             var renderers = chunk.Span2;
             for (var i = 0; i < chunk.Length; i++)
             {
-                var id = chunk.Entities.Ids[i];
+                var entity = chunk.Entities[i];
+                var id = entity.Id;
                 if (!_models.TryGet(renderers[i].Model.Id, out var model) || model.Native.Skeleton.BoneCount == 0 || model.Native.BoneMatrices == null)
                     continue; // not loaded yet or not skinned: drawn by the shared model; any old instance is swept below
-                if (!_byEntity.TryGetValue(id, out var instance))
+                if (_byEntity.TryGetValue(id, out var instance) && instance.Owner != entity)
                 {
-                    instance = new SkinInstance { EntityId = id };
+                    // A deleted entity's id was reused: start fresh instead of inheriting its clip, crossfade and pose.
+                    instance.Free();
+                    var fresh = new SkinInstance { Owner = entity };
+                    _byEntity[id] = fresh;
+                    _instances[_instances.IndexOf(instance)] = fresh;
+                    instance = fresh;
+                }
+                else if (instance == null)
+                {
+                    instance = new SkinInstance { Owner = entity };
                     _byEntity.Add(id, instance);
                     _instances.Add(instance);
                 }
@@ -308,7 +322,7 @@ public sealed class Animators
             var instance = _instances[i];
             if (instance.Stamp == _frame) continue;
             instance.Free();
-            _byEntity.Remove(instance.EntityId);
+            _byEntity.Remove(instance.Owner.Id);
             _instances[i] = _instances[^1];
             _instances.RemoveAt(_instances.Count - 1);
         }

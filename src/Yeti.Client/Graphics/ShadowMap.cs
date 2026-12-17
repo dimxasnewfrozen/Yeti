@@ -107,11 +107,15 @@ internal sealed class ShadowMap
         local.Y = MathF.Floor(local.Y / texel) * texel;
         center = Vector3.Transform(local, unrotate);
 
-        // Pull the light back far enough to include casters between it and the sphere.
+        // Pull the light back far enough to include casters between it and the sphere. Only casters whose light-space
+        // footprint overlaps the shadow map's square count: anything off to the side can't shadow it.
         var back = radius;
         foreach (ref readonly var item in items)
         {
             if (!item.CastShadows) continue;
+            var offset = Vector3.TransformNormal(item.Center - center, rotation);
+            var reach = radius + item.Radius;
+            if (MathF.Abs(offset.X) > reach || MathF.Abs(offset.Y) > reach) continue;
             var along = Vector3.Dot(item.Center - center, lightDirection) - item.Radius;
             if (-along > back) back = -along;
         }

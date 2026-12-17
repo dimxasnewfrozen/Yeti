@@ -48,7 +48,7 @@ app.OnStartup(a =>
     // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD.
     minimap = a.Resources.Get<RenderTargets>().Create(220, 220);
     a.World.CreateEntity(new Transform3D(new Vector3(0, 40, 0), Quaternion.CreateFromYawPitchRoll(0, -MathF.PI / 2, 0)),
-        new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap, Shadows = false });
+        new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap });
     a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f));
     a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f));
 #if DEBUG
@@ -73,7 +73,7 @@ app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
     draw.BoxWire(SandboxPlugin.GoalCenter, SandboxPlugin.GoalSize, new Color(40, 200, 90));
 }));
 app.AddSystem(Phase.Update, new ToggleSystem(devices, app.Resources.Get<Lighting>()));
-app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window, () => minimap));
+app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window, app.Resources.Get<RenderTargets>(), () => minimap));
 
 // --smoke <seconds>: save sandbox3d-smoke.png and exit (CI / quick checks).
 var smokeAt = Array.IndexOf(args, "--smoke");
@@ -257,9 +257,12 @@ sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem
 }
 
 /// <summary>Goal and body counts top-right, the minimap bottom-right, controls bottom-left, in screen pixels.</summary>
-sealed class HudSystem(GoalCount goal, Draw draw, Window window, Func<RenderTarget> minimap) : GameSystem
+sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets targets, Func<RenderTarget> minimap) : GameSystem
 {
-    private const string Help = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot   R: reset   F5/F9: save/load   F6: post-fx   F7: shadows";
+    /// <summary>Height of the two-line controls bar at the bottom; the robot label (Effects3D) sits just above it.</summary>
+    public const int HelpBarHeight = 64;
+    private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
+    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;
@@ -279,13 +282,16 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, Func<RenderTarg
         screen.Rect(new Vector2(window.Width - width - 36, 12), new Vector2(width + 24, 42), Panel);
         screen.Text(_text, new Vector2(window.Width - width - 24, 19), 28, Color.Gold);
         var map = minimap();
-        if (map.IsValid)
+        var size = targets.Size(map); // the current size, which a handle doesn't track across Resize
+        if (size.X > 0)
         {
-            var at = new Vector2(window.Width - map.Width - 16, window.Height - map.Height - 56);
-            screen.Rect(at - new Vector2(4), new Vector2(map.Width + 8, map.Height + 8), Panel);
-            screen.Texture(map, new Rect(at.X, at.Y, map.Width, map.Height));
+            var at = new Vector2(window.Width - size.X - 16, window.Height - size.Y - HelpBarHeight - 16);
+            screen.Rect(at - new Vector2(4), size + new Vector2(8), Panel);
+            screen.Texture(map, new Rect(at.X, at.Y, size.X, size.Y));
         }
-        screen.Rect(new Vector2(0, window.Height - 40), new Vector2(draw.MeasureText(Help, 20).X + 20, 40), Panel);
-        screen.Text(Help, new Vector2(10, window.Height - 30), 20, Color.OffWhite);
+        var barWidth = MathF.Max(draw.MeasureText(Help1, 20).X, draw.MeasureText(Help2, 20).X) + 20;
+        screen.Rect(new Vector2(0, window.Height - HelpBarHeight), new Vector2(barWidth, HelpBarHeight), Panel);
+        screen.Text(Help1, new Vector2(10, window.Height - HelpBarHeight + 8), 20, Color.OffWhite);
+        screen.Text(Help2, new Vector2(10, window.Height - HelpBarHeight + 34), 20, Color.OffWhite);
     }
 }

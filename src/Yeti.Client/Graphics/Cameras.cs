@@ -298,7 +298,7 @@ internal struct CameraView
 
     // --- 3D cameras only ---
 
-    /// <summary>Whether the camera draws directional shadows (<see cref="Camera3D.Shadows"/>).</summary>
+    /// <summary>Whether the camera draws directional shadows (<see cref="Camera3D.Shadows"/>, resolved against its target).</summary>
     public bool Shadows;
 
     /// <summary>Near and far clip distances.</summary>
@@ -371,7 +371,7 @@ internal struct CameraView
             FullWindow = x == 0 && y == 0 && w == width && h == height,
             Zoom = 1f,
             Is3D = true,
-            Shadows = camera.Shadows,
+            Shadows = camera.Shadows == CameraShadows.On || (camera.Shadows == CameraShadows.Auto && !camera.Target.IsValid),
             Near = near,
             Far = far,
             Position = position,

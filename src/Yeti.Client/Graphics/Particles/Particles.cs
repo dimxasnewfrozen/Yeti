@@ -20,7 +20,8 @@ internal sealed class ParticlePool
 {
     public Particle[] Items = new Particle[32];
     public int Count;
-    public int EntityId;
+    /// <summary>The entity incarnation that owns the pool. Ids are reused, so lookups compare the full handle.</summary>
+    public Entity Owner;
     public long Stamp;
 
     public bool Playing, Started;
@@ -37,10 +38,10 @@ internal sealed class ParticlePool
     /// <summary>Bounds of the particles (including their size) in simulation space.</summary>
     public Vector3 Min, Max;
 
-    public void Reset(int entityId)
+    public void Reset(Entity owner)
     {
         Count = 0;
-        EntityId = entityId;
+        Owner = owner;
         Playing = Started = false;
         Time = Accumulator = 0;
         Array.Clear(Fired);
@@ -141,7 +142,11 @@ public sealed class Particles
     {
         if (count <= 0 || !TryGetOrCreate(emitter, out var pool)) return;
         pool.Started = true;
-        for (var i = 0; i < count; i++) Spawn(pool, position);
+        // Spawn takes the point in simulation space; a local-space emitter inverts its matrix once per call.
+        Vector3? at = position;
+        if (pool.Config.Space != ParticleSpace.World)
+            at = Matrix4x4.Invert(pool.Matrix, out var inverse) ? Vector3.Transform(position, inverse) : null;
+        for (var i = 0; i < count; i++) Spawn(pool, at);
     }
 
     /// <summary>Whether the emitter is emitting (its live particles don't count).</summary>
@@ -153,7 +158,8 @@ public sealed class Particles
     private bool TryGet(Entity emitter, out ParticlePool pool)
     {
         pool = null!;
-        return emitter.IsAlive && _byEntity.TryGetValue(emitter.Id, out pool!) && emitter.Has<ParticleEmitter>();
+        return emitter.IsAlive && _byEntity.TryGetValue(emitter.Id, out pool!) && pool.Owner == emitter
+            && emitter.Has<ParticleEmitter>();
     }
 
     /// <summary>The emitter's pool, created on first use with the component's current settings and matrix.</summary>
@@ -161,34 +167,89 @@ public sealed class Particles
     {
         pool = null!;
         if (!emitter.IsAlive || !emitter.Has<ParticleEmitter>()) return false;
-        if (!_byEntity.TryGetValue(emitter.Id, out pool!))
+        var isNew = !TryFind(emitter, out pool!);
+        if (isNew)
         {
-            pool = Create(emitter.Id, emitter.Get<ParticleEmitter>(), autoPlay: true);
+            pool = Create(emitter, emitter.Get<ParticleEmitter>(), autoPlay: true);
             pool.Stamp = _frame;
         }
         Refresh(pool, emitter, emitter.Get<ParticleEmitter>());
+        if (isNew) Prewarm(pool);
         return true;
     }
 
-    private ParticlePool Create(int entityId, in ParticleEmitter config, bool autoPlay)
+    /// <summary>
+    /// The pool of this exact entity. A pool left behind by a deleted entity whose id was reused is recycled here, so
+    /// the new entity never inherits its particles or playback state.
+    /// </summary>
+    private bool TryFind(Entity entity, out ParticlePool pool)
+    {
+        if (!_byEntity.TryGetValue(entity.Id, out pool!)) return false;
+        if (pool.Owner == entity) return true;
+        var index = _pools.IndexOf(pool);
+        if (index >= 0) Recycle(index);
+        else _byEntity.Remove(entity.Id);
+        pool = null!;
+        return false;
+    }
+
+    private void Recycle(int index)
+    {
+        var pool = _pools[index];
+        if (_byEntity.TryGetValue(pool.Owner.Id, out var mapped) && mapped == pool) _byEntity.Remove(pool.Owner.Id);
+        _pools[index] = _pools[^1];
+        _pools.RemoveAt(_pools.Count - 1);
+        pool.Count = 0;
+        pool.Owner = default;
+        pool.Config = default; // drop nothing big, but keep the arrays for the next emitter
+        _free.Push(pool);
+    }
+
+    private ParticlePool Create(Entity entity, in ParticleEmitter config, bool autoPlay)
     {
         var pool = _free.Count > 0 ? _free.Pop() : new ParticlePool();
-        pool.Reset(entityId);
-        var seed = config.Seed != 0 ? (uint)config.Seed : (uint)entityId * 2654435761u;
+        pool.Reset(entity);
+        var seed = config.Seed != 0 ? (uint)config.Seed : (uint)entity.Id * 2654435761u;
         pool.Rng = seed == 0 ? 1u : seed;
         pool.Config = config;
-        _byEntity.Add(entityId, pool);
+        _byEntity.Add(entity.Id, pool);
         _pools.Add(pool);
         if (autoPlay && config.PlayOnStart) pool.Playing = pool.Started = true;
         return pool;
     }
 
+    /// <summary>Runs a looping, prewarmed emitter through one full cycle, so it starts mid-effect.</summary>
+    private static void Prewarm(ParticlePool pool)
+    {
+        ref readonly var config = ref pool.Config;
+        if (!pool.Playing || !config.Prewarm || !config.Loop) return;
+        var duration = MathF.Max(config.Duration, 0.01f);
+        const float step = 1f / 30f;
+        for (var t = 0f; t < duration; t += step) Step(pool, step);
+    }
+
     private static void Refresh(ParticlePool pool, Entity entity, in ParticleEmitter config)
     {
         pool.Config = config;
-        if (entity.TryGet<RenderMatrix>(out var m)) pool.Matrix = m.Value;
+        pool.Matrix = CurrentMatrix(entity);
         pool.Is3D = entity.Has<Transform3D>();
         pool.Order = entity.TryGet<DrawOrder>(out var order) ? order : default;
+    }
+
+    /// <summary>
+    /// The emitter's world matrix. An entity created this frame has no <see cref="RenderMatrix"/> (or
+    /// <see cref="WorldMatrix"/>) until transforms propagate, so this composes its local transform with its parent's.
+    /// </summary>
+    private static Matrix4x4 CurrentMatrix(Entity entity)
+    {
+        if (entity.TryGet<RenderMatrix>(out var render)) return render.Value;
+        if (entity.TryGet<WorldMatrix>(out var world)) return world.Value;
+        Matrix4x4 local;
+        if (entity.TryGet<Transform3D>(out var t3)) local = t3.ToMatrix();
+        else if (entity.TryGet<Transform2D>(out var t2)) local = t2.ToMatrix();
+        else return Matrix4x4.Identity;
+        var parent = entity.Parent;
+        return parent.IsAlive ? local * CurrentMatrix(parent) : local;
     }
 
     // ---------------------------------------------------------------- simulation
@@ -205,20 +266,15 @@ public sealed class Particles
             {
                 var entity = chunk.Entities[i];
                 ref readonly var config = ref emitters[i];
-                var isNew = !_byEntity.TryGetValue(entity.Id, out var pool);
-                if (isNew) pool = Create(entity.Id, config, autoPlay: true);
-                pool!.Stamp = _frame;
+                var isNew = !TryFind(entity, out var pool);
+                if (isNew) pool = Create(entity, config, autoPlay: true);
+                pool.Stamp = _frame;
                 pool.Config = config;
                 pool.Matrix = matrices[i].Value;
                 pool.Is3D = entity.Has<Transform3D>();
                 pool.Order = entity.TryGet<DrawOrder>(out var order) ? order : default;
 
-                if (isNew && pool.Playing && config.Prewarm && config.Loop)
-                {
-                    var duration = MathF.Max(config.Duration, 0.01f);
-                    const float step = 1f / 30f;
-                    for (var t = 0f; t < duration; t += step) Step(pool, step);
-                }
+                if (isNew) Prewarm(pool);
                 Step(pool, dt);
 
                 if (config.DestroyWhenDone && pool.Started && !pool.Playing && pool.Count == 0)
@@ -228,15 +284,7 @@ public sealed class Particles
 
         // Recycle the pools of entities that were deleted or lost their emitter (or their transform).
         for (var i = _pools.Count - 1; i >= 0; i--)
-        {
-            var pool = _pools[i];
-            if (pool.Stamp == _frame) continue;
-            _byEntity.Remove(pool.EntityId);
-            _pools[i] = _pools[^1];
-            _pools.RemoveAt(_pools.Count - 1);
-            pool.Config = default; // drop nothing big, but keep the arrays for the next emitter
-            _free.Push(pool);
-        }
+            if (_pools[i].Stamp != _frame) Recycle(i);
     }
 
     private static void Step(ParticlePool pool, float dt)
@@ -328,7 +376,10 @@ public sealed class Particles
         return max;
     }
 
-    /// <summary>Spawns one particle from the emitter's shape, at the emitter or around a world point.</summary>
+    /// <summary>
+    /// Spawns one particle from the emitter's shape, at the emitter or around <paramref name="at"/>: a world point for a
+    /// world-space emitter, a point in the emitter's local space for a local one.
+    /// </summary>
     private static void Spawn(ParticlePool pool, Vector3? at)
     {
         ref readonly var config = ref pool.Config;
@@ -384,9 +435,9 @@ public sealed class Particles
             var speed = velocity.Length();
             velocity = v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) * speed : velocity;
         }
-        else if (at is { } point && Matrix4x4.Invert(m, out var inverse))
+        else if (at is { } point)
         {
-            position += Vector3.Transform(point, inverse);
+            position += point; // already in the emitter's local space (see Emit)
         }
         if (!is3D)
         {

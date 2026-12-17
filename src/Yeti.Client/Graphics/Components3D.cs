@@ -69,15 +69,19 @@ public struct Camera3D : IComponent
 
     /// <summary>
     /// Whether this camera draws directional-light shadows (when a <see cref="DirectionalLight"/> has
-    /// <see cref="DirectionalLight.CastShadows"/>). Each such camera renders its own shadow map fitted to its view, so
-    /// turn it off for cheap secondary cameras. The constructor sets it.
+    /// <see cref="DirectionalLight.CastShadows"/>). Each shadowed camera renders its own shadow map fitted to its view,
+    /// so the default, <see cref="CameraShadows.Auto"/>, gives shadows to window cameras only: a camera with a valid
+    /// <see cref="Target"/> (a minimap, a mirror, a security monitor) skips its shadow pass unless set to
+    /// <see cref="CameraShadows.On"/>. <see cref="CameraShadows.Off"/> turns them off for any camera.
     /// </summary>
-    public bool Shadows;
+    public CameraShadows Shadows;
 
-    /// <summary>Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window, shadows on.</summary>
+    /// <summary>
+    /// Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window, and
+    /// <see cref="CameraShadows.Auto"/> shadows (on unless it draws into a <see cref="Target"/>).
+    /// </summary>
     public Camera3D()
     {
-        Shadows = true;
         FieldOfView = 60f;
         Near = 0.1f;
         Far = 1000f;
@@ -86,6 +90,19 @@ public struct Camera3D : IComponent
         LayerMask = uint.MaxValue;
         Viewport = Rect.Unit;
     }
+}
+
+/// <summary>Whether a <see cref="Camera3D"/> renders directional-light shadows (<see cref="Camera3D.Shadows"/>).</summary>
+public enum CameraShadows
+{
+    /// <summary>Shadows for cameras that draw to the window; off for cameras with a valid <see cref="Camera3D.Target"/>.</summary>
+    Auto,
+
+    /// <summary>Always render a shadow map for this camera, including one that draws into a render target.</summary>
+    On,
+
+    /// <summary>Never render shadows for this camera.</summary>
+    Off,
 }
 
 /// <summary>

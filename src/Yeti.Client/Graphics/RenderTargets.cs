@@ -44,8 +44,15 @@ public readonly struct RenderTarget : IEquatable<RenderTarget>
 
     /// <summary>
     /// The target's image as a texture, for sprites, materials, UI images and <see cref="Draw"/>. It stays valid across
-    /// <see cref="RenderTargets.Resize"/> and draws nothing once the target is released.
+    /// <see cref="RenderTargets.Resize"/> (drawing always uses the current image) and draws nothing once the target is
+    /// released.
     /// </summary>
+    /// <remarks>
+    /// Handles are values, so this texture's <see cref="Graphics.Texture.Width"/> and <see cref="Graphics.Texture.Height"/>
+    /// are the size when this handle was made, like <see cref="Width"/> and <see cref="Height"/>. After a resize, read
+    /// the current size with <see cref="RenderTargets.Size"/>, or get a texture handle that carries it from
+    /// <see cref="RenderTargets.CurrentTexture"/>.
+    /// </remarks>
     public Texture Texture => new(_textureId, Width, Height);
 
     /// <summary>The target's image as a texture (<see cref="Texture"/>).</summary>
@@ -157,6 +164,17 @@ public sealed class RenderTargets
     /// <summary>The current size in pixels; zero once released.</summary>
     public Vector2 Size(RenderTarget target) =>
         TryGetEntry(target.Id, out var index) ? new Vector2(_entries[index].Native.Texture.Width, _entries[index].Native.Texture.Height) : Vector2.Zero;
+
+    /// <summary>
+    /// The target's image as a texture handle carrying its current size (unlike <see cref="RenderTarget.Texture"/>, which
+    /// keeps the size the handle was made with); invalid once released.
+    /// </summary>
+    public Texture CurrentTexture(RenderTarget target)
+    {
+        if (!TryGetEntry(target.Id, out var index)) return default;
+        var entry = _entries[index];
+        return new Texture(entry.TextureId, entry.Native.Texture.Width, entry.Native.Texture.Height);
+    }
 
     /// <summary>The backend render texture of a live target.</summary>
     internal bool TryGet(int id, out RlRenderTexture native)

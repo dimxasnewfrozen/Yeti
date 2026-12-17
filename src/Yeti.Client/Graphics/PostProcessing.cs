@@ -424,6 +424,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
     private Buffers? _current;
     private int _frame;
     private bool _loaded, _failed;
+    // The last buffer size the GPU refused; retried once the size changes (a resize, another camera's viewport).
+    private int _failedWidth, _failedHeight;
     private RlShader _down, _up, _final;
     private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locUpTexel, _locUpRadius;
     private int _locBloomTex, _locBloomEnabled, _locBloomIntensity, _locExposure, _locToneMapper, _locGrading, _locContrast,
@@ -668,6 +670,7 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
     private Buffers? Acquire(int width, int height)
     {
         if (width <= 0 || height <= 0) return null;
+        if (width == _failedWidth && height == _failedHeight) return null;
         foreach (var b in _pool)
         {
             if (b.Width != width || b.Height != height) continue;
@@ -691,7 +694,9 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
         if (created.Scene.Id == 0 || created.Ping.Id == 0 || created.Pong.Id == 0)
         {
             Free(created);
-            _failed = true; // don't retry every frame
+            // Don't retry this size every frame; another size (e.g. after a resize) gets a fresh attempt.
+            _failedWidth = width;
+            _failedHeight = height;
             return null;
         }
         _pool.Add(created);

@@ -154,7 +154,7 @@ sealed class RobotSystem(Entity robot, Entity hand, string[] clips, int start, I
             animators.Play(robot, clips[_clip]);
         }
         if (_label.Length == 0 || next.WasPressed) _label = $"F8: next robot clip ({_clip + 1}/{clips.Length}: {clips[_clip]})";
-        draw.Screen.Text(_label, new Vector2(10, window.Height - 66), 20, Color.OffWhite); // above the help bar
+        draw.Screen.Text(_label, new Vector2(10, window.Height - HudSystem.HelpBarHeight - 26), 20, Color.OffWhite); // above the help bar
 
         if (_handBone == -2 && animators.BoneCount(robot) > 0) _handBone = animators.FindBone(robot, HandBone);
         if (_handBone >= 0 && hand.IsAlive && animators.TryGetBoneLocalMatrix(robot, _handBone, out var m)
