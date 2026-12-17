@@ -29,7 +29,27 @@ internal sealed class ComponentInfo
         }
         var ops = typeof(ComponentInfo).GetMethod(IsTag ? nameof(BindTag) : nameof(BindComponent), BindingFlags.NonPublic | BindingFlags.Static)!;
         ops.MakeGenericMethod(type).Invoke(null, [this]);
+        if (IsTag) return;
+        // Arrays, lists and converted values are copied deeply, so undo history and snapshots never share them with
+        // live entities (also for transient components whose fields scenes can describe).
+        try { _copyMeta = Struct ?? meta.Struct; }
+        catch (NotSupportedException) { _copyMeta = null; }
+        if (_copyMeta is { NeedsCopy: true } deep)
+        {
+            var shallow = Get!;
+            Get = e => SceneSchema.CopyStruct(deep, shallow(e));
+        }
     }
+
+    private readonly StructMeta? _copyMeta;
+
+    /// <summary>
+    /// A copy of a component box that shares no arrays, lists or converted values with it (a plain box copy when the type
+    /// has none).
+    /// </summary>
+    public object Copy(object box) => _copyMeta is { NeedsCopy: true } deep
+        ? SceneSchema.CopyStruct(deep, box)
+        : RuntimeHelpers.GetObjectValue(box)!;
 
     public Type Type { get; }
     public ComponentMeta Meta { get; }
@@ -49,7 +69,7 @@ internal sealed class ComponentInfo
     public Func<Entity, bool> Has { get; private set; } = null!;
     public Action<Entity> AddDefault { get; private set; } = null!;
     public Action<Entity> Remove { get; private set; } = null!;
-    /// <summary>Component: the value as a box (a copy).</summary>
+    /// <summary>Component: the value as a box (a deep copy: see <see cref="Copy"/>).</summary>
     public Func<Entity, object>? Get { get; private set; }
     /// <summary>Component: overwrites the value; transforms are teleported so interpolation doesn't smear.</summary>
     public Action<Entity, object>? Set { get; private set; }
@@ -62,11 +82,12 @@ internal sealed class ComponentInfo
 
     /// <summary>
     /// The entity's value in a box this info reuses every call (the inspector's per-frame read). Valid until the next
-    /// call; copy it (<see cref="Get"/>) to keep it.
+    /// call; copy it (<see cref="Get"/>) to keep it. Its arrays and lists are the entity's own: never change them in
+    /// place (the field editor replaces a collection when it edits one).
     /// </summary>
     public object ReadShared(Entity entity)
     {
-        _box ??= Get!(entity);
+        _box ??= RuntimeHelpers.GetObjectValue(Get!(entity))!;
         ReadInto!(entity, _box);
         return _box;
     }
