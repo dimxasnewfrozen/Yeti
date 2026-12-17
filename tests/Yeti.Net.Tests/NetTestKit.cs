@@ -69,6 +69,7 @@ internal sealed class NetHarness : IDisposable
         var target = _simTime + Dt;
         var now = _wall.Elapsed.TotalSeconds;
         var dt = Dt;
+        LastFrameHitched = now - _simTime > 3 * Dt;
         if (now > target + Dt)
         {
             dt = Math.Min(now - _simTime, 0.1); // fell behind: catch up like a real runner would
@@ -82,7 +83,7 @@ internal sealed class NetHarness : IDisposable
         foreach (var app in _apps.ToArray()) app.Update(dt);
     }
 
-    /// <summary>Whether the last <see cref="MeasuredFrame"/> ran late (the machine was busy), so it stepped more than one frame's time.</summary>
+    /// <summary>Whether the last <see cref="Frame"/> or <see cref="MeasuredFrame"/> ran late (the machine was busy), so it stepped more than one frame's time.</summary>
     public bool LastFrameHitched { get; private set; }
 
     /// <summary>Like <see cref="Frame"/>, but returns the bytes each app's Update allocated on this thread (in update order).</summary>
