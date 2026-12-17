@@ -1,0 +1,146 @@
+# Scenes and prefabs
+
+A **scene** is a JSON file of entities and their components. A **prefab** is the same thing used as a building block: a scene you place inside other scenes, or spawn from code. Yeti doesn't distinguish the two. `level1.scene.json` and `coin.prefab.json` have the same format, and the extensions are only a naming convention.
+
+## The file format
+
+```json
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Coin" },
+        "Yeti.Physics2D.Collider2D": { "Shape": "Circle", "Radius": 6, "IsTrigger": true },
+        "Yeti.Transforms.Transform2D": { "Position": [56, 208] },
+        "yeti.scripts": { "Items": [{ "Type": "Platformer.CoinPickup" }] }
+      },
+      "tags": ["Platformer.Coin"]
+    }
+  ]
+}
+```
+
+It's designed to merge well in version control:
+
+- **Stable ids.** Each entity keeps its `id` across saves, and `parent` refers to it.
+- **One component per line**, sorted by name, so a change touches one line.
+- **Identical bytes** when you re-save an unchanged scene.
+- **No meta files.** Assets are referenced by path, such as `"player.png"`, relative to the asset folder.
+- **Unknown components are skipped** with a warning. A server doesn't have the client's types (sprites, sounds), so it skips those and loads the rest of the same file.
+
+Components are named by their full type name, or by `[SceneName("...")]` if the type has one. Give your types a `[SceneName]` if you might rename or move them; the files keep working. Mark a component `[Transient]` to keep it out of scene files altogether.
+
+## Loading scenes in code
+
+Two resources handle scenes:
+
+- **`SceneManager`** switches levels: it loads in the background, waits for the scene's assets, then swaps at a frame boundary, with an optional fade.
+- **`Scenes`** loads and spawns scene files directly, for prefabs and tools.
+
+```csharp
+using Yeti.Scenes;
+
+// Switch level: delete the current scene's entities, then load the new one, with a 0.4 s fade out and in.
+var manager = app.Resources.Get<SceneManager>();
+manager.Load("level2.scene.json", SceneLoadMode.Single, SceneTransition.Fade(0.4f));
+
+// Add a scene on top of the current one (a HUD scene, a streamed room).
+var room = manager.Load("room.scene.json", SceneLoadMode.Additive);
+manager.Unload(room);
+```
+
+A **Single** load deletes every root entity that isn't tagged `Persistent`. Tag the things that should survive a level change, such as the camera or a music player, with `Persistent`. `SceneManager.Events` reports `Loaded`, `Unloaded` and `Failed`; a failed load keeps the current scene.
+
+Spawning a prefab from code:
+
+```csharp
+var scenes = app.Resources.Get<Scenes>();
+SceneHandle bullet = scenes.Load("bullet.prefab.json");  // load once (synchronously) and keep the handle
+
+Entity shot = scenes.Spawn(bullet, app.World);            // a copy; returns its root entity
+shot.Teleport(new Transform2D(new Vector2(100, 50)));
+```
+
+If the prefab has one top-level entity, `Spawn` returns that entity. With several, it makes a new root and puts them under it. `SpawnAll` spawns them without a wrapping root.
+
+**Keep the handle loaded** while copies of the prefab exist. A loaded scene is what holds its assets, such as textures and meshes, in memory. Load prefabs at startup and keep them in a resource, as Sandbox3D's `Prefabs` resource does.
+
+`scenes.Save(world, "save.scene.json")` saves a whole world, and an overload takes a list of root entities. For save games, though, `SaveGames` (typed JSON slots) is usually a better fit than saving entities.
+
+## Authored and runtime entities
+
+The editor and your game both create entities, so Yeti keeps track of which is which:
+
+- **Authored** entities are the ones you placed in the editor. They carry an `Authored` component with their id in the file.
+- **Runtime** entities are the ones game code created: spawned bullets, particles, a camera made at startup.
+
+When the editor saves, it keeps **only authored entities**. So you can press Play, let your game spawn things, Stop, and save, and your scene file contains exactly what you placed. The Hierarchy greys out runtime entities with the hint "created by code, not saved".
+
+Components that game code adds to an authored entity at runtime *are* saved, unless they're `[Transient]`. Save in edit mode, where game systems don't run, and this won't surprise you.
+
+> [!NOTE]
+> If a world has no authored entities at all, for example a scene the game loaded itself and you're inspecting with F2, Save writes the whole world and logs a warning.
+
+## Linked scenes
+
+When you drag a prefab from Assets into the view, the editor places it **linked**: a new root entity with a `SceneLink` component, with the prefab's entities as its children. The Hierarchy marks it `[link]`.
+
+A linked instance follows its source:
+
+- **Saving the parent scene** writes only the root (its transform, name and link) and a reference to the source file. The prefab's content isn't copied into your level.
+- **When the source changes**, every instance refreshes in place: from an editor save, a hot reload, or a file you changed outside the editor. The root keeps its position, parent and name, and references to the root stay valid. The content is spawned fresh, so runtime state inside it starts over.
+- **Content is read-only** in the editor. Clicking it in the view selects the root. To change the prefab, right-click the instance and choose **Open Source Scene**, edit it, and save.
+
+This is Godot's nested scenes. Unlike Unity prefab variants, there are **no per-instance overrides**: an instance is either fully linked or not linked at all.
+
+- **Alt-drag** places a plain, unlinked copy instead. `EditorConfig.PlaceLinkedByDefault` flips the default.
+- A scene can't contain itself, directly or through other scenes. The editor refuses the drop and shows the chain.
+
+In code, spawn a linked instance with `SpawnOptions.Linked`:
+
+```csharp
+var zone = scenes.Spawn(scenes.Load("goal-zone.scene.json"), app.World, default, SpawnOptions.Linked);
+zone.Get<Transform3D>().Position = new Vector3(7, 1, 0);
+```
+
+### Make Local
+
+**Make Local** (right-click a linked instance, or in the Inspector) turns it into plain entities: the link is removed and the content becomes ordinary authored entities that you can edit and that are saved in full. It's undoable. Use it when one instance needs to differ from the prefab.
+
+In code: `scenes.MakeLocal(instance)`.
+
+### Working with linked content in code
+
+The content of a linked instance is a child of its root, so its `Transform2D` is relative to the root, not the world. Read `WorldMatrix` for the world position, and when you delete "the coin", delete its root:
+
+```csharp
+var root = coin.Parent;
+(root.IsAlive && root.Has<SceneLink>() ? root : coin).DeleteTree();
+```
+
+## Safe renames
+
+Renaming or moving an asset in the editor's Assets panel (right-click > **Rename**, or drag onto a folder) **updates every reference** to it before the file moves:
+
+1. Every check runs first: the target must not exist, it must stay inside the asset folder, and no asset in use may already be loaded under the new name. If any check fails, nothing changes.
+2. Scenes, prefabs and data assets that refer to the file are rewritten. Only real references change: the rewrite understands the file format, so an unrelated string that happens to match is left alone.
+3. The file moves, and anything already loaded is re-keyed, so the open scene keeps its unsaved edits.
+
+A warning lists anything it couldn't update. The rewriter skips hand-written files with JSON comments rather than lose them, and lists them for you to fix by hand.
+
+What's covered: asset handle fields (`Texture`, `SceneHandle`, `DataAsset<T>`, ...) and `string` fields marked `[AssetPath]`, in scenes, prefabs and data assets. What isn't: paths written in your C# code, such as `scenes.Load("level2.scene.json")`. Keep those in one place (a constants class) so they're easy to find.
+
+In code, the same machinery is `AssetReferences.Rewrite` and `AssetServer.Rename`.
+
+## Scene settings
+
+A scene can carry a `SceneSettings` component with its own gravity, clear colour, ambient light, fog and shadow distance. The editor's **Scene Settings** panel (a tab next to the Inspector) edits it. When the scene is active, the engine applies its values and puts the previous ones back when it unloads.
+
+## See also
+
+- [Your first 2D game](first-2d-game.md) builds prefabs and levels step by step.
+- [The editor](editor.md) covers Play, Stop and keeping play-mode changes.
+- API: [Scenes](xref:Yeti.Scenes.Scenes), [SceneManager](xref:Yeti.Scenes.SceneManager), [SceneLink](xref:Yeti.Scenes.SceneLink), [Authored](xref:Yeti.Scenes.Authored).

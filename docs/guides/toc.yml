@@ -1,0 +1,28 @@
+- name: Overview
+  href: index.md
+- name: Start here
+  items:
+  - name: Getting started
+    href: getting-started.md
+  - name: Your first 2D game
+    href: first-2d-game.md
+  - name: Your first 3D scene
+    href: first-3d-scene.md
+  - name: Coming from Unity, Godot or Unreal
+    href: coming-from-unity-godot-unreal.md
+- name: Core concepts
+  items:
+  - name: ECS basics
+    href: ecs-basics.md
+  - name: Scripts and data assets
+    href: scripts-and-data-assets.md
+  - name: Scenes and prefabs
+    href: scenes-and-prefabs.md
+  - name: The editor
+    href: editor.md
+- name: Going further
+  items:
+  - name: Multiplayer
+    href: multiplayer.md
+  - name: Extending Yeti
+    href: extending-yeti.md

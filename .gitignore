@@ -20,3 +20,6 @@ editor-*.png
 yeti-editor.json
 yeti-editor-*.png
 .yeti/
+# DocFX: generated API metadata (docs/api/index.md is hand-written)
+docs/api/*.yml
+docs/api/.manifest
