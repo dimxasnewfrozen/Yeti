@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Gameplay: components, systems and plugins. Headless (no graphics), so the server runs it too, and the Yeti
+       editor builds and loads it (yeti.project.json). -->
+  <ItemGroup>
+    <YetiReference Include="Yeti.Core" />
+  </ItemGroup>
+</Project>

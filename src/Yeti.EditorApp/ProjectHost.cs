@@ -1,0 +1,453 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using ImGuiNET;
+using Yeti.Editor;
+using Yeti.Graphics;
+
+namespace Yeti.EditorApp;
+
+/// <summary>
+/// The editor app around <see cref="EditorPlugin"/> in project mode: the File and Game menus (an ImGui layer drawn
+/// before the editor's toolbar, which appends to the same menu bar), the Output panel, Rebuild &amp; Reload, Build &amp;
+/// Run, Run Server + Clients, and the window title.
+/// </summary>
+internal sealed class ProjectHost : IImGuiLayer, IDisposable
+{
+    private const string RunDialog = "Run Server + Clients";
+
+    private readonly App _app;
+    private readonly YetiProject _project;
+    private readonly EditorOptions _options;
+    private readonly OutputLog _log;
+    private readonly SessionState? _session;
+    private readonly Assembly _game;
+    private readonly string _gameDll;
+    private readonly EditorState _state;
+    private readonly Window _window;
+    private readonly ProcessTracker _processes;
+    private readonly RecentProjects _recent = RecentProjects.Load();
+    private readonly FileSystemWatcher? _watcher;
+    private EditorContext? _context;
+
+    private Task<int>? _reloadBuild;
+    private long _reloadStarted;
+    private volatile bool _codeChanged;
+    private volatile string? _pendingStatus; // set by background tasks, shown by the main thread
+    private volatile bool _runBusy;
+    private string _shownScenePath = "";
+
+    // Run Server + Clients dialog
+    private bool _openRunDialog;
+    private int _clientCount = 2, _port = 7777;
+    private string _clientArgs = "";
+
+    // Smoke checks
+    private int _smokeStage;
+    private double _smokeDeadline;
+
+    public ProjectHost(App app, YetiProject project, EditorOptions options, OutputLog log, SessionState? session, Assembly game, string gameDll)
+    {
+        _app = app;
+        _project = project;
+        _options = options;
+        _log = log;
+        _session = session;
+        _game = game;
+        _gameDll = gameDll;
+        _state = app.Resources.Get<EditorState>();
+        _window = app.Resources.Get<Window>();
+        _processes = new ProcessTracker(log);
+
+        var extensions = app.Resources.Get<EditorExtensions>();
+        extensions.AddPanel(new OutputPanel(log), EditorDock.Bottom);
+        extensions.AddUpdate(ctx => _context = ctx);
+        extensions.AddToolbarButton("Reload", _ => StartReload(),
+            "Rebuild the game code and reload it (Ctrl+R). The world, scene and camera are kept.", _ => _codeChanged || _reloadBuild != null);
+        if (project.ClientProjectPath != null)
+            extensions.AddToolbarButton("Run", _ => BuildAndRun(), "Build & Run: build the game's client and start it in its own window.");
+        if (project.ClientProjectPath != null && project.ServerProjectPath != null)
+            extensions.AddToolbarButton("Server+Clients", _ => _openRunDialog = true, "Start the headless server and N clients connected to it on this machine.");
+
+        var layers = app.Resources.Get<ImGuiLayers>();
+        // Registered after EditorPlugin's startup callback, so the editor UI exists by now.
+        app.OnStartup(_ =>
+        {
+            layers.List.Insert(0, this); // before the editor's toolbar: File and Game come first in the menu bar
+            OpenInitialScene();
+        });
+        app.OnShutdown(_ => _processes.StopAll());
+
+        try
+        {
+            var dir = Path.GetDirectoryName(project.GameplayProjectPath)!;
+            _watcher = new FileSystemWatcher(dir, "*.cs") { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName };
+            _watcher.Changed += OnSourceChanged;
+            _watcher.Created += OnSourceChanged;
+            _watcher.Renamed += OnSourceChanged;
+            _watcher.Deleted += OnSourceChanged;
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception e)
+        {
+            log.Add($"Not watching the game code for changes: {e.Message}", OutputKind.Warning);
+        }
+    }
+
+    private void OnSourceChanged(object sender, FileSystemEventArgs e)
+    {
+        var path = e.FullPath.Replace('\\', '/');
+        if (path.Contains("/obj/", StringComparison.OrdinalIgnoreCase) || path.Contains("/bin/", StringComparison.OrdinalIgnoreCase)) return;
+        if (!_codeChanged) _pendingStatus = "Game code changed: Reload (Ctrl+R) to use it";
+        _codeChanged = true;
+    }
+
+    public void Dispose()
+    {
+        _watcher?.Dispose();
+        _processes.Dispose();
+    }
+
+    private void OpenInitialScene()
+    {
+        var restored = _session?.WorldScene is { } world && File.Exists(world);
+        try
+        {
+            if (restored)
+            {
+                _state.OpenScene(_session!.WorldScene!);
+                _state.ScenePath = _session.ScenePath ?? _state.ScenePath;
+                _state.Ui?.Camera.Restore(_session.Camera());
+                var total = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - _session.ReloadStartedUtc).TotalSeconds;
+                var build = TimeSpan.FromTicks(_session.BuildFinishedUtc - _session.ReloadStartedUtc).TotalSeconds;
+                _log.Add($"Reloaded in {total:0.0} s (build {build:0.0} s, restart {total - build:0.0} s). The world, scene and camera were kept.");
+            }
+            else if (_project.StartupScene is { } scene && File.Exists(Path.Combine(_project.AssetsPath, scene)))
+                _state.OpenScene(scene);
+            else
+                _log.Add($"No startup scene ({_project.StartupScene ?? "none set"}); starting with an empty world.", OutputKind.Warning);
+        }
+        catch (Exception e)
+        {
+            var inner = e is TargetInvocationException { InnerException: { } i } ? i : e;
+            _log.Add("Could not open the scene: " + inner.Message, OutputKind.Error);
+            _log.Add(inner.ToString(), OutputKind.Error);
+        }
+    }
+
+    public void Draw()
+    {
+        var io = ImGui.GetIO();
+        if (_pendingStatus is { } status)
+        {
+            _pendingStatus = null;
+            _context?.SetStatus(status);
+        }
+        if (!ReferenceEquals(_shownScenePath, _state.ScenePath))
+        {
+            _shownScenePath = _state.ScenePath;
+            _window.Title = $"{_project.Name} - {_shownScenePath} - Yeti Editor";
+        }
+        if (_reloadBuild is { IsCompleted: true } build)
+        {
+            _reloadBuild = null;
+            if (build.Result == 0) FinishReload();
+            else
+            {
+                _context?.SetStatus($"Build failed ({_log.ErrorCount} error(s)): see Output");
+                ImGui.SetWindowFocus(OutputPanel.WindowTitle);
+                if (_pendingSmokeSession?.SmokeFile is { } added) File.Delete(added);
+                if (_smokeStage > 0) SmokeDone(false, "the rebuild failed");
+            }
+        }
+
+        if (!io.WantTextInput && io.KeyCtrl && !io.KeyShift && !io.KeyAlt)
+        {
+            if (ImGui.IsKeyPressed(ImGuiKey.R, false)) StartReload();
+            if (ImGui.IsKeyPressed(ImGuiKey.S, false)) SaveScene();
+        }
+
+        if (_state.EditMode && ImGui.BeginMainMenuBar())
+        {
+            DrawFileMenu();
+            DrawGameMenu();
+            ImGui.EndMainMenuBar();
+        }
+        DrawRunDialog();
+        Smoke();
+    }
+
+    private void DrawFileMenu()
+    {
+        if (!ImGui.BeginMenu("File")) return;
+        if (ImGui.MenuItem("New Project...")) SwitchTo([]);
+        if (ImGui.MenuItem("Open Project...")) SwitchTo([]);
+        if (ImGui.BeginMenu("Recent Projects", _recent.Entries.Count > 0))
+        {
+            foreach (var e in _recent.Entries)
+                if (ImGui.MenuItem(e.Name, e.Path)) SwitchTo(["--open", e.Path]);
+            ImGui.EndMenu();
+        }
+        ImGui.Separator();
+        if (ImGui.MenuItem("Save Scene", "Ctrl+S")) SaveScene();
+        if (ImGui.MenuItem("Open Project Folder")) ShellOpen(_project.Directory);
+        ImGui.Separator();
+        if (ImGui.MenuItem("Exit")) _app.RequestExit();
+        ImGui.EndMenu();
+    }
+
+    private void DrawGameMenu()
+    {
+        if (!ImGui.BeginMenu("Game")) return;
+        if (ImGui.MenuItem("Rebuild && Reload", "Ctrl+R", false, _reloadBuild == null)) StartReload();
+        ImGui.Separator();
+        if (ImGui.MenuItem("Build && Run", "", false, _project.ClientProjectPath != null && !_runBusy)) BuildAndRun();
+        if (ImGui.MenuItem("Run Server + Clients...", "", false, _project.ServerProjectPath != null && _project.ClientProjectPath != null && !_runBusy))
+            _openRunDialog = true;
+        var running = _processes.RunningCount;
+        if (ImGui.MenuItem(running > 0 ? $"Stop Running Games ({running})" : "Stop Running Games", "", false, running > 0)) _processes.StopAll();
+        ImGui.EndMenu();
+    }
+
+    private void DrawRunDialog()
+    {
+        if (_openRunDialog)
+        {
+            _openRunDialog = false;
+            ImGui.OpenPopup(RunDialog);
+        }
+        if (!ImGui.BeginPopupModal(RunDialog, ImGuiWindowFlags.AlwaysAutoResize)) return;
+        ImGui.TextUnformatted("Starts the headless server, then N clients connected to it on this machine.");
+        ImGui.SetNextItemWidth(UiScaling.Px(120));
+        if (ImGui.InputInt("Clients", ref _clientCount)) _clientCount = Math.Clamp(_clientCount, 1, 16);
+        ImGui.SetNextItemWidth(UiScaling.Px(120));
+        if (ImGui.InputInt("Port", ref _port)) _port = Math.Clamp(_port, 1, 65535);
+        ImGui.SetNextItemWidth(UiScaling.Px(300));
+        ImGui.InputText("Extra client arguments", ref _clientArgs, 512);
+        ImGui.TextDisabled("Server: --port P   Clients: --connect localhost:P");
+        if (ImGui.Button("Run", new System.Numerics.Vector2(UiScaling.Px(100), 0)))
+        {
+            RunServerAndClients(_clientCount, _port, SplitArgs(_clientArgs));
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", new System.Numerics.Vector2(UiScaling.Px(100), 0))) ImGui.CloseCurrentPopup();
+        ImGui.EndPopup();
+    }
+
+    private void SaveScene()
+    {
+        try
+        {
+            _state.SaveScene(_state.ScenePath);
+            _context?.SetStatus($"Saved {_state.ScenePath}");
+            _log.Add($"Saved {Path.Combine(_project.AssetsPath, _state.ScenePath)}");
+        }
+        catch (Exception e)
+        {
+            _context?.SetStatus(e.Message);
+            _log.Add("Could not save the scene: " + e.Message, OutputKind.Error);
+        }
+    }
+
+    /// <summary>Leaves this project for the hub (no args) or another project (<c>--open path</c>).</summary>
+    private void SwitchTo(string[] args)
+    {
+        _processes.StopAll();
+        Supervisor.RequestRelaunch(args);
+        _app.RequestExit();
+    }
+
+    // ------------------------------------------------------------------ reload
+
+    /// <summary>Rebuild &amp; Reload: builds the gameplay project; on success <see cref="FinishReload"/> restarts the editor process.</summary>
+    private void StartReload()
+    {
+        if (_reloadBuild != null) return;
+        _reloadStarted = DateTime.UtcNow.Ticks;
+        _log.ResetErrorCount();
+        _context?.SetStatus("Building...");
+        _log.Add($"Rebuilding {Path.GetFileName(_project.GameplayProject)}...");
+        _reloadBuild = Dotnet.BuildAsync(_project.GameplayProjectPath, _log);
+    }
+
+    /// <summary>
+    /// The build succeeded: stop play mode, save the world and the editor's view to <c>.yeti/</c>, stop the games started
+    /// from here, and ask the supervisor for a new editor process that restores them (D-045).
+    /// </summary>
+    private void FinishReload()
+    {
+        var buildDone = DateTime.UtcNow.Ticks;
+        if (_state.IsPlaying) _state.Stop(); // reload the edited world, not a played one
+        var worldScene = Path.Combine(_project.StateDirectory, "session.scene.json");
+        try
+        {
+            Directory.CreateDirectory(_project.StateDirectory);
+            _app.Resources.Get<Scenes.Scenes>().Save(_app.World, worldScene);
+        }
+        catch (Exception e)
+        {
+            _log.Add("Reload stopped: the world could not be saved: " + e.Message, OutputKind.Error);
+            _context?.SetStatus("Reload stopped: see Output");
+            return;
+        }
+        var session = _pendingSmokeSession ?? new SessionState();
+        session.ScenePath = _state.ScenePath;
+        session.WorldScene = worldScene;
+        session.Width = _window.Width;
+        session.Height = _window.Height;
+        if (_state.Ui is { } ui) session.SetCamera(ui.Camera.Capture());
+        session.ReloadStartedUtc = _reloadStarted;
+        session.BuildFinishedUtc = buildDone;
+        session.Save(_project);
+        _processes.StopAll();
+        var args = new List<string> { "--project", _project.FilePath, "--game-dll", _gameDll, "--restore" };
+        if (_options.Smoke is { } s) args.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
+        if (_pendingSmokeSession != null) args.Add("--smoke-reload-check");
+        Supervisor.RequestRelaunch(args);
+        _app.RequestExit();
+    }
+
+    private SessionState? _pendingSmokeSession;
+
+    // ------------------------------------------------------------------ run
+
+    private void BuildAndRun()
+    {
+        if (_runBusy || _project.ClientProjectPath is not { } client) return;
+        _runBusy = true;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                _pendingStatus = "Building the client...";
+                if (await Dotnet.BuildAsync(client, _log) != 0) { _pendingStatus = "Client build failed: see Output"; return; }
+                _processes.Start("client", Path.GetDirectoryName(client)!, "run", "--no-build", "--project", client);
+                _pendingStatus = "Client started";
+            }
+            finally { _runBusy = false; }
+        });
+    }
+
+    private void RunServerAndClients(int clients, int port, string[] clientArgs)
+    {
+        if (_runBusy || _project.ClientProjectPath is not { } client || _project.ServerProjectPath is not { } server) return;
+        _runBusy = true;
+        var p = port.ToString(CultureInfo.InvariantCulture);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                _pendingStatus = "Building the server...";
+                if (await Dotnet.BuildAsync(server, _log) != 0) { _pendingStatus = "Server build failed: see Output"; return; }
+                _pendingStatus = "Building the client...";
+                if (await Dotnet.BuildAsync(client, _log) != 0) { _pendingStatus = "Client build failed: see Output"; return; }
+                _processes.Start("server", Path.GetDirectoryName(server)!, "run", "--no-build", "--project", server, "--", "--port", p);
+                await Task.Delay(1500); // let the server bind its port before the clients knock
+                for (var i = 1; i <= clients; i++)
+                    _processes.Start($"client {i}", Path.GetDirectoryName(client)!,
+                        ["run", "--no-build", "--project", client, "--", "--connect", $"localhost:{p}", .. clientArgs]);
+                _pendingStatus = $"Server on port {p} with {clients} client(s)";
+            }
+            finally { _runBusy = false; }
+        });
+    }
+
+    private static string[] SplitArgs(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static void ShellOpen(string path)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) { Console.Error.WriteLine($"Could not open {path}: {e.Message}"); }
+    }
+
+    // ------------------------------------------------------------------ smoke checks (hidden flags, see Program.cs)
+
+    private void Smoke()
+    {
+        if (_options.Smoke is not { } after) return;
+        var t = _app.Time.RealElapsed;
+        switch (_smokeStage)
+        {
+            case 0 when t >= after:
+                _smokeStage = 1;
+                _window.Screenshot(_options.SmokeReloadCheck ? "yeti-editor-reload.png" : "yeti-editor-project.png");
+                break;
+            case 1:
+                _smokeStage = 2;
+                if (_options.SmokeReloadCheck) SmokeReloadCheck();
+                else if (_options.SmokeReload) SmokeReloadEdit();
+                else if (_options.SmokeMultiplayer > 0)
+                {
+                    RunServerAndClients(_options.SmokeMultiplayer, 7777, ["--smoke", "8"]);
+                    _smokeDeadline = t + 120;
+                    _smokeStage = 3;
+                }
+                else SmokeDone(true, "project opened");
+                break;
+            case 3:
+                // Each client that joins makes the server log "<client> connected".
+                var connected = _log.CountContaining("[server]", " connected");
+                if (connected >= _options.SmokeMultiplayer)
+                {
+                    _smokeStage = 4;
+                    _smokeDeadline = t + 10; // let the clients take their screenshots
+                    _window.Screenshot("yeti-editor-multiplayer.png");
+                }
+                else if (t > _smokeDeadline) SmokeDone(false, $"{connected} of {_options.SmokeMultiplayer} clients connected");
+                break;
+            case 4 when t > _smokeDeadline || _processes.RunningCount == 1: // only the server left: the clients finished
+                SmokeDone(true, $"server + {_options.SmokeMultiplayer} clients connected");
+                break;
+        }
+    }
+
+    /// <summary>--smoke-reload: adds a source file with a new component type to the game, then Rebuild &amp; Reload.</summary>
+    private void SmokeReloadEdit()
+    {
+        var stamp = DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture);
+        var file = Path.Combine(Path.GetDirectoryName(_project.GameplayProjectPath)!, "YetiEditorSmokeReload.cs");
+        File.WriteAllText(file, "// Added by YetiEditor --smoke-reload; removed after the check.\n"
+            + $"namespace YetiEditorSmoke {{ public struct ReloadMarker{stamp} : Yeti.IComponent {{ public int Value; }} }}\n");
+        _pendingSmokeSession = new SessionState
+        {
+            SmokeEntities = _app.World.Count,
+            SmokeType = $"YetiEditorSmoke.ReloadMarker{stamp}",
+            SmokeFile = file,
+        };
+        _log.Add($"Smoke: added {_pendingSmokeSession.SmokeType} in {file}; rebuilding.");
+        StartReload();
+    }
+
+    /// <summary>--smoke-reload-check (after the reload): the new type is in the game and the ECS, and the world came back.</summary>
+    private void SmokeReloadCheck()
+    {
+        var s = _session;
+        if (s?.SmokeType == null) { SmokeDone(false, "no reload session"); return; }
+        try
+        {
+            if (s.SmokeFile != null) File.Delete(s.SmokeFile); // undo the edit (the loaded game keeps the type)
+            var type = _game.GetType(s.SmokeType);
+            if (type == null) { SmokeDone(false, $"{s.SmokeType} isn't in the reloaded game assembly"); return; }
+            var count = _app.World.Count;
+            var probe = _app.World.CreateEntity();
+            typeof(Entity).GetMethod(nameof(Entity.Add))!.MakeGenericMethod(type).Invoke(probe, [Activator.CreateInstance(type)]);
+            probe.Delete();
+            if (count != s.SmokeEntities) { SmokeDone(false, $"the world had {s.SmokeEntities} entities before the reload and {count} after"); return; }
+            SmokeDone(true, $"{s.SmokeType} is registered and the world ({count} entities), scene '{_state.ScenePath}' and camera came back");
+        }
+        catch (Exception e)
+        {
+            SmokeDone(false, (e is TargetInvocationException { InnerException: { } inner } ? inner : e).Message);
+        }
+    }
+
+    private void SmokeDone(bool pass, string what)
+    {
+        _log.Add($"SMOKE {(pass ? "PASS" : "FAIL")}: {what}", pass ? OutputKind.Info : OutputKind.Error);
+        _processes.StopAll();
+        Environment.ExitCode = pass ? 0 : 1;
+        _smokeStage = 99;
+        _app.RequestExit();
+    }
+}

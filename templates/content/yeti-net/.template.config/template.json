@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Yeti contributors",
+  "classifications": [
+    "Game",
+    "Yeti",
+    "2D",
+    "Multiplayer"
+  ],
+  "identity": "Yeti.Templates.NetworkedGame",
+  "name": "Yeti Networked Game",
+  "description": "A networked Yeti game: dedicated server (server-authoritative, no prediction), client, gameplay library and a starter scene.",
+  "shortName": "yeti-net",
+  "sourceName": "YetiGame",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "solution"
+  },
+  "symbols": {
+    "YetiVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "0.1.0-preview.1",
+      "replaces": "YETI_VERSION",
+      "description": "The Yeti NuGet package version the projects reference."
+    },
+    "YetiSource": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "",
+      "replaces": "YETI_SOURCE",
+      "description": "Engine development: the src folder of a Yeti checkout. When set, the projects use project references to it instead of packages."
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "exclude": [
+            "**/bin/**",
+            "**/obj/**",
+            ".yeti/**"
+          ]
+        }
+      ]
+    }
+  ]
+}

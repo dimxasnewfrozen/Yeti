@@ -7,6 +7,7 @@
     <Project Path="src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
     <Project Path="src/Yeti.Net/Yeti.Net.csproj" />
     <Project Path="src/Yeti.Tiled/Yeti.Tiled.csproj" />
+    <Project Path="src/Yeti.EditorApp/Yeti.EditorApp.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Bounce.Shared/Bounce.Shared.csproj" />
@@ -22,6 +23,9 @@
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Yeti.Benchmarks/Yeti.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/templates/">
+    <Project Path="templates/Yeti.Templates.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Yeti.Editor.Checks/Yeti.Editor.Checks.csproj" />

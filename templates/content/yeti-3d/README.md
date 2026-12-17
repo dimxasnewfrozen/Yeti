@@ -1,0 +1,29 @@
+# YetiGame
+
+A 3D game made with [Yeti](https://github.com/dimxasnewfrozen/Yeti), from the `yeti-3d` template.
+
+| Project | What |
+|---|---|
+| `YetiGame.Shared` | Gameplay: components, systems and `YetiGamePlugin`. Headless, so the server runs it too. |
+| `YetiGame.Client` | The windowed game. Debug builds include the in-game editor (F2) and stats overlay (F1). |
+| `YetiGame.Server` | The same gameplay without a window (`--ticks N` exits after N fixed ticks). |
+| `assets/` | Scenes and other assets. `main.scene.json` is the first scene. |
+| `yeti.project.json` | Tells the Yeti editor which project and plugin to load. |
+
+## Run
+```sh
+dotnet run --project YetiGame.Client                # the game
+dotnet run --project YetiGame.Client -- --editor    # start in the in-game editor (Debug)
+dotnet run --project YetiGame.Server -- --ticks 300 # headless
+```
+Or open the folder in the Yeti editor (`YetiEditor`): it builds `YetiGame.Shared`, loads `YetiGamePlugin`, and edits
+`assets/main.scene.json` in place. After changing code, press **Ctrl+R** (Rebuild & Reload); the world is kept.
+
+## Engine packages
+`Directory.Build.props` sets the Yeti package version (`YetiVersion`). To work against a Yeti checkout instead, set
+`YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference.
+
+## Next steps
+- Select the cube in the editor and change `Spin.Speed` or `Spin.Axis`; press Play to see it.
+- For physics add `<YetiReference Include="Yeti.Physics3D" />` to `YetiGame.Shared` and `app.AddPlugin<Yeti.Physics3D.Physics3DPlugin>()`
+  to `YetiGamePlugin`, then give entities `RigidBody3D` and `Collider3D`.

@@ -1,0 +1,48 @@
+# Yeti project templates
+
+The `dotnet new` templates for Yeti games: `yeti-2d`, `yeti-3d` and `yeti-net`. The Yeti editor's hub uses these same
+templates. They are examples (AGENTS.md rule 10): the engine assumes nothing about them.
+
+## Use
+```sh
+dotnet new install templates/content                  # from this repo (or: dotnet new install Yeti.Templates::<version>)
+dotnet new yeti-2d -n MyGame                          # references the Yeti NuGet packages (--YetiVersion, default 0.1.0-preview.1)
+dotnet new yeti-3d -n MyGame --YetiSource <repo>/src  # engine development: project references to a Yeti checkout
+dotnet build MyGame/MyGame.slnx
+```
+To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Yeti.Templates.<version>.nupkg` to
+`artifacts/packages`. The pack is content only; nothing in `content/` is compiled by the repo build.
+
+## Layout of a generated game
+| Path | What |
+|---|---|
+| `<Name>.Shared` | Gameplay: components, systems, the game plugin (`<Name>Plugin`) and an example system. Headless (Core, plus Physics2D or Net), so the server runs it and the editor loads it. |
+| `<Name>.Client` | The windowed game; Debug builds add the in-game editor (F2). `--smoke <s>` writes a screenshot and exits. |
+| `<Name>.Server` | Headless. `--ticks N`; the networked one also takes `--port P`. |
+| `assets/main.scene.json` | The starter scene. The client and server copy `assets/` to their output; the editor edits it in place. |
+| `yeti.project.json` | What the Yeti editor opens: gameplay project, plugin type, assets, startup scene, client and server projects. |
+| `Directory.Build.props/.targets` | `YetiVersion` / `YetiSource`, and the `<YetiReference Include="Yeti.X" />` items that become package or project references. |
+| `<Name>.slnx`, `.gitignore`, `README.md` | Solution, ignores (`bin/`, `obj/`, `.yeti/` editor state), and how to run. |
+
+## The templates
+- **yeti-2d:** a `Camera2D`; a ground with a static `Collider2D`; a ball with a dynamic body. The example component is
+  `Jumper`, and `JumpSystem` makes the ball jump on Space or the gamepad's A button.
+- **yeti-3d:** a `Camera3D`, a `DirectionalLight`, a ground plane and a cube. The example component is `Spin`, which
+  `SpinSystem` uses to turn the cube.
+- **yeti-net:** a Bounce-like arena, server-authoritative with prediction off:
+  - **Server:** loads the scene, gives each client a ball that it steers with `PlayerInput`, and replicates
+    `Transform2D` and `Ball`.
+  - **Client:** sends its input and draws what it receives (`--connect host[:port]`).
+  - **Editor:** Play runs the scene offline with `<Name>Plugin`.
+
+## Parameters
+- `--YetiVersion <v>`: the package version (`YetiVersion` in `Directory.Build.props`).
+- `--YetiSource <path>`: a Yeti `src` folder. When set, the projects use project references instead of packages. Edit it
+  later in `Directory.Build.props` to switch.
+
+## Changing a template
+Edit the files under `content/<id>/`. `YetiGame` is the name placeholder (`sourceName`), and `YETI_VERSION` and
+`YETI_SOURCE` are the parameters. To check a change:
+1. `dotnet new install templates/content --force`
+2. Create a game in a folder outside the repo.
+3. Build that game and run its client with `--smoke 2`.

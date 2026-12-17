@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="YetiGame.Shared/YetiGame.Shared.csproj" />
+  <Project Path="YetiGame.Client/YetiGame.Client.csproj" />
+  <Project Path="YetiGame.Server/YetiGame.Server.csproj" />
+</Solution>

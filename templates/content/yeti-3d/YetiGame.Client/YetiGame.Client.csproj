@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windowed game. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../YetiGame.Shared/YetiGame.Shared.csproj" />
+    <YetiReference Include="Yeti.Client" />
+    <!-- The in-game editor (F2) and debug overlay (F1): Debug builds only. -->
+    <YetiReference Include="Yeti.Editor" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
