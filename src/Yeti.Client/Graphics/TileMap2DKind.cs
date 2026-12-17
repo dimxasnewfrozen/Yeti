@@ -17,7 +17,8 @@ namespace Yeti.Graphics;
 /// A layer's draw order is the entity's <see cref="DrawOrder"/> with <see cref="TileMapLayer.ZIndex"/> added to its
 /// order; at equal order, layers keep list order (the batch key holds entity and layer index) and draw beneath other
 /// kinds. The entity's position and scale apply, its rotation doesn't. The tileset image loads on first draw and stays
-/// referenced until shutdown.
+/// referenced until shutdown, or until its tileset names another image (then the old one is released, unless another
+/// tileset still uses it).
 /// </remarks>
 internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
 {
@@ -30,12 +31,15 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         public Vector2 Scale;
         public Vector2 Cell;
         public RlColor Tint;
+        public bool Animated;
     }
 
     private App _app = null!;
     private Textures _textures = null!;
     private DataAssets? _data;
     private readonly Dictionary<string, int> _images = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, string> _setImages = new(); // tileset asset id -> the image it drew from
+    private readonly Dictionary<TileSet, (TileSetTile[] Tiles, bool Animated)> _animated = new(ReferenceEqualityComparer.Instance);
     private Query<RenderMatrix, TileMap2D> _plain = null!;
     private Query<RenderMatrix, TileMap2D, DrawOrder> _ordered = null!;
 
@@ -74,8 +78,10 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         if (layers == null || layers.Length == 0) return;
         if (!_data!.TryGet(map.TileSet, out var set) || set == null || set.Image.Length == 0) return;
         if (!map.TryGetCellSize(set, out var cell)) return;
+        TrackImage(map.TileSet.Id, set.Image);
         var textureId = Texture(set.Image);
         if (textureId == 0) return;
+        var animated = HasAnimation(set);
 
         // Position and scale only, as for Tiled layers: rotation isn't supported.
         var position = new Vector2(m.M41, m.M42);
@@ -98,10 +104,35 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
                 Scale = scale,
                 Cell = cell,
                 Tint = new RlColor((byte)255, (byte)255, (byte)255, alpha),
+                Animated = animated,
             });
             var layerOrder = layer.ZIndex == 0 ? order : order with { Order = order.Order + layer.ZIndex };
             queue.Add(Id, payload, layerOrder, (uint)(((entityId & 0xFFF) << 8) | (l & 0xFF)), min, max);
         }
+    }
+
+    /// <summary>Whether some tile of <paramref name="set"/> has animation frames (cached per tile array).</summary>
+    private bool HasAnimation(TileSet set)
+    {
+        if (_animated.TryGetValue(set, out var known) && ReferenceEquals(known.Tiles, set.Tiles)) return known.Animated;
+        var animated = false;
+        foreach (var tile in set.Tiles)
+            if (tile.Animation is { Length: > 0 }) { animated = true; break; }
+        if (_animated.Count > 64) _animated.Clear(); // reloaded sets are new objects: don't keep old ones forever
+        _animated[set] = (set.Tiles, animated);
+        return animated;
+    }
+
+    /// <summary>Releases a tileset's previous image when it now names another one and no other tileset uses it.</summary>
+    private void TrackImage(int setId, string image)
+    {
+        if (_setImages.TryGetValue(setId, out var old) && string.Equals(old, image, StringComparison.Ordinal)) return;
+        _setImages[setId] = image;
+        if (old == null) return;
+        foreach (var other in _setImages.Values)
+            if (string.Equals(other, old, StringComparison.Ordinal)) return;
+        if (_images.Remove(old, out var id) && id > 0 && _textures.Assets.GetState(id) != LoadState.NotLoaded)
+            _textures.Assets.Release(id);
     }
 
     /// <summary>The texture id for a tileset image, loaded (and referenced) on first use; 0 if it can't be.</summary>
@@ -152,7 +183,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
 
         var columns = set.ColumnsFor(texture.Width);
         var count = set.CountFor(texture.Width, texture.Height);
-        var animated = set.Tiles.Length > 0;
+        var animated = item.Animated;
         var cells = grid.Cells;
         for (var y = y0; y <= y1; y++)
         {
@@ -195,5 +226,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         foreach (var id in _images.Values)
             if (id > 0 && _textures.Assets.GetState(id) != LoadState.NotLoaded) _textures.Assets.Release(id);
         _images.Clear();
+        _setImages.Clear();
+        _animated.Clear();
     }
 }
