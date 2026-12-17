@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 
 namespace Yeti.Net;
 
@@ -55,6 +55,12 @@ public sealed class ServerInputs<TCommand> where TCommand : unmanaged
 
     internal ServerInputs() { }
 
+    /// <summary>Host mode: the local player's connection; its command is <see cref="LocalInput"/>'s current one.</summary>
+    internal ConnectionId Local;
+
+    /// <summary>Host mode: the app's own outgoing command, read live for <see cref="Local"/>.</summary>
+    internal NetInput<TCommand>? LocalInput;
+
     /// <summary>Commands kept waiting at most after advancing; older ones are skipped. Default 2; 0 or more.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Set to a negative value.</exception>
     public int MaxBuffered
@@ -71,10 +77,16 @@ public sealed class ServerInputs<TCommand> where TCommand : unmanaged
 
     /// <summary>
     /// The command <paramref name="connection"/> applies on the current fixed tick. False if it hasn't sent any yet
-    /// (or isn't connected); <paramref name="command"/> is then default.
+    /// (or isn't connected); <paramref name="command"/> is then default. For a host's local player
+    /// (<see cref="NetServer.LocalConnection"/>) it is the app's own <see cref="NetInput{TCommand}.Current"/>, live.
     /// </summary>
     public bool TryGet(ConnectionId connection, out TCommand command)
     {
+        if (LocalInput != null && connection == Local && connection.IsClient)
+        {
+            command = LocalInput.Current;
+            return true;
+        }
         if (_queues.TryGetValue(connection.Value, out var q) && q.HasCurrent)
         {
             command = q.Current;
@@ -100,6 +112,10 @@ public sealed class ServerInputs<TCommand> where TCommand : unmanaged
     public bool IsRepeated(ConnectionId connection) =>
         _queues.TryGetValue(connection.Value, out var q) && q.Repeated;
 
+    /// <summary>The client tick of <paramref name="connection"/>'s current command; 0 before its first.</summary>
+    internal uint AppliedTick(ConnectionId connection) =>
+        _queues.TryGetValue(connection.Value, out var q) && q.HasCurrent ? q.CurrentTick : 0;
+
     internal InputQueue<TCommand> GetQueue(ConnectionId connection)
     {
         if (!_queues.TryGetValue(connection.Value, out var q))
@@ -121,11 +137,13 @@ internal sealed class InputQueue<T> where T : unmanaged
 {
     private const int Capacity = 64;
     private readonly T[] _commands = new T[Capacity];
+    private readonly uint[] _ticks = new uint[Capacity];
     private int _head;
     private int _count;
     private uint _lastQueuedTick;
 
     public T Current;
+    public uint CurrentTick;
     public bool HasCurrent;
     public bool Repeated;
 
@@ -139,6 +157,7 @@ internal sealed class InputQueue<T> where T : unmanaged
             _count--;
         }
         _commands[(_head + _count) % Capacity] = command;
+        _ticks[(_head + _count) % Capacity] = tick;
         _count++;
     }
 
@@ -163,6 +182,7 @@ internal sealed class InputQueue<T> where T : unmanaged
     private void Pop()
     {
         Current = _commands[_head];
+        CurrentTick = _ticks[_head];
         _head = (_head + 1) % Capacity;
         _count--;
     }
@@ -182,16 +202,35 @@ internal abstract class InputType
 
     public abstract void Advance();
     public abstract void Remove(ConnectionId connection);
+
+    /// <summary>Host mode: which connection is the local player (<see cref="ConnectionId.None"/> for none).</summary>
+    public abstract void SetLocal(ConnectionId connection);
+
+    /// <summary>Server: the client tick of <paramref name="connection"/>'s command applied this tick (0 = none yet).</summary>
+    public abstract uint AppliedTick(ConnectionId connection);
+
+    /// <summary>Client: whether the command sent for <paramref name="tick"/> is still recorded.</summary>
+    public abstract bool HasTick(uint tick);
+
+    /// <summary>Client replay: remembers <c>Current</c> before a replay.</summary>
+    public abstract void BeginReplay();
+
+    /// <summary>Client replay: makes the command recorded for <paramref name="tick"/> current; false if it isn't kept.</summary>
+    public abstract bool ReplayTick(uint tick);
+
+    /// <summary>Client replay: puts back the <c>Current</c> remembered by <see cref="BeginReplay"/>.</summary>
+    public abstract void EndReplay();
     public abstract long Repeats { get; }
     public abstract long Skips { get; }
 }
 
-internal sealed class InputType<T> : InputType where T : unmanaged
+/// <param name="history">Commands recorded (client: <see cref="NetClientConfig.PredictionHistory"/>), at least the redundancy.</param>
+internal sealed class InputType<T>(int history) : InputType where T : unmanaged
 {
-    private const int History = 16;
-    private readonly T[] _history = new T[History];
-    private uint _newestTick;
-    private int _stored;
+    private readonly uint History = (uint)history;
+    private readonly T[] _history = new T[history];
+    private readonly uint[] _historyTicks = new uint[history];
+    private T _saved;
 
     public NetInput<T>? Client;
     public ServerInputs<T>? Server;
@@ -201,11 +240,11 @@ internal sealed class InputType<T> : InputType where T : unmanaged
     public override void WritePacket(uint tick, ByteBuffer buffer, int redundancy)
     {
         _history[tick % History] = Client!.Current;
-        _newestTick = tick;
-        _stored = Math.Min(_stored + 1, History);
+        _historyTicks[tick % History] = tick;
         Client.LastSentTick = tick;
 
-        var n = Math.Min(Math.Min(redundancy, _stored), (int)tick);
+        var n = 0;
+        while (n < redundancy && n < tick && _historyTicks[(tick - (uint)n) % History] == tick - (uint)n) n++;
         var w = new NetWriter(buffer);
         w.Write(Wire.Input);
         w.Write(Index);
@@ -227,9 +266,41 @@ internal sealed class InputType<T> : InputType where T : unmanaged
         }
     }
 
+    public bool TryGetCommand(Entity entity, out T command)
+    {
+        if (Server != null) return Server.TryGet(entity, out command);
+        if (Client != null && entity.IsAlive && entity.HasTag<LocallyOwned>())
+        {
+            command = Client.Current;
+            return true;
+        }
+        command = default;
+        return false;
+    }
+
     public override void Advance() => Server!.Advance();
 
     public override void Remove(ConnectionId connection) => Server!.Remove(connection);
+
+    public override void SetLocal(ConnectionId connection)
+    {
+        if (Server != null) Server.Local = connection;
+    }
+
+    public override uint AppliedTick(ConnectionId connection) => Server?.AppliedTick(connection) ?? 0;
+
+    public override bool HasTick(uint tick) => _historyTicks[tick % History] == tick;
+
+    public override void BeginReplay() => _saved = Client!.Current;
+
+    public override bool ReplayTick(uint tick)
+    {
+        if (_historyTicks[tick % History] != tick) return false;
+        Client!.Current = _history[tick % History];
+        return true;
+    }
+
+    public override void EndReplay() => Client!.Current = _saved;
 
     public override long Repeats => Server?.Repeats ?? 0;
 

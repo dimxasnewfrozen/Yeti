@@ -1,4 +1,4 @@
-﻿using Yeti.Systems;
+using Yeti.Systems;
 
 namespace Yeti.Net;
 
@@ -11,7 +11,12 @@ namespace Yeti.Net;
 /// <remarks>
 /// The server starts listening on the first frame, so messages registered while building the app (in any plugin's
 /// Build, before or after this one) are included. On app shutdown connected clients are told the server shut down
-/// and the socket closes. An app can't be both server and client.
+/// and the socket closes. For an app that is the server and also plays (a listen server, "host mode"), set
+/// <see cref="NetServerConfig.LocalPlayer"/>: the local player joins as a client with no socket, and the plugin also
+/// tags the entities it owns <see cref="LocallyOwned"/> in <see cref="Phase.PreUpdate"/> (at
+/// <see cref="SystemOrder.Final"/>), after every fixed step (<see cref="Phase.FixedUpdate"/> at
+/// <see cref="SystemOrder.Final"/>) and in <see cref="Phase.PostUpdate"/> (at <see cref="SystemOrder.Engine"/>). Don't
+/// add <see cref="NetClientPlugin"/> to the same app: both would own the one world.
 /// </remarks>
 public sealed class NetServerPlugin : IPlugin
 {
@@ -31,7 +36,8 @@ public sealed class NetServerPlugin : IPlugin
     public void Build(App app)
     {
         if (app.Resources.Contains<NetEndpoint>())
-            throw new InvalidOperationException("The app already has a network endpoint; an app is either a server or a client.");
+            throw new InvalidOperationException(
+                "The app already has a network endpoint. An app is a server or a client; for a server that also plays (a listen server), set NetServerConfig.LocalPlayer instead of adding NetClientPlugin.");
         var server = new NetServer(app, _config);
         app.Resources.Insert(server);
         app.Resources.Insert<NetEndpoint>(server);
@@ -40,6 +46,15 @@ public sealed class NetServerPlugin : IPlugin
         app.AddSystem(Phase.FixedUpdate, new ActionSystem(server.AdvanceInputs), SystemOrder.Engine);
         app.AddSystem(Phase.PostUpdate, new ActionSystem(server.SendSnapshots), SystemOrder.Final - 100);
         app.AddSystem(Phase.PostUpdate, new NetSendSystem(server), SystemOrder.Final);
+        if (_config.LocalPlayer)
+        {
+            // Ownership changes made by gameplay in PreUpdate (spawning players) show in this frame's fixed steps;
+            // later ones before rendering.
+            app.AddSystem(Phase.PreUpdate, new ActionSystem(server.TagLocalOwnership), SystemOrder.Final);
+            // After each fixed step's gameplay, so entities a step spawns are tagged for the next step of this frame.
+            app.AddSystem(Phase.FixedUpdate, new ActionSystem(server.TagLocalOwnership), SystemOrder.Final);
+            app.AddSystem(Phase.PostUpdate, new ActionSystem(server.TagLocalOwnership), SystemOrder.Engine);
+        }
         app.OnShutdown(_ => server.Shutdown());
     }
 }
@@ -53,7 +68,8 @@ public sealed class NetServerPlugin : IPlugin
 /// <remarks>
 /// With <see cref="NetClientConfig.Address"/> set, the client connects on the first frame; otherwise call
 /// <see cref="NetClient.Connect(string, int)"/>. On app shutdown the client disconnects politely, so the server sees
-/// <see cref="DisconnectCause.Remote"/> at once instead of a timeout. An app can't be both server and client.
+/// <see cref="DisconnectCause.Remote"/> at once instead of a timeout. An app is a server or a client; for a server
+/// that also plays, see <see cref="NetServerConfig.LocalPlayer"/>.
 /// </remarks>
 public sealed class NetClientPlugin : IPlugin
 {
@@ -73,7 +89,8 @@ public sealed class NetClientPlugin : IPlugin
     public void Build(App app)
     {
         if (app.Resources.Contains<NetEndpoint>())
-            throw new InvalidOperationException("The app already has a network endpoint; an app is either a server or a client.");
+            throw new InvalidOperationException(
+                "The app already has a network endpoint. An app is a server or a client; for a server that also plays (a listen server), set NetServerConfig.LocalPlayer on the server instead of adding NetClientPlugin.");
         var client = new NetClient(app, _config);
         app.Resources.Insert(client);
         app.Resources.Insert<NetEndpoint>(client);
@@ -81,6 +98,7 @@ public sealed class NetClientPlugin : IPlugin
         app.AddSystem(Phase.First, new NetReceiveSystem(client), SystemOrder.Engine);
         app.AddSystem(Phase.PreUpdate, new ActionSystem(client.ApplySnapshots), SystemOrder.Engine);
         app.AddSystem(Phase.FixedUpdate, new ActionSystem(client.SendInputs), SystemOrder.Final);
+        app.AddSystem(Phase.PostUpdate, new ActionSystem(client.SmoothCorrections), SystemOrder.Engine + 1); // after propagation
         app.AddSystem(Phase.PostUpdate, new NetSendSystem(client), SystemOrder.Final);
         app.OnShutdown(_ => client.Shutdown());
     }

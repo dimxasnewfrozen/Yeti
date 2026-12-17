@@ -5,7 +5,7 @@ namespace Yeti.Net;
 /// <summary>
 /// Marks a server entity for replication (D-023). On the next snapshot the server gives it a <see cref="NetId"/>
 /// and clients create a mirror entity with its replicated components (those opted in with
-/// <see cref="NetEndpoint.Replicate{T}"/>, plus <see cref="NetOwner"/> and the parent link). Remove the tag or
+/// <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>, plus <see cref="NetOwner"/> and the parent link). Remove the tag or
 /// delete the entity to despawn it on clients. Only meaningful on the server.
 /// </summary>
 public struct Replicated : ITag;
@@ -45,6 +45,34 @@ public struct NetOwner : IComponent
 /// </summary>
 [Transient]
 public struct LocallyOwned : ITag;
+
+/// <summary>
+/// Client-side prediction for a mirror entity (normally the player's own, <see cref="LocallyOwned"/>): instead of
+/// showing the server's state a round trip late, the client simulates the entity itself every fixed tick with its own
+/// input commands, using the systems added with <see cref="NetEndpoint.AddPredictedSystem"/>. Add it on the client, or
+/// set <see cref="NetClientConfig.PredictOwned"/> to have every owned mirror tagged automatically.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The client records its input commands and the entity's replicated components after every fixed tick. Each
+/// snapshot says which of the client's commands the server had applied; the client compares the server's state with
+/// its own record of that tick. If any replicated field differs by more than
+/// <see cref="NetClientConfig.PredictionTolerance"/> (plus its quantization step), it <b>reconciles</b>: every
+/// predicted entity is rewound to the server's state (or its own record) at that tick, and the commands after it are
+/// replayed through the predicted systems, all in one frame. The jump in position is hidden by a visual offset that
+/// fades out over <see cref="NetClientConfig.PredictionSmoothing"/>; it is applied to <c>RenderMatrix</c> only,
+/// so <c>Transform2D</c>/<c>Transform3D</c> and <c>WorldMatrix</c> keep the simulated state.
+/// </para>
+/// <para>
+/// Predicted entities are not interpolated: the client turns on render interpolation for them
+/// (<c>EnableInterpolation</c>) and they move with the fixed step. While the tag is on, snapshots don't write the
+/// entity's replicated components directly; only a reconciliation does. <b>Limits:</b> only predicted entities are
+/// re-simulated (others, and physics bodies, aren't rewound unless the game handles it), only the position is
+/// smoothed (rotations snap), and replay reaches back at most <see cref="NetClientConfig.PredictionHistory"/> ticks.
+/// </para>
+/// </remarks>
+[Transient]
+public struct Predicted : ITag;
 
 /// <summary>Traffic statistics of a <see cref="NetServer"/> or <see cref="NetClient"/>, updated once per second.</summary>
 /// <remarks>Byte counts are UDP payloads as LiteNetLib sends them (headers, acks and resends included).</remarks>
@@ -90,6 +118,12 @@ public sealed class NetStats
     /// clients. Client: 0.
     /// </summary>
     public double InputSkipsPerSecond { get; internal set; }
+
+    /// <summary>
+    /// Client only: reconciliations per second, i.e. snapshots whose state for a <see cref="Predicted"/> entity
+    /// disagreed with the prediction, so the client rewound and replayed. Near 0 when prediction matches the server.
+    /// </summary>
+    public double PredictionCorrectionsPerSecond { get; internal set; }
 
     /// <summary>Client only: frames per second rendered by extrapolating past the newest snapshot (snapshots late).</summary>
     public double ExtrapolatedFramesPerSecond { get; internal set; }

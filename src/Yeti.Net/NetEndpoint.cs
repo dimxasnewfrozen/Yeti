@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Yeti.Net;
@@ -35,6 +35,8 @@ public abstract class NetEndpoint
 {
     private protected readonly MessageRegistry Registry = new();
     private protected readonly ByteBuffer SendBuffer = new();
+    private readonly ByteBuffer _sealBuffer = new();
+    private protected readonly ByteBuffer OpenBuffer = new();
     private protected readonly ILogger Log;
     private protected readonly App App;
     private protected readonly double FixedHz;
@@ -45,8 +47,8 @@ public abstract class NetEndpoint
     private readonly long _clockStart = Stopwatch.GetTimestamp();
     private double _statsAt = -1;
     private long _bytesIn, _bytesOut, _packetsIn, _packetsOut;
-    private protected long SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal;
-    private long _lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated;
+    private protected long SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal, CorrectionTotal;
+    private long _lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated, _lastCorrections;
     private readonly List<NetDisconnectedEvent> _pendingDisconnects = new();
 
     private protected NetEndpoint(App app, ILogger log)
@@ -90,11 +92,44 @@ public abstract class NetEndpoint
     /// nullables and plain structs of these). <c>Entity</c> fields travel as <see cref="NetId"/>s (the null entity if
     /// the target isn't replicated); asset handles travel as their path, sent once per client. Replicated
     /// <c>Transform2D</c>/<c>Transform3D</c> are interpolated on clients (see <see cref="NetClient"/>). Call it on
-    /// both sides, in the same order as each other; the list is part of the handshake. Up to 62 types.
+    /// both sides, in the same order as each other and with the same precision; the list is part of the handshake.
+    /// Up to 62 types.
     /// </summary>
+    /// <param name="precision">How precisely float fields travel (<see cref="NetPrecision"/>); null or
+    /// <see cref="NetPrecision.Exact"/> sends them unchanged. Whatever the precision, a changed component is sent as
+    /// a per-field delta against the client's last acknowledged state.</param>
     /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
     /// <exception cref="NotSupportedException">A field has a type replication can't encode; the message names it.</exception>
-    public void Replicate<T>() where T : struct, IComponent
+    /// <exception cref="ArgumentException"><see cref="NetPrecision.Fields"/> names a field <typeparamref name="T"/> doesn't replicate.</exception>
+    public void Replicate<T>(NetPrecision? precision = null) where T : struct, IComponent
+    {
+        EnsureCanReplicate<T>();
+        Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
+        ReplicatedTypes.Add(new ReplicatedType<T>(precision ?? NetPrecision.Exact) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
+    }
+
+    /// <summary>
+    /// Opts component type <typeparamref name="T"/> into replication with a game-supplied serializer, for components
+    /// the field-based codec can't express (collections, unions, bit-packed or versioned data). Otherwise like
+    /// <see cref="Replicate{T}(NetPrecision)"/>: same order on both sides, part of the handshake.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="write"/> must be <b>canonical</b>: equal values always produce equal bytes, because the server
+    /// detects changes (and the client checks predictions) by comparing bytes. A changed component is sent whole, not
+    /// as a per-field delta. <paramref name="read"/> must consume exactly what <paramref name="write"/> wrote, and
+    /// replaces the whole component. Custom-coded <c>Transform2D</c>/<c>Transform3D</c> are still interpolated. Entity
+    /// references and asset handles aren't translated: send your own ids.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
+    public void Replicate<T>(NetComponentWriter<T> write, NetComponentReader<T> read) where T : struct, IComponent
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        ArgumentNullException.ThrowIfNull(read);
+        EnsureCanReplicate<T>();
+        ReplicatedTypes.Add(new ReplicatedType<T>(write, read) { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
+    }
+
+    private void EnsureCanReplicate<T>()
     {
         EnsureNotLocked(typeof(T));
         if (typeof(T) == typeof(NetId) || typeof(T) == typeof(NetOwner))
@@ -103,14 +138,14 @@ public abstract class NetEndpoint
             if (t.Type == typeof(T)) throw new InvalidOperationException($"{typeof(T).Name} is already replicated.");
         if (ReplicatedTypes.Count >= SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot)
             throw new InvalidOperationException($"At most {SnapshotState.MaxSlots - SnapshotState.FirstTypeSlot} component types can be replicated.");
-        Yeti.Scenes.SceneSchema.GetStruct(typeof(T)); // throws NotSupportedException naming an unsupported field
-        ReplicatedTypes.Add(new ReplicatedType<T> { Slot = SnapshotState.FirstTypeSlot + ReplicatedTypes.Count });
     }
 
     /// <summary>
     /// Registers an input command type. On the client this adds the <see cref="NetInput{TCommand}"/> resource (write
     /// each fixed tick's command into it); on the server, <see cref="ServerInputs{TCommand}"/> (read each client's
-    /// command for the tick being simulated). Call it on both sides, in the same order; it is part of the handshake.
+    /// command for the tick being simulated); a server in host mode (<see cref="NetServerConfig.LocalPlayer"/>) gets
+    /// both, and its local player's command is <see cref="NetInput{TCommand}.Current"/>. Call it on both sides, in the
+    /// same order; it is part of the handshake.
     /// </summary>
     /// <exception cref="InvalidOperationException">Already registered, too many types, or the network has started.</exception>
     public void RegisterInput<TCommand>() where TCommand : unmanaged
@@ -119,11 +154,95 @@ public abstract class NetEndpoint
         foreach (var t in InputTypes)
             if (t is InputType<TCommand>) throw new InvalidOperationException($"{typeof(TCommand).Name} is already registered as an input.");
         if (InputTypes.Count >= byte.MaxValue) throw new InvalidOperationException("Too many input types.");
-        var type = new InputType<TCommand> { Index = (byte)InputTypes.Count };
+        var type = new InputType<TCommand>(InputHistoryTicks) { Index = (byte)InputTypes.Count };
         if (IsServer) type.Server = App.Resources.Insert(new ServerInputs<TCommand>());
-        else type.Client = App.Resources.Insert(new NetInput<TCommand>());
+        if (!IsServer || HasLocalPlayer) type.Client = App.Resources.Insert(new NetInput<TCommand>());
+        if (type.Server != null) type.Server.LocalInput = type.Client;
         InputTypes.Add(type);
     }
+
+    /// <summary>
+    /// The input command of type <typeparamref name="TCommand"/> that drives <paramref name="entity"/> on the fixed
+    /// tick being simulated, so gameplay shared by server and client reads input the same way on both sides. On the
+    /// server it is <see cref="ServerInputs{TCommand}.TryGet(Entity, out TCommand)"/> (the command of the entity's
+    /// <see cref="NetOwner"/>). On a client it is this client's own command, <see cref="NetInput{TCommand}.Current"/>,
+    /// for entities it owns (<see cref="LocallyOwned"/>), including the recorded past commands while prediction
+    /// replays ticks; false for any other entity.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TCommand"/> isn't a registered input.</exception>
+    public bool TryGetCommand<TCommand>(Entity entity, out TCommand command) where TCommand : unmanaged
+    {
+        foreach (var t in InputTypes)
+            if (t is InputType<TCommand> typed)
+                return typed.TryGetCommand(entity, out command);
+        throw new InvalidOperationException($"{typeof(TCommand).Name} isn't a registered input; call RegisterInput<{typeof(TCommand).Name}>() first.");
+    }
+
+    /// <summary>
+    /// Adds a <see cref="Phase.FixedUpdate"/> gameplay system that client-side prediction re-runs (see
+    /// <see cref="Predicted"/>). On the server it is an ordinary fixed system. On a client its query is restricted
+    /// to entities tagged <see cref="Predicted"/>, and the system runs
+    /// every fixed tick and again for each tick replayed after a correction. Call it from shared code on both sides.
+    /// </summary>
+    /// <remarks>
+    /// Systems added this way should touch only the predicted entities' own components (other entities aren't rewound,
+    /// so changing them would apply twice on a replay), read input through <see cref="TryGetCommand{TCommand}"/>,
+    /// and use <see cref="GameSystem"/>'s <c>Delta</c>. Replays run the systems in their fixed-update order; skip side
+    /// effects such as sounds and particles while <see cref="IsReplaying"/>.
+    /// </remarks>
+    /// <param name="system">A <see cref="QuerySystem{T1}"/> (any arity), so the client can restrict it to predicted
+    /// entities; it can be added only once.</param>
+    /// <param name="order">Its place in <see cref="Phase.FixedUpdate"/> (<see cref="SystemOrder"/>).</param>
+    /// <exception cref="ArgumentException"><paramref name="system"/> isn't a <c>QuerySystem</c>: a plain
+    /// <see cref="GameSystem"/> can't be restricted to <see cref="Predicted"/> entities, and replaying it would re-run it
+    /// for everything. Add it with <c>App.AddSystem</c> instead, and check <see cref="IsReplaying"/> if needed.</exception>
+    public void AddPredictedSystem(GameSystem system, int order = SystemOrder.Default)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        // Checked before adding, on both sides, so shared code fails the same way on the server and the client.
+        if (!IsQuerySystem(system.GetType()))
+            throw new ArgumentException(
+                $"{system.GetType().Name} can't be a predicted system: only a QuerySystem<...> can be restricted to Predicted entities. Derive it from QuerySystem, or add it with App.AddSystem.",
+                nameof(system));
+        App.AddSystem(Phase.FixedUpdate, system, order);
+        OnPredictedSystemAdded(system);
+    }
+
+    private static bool IsQuerySystem(Type? type)
+    {
+        for (; type != null; type = type.BaseType)
+        {
+            if (!type.IsGenericType) continue;
+            var definition = type.GetGenericTypeDefinition();
+            if (definition == typeof(QuerySystem<>) || definition == typeof(QuerySystem<,>)
+                || definition == typeof(QuerySystem<,,>) || definition == typeof(QuerySystem<,,,>))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// True while a client re-simulates past ticks after a prediction correction: the systems added with
+    /// <see cref="AddPredictedSystem"/> then run several times in one frame, once per replayed tick, for ticks whose
+    /// effects were already shown. Predicted systems should skip side effects (sounds, particles, camera shake, events
+    /// to other systems) while it is true, and do only the simulation. Always false on a server.
+    /// </summary>
+    public bool IsReplaying { get; internal set; }
+
+    /// <summary>
+    /// While <see cref="IsReplaying"/>: the client tick (<see cref="Time.FixedTick"/> when it was first simulated) being
+    /// re-simulated; <see cref="Time.FixedTick"/> itself doesn't change during a replay. 0 otherwise.
+    /// </summary>
+    public long ReplayTick { get; internal set; }
+
+    /// <summary>A server in host mode (<see cref="NetServerConfig.LocalPlayer"/>): its local player writes <see cref="NetInput{TCommand}"/> too.</summary>
+    private protected virtual bool HasLocalPlayer => false;
+
+    /// <summary>Input commands recorded per type: enough for redundancy on a server, the prediction history on a client.</summary>
+    private protected virtual int InputHistoryTicks => 16;
+
+    /// <summary>The client restricts and records predicted systems; the server runs them as they are.</summary>
+    private protected virtual void OnPredictedSystemAdded(GameSystem system) { }
 
     /// <summary>Traffic statistics, updated once per second.</summary>
     public NetStats Stats { get; } = new();
@@ -187,10 +306,11 @@ public abstract class NetEndpoint
         Stats.InputRepeatsPerSecond = (InputRepeatTotal - _lastRepeats) / dt;
         Stats.InputSkipsPerSecond = (InputSkipTotal - _lastSkips) / dt;
         Stats.ExtrapolatedFramesPerSecond = (ExtrapolatedTotal - _lastExtrapolated) / dt;
+        Stats.PredictionCorrectionsPerSecond = (CorrectionTotal - _lastCorrections) / dt;
         Stats.ReplicatedEntities = entities;
         (_bytesIn, _bytesOut, _packetsIn, _packetsOut) = (bytesIn, bytesOut, packetsIn, packetsOut);
-        (_lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated) =
-            (SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal);
+        (_lastSnapshotCount, _lastSnapshotBytes, _lastRepeats, _lastSkips, _lastExtrapolated, _lastCorrections) =
+            (SnapshotCount, SnapshotByteTotal, InputRepeatTotal, InputSkipTotal, ExtrapolatedTotal, CorrectionTotal);
         _statsAt = now;
     }
 
@@ -206,6 +326,43 @@ public abstract class NetEndpoint
 
     /// <summary>Reports a locally initiated disconnect at the start of the next frame.</summary>
     private protected void DeferDisconnectEvent(in NetDisconnectedEvent e) => _pendingDisconnects.Add(e);
+
+    /// <summary>
+    /// Sends one packet over <paramref name="net"/>, sealing it when the session is secured by the engine
+    /// (<paramref name="seal"/>), after checking the size limits with a clear message.
+    /// </summary>
+    private protected void SendPacket(INetTransport net, TransportPeer peer, MessageSeal? seal, ReadOnlySpan<byte> data, Delivery delivery, int maxReliableBytes)
+    {
+        if (delivery > Delivery.ReliableUnordered)
+            throw new ArgumentOutOfRangeException(nameof(delivery), delivery, "Not a Delivery value.");
+        if (delivery is Delivery.Unreliable or Delivery.UnreliableSequenced)
+        {
+            var max = MaxUnreliable(net, peer, seal);
+            if (data.Length > max)
+                throw new InvalidOperationException(
+                    $"Message is {data.Length} bytes, more than the {max} bytes an unreliable packet can carry. Use a reliable delivery for large messages.");
+        }
+        else if (data.Length > maxReliableBytes)
+        {
+            throw new InvalidOperationException(
+                $"Message is {data.Length} bytes, more than MaxReliableMessageBytes ({maxReliableBytes}). Split it, or raise MaxReliableMessageBytes on both the server and the client.");
+        }
+        if (seal != null)
+        {
+            seal.Seal(data, delivery, _sealBuffer);
+            data = _sealBuffer.Span;
+        }
+        net.Send(peer, data, delivery, 0);
+    }
+
+    /// <summary>The largest unreliable payload to <paramref name="peer"/>, after the engine's seal if any.</summary>
+    private protected static int MaxUnreliable(INetTransport net, TransportPeer peer, MessageSeal? seal) =>
+        net.GetMaxUnreliableSize(peer) - (seal != null ? MessageSeal.Overhead : 0);
+
+    /// <summary>The transport factory of a config, or the default <see cref="UdpTransport"/>.</summary>
+    private protected INetTransport CreateTransport(Func<NetTransportSettings, INetTransport>? factory, NetTransportSettings settings) =>
+        (factory ?? (static s => new UdpTransport(s)))(settings with { Clock = () => Now })
+        ?? throw new InvalidOperationException("The transport factory returned null.");
 
     /// <summary>Writes a registered message, header included, into <see cref="SendBuffer"/>.</summary>
     private protected void Serialize<T>(in T message) where T : struct

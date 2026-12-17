@@ -1,4 +1,4 @@
-﻿namespace Yeti.Net;
+namespace Yeti.Net;
 
 /// <summary>Settings for <see cref="NetServerPlugin"/>.</summary>
 public sealed record NetServerConfig
@@ -6,8 +6,23 @@ public sealed record NetServerConfig
     /// <summary>The UDP port to listen on. 0 picks a free port (read it back from <see cref="NetServer.Port"/>).</summary>
     public int Port { get; init; } = 7777;
 
-    /// <summary>The most clients connected at once. Further clients are rejected with "Server is full".</summary>
+    /// <summary>
+    /// The most clients connected at once. Further clients are rejected with "Server is full". In host mode
+    /// (<see cref="LocalPlayer"/>) the local player counts as one of them: a host for 4 players sets 4, and 3 remote
+    /// clients can join.
+    /// </summary>
     public int MaxClients { get; init; } = 16;
+
+    /// <summary>
+    /// The per-address limit on connect requests (D-024), checked before any parsing or cryptography so a flood of
+    /// forged requests stays cheap. Default <see cref="NetConnectRateLimit.Default"/>: 5 a second per address, bursts
+    /// of 10, 4096 addresses tracked. A transport that secures sessions itself (<see cref="INetTransport.SecuresSessions"/>,
+    /// like the default <see cref="UdpTransport"/>, which applies it per source IP in its packet layer when tokens are
+    /// required) gets it through <see cref="NetTransportSettings.ConnectRateLimit"/>; with any other transport the
+    /// server applies it itself, per <see cref="NetConnectRequest.RemoteAddress"/>, before reading the request. Null
+    /// turns the limit off.
+    /// </summary>
+    public NetConnectRateLimit? ConnectRateLimit { get; init; } = NetConnectRateLimit.Default;
 
     /// <summary>
     /// Names the game. A client whose <see cref="NetClientConfig.GameId"/> differs is rejected, so different games
@@ -57,7 +72,9 @@ public sealed record NetServerConfig
 
     /// <summary>
     /// What happens when a user id (from a connect token) connects while already connected. Default
-    /// <see cref="DuplicateUserPolicy.KickOld"/>. Ignored without tokens, where every user id is 0.
+    /// <see cref="DuplicateUserPolicy.KickOld"/>. Also covers the host's local player when it connects with a non-zero
+    /// user id (<see cref="NetServer.ConnectLocal"/>). Remote clients without tokens are anonymous (user id 0) and never
+    /// count as duplicates.
     /// </summary>
     public DuplicateUserPolicy DuplicateUserPolicy { get; init; } = DuplicateUserPolicy.KickOld;
 
@@ -73,6 +90,23 @@ public sealed record NetServerConfig
     /// resent by the transport, so they arrive late; unreliable ones are lost.
     /// </summary>
     public double SimulatePacketLoss { get; init; }
+
+    /// <summary>
+    /// Creates the packet transport (<see cref="INetTransport"/>). Null (the default) uses <see cref="UdpTransport"/>.
+    /// Pass e.g. <c>new LoopbackNetwork().CreateTransport</c> for an in-process server, or a game's own transport
+    /// (a relay, WebSockets). Clients must use a matching transport.
+    /// </summary>
+    public Func<NetTransportSettings, INetTransport>? Transport { get; init; }
+
+    /// <summary>
+    /// Host mode (a listen server): this app is the server and also plays. On the first frame the server connects a
+    /// local player that has no socket (<see cref="NetServer.LocalConnection"/>): it appears in
+    /// <see cref="NetEvents.Connected"/> like any client, owns entities through <see cref="NetOwner"/> (the server tags
+    /// them <see cref="LocallyOwned"/>), and its input commands are the app's own <see cref="NetInput{TCommand}"/>
+    /// values, so shared gameplay (<see cref="NetEndpoint.TryGetCommand{TCommand}"/>) drives it with no latency.
+    /// Remote clients connect as usual. Default false (a dedicated server).
+    /// </summary>
+    public bool LocalPlayer { get; init; }
 }
 
 /// <summary>Settings for <see cref="NetClientPlugin"/>.</summary>
@@ -116,6 +150,34 @@ public sealed record NetClientConfig
     /// </summary>
     public float SnapDistance { get; init; }
 
+    /// <summary>
+    /// Tags every mirror this client owns (<see cref="LocallyOwned"/>) with <see cref="Predicted"/>, so it is
+    /// simulated locally instead of shown a round trip late. Default false.
+    /// </summary>
+    public bool PredictOwned { get; init; }
+
+    /// <summary>
+    /// How far (in each float field, world units for positions) the server's state may differ from the client's
+    /// prediction of the same tick before the client rewinds and replays. Quantized fields add their own step on top.
+    /// Default 0.01; 0 corrects any difference. A component or field can set its own with
+    /// <see cref="NetPrecision.Tolerance"/>; this is the fallback.
+    /// </summary>
+    public float PredictionTolerance { get; init; } = 0.01f;
+
+    /// <summary>
+    /// Fixed ticks of input commands and predicted state the client keeps for replaying (16–4096, default 128: about
+    /// two seconds at 60 Hz). A correction from further back than this can't be replayed: the predicted entities
+    /// then jump to the server's state. Raise it for high latency or a high tick rate.
+    /// </summary>
+    public int PredictionHistory { get; init; } = 128;
+
+    /// <summary>
+    /// Seconds over which the visual jump of a prediction correction fades (the time constant of an exponential
+    /// decay; about three of them hide it fully). 0 snaps. Corrections longer than <see cref="SnapDistance"/> (when
+    /// set) always snap. Default 0.1.
+    /// </summary>
+    public double PredictionSmoothing { get; init; } = 0.1;
+
     /// <summary>How many recent input commands each input packet repeats, so a lost packet is covered. 1–16.</summary>
     public int InputRedundancy { get; init; } = 4;
 
@@ -130,6 +192,43 @@ public sealed record NetClientConfig
 
     /// <summary>Debugging only; see <see cref="NetServerConfig.SimulatePacketLoss"/>.</summary>
     public double SimulatePacketLoss { get; init; }
+
+    /// <summary>
+    /// Creates the packet transport (<see cref="INetTransport"/>); it must match the server's. Null (the default) uses
+    /// <see cref="UdpTransport"/>. See <see cref="NetServerConfig.Transport"/>.
+    /// </summary>
+    public Func<NetTransportSettings, INetTransport>? Transport { get; init; }
+}
+
+/// <summary>
+/// A token-bucket limit on connect requests per address: each address may send <see cref="Burst"/> requests at once,
+/// refilled at <see cref="PerSecond"/>. Requests over the limit are dropped (UDP) or rejected with "Too many connection
+/// attempts" before the request is read (other transports). See
+/// <see cref="NetServerConfig.ConnectRateLimit"/>.
+/// </summary>
+public sealed record NetConnectRateLimit
+{
+    /// <summary>5 requests a second per address, bursts of 10, 4096 addresses tracked.</summary>
+    public static NetConnectRateLimit Default { get; } = new();
+
+    /// <summary>Requests per second an address regains (default 5). Must be positive and finite.</summary>
+    public double PerSecond { get; init; } = 5;
+
+    /// <summary>Requests an address may send at once (default 10). At least 1.</summary>
+    public double Burst { get; init; } = 10;
+
+    /// <summary>
+    /// Addresses tracked at once (default 4096); when full, the least recently seen one is forgotten, so memory stays
+    /// bounded under a flood from many addresses. At least 1.
+    /// </summary>
+    public int MaxAddresses { get; init; } = 4096;
+
+    internal void Validate(string paramName)
+    {
+        if (!(PerSecond > 0) || !double.IsFinite(PerSecond)) throw new ArgumentOutOfRangeException(paramName, PerSecond, "ConnectRateLimit.PerSecond must be positive and finite.");
+        if (!(Burst >= 1) || !double.IsFinite(Burst)) throw new ArgumentOutOfRangeException(paramName, Burst, "ConnectRateLimit.Burst must be at least 1.");
+        if (MaxAddresses < 1) throw new ArgumentOutOfRangeException(paramName, MaxAddresses, "ConnectRateLimit.MaxAddresses must be at least 1.");
+    }
 }
 
 internal static class NetLimits
@@ -143,4 +242,142 @@ internal static class NetLimits
         if (value is < MinReliableMessageBytes or > MaxReliableMessageBytes)
             throw new ArgumentOutOfRangeException(paramName, value, "MaxReliableMessageBytes must be 1 KiB to 16 MiB.");
     }
+}
+
+/// <summary>
+/// How precisely a replicated component's floating-point fields travel, given to
+/// <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>. Quantized values are smaller on the wire, and a changed
+/// value is sent as the difference from what the client already has, so slow-moving values cost a byte or two.
+/// The default, <see cref="Exact"/>, sends floats unchanged.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Transform2D and Transform3D</b> use <see cref="Step"/> for the position, <see cref="ScaleStep"/> for the scale,
+/// <see cref="AngleBits"/> for the 2D rotation (radians, wrapped to [−π, π)) and <see cref="QuaternionBits"/> for
+/// the 3D rotation. <b>Other components</b> use <see cref="Step"/> for every <c>float</c>, <c>double</c> and
+/// vector field (velocities, speeds, nested structs included) and <see cref="QuaternionBits"/> for quaternions.
+/// Integers, bools, enums, strings, colors and references are always exact. <see cref="Fields"/> overrides any
+/// top-level field by name.
+/// </para>
+/// <para>
+/// Fixed-point values are <c>round(value / step)</c>, clamped to ±2^52; NaN becomes 0. Quaternions are normalized
+/// and sent as "smallest three": the index of the largest component in 2 bits plus the other three in
+/// <see cref="QuaternionBits"/> bits each. Both sides must use the same precision; it is part of the handshake.
+/// </para>
+/// </remarks>
+public sealed record NetPrecision
+{
+    /// <summary>Floats are sent as they are: 4 bytes each, bit-exact.</summary>
+    public static NetPrecision Exact { get; } = new();
+
+    /// <summary>
+    /// A starting point for transforms in world units around a pixel or a centimetre: positions to 0.01, scales
+    /// to 0.001, 2D rotations in 14 bits (0.02°), quaternions in 12 bits per component.
+    /// </summary>
+    public static NetPrecision Transform { get; } = new() { Step = 0.01f, ScaleStep = 0.001f, AngleBits = 14, QuaternionBits = 12 };
+
+    /// <summary>
+    /// The fixed-point step for float, double and vector fields (positions, velocities): values are rounded to a
+    /// multiple of it. 0 (the default) sends them exactly.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative, NaN or infinite.</exception>
+    public float Step
+    {
+        get => _step;
+        init => _step = ValidStep(value, nameof(Step));
+    }
+
+    /// <summary>The fixed-point step for transform scales; 0 (the default) uses <see cref="Step"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Negative, NaN or infinite.</exception>
+    public float ScaleStep
+    {
+        get => _scaleStep;
+        init => _scaleStep = ValidStep(value, nameof(ScaleStep));
+    }
+
+    /// <summary>
+    /// Bits for <c>Transform2D.Rotation</c>, a full turn split into 2^bits steps (4–24; 0, the default, treats it
+    /// like any float, with <see cref="Step"/>).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not 0 or 4–24.</exception>
+    public int AngleBits
+    {
+        get => _angleBits;
+        init => _angleBits = value is 0 or (>= 4 and <= 24) ? value
+            : throw new ArgumentOutOfRangeException(nameof(AngleBits), value, "AngleBits must be 0 or 4–24.");
+    }
+
+    /// <summary>
+    /// Bits per component for quaternions, sent smallest-three (6–20; 0, the default, sends all four floats exactly).
+    /// 12 bits (5 bytes in all) is about 0.03° of error.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not 0 or 6–20.</exception>
+    public int QuaternionBits
+    {
+        get => _quaternionBits;
+        init => _quaternionBits = value is 0 or (>= 6 and <= 20) ? value
+            : throw new ArgumentOutOfRangeException(nameof(QuaternionBits), value, "QuaternionBits must be 0 or 6–20.");
+    }
+
+    /// <summary>
+    /// Per-field overrides, by top-level field name: that field uses the given precision's <see cref="Step"/>,
+    /// <see cref="AngleBits"/> (any float field can be an angle) and <see cref="QuaternionBits"/> instead of the rules
+    /// above; <see cref="Exact"/> keeps it full precision. Null (the default) has none. Unknown names are rejected by
+    /// <see cref="NetEndpoint.Replicate{T}(NetPrecision)"/>.
+    /// </summary>
+    /// <example><c>new NetPrecision { Step = 0.01f, Fields = new Dictionary&lt;string, NetPrecision&gt; { ["Heading"] = new() { AngleBits = 10 }, ["Seed"] = NetPrecision.Exact } }</c></example>
+    public IReadOnlyDictionary<string, NetPrecision>? Fields { get; init; }
+
+    /// <summary>
+    /// Client prediction: how far this component's float fields (or, inside <see cref="Fields"/>, that one field) may
+    /// differ from the server's before the client corrects, instead of <see cref="NetClientConfig.PredictionTolerance"/>.
+    /// The field's quantization step is added on top, as for the global tolerance. A field in <see cref="Fields"/>
+    /// without its own tolerance uses the component's. Null (the default) uses the client's
+    /// <see cref="NetClientConfig.PredictionTolerance"/>. Only the client reads it, so it isn't part of the handshake.
+    /// </summary>
+    /// <example><c>new NetPrecision { Step = 0.01f, Fields = new Dictionary&lt;string, NetPrecision&gt; { ["Heat"] = new() { Tolerance = 0.5f } } }</c></example>
+    /// <exception cref="ArgumentOutOfRangeException">Negative, NaN or infinite.</exception>
+    public float? Tolerance
+    {
+        get => _tolerance;
+        init => _tolerance = value is not { } v || (v >= 0 && float.IsFinite(v)) ? value
+            : throw new ArgumentOutOfRangeException(nameof(Tolerance), value, "Must be null, 0 or a positive finite number.");
+    }
+
+    private readonly float? _tolerance;
+    private readonly float _step;
+    private readonly float _scaleStep;
+    private readonly int _angleBits;
+    private readonly int _quaternionBits;
+
+    /// <summary>A stable text form for the handshake hash.</summary>
+    internal string Key
+    {
+        get
+        {
+            var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{_step:R}/{_scaleStep:R}/{_angleBits}/{_quaternionBits}");
+            if (Fields is not { Count: > 0 }) return key;
+            var names = new List<string>(Fields.Keys);
+            names.Sort(StringComparer.Ordinal);
+            foreach (var name in names) key += $";{name}={Fields[name].Key}";
+            return key;
+        }
+    }
+
+    /// <summary>The wire precision plus the tolerances: what a compiled codec depends on.</summary>
+    internal string CacheKey
+    {
+        get
+        {
+            var key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Key}|{_tolerance:R}");
+            if (Fields is not { Count: > 0 }) return key;
+            var names = new List<string>(Fields.Keys);
+            names.Sort(StringComparer.Ordinal);
+            foreach (var name in names) key += string.Create(System.Globalization.CultureInfo.InvariantCulture, $";{name}~{Fields[name]._tolerance:R}");
+            return key;
+        }
+    }
+
+    private static float ValidStep(float value, string name) =>
+        value >= 0 && float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(name, value, "Must be 0 or a positive finite number.");
 }

@@ -72,14 +72,15 @@ internal sealed class SecureLayer : PacketLayerBase
     /// <param name="isServer">Server side (rate limits and only admits connect requests in the clear).</param>
     /// <param name="packetLoss">Debug packet-loss chance.</param>
     /// <param name="clock">Seconds, for the server's connect rate limit.</param>
-    public SecureLayer(bool isServer, double packetLoss, Func<double>? clock = null) : base(Overhead)
+    /// <param name="rateLimit">The server's per-IP connect request limit; null for none.</param>
+    public SecureLayer(bool isServer, double packetLoss, Func<double>? clock = null, NetConnectRateLimit? rateLimit = null) : base(Overhead)
     {
         _isServer = isServer;
         _loss = packetLoss;
         if (isServer)
         {
             _clock = clock ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
-            _limiter = new ConnectRateLimiter(ConnectRateLimiter.DefaultCapacity);
+            if (rateLimit != null) _limiter = new ConnectRateLimiter(rateLimit);
         }
     }
 
@@ -149,7 +150,7 @@ internal sealed class SecureLayer : PacketLayerBase
             // Only the token-carrying request travels in the clear, and never from an endpoint with a session: LiteNetLib
             // would treat it as a reconnect and drop the live peer before Yeti sees the token.
             if (property != ConnectRequest || session != null) Drop(ref length);
-            else if (!_limiter!.Allow(EndpointKey.From(endPoint) with { Port = 0 }, _clock!()))
+            else if (_limiter != null && !_limiter.Allow(EndpointKey.From(endPoint) with { Port = 0 }, _clock!()))
             {
                 length = 0;
                 RateLimited++;
@@ -280,18 +281,17 @@ internal sealed class SecureLayer : PacketLayerBase
 }
 
 /// <summary>
-/// Per-source-IP token buckets for connect requests (about <see cref="Rate"/> a second, bursts of <see cref="Burst"/>),
-/// in a fixed-size table that evicts the least recently seen IP when full. Allocation-free after construction, so a
-/// flood from many addresses costs a dictionary lookup per packet and nothing more.
+/// Per-address token buckets for connect requests (<see cref="NetConnectRateLimit.PerSecond"/> a second, bursts of
+/// <see cref="NetConnectRateLimit.Burst"/>), in a fixed-size table that evicts the least recently seen address when
+/// full. Allocation-free after construction, so a flood from many addresses costs a dictionary lookup per request and
+/// nothing more.
 /// </summary>
-internal sealed class ConnectRateLimiter
+internal class ConnectRateLimiter<TKey> where TKey : notnull
 {
-    public const double Rate = 5;
-    public const double Burst = 10;
-    public const int DefaultCapacity = 4096;
-
-    private readonly Dictionary<EndpointKey, int> _index;
-    private readonly EndpointKey[] _keys;
+    private readonly double _rate;
+    private readonly double _burst;
+    private readonly Dictionary<TKey, int> _index;
+    private readonly TKey[] _keys;
     private readonly double[] _tokens;
     private readonly double[] _stamp;
     private readonly int[] _prev;
@@ -300,27 +300,31 @@ internal sealed class ConnectRateLimiter
     private int _tail = -1; // least recently seen
     private int _count;
 
-    public ConnectRateLimiter(int capacity)
+    public ConnectRateLimiter(NetConnectRateLimit limit)
     {
-        _index = new Dictionary<EndpointKey, int>(capacity);
-        _keys = new EndpointKey[capacity];
+        limit.Validate(nameof(limit));
+        _rate = limit.PerSecond;
+        _burst = limit.Burst;
+        var capacity = limit.MaxAddresses;
+        _index = new Dictionary<TKey, int>(capacity);
+        _keys = new TKey[capacity];
         _tokens = new double[capacity];
         _stamp = new double[capacity];
         _prev = new int[capacity];
         _next = new int[capacity];
     }
 
-    /// <summary>IPs forgotten because the table was full.</summary>
+    /// <summary>Addresses forgotten because the table was full.</summary>
     public long Evictions { get; private set; }
 
     public int Count => _count;
 
     /// <summary>Takes one request from <paramref name="ip"/>'s bucket; false if it's empty.</summary>
-    public bool Allow(EndpointKey ip, double now)
+    public bool Allow(TKey ip, double now)
     {
         if (_index.TryGetValue(ip, out var i))
         {
-            _tokens[i] = Math.Min(Burst, _tokens[i] + Math.Max(now - _stamp[i], 0) * Rate);
+            _tokens[i] = Math.Min(_burst, _tokens[i] + Math.Max(now - _stamp[i], 0) * _rate);
             Unlink(i);
         }
         else
@@ -337,7 +341,7 @@ internal sealed class ConnectRateLimiter
                 Evictions++;
             }
             _keys[i] = ip;
-            _tokens[i] = Burst;
+            _tokens[i] = _burst;
             _index[ip] = i;
         }
         _stamp[i] = now;
@@ -363,4 +367,13 @@ internal sealed class ConnectRateLimiter
         _head = i;
         if (_tail < 0) _tail = i;
     }
+}
+
+/// <summary>The UDP packet layer's limiter, keyed by source IP (port 0).</summary>
+internal sealed class ConnectRateLimiter : ConnectRateLimiter<EndpointKey>
+{
+    public ConnectRateLimiter(NetConnectRateLimit limit) : base(limit) { }
+
+    /// <summary>The default rate and burst, tracking <paramref name="capacity"/> addresses.</summary>
+    public ConnectRateLimiter(int capacity) : base(NetConnectRateLimit.Default with { MaxAddresses = capacity }) { }
 }

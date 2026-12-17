@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using LiteNetLib;
 using LiteNetLib.Layers;
 
@@ -15,7 +15,8 @@ internal static class Wire
     public const uint Magic = 0x49544559;
 
     /// <summary>Version of Yeti's own wire format (handshake, engine messages). Bump on incompatible changes.</summary>
-    public const ushort Version = 3;
+    /// <remarks>4: quantized replication, per-field deltas, compact snapshot entries, the applied input tick (M10).</remarks>
+    public const ushort Version = 4;
 
     /// <summary>Server → client, reliable, first message: the assigned <see cref="ConnectionId"/>.</summary>
     public const ushort Welcome = 0;

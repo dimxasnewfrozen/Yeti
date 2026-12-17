@@ -47,6 +47,12 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
    - A library that isn't in the DESIGN.md stack table needs the **human's approval** first.
    - Every dependency must be open source under a permissive license (MIT, BSD, zlib or Apache-2.0).
 9. **Determinism where it's cheap:** seed randomness explicitly in shared simulation code, and never read wall-clock time in `FixedUpdate`.
+10. **General purpose: mechanism, not policy.** Yeti must not decide things that belong to the game.
+    - Every engine feature is opt-in or can be replaced: a game can leave out a plugin, swap a default system, or supply its own implementation.
+    - Every constant a game might care about is a setting with a documented default. This covers tick rate, units, limits, thresholds, key bindings, file locations, and light and shader limits.
+    - Engine code never assumes a genre, a player entity, a camera style, 2D vs 3D, or single-player vs multiplayer.
+    - Game-specific behaviour belongs in samples, not in `src/`.
+    - When a feature has to pick a default, the hand-off lists it and says how a game overrides it.
 
 ## Verification commands
 

@@ -80,6 +80,12 @@ public abstract class GameSystem
     /// <summary>Creates the query of a <see cref="QuerySystem{T1}"/>; nothing for other systems.</summary>
     internal virtual void CreateQuery(World world) { }
 
+    /// <summary>
+    /// Restricts a <see cref="QuerySystem{T1}"/>'s query to entities tagged <typeparamref name="TTag"/>; returns
+    /// false (doing nothing) for other systems. Engine-internal: client prediction uses it.
+    /// </summary>
+    internal virtual bool RequireTag<TTag>() where TTag : struct, ITag => false;
+
     /// <summary>Runs <see cref="OnUpdate"/> with <paramref name="delta"/> as <see cref="Delta"/>.</summary>
     internal void Run(float delta)
     {
@@ -99,6 +105,12 @@ public abstract class QuerySystem<T1> : GameSystem
     protected Query<T1> Query { get; private set; } = null!;
 
     internal sealed override void CreateQuery(World world) => Query = world.Query<T1>();
+
+    internal sealed override bool RequireTag<TTag>()
+    {
+        Query.WithTag<TTag>();
+        return true;
+    }
 }
 
 /// <summary>A system that iterates the entities with all of the given components through <see cref="Query"/>.</summary>
@@ -110,6 +122,12 @@ public abstract class QuerySystem<T1, T2> : GameSystem
     protected Query<T1, T2> Query { get; private set; } = null!;
 
     internal sealed override void CreateQuery(World world) => Query = world.Query<T1, T2>();
+
+    internal sealed override bool RequireTag<TTag>()
+    {
+        Query.WithTag<TTag>();
+        return true;
+    }
 }
 
 /// <summary>A system that iterates the entities with all of the given components through <see cref="Query"/>.</summary>
@@ -122,6 +140,12 @@ public abstract class QuerySystem<T1, T2, T3> : GameSystem
     protected Query<T1, T2, T3> Query { get; private set; } = null!;
 
     internal sealed override void CreateQuery(World world) => Query = world.Query<T1, T2, T3>();
+
+    internal sealed override bool RequireTag<TTag>()
+    {
+        Query.WithTag<TTag>();
+        return true;
+    }
 }
 
 /// <summary>A system that iterates the entities with all of the given components through <see cref="Query"/>.</summary>
@@ -135,4 +159,10 @@ public abstract class QuerySystem<T1, T2, T3, T4> : GameSystem
     protected Query<T1, T2, T3, T4> Query { get; private set; } = null!;
 
     internal sealed override void CreateQuery(World world) => Query = world.Query<T1, T2, T3, T4>();
+
+    internal sealed override bool RequireTag<TTag>()
+    {
+        Query.WithTag<TTag>();
+        return true;
+    }
 }

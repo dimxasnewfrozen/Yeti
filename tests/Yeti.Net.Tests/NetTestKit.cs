@@ -174,7 +174,15 @@ internal static class Internals
         ?? throw new MissingFieldException(target.GetType().Name, name);
 
     /// <summary>The client's LiteNetLib peer, to send raw bytes as a hostile client would.</summary>
-    public static LiteNetPeer Peer(NetClient client) => (LiteNetPeer)Field(client, "_peer")!;
+    public static LiteNetPeer Peer(NetClient client) =>
+        ((UdpTransport)Field(client, "_net")!).PeerOf((TransportPeer)Field(client, "_peer")!)!;
+
+    /// <summary>The server's LiteNetLib peer for one connected client.</summary>
+    public static LiteNetPeer Peer(NetServer server, ConnectionId id)
+    {
+        var clients = (System.Collections.IDictionary)Field(server, "_clients")!;
+        return ((UdpTransport)Field(server, "_net")!).PeerOf((TransportPeer)Field(clients[id.Value]!, "Peer")!)!;
+    }
 
     public static void SendRaw(NetClient client, byte[] bytes, DeliveryMethod method = DeliveryMethod.ReliableOrdered) =>
         Peer(client).Send(bytes, method);

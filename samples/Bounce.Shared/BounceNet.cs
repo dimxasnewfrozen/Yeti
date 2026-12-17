@@ -25,7 +25,16 @@ public static class BounceNet
     public const string GameId = "yeti.bounce";
 
     /// <summary>Bump when the replicated components or <see cref="BounceInput"/> change.</summary>
-    public const int ProtocolVersion = 1;
+    public const int ProtocolVersion = 2;
+
+    /// <summary>
+    /// Positions to 1/100 pixel, scales to 1/1000, rotations in 12 bits (about 0.09°): plenty for a 1280×720 arena
+    /// drawn in pixels. Quantized values travel as small deltas against what the client already has.
+    /// </summary>
+    public static readonly NetPrecision TransformPrecision = new() { Step = 0.01f, ScaleStep = 0.001f, AngleBits = 12 };
+
+    /// <summary>Velocities (pixels per second) to 1/100: the client needs them to predict its own ball.</summary>
+    public static readonly NetPrecision VelocityPrecision = new() { Step = 0.01f };
 
     /// <summary>The default UDP port.</summary>
     public const int DefaultPort = 7777;
@@ -33,35 +42,88 @@ public static class BounceNet
     /// <summary>Registers what Bounce replicates and its input command. Both sides call this, so the order matches.</summary>
     public static void Configure(NetEndpoint net)
     {
-        net.Replicate<Transform2D>();
-        net.Replicate<Ball>();
+        net.Replicate<Transform2D>(TransformPrecision);
+        net.Replicate<Ball>(); // set once at spawn: exact
+        net.Replicate<Velocity2D>(VelocityPrecision);
         net.RegisterInput<BounceInput>();
+    }
+
+    /// <summary>
+    /// Client-side prediction of the player's own ball (D-033): the client tags its ball <c>Predicted</c>
+    /// (<see cref="NetClientConfig.PredictOwned"/>) and simulates it with the same steering and movement the server
+    /// runs, so it responds at once instead of a round trip later. Only that ball is re-simulated on a correction;
+    /// the other balls stay interpolated. Call on the client after <see cref="Configure"/>.
+    /// </summary>
+    public static void AddPrediction(App app, NetClient client)
+    {
+        var arena = app.Resources.GetOrInsert(() => new Arena(1280, 720)); // the server's arena
+        client.AddPredictedSystem(new PlayerControlSystem(client), SystemOrder.BeforePhysics + 10); // after the input is written
+        client.AddPredictedSystem(new MovementSystem(arena));
     }
 }
 
 /// <summary>
 /// Server gameplay on top of <see cref="BouncePlugin"/>: replicates every ball, gives each connected client a player
 /// ball it steers with <see cref="BounceInput"/>, and removes it when the client leaves. Add after <c>NetServerPlugin</c>.
+/// Works the same on a dedicated server and on a host that plays (<c>NetServerConfig.LocalPlayer</c>): the host's
+/// own player is just another connection.
 /// </summary>
-public sealed class BounceServerPlugin : IPlugin
+/// <param name="relevanceRadius">Interest management demo: when above 0, each client is sent only the balls within
+/// this many pixels of its player ball (plus every player ball). 0 sends everything.</param>
+public sealed class BounceServerPlugin(float relevanceRadius) : IPlugin
 {
+    public BounceServerPlugin() : this(0) { }
+
     public void Build(App app)
     {
         var server = app.Resources.Get<NetServer>();
         BounceNet.Configure(server);
         var arena = app.Resources.GetOrInsert(() => new Arena(1280, 720));
-        app.AddSystem(Phase.PreUpdate, new PlayerLifecycleSystem(server.Events, arena));
-        app.AddSystem(Phase.FixedUpdate, new PlayerInputSystem(app.Resources.Get<ServerInputs<BounceInput>>()), SystemOrder.BeforePhysics);
+        var players = app.Resources.GetOrInsert(() => new BouncePlayers());
+        if (relevanceRadius > 0) server.Relevance = new NearPlayerRelevance(players, relevanceRadius);
+        app.AddSystem(Phase.PreUpdate, new PlayerLifecycleSystem(server.Events, arena, players));
+        server.AddPredictedSystem(new PlayerControlSystem(server), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.PostUpdate, new ReplicateBallsSystem());
     }
 }
 
+/// <summary>Each connection's player ball, by <see cref="ConnectionId.Value"/>. A server resource.</summary>
+public sealed class BouncePlayers
+{
+    public readonly Dictionary<int, Entity> ByConnection = new();
+}
+
+/// <summary>
+/// A sample <see cref="IRelevanceFilter"/>: a client sees every player ball, and other balls only within
+/// <paramref name="radius"/> pixels of its own player ball (moons go with their planet). Balls leaving the circle
+/// despawn on that client and come back with their full state when they re-enter.
+/// </summary>
+public sealed class NearPlayerRelevance(BouncePlayers players, float radius) : IRelevanceFilter
+{
+    private readonly float _radiusSquared = radius * radius;
+    private Vector2 _center;
+    private bool _hasPlayer;
+
+    public void BeginConnection(ConnectionId connection)
+    {
+        _hasPlayer = players.ByConnection.TryGetValue(connection.Value, out var player) && player.IsAlive;
+        if (_hasPlayer) _center = player.Get<Transform2D>().Position;
+    }
+
+    public bool IsRelevant(ConnectionId connection, Entity entity)
+    {
+        if (!_hasPlayer || entity.Has<NetOwner>()) return true; // no player yet: everything; players: always
+        var root = entity.Parent.IsAlive ? entity.Parent : entity;
+        return !root.TryGet<Transform2D>(out var t) || Vector2.DistanceSquared(t.Position, _center) <= _radiusSquared;
+    }
+}
+
 /// <summary>Spawns a player ball when a client connects and deletes it (with its children) when it disconnects.</summary>
-public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena) : GameSystem
+public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena, BouncePlayers players) : GameSystem
 {
     public const float Radius = 22f;
     private static readonly Color[] Colors = [Color.Red, Color.SkyBlue, Color.Lime, Color.Orange, Color.Purple, Color.Pink, Color.Yellow, Color.Beige];
-    private readonly Dictionary<int, Entity> _players = new();
+    private readonly Dictionary<int, Entity> _players = players.ByConnection;
 
     protected override void OnUpdate()
     {
@@ -85,8 +147,12 @@ public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena) : GameS
     }
 }
 
-/// <summary>Steers each player ball with its owner's input command for this tick; player balls have drag.</summary>
-public sealed class PlayerInputSystem(ServerInputs<BounceInput> inputs) : QuerySystem<Velocity2D, NetOwner>
+/// <summary>
+/// Steers each player ball with its owner's input command for this tick; player balls have drag. Shared: the server
+/// runs it for every player ball, a predicting client for its own (via <see cref="NetEndpoint.AddPredictedSystem"/>,
+/// which also re-runs it when replaying ticks).
+/// </summary>
+public sealed class PlayerControlSystem(NetEndpoint net) : QuerySystem<Velocity2D, NetOwner>
 {
     public const float Drag = 0.8f, BrakeDrag = 5f;
 
@@ -95,11 +161,12 @@ public sealed class PlayerInputSystem(ServerInputs<BounceInput> inputs) : QueryS
         var dt = Delta;
         foreach (var chunk in Query.Chunks)
         {
-            var vs = chunk.Span1; var os = chunk.Span2;
+            var vs = chunk.Span1;
+            var entities = chunk.Entities;
             for (var i = 0; i < vs.Length; i++)
             {
                 ref var vel = ref vs[i].Value;
-                inputs.TryGet(os[i].Owner, out var cmd); // default (no push) until the first command arrives
+                net.TryGetCommand<BounceInput>(entities[i], out var cmd); // default (no push) until the first command arrives
                 var push = cmd.Push.LengthSquared() > 1 ? Vector2.Normalize(cmd.Push) : cmd.Push;
                 vel += push * (PushSystem.Accel * dt);
                 vel *= MathF.Max(0, 1 - ((cmd.Buttons & BounceInput.Brake) != 0 ? BrakeDrag : Drag) * dt);

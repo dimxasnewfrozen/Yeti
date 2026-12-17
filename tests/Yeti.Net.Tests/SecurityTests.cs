@@ -424,7 +424,7 @@ public class SecureConnectionTests
         Assert.Equal(0, a.S.ConnectionCount);
 
         byte[] Derived(byte[] tokenKey, byte direction, string address) => SessionKeys.Derive(tokenKey, direction, SessionKeys.Canonical(address));
-        var serverEp = (IPEndPoint)Internals.Field(copy, "_peer")!;
+        var serverEp = (IPEndPoint)Internals.Peer(copy);
         var packet = new byte[64];
         int offset = 0, length = 8;
         Sec.Layer(copy).ProcessOutBoundPacket(ref serverEp, ref packet, ref offset, ref length);
@@ -517,9 +517,8 @@ public class SecureSessionTests
         Sec.WaitConnected(net, srv.S, c);
         var clientLayer = Sec.Layer(c);
         var serverLayer = Sec.Layer(srv.S);
-        var serverEp = (IPEndPoint)Internals.Field(c, "_peer")!;
-        var clients = (System.Collections.IDictionary)Internals.Field(srv.S, "_clients")!;
-        var clientEp = (IPEndPoint)Internals.Field(clients[c.ConnectionId.Value]!, "Peer")!;
+        var serverEp = (IPEndPoint)Internals.Peer(c);
+        var clientEp = (IPEndPoint)Internals.Peer(srv.S, c.ConnectionId);
 
         // "Capture" a sealed packet: seal an Unreliable packet with the client's session, as it would go on the wire.
         var packet = new byte[64];
@@ -579,9 +578,8 @@ public class SecureSessionTests
         Sec.WaitConnected(net, srv.S, c);
         var clientLayer = Sec.Layer(c);
         var serverLayer = Sec.Layer(srv.S);
-        var serverEp = (IPEndPoint)Internals.Field(c, "_peer")!;
-        var clients = (System.Collections.IDictionary)Internals.Field(srv.S, "_clients")!;
-        var clientEp = (IPEndPoint)Internals.Field(clients[c.ConnectionId.Value]!, "Peer")!;
+        var serverEp = (IPEndPoint)Internals.Peer(c);
+        var clientEp = (IPEndPoint)Internals.Peer(srv.S, c.ConnectionId);
 
         byte[] Seal()
         {

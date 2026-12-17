@@ -9,18 +9,21 @@ using Yeti.Net;
 // --key K turns on connect tokens (D-024): K is env (the YETI_NET_KEY environment variable), env:NAME, or
 // file:PATH (e.g. a Docker secret), the recommended forms; a raw base64 key also works but shows up in the process
 // list and shell history, so the server warns. --public host:port is the address tokens must name
-// (default 127.0.0.1:<port>; repeat for several).
+// (default 127.0.0.1:<port>; repeat for several). --relevance R sends each client only the balls within R pixels of
+// its player ball (interest management demo; every player ball is always sent).
 long maxTicks = long.MaxValue;
 var port = BounceNet.DefaultPort;
 string? keySource = null;
 var publicAddresses = new List<string>();
+var relevance = 0f;
 for (var i = 0; i + 1 < args.Length; i += 2)
 {
     if (args[i] == "--ticks") maxTicks = long.Parse(args[i + 1], CultureInfo.InvariantCulture);
     else if (args[i] == "--port") port = int.Parse(args[i + 1], CultureInfo.InvariantCulture);
     else if (args[i] == "--key") keySource = args[i + 1] == "env" ? "env:YETI_NET_KEY" : args[i + 1];
     else if (args[i] == "--public") publicAddresses.Add(args[i + 1]);
-    else throw new ArgumentException($"Unknown argument '{args[i]}'. Usage: [--ticks N] [--port P] [--key env|env:NAME|file:PATH|base64] [--public host:port]");
+    else if (args[i] == "--relevance") relevance = float.Parse(args[i + 1], CultureInfo.InvariantCulture);
+    else throw new ArgumentException($"Unknown argument '{args[i]}'. Usage: [--ticks N] [--port P] [--key env|env:NAME|file:PATH|base64] [--public host:port] [--relevance R]");
 }
 if (publicAddresses.Count == 0) publicAddresses.Add($"127.0.0.1:{port}");
 var security = keySource is null ? NetSecurity.None : NetSecurity.Tokens(NetSecurityKey.Load(keySource), publicAddresses);
@@ -35,7 +38,7 @@ var app = new App(new AppConfig { Name = "Bounce.Server", FixedHz = 60, Headless
         Security = security,
     }))
     .AddPlugin<BouncePlugin>()
-    .AddPlugin<BounceServerPlugin>();
+    .AddPlugin(new BounceServerPlugin(relevance));
 
 if (rawKeyOnCommandLine)
     app.Log.LogWarning("The network key was passed on the command line, where other users can see it (process list, shell history). Prefer --key env:NAME or --key file:PATH.");
@@ -54,9 +57,9 @@ app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
     if (app.Time.Elapsed >= nextReport)
     {
         nextReport += 1.0;
-        app.Log.LogInformation("tick {Tick}, {Entities} entities, {Clients} clients, out {Out:0.0} KB/s, in {In:0.0} KB/s",
+        app.Log.LogInformation("tick {Tick}, {Entities} entities, {Clients} clients, out {Out:0.0} KB/s, in {In:0.0} KB/s, snapshot {Snapshot:0} B avg",
             app.Time.FixedTick, app.World.Count, server.ConnectionCount,
-            server.Stats.BytesOutPerSecond / 1024, server.Stats.BytesInPerSecond / 1024);
+            server.Stats.BytesOutPerSecond / 1024, server.Stats.BytesInPerSecond / 1024, server.Stats.AverageSnapshotBytes);
     }
     if (app.Time.FixedTick >= maxTicks) app.RequestExit();
 }));

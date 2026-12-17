@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Yeti.Assets;
 using Yeti.Transforms;
 
@@ -16,6 +16,9 @@ internal sealed class Mirror(uint netId, Entity entity)
     public bool Dirty;
     public int Seen;
     public int ListIndex;
+
+    /// <summary>Client prediction state, created the first time the mirror is <see cref="Predicted"/>.</summary>
+    public PredictionState? Prediction;
 
     /// <summary>The assets the mirror's replicated slots reference now, one entry per use.</summary>
     public List<(int Slot, int AssetId)>? Assets;
@@ -55,6 +58,38 @@ internal sealed class Mirror(uint netId, Entity entity)
     }
 }
 
+/// <summary>The recorded predicted state of one <see cref="Predicted"/> mirror, per fixed tick.</summary>
+internal sealed class PredictionState(PredictionRing[] rings, int size)
+{
+    /// <summary>Ticks recorded, <see cref="NetClientConfig.PredictionHistory"/>, like the input history.</summary>
+    public readonly int Size = size;
+
+    /// <summary>The tick recorded at each index (tick % Size); 0 = none (ticks start at 1).</summary>
+    public readonly uint[] Ticks = new uint[size];
+    public readonly PredictionRing[] Rings = rings;
+
+    /// <summary>Whether prediction is on: the mirror has <see cref="Predicted"/> and has been rewound to the server once.</summary>
+    public bool Active;
+
+    /// <summary>A part with this entity's server state arrived this frame.</summary>
+    public bool Fresh;
+
+    /// <summary>The client input tick the server had applied in that state.</summary>
+    public uint ServerInputTick;
+
+    /// <summary>
+    /// During a replay: the server state applied at the rewind is of this later tick, so the entity holds it (it is
+    /// re-applied after each replayed tick) until the replay reaches this tick; 0 = not held.
+    /// </summary>
+    public uint HoldUntil;
+
+    /// <summary>World position before a rewind, to measure the correction.</summary>
+    public Vector3 Before;
+
+    /// <summary>The visual correction still to fade out, added to <c>RenderMatrix</c>.</summary>
+    public Vector3 Offset;
+}
+
 /// <summary>
 /// Rebuilds snapshots from their parts, mirrors replicated entities and interpolates their transforms.
 /// </summary>
@@ -89,13 +124,18 @@ internal sealed class ClientReplicator
     private readonly BytePool _bytes = new();
     private readonly FieldReader _reader;
     private readonly ByteBuffer _block = new();
+    private readonly FieldReader _peekReader;
+    private readonly ByteBuffer _peekBlock = new();
+    private readonly List<Mirror> _predicted = new();
+    private readonly List<GameSystem> _predictedSystems;
     private int _stamp;
     private int _presizedRecords;
     private int _presizedBytes;
     private uint _newestLiveSeq;
 
-    public ClientReplicator(NetClient client, World world, AssetServer? assets, NetClientConfig config)
+    public ClientReplicator(NetClient client, World world, AssetServer? assets, NetClientConfig config, List<GameSystem> predictedSystems)
     {
+        _predictedSystems = predictedSystems;
         _client = client;
         _world = world;
         _assets = assets;
@@ -108,6 +148,7 @@ internal sealed class ClientReplicator
             _builderPool.Push(new Builder());
         }
         _reader = new FieldReader(ResolveEntity, ResolveAsset);
+        _peekReader = new FieldReader(ResolveEntity, PeekAsset);
     }
 
     /// <summary>The newest snapshot whose parts all arrived; acknowledged to the server.</summary>
@@ -119,6 +160,10 @@ internal sealed class ClientReplicator
     public long SnapshotBytes;
     public int LastSnapshotBytes;
     public int ExtrapolatedFrames;
+    public int PredictionCorrections;
+
+    /// <summary>The newest of this client's input ticks the server had applied, per the snapshots applied so far.</summary>
+    public uint AckedInputTick;
 
     public bool TryGetEntity(uint netId, out Entity entity)
     {
@@ -175,6 +220,8 @@ internal sealed class ClientReplicator
         _pending.Clear();
         NewestComplete = 0;
         _newestLiveSeq = 0;
+        AckedInputTick = 0;
+        _predicted.Clear();
     }
 
     /// <summary>Re-evaluates <see cref="LocallyOwned"/> on every mirror (after the client learns its id).</summary>
@@ -189,13 +236,16 @@ internal sealed class ClientReplicator
         var r = new NetReader(new ReadOnlySpan<byte>(data, 0, length));
         r.ReadUInt16(); // Wire.Snapshot
         var seq = r.ReadUInt32();
-        var baseSeq = r.ReadUInt32();
+        var baseDistance = r.ReadByte();
         var tick = r.ReadUInt32();
         var partIndex = r.ReadUInt16();
         var partCount = r.ReadUInt16();
         var lo = r.ReadUInt32();
         var hi = r.ReadUInt32();
+        var inputTick = r.ReadUInt32();
         if (partCount == 0 || partIndex >= partCount) throw new InvalidDataException("Bad snapshot part header.");
+        if (baseDistance >= HistorySize || baseDistance > seq) throw new InvalidDataException("Bad snapshot baseline.");
+        var baseSeq = baseDistance == 0 ? 0 : seq - baseDistance;
 
         // Too old to matter, or already complete.
         if (NewestComplete >= seq && (NewestComplete - seq >= HistorySize || _history[seq % HistorySize].Seq == seq)) return;
@@ -220,14 +270,22 @@ internal sealed class ClientReplicator
         if (builder == null || builder.Received[partIndex]) return;
         var state = builder.State;
         var first = state.Count;
+        var types = _client.ReplicatedTypes;
 
         // Merge the baseline's records of [lo, hi) with the part's entries.
         var bi = baseline?.LowerBound(lo) ?? 0;
         var baseEnd = baseline == null ? 0 : hi == 0 ? baseline.Count : baseline.LowerBound(hi);
+        ulong previous = lo;
+        var firstEntry = true;
         while (r.Remaining > 0)
         {
-            var id = (uint)ReadVar(ref r);
-            var kind = r.ReadByte();
+            var header = ReadVar(ref r);
+            var kind = (byte)(header & 3);
+            var gap = header >> 2;
+            if ((gap == 0 && !firstEntry) || previous + gap > uint.MaxValue) throw new InvalidDataException("Snapshot entries out of order.");
+            var id = (uint)(previous + gap);
+            previous = id;
+            firstEntry = false;
             if (id < lo || (hi != 0 && id >= hi)) throw new InvalidDataException("Snapshot entry outside its part's range.");
             while (bi < baseEnd && baseline!.Records[bi].NetId < id)
                 CopyRecord(state, baseline, baseline.Records[bi++]);
@@ -237,42 +295,51 @@ internal sealed class ClientReplicator
                 case EntryKind.Spawn:
                 {
                     var mask = ReadVar(ref r);
-                    var rest = Rest(data, length, r.Remaining);
-                    var len = Slots.BlockLength(mask, rest);
-                    state.AddCopy(id, mask, rest[..len]);
-                    r.ReadBytes(len);
+                    var start = state.Data.Length;
+                    for (var m = mask; m != 0; m &= m - 1)
+                        Slots.Write(state.Data, ReadSlot(ref r));
+                    state.Add(id, mask, start, state.Data.Length - start);
                     if (hasBase) bi++;
                     break;
                 }
-                case EntryKind.Update:
+                case EntryKind.Update or EntryKind.UpdateRemoved:
                 {
                     if (!hasBase) throw new InvalidDataException($"Snapshot update for entity {id}, which the baseline doesn't have.");
                     ref var b = ref baseline!.Records[bi++];
                     var changed = ReadVar(ref r);
-                    var removed = ReadVar(ref r);
-                    var rest = Rest(data, length, r.Remaining);
-                    var len = Slots.BlockLength(changed, rest);
-                    var changes = rest[..len];
-                    r.ReadBytes(len);
+                    var removed = kind == EntryKind.UpdateRemoved ? ReadVar(ref r) : 0;
                     var mask = (b.Mask & ~removed) | changed;
                     var start = state.Data.Length;
                     var baseBlock = baseline.Block(b);
                     for (var m = mask; m != 0; m &= m - 1)
                     {
                         var slot = BitOperations.TrailingZeroCount(m);
-                        ReadOnlySpan<byte> bytes;
-                        if ((changed & (1UL << slot)) != 0) Slots.TryGet(changed, changes, slot, out bytes);
-                        else Slots.TryGet(b.Mask, baseBlock, slot, out bytes);
-                        Slots.Write(state.Data, bytes);
+                        var inBase = Slots.TryGet(b.Mask, baseBlock, slot, out var before);
+                        if ((changed & (1UL << slot)) == 0)
+                        {
+                            Slots.Write(state.Data, before);
+                            continue;
+                        }
+                        var payload = ReadSlot(ref r);
+                        var typeIndex = slot - SnapshotState.FirstTypeSlot;
+                        var atoms = typeIndex >= 0 && typeIndex < types.Count ? types[typeIndex].Atoms : null;
+                        if (atoms != null && inBase)
+                        {
+                            var at = Slots.Begin(state.Data);
+                            AtomDelta.Apply(atoms, before, payload, state.Data);
+                            Slots.End(state.Data, at);
+                        }
+                        else
+                        {
+                            Slots.Write(state.Data, payload);
+                        }
                     }
                     state.Add(id, mask, start, state.Data.Length - start);
                     break;
                 }
-                case EntryKind.Despawn:
+                default: // Despawn
                     if (hasBase) bi++;
                     break;
-                default:
-                    throw new InvalidDataException($"Unknown snapshot entry kind {kind}.");
             }
         }
         while (bi < baseEnd)
@@ -285,15 +352,20 @@ internal sealed class ClientReplicator
         if (seq >= _newestLiveSeq)
         {
             _newestLiveSeq = seq;
-            ApplyLive(state, first, lo, hi, tick);
+            AckedInputTick = Math.Max(AckedInputTick, inputTick);
+            ApplyLive(state, first, lo, hi, tick, inputTick);
         }
 
         if (builder.ReceivedCount == builder.PartCount)
             Complete(builder);
     }
 
-    private static ReadOnlySpan<byte> Rest(byte[] data, int length, int remaining) =>
-        new(data, length - remaining, remaining);
+    private static ReadOnlySpan<byte> ReadSlot(ref NetReader r)
+    {
+        var length = ReadVar(ref r);
+        if (length > ushort.MaxValue) throw new InvalidDataException("Snapshot slot too long.");
+        return r.ReadBytes((int)length);
+    }
 
     private static ulong ReadVar(ref NetReader r)
     {
@@ -378,7 +450,7 @@ internal sealed class ClientReplicator
         foreach (var b in _builders) b.State.EnsureCapacity(_presizedRecords, _presizedBytes);
     }
 
-    private void ApplyLive(SnapshotState state, int first, uint lo, uint hi, uint tick)
+    private void ApplyLive(SnapshotState state, int first, uint lo, uint hi, uint tick, uint inputTick)
     {
         _stamp++;
         // Pass 1: make sure every entity exists, so entity references inside this part resolve.
@@ -398,7 +470,7 @@ internal sealed class ClientReplicator
         for (var i = first; i < state.Count; i++)
         {
             ref var r = ref state.Records[i];
-            ApplyMirror(_mirrors[r.NetId], r.Mask, state.Block(r), tick);
+            ApplyMirror(_mirrors[r.NetId], r.Mask, state.Block(r), tick, inputTick);
         }
         // Despawn mirrors of this range that the part no longer has.
         _scratch.Clear();
@@ -420,11 +492,14 @@ internal sealed class ClientReplicator
         ReleaseAssets(m, slot: -1);
     }
 
-    private void ApplyMirror(Mirror m, ulong mask, ReadOnlySpan<byte> block, uint tick)
+    private void ApplyMirror(Mirror m, ulong mask, ReadOnlySpan<byte> block, uint tick, uint inputTick)
     {
         var entity = m.Entity;
         if (!entity.IsAlive) return; // the game deleted the mirror; leave it gone
         var force = m.Dirty;
+        // A predicted entity's replicated components belong to the prediction: the server state is only kept (in
+        // m.Data) for Reconcile, which compares it and writes it on a rewind. Components it lacks are still added.
+        var predicted = m.Prediction is { Active: true } && entity.HasTag<Predicted>();
         _reader.Unresolved = false;
         var oldBlock = m.Data.Span;
         var types = _client.ReplicatedTypes;
@@ -440,8 +515,18 @@ internal sealed class ClientReplicator
             if (!inNew)
             {
                 RemoveSlot(m, slot, type);
+                if (slot == SnapshotState.OwnerSlot) predicted = Repredict(m, predicted, ref force);
                 continue;
             }
+            if (slot == SnapshotState.OwnerSlot)
+            {
+                // The owner slot comes before every component slot: apply it first, then decide whether this entity's
+                // components belong to the prediction, so an ownership change takes effect in this same snapshot.
+                if (force || !inOld || !now.SequenceEqual(before)) ApplySlot(m, slot, type, now);
+                predicted = Repredict(m, predicted, ref force);
+                continue;
+            }
+            if (predicted && type != null && type.IsPresent(entity)) continue;
             if (isTransform)
             {
                 // Always sample, changed or not, so interpolation knows the entity held still.
@@ -456,6 +541,25 @@ internal sealed class ClientReplicator
         block.CopyTo(m.Data.Reserve(block.Length)); // block lives in a snapshot state, never in m.Data
         m.Mask = mask;
         m.Dirty = _reader.Unresolved;
+        if (predicted)
+        {
+            m.Prediction!.Fresh = true;
+            m.Prediction.ServerInputTick = inputTick;
+            m.Count = 0; // no interpolation samples while predicted
+        }
+    }
+
+    /// <summary>
+    /// Whether the mirror's components still belong to the prediction after its owner slot changed (the ownership
+    /// update may add or remove <see cref="Predicted"/>). An entity that stops being predicted takes every server
+    /// value from here on (<paramref name="force"/>), since its components hold predicted values, not the last server
+    /// state. One that starts being predicted is activated by the next reconcile, from this state.
+    /// </summary>
+    private static bool Repredict(Mirror m, bool wasPredicted, ref bool force)
+    {
+        var predicted = m.Prediction is { Active: true } && m.Entity.HasTag<Predicted>();
+        if (wasPredicted && !predicted) force = true;
+        return predicted;
     }
 
     private void ApplySlot(Mirror m, int slot, ReplicatedType? type, ReadOnlySpan<byte> bytes)
@@ -526,17 +630,17 @@ internal sealed class ClientReplicator
     {
         var entity = m.Entity;
         BeginRead(bytes);
-        if (type is ReplicatedType<Transform2D>)
+        if (type is ReplicatedType<Transform2D> t2D)
         {
             var t = Transform2D.Identity;
-            ReplicatedType<Transform2D>.Decode(_reader, ref t);
+            t2D.Decode(_reader, ref t);
             if (!entity.Has<Transform2D>()) entity.Add(t); // spawn: appear at the first sample
             m.Push(tick, t);
         }
         else
         {
             var t = Transform3D.Identity;
-            ReplicatedType<Transform3D>.Decode(_reader, ref t);
+            ((ReplicatedType<Transform3D>)type).Decode(_reader, ref t);
             if (!entity.Has<Transform3D>()) entity.Add(t);
             m.Push(tick, t);
         }
@@ -555,6 +659,11 @@ internal sealed class ClientReplicator
         var mine = _client.ConnectionId.IsClient && entity.TryGet<NetOwner>(out var o) && o.Owner == _client.ConnectionId;
         if (mine) entity.AddTag<LocallyOwned>();
         else entity.RemoveTag<LocallyOwned>();
+        if (_config.PredictOwned)
+        {
+            if (mine) entity.AddTag<Predicted>();
+            else entity.RemoveTag<Predicted>();
+        }
     }
 
     private Entity ResolveEntity(uint netId) =>
@@ -626,7 +735,7 @@ internal sealed class ClientReplicator
         var extrapolated = false;
         foreach (var m in _mirrorList)
         {
-            if (m.Count == 0 || !m.Entity.IsAlive) continue;
+            if (m.Count == 0 || !m.Entity.IsAlive || m.Prediction is { Active: true }) continue;
             var count = m.Count;
             int a, b;
             double t;
@@ -687,6 +796,265 @@ internal sealed class ClientReplicator
         }
         if (extrapolated) ExtrapolatedFrames++;
     }
+
+    /// <summary>
+    /// Client prediction, PreUpdate after <see cref="Apply"/> and before <see cref="Interpolate"/>. Activates newly
+    /// <see cref="Predicted"/> mirrors (from the newest server state), then checks the server states that arrived this
+    /// frame against the recorded prediction of the same input tick. On a mismatch it rewinds every predicted entity
+    /// to that tick and replays the recorded commands up to <c>now</c> (the last simulated <c>Time.FixedTick</c>)
+    /// through the predicted systems.
+    /// </summary>
+    public void Reconcile(uint now, float fixedDelta, float tolerance, float snapDistance, bool smooth)
+    {
+        _predicted.Clear();
+        foreach (var m in _mirrorList)
+        {
+            if (m.Entity.IsAlive && m.Entity.HasTag<Predicted>()) _predicted.Add(m);
+            else if (m.Prediction is { Active: true } off) Deactivate(off);
+        }
+        if (_predicted.Count == 0) return;
+
+        foreach (var m in _predicted)
+        {
+            var p = m.Prediction ??= CreatePrediction();
+            if (p.Active) continue;
+            // Start from the newest server state; the first comparison then rewinds and replays to the present.
+            EnableInterpolation(m.Entity);
+            ApplyServerState(m);
+            SnapPrevious(m.Entity);
+            Array.Clear(p.Ticks);
+            p.Offset = default;
+            p.Fresh = false;
+            p.Active = true;
+            m.Count = 0;
+        }
+
+        var any = false;
+        var diverged = false;
+        var from = uint.MaxValue;
+        foreach (var m in _predicted)
+        {
+            var p = m.Prediction!;
+            if (!p.Fresh) continue;
+            p.Fresh = false;
+            any = true;
+            var a = p.ServerInputTick;
+            from = Math.Min(from, a);
+            if (diverged) continue;
+            diverged = a == 0 || a > now || now - a >= (uint)p.Size || p.Ticks[a % (uint)p.Size] != a
+                || !Matches(m, p, (int)(a % (uint)p.Size), tolerance);
+        }
+        if (!any || !diverged) return;
+        PredictionCorrections++;
+
+        // Rewind: to the server's state where it is of tick `from`, otherwise to the recorded prediction of it. Tick 0
+        // is never recorded (ticks start at 1; an empty ring reads as tick 0), so it always takes the server state. An
+        // entity with no record of `from` takes its newest server state, which is of its own, later, ServerInputTick:
+        // it holds that state until the replay reaches its tick, and only advances from there.
+        var size = (uint)_config.PredictionHistory;
+        var index = (int)(from % size);
+        foreach (var m in _predicted)
+        {
+            var p = m.Prediction!;
+            p.Before = WorldPositionOf(m.Entity);
+            p.HoldUntil = 0;
+            if (from == 0 || p.ServerInputTick == from || p.Ticks[index] != from)
+            {
+                ApplyServerState(m);
+                if (p.ServerInputTick > from) p.HoldUntil = p.ServerInputTick;
+            }
+            else
+            {
+                foreach (var ring in p.Rings)
+                    ring.Restore(m.Entity, index);
+            }
+        }
+
+        var inputs = _client.InputTypes;
+        var replay = from != 0 && from <= now && now - from < size;
+        for (var t = from + 1; replay && t <= now; t++)
+            foreach (var input in inputs)
+                replay &= input.HasTick(t);
+        if (replay)
+        {
+            foreach (var m in _predicted)
+                if (m.Prediction!.HoldUntil == 0) Save(m, from);
+            foreach (var input in inputs) input.BeginReplay();
+            _client.IsReplaying = true;
+            try
+            {
+                for (var t = from + 1; t <= now; t++)
+                {
+                    _client.ReplayTick = t;
+                    foreach (var input in inputs) input.ReplayTick(t);
+                    foreach (var m in _predicted) SnapPrevious(m.Entity); // what the fixed-step transform snapshot does
+                    foreach (var system in _predictedSystems)
+                        if (system.Enabled) system.Run(fixedDelta);
+                    foreach (var m in _predicted)
+                    {
+                        var p = m.Prediction!;
+                        if (p.HoldUntil >= t)
+                        {
+                            // Not at its server state's tick yet: undo this tick's simulation; record it only on that tick.
+                            if (m.Entity.IsAlive) ApplyServerState(m);
+                            if (p.HoldUntil != t) continue;
+                        }
+                        if (m.Entity.IsAlive) Save(m, t);
+                    }
+                }
+            }
+            finally
+            {
+                _client.IsReplaying = false;
+                _client.ReplayTick = 0;
+                foreach (var input in inputs) input.EndReplay();
+                foreach (var m in _predicted) m.Prediction!.HoldUntil = 0;
+            }
+        }
+        else
+        {
+            // Too far back (or before the server applied any command): take the server's state as the present.
+            foreach (var m in _predicted)
+            {
+                Array.Clear(m.Prediction!.Ticks);
+                SnapPrevious(m.Entity);
+            }
+        }
+
+        // Hide the jump: the rendered position keeps where it was and slides to the corrected one.
+        foreach (var m in _predicted)
+        {
+            var p = m.Prediction!;
+            if (!m.Entity.IsAlive) continue;
+            p.Offset += p.Before - WorldPositionOf(m.Entity);
+            if (!smooth || (snapDistance > 0 && p.Offset.Length() > snapDistance)) p.Offset = default;
+        }
+    }
+
+    /// <summary>FixedUpdate, last: records every predicted entity's replicated components for <paramref name="tick"/>.</summary>
+    public void SavePredicted(uint tick)
+    {
+        foreach (var m in _predicted)
+            if (m.Prediction is { Active: true } && m.Entity.IsAlive && m.Entity.HasTag<Predicted>())
+                Save(m, tick);
+    }
+
+    /// <summary>
+    /// PostUpdate, right after transform propagation: adds each predicted entity's remaining correction offset to its
+    /// <c>RenderMatrix</c> (and its descendants'), then decays it with time constant <paramref name="smoothing"/>.
+    /// </summary>
+    public void SmoothCorrections(float delta, double smoothing)
+    {
+        if (_predicted.Count == 0) return;
+        var decay = smoothing > 0 ? (float)Math.Exp(-delta / smoothing) : 0f;
+        foreach (var m in _predicted)
+        {
+            if (m.Prediction is not { Active: true } p || p.Offset == default || !m.Entity.IsAlive) continue;
+            OffsetRender(m.Entity, p.Offset);
+            p.Offset *= decay;
+            if (p.Offset.LengthSquared() < 1e-8f) p.Offset = default;
+        }
+    }
+
+    private static void OffsetRender(Entity entity, Vector3 offset)
+    {
+        if (entity.Has<RenderMatrix>())
+        {
+            ref var render = ref entity.Get<RenderMatrix>().Value;
+            render.M41 += offset.X;
+            render.M42 += offset.Y;
+            render.M43 += offset.Z;
+        }
+        var children = entity.Children;
+        for (var i = 0; i < children.Count; i++)
+            OffsetRender(children[i], offset);
+    }
+
+    private PredictionState CreatePrediction()
+    {
+        var types = _client.ReplicatedTypes;
+        var rings = new PredictionRing[types.Count];
+        for (var i = 0; i < rings.Length; i++) rings[i] = types[i].CreateRing(_config.PredictionHistory);
+        return new PredictionState(rings, _config.PredictionHistory);
+    }
+
+    private static void Deactivate(PredictionState p)
+    {
+        p.Active = false;
+        p.Fresh = false;
+        p.Offset = default;
+        Array.Clear(p.Ticks);
+    }
+
+    private static void Save(Mirror m, uint tick)
+    {
+        var p = m.Prediction!;
+        var index = (int)(tick % (uint)p.Size);
+        p.Ticks[index] = tick;
+        foreach (var ring in p.Rings) ring.Save(m.Entity, index);
+    }
+
+    /// <summary>Whether the mirror's newest server state agrees with the prediction recorded at <paramref name="index"/>.</summary>
+    private bool Matches(Mirror m, PredictionState p, int index, float tolerance)
+    {
+        var types = _client.ReplicatedTypes;
+        for (var i = 0; i < types.Count; i++)
+        {
+            FieldReader? server = null;
+            if (Slots.TryGet(m.Mask, m.Data.Span, types[i].Slot, out var bytes))
+            {
+                _peekBlock.Reset();
+                bytes.CopyTo(_peekBlock.Reserve(bytes.Length));
+                _peekReader.Reset(_peekBlock.Data, 0, bytes.Length);
+                server = _peekReader;
+            }
+            if (!p.Rings[i].Matches(index, server, tolerance)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Writes the mirror's newest server state into its replicated components.</summary>
+    private void ApplyServerState(Mirror m)
+    {
+        var types = _client.ReplicatedTypes;
+        for (var i = 0; i < types.Count; i++)
+        {
+            var slot = types[i].Slot;
+            if (Slots.TryGet(m.Mask, m.Data.Span, slot, out var bytes))
+                ApplySlot(m, slot, types[i], bytes);
+        }
+    }
+
+    private static void EnableInterpolation(Entity e)
+    {
+        if (e.TryGet<Transform3D>(out var t3) && !e.Has<PreviousTransform3D>()) e.Add(new PreviousTransform3D { Value = t3 });
+        if (e.TryGet<Transform2D>(out var t2) && !e.Has<PreviousTransform2D>()) e.Add(new PreviousTransform2D { Value = t2 });
+    }
+
+    private static void SnapPrevious(Entity e)
+    {
+        if (e.Has<PreviousTransform3D>() && e.TryGet<Transform3D>(out var t3)) e.Get<PreviousTransform3D>().Value = t3;
+        if (e.Has<PreviousTransform2D>() && e.TryGet<Transform2D>(out var t2)) e.Get<PreviousTransform2D>().Value = t2;
+    }
+
+    /// <summary>
+    /// The entity's position in world space: its local position through its parent's <see cref="WorldMatrix"/> (as of
+    /// the last transform propagation; the parent's own correction isn't in it). The smoothing offset is added to world
+    /// matrices, so it must be in world space too. A predicted child of a predicted parent then gets only its own local
+    /// correction in its offset, and inherits the parent's through <see cref="OffsetRender"/>, so nothing is applied
+    /// twice.
+    /// </summary>
+    private static Vector3 WorldPositionOf(Entity e)
+    {
+        var local = e.TryGet<Transform3D>(out var t3) ? t3.Position
+            : e.TryGet<Transform2D>(out var t2) ? new Vector3(t2.Position, 0)
+            : default;
+        var parent = e.Parent;
+        return parent.IsAlive && parent.TryGet<WorldMatrix>(out var world) ? Vector3.Transform(local, world.Value) : local;
+    }
+
+    /// <summary>Asset resolution for comparisons: only assets already loaded, never loading or counting a use.</summary>
+    private int PeekAsset(uint index, Type assetType) => _assetIds.TryGetValue((index, assetType), out var id) ? id : 0;
 
     private static float WrapAngle(float a)
     {

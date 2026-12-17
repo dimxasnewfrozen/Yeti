@@ -26,6 +26,18 @@ public delegate void NetMessageWriter<T>(ref NetWriter writer, in T message) whe
 /// <summary>Reads a message of type <typeparamref name="T"/> for a custom-serialized message type.</summary>
 public delegate void NetMessageReader<T>(ref NetReader reader, out T message) where T : struct;
 
+/// <summary>
+/// Writes a replicated component of type <typeparamref name="T"/> for
+/// <see cref="NetEndpoint.Replicate{T}(NetComponentWriter{T}, NetComponentReader{T})"/>. Equal values must produce equal bytes.
+/// </summary>
+public delegate void NetComponentWriter<T>(ref NetWriter writer, in T component) where T : struct, IComponent;
+
+/// <summary>
+/// Reads a replicated component of type <typeparamref name="T"/> written by its <see cref="NetComponentWriter{T}"/>,
+/// consuming exactly the bytes it wrote.
+/// </summary>
+public delegate void NetComponentReader<T>(ref NetReader reader, out T component) where T : struct, IComponent;
+
 /// <summary>A process-wide small integer per message type, for array lookups without hashing.</summary>
 internal static class MessageTypeIndex
 {
@@ -51,6 +63,12 @@ internal abstract class MessageType
 
     /// <summary>Reads one message from <paramref name="reader"/> and appends it to the queue.</summary>
     public abstract void Receive(ConnectionId sender, ref NetReader reader);
+
+    /// <summary>The same type with its own, empty queue (a host's local inbox).</summary>
+    public abstract MessageType Clone();
+
+    /// <summary>Adds this type to <paramref name="registry"/> (typed, so the registry can index it).</summary>
+    public abstract void AddTo(MessageRegistry registry);
 }
 
 internal abstract class MessageType<T> : MessageType where T : struct
@@ -61,6 +79,8 @@ internal abstract class MessageType<T> : MessageType where T : struct
     public override Type Type => typeof(T);
 
     public ReadOnlySpan<NetMessage<T>> Span => new(_items, 0, _count);
+
+    public override void AddTo(MessageRegistry registry) => registry.Add(this);
 
     public abstract void Write(ref NetWriter writer, in T message);
 
@@ -91,6 +111,8 @@ internal sealed class BlittableMessageType<T> : MessageType<T> where T : unmanag
 
     public override void Write(ref NetWriter writer, in T message) => writer.WriteUnmanaged(in message);
 
+    public override MessageType Clone() => new BlittableMessageType<T>();
+
     protected override void Read(ref NetReader reader, out T message) => message = reader.ReadUnmanaged<T>();
 }
 
@@ -100,6 +122,8 @@ internal sealed class CustomMessageType<T>(NetMessageWriter<T> writer, NetMessag
     public override string Signature => $"{typeof(T).FullName}:custom";
 
     public override void Write(ref NetWriter w, in T message) => writer(ref w, in message);
+
+    public override MessageType Clone() => new CustomMessageType<T>(writer, reader);
 
     protected override void Read(ref NetReader r, out T message) => reader(ref r, out message);
 }
@@ -145,6 +169,15 @@ internal sealed class MessageRegistry
     {
         var index = wireId - Wire.FirstUserId;
         return (uint)index < (uint)_types.Count ? _types[index] : null;
+    }
+
+    /// <summary>A registry of the same types (same wire ids) with separate, empty queues.</summary>
+    public MessageRegistry CloneTypes()
+    {
+        var copy = new MessageRegistry();
+        foreach (var t in _types) t.Clone().AddTo(copy);
+        copy.Locked = true;
+        return copy;
     }
 
     public void ClearAll()

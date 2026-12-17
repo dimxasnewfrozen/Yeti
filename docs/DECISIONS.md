@@ -151,7 +151,7 @@ The human asked that only authorized clients can connect and that traffic is pro
   - **Handshake:** only the connect request travels in plain text, and it carries the sealed token. The server registers the session before accepting, so the accept packet is already sealed.
   - **Rejections:** token rejections use `RejectForce`, which allocates nothing for the peer. The client is told only "Invalid or expired connect token."; the server log, rate-limited, records the exact reason.
   - **Replay cache:** 16,384 token ids, kept until each expires.
-  - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` is 3.
+  - **Clients:** a client only adds the encryption layer for token connections. `Wire.Version` was 3 (4 since M10, D-033).
   - **Review fixes:**
     - **Per-server session keys:** derived with HKDF-SHA256 from the token keys. The info is "yeti-net v1" + direction + the canonical server address, and the client sends the index of the address it chose.
     - **One use per token:** a token accepted once can't be reused by the client, and the client doesn't fall back to another server after one has accepted.
@@ -306,3 +306,88 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Target sizes:** `RenderTarget.Texture` keeps the size it had when created. `RenderTargets.CurrentTexture` gives the size after a resize.
   - **Freeing skinned copies:** they are freed through raylib's `UnloadMesh` with only the buffers the copy owns, so the number of vertex buffers in the native build doesn't matter.
   - **Shadow depth range:** shadow casters outside the light's footprint no longer stretch it.
+
+**D-032: Pathfinding is deferred** (2026-12-17, M10 planning)
+- Navigation is not part of M10. M10 covers netcode only: client-side prediction and reconciliation, and quantized replication.
+- **Why:** how characters use paths (AI behaviour) is game logic, and many games never need pathfinding. The human chose to defer it rather than ship it now.
+- **If it comes back:** an opt-in `Yeti.Navigation` package, like physics. It would bake navmeshes with DotRecast for 3D, offer grid A* for 2D, and answer path queries. AI behaviour would stay in game code.
+
+**D-033: Client-side prediction and quantized replication** (2026-12-17, M10)
+- **Prediction is opt-in per entity**, through the `Predicted` tag or `NetClientConfig.PredictOwned`.
+  - The game chooses what re-simulates. Systems added with `NetEndpoint.AddPredictedSystem` run normally on the server. On the client they are restricted to `Predicted` entities (through an internal `GameSystem.RequireTag` hook) and re-run in fixed-update order during replay.
+  - Shared gameplay reads input with `TryGetCommand<T>(entity)`.
+- **Reconciliation:**
+  - Each snapshot part carries the client tick of the newest command the server has applied.
+  - The client keeps `PredictionHistory` ticks of commands, plus each predicted entity's replicated component values.
+  - Server state is compared with the client's record for the same tick, field by field, within `PredictionTolerance` plus the field's quantization step.
+  - On a mismatch, every predicted entity rewinds and the commands since then are replayed in the same frame. When replay is impossible (no command applied yet, or the gap is too far back), the server state is taken as is.
+- **Smoothing:** a position offset decays with time constant `PredictionSmoothing` and is applied only to the rendered matrix, never to the simulation state. Corrections beyond `SnapDistance` snap.
+- **Limits:**
+  - Only predicted entities re-simulate: there is no rollback of other entities or physics unless the game adds it.
+  - Rotation isn't smoothed.
+  - Replay depth is bounded by `PredictionHistory`.
+- **Quantization:** `Replicate<T>(NetPrecision)`, exact by default.
+  - Floats and vectors are fixed point at a configurable `Step`.
+  - 2D angles use `AngleBits`; quaternions use smallest-three at `QuaternionBits`.
+  - `Fields` overrides precision per field.
+  - Precision is part of the handshake hash.
+- **Wire version 4:**
+  - Entry headers are varints that include a delta-coded net id.
+  - A changed flat component is sent as a per-field delta: a changed-field mask, raw bytes or zigzag differences.
+  - Both sides rebuild identical canonical bytes, so the baseline history matches the server's.
+- **Result:** Bounce snapshots went from 13.8 KB to 4.3 KB.
+
+**D-034: General-purpose audit** (2026-12-17)
+- The human asked that Yeti stay general-purpose and not make decisions that belong to games. This is now AGENTS.md rule 10: "mechanism, not policy."
+- A read-only audit found these gaps:
+  - **Blockers:** text beyond ASCII, custom mesh shaders, custom renderables or render passes, host-and-play in one app, physics joints, and pluggable transports.
+  - **Awkward:** plugins that can't be opted out, unreplaceable asset loaders, scene collections, save storage, interest management, input sources, lighting limits, and editor extension.
+  - **Hard-coded values:** debug keys, gamepad count, MSAA, particle limits.
+- **Plan:** the networking items go into M10. Everything else becomes a new milestone, M11 Extensibility. Shipping moves to M12 and Testing to M13.
+
+**D-035: Host mode, pluggable transports, interest management, custom codecs** (2026-12-17, M10)
+- **Host mode:** `NetServerConfig.LocalPlayer` gives the server a socketless local connection (`LocalConnection`) instead of running a second world.
+  - Its commands are the app's own `NetInput<T>`, read live through `TryGetCommand`.
+  - The server tags the local player's entities `LocallyOwned`.
+  - Messages go through a local inbox (`ReceivedByLocalPlayer`, `SendFromLocalPlayer`) and are delivered the next frame.
+  - It counts as a client in `Connections`, events and `MaxClients`, and it receives no snapshots.
+- **Transport:** `INetTransport` is public and uses only Yeti types. It covers connect, accept or reject, sending by delivery mode and channel, poll, flush, disconnect, sizes, RTT and statistics.
+  - `UdpTransport` (LiteNetLib) is the default, and `LoopbackNetwork` runs in-process.
+  - The handshake and token validation stay in the engine.
+  - Session protection belongs to the transport when it sets `SecuresSessions`. For UDP that is the D-024 packet layer, the rate limit and the session-address rules.
+  - Otherwise the engine seals every message with ChaCha20-Poly1305 and a 1024-entry replay window per delivery mode.
+  - `Wire.Version` stays at 4.
+- **Interest management:** `NetServer.Relevance` takes an `IRelevanceFilter`; by default every entity is relevant to every client.
+  - The server keeps, per client and per history slot, a record of which entities that client was sent.
+  - It compares the client's view of the current snapshot with its view of the acknowledged baseline. Leaving the view is a despawn, and re-entering is a full spawn, so deltas stay exact.
+- **Custom codecs:** `Replicate<T>(NetComponentWriter<T>, NetComponentReader<T>)`.
+  - Writers must be canonical: the same value always writes the same bytes.
+  - Values are sent whole, and prediction compares them by bytes.
+
+- **Review notes (M10):**
+  - **Predicted systems:** they must be `QuerySystem`s, otherwise `AddPredictedSystem` throws. `IsReplaying` and `ReplayTick` let them skip side effects, such as sounds or particles, while a replay runs.
+  - **Prediction tolerance:** `NetPrecision.Tolerance` can set it per component or per field. It falls back to `PredictionTolerance`.
+  - **Replay hold:** when an entity's server state belongs to a later tick than the replay start, the replay holds that state until it reaches the entity's own tick.
+  - **Acknowledged input tick:** the tick a snapshot acknowledges is the minimum across input types.
+  - **Rate limit:** transports that don't secure sessions themselves get the engine-level connect rate limit (`ConnectRateLimit`, default 5/s, burst 10).
+  - **Reused peer ids:** a connect request whose peer id is still in use is rejected.
+  - **Seal window:** the seal's replay window for `ReliableUnordered` delivery is 65536.
+  - **Own entities:** `NetServer.OwnerAlwaysRelevant` is on by default, so the relevance filter can't hide a client's own entities.
+  - **Host player:** counts toward `MaxClients` and is covered by `DuplicateUserPolicy`.
+
+**D-036: Standalone editor that loads the game's code** (2026-12-17)
+- The human wants a separate Yeti editor executable that developers use to start games from a 2D or 3D template, as with Godot or Unity.
+- **Chosen model:** `YetiEditor.exe` builds the game's gameplay library and loads it into a collectible `AssemblyLoadContext`. After a code change it rebuilds and reloads the library without restarting. Game projects keep the samples' Shared/Client/Server layout.
+- **Rejected:** a hub that only launches each game in its in-game editor. That would be simpler, but the editor would stay inside each game's window.
+- **Kept:** the in-game editor plugin (F2) remains, for debugging a running game.
+- **Order:** the editor and templates come after M11 (extensibility), which they depend on, as M12. Shipping moves to M13 and Testing to M14.
+
+**D-037: Entity scripts on top of the ECS** (2026-12-17, planned for M12)
+- The human wants entities to be scriptable, as in Unity, while following Yeti's standards.
+- **Design, following Stride's `SyncScript`/`AsyncScript`:**
+  - A script is a game class derived from `Yeti.Script`, attached to an entity.
+  - The entity's `Scripts` component stays plain data: script type names and serialized field values. The live script instances are held by a `ScriptRunner` resource, so components never hold references (rule 5).
+  - Ordinary systems drive the script callbacks in the normal phases: Update, FixedUpdate and so on.
+- **Scripts are opt-in.** They add per-entity virtual calls, so they suit gameplay glue. ECS systems remain the recommended path for anything numerous.
+- **Field rules:** the same serialization rules as scenes. Scripts work in the editor's inspector and in hot reload through the game's `AssemblyLoadContext` (D-036).
+- **Servers:** server builds can run scripts too. They must not touch client-only types.
