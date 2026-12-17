@@ -47,6 +47,7 @@ app.OnStartup(a =>
 #endif
 });
 
+Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects3D.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
 app.AddSystem(Phase.Update, new ShootSystem(shoot, devices, app.Resources.Get<Cameras>(), app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));

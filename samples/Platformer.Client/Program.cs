@@ -58,6 +58,7 @@ app.OnStartup(a =>
     var camera = a.World.CreateEntity(new Transform2D(), new Camera2D { Zoom = 3, ClearColor = CameraFollowSystem.MenuSky });
     camera.AddTag<Persistent>();
     _ = new LevelDressing(a, audio, camera);
+    _ = new Effects(a); // dust and coin particles
 #if DEBUG
     a.Resources.Get<GameEvents>().LevelStarted += l => a.Resources.Get<Yeti.Editor.EditorState>().Selected = l.Player;
 #endif
