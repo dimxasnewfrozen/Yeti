@@ -319,11 +319,11 @@ public sealed class InputAction
                     if (devices.IsMouseDownForActions((MouseButton)b.A)) return true;
                     break;
                 case BindingType.GamepadButton:
-                    for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
+                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
                         if (devices.IsGamepadButtonDownForActions(pad, (GamepadButton)b.A)) return true;
                     break;
                 case BindingType.GamepadAxis:
-                    for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
+                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
                         if (devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A) > PressThreshold) return true;
                     break;
                 case BindingType.Source:
@@ -349,11 +349,11 @@ public sealed class InputAction
                     best = Larger(best, devices.IsMouseDownForActions((MouseButton)b.A) ? 1f : 0f);
                     break;
                 case BindingType.GamepadButton:
-                    for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
+                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
                         best = Larger(best, devices.IsGamepadButtonDownForActions(pad, (GamepadButton)b.A) ? 1f : 0f);
                     break;
                 case BindingType.GamepadAxis:
-                    for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
+                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
                         best = Larger(best, ApplyAxisDeadzone(devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A), deadzone));
                     break;
                 case BindingType.KeyAxis:
@@ -385,7 +385,7 @@ public sealed class InputAction
             }
             else if (b.Type == BindingType.Stick)
             {
-                for (var pad = FirstPad(b); pad <= LastPad(b); pad++)
+                for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
                 {
                     var raw = new Vector2(
                         devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A),
@@ -424,7 +424,7 @@ public sealed class InputAction
         MathF.Abs(candidate) > MathF.Abs(best) ? candidate : best;
 
     private static int FirstPad(in Binding b) => b.Pad < 0 ? 0 : b.Pad;
-    private static int LastPad(in Binding b) => b.Pad < 0 ? InputDevices.MaxGamepads - 1 : b.Pad;
+    private static int LastPad(in Binding b, InputDevices devices) => b.Pad < 0 ? devices.GamepadCount - 1 : b.Pad;
 
     private static int CheckPad(int pad)
     {

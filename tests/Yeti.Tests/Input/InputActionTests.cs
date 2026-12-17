@@ -352,7 +352,7 @@ public class InputActionTests
         Assert.Throws<InvalidOperationException>(() => actions.Button("a").BindKeys(Key.A, Key.D));
         Assert.Throws<InvalidOperationException>(() => actions.Axis("b").BindStick(GamepadStick.Left));
         Assert.Throws<InvalidOperationException>(() => actions.Vector2("c").Bind(Key.A));
-        Assert.Throws<ArgumentOutOfRangeException>(() => actions.Button("d").Bind(GamepadButton.Middle, pad: 4));
+        Assert.Throws<ArgumentOutOfRangeException>(() => actions.Button("d").Bind(GamepadButton.Middle, pad: InputDevices.MaxGamepads)); // 16: past every backend slot
         Assert.Throws<ArgumentOutOfRangeException>(() => actions.StickDeadzone = 1f);
     }
 
