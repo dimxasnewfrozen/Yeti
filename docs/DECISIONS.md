@@ -451,3 +451,22 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Feature flags:** `WindowConfig.Features` mirrors `AppConfig.DefaultPlugins`. MSAA sample count is a setting.
 - **Fonts:** font options live in the asset key, so scenes keep them.
 - **Touch:** touch input is off on desktop, because raylib reports the mouse as touch point 0 there.
+- **Review notes (M11):**
+  - **Breaking changes:**
+    - `WindowConfig.Msaa` (bool) is replaced by `MsaaSamples`. An `[Obsolete]` shim maps true to 4 samples and false to 0.
+    - `InputDevices.MaxGamepads` is now the pad index limit (16). `GamepadCount` (default 4) is the old meaning.
+    - `AssetLoadContext.Path` is a provider path; loaders must read through the context, never `File.*`.
+    - Bodies joined by a 3D joint don't collide unless `CollideConnected` is set.
+    - Editor shortcuts need their exact modifiers.
+  - **Light uniform budget:** directional, point and spot lights cost 2, 3 and 5 vec4 slots. The combined limits must fit `Lighting.LightUniformBudget` (160 slots, within the 256 guaranteed by GL 3.3). The defaults 4/8/4 use 52. Limits freeze on the first lit-shader or surface-shader compile.
+  - **Missing dependencies:** a plugin whose dependency was left out throws `InvalidOperationException` that names the fix, via `Resources.Require<T>`. UI needs Input.
+  - **Robustness:**
+    - raylib file callbacks never let exceptions escape.
+    - OBJ staging cleans up after itself and never writes outside its temp folder.
+    - `LayeredFileProvider` disposes its layers.
+    - Zip entries with unsafe names are ignored.
+    - The disk watcher reports deletes.
+    - Converter registration is atomic with scene parsing.
+    - A render hook that throws is logged, and the frame continues.
+    - 3D joints report `BodyRemoved` exactly once and stay silent on rebuilds.
+  - **Editor self-checks** live in `tools/Yeti.Editor.Checks`. CI also builds Debug, so the samples' Debug-only references are compiled.

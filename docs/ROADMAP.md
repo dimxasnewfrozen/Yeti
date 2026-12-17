@@ -157,7 +157,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [x] Host mode (server + local client in one app, listen-server co-op), pluggable `INetTransport` (LiteNetLib default), per-client relevance / interest management, custom replication codecs (audit D-034, built D-035)
 - [x] Review pass (3 important, 4 medium, all fixed)
 
-## M11: Extensibility (in progress, branch `m11-extensibility`; general-purpose audit, D-034)
+## M11: Extensibility ✅ (branch `m11-extensibility`, awaiting merge approval; D-034)
 - [x] Fonts: any codepoints/ranges (localization)
 - [x] Custom shaders/materials for meshes (and a swappable lit shader); spot lights; configurable light limits
 - [x] Public custom renderable kinds and per-camera render pass hooks
@@ -169,7 +169,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [x] Public editor panel / inspector extension
 - [x] Settings for hard-coded values: debug/editor keys, overlay visibility, gamepad count, MSAA samples, particle burst and total limits
 - [x] Move editor self-check flags (`--editor-*test`) out of `src/`
-- [ ] Review pass and fixes
+- [x] Review pass (2 important, 8 medium, 8 nits, all fixed)
 
 **M11 follow-ups (not blocking):**
 - [ ] Human check: Sandbox3D (toon sphere, spot light, orbit ring, C spawns a chain), Platformer level 1 hinged plank, the editor Window menu
@@ -202,6 +202,12 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 ## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
+- **M11 priorities:**
+  1. A joint whose body is destroyed, rebuilt or restored.
+  2. End-to-end zip loading of every asset type, including corrupt entries.
+  3. Layered hot reload, with overrides created, changed and deleted.
+  4. Collections in scenes, undo and paste.
+  5. Each opt-out flag on its own, which should throw a clear error.
 - **M10 priorities.** None of these paths has tests yet:
   1. **Reconciliation:** mixed acked ticks in one frame, an entity activated partway through the history, history wrap, owner changes, several input types.
   2. **Quantized per-field deltas:** angle wrap, nested structs, strings, more than 64 fields, clamping, smallest-three edge cases.
