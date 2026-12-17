@@ -470,3 +470,18 @@ After M6, the human approved putting the game-making essentials first: M7 game e
     - A render hook that throws is logged, and the frame continues.
     - 3D joints report `BodyRemoved` exactly once and stay silent on rebuilds.
   - **Editor self-checks** live in `tools/Yeti.Editor.Checks`. CI also builds Debug, so the samples' Debug-only references are compiled.
+
+**D-042: Display scaling (high DPI)** (2026-12-17)
+- **Problem:** the human's 2560×1440 monitor at 150% scaling showed a small window and tiny editor text after maximizing.
+- **Decision:** Yeti stays in physical pixels, and raylib's `FLAG_WINDOW_HIGHDPI` stays off, because it has coordinate and size quirks on Windows.
+- **Where the scale comes from:** the OS (`GetDpiForWindow` on Windows, GLFW's window content scale on Linux), exposed as `Window.ContentScale`. Without HIGHDPI mode, raylib's `GetWindowScaleDPI` reports 1 on Windows.
+- **Window size:** `WindowConfig.ScaleWithDpi` (on by default) treats the configured size as logical.
+- **Editor and overlay:**
+  - They scale ImGui by content scale × `UiScale` × the user's zoom.
+  - The style is reset to a saved base, then `ScaleAllSizes` is applied, so scales never compound.
+  - The font atlas is rebuilt at the scaled pixel size.
+- **Game UI:** it already scales through `UiCanvas`. Sample HUDs drawn with `Draw.Screen` scale by `ContentScale` themselves.
+- **Follow-ups:**
+  - Keep the logical window size when moving between monitors with different scales.
+  - An optional TTF editor font, because ProggyClean looks blocky when large.
+  - Verify on Linux.
