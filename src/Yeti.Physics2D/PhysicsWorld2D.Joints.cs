@@ -1,5 +1,7 @@
 using System.Numerics;
 using Box2D.NET;
+using Yeti.Transforms;
+using static Box2D.NET.B2Bodies;
 using static Box2D.NET.B2DistanceJoints;
 using static Box2D.NET.B2Joints;
 using static Box2D.NET.B2MathFunction;
@@ -29,6 +31,11 @@ public sealed partial class PhysicsWorld2D
         public B2JointId Id;
         public B2BodyId BodyA, BodyB;
         public int Stamp;
+        // AnchorSpace2D.Local: the joint entity's world placement the joint was built with.
+        public bool Placed;
+        public int Placements; // the entity's BodyRecord.Placements then, or -1 if it has no body
+        public Vector2 PlacedPosition;
+        public float PlacedRotation;
     }
 
     /// <summary>The number of joints currently acting.</summary>
@@ -78,6 +85,58 @@ public sealed partial class PhysicsWorld2D
             JointType2D.Distance => b2DistanceJoint_GetCurrentLength(id) * _ppm,
             _ => 0f,
         };
+    }
+
+    /// <summary>
+    /// Clears <paramref name="results"/> and fills it with the world-space geometry of every acting joint (anchors, axes,
+    /// limits), for debug drawing. Physics is headless and doesn't draw; a client or tool draws these shapes.
+    /// </summary>
+    /// <param name="results">Receives one shape per acting joint, in no particular order. Reuse the list to avoid allocations.</param>
+    /// <returns>The number of shapes written.</returns>
+    public int GetJointDebugShapes(List<JointDebugShape2D> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        results.Clear();
+        if (_disposed) return 0;
+        for (var i = 0; i < _jointCount; i++)
+        {
+            ref var rec = ref _joints[i];
+            if (!rec.Built || !b2Joint_IsValid(rec.Id)) continue;
+            ref readonly var j = ref rec.Joint;
+            // Box2D's body A is Yeti's base (body B) and its body B the moving body (Yeti's A); see CreateJoint.
+            var baseBody = j.Type == JointType2D.Target ? _ground : rec.BodyB;
+            var baseXf = b2Body_GetTransform(baseBody);
+            var movingXf = b2Body_GetTransform(rec.BodyA);
+            var baseFrame = b2Joint_GetLocalFrameA(rec.Id);
+            var movingFrame = b2Joint_GetLocalFrameB(rec.Id);
+            var baseRot = b2MulRot(baseXf.q, baseFrame.q);
+            var shape = new JointDebugShape2D
+            {
+                Joint = rec.Entity,
+                Type = j.Type,
+                AnchorA = ToPixels(b2TransformPoint(movingXf, movingFrame.p)),
+                AnchorB = ToPixels(b2TransformPoint(baseXf, baseFrame.p)),
+                LimitEnabled = j.EnableLimit,
+                Lower = MathF.Min(j.Lower, j.Upper),
+                Upper = MathF.Max(j.Lower, j.Upper),
+            };
+            switch (j.Type)
+            {
+                case JointType2D.Revolute:
+                    shape.ZeroAngle = b2Rot_GetAngle(baseRot);
+                    shape.Angle = b2RevoluteJoint_GetAngle(rec.Id);
+                    break;
+                case JointType2D.Prismatic:
+                case JointType2D.Wheel:
+                    shape.Axis = new Vector2(baseRot.c, baseRot.s);
+                    break;
+                case JointType2D.Distance:
+                    shape.Length = j.Length;
+                    break;
+            }
+            results.Add(shape);
+        }
+        return results.Count;
     }
 
     private bool TryGetJoint(Entity entity, out B2JointId id)
@@ -178,13 +237,23 @@ public sealed partial class PhysicsWorld2D
             return;
         }
 
+        var placementMoved = UpdatePlacement(ref rec, joint);
         if (rec.Built && (!b2Joint_IsValid(rec.Id) || !SameBody(rec.BodyA, bodyA) || !SameBody(rec.BodyB, bodyB)
-                          || !rec.Joint.SameStructure(joint)))
+                          || !rec.Joint.SameStructure(joint) || placementMoved))
             DestroyJoint(ref rec);
 
         if (!rec.Built)
         {
-            rec.Id = CreateJoint(joint, bodyA, bodyB, rec.Entity);
+            var built = joint;
+            if (IsLocalWorldAnchor(joint))
+            {
+                // AnchorSpace2D.Local: the world-side anchor, axis and reference angle follow the joint entity's placement.
+                var (sin, cos) = MathF.SinCos(rec.PlacedRotation);
+                built.AnchorB = rec.PlacedPosition + new Vector2(cos * joint.AnchorB.X - sin * joint.AnchorB.Y, sin * joint.AnchorB.X + cos * joint.AnchorB.Y);
+                built.Axis = new Vector2(cos * joint.Axis.X - sin * joint.Axis.Y, sin * joint.Axis.X + cos * joint.Axis.Y);
+                built.ReferenceAngle = joint.ReferenceAngle + rec.PlacedRotation;
+            }
+            rec.Id = CreateJoint(built, bodyA, bodyB, rec.Entity);
             rec.BodyA = bodyA;
             rec.BodyB = bodyB;
             rec.Built = true;
@@ -195,6 +264,40 @@ public sealed partial class PhysicsWorld2D
             b2Joint_WakeBodies(rec.Id);
         }
         rec.Joint = joint;
+    }
+
+    private static bool IsLocalWorldAnchor(in Joint2D joint) =>
+        joint.AnchorSpace == AnchorSpace2D.Local && joint.BodyB == default && joint.Type != JointType2D.Target;
+
+    /// <summary>
+    /// For a world-anchored joint in <see cref="AnchorSpace2D.Local"/>, reads the joint entity's placement when it is
+    /// new or was changed by something other than the simulation. Returns true if a built joint must be rebuilt for it.
+    /// </summary>
+    private bool UpdatePlacement(ref JointRecord rec, in Joint2D joint)
+    {
+        if (!IsLocalWorldAnchor(joint))
+        {
+            rec.Placed = false;
+            return false;
+        }
+        var entity = rec.Entity;
+        var bodyIndex = FindRecord(entity);
+        var placements = bodyIndex >= 0 ? _records[bodyIndex].Placements : -1;
+        if (rec.Placed && placements >= 0 && placements == rec.Placements)
+            return false; // a body moved only by the simulation keeps its placement
+
+        // The entity's world pose, from its own transform and its parent chain (identity without a transform).
+        var t = entity.TryGet<Transform2D>(out var own) ? own : new Transform2D(Vector2.Zero);
+        var parented = TryGetParentWorld(entity, out var parent);
+        LocalToWorld(t, parented, parent, out var position, out var rotation);
+        if (rec.Placed && placements < 0 && position == rec.PlacedPosition && rotation.Equals(rec.PlacedRotation))
+            return false;
+        var moved = rec.Placed;
+        rec.Placed = true;
+        rec.Placements = placements;
+        rec.PlacedPosition = position;
+        rec.PlacedRotation = rotation;
+        return moved;
     }
 
     /// <summary>

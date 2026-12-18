@@ -10,9 +10,6 @@ using BepuUtilities.Memory;
 
 namespace Yeti.Physics3D;
 
-/// <summary>The geometry of a Bepu collidable, kept so queries can rebuild the shape without touching Yeti data.</summary>
-internal enum ShapeKind : byte { Box, Sphere, Capsule }
-
 /// <summary>Per-collidable data the callbacks read (possibly from worker threads). Indexed by Bepu handle.</summary>
 internal struct ColliderInfo
 {
@@ -22,8 +19,6 @@ internal struct ColliderInfo
     public float Friction;
     public float Restitution;
     public bool IsTrigger;
-    public ShapeKind Kind;
-    public Vector3 Dims; // box: full size; sphere: X = radius; capsule: X = radius, Y = segment length
     public float GravityScale;
     public float LinearDamping;
     public float AngularDamping;
@@ -253,8 +248,8 @@ internal struct PoseIntegratorCallbacks(BepuState state) : IPoseIntegratorCallba
     }
 }
 
-/// <summary>Closest-hit ray handler that skips triggers and filters by category.</summary>
-internal struct ClosestRayHandler(BepuState state, uint mask) : IRayHitHandler
+/// <summary>Closest-hit ray handler that filters by category and skips triggers unless asked to include them.</summary>
+internal struct ClosestRayHandler(BepuState state, uint mask, bool includeTriggers) : IRayHitHandler
 {
     public bool Hit;
     public float T;
@@ -264,7 +259,7 @@ internal struct ClosestRayHandler(BepuState state, uint mask) : IRayHitHandler
     public readonly bool AllowTest(CollidableReference collidable)
     {
         ref var info = ref state.Info[collidable];
-        return !info.IsTrigger && (info.Category & mask) != 0;
+        return (includeTriggers || !info.IsTrigger) && (info.Category & mask) != 0;
     }
 
     public readonly bool AllowTest(CollidableReference collidable, int childIndex) => true;

@@ -39,18 +39,3 @@ public sealed class GoalTrigger : Script, IScriptHandler<TriggerEnter2D>
         GetResource<GameEvents>().RaiseGoalReached();
     }
 }
-
-/// <summary>
-/// On the plank prefab's board (<c>plank.prefab.json</c>): its <see cref="Joint2D"/> hinges it to the world
-/// (<see cref="Joint2D.BodyB"/> unset), whose anchor is a world point, which a prefab can't know. On start this pins
-/// that anchor under the board's own anchor, wherever the instance was placed, before the first physics step.
-/// </summary>
-public sealed class PlankHinge : Script
-{
-    public override void OnStart()
-    {
-        ref var joint = ref Entity.Get<Joint2D>();
-        if (joint.BodyB.IsAlive) return; // hinged to a body: its anchor is already local
-        joint.AnchorB = Entity.LocalToWorld(joint.AnchorA);
-    }
-}
