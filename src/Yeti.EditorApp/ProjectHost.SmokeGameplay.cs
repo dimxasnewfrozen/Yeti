@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json.Nodes;
 using Yeti.Editor;
 
@@ -5,8 +6,8 @@ namespace Yeti.EditorApp;
 
 /// <summary>
 /// <c>--smoke-gameplay</c>: the M17 gameplay packages in a project. It makes the opened project use Physics3D,
-/// Yeti.Navigation and its physics bridge (a wrapper game plugin that also adds a few colliders, an agent and a
-/// character controller), adds an animation graph asset, then Rebuild &amp; Reload. After the reload
+/// Yeti.Navigation and its physics bridge (a wrapper game plugin; a few colliders, an agent and a
+/// character controller made after the reload), adds an animation graph asset, then Rebuild &amp; Reload. After the reload
 /// (<c>--smoke-gameplay-check</c>) it checks the editor found the packages, bakes the navmesh through the Navigation
 /// panel, shows it (View &gt; Navigation), opens the graph in the Animation Graph panel, takes a screenshot of each
 /// (<c>yeti-editor-navmesh.png</c>, <c>yeti-editor-animgraph.png</c>), and puts the project files back.
@@ -60,6 +61,16 @@ internal sealed partial class ProjectHost
                 RestoreGameplaySmokeFiles();
                 if (nav == null) { SmokeDone(false, "the reloaded editor didn't find Yeti.Navigation (NavigationTools)"); return; }
                 if (_state.Controllers == null) { SmokeDone(false, "no character controller gizmos (Physics3D not found)"); return; }
+                // A small level (the session restore replaces the world, so it's made here, after the reload): static
+                // colliders to bake from, an agent, and a character controller, selected for its gizmo.
+                var w = _app.World;
+                w.CreateEntity(new Yeti.Transforms.Transform3D(new Vector3(0, -0.1f, 0)), Yeti.Physics3D.RigidBody3D.Static, Yeti.Physics3D.Collider3D.Box(new Vector3(20, 0.2f, 20)));
+                w.CreateEntity(new Yeti.Transforms.Transform3D(new Vector3(3, 1, 0)), Yeti.Physics3D.RigidBody3D.Static, Yeti.Physics3D.Collider3D.Box(new Vector3(1, 2, 8)));
+                w.CreateEntity(new Yeti.Transforms.Transform3D(new Vector3(-4, 1, -3)), Yeti.Physics3D.RigidBody3D.Static, Yeti.Physics3D.Collider3D.Box(new Vector3(3, 2, 1)));
+                w.CreateEntity(new Yeti.Transforms.Transform3D(new Vector3(-6, 0, 4)), new Yeti.Navigation.NavAgent());
+                _state.Selected = w.CreateEntity(new Yeti.Transforms.Transform3D(new Vector3(-2, 0.02f, 3)),
+                    new Yeti.Physics3D.CharacterController3D { Radius = 0.4f, Height = 1.8f, Offset = new Vector3(0, 0.9f, 0) });
+                _app.NotifyWorldRestored();
                 _state.ShowPanel(NavigationTools.WindowTitle);
                 nav.Show = true;
                 _state.ShowControllers = true;
@@ -89,7 +100,10 @@ internal sealed partial class ProjectHost
                 _gameplaySmokeStage = 3;
                 break;
             case 3 when t > _gameplaySmokeDeadline:
-                _window.Screenshot("yeti-editor-navmesh.png");
+                _window.Screenshot("yeti-editor-navmesh.png"); // taken at the end of this frame: open the graph panel next frame
+                _gameplaySmokeStage = 5;
+                break;
+            case 5:
                 _state.ShowPanel(AnimationGraphPanel.WindowTitle);
                 if (_state.AnimationGraph?.Open(GameplaySmokeGraph) is not { Graph: { } graph }) { SmokeDone(false, "the Animation Graph panel couldn't open " + GameplaySmokeGraph); return; }
                 if (graph.Layers?[0].States?.Length != 3) { SmokeDone(false, "the opened graph doesn't have its 3 states"); return; }
@@ -120,12 +134,10 @@ internal sealed partial class ProjectHost
 
     private static string WrapperSource(string gamePlugin) => $$"""
         // Added by YetiEditor --smoke-gameplay; removed after the check.
-        using System.Numerics;
         using Yeti;
         using Yeti.Navigation;
         using Yeti.Navigation.Physics3D;
         using Yeti.Physics3D;
-        using Yeti.Transforms;
 
         namespace YetiEditorSmoke;
 
@@ -137,14 +149,6 @@ internal sealed partial class ProjectHost
                 app.AddPlugin(new Physics3DPlugin());
                 app.AddPlugin(new NavigationPlugin());
                 app.AddPlugin(new NavigationPhysics3DPlugin());
-                app.OnStartup(a =>
-                {
-                    a.World.CreateEntity(new Transform3D(new Vector3(0, -0.1f, 0)), RigidBody3D.Static, Collider3D.Box(new Vector3(20, 0.2f, 20)));
-                    a.World.CreateEntity(new Transform3D(new Vector3(3, 1, 0)), RigidBody3D.Static, Collider3D.Box(new Vector3(1, 2, 8)));
-                    a.World.CreateEntity(new Transform3D(new Vector3(-4, 1, -3)), RigidBody3D.Static, Collider3D.Box(new Vector3(3, 2, 1)));
-                    a.World.CreateEntity(new Transform3D(new Vector3(-6, 0, 4)), new NavAgent());
-                    a.World.CreateEntity(new Transform3D(new Vector3(-2, 0.02f, 3)), new CharacterController3D { Radius = 0.4f, Height = 1.8f, Offset = new Vector3(0, 0.9f, 0) });
-                });
             }
         }
         """;

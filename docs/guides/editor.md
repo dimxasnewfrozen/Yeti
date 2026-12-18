@@ -33,11 +33,67 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 
 **The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
 
-**The View menu:** UI zoom, and **Physics > Joints**, which draws every acting physics joint (anchors, axes, limits, lengths) in edit mode and during Play. It's there when the game uses `Yeti.Physics2D` or `Yeti.Physics3D`.
+**The View menu:** UI zoom, and:
+
+- **Physics > Joints** draws every acting physics joint (anchors, axes, limits, lengths) in edit mode and during Play.
+- **Physics > Controllers** draws every character controller, not only the selected ones (see [Gameplay tools](#gameplay-tools)).
+- **Navigation** draws the navmesh, its links, the agents and their paths.
+
+The Physics entries are there when the game uses `Yeti.Physics2D` or `Yeti.Physics3D`, and Navigation when it uses `Yeti.Navigation`.
 
 **The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
 
 **Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy.
+
+## Gameplay tools
+
+The editor finds the optional packages at run time, so these tools appear only when your game uses them.
+
+### The Animation Graph panel
+
+**Window > Animation Graph** edits an animation graph (`.animgraph.data.json`, see [Animation](animation.md#animation-graphs)). It opens the graph selected in Assets (or **Open in Animation Graph** in its inspector), or the one the selected entity's `AnimationGraphPlayer` plays. **New** creates a graph at the path typed next to it.
+
+- **The canvas** shows one layer: states as nodes, transitions as arrows, the **Any State** node for `From: "*"` transitions, and the **Entry** marker pointing at the state the layer starts in. Blend-tree states are tinted.
+  - Drag nodes to arrange them. Middle-drag pans, the wheel zooms, and **Frame All** (right-click empty space) fits the layer.
+  - Right-click empty space to add a state (empty, playing a clip, or with a new blend tree). Right-click a state for **Add Transition** (then click the target), **Set as Entry**, **Play** and **Delete State**. Right-click an arrow to delete it.
+  - Click a node or an arrow to edit it on the right.
+- **A state:** its name (renaming updates every transition), the clip (a list of the character's clips) or blend tree, speed and speed parameter, loop and mirror, and its transitions.
+- **A transition:** from, to, the conditions (a parameter, the test, and the value for comparisons), exit time, duration, offset, interruption and the order transitions are tried in.
+- **The left column:**
+  - **Layers:** add, reorder and remove them. Each layer above the base has a weight, a weight parameter, a blend mode, and a **mask** picker. The picker shows the character's bone tree: tick **B** for a bone alone, or **R** for a bone and everything below it.
+  - **Blend trees:** a 1D tree shows its thresholds on a strip, and a 2D tree its children on a plot. Both show each child's weight live, at the character's parameter values, or wherever you drag the preview cross. Drag a 2D point to move that child.
+  - **Parameters:** the character's `AnimationParameters`, editable.
+- **Live:** while the character's graph runs, its current state is highlighted, with a bar for its normalized time and the transition in progress filling its arrow. **Play**, a double-click or the **Scrub** slider jump to a state with `Animators.PlayState`.
+
+The character is the selected entity with an `Animator`, or else the first entity playing the graph. Edits are undoable with Ctrl+Z like any other edit, and they're recorded during Play too, because Stop doesn't undo asset changes. They don't mark the scene unsaved: the panel has its own **Save** (`DataAssets.Save`) and **Revert**. Node positions are kept in a sidecar file next to the graph, `<name>.animgraph.layout.json`, so the graph itself stays clean. Commit both files.
+
+### Character controller gizmos
+
+Selecting an entity with a `CharacterController2D` or `CharacterController3D` draws it:
+
+- its shape at the entity's position plus `Offset`, turned to `Up`;
+- the `StepHeight` band (orange) and the `SnapToGround` band (violet) at its feet;
+- while grounded, `GroundNormal` at `GroundPoint` (yellow);
+- the normals of its recent `ControllerHits` (red).
+
+**View > Physics > Controllers** draws every controller, including during Play. The colours are `EditorConfig.Colors` settings (`Controller`, `ControllerStep`, `ControllerSnap`, `ControllerGround`, `ControllerHit`). The inspector shows `SlopeLimit` as a slider in degrees.
+
+A physics world keeps only the hits of the last `Move`, so the editor samples them once per frame. With several controllers, only the one moved last shows its hits in a given frame.
+
+### Navigation
+
+**View > Navigation** draws the navmesh's triangles (coloured by area), its outline, off-mesh links as arcs, every agent with its steering target and path, and a 2D grid's blocked and costly cells.
+
+The **Navigation** panel (Window menu) bakes the navmesh:
+
+1. Set the agent radius, height, max climb, max slope and cell size.
+2. Press **Bake**. It runs `NavMesh3D.BakeAsync()` in the background, from the scene's static colliders (with `NavigationPhysics3DPlugin`) and `NavOffMeshLink` components, and shows progress and errors.
+3. The result is written to `<scene>.navmesh` next to the open scene, for example `levels/arena.navmesh` for `levels/arena.scene.json`.
+4. **Use this navmesh** loads that file into the running navmesh and follows changes to it.
+
+Your game loads the file the same way, with `NavMeshAsset.Load` and `NavMesh3D.Use` ([Navigation](navigation.md)).
+
+During Play, **Click to set destination** (in the panel) sends the selected agents to the point you click. The click is snapped to the nearest navmesh point.
 
 ## Play and Stop
 

@@ -52,6 +52,18 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     };
 
     private static readonly Dictionary<FieldInfo, (float Min, float Max)?> DegreeCache = new();
+    private static readonly Dictionary<FieldInfo, bool> NullableStrings = new();
+    private static readonly NullabilityInfoContext Nullability = new();
+
+    /// <summary>Whether <paramref name="field"/> is declared <c>string?</c> (cached per field).</summary>
+    internal static bool IsNullableString(FieldInfo? field)
+    {
+        if (field == null || field.FieldType != typeof(string)) return false;
+        if (NullableStrings.TryGetValue(field, out var nullable)) return nullable;
+        nullable = Nullability.Create(field).WriteState == NullabilityState.Nullable;
+        NullableStrings[field] = nullable;
+        return nullable;
+    }
 
     /// <summary>The degree range of <paramref name="field"/> if it is listed in <see cref="DegreeFields"/> (cached per field).</summary>
     internal static (float Min, float Max)? DegreeRange(FieldInfo? field)
@@ -183,7 +195,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             {
                 var s = (string?)value ?? "";
                 if (!ImGui.InputText(label, ref s, 1024)) return false;
-                value = s;
+                // A cleared `string?` field goes back to null (its "unset" meaning, e.g. TwoBoneIK.MidBone), not "".
+                value = s.Length == 0 && IsNullableString(field) ? null : s;
                 return true;
             }
             case ValueKind.Enum: return DrawEnum(label, meta.Type, ref value);

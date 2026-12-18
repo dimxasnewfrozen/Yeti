@@ -242,6 +242,8 @@ The Platformer's run cycle plays a footstep sound this way (`Platformer.Client/P
 
 An animation graph is a data asset (`<name>.animgraph.data.json`) holding **layers** of **state machines**. Each state plays a clip or a **blend tree**, and **transitions** between states test **parameters**. The graph lives in your client project; the parameters live in Core, so your shared gameplay code, and your server, can drive animation without referencing the client.
 
+In the editor, **Window > Animation Graph** edits graphs on a node canvas, with live state while the character plays ([The editor](editor.md#the-animation-graph-panel)). The rest of this section describes the file it writes.
+
 ### Parameters (shared gameplay)
 
 `AnimationParameters` (in `Yeti.Animation`, Yeti.Core) holds up to 16 named floats, ints, bools and triggers. Set them from gameplay, for example in `FixedUpdate`:
@@ -396,6 +398,8 @@ a.World.CreateEntity(new LookAtIK(robot, "Head") { TargetEntity = player, ChainL
 - A target out of reach straightens the limb towards it. Bones never stretch.
 - `Weight` blends from the animated pose. `KeepEndRotation` keeps the animated hand or foot orientation.
 
+In the Inspector, `Pole` has a checkbox: unticked means no pole. Clearing `MidBone` or `RootBone` sets it back to none (the bone's parent and grandparent), not to an empty name.
+
 **`LookAtIK`** turns a bone so its `Forward` points at the target:
 
 - `Forward` is the bone's facing in the model's bind pose (+Z by default, glTF's forward).
@@ -436,7 +440,6 @@ The hero and the walking robots in `samples/Sandbox3D.*` put this together:
 
 ## What's not there yet
 
-- No animation graph editor yet: graphs are edited as JSON, or as a data asset in the Inspector.
 - No root motion.
 - IK has no hip adjustment for uneven ground (the hips don't lower to let a foot reach a lower step), no full-body solver, and no rotation targets for hands.
 - No morph targets (blend shapes).

@@ -213,6 +213,14 @@ public class GameplayToolsTests
     }
 
     [Fact]
+    public void Cleared_optional_bone_names_go_back_to_null()
+    {
+        Assert.True(FieldEditor.IsNullableString(typeof(TwoBoneIK).GetField(nameof(TwoBoneIK.MidBone))));
+        Assert.True(FieldEditor.IsNullableString(typeof(TwoBoneIK).GetField(nameof(TwoBoneIK.RootBone))));
+        Assert.False(FieldEditor.IsNullableString(typeof(TwoBoneIK).GetField(nameof(TwoBoneIK.Weight))));
+    }
+
+    [Fact]
     public void Degree_fields_are_listed_by_declaring_type_and_name()
     {
         Assert.Equal((0f, 90f), FieldEditor.DegreeRange(typeof(CharacterController3D).GetField(nameof(CharacterController3D.SlopeLimit))));
