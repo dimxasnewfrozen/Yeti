@@ -238,9 +238,11 @@ public sealed class SpriteAnimations
         public readonly bool Loop = loop;
         public float Duration => Frames.Length / Fps;
 
-        // Resolved frame events (frame indices as floats, sorted), rebuilt when the event list changes.
+        // Resolved frame events (frame indices as floats, sorted, and their start times in seconds), rebuilt when the
+        // event list changes. Events are collected in seconds, the unit the animator's stored time is kept in.
         public int EventVersion = -1;
         public float[] EventFrames = [];
+        public float[] EventTimes = [];
         public string[] EventNames = [];
     }
 
@@ -305,8 +307,12 @@ public sealed class SpriteAnimations
     /// <summary>Starts a frame's events (called by the system before advancing animators).</summary>
     internal void BeginEvents() => _eventCount = 0;
 
-    /// <summary>Collects the events <paramref name="entity"/>'s animator crossed moving from <paramref name="start"/> by <paramref name="delta"/> seconds.</summary>
-    internal void CollectEvents(Entity entity, SpriteClip id, Clip clip, float start, float delta)
+    /// <summary>
+    /// Collects the events <paramref name="entity"/>'s animator crossed moving from the stored time
+    /// <paramref name="start"/> to the stored time <paramref name="end"/> (seconds), having tried to move by
+    /// <paramref name="delta"/>.
+    /// </summary>
+    internal void CollectEvents(Entity entity, SpriteClip id, Clip clip, float start, float end, float delta)
     {
         if (clip.EventVersion != _eventsVersion)
         {
@@ -327,11 +333,13 @@ public sealed class SpriteAnimations
                         clip.EventNames[n++] = name;
                     }
             EventTiming.Sort(clip.EventFrames, clip.EventNames);
+            clip.EventTimes = new float[count];
+            for (var i = 0; i < count; i++) clip.EventTimes[i] = clip.EventFrames[i] / clip.Fps; // a frame's start
         }
         if (clip.EventFrames.Length == 0) return;
         _hits.Clear();
-        // In frame units, so an event sits exactly on its frame's start.
-        EventTiming.Collect(clip.EventFrames, start * clip.Fps, delta * clip.Fps, clip.Frames.Length, clip.Loop, _maxEvents, _hits);
+        // In seconds, between the stored times, so this step's end is exactly the next step's start.
+        EventTiming.Collect(clip.EventTimes, start, end, delta, clip.Duration, clip.Loop, _maxEvents, _hits);
         if (_hits.Count == 0) return;
         if (_eventCount + _hits.Count > _events.Length) Array.Resize(ref _events, Math.Max(_events.Length * 2, _eventCount + _hits.Count));
         foreach (var hit in _hits)
@@ -483,28 +491,36 @@ internal sealed class SpriteAnimationSystem(SpriteAnimations animations) : Query
             {
                 ref var a = ref animators[i];
                 if (!animations.TryGet(a.Clip, out var clip)) continue;
-                var duration = clip.Duration;
-                if (a.Playing && dt * a.Speed != 0) animations.CollectEvents(chunk.Entities[i], a.Clip, clip, a.Time, dt * a.Speed);
-                if (a.Playing)
-                {
-                    a.Time += dt * a.Speed;
-                    if (clip.Loop)
-                    {
-                        a.Time %= duration;
-                        if (a.Time < 0) a.Time += duration;
-                    }
-                    else if (a.Time >= duration || a.Time <= 0 && a.Speed < 0)
-                    {
-                        a.Time = Math.Clamp(a.Time, 0f, duration);
-                        a.Playing = false;
-                        a.Finished = true;
-                    }
-                }
+                var start = a.Time;
+                var delta = a.Playing ? dt * a.Speed : 0f;
+                Advance(ref a, clip.Duration, clip.Loop, dt);
+                if (delta != 0) animations.CollectEvents(chunk.Entities[i], a.Clip, clip, start, a.Time, delta);
                 a.Frame = Math.Clamp((int)(a.Time * clip.Fps), 0, clip.Frames.Length - 1);
                 sprites[i].Source = clip.Frames[a.Frame];
             }
         }
         animations.RaiseEvents(_scripts);
+    }
+
+    /// <summary>
+    /// Advances <paramref name="a"/>'s time by <paramref name="dt"/> × speed while it plays: a looping clip wraps (both
+    /// directions), a one-shot clip clamps to its ends, stops and sets <see cref="SpriteAnimator.Finished"/>.
+    /// </summary>
+    internal static void Advance(ref SpriteAnimator a, float duration, bool loop, float dt)
+    {
+        if (!a.Playing) return;
+        a.Time += dt * a.Speed;
+        if (loop)
+        {
+            a.Time %= duration;
+            if (a.Time < 0) a.Time += duration;
+        }
+        else if (a.Time >= duration || a.Time <= 0 && a.Speed < 0)
+        {
+            a.Time = Math.Clamp(a.Time, 0f, duration);
+            a.Playing = false;
+            a.Finished = true;
+        }
     }
 }
 

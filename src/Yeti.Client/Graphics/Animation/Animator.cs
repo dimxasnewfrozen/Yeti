@@ -305,7 +305,10 @@ public sealed class Animators
     /// ending time fires next frame. Backwards playback crosses events backwards.</para>
     /// <list type="bullet">
     /// <item><b>Loops:</b> a frame that wraps fires the rest of the pass, then the start of the next. Events at 0 and at
-    /// the clip's end are the same instant on a loop and fire together.</item>
+    /// the clip's end are the same instant on a loop and fire together at each wrap; but an event at the end (normalized
+    /// time 1, or the duration) fires only when playback actually arrives there, never on the first frame of a play from
+    /// 0. Each event fires exactly once per pass at any frame rate: the span ends are the stored times themselves.</item>
+    /// <item><b>Zero-length clips</b> fire all their events on the one frame that plays them.</item>
     /// <item><b>Fast playback:</b> a frame longer than the clip fires each event once per pass covered, up to
     /// <see cref="MaxEventsPerAnimator"/> per animator per frame.</item>
     /// <item><b>One-shot clips</b> fire events exactly at their end on the frame they finish, then stop.</item>
@@ -618,7 +621,7 @@ public sealed class Animators
         var delta = animator.Playing ? dt * animator.Speed : 0f;
         var time = AnimatorTiming.Advance(ref animator, duration, dt);
         frame = time * AnimationClipsAsset.FramesPerSecond;
-        if (delta != 0) CollectEvents(instance, entity, animator.Animations.Id, clips, current, start, delta, duration, animator.Loop);
+        if (delta != 0) CollectEvents(instance, entity, animator.Animations.Id, clips, current, start, animator.Time, delta, duration, animator.Loop);
 
         previous = instance.PreviousIndex;
         if (previous >= 0 && previous < clips.Count)
@@ -636,13 +639,13 @@ public sealed class Animators
     }
 
     private void CollectEvents(SkinInstance instance, Entity entity, int animationsId, AnimationClipsAsset clips, int clip, float start,
-        float delta, float duration, bool loop)
+        float end, float delta, float duration, bool loop)
     {
         if (instance.EventClips != clips || instance.EventClipIndex != clip || instance.EventVersion != _eventsVersion)
             ResolveEvents(instance, animationsId, clips, clip, duration);
         if (instance.EventTimes.Length == 0) return;
         _hits.Clear();
-        EventTiming.Collect(instance.EventTimes, start, delta, duration, loop, _maxEvents, _hits);
+        EventTiming.Collect(instance.EventTimes, start, end, delta, duration, loop, _maxEvents, _hits);
         if (_hits.Count == 0) return;
         if (_eventCount + _hits.Count > _events.Length) Array.Resize(ref _events, Math.Max(_events.Length * 2, _eventCount + _hits.Count));
         var name = clips.Names[clip];

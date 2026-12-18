@@ -16,10 +16,13 @@ public sealed class AnimationEventTests
 {
     // ---------------------------------------------------------------- EventTiming
 
+    /// <summary>One step through the real clock (<see cref="AnimatorTiming.Advance"/>), collecting over its stored times.</summary>
     private static List<int> Hits(float[] times, float start, float delta, float duration, bool loop, int max = 64)
     {
         var hits = new List<int>();
-        EventTiming.Collect(times, start, delta, duration, loop, max, hits);
+        var a = new Animator { Time = start, Speed = MathF.Sign(delta), Loop = loop, Playing = true };
+        AnimatorTiming.Advance(ref a, duration, MathF.Abs(delta));
+        EventTiming.Collect(times, start, a.Time, delta, duration, loop, max, hits);
         return hits;
     }
 
