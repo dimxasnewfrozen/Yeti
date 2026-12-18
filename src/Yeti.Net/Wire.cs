@@ -15,8 +15,19 @@ internal static class Wire
     public const uint Magic = 0x49544559;
 
     /// <summary>Version of Yeti's own wire format (handshake, engine messages). Bump on incompatible changes.</summary>
-    /// <remarks>4: quantized replication, per-field deltas, compact snapshot entries, the applied input tick (M10).</remarks>
-    public const ushort Version = 4;
+    /// <remarks>
+    /// 4: quantized replication, per-field deltas, compact snapshot entries, the applied input tick (M10).
+    /// 5: a server salt in token sessions' keys, sent before the first sealed packet (<see cref="SaltMarker"/>, M15).
+    /// </remarks>
+    public const ushort Version = 5;
+
+    /// <summary>
+    /// First byte of the plain packet that carries a token session's server salt (D-024): <c>[0xFE][salt: 16]</c> as
+    /// the engine's first message when the engine seals messages, or prefixed to the UDP layer's sealed packets until
+    /// the session is established. Never the first byte of a sealed message (a <see cref="Delivery"/> stream, 0–3) or
+    /// a sealed UDP packet (0xFF).
+    /// </summary>
+    public const byte SaltMarker = 0xFE;
 
     /// <summary>Server → client, reliable, first message: the assigned <see cref="ConnectionId"/>.</summary>
     public const ushort Welcome = 0;

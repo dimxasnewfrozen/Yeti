@@ -55,6 +55,20 @@ public class TiledAssetTests
     }
 
     [Fact]
+    public void Releasing_a_map_raises_Unloaded_so_renderers_can_drop_its_tile_textures()
+    {
+        using var server = new AssetServer(new AssetConfig { Root = Fixtures, HotReload = false });
+        var maps = new TileMaps(server);
+        var handle = maps.Load("map.tmj");
+        server.Update();
+        maps.Release(handle);
+        server.Update();
+        var unloaded = Assert.Single(server.Events.ToArray(), e => e.Kind == AssetEventKind.Unloaded);
+        Assert.Equal(handle.Id, unloaded.Id);
+        Assert.True(unloaded.Is<TileMap>());
+    }
+
+    [Fact]
     public void Editing_an_external_tileset_reloads_the_map()
     {
         var dir = Path.Combine(Path.GetTempPath(), "yeti-tests", Guid.NewGuid().ToString("N"));

@@ -112,7 +112,7 @@ public sealed class NetServer : NetEndpoint
         if (config.ConnectRateLimit != null && !_net.SecuresSessions)
             _connectLimiter = new ConnectRateLimiter<string>(config.ConnectRateLimit);
         app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
-        _replicator = new ServerReplicator(this, app.World, assets);
+        _replicator = new ServerReplicator(this, app.World, assets, config.MaxReliableMessageBytes, Log);
         _snapshotInterval = Math.Max(1, (int)Math.Round(FixedHz / config.SnapshotHz));
         _owners = app.World.Store.Query().AllComponents(ComponentTypes.Get<NetOwner>());
         _ownedTagged = app.World.Store.Query().AllTags(FTags.Get<LocallyOwned>());
@@ -642,7 +642,8 @@ public sealed class NetServer : NetEndpoint
             user = new NetUser(grant.UserId, grant.UserData);
             if (_users.TryGetValue(grant.UserId, out var old))
                 Kick(old, DisconnectCause.Local, "Signed in from another connection.");
-            keys = new NetSessionKeys(grant.ClientToServerKey, grant.ServerToClientKey);
+            // A fresh salt per session (D-024): a restarted server that lost its replay cache never reuses keys.
+            keys = new NetSessionKeys(grant.ClientToServerKey, grant.ServerToClientKey).WithServerSalt(SessionKeys.NewSalt());
         }
 
         var client = new Client(new ConnectionId(++_nextId))
@@ -653,6 +654,7 @@ public sealed class NetServer : NetEndpoint
             Address = request.RemoteAddress,
             // A transport that doesn't secure sessions itself: the engine seals every message instead.
             Seal = keys != null && !_net.SecuresSessions ? new MessageSeal(keys, isServer: true) : null,
+            Salt = keys != null && !_net.SecuresSessions ? keys.SaltArray : null,
         };
         _accepted++;
         if (grant != null) _users[grant.UserId] = client;
@@ -699,6 +701,14 @@ public sealed class NetServer : NetEndpoint
         AddConnected(client);
         _remote++;
 
+        if (client.Salt != null)
+        {
+            // The engine seals this session: the client needs the salt, in the clear, before it can open anything.
+            Span<byte> salt = stackalloc byte[1 + SessionKeys.SaltSize];
+            salt[0] = Wire.SaltMarker;
+            client.Salt.CopyTo(salt[1..]);
+            _net.Send(client.Peer, salt, Delivery.ReliableOrdered, 0);
+        }
         var w = BeginEngineMessage(Wire.Welcome);
         w.Write(client.Id.Value);
         SendTo(client, Delivery.ReliableOrdered);
@@ -832,6 +842,7 @@ public sealed class NetServer : NetEndpoint
         public TransportPeer Peer;
         public string Address = "";
         public MessageSeal? Seal;
+        public byte[]? Salt; // with Seal: the server salt to send before the welcome
         public bool IsLocal;
         public bool Gone;
         public double Rtt;

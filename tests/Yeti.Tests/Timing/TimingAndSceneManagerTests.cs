@@ -190,6 +190,59 @@ public class TimingAndSceneManagerTests
         Assert.Single(test.Log.Errors);
     }
 
+    [Fact]
+    public void A_coroutine_waits_for_a_tween_to_complete_and_resumes_in_that_frame()
+    {
+        using var test = TestApp.Create(new TestAppOptions { FixedHz = 8 });
+        var tweens = test.Get<Tweens>();
+        var coroutines = test.Get<Coroutines>();
+        var log = new List<string>();
+        var tween = tweens.Tween(0, 1, 0.5f, Ease.Linear, _ => { }).OnComplete(() => log.Add("done"));
+        IEnumerator Routine()
+        {
+            log.Add("start");
+            yield return Wait.ForTween(tween);
+            log.Add("after");
+        }
+        var routine = coroutines.Start(Routine());
+
+        var frames = 0;
+        while (tween.IsActive && frames < 100)
+        {
+            test.Step();
+            frames++;
+            if (tween.IsActive) Assert.Equal(["start"], log);
+        }
+        Assert.InRange(frames, 2, 99);
+        Assert.Equal(["start", "done", "after"], log); // tweens tick before coroutines
+        Assert.False(coroutines.IsRunning(routine));
+    }
+
+    [Fact]
+    public void Waiting_for_a_cancelled_or_invalid_tween_resumes_at_the_next_tick()
+    {
+        using var test = TestApp.Create(new TestAppOptions { FixedHz = 8 });
+        var tweens = test.Get<Tweens>();
+        var coroutines = test.Get<Coroutines>();
+        var looping = tweens.Tween(0, 1, 0.1f, Ease.Linear, _ => { }).Loop(); // never completes by itself
+        var resumed = new List<string>();
+        IEnumerator WaitFor(TweenHandle tween, string name)
+        {
+            yield return Wait.ForTween(tween);
+            resumed.Add(name);
+        }
+        coroutines.Start(WaitFor(looping, "looping"));
+        coroutines.Start(WaitFor(default, "invalid"));
+
+        test.Step();      // first steps: both yield their wait
+        test.Step(5);
+        Assert.Equal(["invalid"], resumed);
+        Assert.True(looping.Cancel());
+        test.Step();
+        Assert.Equal(["invalid", "looping"], resumed);
+        Assert.Equal(0, coroutines.Count);
+    }
+
     // ---------------------------------------------------------------- scene manager
 
     private static string Level(int n) =>

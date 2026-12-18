@@ -452,7 +452,9 @@ internal sealed record TokenGrant(ulong TokenId, ulong UserId, byte[] UserData, 
 /// session with HKDF-SHA256, the token key as input and <c>"yeti-net v1" + direction + server address</c> as info,
 /// the address being the token address the client connects to, canonicalized (trimmed, ASCII lower case). A token
 /// accepted by two servers (whose replay caches are separate) therefore never seals two sessions under one key, so
-/// sequence numbers restarting at 0 never reuse a nonce.
+/// sequence numbers restarting at 0 never reuse a nonce. At accept time the server then mixes in a random salt of
+/// its own (<see cref="Salt"/>), sent to the client in the clear, so a restarted server never reuses a session's keys
+/// either (D-024's known limit, fixed in M15).
 /// </summary>
 internal static class SessionKeys
 {
@@ -469,6 +471,31 @@ internal static class SessionKeys
             if (bytes[i] is >= (byte)'A' and <= (byte)'Z') bytes[i] |= 0x20;
         return bytes;
     }
+
+    /// <summary>Bytes of the random salt a server mixes into each session's keys at accept time.</summary>
+    public const int SaltSize = 16;
+
+    private static ReadOnlySpan<byte> SaltLabel => "yeti-net v1 salt"u8;
+
+    /// <summary>
+    /// Mixes the server's per-session <paramref name="salt"/> into a per-server key (HKDF-SHA256 with the salt as HKDF
+    /// salt). A server that restarted and lost its replay cache picks a new salt, so a replayed connect request never
+    /// makes it reuse a session's keys and sequence numbers, and the original client's captured packets don't open in
+    /// the new session.
+    /// </summary>
+    public static byte[] Salt(ReadOnlySpan<byte> key, byte direction, ReadOnlySpan<byte> salt)
+    {
+        if (salt.Length != SaltSize) throw new ArgumentException($"The salt must be {SaltSize} bytes.", nameof(salt));
+        Span<byte> info = stackalloc byte[SaltLabel.Length + 1];
+        SaltLabel.CopyTo(info);
+        info[^1] = direction;
+        var output = new byte[ConnectToken.KeySize];
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, key, output, salt, info);
+        return output;
+    }
+
+    /// <summary>A new random salt.</summary>
+    public static byte[] NewSalt() => RandomNumberGenerator.GetBytes(SaltSize);
 
     /// <summary>The key for one direction of the session with the server at <paramref name="canonicalAddress"/>.</summary>
     public static byte[] Derive(ReadOnlySpan<byte> tokenKey, byte direction, ReadOnlySpan<byte> canonicalAddress)

@@ -236,16 +236,51 @@ public readonly struct NetConnectResponse
 /// transport whose <see cref="INetTransport.SecuresSessions"/> is true encrypts what this side sends with its send
 /// key and opens what it receives with the other. Never log them.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Server salt.</b> The server mixes a random salt of its own into the keys of every session it accepts, so a
+/// restarted server never reuses a session's keys. A server transport gets the salted keys, with the salt in
+/// <see cref="ServerSalt"/>, and must deliver the salt to the client in the clear before the client's first sealed
+/// packet (the built-in UDP transport prefixes it to its sealed packets until the client's first sealed packet
+/// verifies). A client transport gets unsalted keys (<see cref="ServerSalt"/> empty), and seals and opens nothing
+/// until it has the salt and called <see cref="WithServerSalt"/>.
+/// </para>
+/// </remarks>
 public sealed class NetSessionKeys
 {
     private readonly byte[] _clientToServer;
     private readonly byte[] _serverToClient;
+    private readonly byte[] _salt;
 
-    internal NetSessionKeys(byte[] clientToServer, byte[] serverToClient)
+    internal NetSessionKeys(byte[] clientToServer, byte[] serverToClient, byte[]? salt = null)
     {
         _clientToServer = clientToServer;
         _serverToClient = serverToClient;
+        _salt = salt ?? [];
     }
+
+    /// <summary>The number of bytes in a server salt.</summary>
+    public const int ServerSaltSize = SessionKeys.SaltSize;
+
+    /// <summary>
+    /// The server's salt already mixed into these keys (server side), which the transport must deliver to the client;
+    /// empty for a client's unsalted keys.
+    /// </summary>
+    public ReadOnlySpan<byte> ServerSalt => _salt;
+
+    /// <summary>Client side: the session's real keys, once the server's <paramref name="salt"/> arrived.</summary>
+    /// <exception cref="InvalidOperationException">These keys are already salted.</exception>
+    /// <exception cref="ArgumentException"><paramref name="salt"/> isn't <see cref="ServerSaltSize"/> bytes.</exception>
+    public NetSessionKeys WithServerSalt(ReadOnlySpan<byte> salt)
+    {
+        if (_salt.Length != 0) throw new InvalidOperationException("These session keys are already salted.");
+        return new NetSessionKeys(
+            SessionKeys.Salt(_clientToServer, SessionKeys.ClientToServer, salt),
+            SessionKeys.Salt(_serverToClient, SessionKeys.ServerToClient, salt),
+            salt.ToArray());
+    }
+
+    internal byte[] SaltArray => _salt;
 
     /// <summary>The key of traffic from the client to the server.</summary>
     public ReadOnlySpan<byte> ClientToServer => _clientToServer;

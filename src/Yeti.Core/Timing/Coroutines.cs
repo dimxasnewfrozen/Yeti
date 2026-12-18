@@ -11,20 +11,22 @@ namespace Yeti.Timing;
 /// </summary>
 public sealed class Wait
 {
-    internal enum Kind : byte { Seconds, Frames, Until }
+    internal enum Kind : byte { Seconds, Frames, Until, Tween }
 
-    private Wait(Kind kind, float seconds, int frames, Func<bool>? until)
+    private Wait(Kind kind, float seconds, int frames, Func<bool>? until, TweenHandle tween = default)
     {
         WaitKind = kind;
         Duration = seconds;
         FrameCount = frames;
         Condition = until;
+        Tween = tween;
     }
 
     internal Kind WaitKind { get; }
     internal float Duration { get; }
     internal int FrameCount { get; }
     internal Func<bool>? Condition { get; }
+    internal TweenHandle Tween { get; }
 
     /// <summary>Resumes once <paramref name="seconds"/> have passed (scaled or unscaled, as the coroutine runs); at least one frame.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds"/> is negative or not finite.</exception>
@@ -46,6 +48,14 @@ public sealed class Wait
         ArgumentNullException.ThrowIfNull(condition);
         return new Wait(Kind.Until, 0, 0, condition);
     }
+
+    /// <summary>
+    /// Resumes on the first tick (from the next frame on) where <paramref name="tween"/> is no longer active: it
+    /// completed (after its <see cref="TweenHandle.OnComplete"/> callback ran) or was cancelled. An invalid or
+    /// finished handle resumes at the next tick. A tween that loops forever never finishes, so cancel it or use
+    /// <see cref="Until"/> with your own condition. Allocates the <see cref="Wait"/>, but no closure.
+    /// </summary>
+    public static Wait ForTween(TweenHandle tween) => new(Kind.Tween, 0, 0, null, tween);
 }
 
 /// <summary>A coroutine started by <see cref="Coroutines.Start(IEnumerator, bool)"/>. <c>default</c> is invalid.</summary>
@@ -72,6 +82,7 @@ public readonly record struct CoroutineHandle
 ///     yield return Wait.Seconds(1);              // scaled seconds
 ///     yield return null;                         // next frame
 ///     yield return Wait.Until(() => door.IsOpen);
+///     yield return Wait.ForTween(tweens.MoveTo(door, open, 0.5f));
 ///     yield return WalkIn();                     // a nested IEnumerator runs to its end first
 /// }
 /// coroutines.Start(Intro());
@@ -110,6 +121,7 @@ public sealed class Coroutines
         public double Seconds;
         public int Frames;
         public Func<bool>? Until;
+        public TweenHandle Tween;
     }
 
     private readonly SlotPool<Routine?> _pool = new() { ClearOnFree = false };
@@ -198,6 +210,7 @@ public sealed class Coroutines
         }
         routine.Stack.Clear();
         routine.Until = null;
+        routine.Tween = default;
         routine.Owner = default;
     }
 
@@ -238,6 +251,8 @@ public sealed class Coroutines
                 return routine.Seconds > 0;
             case Wait.Kind.Frames:
                 return --routine.Frames > 0;
+            case Wait.Kind.Tween:
+                return routine.Tween.IsActive;
             default:
                 return !routine.Until!();
         }
@@ -273,6 +288,7 @@ public sealed class Coroutines
                     routine.Seconds = wait.Duration;
                     routine.Frames = wait.FrameCount;
                     routine.Until = wait.Condition;
+                    routine.Tween = wait.Tween;
                     return;
                 case IEnumerator nested:
                     stack.Add(nested);
@@ -289,5 +305,6 @@ public sealed class Coroutines
         routine.WaitKind = Wait.Kind.Frames;
         routine.Frames = frames;
         routine.Until = null;
+        routine.Tween = default;
     }
 }
