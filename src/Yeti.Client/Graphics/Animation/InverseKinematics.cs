@@ -10,8 +10,10 @@ namespace Yeti.Graphics;
 /// <remarks>
 /// <para>An IK goal is its own entity, naming the animated <see cref="Character"/>, so a character can have any number
 /// (two feet, two hands): <c>world.CreateEntity(new TwoBoneIK(robot, "Foot.L") { TargetEntity = step })</c>. The target is
-/// <see cref="TargetEntity"/>'s world position when it is alive (its <see cref="Transforms.WorldMatrix"/>, or its
-/// transform chain if it has none yet), otherwise <see cref="Target"/> in world space.</para>
+/// <see cref="TargetEntity"/>'s position where it is drawn when it is alive (its <see cref="Transforms.RenderMatrix"/>,
+/// interpolated if interpolation is on, or its transform chain if it has none yet), otherwise <see cref="Target"/> in
+/// world space. IK runs in <see cref="Phase.PostUpdate"/> after transform propagation, against the character's render
+/// matrix, so the solved limb meets the target as drawn. Non-finite targets and poles are ignored.</para>
 /// <para>The middle joint bends towards <see cref="Pole"/> (or <see cref="PoleEntity"/>), the knee or elbow hint; without
 /// one it keeps the plane the animation bends it in. A target out of reach straightens the limb towards it; bones are
 /// never stretched. Goals are applied in no particular order, after every animator has posed.</para>
@@ -188,14 +190,15 @@ internal static class IKSolver
         var direction = toTarget / distance;
         var reach = Math.Clamp(distance, MathF.Abs(upper - lower) + Epsilon, upper + lower - Epsilon);
 
-        // The bend direction: the pole (or the current middle joint) with the reach axis taken out.
-        var hint = (pole ?? b) - a;
+        // The bend direction: the pole (or the current middle joint) with the reach axis taken out. A non-finite pole
+        // (NaN from a bad transform) is ignored, as if there were none.
+        var hint = (pole is { } p && IsFinite(p) ? p : b) - a;
         var bend = hint - direction * Vector3.Dot(hint, direction);
-        if (bend.LengthSquared() < Epsilon * Epsilon)
+        if (!(bend.LengthSquared() >= Epsilon * Epsilon))
         {
             var current = b - a;
             bend = current - direction * Vector3.Dot(current, direction);
-            if (bend.LengthSquared() < Epsilon * Epsilon) bend = Perpendicular(direction);
+            if (!(bend.LengthSquared() >= Epsilon * Epsilon)) bend = Perpendicular(direction);
         }
         bend = Vector3.Normalize(bend);
 
@@ -232,15 +235,17 @@ internal static class IKSolver
     public static bool SolveLookAt(Span<BonePose> pose, ReadOnlySpan<int> parents, ReadOnlySpan<BonePose> bind, int bone, int chain, Vector3 target,
         Vector3 forward, float maxAngle, float weight)
     {
-        if (!(weight > 0f) || (uint)bone >= (uint)pose.Length || (uint)bone >= (uint)bind.Length || forward.LengthSquared() < Epsilon) return false;
+        if (!(weight > 0f) || (uint)bone >= (uint)pose.Length || (uint)bone >= (uint)bind.Length || !(forward.LengthSquared() >= Epsilon)
+            || !IsFinite(forward) || !IsFinite(target) || float.IsNaN(maxAngle)) return false; // non-finite input: leave the pose alone
         weight = Math.Min(weight, 1f);
         var head = pose[bone];
         var delta = Quaternion.Normalize(head.Rotation * Quaternion.Conjugate(bind[bone].Rotation));
         var facing = Vector3.Normalize(Vector3.Transform(Vector3.Normalize(forward), delta));
         var toTarget = target - head.Translation;
-        if (toTarget.LengthSquared() < Epsilon * Epsilon) return false;
+        if (!(toTarget.LengthSquared() >= Epsilon * Epsilon)) return false;
         toTarget = Vector3.Normalize(toTarget);
         var angle = MathF.Acos(Math.Clamp(Vector3.Dot(facing, toTarget), -1f, 1f));
+        if (!float.IsFinite(angle)) return false; // a degenerate animated pose (NaN rotation)
         if (angle < 1e-6f) return true;
         var axis = Vector3.Cross(facing, toTarget);
         axis = axis.LengthSquared() < Epsilon * Epsilon ? Perpendicular(facing) : Vector3.Normalize(axis);
@@ -280,6 +285,8 @@ internal static class IKSolver
         var axis = Vector3.Cross(from, to);
         return Quaternion.Normalize(new Quaternion(axis, 1f + dot));
     }
+
+    private static bool IsFinite(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     private static Vector3 Perpendicular(Vector3 v)
     {

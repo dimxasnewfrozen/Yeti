@@ -18,7 +18,10 @@ namespace Yeti.Graphics;
 /// <para><b>Mirroring</b> (<see cref="AnimationState.Mirror"/>) reflects a pose across the model's X = 0 plane, pairing
 /// bones by name (<c>.L/.R</c>, <c>_L/_R</c>, <c>L_/R_</c>, <c>Left/Right</c>); it assumes the rig's bind pose is symmetric.</para>
 /// <para><b>IK</b> (<see cref="TwoBoneIK"/>, <see cref="LookAtIK"/>) runs after every animator has posed and before
-/// skinning, on both skinning paths.</para>
+/// skinning, on both skinning paths, in <see cref="Phase.PostUpdate"/> after transform propagation: characters, targets
+/// and poles are read from their <see cref="RenderMatrix"/> (interpolated when interpolation is on), the space the models
+/// are drawn in. IK always starts from the animated pose: a pose that wasn't sampled again this frame (paused, no clip,
+/// graph not loaded) has last frame's IK undone first, so IK never stacks on its own result.</para>
 /// </remarks>
 public sealed partial class Animators : IGraphEventSink
 {
@@ -35,7 +38,8 @@ public sealed partial class Animators : IGraphEventSink
     /// <summary>
     /// The ray cast foot placement uses (<see cref="TwoBoneIK.PlaceOnGround"/>). Null (the default) turns foot placement
     /// off. Yeti.Client doesn't reference physics, so the game supplies it, e.g. from Yeti.Physics3D's ray cast. Called
-    /// during the animation update, once per grounded goal per frame.
+    /// in <see cref="Phase.PostUpdate"/> (after transform propagation), once per grounded goal per frame; the ray starts
+    /// from the foot where it is drawn (render space).
     /// </summary>
     public AnimationRaycast? Raycast { get; set; }
 
@@ -140,6 +144,7 @@ public sealed partial class Animators : IGraphEventSink
         _runner.Pose(state, parameters, new GraphRunner.Skeleton(instance.Parents, instance.Bind, instance.Partners ?? []), instance.Pose);
         instance.Dirty = true;
         instance.Repose = false;
+        instance.IKFrame = 0; // freshly posed: no IK on it
     }
 
     /// <summary>The compiled graph for a graph asset and clip set, recompiled when either reloads; problems are logged once.</summary>
@@ -189,7 +194,7 @@ public sealed partial class Animators : IGraphEventSink
 
     // ---------------------------------------------------------------- IK
 
-    private void ApplyIK(Query<TwoBoneIK>? twoBone, Query<LookAtIK>? lookAt)
+    internal void ApplyIK(Query<TwoBoneIK>? twoBone, Query<LookAtIK>? lookAt)
     {
         if (twoBone != null)
             foreach (var chunk in twoBone.Chunks)
@@ -213,16 +218,29 @@ public sealed partial class Animators : IGraphEventSink
                && instance.Stamp == _frame && instance.Pose.Length > 0;
     }
 
-    /// <summary>World to the pose's model space (the inverse of the model file's root transform times the entity's world transform).</summary>
-    private static bool WorldToModel(SkinInstance instance, Entity character, out Matrix4x4 toModel, out Matrix4x4 toWorld)
+    /// <summary>
+    /// Render space to the pose's model space: the inverse of the model file's root transform times the matrix the model
+    /// is drawn with (<see cref="RenderMatrix"/>, interpolated), so a solved bone lands where the target is drawn.
+    /// </summary>
+    internal static bool WorldToModel(SkinInstance instance, Entity character, out Matrix4x4 toModel, out Matrix4x4 toWorld)
     {
-        toWorld = instance.Source!.Transform * character.ComputeWorldMatrix();
+        toWorld = instance.Source!.Transform * DrawMatrix(character);
         return Matrix4x4.Invert(toWorld, out toModel);
     }
 
+    /// <summary>
+    /// The matrix an entity is drawn with: its <see cref="RenderMatrix"/> once transform propagation gave it one (IK runs
+    /// after propagation), otherwise its world matrix from the transform chain.
+    /// </summary>
+    private static Matrix4x4 DrawMatrix(Entity entity) =>
+        entity.TryGet<RenderMatrix>(out var render) ? render.Value
+        : entity.Has<Transform3D>() || entity.Has<Transform2D>() ? entity.ComputeWorldMatrix()
+        : entity.TryGet<WorldMatrix>(out var world) ? world.Value : Matrix4x4.Identity;
+
+    /// <summary>A target or pole entity's position where it is drawn (see <see cref="DrawMatrix"/>).</summary>
     private static Vector3 WorldPosition(Entity entity) =>
-        entity.Has<Transform3D>() || entity.Has<Transform2D>() ? entity.WorldPosition()
-        : entity.TryGet<WorldMatrix>(out var world) ? world.Value.Translation : Vector3.Zero;
+        entity.Has<RenderMatrix>() || entity.Has<Transform3D>() || entity.Has<Transform2D>() || entity.Has<WorldMatrix>()
+            ? DrawMatrix(entity).Translation : Vector3.Zero;
 
     private void SolveTwoBone(in TwoBoneIK goal)
     {
@@ -231,6 +249,7 @@ public sealed partial class Animators : IGraphEventSink
         var mid = end < 0 ? -1 : goal.MidBone != null ? instance.Bone(goal.MidBone) : instance.Parents[end];
         var root = mid < 0 ? -1 : goal.RootBone != null ? instance.Bone(goal.RootBone) : instance.Parents[mid];
         if (root < 0 || !WorldToModel(instance, goal.Character, out var toModel, out var toWorld)) return;
+        BeginIK(instance); // before reading the animated foot: an unsampled pose still carries last frame's IK
 
         Vector3 target;
         if (goal.PlaceOnGround)
@@ -264,6 +283,7 @@ public sealed partial class Animators : IGraphEventSink
         var bone = instance.Bone(goal.Bone);
         if (bone < 0 || !WorldToModel(instance, goal.Character, out var toModel, out _)) return;
         var target = goal.TargetEntity.IsAlive ? WorldPosition(goal.TargetEntity) : goal.Target;
+        BeginIK(instance);
         if (IKSolver.SolveLookAt(instance.Pose, instance.Parents, instance.Bind, bone, goal.ChainLength, Vector3.Transform(target, toModel),
                 goal.Forward, goal.MaxAngle * (MathF.PI / 180f), goal.Weight))
             instance.Dirty = instance.Repose = true;

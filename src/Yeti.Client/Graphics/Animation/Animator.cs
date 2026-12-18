@@ -103,6 +103,16 @@ internal sealed unsafe class SkinInstance
     /// <summary>The pose was changed after sampling (IK): sample it again next frame even if the clock stood still.</summary>
     public bool Repose;
 
+    /// <summary>
+    /// The frame IK last changed <see cref="Pose"/> in, or 0 when the pose is as sampled (no IK on it). A pose IK'd in an
+    /// earlier frame that wasn't sampled again since (no clips, an unknown clip, a graph not loaded yet) is restored
+    /// from <see cref="Base"/> before IK runs on it again, so IK never stacks on its own result.
+    /// </summary>
+    public long IKFrame;
+
+    /// <summary>The pose as sampled, before IK, saved when IK first changes it after a sample.</summary>
+    public BonePose[] Base = [];
+
     private Dictionary<string, int>? _bones;
 
     public AnimationClipsAsset? Clips;
@@ -184,6 +194,7 @@ internal sealed unsafe class SkinInstance
         Partners = null;
         _bones = null;
         Dirty = Repose = false;
+        IKFrame = 0;
     }
 
     /// <summary>A bone's index by name (exact, then ignoring case), cached; -1 if missing.</summary>
@@ -513,11 +524,14 @@ public sealed partial class Animators
 
     // ---------------------------------------------------------------- per frame
 
-    internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt, Query<TwoBoneIK>? twoBone = null, Query<LookAtIK>? lookAt = null)
+    /// <summary>
+    /// The animation half of a frame (<see cref="Phase.Update"/>, after gameplay): steps every animator and graph, samples
+    /// the poses that changed and raises this frame's animation events. <see cref="Finish"/> applies IK and skins.
+    /// </summary>
+    internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt)
     {
-        _frame++;
+        BeginFrame();
         BeginEvents();
-        Gpu?.Begin();
         foreach (var chunk in query.Chunks)
         {
             var animators = chunk.Span1;
@@ -543,7 +557,6 @@ public sealed partial class Animators
                     _byEntity.Add(id, instance);
                     _instances.Add(instance);
                 }
-                instance.Stamp = _frame;
                 var mode = ChooseMode(model, renderers[i].Shader);
                 if (!ReferenceEquals(instance.Source, model) || instance.Mode != mode)
                 {
@@ -551,9 +564,19 @@ public sealed partial class Animators
                     if (mode == SkinningMode.Gpu) instance.BuildGpu(model);
                     else instance.Build(model);
                 }
-                Animate(instance, entity, ref animators[i], dt);
+                PoseInstance(instance, entity, ref animators[i], dt);
             }
         }
+        RaiseEvents();
+    }
+
+    /// <summary>
+    /// The skinning half of a frame (<see cref="Phase.PostUpdate"/>, after transform propagation): applies IK against
+    /// the render matrices the models are drawn with, skins what changed and drops instances not animated this frame.
+    /// </summary>
+    internal unsafe void Finish(Query<TwoBoneIK>? twoBone = null, Query<LookAtIK>? lookAt = null)
+    {
+        Gpu?.Begin();
         ApplyIK(twoBone, lookAt);
 
         // Skin what changed; every GPU-skinned entity takes its place in this frame's bone texture.
@@ -561,6 +584,7 @@ public sealed partial class Animators
         foreach (var instance in _instances)
         {
             if (instance.Stamp != _frame || !instance.IsValid) continue;
+            DropStaleIK(instance);
             Skin(instance);
             if (instance.Mode == SkinningMode.Gpu) gpu++;
             else cpu++;
@@ -568,7 +592,6 @@ public sealed partial class Animators
         Gpu?.Upload(_frame);
         GpuSkinnedCount = gpu;
         CpuSkinnedCount = cpu;
-        RaiseEvents();
 
         for (var i = _instances.Count - 1; i >= 0; i--)
         {
@@ -581,12 +604,58 @@ public sealed partial class Animators
         }
     }
 
+    /// <summary>Starts a frame: instances not posed by <see cref="PoseInstance"/> after this are swept at the end of it.</summary>
+    internal void BeginFrame() => _frame++;
+
+    /// <summary>Stamps <paramref name="instance"/> as live this frame and animates it (samples its pose if it changed).</summary>
+    internal void PoseInstance(SkinInstance instance, Entity entity, ref Animator animator, float dt)
+    {
+        instance.Stamp = _frame;
+        Animate(instance, entity, ref animator, dt);
+    }
+
+    /// <summary>Tracks an instance built outside <see cref="Update"/> (tests).</summary>
+    internal void Track(SkinInstance instance)
+    {
+        _byEntity[instance.Owner.Id] = instance;
+        if (!_instances.Contains(instance)) _instances.Add(instance);
+    }
+
+    /// <summary>
+    /// Before IK changes <paramref name="instance"/>'s pose this frame: if an earlier frame's IK is still on it (it wasn't
+    /// sampled since), put back the sampled pose; otherwise save the sampled pose. Either way IK starts from the animation.
+    /// </summary>
+    private void BeginIK(SkinInstance instance)
+    {
+        if (instance.IKFrame == _frame) return; // another goal already touched it this frame: stack on that
+        if (instance.IKFrame != 0 && instance.Base.Length == instance.Pose.Length)
+        {
+            instance.Base.AsSpan().CopyTo(instance.Pose);
+            instance.Dirty = true;
+        }
+        else
+        {
+            if (instance.Base.Length != instance.Pose.Length) instance.Base = new BonePose[instance.Pose.Length]; // once per skeleton
+            instance.Pose.AsSpan().CopyTo(instance.Base);
+        }
+        instance.IKFrame = _frame;
+    }
+
+    /// <summary>An earlier frame's IK still on an unsampled pose whose goals didn't run this frame (removed, weight 0): undo it.</summary>
+    private void DropStaleIK(SkinInstance instance)
+    {
+        if (instance.IKFrame == 0 || instance.IKFrame == _frame) return;
+        if (instance.Base.Length == instance.Pose.Length) instance.Base.AsSpan().CopyTo(instance.Pose);
+        instance.IKFrame = 0;
+        instance.Dirty = true;
+    }
+
     private unsafe void Skin(SkinInstance instance)
     {
         if (instance.Mode == SkinningMode.Gpu)
         {
             if (instance.Dirty) SkinningMath.SkinRows(instance.Bind, instance.Pose, instance.Rows);
-            instance.BoneOffset = Gpu!.Add(instance.Rows);
+            instance.BoneOffset = Gpu?.Add(instance.Rows) ?? -1; // no bone texture (tests): drawn in the bind pose
         }
         else if (instance.Dirty && instance.PoseClip.KeyframePoses != null)
         {
@@ -633,6 +702,7 @@ public sealed partial class Animators
         instance.LastBlend = blend;
         instance.Dirty = true;
         instance.Repose = false;
+        instance.IKFrame = 0; // freshly sampled: no IK on it
     }
 
     /// <summary>
@@ -783,22 +853,35 @@ public sealed partial class Animators
     }
 }
 
-/// <summary>Advances and skins every <see cref="Animator"/> with a <see cref="ModelRenderer"/>.</summary>
+/// <summary>Advances every <see cref="Animator"/> with a <see cref="ModelRenderer"/> and samples its pose (Update).</summary>
 internal sealed class AnimatorSystem(Animators animators) : QuerySystem<Animator, ModelRenderer>
+{
+    protected override void OnAttach()
+    {
+        animators.Log = App.Log;
+        animators.Scripts = App.Resources.TryGet<Scripting.ScriptRunner>(out var scripts) ? scripts : null;
+        animators.Data = App.Resources.TryGet<Assets.DataAssets>(out var data) ? data : null;
+    }
+
+    protected override void OnUpdate() => animators.Update(Query, Delta);
+}
+
+/// <summary>
+/// Applies IK and skins the poses <see cref="AnimatorSystem"/> sampled (PostUpdate, after transform propagation, so IK
+/// works in the interpolated render space the models are drawn in).
+/// </summary>
+internal sealed class AnimatorSkinSystem(Animators animators) : GameSystem
 {
     private Query<TwoBoneIK> _twoBone = null!;
     private Query<LookAtIK> _lookAt = null!;
 
     protected override void OnAttach()
     {
-        animators.Log = App.Log;
-        animators.Scripts = App.Resources.TryGet<Scripting.ScriptRunner>(out var scripts) ? scripts : null;
-        animators.Data = App.Resources.TryGet<Assets.DataAssets>(out var data) ? data : null;
         _twoBone = World.Query<TwoBoneIK>();
         _lookAt = World.Query<LookAtIK>();
     }
 
-    protected override void OnUpdate() => animators.Update(Query, Delta, _twoBone, _lookAt);
+    protected override void OnUpdate() => animators.Finish(_twoBone, _lookAt);
 }
 
 /// <summary>
