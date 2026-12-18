@@ -301,15 +301,15 @@ Open follow-ups from M1–M13, gathered (D-053):
 ## M18: Outdoor worlds and action toolkit (in progress, branch `m18-outdoor`; D-061)
 Engine mechanisms and optional packages for big outdoor 3D games such as a third-person or top-down action RPG. Game rules and content (combat, quests, inventory, stats, NPC behaviour, specific plants) stay in game code (rule 10).
 
-**Phase A: Outdoor world**
-- [ ] **Heightfield terrain:** chunked rendering, collision as mesh-collider chunks, editor sculpting (raise, lower, smooth, flatten) and texture painting (splat layers), saved as an asset
-- [ ] **Dense-instance rendering:** a model LOD system (per-mesh LOD levels with distance and screen-size switching), billboard impostors for far objects, alpha-cutout materials (cutout shadows included). The deformation hook (`yetiDeform`) already covers wind.
-- [ ] **Scatter brush in the editor:** paint instances of any prefab or mesh onto surfaces, with density, random rotation and scale, slope and height rules, and erase. The result is stored as instanced data, not one entity per instance.
-- [ ] **World scale:**
+**Phase A: Outdoor world** (done: terrain, instances and world tracks merged and integrated; D-063, D-064, D-065)
+- [x] **Heightfield terrain:** chunked rendering, collision as mesh-collider chunks, editor sculpting (raise, lower, smooth, flatten) and texture painting (splat layers), saved as an asset
+- [x] **Dense-instance rendering:** a model LOD system (per-mesh LOD levels with distance and screen-size switching), billboard impostors for far objects, alpha-cutout materials (cutout shadows included). The deformation hook (`yetiDeform`) already covers wind.
+- [x] **Scatter brush in the editor:** paint instances of any prefab or mesh onto surfaces, with density, random rotation and scale, slope and height rules, and erase. The result is stored as instanced data, not one entity per instance.
+- [x] **World scale:**
   - a chunk streaming helper on top of linked scenes (load and unload by distance, async, with budgets)
-  - distance culling per layer, plus optional occluders
-  - guidance on float precision, and an origin-shift helper if it's cheap
-- [ ] **Sky and atmosphere:** skybox or procedural sky, time-of-day support (sun direction, colours and fog driven by one value; the cycle itself is game policy), ambient occlusion (SSAO), and decals (projected textures)
+  - distance culling per layer (occluders left out: out of scope, see the world-streaming guide)
+  - guidance on float precision (no origin-shift helper: not cheap across physics, navigation and networking)
+- [x] **Sky and atmosphere:** skybox or procedural sky, time-of-day support (sun direction, colours and fog driven by one value; the cycle itself is game policy), ambient occlusion (SSAO), and decals (projected textures)
 
 **Phase B: Action toolkit (engine mechanisms)**
 - [ ] **Camera rigs:** a generic follow camera (offset, smoothing, collision pull-in, look-ahead) and an occluder fade/cutaway mechanism for top-down games (roofs, trees, walls between the camera and the target)

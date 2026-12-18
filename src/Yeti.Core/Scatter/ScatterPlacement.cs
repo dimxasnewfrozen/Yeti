@@ -1,4 +1,5 @@
 using System.Numerics;
+using Yeti.Terrains;
 
 namespace Yeti.Scatter;
 
@@ -165,6 +166,56 @@ public static class ScatterPlacement
             placed++;
         }
         return placed;
+    }
+
+    /// <summary>
+    /// A probe that places onto every <see cref="Terrain"/> in the world (M18): the ground height under the point from
+    /// <see cref="TerrainQueries.SampleHeight(Vector3, out float)"/> (the same triangles collision uses) and the smooth
+    /// normal there. It misses where no terrain covers the point. Create it once and reuse it: it allocates only here.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// var probe = ScatterPlacement.OnTerrain(app.Resources.Get&lt;TerrainQueries&gt;());
+    /// ScatterPlacement.Place(center, rules, choices, ref random, probe, data, placed);
+    /// </code>
+    /// </example>
+    public static ScatterSurfaceProbe OnTerrain(TerrainQueries terrains)
+    {
+        ArgumentNullException.ThrowIfNull(terrains);
+        return (Vector2 xz, out Vector3 point, out Vector3 normal) =>
+        {
+            var at = new Vector3(xz.X, 0f, xz.Y);
+            if (!terrains.SampleHeight(at, out var height, out var terrain) || !terrains.TryGetData(terrain, out var data))
+            {
+                point = normal = default;
+                return false;
+            }
+            point = at with { Y = height };
+            var local = at - Terrain.GetOrigin(terrain);
+            normal = data.SampleNormal(local.X, local.Z);
+            return true;
+        };
+    }
+
+    /// <summary>
+    /// A probe that places onto one terrain's <paramref name="data"/> whose corner is at <paramref name="origin"/> (world
+    /// space), with no world: for tools and offline generation. It misses outside the terrain.
+    /// </summary>
+    public static ScatterSurfaceProbe OnTerrain(TerrainData data, Vector3 origin)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return (Vector2 xz, out Vector3 point, out Vector3 normal) =>
+        {
+            float x = xz.X - origin.X, z = xz.Y - origin.Z;
+            if (!(x >= 0 && z >= 0 && x <= data.Size.X && z <= data.Size.Y))
+            {
+                point = normal = default;
+                return false;
+            }
+            point = new Vector3(xz.X, data.SampleHeight(x, z) + origin.Y, xz.Y);
+            normal = data.SampleNormal(x, z);
+            return true;
+        };
     }
 
     /// <summary>Whether a surface point passes the slope and height limits (<paramref name="cosMin"/>/<paramref name="cosMax"/>: the normal's Y bounds).</summary>

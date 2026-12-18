@@ -1123,8 +1123,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         int opaque = 0, transparent = 0;
         foreach (ref readonly var item in items)
         {
-            if ((item.LayerBit & view.LayerMask) == 0 || !frustum.Intersects(item.Center, item.Radius)) continue;
-            if (!DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius)) continue; // M18
+            if (!Visible(item, view, frustum)) continue;
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;
@@ -1155,6 +1154,14 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         transparentSpan.Sort(new TransparentComparer());
         DrawRuns(transparentSpan);
     }
+
+    /// <summary>
+    /// Whether a queued item draws for a camera: on one of its layers, in its frustum, and within its layer's
+    /// <see cref="Camera3D.LayerCullDistances"/> (M18). The same test for every kind: meshes, terrain chunks, scatter chunks.
+    /// </summary>
+    internal static bool Visible(in RenderItem3D item, in CameraView view, in Frustum frustum) =>
+        (item.LayerBit & view.LayerMask) != 0 && frustum.Intersects(item.Center, item.Radius)
+        && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius);
 
     /// <summary>Moves the items on <paramref name="layers"/> to the front; returns how many there are. Order isn't kept (sort after).</summary>
     internal static int PartitionByLayer(Span<RenderItem3D> items, uint layers)

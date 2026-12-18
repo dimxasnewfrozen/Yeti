@@ -149,21 +149,29 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         // Free the GPU copies of terrains no longer drawn, then add the chunks (payloads name terrains by index).
         for (var i = _terrains.Count - 1; i >= 0; i--)
             if (_terrains[i].Frame != _frame) Free(i);
-        for (var i = 0; i < _terrains.Count; i++) AddChunks(queue, i, _terrains[i]);
+        for (var i = 0; i < _terrains.Count; i++)
+        {
+            var gpu = _terrains[i];
+            AddChunks(queue, i, gpu.Data, gpu.Origin, gpu.Layer, gpu.CastShadows);
+        }
     }
 
-    private void AddChunks(RenderQueue3D queue, int index, TerrainGpu gpu)
+    /// <summary>
+    /// Queues one item per chunk of terrain <paramref name="index"/> on <paramref name="layer"/>: an ordinary opaque
+    /// item, so the renderer's layer mask, frustum, per-layer distance culling (<see cref="Camera3D.LayerCullDistances"/>)
+    /// and decal receiving (<see cref="Decals.ReceiverLayers"/>) apply to each chunk like to any mesh. No GPU work.
+    /// </summary>
+    internal void AddChunks(RenderQueue3D queue, int index, TerrainData data, Vector3 origin, int layer, bool castShadows)
     {
-        var data = gpu.Data;
         var size = data.ChunkWorldSize;
         for (var cz = 0; cz < data.ChunksZ; cz++)
             for (var cx = 0; cx < data.ChunksX; cx++)
             {
                 data.GetChunkHeightRange(cx, cz, out var lo, out var hi);
-                var center = gpu.Origin + new Vector3((cx + 0.5f) * size.X, (lo + hi) * 0.5f, (cz + 0.5f) * size.Y);
+                var center = origin + new Vector3((cx + 0.5f) * size.X, (lo + hi) * 0.5f, (cz + 0.5f) * size.Y);
                 var half = new Vector3(size.X * 0.5f, (hi - lo) * 0.5f, size.Y * 0.5f);
                 var payload = AddPayload(new Item { Terrain = index, Chunk = cz * data.ChunksX + cx });
-                queue.Add(Id, payload, gpu.Layer, (ulong)(uint)index << 32 | (uint)payload, false, center, half.Length(), gpu.CastShadows);
+                queue.Add(Id, payload, layer, (ulong)(uint)index << 32 | (uint)payload, false, center, half.Length(), castShadows);
             }
     }
 

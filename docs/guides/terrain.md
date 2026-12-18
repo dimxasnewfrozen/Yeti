@@ -7,7 +7,7 @@ Yeti's terrain is a **heightfield**: a grid of heights over a rectangle, painted
 - **Yeti.Navigation** bakes it into navmeshes;
 - **gameplay and servers** ask it for heights, normals and raycasts, with no graphics.
 
-The editor sculpts and paints it with brushes. The Sandbox3D sample shows it all: run it with `--terrain` for hills around the sandbox, or `--hero-terrain` to watch the hero walk up one.
+The editor sculpts and paints it with brushes, and the scatter brush paints trees and rocks onto it ([Large scenes](large-scenes.md)). The Sandbox3D sample shows it all: run it with `--terrain` for hills around the sandbox, `--hero-terrain` to watch the hero walk up one, or `--terrain --forest` for a scattered forest on the hills.
 
 ## The pieces
 
@@ -118,6 +118,13 @@ The sculpt modes are `Raise` and `Lower` (`amount` in meters), and `Smooth`, `Fl
 
 The client draws terrains on its own, with nothing to set up. Each chunk is culled against the camera and against every shadow tile. Terrains cast and receive shadows, including cascades and spot and point light shadows, and they get fog. `Terrain.CastShadows`, `ReceiveShadows` and `RenderLayer` work like a `MeshRenderer`'s.
 
+Each chunk is an ordinary item in the 3D renderer, so the rest of the outdoor features treat it like any mesh ([Sky and atmosphere](sky-and-atmosphere.md), [World streaming and scale](world-streaming.md)):
+
+- **Decals** land on terrains: their `RenderLayer` (0 by default) is one of `Decals.ReceiverLayers` (all layers by default).
+- **SSAO** reads the terrain's depth like any surface's.
+- **Hemispheric ambient** (`Lighting.GroundAmbient`, or a `Sky`'s) reaches the built-in terrain shader through `yeti_lighting.glsl`.
+- **`Camera3D.LayerCullDistances`** applies per chunk, by the chunk's bounding sphere. A limit on the terrain's layer leaves holes in the distance, so usually give terrains a layer without one, and let fog and `Camera3D.Far` end the view.
+
 **Level of detail.** Chunks far from the camera draw fewer vertices: level `l` uses every `2^l`-th one. Where a chunk meets a coarser neighbour, its edge is stitched to the neighbour's vertices, so there are no cracks. The `TerrainRendering` resource tunes it:
 
 | Setting | Default | What |
@@ -137,6 +144,36 @@ rendering.MaxLod = 3;
 **How it's drawn.** All chunks share one vertex grid and one index buffer per chunk size, which holds every level and seam variant. Heights come from a float texture, read in the vertex shader. An edit re-uploads only the changed chunks' texels, and drawing allocates nothing per frame.
 
 **A custom terrain shader.** Copy the built-in `terrain.vert` and `terrain.frag` from `src/Yeti.Client/Graphics/Shaders`, change them, and load them with `Shaders.LoadSurface("myterrain.frag")` into `TerrainRendering.Shader`. They include `yeti_vertex.glsl` and `yeti_lighting.glsl` like any surface shader ([Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders)), and the engine sets the same uniforms. The texture units are: heights 0, splat planes 1–2, layer textures 3–10, and normal maps 7–10 when there are at most 4 layers.
+
+## Scattering on a terrain
+
+Trees, rocks and other repeated meshes go on a terrain as a scatter set ([Large scenes](large-scenes.md#scatter-sets)):
+
+- **In the editor,** the scatter brush paints onto terrains: `EditorSurfaces` includes them (`IncludeTerrains`, on by default) next to meshes and models.
+- **In code,** `ScatterPlacement.OnTerrain` gives `ScatterPlacement.Place` a probe that samples every terrain in the world, with the same triangles collision uses. `OnTerrain(data, corner)` samples one terrain's data without a world, for tools and offline generation.
+
+```csharp
+using System.Collections.Generic;
+using System.Numerics;
+using Yeti.Scatter;
+using Yeti.Terrains;
+
+var probe = ScatterPlacement.OnTerrain(app.Resources.Get<TerrainQueries>()); // misses where no terrain is
+var data = new ScatterData(chunkSize: 32f);
+var random = new ScatterRandom(seed: 7);
+var placed = new List<ScatterInstance>();
+var rules = new ScatterBrushSettings { Radius = 10f, Density = 0.03f, Spacing = 3f, SlopeMax = 30f, Offset = -0.2f };
+for (var x = -120f; x <= 120f; x += 16f)
+    for (var z = -120f; z <= 120f; z += 16f)
+    {
+        placed.Clear();
+        ScatterPlacement.Place(new Vector3(x, 0, z), rules, [new ScatterChoice(0, 1f)], ref random, probe, data, placed);
+        data.AddRange(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(placed));
+    }
+```
+
+- **Seating.** Instances sit exactly on the full-detail surface. Chunks drawn at a coarser level of detail skip vertices, so on bumpy ground a far tree can look a little sunk or lifted. A small negative `Offset` (sinking trunks a few centimetres) hides it near by; raising `TerrainRendering.LodDistance` keeps full detail further out. Sandbox3D's `--terrain --forest` uses both.
+- **Collision and navigation** need nothing extra: `ScatterColliders` places each collider at its instance, on the ground, and a navmesh bake includes both the terrain and every scattered collider.
 
 ## Collision
 
@@ -185,8 +222,11 @@ All shortcuts, brush rates, colours and the defaults for new terrains are on `Ed
 - Layer paths inside `.terrain` files aren't rewritten when you rename a texture in the editor.
 - Physics rebuilds happen on the main thread, in the next step. A full-terrain change, such as an import, rebuilds every chunk at once.
 - If two entities share one `TerrainData`, only one of them draws. Give each terrain its own data.
+- A terrain is loaded whole; `WorldStreamer` doesn't split it into cells. For a very large world, place several terrain entities side by side.
 
 ## See also
 
 - [Rendering and shadows](rendering-and-shadows.md), [Physics](physics.md) and [Navigation](navigation.md).
+- [Large scenes](large-scenes.md): LOD, impostors and the scatter sets that put forests on terrains.
+- [Sky and atmosphere](sky-and-atmosphere.md) and [World streaming and scale](world-streaming.md): sky, fog, SSAO, decals, streaming and distance culling.
 - API: [TerrainData](xref:Yeti.Terrains.TerrainData), [Terrain](xref:Yeti.Terrains.Terrain), [TerrainQueries](xref:Yeti.Terrains.TerrainQueries), [TerrainBrushes](xref:Yeti.Terrains.TerrainBrushes), [TerrainRendering](xref:Yeti.Graphics.TerrainRendering), [TerrainNavGeometrySource](xref:Yeti.Navigation.TerrainNavGeometrySource).

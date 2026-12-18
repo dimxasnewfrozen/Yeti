@@ -792,3 +792,28 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - `tests/Yeti.Stress.Tests` runs 12 Apps in parallel, both in-process and in fresh host processes. With the `SceneSchema` fix reverted, it caught that race 3 times out of 3.
 - **Allocation tests** measure several windows (`tests/Shared/Allocations.cs`), so one-off JIT tiering work doesn't make them flaky.
 - **Test runs:** one full run takes about 75 s. Normal changes get 1 run locally, concurrency fixes get 3–5, and CI runs the suite twice on `main`.
+
+**D-063: Heightfield terrain** (2026-12-18, M18 phase A; implements D-061)
+- **Data:** `TerrainData` is headless plain data in Core (`Yeti.Terrains`): heights, up to 8 splat layers and the chunking that rendering, collision and editing share. Saved as a versioned binary `.terrain` asset; the `Terrain` component's entity position is its corner (rotation and scale are ignored).
+- **One set of triangles:** sampling, raycasts (`TerrainQueries`), Bepu collision (a static mesh per chunk, rebuilt only where edited) and navmesh bakes (`TerrainNavGeometrySource`, no physics needed) all use the same two triangles per cell, so what stands, walks and is drawn agree.
+- **Rendering:** its own `TerrainKind`, one renderer item per chunk; heights in a float texture read by the vertex shader; distance LOD with stitched seams (`TerrainRendering.LodDistance`, `MaxLod`); the surface shader includes the engine's lighting, so terrains get every light, shadow, fog and the hemispheric ambient. Replaceable through `TerrainRendering.Shader`.
+- **Integration:** a chunk is an ordinary item, so layer masks, `Camera3D.LayerCullDistances` and decal receiving (`RenderLayer` 0, in `Decals.ReceiverLayers` by default) apply per chunk. `EditorSurfaces` includes terrains (`IncludeTerrains`, on by default) and `ScatterPlacement.OnTerrain` places scatter on them.
+- **Editor:** sculpt (raise, lower, smooth, flatten, set height) and paint brushes in a Terrain panel, one undo step per stroke; `TerrainBrushes` gives games the same operations.
+- **Not done:** no caves or overhangs, no terrain streaming (several terrain entities side by side instead), no geomorphing between LOD levels.
+
+**D-064: Dense instances and scatter** (2026-12-18, M18 phase A; implements D-061's "foliage")
+- **LOD:** a `LodGroup` (up to four mesh or model levels) next to a `MeshRenderer` or `ModelRenderer`; each camera picks a level by screen size (or distance), with hysteresis or a crossfade band, in the lit and shadow passes. `Lods` holds global switches (enable, bias, force a level).
+- **Impostors:** an optional last level, a billboard card baked at runtime into an atlas (`Impostors`), never culled by size; impostor shadows are configurable.
+- **Alpha cutout and two-sided:** `Material.AlphaCutoff` and `TwoSided`, cut out in the shadow pass too.
+- **Scatter:** `ScatterData` (Core, `Yeti.Scatter`) holds instances (position, rotation, scale, prototype) in square chunks, in a versioned binary `.scatter` file, not one entity each. `ScatterRenderer` culls per chunk, then per instance (frustum, prototype `DrawDistance`, the camera's per-layer distance), picks LOD per instance and draws instanced.
+- **Placement:** `ScatterPlacement.Place` is the brush's deterministic rule set (density, spacing, yaw, scale, slope, height, offset) with a surface probe; `OnTerrain` probes terrains. The editor's scatter brush paints and erases onto `EditorSurfaces` (meshes, models, terrains, game hooks).
+- **Collision and navigation:** `ScatterColliders` (Physics3D) streams static colliders near `ScatterFocus` entities; `ScatterNavGeometrySource` bakes every instance's collider, streamed in or not.
+- **Not done:** octahedral impostors, alpha-to-coverage, GPU culling, per-instance animation or tint.
+
+**D-065: World streaming, sky and atmosphere** (2026-12-18, M18 phase A; revises D-043 as D-061 planned)
+- **Streaming:** `WorldStreamer` (Core, headless) loads and unloads the cell scenes of a `StreamingWorld` data asset by distance to `StreamingSource`s, through additive `SceneManager` loads, with hysteresis and per-frame budgets; `Events` reports loads, unloads and failures. Servers can `LoadAll`. Cells remember nothing: per-cell state is game policy.
+- **Scale:** `Camera3D.LayerCullDistances` limits draw (and shadow-casting) distance per render layer, for every kind of renderable. No occlusion culling and no origin shift: the guide recommends staying within about 8 km of the origin.
+- **Sky:** a `Sky` component on a camera draws a procedural, panorama or cubemap background first in `DrawView`, its sun from the shadow-casting light; it can drive fog and the new hemispheric ambient (`Lighting.GroundAmbient`, uniform `ambientGround` in `yeti_lighting.glsl`).
+- **Time of day:** `TimeOfDay` (Core, one `Hours` value) plus a `DayCycleProfile` data asset drive the sun, ambient, fog and sky colours; how time advances is the game's choice.
+- **SSAO:** a `PostProcess.Ssao` pass on the scene's depth texture (the post buffer now has a sampleable depth), half resolution and bilateral blur by default.
+- **Decals:** forward depth-reconstruction box decals, as `Decal` components or a pooled, allocation-free `Decals.Spawn`. The opaque pass splits into receivers (`Decals.ReceiverLayers`), then decals, then non-receivers; while any decal exists, window cameras render through the post buffer for a depth texture.

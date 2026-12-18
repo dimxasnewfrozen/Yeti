@@ -169,7 +169,7 @@ With `LoadAll`, every cell loads (still within the per-frame budgets) and none u
 
 ### What it isn't
 
-It's a helper on top of linked scenes, not a world-partition system: it streams whole scenes per cell. It doesn't make levels of detail for distant cells, merge cells, stream terrain, or move the world's origin. Pair it with per-layer culling (below) and the dense-instance renderer's own distances for what's drawn far away.
+It's a helper on top of linked scenes, not a world-partition system: it streams whole scenes per cell. It doesn't make levels of detail for distant cells, merge cells, split a [terrain](terrain.md) into cells, or move the world's origin. Pair it with per-layer culling (below), terrains' own level of detail, and the scatter renderer's LOD and distances ([Large scenes](large-scenes.md)) for what's drawn far away.
 
 ## Distance culling per layer
 
@@ -195,7 +195,9 @@ static class PropLayers
 ```
 
 - It's per camera. A minimap camera can use other distances, or none.
-- It applies to every 3D renderable, including your own `Renderable3D`s and `MeshInstances` sets (each set is culled as one sphere). A per-kind distance, such as the one the dense-instance renderer gives each prototype, applies on top: whichever is shorter wins.
+- It applies to every 3D renderable, including your own `Renderable3D`s and `MeshInstances` sets (each set is culled as one sphere).
+- [Terrain](terrain.md) chunks are culled one by one on the terrain's `RenderLayer`. A limit there leaves holes in the distance, so terrains usually go on a layer without one.
+- [Scatter sets](large-scenes.md#scatter-sets) are culled per chunk and then per instance, on the `ScatterRenderer`'s `Layer`. A prototype's own `DrawDistance` applies on top: whichever is shorter wins.
 - Null, a missing entry or 0 means no limit, and `Camera3D.Far` still clips everything.
 - The array is shared between copies of the component, like `PostProcess.Effects`. Assign a new array to give a camera its own.
 
@@ -235,6 +237,7 @@ Doing that safely across all of them is a large, invasive change with many edge 
 ## See also
 
 - [Scenes and prefabs](scenes-and-prefabs.md): additive loads, `SceneManager`, linked scenes.
+- [Terrain](terrain.md) and [Large scenes](large-scenes.md): the ground, and the LOD, impostors and scatter sets for what's far away.
 - [Sky and atmosphere](sky-and-atmosphere.md): fog that hides the edge of the streamed area.
 - [Multiplayer](multiplayer.md): server builds.
 - API: [WorldStreamer](xref:Yeti.Streaming.WorldStreamer), [StreamingWorld](xref:Yeti.Streaming.StreamingWorld), [StreamingSource](xref:Yeti.Streaming.StreamingSource), [Camera3D](xref:Yeti.Graphics.Camera3D).

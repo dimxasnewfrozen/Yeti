@@ -47,7 +47,7 @@ Two flags let the sky set `Lighting`:
 - **`FogFromSky`** (on by default): the fog colour (`Lighting.Fog`) follows the sky's `Horizon`, so distant ground melts into the sky instead of into grey. Fog itself stays off until you set `Lighting.Fog`. For a panorama or cubemap, set `Horizon` to the image's horizon colour.
 - **`AmbientFromSky`** (off by default): hemispheric ambient light from the sky's colours at `AmbientIntensity`: light from above takes a blend of zenith and horizon, light from below takes `Ground`.
 
-**Hemispheric ambient** is a `Lighting` setting of its own: `Lighting.GroundAmbient`. When it's set, surfaces facing up get `Lighting.Ambient`, surfaces facing down get `GroundAmbient`, and the ones between a blend. Left null (the default), ambient light is flat, as before. Surface shaders that include `yeti_lighting.glsl` get it automatically; the uniform is `ambientGround`.
+**Hemispheric ambient** is a `Lighting` setting of its own: `Lighting.GroundAmbient`. When it's set, surfaces facing up get `Lighting.Ambient`, surfaces facing down get `GroundAmbient`, and the ones between a blend. Left null (the default), ambient light is flat, as before. Surface shaders that include `yeti_lighting.glsl` get it automatically, and so do the built-in terrain and impostor shaders; the uniform is `ambientGround`.
 
 Lighting is global, so if several cameras have a sky with these flags, the first one found wins. Set them on one camera's sky.
 
@@ -214,7 +214,7 @@ static class Impacts
 
 **Angle fade.** A decal projected onto a surface that is steep to it smears. `AngleFadeStart` and `AngleFadeEnd` (60° and 80° by default, measured from facing the decal head-on) fade it out over that range, and it never shows on back faces.
 
-**Who receives decals.** `Decals.ReceiverLayers` is a mask of render layers (`DrawOrder.Layer`): only renderables on those layers get decals. All layers do by default. Put characters on a layer of their own and leave it out, and scorch marks stay on the ground, not on the hero.
+**Who receives decals.** `Decals.ReceiverLayers` is a mask of render layers (`DrawOrder.Layer`, `Terrain.RenderLayer`, `ScatterRenderer.Layer`): only renderables on those layers get decals. All layers do by default, [terrains](terrain.md) included. Put characters on a layer of their own and leave it out, and scorch marks stay on the ground, not on the hero.
 
 **How it draws.** There is no G-buffer to write into, so decals are forward, depth-reconstruction decals:
 
@@ -228,5 +228,6 @@ static class Impacts
 
 - [Rendering and shadows](rendering-and-shadows.md): lights, shadows, post-processing and the texture units.
 - [World streaming and scale](world-streaming.md): fog and culling for large worlds.
+- [Terrain](terrain.md) and [Large scenes](large-scenes.md): the ground and the forests these effects settle into place. Sandbox3D's `--terrain --forest --sky --ssao --decals` shows them together.
 - [Scripts and data assets](scripts-and-data-assets.md): data asset files.
 - API: [Sky](xref:Yeti.Graphics.Sky), [TimeOfDay](xref:Yeti.Atmosphere.TimeOfDay), [DayCycleProfile](xref:Yeti.Atmosphere.DayCycleProfile), [Ssao](xref:Yeti.Graphics.Ssao), [Decals](xref:Yeti.Graphics.Decals), [Decal](xref:Yeti.Graphics.Decal).

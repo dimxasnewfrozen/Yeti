@@ -276,6 +276,12 @@ Each section says which milestone built it; anything not marked built is still p
 - **Physics bridge:** `Yeti.Navigation.Physics3D` adds a geometry source that reads `Collider3D`s (static by default), so neither package references the other.
 - **Servers:** pure C# and headless.
 
+### Outdoor worlds (built in M18 phase A, D-063/D-064/D-065)
+- **Terrain (`Yeti.Terrains`, D-063):** `TerrainData` is a headless heightfield with splat layers, saved as `.terrain`, on a `Terrain` entity. `TerrainQueries` samples heights and normals and raycasts; Physics3D collides with chunk meshes, Navigation bakes it, the client draws chunks with stitched LOD (`TerrainRendering`), and the editor sculpts and paints.
+- **Dense instances (D-064):** `LodGroup` levels with an optional runtime-baked impostor, alpha-cutout and two-sided materials, and `ScatterData` sets (`Yeti.Scatter`, headless `.scatter` files) drawn by `ScatterRenderer` per chunk and instance. `ScatterPlacement` (with `OnTerrain`) and the editor's scatter brush place them; `ScatterColliders` and `ScatterNavGeometrySource` give them collision and navigation.
+- **World scale (D-065):** `WorldStreamer` streams cell scenes around `StreamingSource`s; `Camera3D.LayerCullDistances` culls per layer (terrain chunks and scatter instances included).
+- **Sky and atmosphere (D-065):** `Sky` on a camera, `TimeOfDay` with a `DayCycleProfile`, hemispheric ambient (`Lighting.GroundAmbient`), `PostProcess.Ssao`, and projected `Decal`s / `Decals`. In `Renderer3D.DrawView` each camera draws the sky, then decal receivers, the decals, the other opaque items and the transparent ones.
+
 ### Tile maps (built in M12, `Yeti.Tilemaps`, D-046)
 - **Data:** `TileMap2D` is plain data in Core. It holds a `DataAsset<TileSet>`, a cell size and `TileMapLayer[]`.
   - Each layer's `TileGrid` grows as you paint, allows negative coordinates and keeps a change counter.

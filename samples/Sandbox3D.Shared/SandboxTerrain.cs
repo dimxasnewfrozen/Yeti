@@ -8,7 +8,7 @@ namespace Sandbox3D;
 
 /// <summary>
 /// M18: the optional terrain around the sandbox (<c>--terrain</c> on client and server): rolling hills and a few cliffs
-/// around a flat clearing that the sandbox's ground box sits in, painted with grass, dirt, rock and snow. The data is the
+/// around a flat clearing level with the sandbox's ground box (hidden on clients while the terrain is on), painted with grass, dirt, rock and snow. The data is the
 /// asset <c>assets/sandbox.terrain</c>, written by <see cref="Generate"/> through the server's <c>--save-terrain</c>;
 /// the layer textures are client assets.
 /// </summary>
@@ -38,8 +38,9 @@ public static class SandboxTerrain
         {
             handle = TerrainAsset.Create(assets, Asset, Generate());
         }
-        // The corner sits at (-Size/2, -ClearingHeight - 5 cm, -Size/2): the clearing is just under the ground box's top.
-        return world.CreateEntity(new Transform3D(new Vector3(-Size / 2, -ClearingHeight - 0.05f, -Size / 2)), new Terrain(handle));
+        // The corner sits at (-Size/2, -ClearingHeight - 1 cm, -Size/2): the clearing is level with the ground box's top,
+        // which clients then don't draw (SandboxGround), so what you see is exactly what you stand on.
+        return world.CreateEntity(new Transform3D(new Vector3(-Size / 2, -ClearingHeight - 0.01f, -Size / 2)), new Terrain(handle));
     }
 
     /// <summary>Builds the terrain: deterministic noise hills, then paint by height and slope with <see cref="TerrainBrushes"/>' rules.</summary>

@@ -165,7 +165,8 @@ app.OnStartup(a =>
 ```
 
 Each chunk is culled as a whole, then its instances one by one against the camera (or shadow tile) and their prototype's
-`DrawDistance`; each visible instance picks its prototype's LOD level per camera (crossfade band, no hysteresis), and the
+`DrawDistance` and the camera's per-layer distance ([`Camera3D.LayerCullDistances`](world-streaming.md#distance-culling-per-layer), on the
+renderer's `Layer`); each visible instance picks its prototype's LOD level per camera (crossfade band, no hysteresis), and the
 levels are drawn instanced. `ScatterPrototype` has the geometry and levels (`Lod`, a `LodGroup` whose `Level0` is
 required), the `Material` (its albedo also tints model levels and impostors), `DrawDistance` (0 for none),
 `CastShadows` and `ReceiveShadows`.
@@ -173,7 +174,9 @@ required), the `Material` (its albedo also tints model levels and impostors), `D
 ### Placing instances in code
 
 `ScatterPlacement.Place` is the brush's rule set, without the editor: give it a dab center, the rules, the prototypes
-with weights, a seeded `ScatterRandom` (the same on every platform) and a probe that finds your surface:
+with weights, a seeded `ScatterRandom` (the same on every platform) and a probe that finds your surface. On a Yeti
+terrain, use `ScatterPlacement.OnTerrain(terrainQueries)` as the probe ([Terrain](terrain.md#scattering-on-a-terrain));
+for any other ground, write your own:
 
 ```csharp
 var data = new ScatterData(chunkSize: 32f);
@@ -182,7 +185,7 @@ var placed = new List<ScatterInstance>();
 var rules = new ScatterBrushSettings { Radius = 10f, Density = 0.03f, Spacing = 3f, SlopeMax = 30f, ScaleMin = 0.8f, ScaleMax = 1.3f };
 ScatterSurfaceProbe ground = (Vector2 xz, out Vector3 point, out Vector3 normal) =>
 {
-    point = new Vector3(xz.X, MathF.Sin(xz.X * 0.05f) * 3f, xz.Y); // your terrain's height
+    point = new Vector3(xz.X, MathF.Sin(xz.X * 0.05f) * 3f, xz.Y); // your ground's height
     normal = Vector3.UnitY;
     return true;
 };
@@ -229,15 +232,16 @@ The panel shows the prototypes (tick to paint, with weights), the brush rules ab
 Each stroke is one undo step (Ctrl+Z), recorded even while the game runs, since it edits the asset, not the scene. Every
 key, colour and the stroke spacing are on `EditorConfig.Scatter`.
 
-The brush paints onto any surface `EditorSurfaces` hits: every mesh and model renderer by default, and any raycast a game
-or package adds, such as a terrain heightfield:
+The brush paints onto any surface `EditorSurfaces` hits: every mesh and model renderer and every
+[terrain](terrain.md) by default (`IncludeMeshes`, `IncludeTerrains`), and any raycast a game or package adds, such as a
+procedural surface:
 
 ```csharp
 #if DEBUG
 app.OnStartup(a => a.Resources.Get<Yeti.Editor.EditorSurfaces>().Add(
     (Vector3 origin, Vector3 direction, float max, out float distance, out Vector3 normal) =>
     {
-        // A flat ground plane at y = 0 as a stand-in for your terrain's raycast.
+        // A flat plane at y = 0 as a stand-in for your own surface's raycast.
         distance = direction.Y < -1e-6f ? -origin.Y / direction.Y : -1f;
         normal = Vector3.UnitY;
         return distance >= 0 && distance <= max;
@@ -296,5 +300,7 @@ and scatter culling allocate nothing.
 ## See also
 
 - [Rendering and shadows](rendering-and-shadows.md): instancing, shadows, surface shaders.
+- [Terrain](terrain.md): the ground scatter sets usually stand on.
+- [World streaming and scale](world-streaming.md) and [Sky and atmosphere](sky-and-atmosphere.md): per-layer cull distances, streaming, fog and sky for big outdoor scenes.
 - [Navigation](navigation.md) and [Physics](physics.md).
 - API: [LodGroup](xref:Yeti.Graphics.LodGroup), [Lods](xref:Yeti.Graphics.Lods), [Impostors](xref:Yeti.Graphics.Impostors), [ScatterRenderer](xref:Yeti.Graphics.ScatterRenderer), [ScatterData](xref:Yeti.Scatter.ScatterData), [ScatterPlacement](xref:Yeti.Scatter.ScatterPlacement), [ScatterColliders](xref:Yeti.Physics3D.ScatterColliders).

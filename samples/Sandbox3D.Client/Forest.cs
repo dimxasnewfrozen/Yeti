@@ -7,6 +7,7 @@ using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.Scatter;
+using Yeti.Terrains;
 using Yeti.Transforms;
 
 /// <summary>
@@ -15,6 +16,8 @@ using Yeti.Transforms;
 /// <see cref="ScatterPlacement"/> with the sample's own height function as the surface probe. The trees have three mesh
 /// levels (crossed leaf cards with an alpha-cutout, two-sided texture) and a billboard impostor; the rocks two levels and
 /// fade out with distance. Everything is made procedurally here.
+/// With <c>--terrain</c> too, the forest grows on the sandbox's terrain instead: no hills mesh, and the probe is the
+/// engine's <see cref="ScatterPlacement.OnTerrain(TerrainQueries)"/>, so every instance sits on the terrain's triangles.
 /// </summary>
 /// <remarks>
 /// Keys: L turns LOD off and on (off draws every instance at full detail), I turns impostors off and on. Flags:
@@ -72,8 +75,20 @@ static class Forest
         var impostors = app.Resources.Get<Impostors>();
         impostors.Resolution = 256;
 
-        // The ground.
-        app.World.CreateEntity(new Transform3D(), new MeshRenderer(HillsMesh(meshes), new Material(new Color(96, 128, 70))));
+        // The ground: the sandbox's terrain if there is one (--terrain), else the sample's own hills mesh.
+        var terrains = app.Resources.Get<TerrainQueries>();
+        var onTerrain = terrains.SampleHeight(new Vector3(30f, 0f, 30f), out _);
+        if (onTerrain)
+        {
+            // Full terrain detail out to 4 chunks (~80 m) so the drawn hills match the heights the trees were placed at
+            // (coarser levels skip vertices: trees past them can float or sink a little). The terrain is small: cheap.
+            app.Resources.Get<TerrainRendering>().LodDistance = 4f;
+        }
+        else
+        {
+            app.World.CreateEntity(new Transform3D(), new MeshRenderer(HillsMesh(meshes), new Material(new Color(96, 128, 70))));
+        }
+        float GroundHeight(Vector3 p) => onTerrain && terrains.SampleHeight(p, out var h) ? h : Height(p.X, p.Z);
 
         // One texture for both: bark on the left half (opaque), leaves on the right (cut out).
         var atlas = textures.Create(256, 128, TreeTexture());
@@ -111,13 +126,22 @@ static class Forest
         var data = new ScatterData(32f);
         var placed = new List<ScatterInstance>();
         var random = new ScatterRandom(18);
+        // On the terrain, the engine's terrain probe (the terrain's own triangles); else the hills' height function.
+        var terrainProbe = ScatterPlacement.OnTerrain(terrains);
         ScatterSurfaceProbe probe = (Vector2 xz, out Vector3 point, out Vector3 normal) =>
         {
+            if (xz.Length() <= Clearing + 4f || MathF.Abs(xz.X) >= Extent || MathF.Abs(xz.Y) >= Extent)
+            {
+                point = normal = default;
+                return false;
+            }
+            if (onTerrain) return terrainProbe(xz, out point, out normal);
             point = new Vector3(xz.X, Height(xz.X, xz.Y), xz.Y);
             normal = Normal(xz.X, xz.Y);
-            return xz.Length() > Clearing + 4f && MathF.Abs(xz.X) < Extent && MathF.Abs(xz.Y) < Extent;
+            return true;
         };
-        var trees = new ScatterBrushSettings { Radius = 9f, Density = 0.03f, Spacing = 3.2f, ScaleMin = 0.75f, ScaleMax = 1.35f, SlopeMax = 30f, Offset = -0.1f };
+        // Sunk a little: the trunk (0.28 m) stays in the ground on the downhill side of a 30° slope.
+        var trees = new ScatterBrushSettings { Radius = 9f, Density = 0.03f, Spacing = 3.2f, ScaleMin = 0.75f, ScaleMax = 1.35f, SlopeMax = 30f, Offset = -0.2f };
         var rocks = new ScatterBrushSettings { Radius = 9f, Density = 0.01f, Spacing = 2f, ScaleMin = 0.4f, ScaleMax = 1.6f, AlignToNormal = 1f, SlopeMax = 60f, Offset = -0.25f };
         foreach (var (settings, prototype) in new[] { (trees, 0), (rocks, 1) })
             for (var x = -Extent; x <= Extent; x += 16f)
@@ -146,7 +170,7 @@ static class Forest
         {
             var a = MathF.Tau * i / 24;
             var p = new Vector3(MathF.Cos(a) * 24f, 0, MathF.Sin(a) * 24f);
-            app.World.CreateEntity(new Transform3D(p with { Y = Height(p.X, p.Z) - 0.1f }, Quaternion.CreateFromAxisAngle(Vector3.UnitY, a * 3f), new Vector3(0.8f)),
+            app.World.CreateEntity(new Transform3D(p with { Y = GroundHeight(p) - 0.2f }, Quaternion.CreateFromAxisAngle(Vector3.UnitY, a * 3f), new Vector3(0.8f)),
                 new MeshRenderer(tree.Lod.Level0.Mesh, bark), ringGroup);
         }
         try
@@ -155,7 +179,7 @@ static class Forest
             for (var i = 0; i < 6; i++)
             {
                 var p = new Vector3(-20f + i * 3f, 0, -18f);
-                app.World.CreateEntity(new Transform3D(p with { Y = Height(p.X, p.Z) }, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f * i), new Vector3(0.9f)),
+                app.World.CreateEntity(new Transform3D(p with { Y = GroundHeight(p) }, Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f * i), new Vector3(0.9f)),
                     new ModelRenderer(robot, new Color(200, 210, 230)),
                     new LodGroup { Level0 = new LodLevel(robot, 0.12f), Impostor = true, FadeBand = 0.2f });
             }
@@ -170,7 +194,7 @@ static class Forest
             foreach (var chunk in app.World.Query<OrbitCamera>().Chunks)
                 foreach (ref var o in chunk.Span1)
                 {
-                    o.Target = o.GoalTarget = new Vector3(0, 4, -40);
+                    o.Target = o.GoalTarget = new Vector3(0, GroundHeight(new Vector3(0, 0, -40)) + 4f, -40);
                     o.Yaw = o.GoalYaw = 0.35f;
                     o.Pitch = o.GoalPitch = 0.16f;
                     o.Distance = o.GoalDistance = 45f;

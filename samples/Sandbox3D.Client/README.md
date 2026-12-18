@@ -13,8 +13,11 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
 ## Controls
 
+The bar at the bottom shows the main controls; H shows all of them, wrapped to the window (`--full-help` starts that way).
+
 | Input | Action |
 |---|---|
+| H | Show all controls in the help bar, or only the main ones |
 | V | Switch between the free orbit camera and a third-person camera that follows the hero |
 | WASD / arrows / left stick (follow camera) | Move the hero, relative to the camera |
 | Space / A button | Jump (with coyote time and jump buffering) |
@@ -98,6 +101,10 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 - Measured on the dev machine (Release, 1920x1080, `--forest --smoke 6 --bench --orbit 0.35,0.25,160,0,4,-90`):
   9.0 ms a frame with LOD and impostors, 8.3 ms with impostors off (the 18-triangle level all the way), 12.2 ms with LOD
   off (every fir at full detail).
+- With `--terrain` as well, the forest grows on the sandbox's terrain instead of the hills mesh: the probe is
+  `ScatterPlacement.OnTerrain`, so firs, rocks, the ring and the statues stand on the terrain's own triangles (sunk 20 cm,
+  with `TerrainRendering.LodDistance` raised to 4 so far chunks keep enough detail). The terrain is 160 m across, so
+  there are fewer instances (about 900).
 
 ## GPU skinning crowd (M16)
 
@@ -122,7 +129,10 @@ Each behind a flag (`WorldAndSky.cs`), so the default sandbox is unchanged:
   placed `Decal` entity (orange) are there from the start, between the pyramid and the goal and behind the pyramid.
 - `--stream`: a ring of 16 m cells around the sandbox (`Sandbox3D.Shared/assets/stream.streaming.data.json`, each a copy
   of `streamcell.scene.json` placed at its cell) loads and unloads around the hero; the count shows top-right.
-  `Sandbox3D.Server --stream` loads every cell (`LoadAll`).
+  `Sandbox3D.Server --stream` loads every cell (`LoadAll`). With `--terrain` too, `CellsOnTerrainSystem` (Shared)
+  drops each cell's flat tile and lifts its trees and rocks onto the terrain as the cell loads, on client and server.
+- With `--terrain`, the ground box keeps its collider but isn't drawn: the terrain's clearing is level with its top.
+  `--terrain --forest --sky --ssao --decals` shows every M18 phase-A feature together (add `--stream` for the cells).
 - `--bench-until S` stretches `--bench`'s window from second 1 to second S, for small differences.
 - Measured on the dev machine (Release, 1600x900, `--smoke 10 --bench --bench-until 9.5`): about 3.4 ms a frame; SSAO
   (half resolution, 16 samples) under 0.3 ms more, within the noise; the decals 0.2–0.4 ms more.
