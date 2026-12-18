@@ -43,7 +43,10 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
   │                       play/stop, asset browser, stats overlay             (Debug builds only)
   ├── Yeti.Net         authoritative server/client, messages, input commands,
   │                    snapshot replication, interpolation (LiteNetLib)  (client + server)
-  └── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
+  ├── Yeti.Physics3D   3D physics on BepuPhysics v2                    (client + server)
+  ├── Yeti.Navigation  navmeshes, 2D grid A*, steering agents (DotRecast) (client + server)
+  └── Yeti.Navigation.Physics3D   bridge: bake navmeshes from Physics3D colliders
+                                  (references Navigation + Physics3D; client + server)
 ```
 
 **Rules:**
@@ -54,7 +57,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 
 | Project | References | Contains |
 |---|---|---|
-| `Game.Shared` | Yeti.Core (+ physics, net) | Components, simulation systems, gameplay plugins |
+| `Game.Shared` | Yeti.Core (+ physics, navigation, net) | Components, simulation systems, gameplay plugins |
 | `Game.Client` | Shared + Yeti.Client (+ Yeti.Editor in Debug) | Rendering, input, UI, audio |
 | `Game.Server` | Shared only | Headless entry point and server-only logic |
 
@@ -206,6 +209,8 @@ Each section says which milestone built it; anything not marked built is still p
   - The `Animators` resource provides Play and bone lookup, and returns bone matrices for attaching objects.
   - Skinning runs on the GPU (M16, D-056): animated entities share the model's buffers, the bone matrices go in a per-frame bone texture, and crowds draw instanced, shadows included. CPU skinning is kept as a fallback.
   - Events (M16, D-055) fire from clips and sprite frames. They come from code, a `.anim.data.json` sidecar or glTF extras, and reach systems and scripts.
+  - **Graphs (M17, D-057):** an `AnimationGraph` data asset (`.animgraph.data.json`) holds layers of state machines whose states play clips or blend trees (1D, 2D directional, 2D cartesian), with masks, override and additive layers and mirroring. An `AnimationGraphPlayer` next to the `Animator` runs it from the entity's `AnimationParameters`, a headless Core component (16 named slots; triggers are counters, so they replicate safely). Shared gameplay and servers set parameters; only clients pose.
+  - **IK (M17):** `TwoBoneIK` (pole, weight, foot placement through a game-supplied `Animators.Raycast`; optional `MidBone`/`RootBone` for rigs whose feet hang off the root) and `LookAtIK` (angle limit, shared over a chain) are goal entities, solved after posing and before skinning.
 
 ### Networking (built in M5, `Yeti.Net`, D-023)
 - **Model:** an authoritative server, hidden behind Yeti types. An app runs either `NetServerPlugin` or `NetClientPlugin`. A dedicated server is `HeadlessRunner` + `NetServerPlugin`. With `NetServerConfig.LocalPlayer`, the server app also plays as a socketless local connection (host mode, M10).
@@ -261,7 +266,15 @@ Each section says which milestone built it; anything not marked built is still p
   - Angles, motors and limits describe A relative to B. Motors and limits can be changed at runtime.
   - A joint can break at a `BreakForce`/`BreakTorque`, and reports `JointBroken`. It survives restores and saves in scenes.
 - **Contact policy (M11):** a `ContactFilter` callback per world, and friction/restitution combine modes. Solver and contact tuning are config settings.
+- **Character controllers (M17, D-057):** `CharacterController2D`/`3D` are kinematic capsules or boxes moved by `PhysicsWorld2D/3D.Move(entity, delta)` with shape casts: slide along walls, walk slopes up to `SlopeLimit`, climb `StepHeight`, snap to the ground, ride (and turn with) moving bodies, push dynamic bodies. The result is `CharacterControllerState2D/3D` (ground, normals, platform velocity, flags) plus `ControllerHit2D/3D` events. Gravity, jumping and speeds are game code; `JumpAssist2D/3D` is optional coyote time and buffering. `sideEffects: false` replays a predicted step without touching the world.
 - **Servers:** both libraries are pure C#, so physics runs headless.
+
+### Navigation (built in M17, `Yeti.Navigation`, D-057)
+- **3D:** the `NavMesh3D` resource bakes tiled Recast navmeshes from `INavGeometrySource`s (`BakeAsync`, on a background thread, applied in `First`), or uses a saved `.navmesh` asset (`NavMeshData`, `NavMeshAsset`). Queries: `FindPath`, `Raycast`, `SamplePosition`, `ClosestPoint`, with `NavQueryFilter` area costs and flags. `NavOffMeshLink` components bake jumps and ladders; `NavObstacle` components carve tiles at runtime from the saved source geometry.
+- **2D:** the `NavGrid2D` resource is a cost grid with A*, filled from a tile map (`NavGridSource2D`) or by the game.
+- **Agents:** a `NavAgent` component plans (budgeted per step), follows corners and avoids other agents in `FixedUpdate`, writing `DesiredVelocity` and `Facing`; the game applies them (a controller, a body) or sets `MovesTransform`. AI decisions stay in game code.
+- **Physics bridge:** `Yeti.Navigation.Physics3D` adds a geometry source that reads `Collider3D`s (static by default), so neither package references the other.
+- **Servers:** pure C# and headless.
 
 ### Tile maps (built in M12, `Yeti.Tilemaps`, D-046)
 - **Data:** `TileMap2D` is plain data in Core. It holds a `DataAsset<TileSet>`, a cell size and `TileMapLayer[]`.

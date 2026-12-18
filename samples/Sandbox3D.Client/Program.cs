@@ -17,7 +17,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
 #endif
-    .AddPlugin<SandboxPlugin>();
+    // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
+    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh") });
 
 var window = app.Resources.Get<Window>();
 var draw = app.Resources.Get<Draw>();
@@ -89,11 +90,13 @@ Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects
 CustomRendering.Add(app); // M11: toon surface shader, spot light, custom renderable (CustomRendering.cs)
 ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
 Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
+Characters.Add(app, args); // M17: the hero, the walking robots, IK, the follow camera and click-to-walk (Characters.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
-app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
+app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.
+// Ctrl+click aims a walk order instead (M17).
 var shots = new ShotQueue();
-app.AddSystem(Phase.Update, new AimSystem(shoot, devices, app.Resources.Get<Cameras>(), shots));
+app.AddSystem(Phase.Update, new AimSystem(shoot, devices, app.Resources.Get<Cameras>(), shots, app.Resources.Get<PhysicsWorld3D>(), app.Resources.Get<WalkOrders>()));
 app.AddSystem(Phase.FixedUpdate, new FireSystem(shots, app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));
 app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
 {
@@ -197,6 +200,7 @@ sealed class AttachVisualsSystem(Meshes meshes) : GameSystem
                 var entity = chunk.Entities[i];
                 ref var c = ref chunk.Span2[i];
                 var material = entity.TryGet<Prop>(out var prop) ? new Material(Palette[prop.Palette % Palette.Length])
+                    : entity.Has<MovingPlatform>() ? new Material(new Color(230, 150, 60))
                     : c.IsTrigger ? new Material(new Color(40, 200, 90, 50)) { Unlit = true }
                     : new Material(new Color(96, 104, 112));
                 Mesh mesh;
@@ -216,9 +220,16 @@ sealed class AttachVisualsSystem(Meshes meshes) : GameSystem
     }
 }
 
-/// <summary>Right-drag orbits, the wheel zooms, WASD/arrows pan the target; everything eases in.</summary>
-sealed class OrbitCameraSystem(InputDevices devices, InputAction pan) : QuerySystem<Transform3D, OrbitCamera>
+/// <summary>
+/// Right-drag orbits, the wheel zooms, WASD/arrows pan the target; everything eases in. In follow mode (V, M17) the
+/// target is the hero instead, a few meters away, and WASD drives the hero (Characters.cs).
+/// </summary>
+sealed class OrbitCameraSystem(InputDevices devices, InputAction pan, CharacterView view) : QuerySystem<Transform3D, OrbitCamera>
 {
+    private bool _following;
+    private Vector3 _savedTarget;
+    private float _savedDistance;
+
     protected override void OnUpdate()
     {
         var mouse = devices.Mouse;
@@ -227,6 +238,14 @@ sealed class OrbitCameraSystem(InputDevices devices, InputAction pan) : QuerySys
             for (var i = 0; i < chunk.Length; i++)
             {
                 ref var o = ref chunk.Span2[i];
+                var follow = view.Follow && view.Hero.IsAlive;
+                if (follow != _following)
+                {
+                    // Switching: remember the free camera's target and distance, and come back to them.
+                    _following = follow;
+                    if (follow) (_savedTarget, _savedDistance, o.GoalDistance) = (o.GoalTarget, o.GoalDistance, 7f);
+                    else (o.GoalTarget, o.GoalDistance) = (_savedTarget, _savedDistance);
+                }
                 if (free && devices.IsMouseDown(MouseButton.Right))
                 {
                     o.GoalYaw -= mouse.Delta.X * 0.006f;
@@ -238,10 +257,11 @@ sealed class OrbitCameraSystem(InputDevices devices, InputAction pan) : QuerySys
                 // Pan on the ground plane, relative to where the camera faces (pan is y-down: W gives -1).
                 var forward = new Vector3(-MathF.Sin(o.Yaw), 0, -MathF.Cos(o.Yaw));
                 var right = new Vector3(MathF.Cos(o.Yaw), 0, -MathF.Sin(o.Yaw));
-                o.GoalTarget += (right * pan.Vector.X - forward * pan.Vector.Y) * (0.8f * o.GoalDistance * Delta);
+                if (follow) o.GoalTarget = view.HeroRenderPosition(App.Time) + new Vector3(0, 1.4f, 0);
+                else o.GoalTarget += (right * pan.Vector.X - forward * pan.Vector.Y) * (0.8f * o.GoalDistance * Delta);
 
                 var ease = 1f - MathF.Exp(-12f * Delta);
-                o.Target = Vector3.Lerp(o.Target, o.GoalTarget, ease);
+                o.Target = follow ? Vector3.Lerp(o.Target, o.GoalTarget, 1f - MathF.Exp(-20f * Delta)) : Vector3.Lerp(o.Target, o.GoalTarget, ease);
                 o.Yaw += (o.GoalYaw - o.Yaw) * ease;
                 o.Pitch += (o.GoalPitch - o.Pitch) * ease;
                 o.Distance += (o.GoalDistance - o.Distance) * ease;
@@ -261,12 +281,27 @@ sealed class ShotQueue
     public readonly List<(Vector3 Origin, Vector3 Direction)> Pending = [];
 }
 
-/// <summary>Left click aims a shot from the camera through the cursor; <see cref="FireSystem"/> fires it on the next tick.</summary>
-sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras, ShotQueue shots) : GameSystem
+/// <summary>
+/// Left click aims a shot from the camera through the cursor; <see cref="FireSystem"/> fires it on the next tick.
+/// Ctrl+click instead finds the ground under the cursor and queues a walk order for the walkers near it (M17).
+/// </summary>
+sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras, ShotQueue shots, PhysicsWorld3D physics, WalkOrders orders) : GameSystem
 {
     protected override void OnUpdate()
     {
-        if (shoot.WasPressed && cameras.Has3D) shots.Pending.Add(cameras.ScreenRay(devices.Mouse.Position));
+        if (!shoot.WasPressed || !cameras.Has3D) return;
+        var ray = cameras.ScreenRay(devices.Mouse.Position);
+        if (!devices.IsKeyDown(Key.LeftControl) && !devices.IsKeyDown(Key.RightControl))
+        {
+            shots.Pending.Add(ray);
+            return;
+        }
+        // Skip the characters' capsules; only fairly flat surfaces count as somewhere to walk.
+        if (physics.Raycast(ray.Origin, ray.Direction, 200f, ~SandboxPlugin.CharacterCategory, out var hit) && hit.Normal.Y > 0.6f)
+        {
+            orders.Pending.Add(hit.Point);
+            (orders.Last, orders.LastTime) = (hit.Point, App.Time.RealElapsed);
+        }
     }
 }
 
@@ -309,7 +344,8 @@ sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem
 sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets targets, Func<RenderTarget> minimap) : GameSystem
 {
     /// <summary>Height of the two-line controls bar at the bottom, in window pixels; the robot label (Effects3D) sits just above it.</summary>
-    public static float HelpBarHeight(Window window) => 64 * window.ContentScale;
+    public static float HelpBarHeight(Window window) => 90 * window.ContentScale;
+    private const string Help0 = "V: follow the hero (WASD/stick: move, Space: jump, Shift: walk, Q: wave)   Ctrl+click: send nearby robots there   N: navmesh";
     private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
     private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain   F3: field   F4: instancing   F10: cascades   G: crowd   K: skinning";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
@@ -340,9 +376,10 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
             screen.Rect(at - new Vector2(4), size + new Vector2(8), Panel);
             screen.Texture(map, new Rect(at.X, at.Y, size.X, size.Y));
         }
-        var barWidth = MathF.Max(draw.MeasureText(Help1, 20 * k).X, draw.MeasureText(Help2, 20 * k).X) + 20 * k;
+        var barWidth = MathF.Max(draw.MeasureText(Help0, 20 * k).X, MathF.Max(draw.MeasureText(Help1, 20 * k).X, draw.MeasureText(Help2, 20 * k).X)) + 20 * k;
         screen.Rect(new Vector2(0, window.Height - bar), new Vector2(barWidth, bar), Panel);
-        screen.Text(Help1, new Vector2(10 * k, window.Height - bar + 8 * k), 20 * k, Color.OffWhite);
-        screen.Text(Help2, new Vector2(10 * k, window.Height - bar + 34 * k), 20 * k, Color.OffWhite);
+        screen.Text(Help0, new Vector2(10 * k, window.Height - bar + 8 * k), 20 * k, Color.OffWhite);
+        screen.Text(Help1, new Vector2(10 * k, window.Height - bar + 34 * k), 20 * k, Color.OffWhite);
+        screen.Text(Help2, new Vector2(10 * k, window.Height - bar + 60 * k), 20 * k, Color.OffWhite);
     }
 }
