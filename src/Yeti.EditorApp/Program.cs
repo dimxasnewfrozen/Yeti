@@ -13,7 +13,10 @@ using Yeti.EditorApp;
 // Hidden test flags (scripted checks; see README.md):
 //   --smoke <seconds>                 screenshot the hub (yeti-editor-hub.png) and the opened project
 //                                     (yeti-editor-project.png) in the working folder; exit after the project's
-//   --smoke-reload                    after the project screenshot: edit a .cs file, Rebuild & Reload, check the change
+//   --smoke-reload                    after the project screenshot: select and move an entity, edit a .cs file,
+//                                     Rebuild & Reload, check the change, the selection and that the move undoes
+//   --smoke-close                     after the project screenshot: with unsaved changes, the window's close request
+//                                     asks first (Cancel keeps the editor open), then exits through Don't Save
 //   --smoke-reload-fail               after the project screenshot: add a .cs file that doesn't compile, Rebuild & Reload,
 //                                     check that nothing restarted and the world is intact
 //   --smoke-authoring                 after the project screenshot: the M12 authoring flows (add component and script,
@@ -49,7 +52,7 @@ namespace Yeti.EditorApp
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
         public string? Error;
         public double? Smoke;
-        public bool SmokeReload, SmokeReloadCheck, SmokeReloadFail, SmokeAuthoring, SmokeAuthoringReload;
+        public bool SmokeReload, SmokeReloadCheck, SmokeReloadFail, SmokeAuthoring, SmokeAuthoringReload, SmokeClose;
         public int SmokeMultiplayer;
         public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
@@ -75,6 +78,7 @@ namespace Yeti.EditorApp
                     case "--smoke-reload": o.SmokeReload = true; break;
                     case "--smoke-reload-check": o.SmokeReloadCheck = true; break;
                     case "--smoke-reload-fail": o.SmokeReloadFail = true; break;
+                    case "--smoke-close": o.SmokeClose = true; break;
                     case "--smoke-authoring": o.SmokeAuthoring = true; break;
                     case "--smoke-authoring-reload": o.SmokeAuthoringReload = true; break;
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
@@ -96,6 +100,7 @@ namespace Yeti.EditorApp
             if (Smoke is { } s) list.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
             if (SmokeReload) list.Add("--smoke-reload");
             if (SmokeReloadFail) list.Add("--smoke-reload-fail");
+            if (SmokeClose) list.Add("--smoke-close");
             if (SmokeAuthoring) list.Add("--smoke-authoring");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
             if (SmokePublish != null) list.AddRange(["--smoke-publish", SmokePublish]);
