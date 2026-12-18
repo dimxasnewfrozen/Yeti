@@ -27,6 +27,11 @@ public sealed partial class PhysicsWorld2D
     private readonly List<B2ShapeId> _controllerShapes = new();
     private readonly ControllerHit2D[] _controllerHits = new ControllerHit2D[CharacterMotor.MaxRecords];
     private int _controllerHitCount;
+
+    // The hits being raised, per nested Move (a ControllerHit handler may move another controller): each move raises
+    // from its own slice, so a nested move can't overwrite the hits an outer one is still delivering.
+    private ControllerHit2D[] _raising = new ControllerHit2D[CharacterMotor.MaxRecords * 4];
+    private int _raisingTop;
     private Resources? _resources;
     private Scripting.ScriptRunner? _scripts;
 
@@ -100,14 +105,21 @@ public sealed partial class PhysicsWorld2D
         var start = t.Position;
         var position = start;
         var platformVelocity = Vector2.Zero;
+        var carry = Vector2.Zero;
+        var wasGrounded = state.IsGrounded;
         if (ctrl.RidePlatforms && state.IsGrounded && TryGetPose(state.GroundEntity, entity, out var groundPos, out var groundRot))
         {
             var local = Rotate(position - state.PlatformPosition, -state.PlatformRotation);
             var carried = groundPos + Rotate(local, groundRot);
-            if (float.IsFinite(carried.X) && float.IsFinite(carried.Y))
+            var max = ctrl.MaxPlatformCarry > 0f ? ctrl.MaxPlatformCarry : CharacterController2D.DefaultMaxPlatformCarry;
+            if (!float.IsFinite(carried.X) || !float.IsFinite(carried.Y) || Vector2.Distance(carried, position) > max)
             {
-                platformVelocity = (carried - position) / dt;
-                position = carried;
+                wasGrounded = false; // the platform teleported (or its pose is broken): let go of it instead of being flung along
+            }
+            else
+            {
+                carry = carried - position;
+                platformVelocity = carry / dt;
             }
         }
 
@@ -115,7 +127,7 @@ public sealed partial class PhysicsWorld2D
         _cEntity = entity;
         var backend = new ControllerBackend(this, ctrl, _records[index].ControllerAngle);
         var p3 = new Vector3(position, 0f);
-        var result = _motor.Move(ref backend, ref p3, new Vector3(delta, 0f), settings, state.IsGrounded);
+        var result = _motor.Move(ref backend, ref p3, new Vector3(delta, 0f), settings, wasGrounded, new Vector3(carry, 0f));
         position = new Vector2(p3.X, p3.Y);
 
         // Write back: the transform, then the body, so the next controller's casts see this one where it ended.
@@ -178,11 +190,24 @@ public sealed partial class PhysicsWorld2D
 
         if (_scripts == null) _resources?.TryGet(out _scripts);
         if (_scripts is not { Running: true } || _scripts.EntityCount == 0) return;
-        for (var i = 0; i < _controllerHitCount; i++)
+        // Handlers run synchronously and may Move other controllers, which reuses _controllerHits: raise from a copy.
+        var from = _raisingTop;
+        var count = _controllerHitCount;
+        if (from + count > _raising.Length) Array.Resize(ref _raising, Math.Max(_raising.Length * 2, from + count)); // deep nesting only
+        _controllerHits.AsSpan(0, count).CopyTo(_raising.AsSpan(from));
+        _raisingTop = from + count;
+        try
         {
-            var hit = _controllerHits[i];
-            if (entity.IsAlive) _scripts.Raise(entity, hit);
-            if (hit.Other.IsAlive) _scripts.Raise(hit.Other, hit.Swapped());
+            for (var i = from; i < from + count; i++)
+            {
+                var hit = _raising[i]; // re-read: a nested move may have grown the buffer
+                if (entity.IsAlive) _scripts.Raise(entity, hit);
+                if (hit.Other.IsAlive) _scripts.Raise(hit.Other, hit.Swapped());
+            }
+        }
+        finally
+        {
+            _raisingTop = from;
         }
     }
 

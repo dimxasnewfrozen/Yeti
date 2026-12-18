@@ -193,7 +193,7 @@ After each move, `CharacterControllerState3D` (or `2D`) says what happened. The 
 | `CollisionFlags` | Which sides touched something. |
 | `JustLanded`, `JustLeftGround` | True for the one move where that happened, for landing sounds and coyote time. |
 
-Every entity the move touched is listed in `PhysicsWorld3D.ControllerHits` until the next move. It is also raised as a `ControllerHit3D` event on the scripts of both entities, once per pair per move, inside the `Move` call. The event carries `Point`, `Normal`, `MoveDirection` and `SelfIsController`.
+Every entity the move touched is listed in `PhysicsWorld3D.ControllerHits` until the next move. It is also raised as a `ControllerHit3D` event on the scripts of both entities, once per pair per move, inside the `Move` call. The event carries `Point`, `Normal`, `MoveDirection` and `SelfIsController`. A handler may move another controller: each move's hits are still delivered once each, to the right entities.
 
 ### Jump assist
 
@@ -206,7 +206,7 @@ Call `Update(grounded, pressed, Delta)` once per step with the fixed-step press 
 
 ### Platforms and pushing
 
-- **Riding:** standing on any moving body, kinematic or dynamic, carries the controller with it (`RidePlatforms`). A platform turning about `Up` also turns the entity's rotation (`RotateWithPlatform`). Move a kinematic platform by its velocity (`SetVelocity`, `SetAngularVelocity`) so the step carries it smoothly.
+- **Riding:** standing on any moving body, kinematic or dynamic, carries the controller with it (`RidePlatforms`). A platform turning about `Up` also turns the entity's rotation (`RotateWithPlatform`). Move a kinematic platform by its velocity (`SetVelocity`, `SetAngularVelocity`) so the step carries it smoothly. The carry is swept like any other motion, so a platform can't push its rider through a wall. A platform that moves farther than `MaxPlatformCarry` in one step (1 m, or 64 px in 2D) counts as teleported: the rider lets go of it, loses its ground and gets no `PlatformVelocity`.
 - **Pushing:** walking into a dynamic body pushes it (`PushDynamicBodies`), as hard as a body of `PushStrength` kilograms (1 by default) moving at the controller's speed would. Bodies the controller stands on aren't pushed.
 - **Other controllers** block each other like walls.
 
@@ -218,7 +218,7 @@ A predicted player ([Multiplayer](multiplayer.md#predicted-character-controllers
 physics.Move(entity, v * Delta, sideEffects: !net.IsReplaying);
 ```
 
-The move and its state come out exactly the same, but dynamic bodies aren't pushed twice and script events aren't raised twice. Platforms aren't rewound: a replay rides them where they are now.
+The move and its state come out exactly the same, but dynamic bodies aren't pushed twice and script events aren't raised twice. Platforms aren't rewound: a replay rides them where they are now. So on a moving platform the first replayed `Move` carries the platform's whole motion since the acknowledged state, and the later replayed moves carry none. The rider still ends up in the right place, but over a long replay on a fast platform that whole motion can exceed `MaxPlatformCarry`, and then the replay lets go of the platform. Raise the limit if your platforms are fast and your replays long.
 
 ### Settings and defaults
 
@@ -238,13 +238,14 @@ The move and its state come out exactly the same, but dynamic bodies aren't push
 | `Category`, `Mask` | 1, all | 1, all | Collision filtering, as for colliders. |
 | `PushDynamicBodies`, `PushStrength` | true, 1 | true, 1 | Pushing. |
 | `RidePlatforms`, `RotateWithPlatform` | true, true | true | Riding. |
+| `MaxPlatformCarry` | 1 m | 64 px | The farthest a platform carries it in one move; farther counts as a teleport and lets go. Not positive: the default. Infinity never lets go. |
 
 Changes apply on the next move.
 
 ### Limits
 
 - No one-way platforms in the controller itself: decide them in game code (masks, or a `ContactFilter`).
-- Platforms are followed by their pose between moves, so a teleported platform carries its rider along.
+- Platforms are followed by their pose between moves. A platform teleported less than `MaxPlatformCarry` away still carries its rider, swept so that it stops at walls.
 - Controllers move one at a time, in the order your system calls `Move`: two controllers walking into each other each see where the other stood.
 - No crouching (change `Height`, after checking there's room with a cast of your own), ladders or swimming built in. Those are game states that change how you call `Move`.
 - In 3D the controller's shape stays upright along `Up`. Wall walking and planet gravity need `Up` changed by your code.

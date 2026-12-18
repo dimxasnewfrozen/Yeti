@@ -111,6 +111,18 @@ public struct CharacterController3D : IComponent
     /// <summary>Whether a platform turning about <see cref="Up"/> also turns the entity's <see cref="Transforms.Transform3D.Rotation"/>. True by default.</summary>
     public bool RotateWithPlatform;
 
+    /// <summary>The default <see cref="MaxPlatformCarry"/>: 1 m per move (60 m/s at 60 steps a second).</summary>
+    public const float DefaultMaxPlatformCarry = 1f;
+
+    /// <summary>
+    /// The farthest a platform can carry the controller in one move, in meters. A platform that moved farther since the
+    /// last move (it was teleported, or respawned) is let go of instead: the controller loses its ground and gets no
+    /// <see cref="CharacterControllerState3D.PlatformVelocity"/>. Smaller carries are swept like any motion, so a
+    /// platform can't push the controller through a wall. Not positive (or NaN): <see cref="DefaultMaxPlatformCarry"/>;
+    /// <see cref="float.PositiveInfinity"/> never lets go.
+    /// </summary>
+    public float MaxPlatformCarry;
+
     /// <summary>A capsule controller with the documented defaults.</summary>
     public CharacterController3D()
     {
@@ -130,6 +142,7 @@ public struct CharacterController3D : IComponent
         PushStrength = 1f;
         RidePlatforms = true;
         RotateWithPlatform = true;
+        MaxPlatformCarry = DefaultMaxPlatformCarry;
     }
 
     /// <summary>A capsule controller of <paramref name="radius"/> and <paramref name="height"/> (meters), with the other defaults.</summary>
@@ -147,7 +160,10 @@ public struct CharacterController3D : IComponent
 /// <remarks>
 /// <b>Prediction (D-033):</b> a predicted controller replays from its <see cref="Transforms.Transform3D"/> position
 /// and this component, so replicate both. Nothing else carries over between moves. Platforms aren't rewound: a replay
-/// rides them where they are now.
+/// rides them where they are now, so the first replayed move carries the platform's whole motion since the
+/// acknowledged state (<see cref="PlatformPosition"/>), and the later replayed moves carry none. Over a long replay on a
+/// fast platform that can exceed <see cref="CharacterController3D.MaxPlatformCarry"/>, in which case the replay lets go
+/// of the platform; raise the limit if your platforms are fast and your replays long.
 /// </remarks>
 [Transient]
 public struct CharacterControllerState3D : IComponent

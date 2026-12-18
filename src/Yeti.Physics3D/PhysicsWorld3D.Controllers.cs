@@ -22,6 +22,11 @@ public sealed partial class PhysicsWorld3D
     private readonly List<Entity> _missingStates = new();
     private readonly ControllerHit3D[] _controllerHits = new ControllerHit3D[CharacterMotor.MaxRecords];
     private int _controllerHitCount;
+
+    // The hits being raised, per nested Move (a ControllerHit handler may move another controller): each move raises
+    // from its own slice, so a nested move can't overwrite the hits an outer one is still delivering.
+    private ControllerHit3D[] _raising = new ControllerHit3D[CharacterMotor.MaxRecords * 4];
+    private int _raisingTop;
     private Resources? _resources;
     private Scripting.ScriptRunner? _scripts;
 
@@ -90,17 +95,24 @@ public sealed partial class PhysicsWorld3D
         var start = t.Position;
         var position = start;
         var platformVelocity = Vector3.Zero;
+        var carry = Vector3.Zero;
+        var wasGrounded = state.IsGrounded;
         if (ctrl.RidePlatforms && state.IsGrounded && TryGetPose(state.GroundEntity, entity, out var ground))
         {
             var oldRotation = Normalized(state.PlatformRotation);
             var local = Vector3.Transform(position - state.PlatformPosition, Quaternion.Conjugate(oldRotation));
             var carried = ground.Position + Vector3.Transform(local, ground.Orientation);
-            if (IsFinite(carried))
+            if (!IsFinite(carried) || Vector3.Distance(carried, position) > MaxCarry(ctrl.MaxPlatformCarry))
             {
-                platformVelocity = (carried - position) / dt;
-                position = carried;
+                // The platform teleported (or its pose is broken): let go of it instead of being flung along.
+                wasGrounded = false;
             }
-            if (ctrl.RotateWithPlatform)
+            else
+            {
+                carry = carried - position;
+                platformVelocity = carry / dt;
+            }
+            if (wasGrounded && ctrl.RotateWithPlatform)
             {
                 var turn = Twist(Quaternion.Concatenate(Quaternion.Conjugate(oldRotation), ground.Orientation), settings.Up);
                 if (turn != Quaternion.Identity)
@@ -109,7 +121,7 @@ public sealed partial class PhysicsWorld3D
         }
 
         var backend = new ControllerBackend(this, rec, ctrl);
-        var result = _motor.Move(ref backend, ref position, delta, settings, state.IsGrounded);
+        var result = _motor.Move(ref backend, ref position, delta, settings, wasGrounded, carry);
 
         // Write back: the transform, then the body, so the next controller's casts see this one where it ended.
         t.Position = position;
@@ -176,13 +188,29 @@ public sealed partial class PhysicsWorld3D
 
         if (_scripts == null) _resources?.TryGet(out _scripts);
         if (_scripts is not { Running: true } || _scripts.EntityCount == 0) return;
-        for (var i = 0; i < _controllerHitCount; i++)
+        // Handlers run synchronously and may Move other controllers, which reuses _controllerHits: raise from a copy.
+        var from = _raisingTop;
+        var count = _controllerHitCount;
+        if (from + count > _raising.Length) Array.Resize(ref _raising, Math.Max(_raising.Length * 2, from + count)); // deep nesting only
+        _controllerHits.AsSpan(0, count).CopyTo(_raising.AsSpan(from));
+        _raisingTop = from + count;
+        try
         {
-            var hit = _controllerHits[i];
-            if (entity.IsAlive) _scripts.Raise(entity, hit);
-            if (hit.Other.IsAlive) _scripts.Raise(hit.Other, hit.Swapped());
+            for (var i = from; i < from + count; i++)
+            {
+                var hit = _raising[i]; // re-read: a nested move may have grown the buffer
+                if (entity.IsAlive) _scripts.Raise(entity, hit);
+                if (hit.Other.IsAlive) _scripts.Raise(hit.Other, hit.Swapped());
+            }
+        }
+        finally
+        {
+            _raisingTop = from;
         }
     }
+
+    /// <summary>A controller's <see cref="CharacterController3D.MaxPlatformCarry"/>, or the default when it isn't positive.</summary>
+    private static float MaxCarry(float max) => max > 0f ? max : CharacterController3D.DefaultMaxPlatformCarry;
 
     /// <summary>The rotation about <paramref name="axis"/> contained in <paramref name="q"/> (swing-twist decomposition).</summary>
     private static Quaternion Twist(Quaternion q, Vector3 axis)

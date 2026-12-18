@@ -102,6 +102,18 @@ public struct CharacterController2D : IComponent
     /// <summary>Whether standing on a moving body (kinematic or dynamic) carries the controller with it, turning included. True by default.</summary>
     public bool RidePlatforms;
 
+    /// <summary>The default <see cref="MaxPlatformCarry"/>: 64 px per move (3840 px/s at 60 steps a second).</summary>
+    public const float DefaultMaxPlatformCarry = 64f;
+
+    /// <summary>
+    /// The farthest a platform can carry the controller in one move, in pixels. A platform that moved farther since the
+    /// last move (it was teleported, or respawned) is let go of instead: the controller loses its ground and gets no
+    /// <see cref="CharacterControllerState2D.PlatformVelocity"/>. Smaller carries are swept like any motion, so a
+    /// platform can't push the controller through a wall. Not positive (or NaN): <see cref="DefaultMaxPlatformCarry"/>;
+    /// <see cref="float.PositiveInfinity"/> never lets go.
+    /// </summary>
+    public float MaxPlatformCarry;
+
     /// <summary>A capsule controller with the documented defaults.</summary>
     public CharacterController2D()
     {
@@ -118,6 +130,7 @@ public struct CharacterController2D : IComponent
         PushDynamicBodies = true;
         PushStrength = 1f;
         RidePlatforms = true;
+        MaxPlatformCarry = DefaultMaxPlatformCarry;
     }
 
     /// <summary>A capsule controller fitting <paramref name="size"/> (width x height, px), with the other defaults.</summary>
@@ -135,7 +148,10 @@ public struct CharacterController2D : IComponent
 /// <remarks>
 /// <b>Prediction (D-033):</b> a predicted controller replays from its <see cref="Transforms.Transform2D"/> position
 /// and this component, so replicate both. Nothing else carries over between moves. Platforms aren't rewound: a replay
-/// rides them where they are now.
+/// rides them where they are now, so the first replayed move carries the platform's whole motion since the
+/// acknowledged state (<see cref="PlatformPosition"/>), and the later replayed moves carry none. Over a long replay on a
+/// fast platform that can exceed <see cref="CharacterController2D.MaxPlatformCarry"/>, in which case the replay lets go
+/// of the platform; raise the limit if your platforms are fast and your replays long.
 /// </remarks>
 [Transient]
 public struct CharacterControllerState2D : IComponent

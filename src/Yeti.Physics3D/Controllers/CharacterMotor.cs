@@ -81,7 +81,7 @@ internal struct MotorSettings
     public bool CanStep;
 }
 
-internal enum MotorPhase : byte { Up, Side, Down }
+internal enum MotorPhase : byte { Up, Side, Down, Carry }
 
 /// <summary>The result of one move.</summary>
 internal struct MotorResult
@@ -114,14 +114,23 @@ internal sealed class CharacterMotor
 
     /// <summary>
     /// Moves <paramref name="position"/> by <paramref name="delta"/>. <paramref name="wasGrounded"/> enables steps
-    /// and ground snapping.
+    /// and ground snapping. <paramref name="carry"/> is a platform's motion under the shape since the last move: it is
+    /// swept first (sliding along what it runs into, never stepping), before depenetration, so a platform can't carry
+    /// the shape through a wall and a platform rising into it isn't counted twice.
     /// </summary>
-    public MotorResult Move<TBackend>(ref TBackend backend, ref Vector3 position, Vector3 delta, in MotorSettings s, bool wasGrounded)
+    public MotorResult Move<TBackend>(ref TBackend backend, ref Vector3 position, Vector3 delta, in MotorSettings s, bool wasGrounded,
+        Vector3 carry = default)
         where TBackend : struct, IMotorBackend
     {
         RecordCount = 0;
         var result = default(MotorResult);
         backend.OverlapSeen = false;
+        if (carry.LengthSquared() > s.MinMove * s.MinMove)
+        {
+            // Sweeps skip what the shape starts inside (the platform that rose into it), so this lifts it clear.
+            Slide(ref backend, ref position, carry, MotorPhase.Carry, s, wasGrounded, ref result);
+            result.Below = result.Above = result.Sides = false; // the carry's contacts aren't the move's
+        }
         Depenetrate(ref backend, ref position, s);
 
         var up = s.Up;
@@ -256,6 +265,15 @@ internal sealed class CharacterMotor
             if (walkable) result.Below = true;
             else if (ceiling) result.Above = true;
             else result.Sides = true;
+            if (phase == MotorPhase.Carry)
+            {
+                // Carried into something: no hit event (the platform did it), just slide along it, or stop at a ceiling.
+                if (ceiling) break;
+                remaining = Clip(remaining, n);
+                AddPlane(n, ref planes);
+                if (Vector3.Dot(remaining, delta) <= 0f) break;
+                continue;
+            }
             Record(hit, dir, length, (length - travel) * approach, walkable);
 
             if (phase == MotorPhase.Down && walkable)

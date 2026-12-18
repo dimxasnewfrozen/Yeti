@@ -244,6 +244,78 @@ public class CharacterController3DTests
         app.Shutdown();
     }
 
+    /// <summary>A kinematic platform at x = 0 with a 0.2 m thin wall standing on it at x = 2.5 and the player beside the wall.</summary>
+    private static (App App, Entity Platform, Entity Player, Driver Driver) PlatformBesideWall()
+    {
+        var app = NewApp();
+        var platform = app.Body(new Vector3(0, -0.5f, 0), RigidBody3D.Kinematic, Collider3D.Box(new Vector3(20, 1, 4)));
+        StaticBox(app, new Vector3(2.5f, 1.5f, 0), new Vector3(0.2f, 2f, 4)); // floats just above the platform: it passes under
+        var player = Controller(app, new Vector3(0, 1.02f, 0));
+        app.Step();
+        var d = new Driver(app, player);
+        d.Run(Vector3.Zero, 5);
+        Assert.Equal(platform, d.State.GroundEntity);
+        return (app, platform, player, d);
+    }
+
+    [Fact]
+    public void A_fast_platform_carries_the_controller_into_a_wall_not_through_it()
+    {
+        var (app, platform, player, d) = PlatformBesideWall();
+        app.Physics().SetVelocity(platform, new Vector3(54, 0, 0)); // 0.9 m a step: past the wall's middle in one step
+        for (var i = 0; i < 8; i++)
+        {
+            d.Tick(Vector3.Zero);
+            Assert.True(player.Pos().X <= 2.4f - 0.5f + 0.02f, $"tick {i}: at {player.Pos()}");
+        }
+        Assert.True(d.State.IsGrounded); // the platform slides along under it
+        app.Shutdown();
+    }
+
+    [Fact]
+    public void A_teleported_platform_is_let_go_of_instead_of_flinging_the_controller()
+    {
+        var (app, platform, player, d) = PlatformBesideWall();
+        var before = player.Pos();
+        platform.Get<Transform3D>().Position = new Vector3(12, -0.5f, 0); // past the wall in one step
+        d.Tick(Vector3.Zero);
+        Assert.True(player.Pos().X < 1.9f, $"carried to {player.Pos()}");
+        Assert.InRange(Vector3.Distance(before, player.Pos()), 0f, 0.1f); // not launched
+        Assert.Equal(Vector3.Zero, d.State.PlatformVelocity);
+        Assert.False(d.State.IsGrounded);
+        Assert.True(d.State.JustLeftGround);
+        Assert.InRange(d.State.Velocity.Length(), 0f, 2f);
+
+        // The limit is a setting: infinity never lets go.
+        var (app2, platform2, player2, d2) = PlatformBesideWall();
+        player2.Get<CharacterController3D>().MaxPlatformCarry = float.PositiveInfinity;
+        platform2.Get<Transform3D>().Position = new Vector3(0, -0.5f, 3);
+        d2.Tick(Vector3.Zero);
+        Near(new Vector3(0, 1.02f, 3), player2.Pos(), 0.05f);
+        Assert.True(d2.State.IsGrounded);
+        app.Shutdown();
+        app2.Shutdown();
+    }
+
+    [Fact]
+    public void A_deleted_platform_drops_the_ground_cleanly()
+    {
+        var (app, platform, player, d) = PlatformBesideWall();
+        app.Physics().SetVelocity(platform, new Vector3(1, 0, 0));
+        d.Run(Vector3.Zero, 5);
+        var before = player.Pos();
+        platform.Delete();
+        d.Tick(Vector3.Zero);
+        Assert.False(d.State.IsGrounded);
+        Assert.True(d.State.JustLeftGround);
+        Assert.Equal(Vector3.Zero, d.State.PlatformVelocity);
+        Assert.Equal(default, d.State.GroundEntity);
+        Assert.InRange(MathF.Abs(player.Pos().X - before.X), 0f, 0.01f); // no carry from a dead platform
+        d.Run(Vector3.Zero, 30);
+        Assert.True(player.Pos().Y < before.Y - 0.5f); // falls
+        app.Shutdown();
+    }
+
     [Fact]
     public void Pushes_a_dynamic_box()
     {
@@ -427,6 +499,58 @@ public class CharacterController3DTests
         onWall.Hits.Clear();
         app.Physics().Move(player, new Vector3(2, 0, 0), sideEffects: false);
         Assert.Empty(onWall.Hits);
+        app.Shutdown();
+    }
+
+    /// <summary>Records every hit, and on the first one moves another controller (a re-entrant Move).</summary>
+    public sealed class MovingListener : Script, IScriptHandler<ControllerHit3D>
+    {
+        public readonly List<ControllerHit3D> Hits = [];
+        public Action? OnFirst;
+
+        public void OnEvent(in ControllerHit3D e)
+        {
+            Hits.Add(e);
+            var first = OnFirst;
+            OnFirst = null;
+            first?.Invoke();
+        }
+    }
+
+    public sealed class RecordingListener : Script, IScriptHandler<ControllerHit3D>
+    {
+        public readonly List<ControllerHit3D> Hits = [];
+
+        public void OnEvent(in ControllerHit3D e) => Hits.Add(e);
+    }
+
+    [Fact]
+    public void A_hit_handler_that_moves_another_controller_leaves_both_moves_hits_intact()
+    {
+        var (app, player, _) = Scene(new Vector3(0, 1.02f, 0));
+        var wall = StaticBox(app, new Vector3(2, 1, 0), new Vector3(1, 2, 2));
+        var other = Controller(app, new Vector3(0, 1.02f, 10));
+        var otherWall = StaticBox(app, new Vector3(2, 1, 10), new Vector3(1, 2, 2));
+        app.Step();
+        app.Scripts().Running = true;
+        var onPlayer = app.Scripts().Add<MovingListener>(player);
+        var onWall = app.Scripts().Add<RecordingListener>(wall);
+        var onOther = app.Scripts().Add<RecordingListener>(other);
+        var onOtherWall = app.Scripts().Add<RecordingListener>(otherWall);
+        app.Step();
+        // The nested move touches two things (its wall, and the floor as it presses down), more than the outer one.
+        onPlayer.OnFirst = () => app.Physics().Move(other, new Vector3(2, -0.05f, 0));
+        app.Physics().Move(player, new Vector3(2, 0, 0));
+
+        Assert.All(onPlayer.Hits, h => Assert.Equal(player, h.Self));
+        Assert.All(onWall.Hits, h => Assert.Equal(wall, h.Self));
+        Assert.All(onOther.Hits, h => Assert.Equal(other, h.Self));
+        Assert.All(onOtherWall.Hits, h => Assert.Equal(otherWall, h.Self));
+        Assert.Equal(wall, Assert.Single(onPlayer.Hits).Other); // once each
+        Assert.Equal(player, Assert.Single(onWall.Hits).Other);
+        Assert.Equal(other, Assert.Single(onOtherWall.Hits).Other);
+        Assert.Equal(2, onOther.Hits.Count);
+        Assert.Single(onOther.Hits, h => h.Other == otherWall);
         app.Shutdown();
     }
 

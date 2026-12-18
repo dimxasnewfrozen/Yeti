@@ -199,6 +199,76 @@ public class CharacterController2DTests
         app2.Shutdown();
     }
 
+    /// <summary>A wide kinematic platform (top at y = 0), a thin wall floating just above it at x = 80, the player at x = 0.</summary>
+    private static (App App, Entity Platform, Entity Player, Driver Driver) PlatformBesideWall()
+    {
+        var app = NewApp();
+        var platform = app.Body(new Vector2(0, 10), RigidBody2D.Kinematic, Collider2D.Box(new Vector2(2000, 20)));
+        StaticBox(app, new Vector2(80, -52), new Vector2(8, 100)); // bottom at y = -2: the platform passes under it
+        var player = Controller(app, new Vector2(0, Stand));
+        app.Step();
+        var d = new Driver(app, player);
+        d.Run(Vector2.Zero, 5);
+        Assert.Equal(platform, d.State.GroundEntity);
+        return (app, platform, player, d);
+    }
+
+    [Fact]
+    public void A_fast_platform_carries_the_controller_into_a_wall_not_through_it()
+    {
+        var (app, platform, player, d) = PlatformBesideWall();
+        app.Physics().SetVelocity(platform, new Vector2(3000, 0)); // 50 px a step: past the wall's middle in one step
+        for (var i = 0; i < 8; i++)
+        {
+            d.Tick(Vector2.Zero);
+            Assert.True(player.Pos().X <= 76f - 16f + 0.6f, $"tick {i}: at {player.Pos()}");
+        }
+        Assert.True(d.State.IsGrounded);
+        app.Shutdown();
+    }
+
+    [Fact]
+    public void A_teleported_platform_is_let_go_of_instead_of_flinging_the_controller()
+    {
+        var (app, platform, player, d) = PlatformBesideWall();
+        var before = player.Pos();
+        platform.Get<Transform2D>().Position = new Vector2(1500, 10); // past the wall in one step
+        d.Tick(Vector2.Zero);
+        Assert.True(player.Pos().X < 60f, $"carried to {player.Pos()}");
+        Assert.InRange(Vector2.Distance(before, player.Pos()), 0f, 2f);
+        Assert.Equal(Vector2.Zero, d.State.PlatformVelocity);
+        Assert.False(d.State.IsGrounded);
+        Assert.True(d.State.JustLeftGround);
+        Assert.InRange(d.State.Velocity.Length(), 0f, 100f);
+
+        // The limit is a setting: infinity never lets go.
+        var (app2, platform2, player2, d2) = PlatformBesideWall();
+        player2.Get<CharacterController2D>().MaxPlatformCarry = float.PositiveInfinity;
+        platform2.Get<Transform2D>().Position = new Vector2(0, 110);
+        d2.Tick(Vector2.Zero);
+        Assert.InRange(player2.Pos().Y, Stand + 99f, Stand + 101f);
+        app.Shutdown();
+        app2.Shutdown();
+    }
+
+    [Fact]
+    public void A_deleted_platform_drops_the_ground_cleanly()
+    {
+        var (app, platform, player, d) = PlatformBesideWall();
+        app.Physics().SetVelocity(platform, new Vector2(60, 0));
+        d.Run(Vector2.Zero, 5);
+        var before = player.Pos();
+        platform.Delete();
+        d.Tick(Vector2.Zero);
+        Assert.False(d.State.IsGrounded);
+        Assert.True(d.State.JustLeftGround);
+        Assert.Equal(Vector2.Zero, d.State.PlatformVelocity);
+        Assert.InRange(MathF.Abs(player.Pos().X - before.X), 0f, 0.1f);
+        d.Run(Vector2.Zero, 30);
+        Assert.True(player.Pos().Y > before.Y + 50f); // falls (+Y is down)
+        app.Shutdown();
+    }
+
     [Fact]
     public void Rides_moving_and_rotating_platforms()
     {
@@ -414,6 +484,57 @@ public class CharacterController2DTests
         onWall.Hits.Clear();
         app.Physics().Move(player, new Vector2(64, 0), sideEffects: false);
         Assert.Empty(onWall.Hits);
+        app.Shutdown();
+    }
+
+    /// <summary>Records every hit, and on the first one moves another controller (a re-entrant Move).</summary>
+    public sealed class MovingListener : Script, IScriptHandler<ControllerHit2D>
+    {
+        public readonly List<ControllerHit2D> Hits = [];
+        public Action? OnFirst;
+
+        public void OnEvent(in ControllerHit2D e)
+        {
+            Hits.Add(e);
+            var first = OnFirst;
+            OnFirst = null;
+            first?.Invoke();
+        }
+    }
+
+    public sealed class RecordingListener : Script, IScriptHandler<ControllerHit2D>
+    {
+        public readonly List<ControllerHit2D> Hits = [];
+
+        public void OnEvent(in ControllerHit2D e) => Hits.Add(e);
+    }
+
+    [Fact]
+    public void A_hit_handler_that_moves_another_controller_leaves_both_moves_hits_intact()
+    {
+        var (app, player, _) = Scene(new Vector2(0, Stand));
+        var wall = StaticBox(app, new Vector2(80, -50), new Vector2(32, 100));
+        var other = Controller(app, new Vector2(1000, Stand));
+        var otherWall = StaticBox(app, new Vector2(1080, -50), new Vector2(32, 100));
+        app.Step();
+        app.Scripts().Running = true;
+        var onPlayer = app.Scripts().Add<MovingListener>(player);
+        var onWall = app.Scripts().Add<RecordingListener>(wall);
+        var onOther = app.Scripts().Add<RecordingListener>(other);
+        var onOtherWall = app.Scripts().Add<RecordingListener>(otherWall);
+        app.Step();
+        // The nested move touches two things (its wall, and the floor as it presses down), more than the outer one.
+        onPlayer.OnFirst = () => app.Physics().Move(other, new Vector2(64, 2));
+        app.Physics().Move(player, new Vector2(64, 0));
+
+        Assert.All(onPlayer.Hits, h => Assert.Equal(player, h.Self));
+        Assert.All(onWall.Hits, h => Assert.Equal(wall, h.Self));
+        Assert.All(onOther.Hits, h => Assert.Equal(other, h.Self));
+        Assert.All(onOtherWall.Hits, h => Assert.Equal(otherWall, h.Self));
+        Assert.Equal(wall, Assert.Single(onPlayer.Hits).Other); // once each
+        Assert.Equal(player, Assert.Single(onWall.Hits).Other);
+        Assert.Equal(other, Assert.Single(onOtherWall.Hits).Other);
+        Assert.Equal(2, onOther.Hits.Count);
         app.Shutdown();
     }
 
