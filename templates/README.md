@@ -58,7 +58,10 @@ runs the same target. Output layout, defaults and limits: `docs/PUBLISHING.md`.
 
 ## Changing a template
 Edit the files under `content/<id>/`. `YetiGame` is the name placeholder (`sourceName`), and `YETI_VERSION` and
-`YETI_SOURCE` are replaced by the escaped forms of the parameters (the `forms` in `template.json`). To check a change:
+`YETI_SOURCE` are replaced by the escaped forms of the parameters (the `forms` in `template.json`). `dotnet new` would
+also evaluate MSBuild `Condition`s that name a template symbol (`'$(YetiSource)' != ''`) and keep only one branch, which
+breaks switching engine modes later; `SpecialCustomOperations` turns that off for `Directory.Build.*`, so both branches
+ship (`tests/Yeti.Editor.Tests` `TemplateTests` checks it). To check a change:
 1. `dotnet new install templates/content --force`
 2. Create a game in a folder outside the repo.
 3. Build that game and run its client with `--smoke 2`.
