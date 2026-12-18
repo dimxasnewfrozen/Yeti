@@ -80,6 +80,16 @@ public sealed partial class PhysicsWorld2D
     /// platform.
     /// </para>
     /// <para>The transform's position is the source of truth: write it to teleport. Allocation-free.</para>
+    /// <para>
+    /// <b>Under a parent</b> (such as prefab content under its linked instance's root, D-044), the controller still
+    /// moves in world space: its position is placed through the parent chain's current transforms
+    /// (<see cref="WorldTransforms"/>), and the result is written back relative to the parent. Motion of the parent
+    /// itself isn't swept: the child simply goes where the parent puts it, like a teleport, and the next move pushes it
+    /// out of anything it then overlaps. So parent a controller to placement roots that don't move every step (scene
+    /// links, spawn groups); to ride something that moves, stand on it (<see cref="CharacterController2D.RidePlatforms"/>).
+    /// A replay (<c>sideEffects: false</c>) needs nothing more than for a root: the local position, the state, and
+    /// the parent where it is.
+    /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">The entity isn't alive, lacks the components, or also has a <see cref="RigidBody2D"/>.</exception>
     public CollisionFlags2D Move(Entity entity, Vector2 delta, bool sideEffects = true)
@@ -102,7 +112,13 @@ public sealed partial class PhysicsWorld2D
         var dt = (float)_time.FixedDelta;
         if (!(dt > 0f)) dt = 1f / 60f;
 
-        var start = t.Position;
+        // A controller under a parent (prefab content under its link root) moves in world space: its local position
+        // is placed through the parent chain's current matrix, and the result is written back relative to it.
+        var parented = TryGetParentWorld(entity, out var parentWorld);
+        var toLocal = Matrix4x4.Identity;
+        if (parented && !Matrix4x4.Invert(parentWorld, out toLocal))
+            throw new InvalidOperationException($"Entity {entity.Id}'s parent chain has a zero scale; its controller can't move.");
+        var start = parented ? Vector2.Transform(t.Position, parentWorld) : t.Position;
         var position = start;
         var platformVelocity = Vector2.Zero;
         var carry = Vector2.Zero;
@@ -131,8 +147,10 @@ public sealed partial class PhysicsWorld2D
         position = new Vector2(p3.X, p3.Y);
 
         // Write back: the transform, then the body, so the next controller's casts see this one where it ended.
-        t.Position = position;
+        t.Position = parented ? Vector2.Transform(position, toLocal) : position;
         ref var rec = ref _records[index];
+        rec.Parented = parented;
+        rec.ParentWorld = parentWorld;
         b2Body_SetTransform(rec.Body, ToMeters(position), b2MakeRot(rec.ControllerAngle));
         rec.SyncedPosition = t.Position;
         rec.SyncedRotation = t.Rotation;

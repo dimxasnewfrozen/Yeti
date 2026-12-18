@@ -59,7 +59,7 @@ app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
         var hours = 0f;
         foreach (var chunk in app.World.Query<TimeOfDay>().Chunks)
             if (chunk.Length > 0) hours = chunk.Span1[0].Hours;
-        var player = game.Player.IsAlive ? game.Player.Get<Transform3D>().Position : default;
+        var player = game.Player.IsAlive ? game.Player.WorldPosition() : default;
         app.Log.LogInformation("tick {Tick}: player at {Player}, {Enemies} enemies ({Chasing} chasing), navmesh {Polygons} polygons, {Bodies} awake bodies, {Hours:0.00} h, quest stage {Stage}",
             app.Time.FixedTick, player, enemies, chasing, navMesh.Data?.PolygonCount ?? 0, physics.AwakeBodyCount, hours,
             Quest.Stage(app.Resources.Get<DialogueRunner>().Variables));

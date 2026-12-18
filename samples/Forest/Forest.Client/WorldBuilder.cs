@@ -112,7 +112,8 @@ static class WorldBuilder
         for (var r = 0; r < ForestLayout.PatrolRoutes.Length; r++)
         {
             var p = ForestLayout.PatrolRoutes[r][0];
-            Place(EnemyPrefab, r == 0 ? "Enemy A" : "Enemy B", new Vector3(p.X, Ground(p), p.Y), r * 2f);
+            Place(EnemyPrefab, r == 0 ? "Enemy A" : "Enemy B", new Vector3(p.X, Ground(p), p.Y), r * 2f)
+                .Add(new Forest.PatrolRoute { Index = r }); // a per-instance value: on the link root, saved per instance
         }
         Place(GearPrefab, "Golden gear", new Vector3(ForestLayout.GearSpot.X, Ground(ForestLayout.GearSpot), ForestLayout.GearSpot.Y), 0f);
         scenes.Save(world, Path.Combine(root, ForestPlugin.MainScene), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));

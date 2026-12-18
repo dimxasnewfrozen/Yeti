@@ -280,6 +280,53 @@ public class RunnerTests
         }
     }
 
+    /// <summary>Draws one number from its context's generator every tick and journals it with its tag.</summary>
+    public sealed class Roll : IBehaviourAction
+    {
+        public string Tag = "?";
+        public BtStatus OnTick(AIContext context)
+        {
+            Kit.Journal.Add(Tag + ":" + context.Random.NextULong());
+            return BtStatus.Running;
+        }
+    }
+
+    private static List<string> RollTrace(bool withBrain, uint seed)
+    {
+        var files = Files();
+        files.Write("r" + BehaviourTree.Suffix, Json(Tree("r", null, new BtNode("r", BtNodeKind.Action) { Name = "Roll", Params = [new("Tag", "tree")] })));
+        using (var w = TestApp.Create())
+        using (var stream = new MemoryStream())
+        {
+            var brain = new UtilityBrain { Options = [new UtilityOption { Name = "roll", Action = "Roll", Params = [new("Tag", "brain")] }] };
+            w.Get<DataAssets>().Write(stream, typeof(UtilityBrain), brain);
+            files.Write("b" + UtilityBrain.Suffix, Encoding.UTF8.GetString(stream.ToArray()));
+        }
+        using var t = App(files);
+        t.Get<BehaviourRegistry>().RegisterAction<Roll>("Roll");
+        var data = t.Get<DataAssets>();
+        var e = t.World.CreateEntity(new BehaviourTreeRunner(data.LoadNow<BehaviourTree>("r" + BehaviourTree.Suffix)) { Seed = seed });
+        if (withBrain) e.Add(new UtilityBrainRunner(data.LoadNow<UtilityBrain>("b" + UtilityBrain.Suffix)) { Seed = seed, TickRate = 60 });
+        NewJournal();
+        t.StepFixed(20);
+        return [.. Journal.Lines];
+    }
+
+    [Fact]
+    public void A_tree_and_a_brain_on_one_agent_draw_from_separate_random_streams()
+    {
+        var alone = RollTrace(withBrain: false, seed: 7);
+        var both = RollTrace(withBrain: true, seed: 7);
+        var treeOnly = both.Where(l => l.StartsWith("tree:", StringComparison.Ordinal)).ToList();
+        var brainOnly = both.Where(l => l.StartsWith("brain:", StringComparison.Ordinal)).ToList();
+        Assert.Equal(20, alone.Count);
+        Assert.NotEmpty(brainOnly);
+        // Adding the brain doesn't change the tree's sequence...
+        Assert.Equal(alone, treeOnly);
+        // ...and the two streams differ although the agent has one seed.
+        Assert.NotEqual(treeOnly.Take(brainOnly.Count).Select(l => l[5..]), brainOnly.Select(l => l[6..]));
+    }
+
     [Fact]
     public void Public_api_exposes_no_third_party_types()
     {

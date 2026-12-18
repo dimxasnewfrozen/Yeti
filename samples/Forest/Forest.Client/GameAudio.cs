@@ -72,7 +72,7 @@ sealed class FootstepSoundSystem(ForestGame game, PhysicsWorld3D physics, Combat
                 continue;
             }
             if (e.Name != "footstep") continue;
-            var foot = e.Entity.Get<Transform3D>().Position + new System.Numerics.Vector3(0, 0.2f, 0);
+            var foot = e.Entity.WorldPosition() + new System.Numerics.Vector3(0, 0.2f, 0);
             var surface = physics.SurfaceAt(foot, probe: 0.6f, mask: ~ForestPlugin.CharacterCategory);
             Played[surface.Id] = Played.GetValueOrDefault(surface.Id) + 1;
             var set = _steps[surface];

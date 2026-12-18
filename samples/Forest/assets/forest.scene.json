@@ -88,6 +88,7 @@
       "components": {
         "Yeti.Name": { "Value": "Enemy A" },
         "Yeti.Transforms.Transform3D": { "Position": [26, 1.3261662, -24], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "forest.patrol-route": { "Index": 0 },
         "yeti.scene-link": { "Scene": "enemy.prefab.json" }
       }
     },
@@ -97,6 +98,7 @@
       "components": {
         "Yeti.Name": { "Value": "Enemy B" },
         "Yeti.Transforms.Transform3D": { "Position": [52, 3.2145844, -48], "Rotation": [0, 0.84147096, 0, 0.5403023], "Scale": [1, 1, 1] },
+        "forest.patrol-route": { "Index": 1 },
         "yeti.scene-link": { "Scene": "enemy.prefab.json" }
       }
     },

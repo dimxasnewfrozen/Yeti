@@ -135,9 +135,12 @@ gives you shiny bolts.
 
 ## Rough edges (feedback for the engine)
 
-- Characters can't stay inside linked prefab instances: a character controller must be a root entity, and linked
-  content sits under its link. `WorldSetupSystem` takes them out at load (game code).
-- Linked prefabs have no per-instance values, so each enemy finds its patrol route from where it was placed.
+- (Fixed) Characters had to be taken out of their linked prefab instances, because character controllers and
+  navigation agents had to be root entities. They now work under a link root, so the characters stay linked; the game
+  code works in world space through `WorldTransforms` and `Placement` (Forest.Shared).
+- Linked prefabs have no per-instance overrides (by design, D-043). Each enemy's patrol route is a small per-instance
+  component on its link root (`PatrolRoute` in `forest.scene.json`), which the enemy's `NextWaypoint` action reads. See
+  [Per-instance values](../../docs/guides/scenes-and-prefabs.md#per-instance-values).
 - Scatter instances can't fade as occluders, so `NearTreesSystem` swaps the firs near the player for entities.
 - `DialogueRunner.Events` lasts until the next frame's `First`: code that advances a conversation must run before the
   systems that read its events (the smoke flow clicks the box at `Default - 40`).

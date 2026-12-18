@@ -49,8 +49,7 @@ public static class ForestLayout
     ];
 
     /// <summary>
-    /// The enemies' patrol routes. Each enemy walks the route whose first point is nearest to where it was placed
-    /// (linked prefabs have no per-instance values, so the route is found, not stored on the enemy).
+    /// The enemies' patrol routes. Each enemy walks the one its linked instance's <see cref="PatrolRoute"/> names.
     /// </summary>
     public static readonly Vector2[][] PatrolRoutes =
     [

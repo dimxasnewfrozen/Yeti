@@ -30,7 +30,7 @@ public sealed class AIPlugin : IPlugin
     public void Build(App app)
     {
         if (app.Resources.Contains<AIAgents>()) throw new InvalidOperationException("AIPlugin was already added.");
-        var registry = app.Resources.Insert(new BehaviourRegistry());
+        var registry = app.Resources.Insert(new BehaviourRegistry { MaxTreeDepth = _config.MaxTreeDepth });
         var agents = app.Resources.Insert(new AIAgents(_config, registry, app.Resources, app.World, app.CreateLogger<AIPlugin>()));
         var perception = _config.AddPerception ? app.Resources.Insert(new AIPerception(app.World, agents, _config.Perception)) : null;
         app.AddSystem(Phase.FixedUpdate, new AISystem(agents, perception), _config.SystemOrder);

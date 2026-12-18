@@ -257,10 +257,10 @@ public sealed class DayClockSystem(DayClock clock) : QuerySystem<TimeOfDay>
 }
 
 /// <summary>
-/// Once the level is in: takes the characters out of their linked prefab instances (a character controller must be a
-/// root entity, and a linked instance's content sits under its link), gives each enemy its patrol route, finds the
-/// player, the NPC and the gear, and bakes the navmesh from the terrain, the hut and every scattered tree. Runs each
-/// fixed step but only acts on what is new, so it also handles a level the editor opened before Play.
+/// Once the level is in: finds the player, the NPC and the gear, and bakes the navmesh from the terrain, the hut and
+/// every scattered tree. The characters stay inside their linked prefab instances (character controllers and navigation
+/// agents work under a link root). Runs each fixed step but only acts on what is new, so it also handles a level the
+/// editor opened before Play.
 /// </summary>
 public sealed class WorldSetupSystem(ForestGame game, ForestConfig config) : GameSystem
 {
@@ -292,14 +292,9 @@ public sealed class WorldSetupSystem(ForestGame game, ForestConfig config) : Gam
         App.Log.LogInformation("Forest: navmesh baking in the background");
     }
 
-    /// <summary>Takes new characters out of their links and finds the player, the NPC and the gear. Structural changes: not inside a query loop.</summary>
+    /// <summary>Finds the player, the NPC and the gear (in their linked instances) once they exist.</summary>
     public static void Prepare(World world, ForestGame game)
     {
-        List<Entity>? detach = null;
-        foreach (var chunk in world.Query<Transform3D, CharacterController3D>().WithTag<SceneLinkContent>().Chunks)
-            for (var i = 0; i < chunk.Length; i++) (detach ??= []).Add(chunk.Entities[i]);
-        if (detach != null)
-            foreach (var e in detach) Detach(e);
         if (!game.Player.IsAlive) game.Player = First<Player>(world);
         if (!game.Npc.IsAlive) game.Npc = First<Npc>(world);
         if (!game.Gear.IsAlive) game.Gear = First<GearPickup>(world);
@@ -310,27 +305,5 @@ public sealed class WorldSetupSystem(ForestGame game, ForestConfig config) : Gam
         foreach (var chunk in world.Query<T>().Chunks)
             if (chunk.Length > 0) return chunk.Entities[0];
         return default;
-    }
-
-    private static void Detach(Entity e)
-    {
-        var link = e.Parent;
-        Matrix4x4.Decompose(e.ComputeWorldMatrix(), out var scale, out var rotation, out var position);
-        var name = link.IsAlive && link.TryGet<Name>(out var n) ? n.Value : null;
-        if (link.IsAlive) link.RemoveChild(e);
-        e.RemoveTag<SceneLinkContent>();
-        e.Teleport(new Transform3D(position, rotation, scale));
-        e.Add(new SpawnedFrom { Name = name });
-        if (link.IsAlive && link.Has<SceneLink>()) link.DeleteTree();
-        if (!e.TryGet<Enemy>(out var enemy)) return;
-        // The route whose first point is nearest to where the enemy was placed.
-        var at = new Vector2(position.X, position.Z);
-        var best = float.MaxValue;
-        for (var r = 0; r < ForestLayout.PatrolRoutes.Length; r++)
-        {
-            var d = Vector2.DistanceSquared(at, ForestLayout.PatrolRoutes[r][0]);
-            if (d < best) (best, enemy.Route) = (d, r);
-        }
-        e.Get<Enemy>() = enemy;
     }
 }

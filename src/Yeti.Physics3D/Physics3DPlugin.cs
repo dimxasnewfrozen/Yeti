@@ -74,6 +74,8 @@ public sealed class Physics3DPlugin : IPlugin
                 "Damping ratios, SleepThreshold and ContactBeginDistance must be non-negative, and ContactEndDistance at least ContactBeginDistance.");
         if (config.CollisionMeshMaxVertices < 1 || config.CollisionMeshMaxTriangles < 1 || config.CollisionMeshMaxNodeVisits < 1)
             throw new ArgumentOutOfRangeException(nameof(config), "CollisionMeshMaxVertices, CollisionMeshMaxTriangles and CollisionMeshMaxNodeVisits must be at least 1.");
+        if (config.ScatterSpawnBudget < 0)
+            throw new ArgumentOutOfRangeException(nameof(config), "ScatterSpawnBudget must be non-negative.");
         // Copy so later edits to the caller's config don't half-apply.
         _config = config.Copy();
     }
@@ -105,7 +107,7 @@ public sealed class Physics3DPlugin : IPlugin
         app.AddSystem(Phase.FixedUpdate, new RagdollSystem(ragdolls), SystemOrder.Physics + 10);
         app.AddSystem(Phase.FixedUpdate, new RootMotionControllerSystem(physics), SystemOrder.Default);
         if (app.Resources.TryGet<AssetServer>(out var scatterAssets)) // M18: colliders for scattered instances near a ScatterFocus
-            app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets), SystemOrder.BeforePhysics);
+            app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets, _config.ScatterSpawnBudget), SystemOrder.BeforePhysics);
         app.WorldRestored += _ =>
         {
             physics.SyncBodies(); // bodies match a restored world before the next step

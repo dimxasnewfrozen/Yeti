@@ -26,7 +26,10 @@ public struct BehaviourTreeRunner : IComponent
     /// <summary>The group whose shared blackboard its shared keys use (<see cref="AIAgents.GetSharedBlackboard"/>); 0 (the default) for none.</summary>
     public int Group;
 
-    /// <summary>Its random seed; 0 (the default) derives one from <see cref="AIConfig.Seed"/> and the entity's id.</summary>
+    /// <summary>
+    /// The agent's random seed; 0 (the default) derives one from <see cref="AIConfig.Seed"/> and the entity's id. The tree
+    /// draws from its own stream of it (the seed mixed with a tree salt), separate from a brain's on the same agent.
+    /// </summary>
     public uint Seed;
 
     /// <summary>Whether the tree stops once its root finishes, instead of restarting. False by default.</summary>
@@ -58,7 +61,7 @@ public struct UtilityBrainRunner : IComponent
     /// <summary>The shared blackboard group; 0 (the default) for none.</summary>
     public int Group;
 
-    /// <summary>Its random seed; 0 (the default) derives one.</summary>
+    /// <summary>The agent's random seed; 0 (the default) derives one. The brain (and the trees its options run) draws from its own stream of it, separate from a tree runner's.</summary>
     public uint Seed;
 
     /// <summary>Enabled, default settings.</summary>
@@ -89,6 +92,13 @@ public sealed class AIConfig
     /// <summary>Perception settings.</summary>
     public PerceptionSettings Perception { get; set; } = new();
 
+    /// <summary>
+    /// The deepest behaviour tree that runs, in levels (the root is level 1); deeper trees are reported as invalid and
+    /// don't run. Copied to <see cref="BehaviourRegistry.MaxTreeDepth"/>. 128 (<see cref="BehaviourRegistry.DefaultMaxTreeDepth"/>)
+    /// by default; 1 to 4096.
+    /// </summary>
+    public int MaxTreeDepth { get; set; } = BehaviourRegistry.DefaultMaxTreeDepth;
+
     internal AIConfig Copy()
     {
         var c = (AIConfig)MemberwiseClone();
@@ -100,6 +110,7 @@ public sealed class AIConfig
     {
         if (!(TreeTickRate >= 0) || !float.IsFinite(TreeTickRate)) throw new ArgumentOutOfRangeException(nameof(TreeTickRate), "TreeTickRate must be finite and non-negative.");
         if (!(BrainTickRate >= 0) || !float.IsFinite(BrainTickRate)) throw new ArgumentOutOfRangeException(nameof(BrainTickRate), "BrainTickRate must be finite and non-negative.");
+        if (MaxTreeDepth is < 1 or > 4096) throw new ArgumentOutOfRangeException(nameof(MaxTreeDepth), "MaxTreeDepth must be 1 to 4096.");
         ArgumentNullException.ThrowIfNull(Perception);
         Perception.Validate();
     }
@@ -132,7 +143,8 @@ public sealed class AIAgents
         public UtilityBrainInstance? Brain;
         public double NextBrainTick;
         public long BrainSeen = -1;
-        public bool Seeded;
+        public AIContext? BrainContext; // the brain's own context: same blackboard, its own random stream and clock
+        public bool TreeSeeded, BrainSeeded;
     }
 
     private readonly AIConfig _config;
@@ -192,7 +204,12 @@ public sealed class AIAgents
         return blackboard != null;
     }
 
-    /// <summary>The agent's context (its blackboard, random generator and clock), created on first use.</summary>
+    /// <summary>
+    /// The agent's context (its blackboard, random generator and clock), created on first use: the one its
+    /// <see cref="BehaviourTreeRunner"/> ticks with. A <see cref="UtilityBrainRunner"/> on the same agent ticks with its own
+    /// context (<see cref="UtilityBrainInstance.Context"/>): the same blackboard and mover, but its own random stream, so
+    /// adding or removing a brain never changes the tree's random sequence.
+    /// </summary>
     public AIContext GetContext(Entity agent) => StateOf(agent).Context;
 
     /// <summary>The blackboard shared by <paramref name="group"/> (created on first use): where its agents' shared keys live.</summary>
@@ -229,6 +246,12 @@ public sealed class AIAgents
     }
 
     private ulong SeedOf(Entity e, uint seed) => seed != 0 ? seed : _config.Seed * 0x9E3779B97F4A7C15UL ^ (ulong)(uint)e.Id * 0xBF58476D1CE4E5B9UL ^ 0x5851F42D4C957F2DUL;
+
+    // Each runner draws from its own stream: the agent's seed mixed with a per-runner salt (AIRandom.Reseed then
+    // SplitMixes it), so one runner's draws never shift another's.
+    internal const ulong TreeSalt = 1, BrainSalt = 2;
+
+    internal static ulong StreamSeed(ulong agentSeed, ulong salt) => agentSeed ^ salt * 0xD1B54A32D192ED03UL;
 
     private static void Drop(AgentState s)
     {
@@ -309,10 +332,10 @@ public sealed class AIAgents
         var s = StateOf(e);
         s.TreeSeen = _step;
         var context = s.Context;
-        if (!s.Seeded)
+        if (!s.TreeSeeded)
         {
-            context.Random.Reseed(SeedOf(e, runner.Seed));
-            s.Seeded = true;
+            context.Random.Reseed(StreamSeed(SeedOf(e, runner.Seed), TreeSalt));
+            s.TreeSeeded = true;
         }
         context.Blackboard.Shared = runner.Group != 0 ? GetSharedBlackboard(runner.Group) : null;
         context.Mover = Mover;
@@ -341,11 +364,11 @@ public sealed class AIAgents
         if (Data is not { } data || !data.TryGet(runner.Brain, out var brain) || brain == null) return;
         var s = StateOf(e);
         s.BrainSeen = _step;
-        var context = s.Context;
-        if (!s.Seeded)
+        var context = s.BrainContext ??= new AIContext(e, s.Context.Blackboard, 1, _resources, _log);
+        if (!s.BrainSeeded)
         {
-            context.Random.Reseed(SeedOf(e, runner.Seed));
-            s.Seeded = true;
+            context.Random.Reseed(StreamSeed(SeedOf(e, runner.Seed), BrainSalt));
+            s.BrainSeeded = true;
         }
         context.Blackboard.Shared = runner.Group != 0 ? GetSharedBlackboard(runner.Group) : null;
         context.Mover = Mover;

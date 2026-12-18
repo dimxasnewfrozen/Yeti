@@ -304,7 +304,7 @@ internal sealed class NavAgentSystem : GameSystem
             var transforms = chunk.Span2;
             var entities = chunk.Entities;
             for (var k = 0; k < agents.Length; k++)
-                GatherOne(ref agents[k], transforms[k].Position, entities[k], true, stamp, dt);
+                GatherOne(ref agents[k], WorldOf(entities[k], transforms[k].Position), entities[k], true, stamp, dt);
         }
         foreach (var chunk in _q2!.Chunks)
         {
@@ -312,8 +312,26 @@ internal sealed class NavAgentSystem : GameSystem
             var transforms = chunk.Span2;
             var entities = chunk.Entities;
             for (var k = 0; k < agents.Length; k++)
-                GatherOne(ref agents[k], new Vector3(transforms[k].Position, 0), entities[k], false, stamp, dt);
+                GatherOne(ref agents[k], WorldOf(entities[k], new Vector3(transforms[k].Position, 0)), entities[k], false, stamp, dt);
         }
+    }
+
+    /// <summary>A local position in world space: through the parent chain for a child (linked prefab content), as is for a root.</summary>
+    private static Vector3 WorldOf(Entity e, Vector3 local) => e.Parent.IsAlive ? Vector3.Transform(local, e.ParentWorldMatrix()) : local;
+
+    /// <summary>
+    /// Turns a world position into a child's local one and gives the parent chain's rotation (to turn a world facing
+    /// local); false for a root, which uses world values directly.
+    /// </summary>
+    private static bool TryToLocal(Entity e, ref Vector3 position, out Quaternion parentRotation)
+    {
+        parentRotation = Quaternion.Identity;
+        if (!e.Parent.IsAlive) return false;
+        var parent = e.ParentWorldMatrix();
+        if (!Matrix4x4.Invert(parent, out var inverse)) return false; // a zero-scale parent: leave it where it is
+        position = Vector3.Transform(position, inverse);
+        if (Matrix4x4.Decompose(parent, out _, out var r, out _)) parentRotation = r;
+        return true;
     }
 
     private void GatherOne(ref NavAgent a, Vector3 position, Entity e, bool is3D, int stamp, float dt)
@@ -386,7 +404,7 @@ internal sealed class NavAgentSystem : GameSystem
             {
                 if (!_agents.TryGetSlot(entities[k], out var i)) continue;
                 SteerOne(ref agents[k], i, dt);
-                if (agents[k].MovesTransform) Move3D(ref agents[k], ref transforms[k], i, dt);
+                if (agents[k].MovesTransform) Move3D(ref agents[k], ref transforms[k], entities[k], i, dt);
             }
         }
         foreach (var chunk in _q2!.Chunks)
@@ -398,7 +416,7 @@ internal sealed class NavAgentSystem : GameSystem
             {
                 if (!_agents.TryGetSlot(entities[k], out var i)) continue;
                 SteerOne(ref agents[k], i, dt);
-                if (agents[k].MovesTransform) Move2D(ref agents[k], ref transforms[k], i, dt);
+                if (agents[k].MovesTransform) Move2D(ref agents[k], ref transforms[k], entities[k], i, dt);
             }
         }
     }
@@ -553,39 +571,52 @@ internal sealed class NavAgentSystem : GameSystem
 
     private static RcVec3f ToRc(Vector3 v, bool is3D) => is3D ? new RcVec3f(v.X, 0, v.Z) : new RcVec3f(v.X, 0, v.Y);
 
-    private void Move3D(ref NavAgent a, ref Transform3D t, int i, float dt)
+    // Agents steer in world space; a child agent (linked prefab content) has its result written back relative to its parent.
+    private void Move3D(ref NavAgent a, ref Transform3D t, Entity e, int i, float dt)
     {
         ref var s = ref _agents.Slots[i];
-        var p = t.Position + s.NewVelocity * dt;
+        var at = s.Position; // world, gathered this step
+        var p = at + s.NewVelocity * dt;
         if ((s.Status & NavAgentStatus.OnOffMeshLink) != 0)
         {
             // Crossing a link: leave the navmesh, and follow the link's height change in step with horizontal progress.
-            var left = Planar(s.SteeringTarget - t.Position, true);
+            var left = Planar(s.SteeringTarget - at, true);
             var step = Planar(s.NewVelocity, true) * dt;
-            if (left > 1e-4f) p.Y = t.Position.Y + (s.SteeringTarget.Y - t.Position.Y) * MathF.Min(1, step / left);
+            if (left > 1e-4f) p.Y = at.Y + (s.SteeringTarget.Y - at.Y) * MathF.Min(1, step / left);
         }
         else if (_mesh.IsReady)
         {
             var ext = new Vector3(MathF.Max(s.Radius, 0.1f), MathF.Max(a.Height, 0.1f), MathF.Max(s.Radius, 0.1f));
             if (_mesh.Nearest(p, ext, (uint)s.Filter < (uint)_agents.Filters.Count ? _agents.Filters[s.Filter] : null, out var onMesh, out _)) p = onMesh; // the agent's own filter, like its path
         }
+        var facing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Facing);
+        if (TryToLocal(e, ref p, out var parentRotation))
+            facing = Quaternion.Normalize(Quaternion.Concatenate(facing, Quaternion.Conjugate(parentRotation)));
         t.Position = p;
-        if (a.RotatesTransform) t.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Facing);
+        if (a.RotatesTransform) t.Rotation = facing;
     }
 
-    private void Move2D(ref NavAgent a, ref Transform2D t, int i, float dt)
+    private void Move2D(ref NavAgent a, ref Transform2D t, Entity e, int i, float dt)
     {
         ref var s = ref _agents.Slots[i];
         var v = new Vector2(s.NewVelocity.X, s.NewVelocity.Y);
-        var p = t.Position + v * dt;
+        var at = new Vector2(s.Position.X, s.Position.Y); // world, gathered this step
+        var p = at + v * dt;
         if (_grid.Width > 0 && !Walkable(p))
         {
-            var px = new Vector2(p.X, t.Position.Y);
-            var py = new Vector2(t.Position.X, p.Y);
-            p = Walkable(px) ? px : Walkable(py) ? py : t.Position;
+            var px = new Vector2(p.X, at.Y);
+            var py = new Vector2(at.X, p.Y);
+            p = Walkable(px) ? px : Walkable(py) ? py : at;
+        }
+        var p3 = new Vector3(p, 0);
+        var facing = s.Facing;
+        if (TryToLocal(e, ref p3, out var parentRotation))
+        {
+            p = new Vector2(p3.X, p3.Y);
+            facing -= 2f * MathF.Atan2(parentRotation.Z, parentRotation.W); // the parent's turn about Z
         }
         t.Position = p;
-        if (a.RotatesTransform) t.Rotation = s.Facing;
+        if (a.RotatesTransform) t.Rotation = facing;
     }
 
     private bool Walkable(Vector2 p)

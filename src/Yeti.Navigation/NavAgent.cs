@@ -46,8 +46,10 @@ public enum NavAgentStatus
 /// <see cref="DesiredVelocity"/> is horizontal (Y is 0), since gravity and slopes are the mover's business.
 /// </para>
 /// <para>
-/// Agents should be root entities: they read and write their local transform. AI behaviour (when to go where) stays in
-/// your code; navigation only answers "how".
+/// Agents work in world space. An agent may be a child (such as prefab content under its linked instance's root): its
+/// position is read through the parent chain (<see cref="Transforms.WorldTransforms"/>), and with <see cref="MovesTransform"/> the
+/// result is written back relative to the parent. AI behaviour (when to go where) stays in your code; navigation only
+/// answers "how".
 /// </para>
 /// </remarks>
 public struct NavAgent : IComponent

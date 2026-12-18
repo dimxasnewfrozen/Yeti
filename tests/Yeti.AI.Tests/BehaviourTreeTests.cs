@@ -303,6 +303,66 @@ public class BehaviourTreeTests
         Assert.Contains(log.Messages, m => m.Contains("threw"));
     }
 
+    // A chain of Succeeders (each a decorator with one child) ending in an action: depth levels in all.
+    private static BehaviourTree Chain(int depth)
+    {
+        var nodes = new BtNode[depth];
+        for (var i = 0; i < depth - 1; i++) nodes[i] = new BtNode("n" + i, BtNodeKind.Succeeder, "n" + (i + 1));
+        nodes[depth - 1] = Probe("n" + (depth - 1));
+        Array.Reverse(nodes); // ids are looked up, not scanned in order
+        return Tree("n0", null, nodes);
+    }
+
+    [Fact]
+    public void A_tree_deeper_than_the_limit_is_rejected_instead_of_overflowing_the_stack()
+    {
+        var registry = Registry();
+        Assert.Equal(128, registry.MaxTreeDepth);
+        Assert.Empty(Chain(128).Validate(registry)); // exactly at the limit is fine
+
+        // A crafted 100k-deep chain would overflow the stack if ticked; it compiles to an error and never runs.
+        var deep = Chain(100_000);
+        var errors = deep.Validate(registry);
+        var error = Assert.Single(errors);
+        Assert.Contains("deeper than the limit of 128", error);
+        var bt = new BehaviourTreeInstance(deep, new AIContext(default, new Blackboard()), registry);
+        Assert.False(bt.IsValid);
+        Assert.Equal(BtStatus.Failure, bt.Tick(0));
+        bt.Abort();
+
+        // The limit is a setting: lowering it rejects a tree that used to pass, and the cached compile follows it.
+        var tree = Chain(10);
+        Assert.True(new BehaviourTreeInstance(tree, new AIContext(default, new Blackboard()), registry).IsValid);
+        registry.MaxTreeDepth = 9;
+        Assert.False(new BehaviourTreeInstance(tree, new AIContext(default, new Blackboard()), registry).IsValid);
+        Assert.Throws<ArgumentOutOfRangeException>(() => registry.MaxTreeDepth = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new AIPlugin(new AIConfig { MaxTreeDepth = 0 }));
+    }
+
+    [Fact]
+    public void A_large_tree_compiles_in_linear_time()
+    {
+        // 40k nodes under 200 sequences under one selector. Looking ids up by scanning made this O(n²) (over a billion
+        // string compares across check and build); indexed, it takes milliseconds. The bound is deliberately loose
+        // (a slow CI machine passes it by orders of magnitude) and only catches a return to quadratic lookups.
+        const int groups = 200, perGroup = 200;
+        var nodes = new List<BtNode> { new("root", BtNodeKind.Selector, Enumerable.Range(0, groups).Select(g => "g" + g).ToArray()) };
+        for (var g = 0; g < groups; g++)
+        {
+            nodes.Add(new BtNode("g" + g, BtNodeKind.Sequence, Enumerable.Range(0, perGroup).Select(i => $"a{g}_{i}").ToArray()));
+            for (var i = 0; i < perGroup; i++) nodes.Add(new BtNode($"a{g}_{i}", BtNodeKind.SetBlackboard) { Key = "k", Value = "1" });
+        }
+        nodes.Reverse(); // the root last: the worst case for a front-to-back scan
+        var tree = Tree("root", [new BlackboardKeyDef("k", BlackboardType.Int)], nodes.ToArray());
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var bt = new BehaviourTreeInstance(tree, new AIContext(default, new Blackboard()), Registry());
+        watch.Stop();
+        Assert.True(bt.IsValid, string.Join('\n', bt.Errors));
+        Assert.Equal(1 + groups + groups * perGroup, bt.NodeCount);
+        Assert.Equal(BtStatus.Success, bt.Tick(0));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"compiling 40k nodes took {watch.Elapsed}");
+    }
+
     private sealed class Boom : IBehaviourAction
     {
         public BtStatus OnTick(AIContext context) => throw new InvalidOperationException("boom");

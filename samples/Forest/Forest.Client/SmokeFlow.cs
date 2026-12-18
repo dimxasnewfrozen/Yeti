@@ -83,7 +83,7 @@ sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
         if (!player.IsAlive) return;
         ref var input = ref player.Get<PlayerInput>();
         input.Move = Vector2.Zero;
-        var at = player.Get<Transform3D>().Position;
+        var at = player.WorldPosition();
         switch (flow.Step)
         {
             case Step.WalkToNpc:
@@ -156,7 +156,7 @@ sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
             for (var i = 0; i < chunk.Length; i++)
             {
                 var enemy = chunk.Entities[i];
-                if (enemy.HasTag<Defeated>() || Vector3.Distance(chunk.Span1[i].Position, at) > 9f) continue;
+                if (enemy.HasTag<Defeated>() || Vector3.Distance(enemy.WorldPosition(), at) > 9f) continue;
                 if (!agents.TryGetBlackboard(enemy, out var bb) || bb.Find("mode") is not (var m and >= 0) || bb.GetString(m) != "chase") continue;
                 flow.Note = "fighting a chaser";
                 Fight(ref input, at, enemy);
@@ -168,7 +168,7 @@ sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
     /// <summary>Closes in and punches.</summary>
     private void Fight(ref PlayerInput input, Vector3 at, Entity enemy)
     {
-        var to = Flat(enemy.Get<Transform3D>().Position - at);
+        var to = Flat(enemy.WorldPosition() - at);
         var distance = to.Length();
         var direction = distance > 1e-3f ? new Vector2(to.X, to.Z) / distance : Vector2.UnitY;
         if (distance > 1.45f)
@@ -188,7 +188,7 @@ sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
             for (var i = 0; i < chunk.Length; i++)
             {
                 if (chunk.Entities[i].HasTag<Defeated>()) continue;
-                var d = Vector3.Distance(chunk.Span1[i].Position, at);
+                var d = Vector3.Distance(chunk.Entities[i].WorldPosition(), at);
                 if (d < bestDistance) (best, bestDistance) = (chunk.Entities[i], d);
             }
         return best;

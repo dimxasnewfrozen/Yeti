@@ -73,9 +73,6 @@ public struct Enemy : IComponent
 
     /// <summary>Its vertical speed (gravity), m/s.</summary>
     public float FallSpeed;
-
-    /// <summary>Which of <see cref="ForestLayout.PatrolRoutes"/> it walks (found from where it was placed).</summary>
-    public int Route;
 }
 
 /// <summary>Tag: an enemy whose health ran out. The client turns it into a ragdoll; saves remember it.</summary>
@@ -111,11 +108,65 @@ public struct Campfire : IComponent
 public struct Woods : ITag;
 
 /// <summary>
-/// Set on a character taken out of its linked prefab instance at load (see <see cref="WorldSetupSystem"/>): the
-/// instance's name in the scene, which saves use as its identity.
+/// On an enemy's linked prefab instance (its link root, in <c>forest.scene.json</c>): which of
+/// <see cref="ForestLayout.PatrolRoutes"/> that enemy walks. Linked prefabs have no per-instance overrides (D-043), so a
+/// per-instance value lives in a small component on the link root, which the scene saves per instance, and the
+/// prefab's code reads it from there (<see cref="Placement.InstanceOf{T}"/>).
 /// </summary>
-public struct SpawnedFrom : IComponent
+[SceneName("forest.patrol-route")]
+public struct PatrolRoute : IComponent
 {
-    /// <summary>The linked instance's name.</summary>
-    public string? Name;
+    /// <summary>The route's index in <see cref="ForestLayout.PatrolRoutes"/>.</summary>
+    public int Index;
+}
+
+/// <summary>
+/// World-space helpers for the characters, which stay inside their linked prefab instances: each is the content of a
+/// link root placed (moved and turned) in the level, so its <c>Transform3D</c> is relative to that root.
+/// </summary>
+public static class Placement
+{
+    /// <summary>The rotation for facing world yaw <paramref name="yaw"/> (radians about +Y), relative to the entity's parent.</summary>
+    public static Quaternion LocalYaw(Entity entity, float yaw)
+    {
+        var world = Quaternion.CreateFromYawPitchRoll(yaw, 0, 0);
+        return Quaternion.Normalize(Quaternion.Concatenate(world, Quaternion.Conjugate(ParentRotation(entity))));
+    }
+
+    /// <summary>The entity's facing in world space, as a yaw about +Y.</summary>
+    public static float WorldYaw(Entity entity)
+    {
+        var rotation = Quaternion.Concatenate(entity.Get<Yeti.Transforms.Transform3D>().Rotation, ParentRotation(entity));
+        var forward = Vector3.Transform(Vector3.UnitZ, rotation);
+        return MathF.Atan2(forward.X, forward.Z);
+    }
+
+    /// <summary>Teleports the entity to world <paramref name="position"/>, facing world <paramref name="yaw"/>.</summary>
+    public static void TeleportTo(Entity entity, Vector3 position, float yaw)
+    {
+        Matrix4x4.Invert(Yeti.Transforms.WorldTransforms.ParentWorldMatrix(entity), out var toLocal);
+        Yeti.Transforms.TransformExtensions.Teleport(entity, entity.Get<Yeti.Transforms.Transform3D>() with
+        {
+            Position = Vector3.Transform(position, toLocal),
+            Rotation = LocalYaw(entity, yaw),
+        });
+    }
+
+    /// <summary>The link root of the prefab instance the entity belongs to (itself when it isn't linked content).</summary>
+    public static Entity InstanceRoot(Entity entity)
+    {
+        for (var e = entity; e.IsAlive; e = e.Parent)
+            if (e.Has<SceneLink>()) return e;
+        return entity;
+    }
+
+    /// <summary>The instance's name in the level (the link root's <c>Name</c>): saves use it as the character's identity.</summary>
+    public static string? InstanceName(Entity entity) => InstanceRoot(entity).TryGet<Name>(out var name) ? name.Value : null;
+
+    /// <summary>A per-instance component on the entity's link root, if it has one.</summary>
+    public static bool InstanceOf<T>(Entity entity, out T value) where T : struct, IComponent => InstanceRoot(entity).TryGet(out value);
+
+    private static Quaternion ParentRotation(Entity entity) =>
+        entity.Parent.IsAlive && Matrix4x4.Decompose(Yeti.Transforms.WorldTransforms.ParentWorldMatrix(entity), out _, out var r, out _)
+            ? r : Quaternion.Identity;
 }
