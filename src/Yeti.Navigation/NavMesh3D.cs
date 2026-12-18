@@ -152,8 +152,20 @@ public sealed class NavMesh3D
     /// <summary>Uses <paramref name="data"/> as the navmesh (null clears it). Stops following an asset (<see cref="Use"/>).</summary>
     public void SetData(NavMeshData? data)
     {
+        SupersedeBake();
         _asset = default;
         Apply(data);
+    }
+
+    /// <summary>
+    /// A newer choice of navmesh (<see cref="Use"/>, <see cref="SetData"/>, <see cref="Clear"/>, an asset reload) wins
+    /// over a bake still running: the bake is cancelled and never applied.
+    /// </summary>
+    private void SupersedeBake()
+    {
+        if (_bake is not { IsApplied: false } bake) return;
+        bake.Cancel();
+        bake.MarkApplied();
     }
 
     /// <summary>
@@ -165,13 +177,14 @@ public sealed class NavMesh3D
     public void Use(NavMeshAsset asset, AssetServer assets)
     {
         ArgumentNullException.ThrowIfNull(assets);
+        SupersedeBake();
         _assets = assets;
         _asset = asset;
         _assetRevision = -1;
         PollAsset();
     }
 
-    /// <summary>Removes the navmesh. Agents on it report <see cref="NavAgentStatus.PathFailed"/>.</summary>
+    /// <summary>Removes the navmesh (and cancels a bake in progress). Agents on it report <see cref="NavAgentStatus.PathFailed"/>.</summary>
     public void Clear() => SetData(null);
 
     /// <summary>
@@ -202,6 +215,7 @@ public sealed class NavMesh3D
         if (rev == _assetRevision) return;
         if (_assets.GetState(_asset.Id) != LoadState.Loaded || !_assets.TryGet<NavMeshData>(_asset.Id, out var data)) return;
         _assetRevision = rev;
+        SupersedeBake();
         Apply(data);
     }
 
@@ -219,17 +233,21 @@ public sealed class NavMesh3D
         }
         else
         {
+            var tiles = data.TakeTiles();
             var p = new DtNavMeshParams
             {
                 orig = TileBaker.ToRc(data.BoundsMin),
                 tileWidth = data.Settings.TileSize * data.Settings.CellSize,
                 tileHeight = data.Settings.TileSize * data.Settings.CellSize,
-                maxTiles = Math.Max(1, data.TilesX * data.TilesZ),
+                // A slot per tile that exists, not per grid cell: rebuilds (obstacles carve with null areas, from the
+                // same source) never make an empty cell walkable, so they only ever refill these tiles' slots. This keeps
+                // a crafted file's huge, empty grid from allocating a slot per cell.
+                maxTiles = Math.Max(1, Math.Min(tiles.Length, data.TilesX * data.TilesZ)),
                 maxPolys = 1 << DtDetour.DT_POLY_BITS,
             };
             var mesh = new DtNavMesh();
             mesh.Init(p, data.Settings.VertsPerPoly);
-            foreach (var tile in data.TakeTiles()) mesh.AddTile(tile, 0, 0, out _);
+            foreach (var tile in tiles) mesh.AddTile(tile, 0, 0, out _);
             _mesh = mesh;
             _query = new DtNavMeshQuery(mesh);
             _baker = data.GetBaker();
@@ -458,7 +476,13 @@ public sealed class NavMesh3D
     public NavPathStatus FindPath(Vector3 start, Vector3 end, Span<Vector3> corners, out int cornerCount, NavQueryFilter? filter = null) =>
         FindPath(start, end, corners, default, out cornerCount, filter);
 
-    /// <summary>Like <see cref="FindPath(Vector3, Vector3, Span{Vector3}, out int, NavQueryFilter?)"/>, into a list (cleared first). Allocation-free while the list has room.</summary>
+    private Vector3[] _listCorners = [];
+
+    /// <summary>
+    /// Like <see cref="FindPath(Vector3, Vector3, Span{Vector3}, out int, NavQueryFilter?)"/>, into a list (cleared
+    /// first). Allocation-free while the list has room, once a scratch buffer of <paramref name="maxCorners"/> has been
+    /// grown (kept for reuse).
+    /// </summary>
     /// <param name="start">Where the path starts.</param>
     /// <param name="end">Where it should end.</param>
     /// <param name="corners">Receives the corners.</param>
@@ -468,7 +492,9 @@ public sealed class NavMesh3D
     {
         ArgumentNullException.ThrowIfNull(corners);
         corners.Clear();
-        Span<Vector3> buffer = maxCorners <= 256 ? stackalloc Vector3[Math.Max(2, maxCorners)] : new Vector3[maxCorners];
+        maxCorners = Math.Max(2, maxCorners);
+        if (_listCorners.Length < maxCorners) _listCorners = new Vector3[maxCorners];
+        var buffer = _listCorners.AsSpan(0, maxCorners);
         var status = FindPath(start, end, buffer, out var n, filter);
         for (var i = 0; i < n; i++) corners.Add(buffer[i]);
         return status;

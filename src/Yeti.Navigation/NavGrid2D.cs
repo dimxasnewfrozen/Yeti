@@ -275,12 +275,19 @@ public sealed class NavGrid2D
         return status;
     }
 
-    /// <summary>Like <see cref="FindPath(Vector2, Vector2, Span{Vector2}, out int)"/>, into a list (cleared first).</summary>
+    private Vector2[] _listCorners = [];
+
+    /// <summary>
+    /// Like <see cref="FindPath(Vector2, Vector2, Span{Vector2}, out int)"/>, into a list (cleared first). Allocation-free
+    /// while the list has room, once a scratch buffer of <paramref name="maxCorners"/> has been grown (kept for reuse).
+    /// </summary>
     public NavPathStatus FindPath(Vector2 start, Vector2 end, List<Vector2> corners, int maxCorners = 256)
     {
         ArgumentNullException.ThrowIfNull(corners);
         corners.Clear();
-        Span<Vector2> buffer = maxCorners <= 256 ? stackalloc Vector2[Math.Max(2, maxCorners)] : new Vector2[maxCorners];
+        maxCorners = Math.Max(2, maxCorners);
+        if (_listCorners.Length < maxCorners) _listCorners = new Vector2[maxCorners];
+        var buffer = _listCorners.AsSpan(0, maxCorners);
         var status = FindPath(start, end, buffer, out var n);
         for (var i = 0; i < n; i++) corners.Add(buffer[i]);
         return status;

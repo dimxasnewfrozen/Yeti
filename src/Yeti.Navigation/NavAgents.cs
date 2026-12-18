@@ -19,8 +19,8 @@ namespace Yeti.Navigation;
 /// </para>
 /// <para>
 /// <b>Avoidance</b> is Detour's velocity-obstacle sampler (the one DotRecast's crowd uses), run per agent against its
-/// neighbours, for 2D and 3D alike. It avoids agents, not walls: the path keeps agents off walls, and in 3D a
-/// <see cref="NavAgent.MovesTransform"/> agent is clamped to the navmesh.
+/// nearest neighbours, for 2D and 3D alike. It avoids agents, not walls: the path keeps agents off walls, and in 3D a
+/// <see cref="NavAgent.MovesTransform"/> agent is clamped to the navmesh polygons its <see cref="NavAgent.Filter"/> allows.
 /// </para>
 /// <para>Steering is deterministic for the same inputs and allocation-free in steady state.</para>
 /// </remarks>
@@ -259,6 +259,10 @@ internal sealed class NavAgentSystem : GameSystem
     private int[] _next = new int[16];
     private float _cell = 1;
 
+    // The nearest neighbours of the agent being steered, nearest first (AvoidanceMaxNeighbours of them).
+    private readonly int[] _nearIndex;
+    private readonly float[] _nearDistance;
+
     public NavAgentSystem(NavAgents agents, NavMesh3D mesh, NavGrid2D grid, NavigationConfig config)
     {
         _agents = agents;
@@ -266,6 +270,8 @@ internal sealed class NavAgentSystem : GameSystem
         _grid = grid;
         _config = config;
         _avoid = new DtObstacleAvoidanceQuery(config.AvoidanceMaxNeighbours, 0);
+        _nearIndex = new int[config.AvoidanceMaxNeighbours];
+        _nearDistance = new float[config.AvoidanceMaxNeighbours];
         _avoidParams = new DtObstacleAvoidanceParams { horizTime = config.AvoidanceTimeHorizon };
     }
 
@@ -356,9 +362,11 @@ internal sealed class NavAgentSystem : GameSystem
         for (var i = 0; i < n; i++)
             if (slots[i].Active) maxRange = MathF.Max(maxRange, Range(slots[i].Radius));
         _cell = MathF.Max(maxRange, 1e-3f);
+        // Every active agent is an obstacle to the others, including ones that don't avoid (Avoidance = false only
+        // skips that agent's own avoidance).
         for (var i = 0; i < n; i++)
         {
-            if (!slots[i].Active || !slots[i].Avoid) continue;
+            if (!slots[i].Active) continue;
             var b = Bucket(slots[i].Position, slots[i].Is3D);
             _next[i] = _head[b];
             _head[b] = i;
@@ -491,7 +499,8 @@ internal sealed class NavAgentSystem : GameSystem
         var range = Range(s.Radius);
         var cx = (int)MathF.Floor(s.Position.X / _cell);
         var cy = (int)MathF.Floor((s.Is3D ? s.Position.Z : s.Position.Y) / _cell);
-        var added = 0;
+        var max = _nearIndex.Length;
+        var near = 0;
         for (var oy = -1; oy <= 1; oy++)
             for (var ox = -1; ox <= 1; ox++)
             {
@@ -504,14 +513,42 @@ internal sealed class NavAgentSystem : GameSystem
                     var d = Planar(o.Position - s.Position, s.Is3D);
                     if (d > range + o.Radius) continue;
                     if (s.Is3D && MathF.Abs(o.Position.Y - s.Position.Y) > 2f * MathF.Max(s.Radius, o.Radius) + 2f) continue; // another floor
-                    _avoid.AddCircle(ToRc(o.Position, s.Is3D), o.Radius, ToRc(o.Velocity, s.Is3D), ToRc(o.Velocity, s.Is3D));
-                    added++;
+                    near = Keep(j, d - o.Radius, near, max);
                 }
             }
-        if (added == 0) return desired;
+        if (near == 0) return desired;
+        for (var k = 0; k < near; k++)
+        {
+            ref var o = ref slots[_nearIndex[k]];
+            _avoid.AddCircle(ToRc(o.Position, s.Is3D), o.Radius, ToRc(o.Velocity, s.Is3D), ToRc(o.Velocity, s.Is3D));
+        }
         _avoid.SampleVelocityAdaptive(ToRc(s.Position, s.Is3D), s.Radius, desiredSpeed, ToRc(s.Velocity, s.Is3D), ToRc(desired, s.Is3D),
             out var nvel, _avoidParams, null);
         return s.Is3D ? new Vector3(nvel.X, 0, nvel.Z) : new Vector3(nvel.X, nvel.Z, 0);
+    }
+
+    /// <summary>
+    /// Offers neighbour <paramref name="j"/> at edge distance <paramref name="distance"/> to the nearest-first list of
+    /// <paramref name="count"/> (at most <paramref name="max"/>); returns the new count. Ignores a neighbour already listed
+    /// (two cells can hash to one bucket). Ties keep the earlier one, so the result doesn't depend on bucket order
+    /// beyond them.
+    /// </summary>
+    private int Keep(int j, float distance, int count, int max)
+    {
+        for (var k = 0; k < count; k++)
+            if (_nearIndex[k] == j) return count;
+        var at = count;
+        while (at > 0 && (distance < _nearDistance[at - 1] || distance == _nearDistance[at - 1] && j < _nearIndex[at - 1])) at--;
+        if (at >= max) return count;
+        var last = Math.Min(count, max - 1);
+        for (var k = last; k > at; k--)
+        {
+            _nearIndex[k] = _nearIndex[k - 1];
+            _nearDistance[k] = _nearDistance[k - 1];
+        }
+        _nearIndex[at] = j;
+        _nearDistance[at] = distance;
+        return Math.Min(count + 1, max);
     }
 
     private static RcVec3f ToRc(Vector3 v, bool is3D) => is3D ? new RcVec3f(v.X, 0, v.Z) : new RcVec3f(v.X, 0, v.Y);
@@ -530,7 +567,7 @@ internal sealed class NavAgentSystem : GameSystem
         else if (_mesh.IsReady)
         {
             var ext = new Vector3(MathF.Max(s.Radius, 0.1f), MathF.Max(a.Height, 0.1f), MathF.Max(s.Radius, 0.1f));
-            if (_mesh.Nearest(p, ext, null, out var onMesh, out _)) p = onMesh;
+            if (_mesh.Nearest(p, ext, (uint)s.Filter < (uint)_agents.Filters.Count ? _agents.Filters[s.Filter] : null, out var onMesh, out _)) p = onMesh; // the agent's own filter, like its path
         }
         t.Position = p;
         if (a.RotatesTransform) t.Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, s.Facing);

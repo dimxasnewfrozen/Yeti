@@ -89,6 +89,64 @@ public class NavAgentTests
         Assert.True(avoided > 0.8f, $"with avoidance they keep apart (closest {avoided} m, radii sum 1 m)");
     }
 
+    /// <summary>The closest an avoiding agent walking from x = -5 to 5 comes to one standing at the origin.</summary>
+    private static float ClosestPass(NavigationConfig config, bool standerAvoids, Action<TestApp>? extra = null)
+    {
+        using var t = App(config);
+        t.Get<NavMesh3D>().Bake(OpenFloor());
+        var stander = t.World.CreateEntity(new Transform3D(Vector3.Zero), new NavAgent { MovesTransform = true, Avoidance = standerAvoids });
+        extra?.Invoke(t);
+        var walker = new NavAgent { MovesTransform = true };
+        walker.SetDestination(new Vector3(5, 0, 0));
+        var e = t.World.CreateEntity(new Transform3D(new Vector3(-5, 0, 0.01f)), walker);
+        var min = float.MaxValue;
+        for (var i = 0; i < 60 * 8; i++)
+        {
+            t.StepFixed(1);
+            min = MathF.Min(min, HorizontalDistance(e.Get<Transform3D>().Position, stander.Get<Transform3D>().Position));
+        }
+        Assert.True(e.Get<NavAgent>().Is(NavAgentStatus.Arrived), $"walker: {e.Get<NavAgent>().Status} at {e.Get<Transform3D>().Position}");
+        return min;
+    }
+
+    [Fact]
+    public void Agents_without_avoidance_are_still_avoided_by_the_others()
+    {
+        var closest = ClosestPass(new NavigationConfig(), standerAvoids: false);
+        Assert.True(closest > 0.8f, $"walked {closest} m from an agent that doesn't avoid (radii sum 1 m)");
+    }
+
+    [Fact]
+    public void Avoidance_considers_the_nearest_neighbours_not_the_first_found()
+    {
+        // One neighbour allowed, and a crowd of bystanders well within avoidance range behind the walker: it must still
+        // pick the agent right in its way.
+        var closest = ClosestPass(new NavigationConfig { AvoidanceMaxNeighbours = 1 }, standerAvoids: true, t =>
+        {
+            for (var k = 0; k < 6; k++)
+                t.World.CreateEntity(new Transform3D(new Vector3(-8 + k * 0.4f, 0, k % 2 == 0 ? -3.5f : 3.5f)), new NavAgent());
+        });
+        Assert.True(closest > 0.8f, $"walked {closest} m from the agent in its way (radii sum 1 m)");
+    }
+
+    [Fact]
+    public void An_agent_moving_its_transform_is_kept_on_polygons_its_filter_allows()
+    {
+        // A strip of "water" (x in -1..1) the agent's filter excludes; it stands just inside the strip's edge.
+        var settings = new NavMeshSettings();
+        settings.SetAreaFlags(5, 2);
+        var g = OpenFloor();
+        g.AddAreaBox(new Vector3(-1, -1, -10), new Vector3(1, 1, 10), 5);
+        using var t = App();
+        t.Get<NavMesh3D>().Bake(g, settings);
+        t.Get<NavAgents>().Filters.Add(new NavQueryFilter { ExcludeFlags = 2 });
+        var e = t.World.CreateEntity(new Transform3D(new Vector3(0.8f, 0, 0)), new NavAgent { MovesTransform = true, Filter = 0 });
+        var unfiltered = t.World.CreateEntity(new Transform3D(new Vector3(0.8f, 0, 3)), new NavAgent { MovesTransform = true, Filter = -1 });
+        t.StepFixed(2);
+        Assert.True(e.Get<Transform3D>().Position.X > 0.95f, $"at {e.Get<Transform3D>().Position}: still on the excluded strip");
+        Assert.InRange(unfiltered.Get<Transform3D>().Position.X, 0.75f, 0.85f); // water is fine without a filter
+    }
+
     [Fact]
     public void Agent_SteadyStateDoesNotAllocate()
     {

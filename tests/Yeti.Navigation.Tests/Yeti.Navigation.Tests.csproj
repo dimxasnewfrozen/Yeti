@@ -8,6 +8,9 @@
     <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
     <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
     <PackageReference Include="xunit.v3" />
+    <!-- Crafted-file tests decode, corrupt and re-encode Detour tiles (no new dependency: Yeti.Navigation's own). -->
+    <PackageReference Include="DotRecast.Core" />
+    <PackageReference Include="DotRecast.Detour" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->

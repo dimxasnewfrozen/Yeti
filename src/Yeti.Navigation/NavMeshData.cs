@@ -245,14 +245,22 @@ public sealed class NavMeshData
         var tilesX = r.ReadInt32();
         var tilesZ = r.ReadInt32();
         if (tilesX < 1 || tilesZ < 1 || (long)tilesX * tilesZ > s.MaxTiles) throw new InvalidDataException("Bad tile grid.");
+        // The grid must be the one these bounds and settings bake to: a file can't claim a bigger one than its level.
+        (int X, int Z) grid;
+        try { grid = TileBaker.TileGrid(min, max, s); }
+        catch (InvalidOperationException e) { throw new InvalidDataException($"Bad bounds: {e.Message}"); }
+        if (grid != (tilesX, tilesZ)) throw new InvalidDataException($"The tile grid {tilesX}x{tilesZ} doesn't match the bounds ({grid.X}x{grid.Z}).");
         var tileCount = Count(4, "tile");
+        if (tileCount > (long)tilesX * tilesZ) throw new InvalidDataException($"More tiles ({tileCount}) than the grid holds.");
         var tileBytes = new byte[tileCount][];
         var tiles = new DtMeshData[tileCount];
+        var seen = new HashSet<(int, int)>();
         for (var i = 0; i < tileCount; i++)
         {
             var len = Count(1, "tile byte");
             tileBytes[i] = r.ReadBytes(len);
             tiles[i] = DecodeTile(tileBytes[i], s.VertsPerPoly, tilesX, tilesZ);
+            if (!seen.Add((tiles[i].header.x, tiles[i].header.y))) throw new InvalidDataException("Two navmesh tiles at the same place.");
         }
         NavGeometry? source = null;
         if (r.ReadBoolean())
@@ -330,13 +338,24 @@ public sealed class NavMeshData
         var h = data.header;
         if (h.x < 0 || h.x >= tilesX || h.y < 0 || h.y >= tilesZ || h.layer != 0) throw new InvalidDataException("Navmesh tile outside the grid.");
         if (data.verts.Length < h.vertCount * 3 || data.polys.Length < h.polyCount) throw new InvalidDataException("Truncated navmesh tile.");
+        if (h.detailMeshCount > 0 && (data.detailMeshes == null || data.detailMeshes.Length < h.detailMeshCount
+            || (data.detailVerts?.Length ?? 0) < h.detailVertCount * 3 || (data.detailTris?.Length ?? 0) < h.detailTriCount * 4))
+            throw new InvalidDataException("Truncated navmesh detail mesh.");
+        if (h.offMeshBase < 0 || h.offMeshBase > h.polyCount) throw new InvalidDataException("Bad navmesh off-mesh base.");
         foreach (var f in data.verts) if (!float.IsFinite(f)) throw new InvalidDataException("Navmesh vertices must be finite.");
+        if (data.detailVerts != null) foreach (var f in data.detailVerts) if (!float.IsFinite(f)) throw new InvalidDataException("Navmesh vertices must be finite.");
         for (var i = 0; i < h.polyCount; i++)
         {
             var p = data.polys[i];
             if (p.vertCount < 2 || p.vertCount > maxVertsPerPoly) throw new InvalidDataException("Bad navmesh polygon.");
             for (var j = 0; j < p.vertCount; j++)
+            {
                 if ((uint)p.verts[j] >= (uint)h.vertCount) throw new InvalidDataException("Navmesh polygon vertex out of range.");
+                // An internal neighbour is its polygon's index + 1 within this tile (0: none; external links are flagged).
+                var nei = p.neis[j];
+                if (nei != 0 && (nei & DtDetour.DT_EXT_LINK) == 0 && (nei < 0 || nei > h.polyCount))
+                    throw new InvalidDataException("Navmesh polygon neighbour out of range.");
+            }
             if (p.GetPolyType() == DtPolyTypes.DT_POLYTYPE_GROUND && data.detailMeshes != null && i < h.detailMeshCount)
             {
                 var d = data.detailMeshes[i];
@@ -344,13 +363,23 @@ public sealed class NavMeshData
                     throw new InvalidDataException("Navmesh detail mesh out of range.");
                 for (var t = 0; t < d.triCount; t++)
                     for (var k = 0; k < 3; k++)
-                        if (data.detailTris[(d.triBase + t) * 4 + k] >= p.vertCount + d.vertCount)
+                        if (data.detailTris![(d.triBase + t) * 4 + k] >= p.vertCount + d.vertCount)
                             throw new InvalidDataException("Navmesh detail triangle out of range.");
             }
         }
         if (data.offMeshCons != null)
             foreach (var c in data.offMeshCons)
                 if (c != null && (uint)c.poly >= (uint)h.polyCount) throw new InvalidDataException("Navmesh link polygon out of range.");
+        // The bounding-volume tree: leaves name polygons, internal nodes skip ahead (escape index) within the tree.
+        if (h.bvNodeCount > 0)
+        {
+            if (data.bvTree == null || data.bvTree.Length < h.bvNodeCount) throw new InvalidDataException("Truncated navmesh BV tree.");
+            for (var n = 0; n < h.bvNodeCount; n++)
+            {
+                var i = data.bvTree[n].i;
+                if (i >= 0 ? i >= h.polyCount : (long)n - i > h.bvNodeCount) throw new InvalidDataException("Navmesh BV tree node out of range.");
+            }
+        }
         return data;
     }
 

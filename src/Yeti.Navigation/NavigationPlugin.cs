@@ -29,7 +29,7 @@ public sealed class NavigationConfig
     /// <summary>The most corners an agent's path holds; longer paths are re-planned as the agent goes. Defaults to 32.</summary>
     public int MaxCorners { get; set; } = 32;
 
-    /// <summary>How many neighbours each agent avoids at most. Defaults to 6.</summary>
+    /// <summary>How many neighbours each agent avoids at most: the nearest ones within range. Defaults to 6.</summary>
     public int AvoidanceMaxNeighbours { get; set; } = 6;
 
     /// <summary>Neighbours within this many of the agent's radii are avoided. Defaults to 12.</summary>

@@ -155,6 +155,19 @@ public class NavMeshTests
     }
 
     [Fact]
+    public void FindPath_IntoAList_DoesNotAllocate_EvenForLongCornerLimits()
+    {
+        var mesh = Mesh(WallLevel());
+        var list = new List<Vector3>(1024);
+        mesh.FindPath(Left, Right, list, maxCorners: 1000); // warm: grows the scratch once
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var failed = 0;
+        for (var i = 0; i < 20; i++) failed += mesh.FindPath(Left, Right, list, maxCorners: 1000) == NavPathStatus.Complete ? 0 : 1;
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, failed);
+    }
+
+    [Fact]
     public void FindPath_DoesNotAllocate()
     {
         var mesh = Mesh(WallLevel());
@@ -215,6 +228,98 @@ public class NavMeshTests
         var at = FindDetourMagic(flipped);
         BitConverter.GetBytes(int.MaxValue).CopyTo(flipped, at + 24);
         Assert.Throws<InvalidDataException>(() => NavMeshData.Read(flipped));
+    }
+
+    /// <summary>A baked file whose first tile went through <paramref name="mutate"/> (decoded, changed, re-encoded).</summary>
+    private static byte[] CraftTile(Action<DotRecast.Detour.DtMeshData> mutate)
+    {
+        var bytes = NavMeshData.Bake(OpenFloor(), null, TestContext.Current.CancellationToken).ToBytes();
+        var at = FindDetourMagic(bytes);
+        var len = BitConverter.ToInt32(bytes, at - 4);
+        var tile = new DotRecast.Detour.Io.DtMeshDataReader().Read(new DotRecast.Core.RcByteBuffer(bytes[at..(at + len)]), new NavMeshSettings().VertsPerPoly);
+        mutate(tile);
+        var blob = NavMeshData.TileToBytes(tile);
+        return [.. bytes[..(at - 4)], .. BitConverter.GetBytes(blob.Length), .. blob, .. bytes[(at + len)..]];
+    }
+
+    /// <summary>Reads <paramref name="file"/>, which must be refused cleanly and without a large allocation.</summary>
+    private static void AssertRefused(byte[] file)
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidDataException>(() => NavMeshData.Read(file));
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 64L * file.Length + (4 << 20));
+    }
+
+    [Fact]
+    public void Read_RefusesCraftedTileGridsAndTiles()
+    {
+        var good = NavMeshData.Bake(OpenFloor(), null, TestContext.Current.CancellationToken).ToBytes();
+        var at = FindDetourMagic(good);
+        // ... bounds (6 floats), tilesX, tilesZ, tile count, first tile's length, first tile.
+        int TilesX() => at - 16;
+        var tilesX = BitConverter.ToInt32(good, TilesX());
+        var tilesZ = BitConverter.ToInt32(good, at - 12);
+
+        // A grid the bounds don't bake to (a crafted file claiming a huge, empty grid to allocate tile slots).
+        var grid = (byte[])good.Clone();
+        BitConverter.GetBytes(2000).CopyTo(grid, TilesX());
+        AssertRefused(grid);
+        // Bounds too large to grid at all, with a grid that would fit the settings' MaxTiles.
+        var huge = (byte[])good.Clone();
+        BitConverter.GetBytes(1e30f).CopyTo(huge, TilesX() - 12);
+        AssertRefused(huge);
+        // More tiles than the grid holds.
+        var many = (byte[])good.Clone();
+        BitConverter.GetBytes(tilesX * tilesZ + 1).CopyTo(many, at - 8);
+        AssertRefused(many);
+
+        // Inside a tile: an internal neighbour, a BV leaf, a vertex index, a detail mesh range out of range.
+        AssertRefused(CraftTile(t => t.polys[0].neis[0] = t.header.polyCount + 5));
+        AssertRefused(CraftTile(t =>
+        {
+            var leaf = Array.FindIndex(t.bvTree, n => n.i >= 0);
+            t.bvTree[leaf].i = t.header.polyCount + 3;
+        }));
+        AssertRefused(CraftTile(t => t.bvTree[0].i = -(t.header.bvNodeCount + 10))); // an escape past the tree's end
+        AssertRefused(CraftTile(t => t.polys[0].verts[0] = t.header.vertCount + 1));
+        AssertRefused(CraftTile(t =>
+        {
+            var d = t.detailMeshes[0];
+            t.detailMeshes[0] = new DotRecast.Detour.DtPolyDetail(1 << 20, d.triBase, d.vertCount, d.triCount); // vertBase far past the detail vertices
+        }));
+
+        // The untouched round trip still loads and answers queries; external links (flagged) are allowed.
+        var mesh = new NavMesh3D();
+        mesh.SetData(NavMeshData.Read(CraftTile(_ => { })));
+        Assert.Equal(NavPathStatus.Complete, mesh.FindPath(new Vector3(-5, 0, -5), new Vector3(5, 0, 5), new Vector3[32], out _));
+    }
+
+    [Fact]
+    public void A_bake_finishing_after_SetData_Use_or_Clear_never_overrides_them()
+    {
+        using var t = TestApp.Create(app => app.AddPlugin(new NavigationPlugin()));
+        var mesh = t.Get<NavMesh3D>();
+        var chosen = NavMeshData.Bake(WallLevel(), null, TestContext.Current.CancellationToken);
+        t.Files.Write("levels/wall.navmesh", chosen.ToBytes());
+
+        foreach (var choose in new Action[]
+                 {
+                     () => mesh.SetData(chosen),
+                     () => mesh.Clear(),
+                     () => mesh.Use(NavMeshAsset.LoadNow(t.Assets, "levels/wall.navmesh"), t.Assets),
+                 })
+        {
+            using var gate = new ManualResetEventSlim();
+            var job = mesh.StartBake(OpenFloor(), new NavMeshSettings(), _ => gate.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+            choose();
+            var data = mesh.Data;
+            gate.Set();
+            Assert.ThrowsAny<Exception>(() => Wait(job.Task)); // cancelled
+            t.Step(3);
+            Assert.Same(data, mesh.Data);
+            Assert.True(job.IsApplied);
+            Assert.False(job.Succeeded);
+        }
     }
 
     [Fact]

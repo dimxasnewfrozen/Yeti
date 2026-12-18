@@ -82,7 +82,10 @@ public struct NavAgent : IComponent
     /// </summary>
     public int AvoidancePriority;
 
-    /// <summary>Whether the agent avoids other agents. Defaults to true.</summary>
+    /// <summary>
+    /// Whether the agent avoids other agents. Defaults to true. False only turns off this agent's own avoidance: the
+    /// others still see it and avoid it.
+    /// </summary>
     public bool Avoidance;
 
     /// <summary>

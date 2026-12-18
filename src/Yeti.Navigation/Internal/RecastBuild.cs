@@ -66,6 +66,23 @@ internal sealed class TileBaker
     private readonly float[] _linkRad;
     private readonly int[] _linkDir, _linkArea, _linkFlags, _linkUser;
 
+    /// <summary>The largest grid side, in cells, a navmesh may have (keeps the tile math far from overflow).</summary>
+    public const int MaxGridCells = 1 << 24;
+
+    /// <summary>
+    /// The tile grid a bake of these bounds and settings has (the same math as the bake). Throws
+    /// <see cref="InvalidOperationException"/> for bounds too large (or inverted) to grid.
+    /// </summary>
+    public static (int X, int Z) TileGrid(Vector3 boundsMin, Vector3 boundsMax, NavMeshSettings s)
+    {
+        var cellsX = ((double)boundsMax.X - boundsMin.X) / s.CellSize;
+        var cellsZ = ((double)boundsMax.Z - boundsMin.Z) / s.CellSize;
+        if (!(cellsX >= 0 && cellsX < MaxGridCells && cellsZ >= 0 && cellsZ < MaxGridCells))
+            throw new InvalidOperationException($"The navmesh bounds ({boundsMin} to {boundsMax}) are too large for cells of {s.CellSize} m.");
+        RcRecast.CalcGridSize(ToRc(boundsMin), ToRc(boundsMax), s.CellSize, out var gw, out var gh);
+        return (Math.Max(1, (gw + s.TileSize - 1) / s.TileSize), Math.Max(1, (gh + s.TileSize - 1) / s.TileSize));
+    }
+
     public TileBaker(NavGeometry source, NavMeshSettings settings, Vector3 boundsMin, Vector3 boundsMax)
     {
         Settings = settings;
@@ -89,9 +106,7 @@ internal sealed class TileBaker
         foreach (var v in source.Volumes)
             BaseVolumes.Add(new RcConvexVolume { verts = v.Verts, hmin = v.MinY, hmax = v.MaxY, areaMod = new RcAreaModification(v.Area) });
         Geom = new GeomProvider(source, ToRc(boundsMin), ToRc(boundsMax), BaseVolumes);
-        RcRecast.CalcGridSize(ToRc(boundsMin), ToRc(boundsMax), s.CellSize, out var gw, out var gh);
-        TilesX = Math.Max(1, (gw + s.TileSize - 1) / s.TileSize);
-        TilesZ = Math.Max(1, (gh + s.TileSize - 1) / s.TileSize);
+        (TilesX, TilesZ) = TileGrid(boundsMin, boundsMax, s);
 
         var links = source.Links;
         var n = links.Count;

@@ -11,6 +11,20 @@ public class NavGridTests
     private static Vector2 C(NavGrid2D g, int x, int y) => g.CellCenter(x, y);
 
     [Fact]
+    public void FindPath_IntoAList_DoesNotAllocate_EvenForLongCornerLimits()
+    {
+        var g = new NavGrid2D(40, 40, Vector2.One) { Smoothing = false, Connectivity = NavGridConnectivity.Four };
+        var list = new List<Vector2>(1024);
+        g.FindPath(C(g, 0, 0), C(g, 30, 30), list, maxCorners: 1000); // warm: grows the scratch once
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var failed = 0;
+        for (var i = 0; i < 20; i++) failed += g.FindPath(C(g, 0, 0), C(g, 30, 30), list, maxCorners: 1000) == NavPathStatus.Complete ? 0 : 1;
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(0, failed);
+        Assert.True(list.Count >= 2);
+    }
+
+    [Fact]
     public void FourConnectivity_WalksAlongAxes()
     {
         var g = new NavGrid2D(10, 10, Vector2.One) { Connectivity = NavGridConnectivity.Four, Smoothing = false };
