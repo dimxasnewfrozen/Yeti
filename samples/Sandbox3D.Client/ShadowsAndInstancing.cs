@@ -136,10 +136,12 @@ static class ShadowsAndInstancing
             if (t < 2.9) return;
             _logged = true;
             var stats = a.Resources.Get<RenderStats>();
+            var animators = a.Resources.Get<Animators>();
             var ms = _sum / _frames * 1000.0;
             a.Log.LogInformation(
-                "bench: field {Field}, instancing {Instancing}: {Ms} ms/frame ({Fps} FPS) over {Frames} frames; last frame {Draws} draw calls ({Mesh} single, {Instanced} instanced with {Instances} instances), {Passes} shadow tiles",
+                "bench: field {Field}, instancing {Instancing}, skinning {Skinning} ({Gpu} GPU, {Cpu} CPU animated): {Ms} ms/frame ({Fps} FPS) over {Frames} frames; last frame {Draws} draw calls ({Mesh} single, {Instanced} instanced with {Instances} instances), {Passes} shadow tiles",
                 state.Visible ? "on" : "off", a.Resources.Get<Instancing>().Enabled ? "on" : "off",
+                animators.Skinning, animators.GpuSkinnedCount, animators.CpuSkinnedCount,
                 ms.ToString("F2", CultureInfo.InvariantCulture), (1000.0 / ms).ToString("F0", CultureInfo.InvariantCulture), _frames,
                 stats.DrawCalls, stats.MeshDraws, stats.InstancedDraws, stats.Instances, stats.ShadowPasses);
         }

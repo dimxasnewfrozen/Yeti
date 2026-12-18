@@ -18,6 +18,7 @@
     <!-- M16: the robot's footstep events (an AnimationEventTable) and the minimap's render-target asset. -->
     <None Include="assets/robot.anim.data.json;assets/minimap.rendertarget.data.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/grass.frag;assets/grass.vert" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="assets/bob.frag;assets/bob.vert" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

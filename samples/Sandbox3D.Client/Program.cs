@@ -88,6 +88,7 @@ app.OnStartup(a =>
 Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects3D.cs)
 CustomRendering.Add(app); // M11: toon surface shader, spot light, custom renderable (CustomRendering.cs)
 ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
+Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.
@@ -310,7 +311,7 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
     /// <summary>Height of the two-line controls bar at the bottom, in window pixels; the robot label (Effects3D) sits just above it.</summary>
     public static float HelpBarHeight(Window window) => 64 * window.ContentScale;
     private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
-    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain   F3: field   F4: instancing   F10: cascades";
+    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain   F3: field   F4: instancing   F10: cascades   G: crowd   K: skinning";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;

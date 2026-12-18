@@ -26,6 +26,8 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 | F4 | Turn automatic instancing on or off (compare the frame time and the draw counts in F1) |
 | F7 | Turn all shadows on or off |
 | F10 | Tint the sun's four shadow cascades |
+| G | Spawn or remove a crowd of animated robots (300, or `--crowd N`), each on one of the 14 clips |
+| K | Switch animation skinning between GPU (default) and CPU |
 | F1 (Debug) | Toggle the stats overlay (with the 3D draw calls, instanced draws and shadow tiles) |
 | F2 (Debug) | Switch between the game and the in-game editor; `--editor` starts in it, with the top box selected. In the editor: right-drag orbits, middle-drag pans, wheel zooms, F frames the selection; left-click selects; W/E/R move/rotate/scale gizmo (Ctrl snaps); Ctrl+Z/Ctrl+Y undo/redo; Play/Stop run and restore the scene |
 
@@ -46,6 +48,17 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
   sets where the camera starts, for screenshots.
 - Measured on the dev machine (Release, 1600x900, `--smoke 3 --field --bench`): 32.5 ms a frame (31 FPS, 15,787 draw
   calls) with `--no-instancing`, 2.9 ms (340 FPS, 144 draw calls) with instancing.
+
+## GPU skinning crowd (M16)
+
+- `Crowd.cs`: G spawns a grid of robots behind the field, on a floor of their own, sharing one model; every 5th uses the
+  toon surface shader and every 7th the `bob` shader (`assets/bob.frag` + `bob.vert`, a custom vertex shader that calls
+  `yetiDeform`), so all three skin on the GPU and batch per shader. Their shadows animate in every shadow pass.
+- Flags: `--crowd N` (start with N robots), `--skinning cpu|gpu`; with `--bench` the log line also says how many
+  robots skinned on each path.
+- Measured on the dev machine (Release, 1600x900, `--smoke 3 --bench`): 1.75 ms a frame without the crowd; 300 robots
+  3.64 ms with GPU skinning (463 draw calls, 256 of them instanced) vs 172.9 ms with CPU skinning (16,384 draw
+  calls); 500 robots 4.74 ms vs 222.0 ms.
 
 ## Scenes and prefabs
 
