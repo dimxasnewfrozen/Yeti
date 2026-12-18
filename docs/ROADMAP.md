@@ -24,7 +24,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Check that Friflo `CommandBuffer.AddChild` playback, and parent deletion, fire `OnChildEntitiesChanged`, so the reparent snap covers those paths
 - [ ] Text (character) input through `GetCharPressed`
 - [ ] Debug overlay: build its text without per-frame string allocations
-- [ ] First CI run on GitHub (Linux `pwsh` headless check), once a remote exists
+- [x] First CI run on GitHub (Linux `pwsh` headless check), once a remote exists (M2+)
 
 ## M2: SDK boundary + 2D ✅ (branch `m2-sdk-2d`, awaiting merge approval)
 **Part A: SDK boundary (D-012, D-013)**
@@ -43,7 +43,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Tile layers ignore their entity's rotation (documented)
 - [ ] A static or kinematic child of a body that physics moves trails it by one step
 - [ ] Check that string fields in components (`Text2D`) survive Friflo serialization (relevant for M4 scenes)
-- [ ] Older M1 follow-ups still open: N4 propagation perf, text input, overlay allocations, first GitHub CI run
+- [x] Older M1 follow-ups still open: N4 propagation perf, text input, overlay allocations, first GitHub CI run (tracked in M15)
 
 ## M3: 3D ✅ (branch `m3-3d`, awaiting merge approval)
 - [x] 3D rendering: `Camera3D`, primitive meshes, glTF/OBJ models, lit materials (ambient, directional and point lights, fog), 3D `Draw` debug shapes; 2D and 3D cameras coexist (client; D-019)
@@ -53,7 +53,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 **M3 follow-ups (not blocking):**
 - [ ] Human check: play Sandbox3D (orbit/pan/zoom, click to shoot, R to reset)
-- [ ] Shadows (the hook is in `Renderer3D.DrawView`/`lit.frag`), instancing, model animation, per-material model overrides
+- [x] Shadows (the hook is in `Renderer3D.DrawView`/`lit.frag`), instancing, model animation, per-material model overrides (shadows and animation M9, materials M11; instancing in M16)
 - [ ] ConvexHull and Mesh colliders (Bepu supports both; they need a mesh asset handle)
 - [ ] 3D `Draw` commands should respect `Camera3D.LayerMask`; compute the frustum once per camera
 - [ ] Move point-light selection into a pure helper so it can be tested
@@ -70,8 +70,8 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 **M4 follow-ups (not blocking):**
 - [ ] Human check: edit `player.png` or `tiles.png` while the Platformer runs (Debug) and watch it swap in; press F5/F9 in Sandbox3D
 - [ ] Save sprite clips by name in scenes, so `SpriteAnimator` can be saved
-- [ ] Arrays/lists in scene components
-- [ ] Hot reload watches `<bin>/assets`; add a dev-time Root override pointing at the source folder
+- [x] Arrays/lists in scene components (M11)
+- [x] Hot reload watches `<bin>/assets`; add a dev-time Root override pointing at the source folder (M12: YetiEditor uses the source assets/)
 - [ ] A map that is released without being reloaded keeps its tile-texture references until shutdown
 
 ## M5: Networking ✅ (merged 2026-12-16)
@@ -83,11 +83,11 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 **M5 follow-ups (not blocking):**
 - [ ] Human check: run `Bounce.Server` and two `Bounce.Client --connect localhost` clients; try `--latency 150 --loss 0.05`
-- [ ] Build and run the Docker image (the engine wasn't running during M5)
-- [ ] Client-side prediction and reconciliation for owned entities (right now the local ball reacts after a full round trip)
-- [ ] Bandwidth: quantize transforms and use per-field deltas (Bounce's 540 moving balls use about 265 KB/s per client)
+- [x] Build and run the Docker image (the engine wasn't running during M5) (M14 CI docker job)
+- [x] Client-side prediction and reconciliation for owned entities (right now the local ball reacts after a full round trip) (M10)
+- [x] Bandwidth: quantize transforms and use per-field deltas (Bounce's 540 moving balls use about 265 KB/s per client) (M10)
 - [ ] A single replicated entity bigger than `MaxReliableMessageBytes` throws during snapshot send; it should be logged and skipped instead
-- [ ] Linux CI run of the networking tests (first run happens on merge)
+- [x] Linux CI run of the networking tests (first run happens on merge) (M14)
 
 ## M5.5: Secure connections ✅ (merged 2026-12-16)
 - [x] Connect tokens (the netcode.io pattern), validated before the server allocates anything: seal, expiry, server address, replay cache, lifetime cap, per-IP rate limit (net; D-024)
@@ -98,7 +98,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 **M5.5 follow-ups:**
 - [ ] A random salt from the server, mixed into the session keys at accept time, so a replay to a restarted server can't reuse keys and sequence numbers (D-024 known limit)
-- [ ] A LoginService HTTP test: deferred to the final testing milestone
+- [x] A LoginService HTTP test: deferred to the final testing milestone (M14: token logic tested without HTTP, D-051)
 - [ ] Human check: run LoginService + `Bounce.Server --key env:YETI_NET_KEY` + `Bounce.Client --login http://localhost:5000 --user demo --password demo`
 
 ## M6: Editor ✅ (merged 2026-12-16)
@@ -108,8 +108,8 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 **M6 follow-ups (not blocking):**
 - [ ] Human check: F2 in Platformer and Sandbox3D; select, gizmo-drag, undo, Play/Stop, save and open a scene
-- [ ] Gizmo snapping in absolute values; mirrored-parent rotation; precise 3D picking (mesh triangles or physics raycast)
-- [ ] Rebuild physics bodies immediately on Stop
+- [x] Gizmo snapping in absolute values; mirrored-parent rotation; precise 3D picking (mesh triangles or physics raycast) (M8)
+- [x] Rebuild physics bodies immediately on Stop (M8)
 - [x] Flaky test `ServerTickTests.ServerTick_converges_and_never_goes_backwards`: CI runner stalls dropped simulated time; the test now measures only on-time frame windows (skips if the machine is too busy)
 
 ## M7: Game essentials ✅ (merged 2026-12-16)
@@ -147,8 +147,8 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 
 **M9 follow-ups (not blocking):**
 - [ ] Human check: Sandbox3D F6 post-processing, F7 shadows, F8 robot clips (crossfade), shoot to see impact sparks; Platformer jump dust and coin bursts
-- [ ] GPU skinning in the lit shader (CPU skinning suits dozens of characters, not thousands)
-- [ ] Cascaded shadow maps, point/spot light shadows, mesh instancing
+- [x] GPU skinning in the lit shader (CPU skinning suits dozens of characters, not thousands) (moved to M16)
+- [x] Cascaded shadow maps, point/spot light shadows, mesh instancing (moved to M16)
 - [ ] Lit and fogged particles, animation events
 - [ ] Render targets and `PostProcess.Effects` are not saved in scenes
 
@@ -175,7 +175,7 @@ The orchestrator keeps this file up to date: it ticks items off and adds the own
 - [ ] Human check: Sandbox3D (toon sphere, spot light, orbit ring, C spawns a chain), Platformer level 1 hinged plank, the editor Window menu
 - [ ] Shadows for spot and point lights, and a shadow pass that honours custom vertex shaders
 - [ ] Joint debug drawing; raycasts that can include triggers
-- [ ] Removing editor extensions (needed for M12 hot reload) and a public host constructor
+- [x] Removing editor extensions (needed for M12 hot reload) and a public host constructor (not needed: D-045 restart model)
 
 ## M12: Editor app and templates ✅ (merged; D-036, D-037, D-043..D-047)
 Build order follows D-043 (borrow the best, fix pain points):
@@ -197,7 +197,7 @@ Build order follows D-043 (borrow the best, fix pain points):
 
 **M12 follow-ups (not blocking):**
 - [ ] Human check: YetiEditor New Project (2D/3D/net), Ctrl+R reload, Run Server + Clients, Platformer `--editor --open level1.scene.json` (move a coin, paint tiles, save)
-- [ ] Linux run of the EditorApp (child cleanup, private relaunch folder, DPI)
+- [x] Linux run of the EditorApp (child cleanup, private relaunch folder, DPI) (M14: unit tests on Linux and the xvfb editor job in CI)
 - [ ] Joint anchors relative to a prefab's placement, and a world-position or teleport helper for linked content
 - [ ] Editor Open clears the game's persistent roots (camera, UI)
 - [ ] Undo history and selection across Ctrl+R
@@ -210,7 +210,7 @@ Build order follows D-043 (borrow the best, fix pain points):
 
 **M13 follow-ups (not blocking):**
 - [ ] Human check: `samples\publish.cmd Platformer --pack-assets --zip`, run the exe from `dist/`; YetiEditor Game → Publish…
-- [ ] Docker image build and run (no Docker daemon on the dev machine)
+- [x] Docker image build and run (no Docker daemon on the dev machine) (M14 CI docker job)
 - [ ] The window close button (X) skips the unsaved and publish prompts (needs a client hook on `WindowShouldClose`)
 - [ ] Save as Prefab doesn't retarget outside references or keep sibling order
 - [ ] macOS: signing, `.app` bundle, untested
@@ -242,5 +242,52 @@ Build order follows D-043 (borrow the best, fix pain points):
   4. **`MessageSeal` over `LoopbackNetwork`:** tampering, replay, reordering, gaps beyond the replay window, reconnecting.
   5. **Host mode:** disconnect then reconnect, `MaxClients` accounting, `LocallyOwned` tagging, local message order.
 
-## Later (after M14)
+## M15: Polish (in progress, branch `m15-polish`)
+Open follow-ups from M1–M13, gathered (D-053):
+- [ ] **Core and runtime:**
+  - transform propagation performance (N4)
+  - the reparent snap through `CommandBuffer` and parent deletion
+  - debug overlay text without per-frame allocations
+  - sprite clips saved by name in scenes
+  - releasing tile textures when a Tiled map is released
+  - `Wait.ForTween`
+  - script data-asset fields loaded synchronously on synchronous spawns
+- [ ] **Physics:**
+  - wake sleeping bodies when 2D gravity or a 3D collision mask changes
+  - static and kinematic children of physics-moved bodies no longer one step behind
+  - ConvexHull and Mesh colliders (3D)
+  - raycasts that can include triggers
+  - joint debug drawing
+  - joint anchors relative to a prefab's placement
+- [ ] **Networking:**
+  - an oversized replicated entity is logged and skipped
+  - a random server salt in the session keys (D-024 limit)
+  - a connect timeout on `LoopbackNetwork`
+- [ ] **Rendering and UI:**
+  - 3D `Draw` respects `Camera3D.LayerMask`, with the frustum computed once per camera
+  - point-light selection as a pure, testable helper
+  - tile layers honour entity rotation
+  - text measured for auto-sized UI labels
+  - a gamepad on-screen keyboard
+  - a hint when moving elements inside a `UiStack`
+- [ ] **Editor:**
+  - the window close button asks about unsaved changes and running publishes
+  - Save as Prefab retargets outside references and keeps sibling order
+  - Open keeps the game's persistent roots
+  - undo history and selection survive Ctrl+R
+  - a world-position and teleport helper for linked content
+- [ ] **Samples:**
+  - Sandbox3D spawns shots through fixed-step commands
+  - a window-size flag
+- [ ] Review pass and fixes
+
+## M16: Rendering 2 (planned)
+- GPU skinning in the lit shader
+- cascaded directional shadows, point and spot light shadows, and a shadow pass that honours custom vertex shaders
+- mesh instancing
+- lit and fogged particles
+- animation events
+- render targets and `PostProcess.Effects` saved in scenes
+
+## Later
 - Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)
