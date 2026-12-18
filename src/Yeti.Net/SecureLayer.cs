@@ -13,11 +13,19 @@ namespace Yeti.Net;
 /// <remarks>
 /// <para>
 /// <b>Packet format.</b> <c>[0xFF][sequence: 8 bytes LE][ciphertext][tag: 16 bytes]</c>, 25 bytes of overhead
-/// (<see cref="Overhead"/>, reported to LiteNetLib as <c>ExtraPacketSizeForLayer</c>, so its MTU and fragment sizes
-/// shrink to match). A LiteNetLib packet never starts with 0xFF (its low 5 bits are the packet type, at most 18), so
+/// (<see cref="Overhead"/>; LiteNetLib is told <see cref="ReservedOverhead"/> as <c>ExtraPacketSizeForLayer</c>, which
+/// also leaves room for the handshake's salt prefix, so its MTU and fragment sizes shrink to match). A LiteNetLib packet never starts with 0xFF (its low 5 bits are the packet type, at most 18), so
 /// sealed and plain packets can't be confused. The nonce is a 4-byte direction (0 client→server, 1 server→client)
 /// and the sequence; the directions also use different keys, so no nonce is ever reused under one key. The
 /// associated data is the 0xFF marker.
+/// </para>
+/// <para>
+/// <b>Server salt (M15).</b> The server's session keys mix in a random salt it picked at accept time
+/// (<see cref="NetSessionKeys.ServerSalt"/>). Until a sealed packet from the client verifies, the server prefixes
+/// each sealed packet with it in the clear: <c>[0xFE][salt: 16][sealed packet]</c>. The client registers its
+/// unsalted keys, sends nothing sealed until a prefixed packet opens under the keys that salt gives, and only then
+/// commits them; a forged salt just fails to open. The layer reserves <see cref="ReservedOverhead"/> bytes per packet
+/// (42) so the prefix always fits; after the handshake packets carry the 25 bytes of <see cref="Overhead"/>.
 /// </para>
 /// <para>
 /// <b>Replay window.</b> Per session and direction, the highest sequence seen and a 256-bit bitmap: a packet older
@@ -56,6 +64,12 @@ internal sealed class SecureLayer : PacketLayerBase
     public const int TagSize = 16;
     public const int Overhead = HeaderSize + TagSize;
 
+    /// <summary>The server salt prefix of handshake packets: the marker and the salt.</summary>
+    public const int SaltPrefix = 1 + SessionKeys.SaltSize;
+
+    /// <summary>What the layer reserves in every packet (reported to LiteNetLib): the seal plus room for the salt prefix.</summary>
+    public const int ReservedOverhead = Overhead + SaltPrefix;
+
     // LiteNetLib's PacketProperty values (internal there).
     private const int ConnectRequest = 6;
     private const int Disconnect = 8;
@@ -73,7 +87,7 @@ internal sealed class SecureLayer : PacketLayerBase
     /// <param name="packetLoss">Debug packet-loss chance.</param>
     /// <param name="clock">Seconds, for the server's connect rate limit.</param>
     /// <param name="rateLimit">The server's per-IP connect request limit; null for none.</param>
-    public SecureLayer(bool isServer, double packetLoss, Func<double>? clock = null, NetConnectRateLimit? rateLimit = null) : base(Overhead)
+    public SecureLayer(bool isServer, double packetLoss, Func<double>? clock = null, NetConnectRateLimit? rateLimit = null) : base(ReservedOverhead)
     {
         _isServer = isServer;
         _loss = packetLoss;
@@ -92,15 +106,25 @@ internal sealed class SecureLayer : PacketLayerBase
 
     public int SessionCount => _sessions.Count;
 
-    /// <summary>Registers (or replaces) the session with <paramref name="endPoint"/>.</summary>
-    public void SetSession(IPEndPoint endPoint, byte[] clientToServerKey, byte[] serverToClientKey)
+    /// <summary>
+    /// Registers (or replaces) the session with <paramref name="endPoint"/>. A server passes its salted keys (with
+    /// the salt to send); a client passes unsalted ones and waits for the server's salt.
+    /// </summary>
+    public void SetSession(IPEndPoint endPoint, NetSessionKeys keys)
     {
         var key = EndpointKey.From(endPoint);
         if (_sessions.Remove(key, out var old)) old.Dispose();
-        _sessions[key] = _isServer
-            ? new Session(serverToClientKey, clientToServerKey, sendDirection: 1)
-            : new Session(clientToServerKey, serverToClientKey, sendDirection: 0);
+        if (_isServer && keys.ServerSalt.Length == 0) throw new ArgumentException("A server session needs salted keys.", nameof(keys));
+        _sessions[key] = new Session(keys, _isServer);
     }
+
+    /// <summary>Server: the salt mixed into the session with <paramref name="endPoint"/> (tests and diagnostics); null without one.</summary>
+    internal byte[]? SaltOf(IPEndPoint endPoint) =>
+        _sessions.TryGetValue(EndpointKey.From(endPoint), out var s) ? s.Salt : null;
+
+    /// <summary>Client: whether the session with <paramref name="endPoint"/> has the server's salt yet.</summary>
+    internal bool HasSalt(IPEndPoint endPoint) =>
+        _sessions.TryGetValue(EndpointKey.From(endPoint), out var s) && !s.AwaitingSalt;
 
     /// <summary>Lets the session with <paramref name="endPoint"/> finish its disconnect, then forgets it at <paramref name="at"/>.</summary>
     public void Linger(IPEndPoint endPoint, double at)
@@ -143,6 +167,21 @@ internal sealed class SecureLayer : PacketLayerBase
             if (session == null || length <= Overhead || !session.TryOpen(data, ref length)) Drop(ref length);
             return;
         }
+        if (data[0] == Wire.SaltMarker)
+        {
+            // [0xFE][salt][sealed packet]: only servers send it, only to a client with a session.
+            if (_isServer || session == null || length <= SaltPrefix + Overhead || data[SaltPrefix] != Marker)
+            {
+                Drop(ref length);
+                return;
+            }
+            Span<byte> salt = stackalloc byte[SessionKeys.SaltSize];
+            data.AsSpan(1, SessionKeys.SaltSize).CopyTo(salt);
+            length -= SaltPrefix;
+            Buffer.BlockCopy(data, SaltPrefix, data, 0, length);
+            if (!session.TryOpen(data, ref length, salt)) Drop(ref length);
+            return;
+        }
 
         var property = data[0] & 0x1F;
         if (_isServer)
@@ -167,9 +206,11 @@ internal sealed class SecureLayer : PacketLayerBase
         if (endPoint == null || length <= 0 || _sessions.Count == 0) return;
         if (!_sessions.TryGetValue(EndpointKey.From(endPoint), out var session)) return;
         if ((data[offset] & 0x1F) == ConnectRequest) return; // carries the sealed token
-        if (data.Length - offset < length + Overhead)
+        if (session.AwaitingSalt || data.Length - offset < length + ReservedOverhead)
         {
-            length = 0; // LiteNetLib always reserves the layer's overhead; never send a packet unsealed
+            // A client sends nothing sealed before it has the server's salt; and LiteNetLib always reserves the layer's
+            // overhead: never send a packet unsealed.
+            length = 0;
             return;
         }
         session.Seal(data, offset, ref length);
@@ -186,20 +227,39 @@ internal sealed class SecureLayer : PacketLayerBase
     {
         private const int Window = 256;
 
-        private readonly ChaCha20Poly1305 _send;
-        private readonly ChaCha20Poly1305 _receive;
+        private ChaCha20Poly1305? _send;
+        private ChaCha20Poly1305? _receive;
+        private readonly NetSessionKeys? _unsalted; // client: the keys waiting for the server's salt
+        private readonly byte[]? _salt;             // server: the salt to send until established
         private readonly uint _sendDirection;
         private readonly ulong[] _seen = new ulong[Window / 64];
         private ulong _nextSend;
         private ulong _highest;
         private bool _any;
 
-        public Session(byte[] sendKey, byte[] receiveKey, uint sendDirection)
+        public Session(NetSessionKeys keys, bool isServer)
         {
-            _send = new ChaCha20Poly1305(sendKey);
-            _receive = new ChaCha20Poly1305(receiveKey);
-            _sendDirection = sendDirection;
+            _sendDirection = isServer ? 1u : 0u;
+            if (isServer)
+            {
+                _salt = keys.SaltArray;
+                Use(keys);
+            }
+            else if (keys.ServerSalt.Length != 0) Use(keys);
+            else _unsalted = keys;
         }
+
+        private void Use(NetSessionKeys keys)
+        {
+            var server = _sendDirection == 1;
+            _send = new ChaCha20Poly1305(server ? keys.ServerToClientArray : keys.ClientToServerArray);
+            _receive = new ChaCha20Poly1305(server ? keys.ClientToServerArray : keys.ServerToClientArray);
+        }
+
+        public byte[]? Salt => _salt;
+
+        /// <summary>Client: the server's salt hasn't arrived, so nothing can be sealed or opened yet.</summary>
+        public bool AwaitingSalt => _send == null;
 
         /// <summary>Whether a sealed packet from the peer has verified.</summary>
         public bool Established;
@@ -210,7 +270,15 @@ internal sealed class SecureLayer : PacketLayerBase
         public void Seal(byte[] data, int offset, ref int length)
         {
             var n = length;
-            Buffer.BlockCopy(data, offset, data, offset + HeaderSize, n); // overlapping move is fine
+            // Server, until the client proves it has the salt: [0xFE][salt] before the sealed packet.
+            var prefix = _salt != null && !Established ? SaltPrefix : 0;
+            Buffer.BlockCopy(data, offset, data, offset + prefix + HeaderSize, n); // overlapping move is fine
+            if (prefix != 0)
+            {
+                data[offset] = Wire.SaltMarker;
+                _salt!.CopyTo(data, offset + 1);
+                offset += prefix;
+            }
             data[offset] = Marker;
             var seq = _nextSend++;
             BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(offset + 1, 8), seq);
@@ -218,12 +286,28 @@ internal sealed class SecureLayer : PacketLayerBase
             BinaryPrimitives.WriteUInt32LittleEndian(nonce, _sendDirection);
             BinaryPrimitives.WriteUInt64LittleEndian(nonce[4..], seq);
             var text = data.AsSpan(offset + HeaderSize, n);
-            _send.Encrypt(nonce, text, text, data.AsSpan(offset + HeaderSize + n, TagSize), AssociatedData);
-            length = n + Overhead;
+            _send!.Encrypt(nonce, text, text, data.AsSpan(offset + HeaderSize + n, TagSize), AssociatedData);
+            length = n + Overhead + prefix;
+        }
+
+        /// <summary>
+        /// Client, with the server's <paramref name="salt"/>: while waiting for it, derives the keys it gives and keeps
+        /// them only if the packet opens; once salted, the prefix is ignored.
+        /// </summary>
+        public bool TryOpen(byte[] data, ref int length, ReadOnlySpan<byte> salt)
+        {
+            if (!AwaitingSalt) return TryOpen(data, ref length);
+            Use(_unsalted!.WithServerSalt(salt));
+            if (TryOpen(data, ref length)) return true;
+            _send!.Dispose();
+            _receive!.Dispose();
+            _send = _receive = null; // a forged salt: keep waiting for the real one
+            return false;
         }
 
         public bool TryOpen(byte[] data, ref int length)
         {
+            if (_receive == null) return false; // waiting for the server's salt
             var seq = BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(1, 8));
             if (!Fresh(seq)) return false;
             var n = length - Overhead;
@@ -274,8 +358,8 @@ internal sealed class SecureLayer : PacketLayerBase
 
         public void Dispose()
         {
-            _send.Dispose();
-            _receive.Dispose();
+            _send?.Dispose();
+            _receive?.Dispose();
         }
     }
 }

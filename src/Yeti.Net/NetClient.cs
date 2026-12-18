@@ -79,6 +79,7 @@ public sealed class NetClient : NetEndpoint
     private int _pingsSent;
     private double _lastPongServerTime = -1;
     private double _lastPongReceivedAt;
+    private NetSessionKeys? _pendingKeys; // engine-sealed token session: the keys until the server's salt arrives
     private readonly ClientReplicator _replicator;
     private readonly List<GameSystem> _predictedSystems = new();
     private uint _lastAckSent;
@@ -322,7 +323,7 @@ public sealed class NetClient : NetEndpoint
     {
         if (!_started) return;
         var now = Now;
-        if (_transportConnected && _peer.IsValid && now >= _nextPingAt)
+        if (_transportConnected && _peer.IsValid && _pendingKeys == null && now >= _nextPingAt)
         {
             var w = BeginEngineMessage(Wire.Ping);
             w.Write(now);
@@ -432,6 +433,7 @@ public sealed class NetClient : NetEndpoint
         _net.Dispose();
         _seal?.Dispose();
         _seal = null;
+        _pendingKeys = null;
         State = NetClientState.Disconnected;
     }
 
@@ -444,6 +446,7 @@ public sealed class NetClient : NetEndpoint
         _transportConnected = false;
         _seal?.Dispose();
         _seal = null;
+        _pendingKeys = null;
 
         NetSessionKeys? keys = null;
         if (_token != null)
@@ -453,7 +456,8 @@ public sealed class NetClient : NetEndpoint
             keys = new NetSessionKeys(
                 SessionKeys.Derive(_token.ClientToServerKey, SessionKeys.ClientToServer, canonical),
                 SessionKeys.Derive(_token.ServerToClientKey, SessionKeys.ServerToClient, canonical));
-            if (!_net.SecuresSessions) _seal = new MessageSeal(keys, isServer: false);
+            // The engine seals this session: it opens with the server's salt, the first thing the server sends.
+            if (!_net.SecuresSessions) _pendingKeys = keys;
         }
         var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, ProtocolHash(), ProtocolCount);
         handshake.Write(SendBuffer, _token, _tokenServer);
@@ -525,6 +529,16 @@ public sealed class NetClient : NetEndpoint
     private void OnReceive(TransportPeer peer, ReadOnlySpan<byte> data)
     {
         if (peer != _peer || !peer.IsValid) return;
+        if (_pendingKeys != null)
+        {
+            // Nothing opens before the server's salt; anything else that arrives first is dropped.
+            if (data.Length == 1 + SessionKeys.SaltSize && data[0] == Wire.SaltMarker)
+            {
+                _seal = new MessageSeal(_pendingKeys.WithServerSalt(data[1..]), isServer: false);
+                _pendingKeys = null;
+            }
+            return;
+        }
         if (_seal != null)
         {
             if (!_seal.TryOpen(data, OpenBuffer)) return; // forged, tampered with or replayed
