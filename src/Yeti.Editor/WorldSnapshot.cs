@@ -168,12 +168,18 @@ internal sealed class WorldSnapshot
 internal static class EntityFields
 {
     private const int MaxDepth = 16;
+    // Process-wide caches, shared by every App's editor (several run at once in tests): guarded by Sync, which also
+    // keeps InProgress (the recursion state of one Has walk) to one walk at a time.
+    private static readonly object Sync = new();
     private static readonly Dictionary<Type, bool> HasCache = new();
     private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new();
     private static readonly Dictionary<Type, int> InProgress = new(); // types being examined -> their depth
 
     /// <summary>Whether a value of <paramref name="type"/> can contain an <see cref="Entity"/>.</summary>
-    public static bool Has(Type type) => Has(type, 0, out _);
+    public static bool Has(Type type)
+    {
+        lock (Sync) return Has(type, 0, out _);
+    }
 
     /// <summary>
     /// <paramref name="low"/> is the smallest depth of an in-progress type this answer assumed (a cycle back to it), or
@@ -216,9 +222,12 @@ internal static class EntityFields
 
     private static FieldInfo[] Fields(Type type)
     {
-        if (!FieldCache.TryGetValue(type, out var fields))
-            FieldCache[type] = fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        return fields;
+        lock (Sync)
+        {
+            if (!FieldCache.TryGetValue(type, out var fields))
+                FieldCache[type] = fields = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            return fields;
+        }
     }
 
     /// <summary>

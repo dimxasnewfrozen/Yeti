@@ -43,6 +43,9 @@
     <Project Path="tests/Yeti.Net.Tests/Yeti.Net.Tests.csproj" />
     <Project Path="tests/Yeti.Physics2D.Tests/Yeti.Physics2D.Tests.csproj" />
     <Project Path="tests/Yeti.Physics3D.Tests/Yeti.Physics3D.Tests.csproj" />
+    <Project Path="tests/Yeti.Stress.Components/Yeti.Stress.Components.csproj" />
+    <Project Path="tests/Yeti.Stress.Host/Yeti.Stress.Host.csproj" />
+    <Project Path="tests/Yeti.Stress.Tests/Yeti.Stress.Tests.csproj" />
     <Project Path="tests/Yeti.Tiled.Tests/Yeti.Tiled.Tests.csproj" />
     <Project Path="tests/Yeti.Tests/Yeti.Tests.csproj" />
   </Folder>

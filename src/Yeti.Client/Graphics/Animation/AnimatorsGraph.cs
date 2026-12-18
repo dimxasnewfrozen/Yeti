@@ -27,7 +27,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 public sealed partial class Animators : IGraphEventSink
 {
-    private static AnimationParameters s_noParameters;
+    private static readonly AnimationParameters s_noParameters;
     private readonly GraphRunner _runner = new();
     private readonly Dictionary<(int Graph, int Animations), GraphPlan> _plans = new();
     private readonly HashSet<string> _warned = [];

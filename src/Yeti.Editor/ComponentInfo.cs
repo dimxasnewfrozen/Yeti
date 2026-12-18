@@ -11,7 +11,9 @@ namespace Yeti.Editor;
 /// </summary>
 internal sealed class ComponentInfo
 {
-    private static readonly Dictionary<Type, ComponentInfo?> Cache = new();
+    // Process-wide and read on every inspector frame; concurrent because several Apps (tests, a host and a server) can
+    // ask at once. A race builds an info twice and keeps one.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, ComponentInfo?> Cache = new();
 
     private ComponentInfo(Type type, ComponentMeta meta)
     {
@@ -100,8 +102,7 @@ internal sealed class ComponentInfo
         try { meta = SceneSchema.ForType(type); }
         catch (InvalidOperationException) { meta = null; } // two types share a scene name: not editable
         info = meta == null ? null : new ComponentInfo(type, meta);
-        Cache[type] = info;
-        return info;
+        return Cache.GetOrAdd(type, info);
     }
 
     private static void BindComponent<T>(ComponentInfo info) where T : struct, IComponent

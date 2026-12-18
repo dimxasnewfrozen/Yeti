@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The multi-App stress scenario (Yeti.Stress.Tests): many Apps in parallel threads in one process. Its Main runs the
+    scenario in a fresh process, where every type, converter and schema is registered for the first time while the
+    Apps race for it, which a long-running test process can't reproduce. Not a test project; nothing ships it.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <ProjectReference Include="../Yeti.Stress.Components/Yeti.Stress.Components.csproj" />
+  </ItemGroup>
+</Project>

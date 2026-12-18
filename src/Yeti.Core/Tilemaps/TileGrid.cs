@@ -32,9 +32,22 @@ public sealed class TileGrid
 
     /// <summary>
     /// The most cells one grid may hold, when growing and when read from a scene (a guard against runaway painting
-    /// and corrupt files). Default 64 Mi cells (256 MiB of cells); a process-wide setting, change it before loading.
+    /// and corrupt files). Default 64 Mi cells (256 MiB of cells). A process-wide setting, shared by every App in the
+    /// process (a limit on file contents, like <c>SpriteClip.MaxNames</c>): set it once at startup, before loading.
+    /// Safe to read and write from any thread.
     /// </summary>
-    public static int MaxCells { get; set; } = 64 * 1024 * 1024;
+    /// <exception cref="ArgumentOutOfRangeException">Set below 1.</exception>
+    public static int MaxCells
+    {
+        get => Volatile.Read(ref _maxCells);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            Volatile.Write(ref _maxCells, value);
+        }
+    }
+
+    private static int _maxCells = 64 * 1024 * 1024;
 
     /// <summary>The least number of cells growth adds on a side (see the remarks). 16.</summary>
     public const int GrowthChunk = 16;

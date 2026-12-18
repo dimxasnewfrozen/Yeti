@@ -59,10 +59,13 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     internal static bool IsNullableString(FieldInfo? field)
     {
         if (field == null || field.FieldType != typeof(string)) return false;
-        if (NullableStrings.TryGetValue(field, out var nullable)) return nullable;
-        nullable = Nullability.Create(field).WriteState == NullabilityState.Nullable;
-        NullableStrings[field] = nullable;
-        return nullable;
+        lock (NullableStrings) // process-wide; NullabilityInfoContext isn't thread-safe either
+        {
+            if (NullableStrings.TryGetValue(field, out var nullable)) return nullable;
+            nullable = Nullability.Create(field).WriteState == NullabilityState.Nullable;
+            NullableStrings[field] = nullable;
+            return nullable;
+        }
     }
 
     /// <summary>The degree range of <paramref name="field"/> if it is listed in <see cref="DegreeFields"/> (cached per field).</summary>
