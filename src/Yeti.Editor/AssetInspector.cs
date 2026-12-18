@@ -180,6 +180,15 @@ internal sealed class AssetInspector
         ImGui.BeginDisabled(!_dataDirty);
         if (ImGui.Button("Revert")) RevertData();
         ImGui.EndDisabled();
+        if (_dataType == typeof(AnimationGraph))
+        {
+            ImGui.SameLine();
+            if (ImGui.Button("Open in Animation Graph"))
+            {
+                _state.ShowPanel(AnimationGraphPanel.WindowTitle);
+                _state.AnimationGraph?.Open(_path!);
+            }
+        }
         ImGui.Separator();
         var target = _dataBox ?? value.GetData();
         if (target == null) return;

@@ -71,8 +71,8 @@ internal sealed class UndoStack
     public void Execute(EditorCommand command)
     {
         command.Do(this);
-        ChangeCount++;
-        if (!Recording)
+        if (command.ChangesScene) ChangeCount++;
+        if (!Recording && !command.RecordWhilePlaying)
         {
             command.Discard();
             return;
@@ -114,7 +114,7 @@ internal sealed class UndoStack
         var command = _done[^1];
         _done.RemoveAt(_done.Count - 1);
         command.Undo(this);
-        ChangeCount++;
+        if (command.ChangesScene) ChangeCount++;
         _undone.Add(command);
         _open = false;
         Restored?.Invoke();
@@ -127,7 +127,7 @@ internal sealed class UndoStack
         var command = _undone[^1];
         _undone.RemoveAt(_undone.Count - 1);
         command.Do(this);
-        ChangeCount++;
+        if (command.ChangesScene) ChangeCount++;
         _done.Add(command);
         _open = false;
         Restored?.Invoke();
@@ -166,6 +166,18 @@ internal abstract class EditorCommand
 {
     /// <summary>Commands with equal keys merge while the edit is open (null: never).</summary>
     public virtual object? MergeKey => null;
+
+    /// <summary>
+    /// Whether it changes the open scene (counted by <see cref="UndoStack.ChangeCount"/>, so the scene shows unsaved).
+    /// False for edits of other files, such as an animation graph asset, which track their own unsaved state.
+    /// </summary>
+    public virtual bool ChangesScene => true;
+
+    /// <summary>
+    /// Whether it is recorded while the game plays (<see cref="UndoStack.Recording"/> off). Asset edits are: Stop
+    /// doesn't throw them away, unlike world edits.
+    /// </summary>
+    public virtual bool RecordWhilePlaying => false;
 
     public abstract void Do(UndoStack stack);
     public abstract void Undo(UndoStack stack);

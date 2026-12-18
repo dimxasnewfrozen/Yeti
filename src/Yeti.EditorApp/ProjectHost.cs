@@ -452,6 +452,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (_options.Smoke is { } s) args.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
         if (_pendingSmokeSession != null) args.Add("--smoke-reload-check");
         if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
+        if (_gameplaySmokeReload) args.Add("--smoke-gameplay-check");
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
     }
@@ -555,11 +556,13 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         {
             case 0 when t >= after:
                 _smokeStage = 1;
-                _window.Screenshot(_options.SmokeReloadCheck ? "yeti-editor-reload.png" : "yeti-editor-project.png");
+                _window.Screenshot(_options.SmokeReloadCheck ? "yeti-editor-reload.png" : _options.SmokeGameplayCheck ? "yeti-editor-gameplay.png" : "yeti-editor-project.png");
                 break;
             case 1:
                 _smokeStage = 2;
                 if (_options.SmokeReloadCheck) SmokeReloadCheck();
+                else if (_options.SmokeGameplayCheck) _smokeStage = 20;
+                else if (_options.SmokeGameplay) SmokeGameplayEdit();
                 else if (_options.SmokeAuthoringReload)
                 {
                     _authoringStep = AfterReloadStep;
@@ -600,6 +603,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 10:
                 SmokeAuthoringStep();
+                break;
+            case 20:
+                SmokeGameplayStep();
                 break;
         }
     }

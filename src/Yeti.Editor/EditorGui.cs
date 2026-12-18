@@ -372,6 +372,179 @@ public sealed class EditorGui
     /// <summary>Whether a text box has keyboard focus (so single-key shortcuts should be ignored).</summary>
     public bool WantsTextInput => ImGui.GetIO().WantTextInput;
 
+    // ---------------------------------------------------------------- child regions, popups, progress
+
+    /// <summary>
+    /// Begins a scrolling region inside the current window (pair with <see cref="EndChild"/>, always). Sizes are pixels
+    /// at 100% (× <see cref="UiScale"/>): 0 fills the remaining space on that axis, a negative value leaves that much room.
+    /// Returns false while it is clipped away: skip its contents then.
+    /// </summary>
+    public bool BeginChild(string id, Vector2 size, bool border = false) =>
+        ImGui.BeginChild(id, size * UiScaling.Current, border ? ImGuiChildFlags.Borders : ImGuiChildFlags.None);
+
+    /// <summary>Ends a <see cref="BeginChild"/>.</summary>
+    public void EndChild() => ImGui.EndChild();
+
+    /// <summary>Opens the popup <paramref name="id"/> (drawn by <see cref="BeginPopup"/> in the same window, this frame or later).</summary>
+    public void OpenPopup(string id) => ImGui.OpenPopup(id);
+
+    /// <summary>Begins the popup <paramref name="id"/> while it is open; when it returns true, draw it and call <see cref="EndPopup"/>.</summary>
+    public bool BeginPopup(string id) => ImGui.BeginPopup(id);
+
+    /// <summary>Ends a <see cref="BeginPopup"/> that returned true.</summary>
+    public void EndPopup() => ImGui.EndPopup();
+
+    /// <summary>Closes the popup being drawn.</summary>
+    public void CloseCurrentPopup() => ImGui.CloseCurrentPopup();
+
+    /// <summary>A menu (or popup) item; true on the frame it is clicked.</summary>
+    public bool MenuItem(string label, bool enabled = true, bool selected = false) => ImGui.MenuItem(label, "", selected, enabled);
+
+    /// <summary>A submenu inside a popup or menu; when it returns true, draw its items and call <see cref="EndMenu"/>.</summary>
+    public bool BeginMenu(string label, bool enabled = true) => ImGui.BeginMenu(label, enabled);
+
+    /// <summary>Ends a <see cref="BeginMenu"/> that returned true.</summary>
+    public void EndMenu() => ImGui.EndMenu();
+
+    /// <summary>A progress bar for <paramref name="fraction"/> (0..1) with optional text on it; width as <see cref="SetNextWidth"/> (-1 fills).</summary>
+    public void ProgressBar(float fraction, string? overlay = null, float width = -1f) =>
+        ImGui.ProgressBar(Math.Clamp(float.IsFinite(fraction) ? fraction : 0f, 0f, 1f),
+            new Vector2(width < 0 ? width : width * UiScaling.Current, 0), overlay ?? "");
+
+    /// <summary>A float slider from <paramref name="min"/> to <paramref name="max"/>; Ctrl+click types a value.</summary>
+    public bool SliderField(string label, ref float value, float min, float max) => ImGui.SliderFloat(label, ref value, min, max);
+
+    /// <summary>Whether the current window (or one of its child regions) has keyboard focus.</summary>
+    public bool IsWindowFocused => ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows);
+
+    /// <summary>
+    /// Whether the previous widget (a text box) lost focus this frame after its value changed: commit a rename then,
+    /// rather than on every keystroke.
+    /// </summary>
+    public bool IsItemDeactivatedAfterEdit => ImGui.IsItemDeactivatedAfterEdit();
+
+    /// <summary>Whether the previous widget is being held (a drag handle while it is dragged).</summary>
+    public bool IsItemActive => ImGui.IsItemActive();
+
+    /// <summary>Whether the previous widget was clicked with <paramref name="button"/> this frame.</summary>
+    public bool IsItemClicked(EditorMouseButton button = EditorMouseButton.Left) => ImGui.IsItemClicked((ImGuiMouseButton)button);
+
+    /// <summary>Whether <paramref name="button"/> went down this frame (anywhere; combine with <see cref="CanvasHovered"/>).</summary>
+    public bool IsMouseClicked(EditorMouseButton button = EditorMouseButton.Left) => ImGui.IsMouseClicked((ImGuiMouseButton)button);
+
+    /// <summary>Whether <paramref name="button"/> was double-clicked this frame.</summary>
+    public bool IsMouseDoubleClicked(EditorMouseButton button = EditorMouseButton.Left) => ImGui.IsMouseDoubleClicked((ImGuiMouseButton)button);
+
+    /// <summary>Whether <paramref name="button"/> is held.</summary>
+    public bool IsMouseDown(EditorMouseButton button = EditorMouseButton.Left) => ImGui.IsMouseDown((ImGuiMouseButton)button);
+
+    /// <summary>The mouse wheel's movement this frame (positive: away from the user).</summary>
+    public float MouseWheel => ImGui.GetIO().MouseWheel;
+
+    /// <summary>How far the mouse moved since the last frame, in screen pixels.</summary>
+    public Vector2 MouseDelta => ImGui.GetIO().MouseDelta;
+
+    /// <summary>Whether any widget is hovered (so a click on empty space can be told apart).</summary>
+    public bool IsAnyItemHovered => ImGui.IsAnyItemHovered();
+
+    /// <summary>The size of <paramref name="text"/> in pixels with the current font.</summary>
+    public Vector2 TextSize(string text) => ImGui.CalcTextSize(text);
+
+    // ---------------------------------------------------------------- canvases (node editors, plots)
+
+    private Vector2 _canvasOrigin, _canvasSize;
+
+    /// <summary>
+    /// Begins a canvas: a child region of <paramref name="size"/> (as <see cref="BeginChild"/>: pixels at 100%, 0 fills,
+    /// negative leaves room) filled with <paramref name="background"/>, for node graphs and plots drawn with the
+    /// <c>Canvas*</c> methods in canvas pixels (0,0 is its top-left corner) and made interactive with
+    /// <see cref="CanvasHandle"/>. Always pair with <see cref="EndCanvas"/>. Canvases don't nest.
+    /// </summary>
+    public void BeginCanvas(string id, Vector2 size, Color background)
+    {
+        ImGui.BeginChild(id, size * UiScaling.Current, ImGuiChildFlags.Borders,
+            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoMove);
+        _canvasOrigin = ImGui.GetCursorScreenPos();
+        _canvasSize = Vector2.Max(ImGui.GetContentRegionAvail(), Vector2.One);
+        ImGui.GetWindowDrawList().AddRectFilled(_canvasOrigin, _canvasOrigin + _canvasSize, ToU32(background));
+    }
+
+    /// <summary>Ends a <see cref="BeginCanvas"/>.</summary>
+    public void EndCanvas() => ImGui.EndChild();
+
+    /// <summary>The current canvas' size in pixels.</summary>
+    public Vector2 CanvasSize => _canvasSize;
+
+    /// <summary>The current canvas' top-left corner in screen pixels.</summary>
+    public Vector2 CanvasOrigin => _canvasOrigin;
+
+    /// <summary>The mouse in the current canvas' pixels.</summary>
+    public Vector2 CanvasMouse => ImGui.GetIO().MousePos - _canvasOrigin;
+
+    /// <summary>Whether the mouse is over the current canvas (not over another window or an open popup).</summary>
+    public bool CanvasHovered
+    {
+        get
+        {
+            if (!ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem)) return false;
+            var m = CanvasMouse;
+            return m.X >= 0 && m.Y >= 0 && m.X < _canvasSize.X && m.Y < _canvasSize.Y;
+        }
+    }
+
+    /// <summary>
+    /// An invisible button over a canvas rectangle (canvas pixels): a node to click, drag or right-click. True on the
+    /// frame it is clicked; use <see cref="IsItemActive"/> and <see cref="MouseDelta"/> to drag it, and
+    /// <see cref="IsItemClicked"/> for other buttons. <paramref name="id"/> must be unique in the canvas (see <see cref="PushId(int)"/>).
+    /// </summary>
+    public bool CanvasHandle(string id, Vector2 min, Vector2 max)
+    {
+        ImGui.SetCursorScreenPos(_canvasOrigin + min);
+        return ImGui.InvisibleButton(id, Vector2.Max(max - min, Vector2.One),
+            ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight);
+    }
+
+    /// <summary>A line in canvas pixels; <paramref name="thickness"/> × <see cref="UiScale"/>.</summary>
+    public void CanvasLine(Vector2 from, Vector2 to, Color color, float thickness = 1f) =>
+        ImGui.GetWindowDrawList().AddLine(_canvasOrigin + from, _canvasOrigin + to, ToU32(color), thickness * UiScaling.Current);
+
+    /// <summary>A rectangle outline in canvas pixels, with rounded corners of <paramref name="rounding"/> pixels.</summary>
+    public void CanvasRect(Vector2 min, Vector2 max, Color color, float thickness = 1f, float rounding = 0f) =>
+        ImGui.GetWindowDrawList().AddRect(_canvasOrigin + min, _canvasOrigin + max, ToU32(color), rounding, ImDrawFlags.None, thickness * UiScaling.Current);
+
+    /// <summary>A filled rectangle in canvas pixels, with rounded corners of <paramref name="rounding"/> pixels.</summary>
+    public void CanvasRectFilled(Vector2 min, Vector2 max, Color color, float rounding = 0f) =>
+        ImGui.GetWindowDrawList().AddRectFilled(_canvasOrigin + min, _canvasOrigin + max, ToU32(color), rounding);
+
+    /// <summary>A circle outline in canvas pixels.</summary>
+    public void CanvasCircle(Vector2 center, float radius, Color color, float thickness = 1f) =>
+        ImGui.GetWindowDrawList().AddCircle(_canvasOrigin + center, radius, ToU32(color), 0, thickness * UiScaling.Current);
+
+    /// <summary>A filled circle in canvas pixels.</summary>
+    public void CanvasCircleFilled(Vector2 center, float radius, Color color) =>
+        ImGui.GetWindowDrawList().AddCircleFilled(_canvasOrigin + center, radius, ToU32(color));
+
+    /// <summary>A filled triangle in canvas pixels (an arrowhead).</summary>
+    public void CanvasTriangleFilled(Vector2 a, Vector2 b, Vector2 c, Color color) =>
+        ImGui.GetWindowDrawList().AddTriangleFilled(_canvasOrigin + a, _canvasOrigin + b, _canvasOrigin + c, ToU32(color));
+
+    /// <summary>Text in canvas pixels (its top-left corner).</summary>
+    public void CanvasText(Vector2 at, Color color, string text) =>
+        ImGui.GetWindowDrawList().AddText(_canvasOrigin + at, ToU32(color), text);
+
     /// <summary>A colour in the UI library's packed form (ABGR bytes).</summary>
     internal static uint ToU32(Color c) => ((uint)c.A << 24) | ((uint)c.B << 16) | ((uint)c.G << 8) | c.R;
+}
+
+/// <summary>A mouse button, for <see cref="EditorGui"/>'s mouse queries.</summary>
+public enum EditorMouseButton
+{
+    /// <summary>The left (primary) button.</summary>
+    Left,
+
+    /// <summary>The right (secondary) button.</summary>
+    Right,
+
+    /// <summary>The middle button (the wheel).</summary>
+    Middle,
 }

@@ -103,6 +103,14 @@ internal sealed partial class EditorUi : IImGuiLayer
         _sceneSettings = new SceneSettingsPanel(app);
         extensions.Panels.Insert(0, new EditorExtensions.PanelEntry(_sceneSettings, EditorDock.Right) { Open = true });
         RenderingInspectors.Register(extensions); // MaterialUniforms drawer, surface shader fields, Lighting panel
+        AnimationParametersUi.Register(extensions); // AnimationParameters as a compact list
+        state.AnimationGraph = new AnimationGraphPanel(app);
+        extensions.AddPanel(state.AnimationGraph, EditorDock.Floating, open: false);
+        if (state.Navigation is { } nav)
+        {
+            extensions.AddPanel(nav, EditorDock.Right, open: false);
+            extensions.AddUpdate(nav.Update);
+        }
         _assets = new AssetBrowser(app, state, OpenScene, _prefs);
         _camera = new EditorCamera(app, config);
         _picking = new Picking(app);
@@ -513,11 +521,18 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (ImGui.MenuItem("Zoom Out", _zoomOutKeys, false, zoom > EditorPreferences.MinZoom)) SetZoom(zoom - EditorPreferences.ZoomStep);
         if (ImGui.MenuItem("Reset Zoom", _zoomResetKeys, false, zoom != 1f)) SetZoom(1f);
         ImGui.Separator();
-        if (_state.Joints != null && ImGui.BeginMenu("Physics"))
+        if ((_state.Joints != null || _state.Controllers != null) && ImGui.BeginMenu("Physics"))
         {
             var joints = _state.ShowJoints;
-            if (ImGui.MenuItem("Joints", "", ref joints)) _state.ShowJoints = joints;
+            if (_state.Joints != null && ImGui.MenuItem("Joints", "", ref joints)) _state.ShowJoints = joints;
+            var controllers = _state.ShowControllers;
+            if (_state.Controllers != null && ImGui.MenuItem("Controllers", "", ref controllers)) _state.ShowControllers = controllers;
             ImGui.EndMenu();
+        }
+        if (_state.Navigation is { } nav)
+        {
+            var show = nav.Show;
+            if (ImGui.MenuItem("Navigation", "", ref show)) nav.Show = show;
         }
         if (_zoomLabelScale != UiScaling.Current) // rebuilt only when the scale changes
         {
@@ -562,6 +577,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         {
             var p = panels[i];
             if (!p.Open) continue;
+            if (p.Dock == EditorDock.Floating) ImGui.SetNextWindowSize(new Vector2(960, 560) * UiScaling.Current, ImGuiCond.FirstUseEver);
             if (ImGui.Begin(p.Panel.Title, ref p.Open)) p.Panel.Draw(_context);
             ImGui.End();
         }

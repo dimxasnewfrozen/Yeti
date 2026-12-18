@@ -20,6 +20,8 @@
     <ProjectReference Include="../Yeti.Physics3D/Yeti.Physics3D.csproj" />
     <ProjectReference Include="../Yeti.Net/Yeti.Net.csproj" />
     <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
+    <ProjectReference Include="../Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
     <!-- The hub and the app chrome are drawn with Dear ImGui, like Yeti.Editor (a tool, so allowed; never in a public API). -->
     <PackageReference Include="ImGui.NET" />
   </ItemGroup>

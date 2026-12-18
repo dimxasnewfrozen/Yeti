@@ -23,6 +23,9 @@ using Yeti.EditorApp;
 //                                     linked prefab + refresh + Make Local, data asset, rename, keep changes, unsaved prompt)
 //   --smoke-multiplayer <clients>     after the project screenshot: Run Server + N Clients, wait for them to connect, stop
 //   --smoke-publish <rid>             after the project screenshot: Game > Publish for one RID (asset pack, server), check dist/
+//   --smoke-gameplay                  after the project screenshot: make the project use Physics3D and Yeti.Navigation,
+//                                     Rebuild & Reload, bake the navmesh, show it and the Animation Graph panel
+//                                     (yeti-editor-navmesh.png, yeti-editor-animgraph.png), restore the project files
 //   --smoke-new <template>            in the hub: create SmokeNew<n> from yeti-2d/3d/net in the working folder, then open it
 try
 {
@@ -52,7 +55,7 @@ namespace Yeti.EditorApp
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
         public string? Error;
         public double? Smoke;
-        public bool SmokeReload, SmokeReloadCheck, SmokeReloadFail, SmokeAuthoring, SmokeAuthoringReload, SmokeClose;
+        public bool SmokeReload, SmokeReloadCheck, SmokeReloadFail, SmokeAuthoring, SmokeAuthoringReload, SmokeClose, SmokeGameplay, SmokeGameplayCheck;
         public int SmokeMultiplayer;
         public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
@@ -84,6 +87,8 @@ namespace Yeti.EditorApp
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-publish": o.SmokePublish = Next(); break;
                     case "--smoke-new": o.SmokeNew = Next(); break;
+                    case "--smoke-gameplay": o.SmokeGameplay = true; break;
+                    case "--smoke-gameplay-check": o.SmokeGameplayCheck = true; break;
                     default:
                         if (a.StartsWith('-')) throw new ArgumentException($"unknown option {a}. Usage: YetiEditor [project folder or yeti.project.json]");
                         o.Open = a;
@@ -101,6 +106,7 @@ namespace Yeti.EditorApp
             if (SmokeReload) list.Add("--smoke-reload");
             if (SmokeReloadFail) list.Add("--smoke-reload-fail");
             if (SmokeClose) list.Add("--smoke-close");
+            if (SmokeGameplay) list.Add("--smoke-gameplay");
             if (SmokeAuthoring) list.Add("--smoke-authoring");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
             if (SmokePublish != null) list.AddRange(["--smoke-publish", SmokePublish]);

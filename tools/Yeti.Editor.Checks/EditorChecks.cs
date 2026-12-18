@@ -14,7 +14,7 @@ namespace Yeti.Editor.Checks;
 /// <c>InternalsVisibleTo</c>) from an <see cref="EditorExtensions.AddUpdate"/> hook, one step per frame, log what
 /// happened, and exit the app. Each assertion logs <c>PASS</c> or <c>FAIL</c>; a failure sets the exit code to 1. See README.md.
 /// </summary>
-internal sealed class EditorChecks(App app, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest, double timeout = 120)
+internal sealed partial class EditorChecks(App app, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest, double timeout = 120)
 {
     private readonly App _app = app;
     private readonly ILogger _log = app.CreateLogger<EditorChecks>();
@@ -100,6 +100,7 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
         if (leveltest) RunLevelTest();
         if (m8test) RunM8Test();
         if (reftest) RunRefTest();
+        if (M17) RunM17Test();
     }
 
 

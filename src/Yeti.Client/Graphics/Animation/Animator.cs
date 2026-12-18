@@ -438,6 +438,10 @@ public sealed partial class Animators
         return -1;
     }
 
+    /// <summary>The parent of bone <paramref name="index"/>, or -1 for a root or an unknown bone (the editor's bone tree).</summary>
+    internal int BoneParent(Entity entity, int index) =>
+        TryGetInstance(entity, out var instance) && (uint)index < (uint)instance.Parents.Length ? instance.Parents[index] : -1;
+
     /// <summary>The name of bone <paramref name="index"/>, or null.</summary>
     public string? BoneName(Entity entity, int index) =>
         TryGetInstance(entity, out var instance) && (uint)index < (uint)instance.BoneNames.Length ? instance.BoneNames[index] : null;
