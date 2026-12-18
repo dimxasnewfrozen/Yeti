@@ -70,4 +70,38 @@ public class JointDebugDrawTests
         var quarter = JointDebugDraw.Around(hinge, MathF.PI / 2);
         Assert.True(Vector3.Distance(-Vector3.UnitZ, quarter) < 1e-5f, quarter.ToString());
     }
+
+    /// <summary>
+    /// The compiled binder copies fields by name and skips any it can't find, so a renamed physics field would silently
+    /// draw zeros. Every field the editor reads must exist on the physics shape with the same type, and every
+    /// <see cref="JointKind"/> the drawer handles must be a joint type name of one of the physics enums.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(JointLines2D), typeof(JointDebugShape2D))]
+    [InlineData(typeof(JointLines3D), typeof(Yeti.Physics3D.JointDebugShape3D))]
+    public void Every_field_the_binder_reads_exists_on_the_physics_shape(Type lines, Type shape)
+    {
+        var flags = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+        var read = lines.GetFields(flags);
+        Assert.True(read.Length > 5);
+        foreach (var field in read)
+        {
+            if (field.Name == nameof(JointLines2D.Kind))
+            {
+                Assert.True(shape.GetField("Type", flags) is { FieldType.IsEnum: true }, $"{shape.Name}.Type (the joint type enum) is missing");
+                continue;
+            }
+            var source = shape.GetField(field.Name, flags);
+            Assert.True(source != null, $"{shape.Name}.{field.Name} is missing: the editor reads it");
+            Assert.Equal(field.FieldType, source!.FieldType);
+        }
+    }
+
+    [Fact]
+    public void Every_joint_kind_the_drawer_handles_is_a_physics_joint_type()
+    {
+        var names = Enum.GetNames<JointType2D>().Concat(Enum.GetNames<Yeti.Physics3D.JointType3D>()).ToHashSet();
+        foreach (var kind in Enum.GetValues<JointKind>())
+            if (kind != JointKind.Other) Assert.True(names.Contains(kind.ToString()), $"No physics joint type is named {kind}");
+    }
 }

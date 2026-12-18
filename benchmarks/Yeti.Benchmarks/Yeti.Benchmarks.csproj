@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
     <PackageReference Include="BenchmarkDotNet" />
   </ItemGroup>
 </Project>
