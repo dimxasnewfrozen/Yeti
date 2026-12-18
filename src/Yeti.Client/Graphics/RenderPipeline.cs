@@ -155,7 +155,8 @@ internal abstract class RenderableKind<TPayload> : RenderableKind
 /// <see cref="PostProcessor"/> then resolves into the camera's output.
 /// </remarks>
 internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D? renderer3D,
-    Window window, WindowConfig config, RenderTargets targets, PostProcessor post, RenderPipeline pipeline) : GameSystem
+    Window window, WindowConfig config, RenderTargets targets, PostProcessor post, RenderPipeline pipeline,
+    RenderProfiler? profiling = null) : GameSystem
 {
     private readonly RenderQueue _queue = new();
     private RenderItem[] _visible = new RenderItem[256];
@@ -193,6 +194,19 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     protected override void OnUpdate()
     {
         renderer3D?.Shader.Stats.Reset();
+        profiling?.BeginFrame(); // M18 phase B: pass timings while the frame profiler is on
+        try
+        {
+            RenderCameras();
+        }
+        finally
+        {
+            profiling?.EndFrame();
+        }
+    }
+
+    private void RenderCameras()
+    {
         SyncCustomKinds();
         _queue.Clear();
         foreach (var kind in _kinds)
@@ -215,7 +229,9 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                     renderer3D.Gather();
                     gathered3D = true;
                 }
+                profiling?.Begin(RenderPassTiming.Shadows);
                 renderer3D.RenderShadows(view); // its own framebuffer: before any surface is bound
+                profiling?.End(RenderPassTiming.Shadows);
             }
 
             // The output: the window, or the camera's target (cleared on its first use this frame).
@@ -252,7 +268,9 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             {
                 DrawAny(view, scene);
                 ScreenStage(RenderStage.BeforePostProcess, view, scene);
+                profiling?.Begin(RenderPassTiming.Post);
                 post.End(settings, output, target, view);
+                profiling?.End(RenderPassTiming.Post);
                 if (pipeline.HasPasses(RenderStage.AfterPostProcess))
                 {
                     if (output.Offscreen) output.Begin(target);
@@ -271,8 +289,10 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
 
     private void DrawAny(in CameraView view, in RenderSurface surface)
     {
+        profiling?.Begin(RenderPassTiming.Scene);
         if (view.Is3D) renderer3D!.DrawView(view, surface, draw);
         else DrawView(view, surface);
+        profiling?.End(RenderPassTiming.Scene);
     }
 
     /// <summary>Runs the game's hooks for a screen-space stage, clipped to the camera's viewport.</summary>

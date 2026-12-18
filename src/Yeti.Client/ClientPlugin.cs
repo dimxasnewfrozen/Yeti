@@ -86,6 +86,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         kinds3D.Add(terrains);
         kinds3D.Add(new LodRendererKind()); // M18
         kinds3D.Add(new ScatterKind()); // M18
+        // M18 phase B: camera rigs, shake and occluder fades (PostUpdate, right after propagation), and trails.
+        var rigs = app.Resources.Insert(new CameraRigs());
+        var occluders = app.Resources.Insert(new CameraOccluders());
+        app.AddSystem(Phase.PostUpdate, new CameraRigSystem(rigs, occluders), SystemOrder.Engine + 50);
+        app.AddSystem(Phase.PostUpdate, new CameraShakeSystem(), SystemOrder.Engine + 60);
+        app.AddSystem(Phase.PostUpdate, new CameraOccluderSystem(occluders, meshes, models), SystemOrder.Engine + 70);
+        var trails = app.Resources.Insert(new Trails());
+        var trailKind = new TrailKind3D();
+        kinds3D.Add(trailKind);
+        app.AddSystem(Phase.PostUpdate, new TrailSystem(trails), SystemOrder.Late + 10); // after animation posing and IK (Late)
         Particles? particles = null;
         ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
@@ -94,6 +104,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             var particleRenderer = new ParticleRenderer();
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
+            kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced
             // M9 (D-031): particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
         }
@@ -102,6 +113,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if ((features & ClientFeatures.Animation) != 0)
         {
             animators = app.Resources.Insert(new Animators(models));
+            trails.Animators = animators; // Trail.Bone
             var skinLog = app.CreateLogger<Animators>();
             animators.Gpu = new GpuSkinning(lit) // D-056: skinning in the vertex shader, CPU as the fallback
             {
@@ -114,6 +126,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
+        trailKind.Lights = renderer3D;
+        var renderProfiler = new RenderProfiler(app.Profiler);
         // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
         var decals = app.Resources.Insert(new Decals());
         var sky = new SkyRenderer(textures);
@@ -132,7 +146,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             post.Load(a.Log);
             sky.Load(a.Log);
             decalRenderer.Attach(a, a.Log);
-            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline), SystemOrder.Final);
+            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
         // After the startup callback above: UI draws after Draw.Screen, below editor overlays.
@@ -143,6 +157,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.OnShutdown(_ =>
         {
             terrains.Shutdown();
+            renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
             impostors.Renderer?.Unload(); // M18
             animators?.UnloadAll(); // before models: instances share their data

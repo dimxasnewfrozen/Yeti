@@ -338,6 +338,76 @@ new ParticleEmitter
 
 The lighting is computed on the CPU and baked into the particle colour. So lit particles have no shadows, are clamped to full brightness, and don't trigger bloom. 2D particles ignore the setting.
 
+## Mesh particles
+
+Set `ParticleEmitter.Mesh` and each particle becomes a copy of that mesh: rock debris, leaves, shell casings.
+
+```csharp
+var debris = new ParticleEmitter
+{
+    Rate = 0,
+    Loop = false,
+    Bursts = ParticleBursts.One(new ParticleBurst(0f, 24)),
+    Shape = ParticleShape.Sphere,
+    Radius = 0.3f,
+    Speed = new ParticleRange(3f, 7f),
+    Gravity = new Vector3(0, -9.8f, 0),
+    Size = new ParticleRange(0.08f, 0.2f),
+    AngularVelocity = new ParticleRange(-360f, 360f),
+    Mesh = rock,
+    MeshMaterial = stone,
+    MeshCastShadows = true,
+};
+```
+
+- **Scale and spin.** Each particle is the mesh scaled by its size and spun by `Rotation` and `AngularVelocity` around its own random axis.
+- **Colour.** It's tinted by `MeshMaterial.Albedo` × `Tint` × `ColorOverLifetime`.
+- **Lighting.** It's lit by the lit shader like any surface, and receives shadows. It casts them if you set `MeshCastShadows` (off by default, because many small casters cost shadow-map time).
+- **Drawing.** Each emitter is one instanced draw call ([Instancing](#instancing)). An opaque material draws in the opaque pass; an albedo alpha below 255 puts the particles in the transparent pass, faded by `AlphaOverLifetime`.
+- **Ignored settings.** The billboard settings (`Texture`, `Look`, `Blend`, `Lighting`, sprite sheets) don't apply.
+
+## Trails
+
+A `Trail` draws a ribbon behind a moving point: a sword swing, a projectile streak, a magic wisp. It samples the point as it moves, keeps each sample for `Lifetime` seconds (0.4 by default), and adds a new one once the point has moved `MinVertexDistance` (0.05 m). The newest end is always drawn at the current position, so the ribbon never lags behind.
+
+```csharp
+world.CreateEntity(new Transform3D(), new Trail
+{
+    Width = 0.15f,
+    Lifetime = 0.3f,
+    WidthOverLength = ParticleCurve.Linear(1f, 0f),
+    Texture = default,
+    TextureMode = TrailTextureMode.Tile,
+    TileLength = 0.5f,
+});
+```
+
+- **What it follows.** By default, its own entity. Set `Source` to follow another entity, and `Bone` to follow a bone of that entity's `Animator`. Bones are sampled after animation and IK, where they're drawn. `Offset` is the point in that space.
+- **Sword trails.** `Alignment = TrailAlignment.Local` spans the ribbon from the point to `Offset + Edge`, so it sweeps a blade's surface. `Trail.Blade` sets that up:
+
+```csharp
+world.CreateEntity(Trail.Blade(hero, "Hand.R", hilt: new Vector3(0, 0.1f, 0), blade: new Vector3(0, 0.9f, 0)) with
+{
+    ColorOverLength = ColorGradient.Linear(new Color(200, 230, 255, 220), new Color(80, 140, 255, 0)),
+});
+```
+
+  The offsets are in the bone's own space, which carries the model's import scale.
+- **Looks.** `Width` × `WidthOverLength` and `Tint` × `ColorOverLength` run from the head (0) to the tail (1), by each point's age, so the tail thins and fades as it dies. The texture's u runs along the trail (`Stretch` once, or `Tile` every `TileLength` meters) and v across it.
+- **Blending and lighting.** `Blend` is `Additive` by default (glows; on a bright background prefer `Alpha`). `Lighting` takes the particles' `Lit` and `Fog` flags, with the same CPU shading and no shadows.
+- **Control.** `Emitting = false` lets the trail die out (a sword between swings). `Trails.Clear(entity)` empties it at once (a teleport).
+- **Memory.** Point buffers are pooled per entity and reused when a trail goes away. Sampling and drawing allocate nothing once a buffer has reached `MaxPoints` (64).
+
+## Camera occluder fade
+
+Objects with a `CameraOccluder` dither out when they come between a camera rig and its target, or are cut away while the target is inside an `OccluderVolume`. [Cameras](cameras.md#occluders-fade-and-cutaway) covers the setup. The renderer side:
+
+- The built-in lit shader has a `uniform float occluderFade` (the fraction of pixels dropped, 0 for none) and discards with the same 4×4 ordered dither as the LOD crossfade. There's no transparency pass and no sorting, and depth stays correct.
+- Instanced mesh renderers: a faded renderer carries its fade in its batch key, so it draws in its own batch with the uniform set. The others keep batching.
+- LOD renderers: the fade folds into the per-instance crossfade code, so they keep their single instanced draw.
+- Model renderers (not skinned) set the uniform per mesh. Skinned models, terrains, impostor-only scatter instances and custom surface shaders that don't declare `occluderFade` draw unfaded.
+- Shadow passes ignore the fade (unless `CastShadowsWhenHidden` is off and the object is fully hidden).
+
 ## What's not there yet
 
 - No lightmaps, global illumination, reflection probes or screen-space reflections. SSAO is there ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
@@ -345,11 +415,11 @@ The lighting is computed on the CPU and baked into the particle colour. So lit p
 - Terrains have their own level of detail ([Terrain](terrain.md)). Mesh LOD, impostors, alpha cutout and scatter sets are in [Large scenes](large-scenes.md).
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
-- Particles don't cast or receive shadows, and lit particles can't bloom.
+- Billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
 - The renderer targets OpenGL 3.3 through raylib. There's no Vulkan, Direct3D or Metal backend.
 
 ## See also
 
-- [Your first 3D scene](first-3d-scene.md) and [Animation](animation.md).
+- [Your first 3D scene](first-3d-scene.md), [Animation](animation.md) and [Cameras](cameras.md).
 - [Extending Yeti](extending-yeti.md#custom-rendering): your own renderables and render passes.
 - API: [Lighting](xref:Yeti.Graphics.Lighting), [ShadowSettings](xref:Yeti.Graphics.ShadowSettings), [Instancing](xref:Yeti.Graphics.Instancing), [MeshInstances](xref:Yeti.Graphics.MeshInstances), [RenderStats](xref:Yeti.Graphics.RenderStats), [Shaders](xref:Yeti.Graphics.Shaders), [RenderTargets](xref:Yeti.Graphics.RenderTargets), [PostEffect](xref:Yeti.Graphics.PostEffect).

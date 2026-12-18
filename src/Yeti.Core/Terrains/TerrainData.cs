@@ -278,6 +278,50 @@ public sealed class TerrainData
 
     internal int SplatIndex(int x, int z, int layer) => (layer >> 2) * SplatWidth * SplatDepth * 4 + (z * SplatWidth + x) * 4 + (layer & 3);
 
+    /// <summary>
+    /// The layer weights at local point (<paramref name="x"/>, <paramref name="z"/>), blended bilinearly between splat
+    /// texels as the renderer shows them (not normalized; 0..255 each), into <paramref name="weights"/> (one per layer, at
+    /// most <see cref="MaxLayers"/>). Points outside are clamped to the edge. Returns how many were written. Allocates nothing.
+    /// </summary>
+    public int SampleWeights(float x, float z, Span<float> weights)
+    {
+        var count = Math.Min(Math.Min(_layers.Length, MaxLayers), weights.Length);
+        var gx = Math.Clamp(float.IsFinite(x) ? x / Size.X * (SplatWidth - 1) : 0f, 0f, SplatWidth - 1);
+        var gz = Math.Clamp(float.IsFinite(z) ? z / Size.Y * (SplatDepth - 1) : 0f, 0f, SplatDepth - 1);
+        var ix = Math.Min((int)gx, SplatWidth - 2);
+        var iz = Math.Min((int)gz, SplatDepth - 2);
+        float fx = gx - ix, fz = gz - iz;
+        for (var l = 0; l < count; l++)
+        {
+            float w00 = _splat[SplatIndex(ix, iz, l)], w10 = _splat[SplatIndex(ix + 1, iz, l)];
+            float w01 = _splat[SplatIndex(ix, iz + 1, l)], w11 = _splat[SplatIndex(ix + 1, iz + 1, l)];
+            weights[l] = (w00 * (1 - fx) + w10 * fx) * (1 - fz) + (w01 * (1 - fx) + w11 * fx) * fz;
+        }
+        return count;
+    }
+
+    /// <summary>The most-weighted layer at local point (<paramref name="x"/>, <paramref name="z"/>), or -1 if the terrain has no layers.</summary>
+    public int DominantLayer(float x, float z)
+    {
+        Span<float> weights = stackalloc float[MaxLayers];
+        var n = SampleWeights(x, z, weights);
+        var best = -1;
+        var bestWeight = -1f;
+        for (var l = 0; l < n; l++)
+            if (weights[l] > bestWeight) (best, bestWeight) = (l, weights[l]);
+        return best;
+    }
+
+    /// <summary>
+    /// The <see cref="TerrainLayer.Surface"/> of the most-weighted layer at local point (<paramref name="x"/>,
+    /// <paramref name="z"/>); <see cref="Surfaces.SurfaceMaterial.None"/> without layers.
+    /// </summary>
+    public Surfaces.SurfaceMaterial SurfaceAt(float x, float z)
+    {
+        var layer = DominantLayer(x, z);
+        return layer >= 0 ? _layers[layer].Surface : default;
+    }
+
     /// <summary>The planes the layers need: 1 for up to 4 layers, else 2.</summary>
     internal int SplatPlanes => _layers.Length > 4 ? 2 : 1;
 

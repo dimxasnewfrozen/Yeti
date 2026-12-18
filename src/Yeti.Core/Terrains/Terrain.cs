@@ -29,6 +29,13 @@ public struct TerrainLayer
     /// </summary>
     public bool Triplanar;
 
+    /// <summary>
+    /// What the ground painted with this layer is made of (grass, dirt, rock...), for footsteps and effects: physics
+    /// reports the most-weighted layer's material under a point (<c>PhysicsWorld3D.SurfaceAt</c>,
+    /// <see cref="TerrainData.SurfaceAt"/>). <see cref="Surfaces.SurfaceMaterial.None"/> by default.
+    /// </summary>
+    public Surfaces.SurfaceMaterial Surface;
+
     /// <summary>A layer with no texture, a tiling of 4 m and a white tint.</summary>
     public TerrainLayer()
     {
@@ -231,6 +238,19 @@ public sealed class TerrainQueries
 
     /// <summary>The terrain height under <paramref name="position"/>; false when no terrain covers it.</summary>
     public bool SampleHeight(Vector3 position, out float height) => SampleHeight(position, out height, out _);
+
+    /// <summary>
+    /// The <see cref="TerrainLayer.Surface"/> of the most-weighted layer under <paramref name="position"/> (world X and Z);
+    /// false (and <see cref="Surfaces.SurfaceMaterial.None"/>) when no terrain covers it.
+    /// </summary>
+    public bool SurfaceAt(Vector3 position, out Surfaces.SurfaceMaterial surface)
+    {
+        surface = default;
+        if (!SampleHeight(position, out _, out var terrain) || !TryGetData(terrain, out var data)) return false;
+        var local = position - Terrain.GetOrigin(terrain);
+        surface = data.SurfaceAt(local.X, local.Z);
+        return true;
+    }
 
     /// <summary>The smooth surface normal under <paramref name="position"/>; false (and +Y) when no terrain covers it.</summary>
     public bool SampleNormal(Vector3 position, out Vector3 normal)

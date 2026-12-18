@@ -24,7 +24,7 @@ internal sealed unsafe class LitProgram
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
         ViewDir, ShadowCascades, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowMap, LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowParams,
-        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade;
+        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade;
 
     /// <summary>Locations of <c>cascadeVP[i]</c> and <c>spotShadowVP[i]</c> (matrix array elements are set one by one).</summary>
     public readonly int[] CascadeVP, SpotShadowVP;
@@ -96,6 +96,7 @@ internal sealed unsafe class LitProgram
         Instancing = Location("instancing");
         AlphaCutoff = Location("alphaCutoff");
         LodFade = Location("lodFade");
+        OccluderFade = Location("occluderFade"); // M18 phase B: camera occluder dither (lit.frag)
         CascadeVP = new int[ShadowSettings.MaxCascades];
         for (var i = 0; i < CascadeVP.Length; i++) CascadeVP[i] = Location($"cascadeVP[{i}]");
         SpotShadowVP = new int[Math.Max(1, spotShadowSlots)];
@@ -144,6 +145,20 @@ internal sealed unsafe class LitProgram
 
     private float _cutoff;
     private int _fade;
+    private float _occluder;
+
+    /// <summary>
+    /// Sets the camera-occluder dither (lit.frag's <c>occluderFade</c>: the fraction of pixels removed, 0 none), skipping
+    /// unchanged values. Draw paths that set it to a non-zero value set it back to 0 after the draw, so the program never
+    /// keeps an occluder's fade for the next surface.
+    /// </summary>
+    public void SetOccluderFade(float fade)
+    {
+        if (!(fade > 0)) fade = 0;
+        if (fade == _occluder) return;
+        _occluder = fade;
+        Set(OccluderFade, &fade, ShaderUniformDataType.Float);
+    }
 
     /// <summary>
     /// Sets the alpha cutout threshold (0 off) and whether the instance alpha is a LOD crossfade code (lit.frag),

@@ -287,6 +287,18 @@ internal static class LodMath
         return mirror ? (byte)(128 + k) : k;
     }
 
+    /// <summary>
+    /// A crossfade code with a camera-occluder fade (M18 phase B; 0 none, 255 gone) folded in: it keeps the fraction
+    /// (1 − fade) of the pixels the code kept, same pattern side. Unchanged when <paramref name="fade"/> is 0.
+    /// </summary>
+    public static byte WithOccluderFade(byte code, byte fade)
+    {
+        if (fade == 0) return code;
+        var mirror = code >= 128;
+        var keep = (mirror ? code - 128 : code) / 127f * (1f - fade / 255f);
+        return FadeCode(keep, mirror);
+    }
+
     /// <summary>Whether a pixel with dither threshold <paramref name="t"/> (0..1) is kept by <paramref name="code"/>, as lit.frag decides.</summary>
     public static bool Keeps(byte code, float t)
     {
