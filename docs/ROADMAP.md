@@ -242,7 +242,7 @@ Build order follows D-043 (borrow the best, fix pain points):
   4. **`MessageSeal` over `LoopbackNetwork`:** tampering, replay, reordering, gaps beyond the replay window, reconnecting.
   5. **Host mode:** disconnect then reconnect, `MaxClients` accounting, `LocallyOwned` tagging, local message order.
 
-## M15: Polish (in progress, branch `m15-polish`)
+## M15: Polish ✅ (branch `m15-polish`, PR open, awaiting merge approval; D-053)
 Open follow-ups from M1–M13, gathered (D-053):
 - [x] **Core and runtime:**
   - transform propagation performance (N4)
@@ -279,7 +279,7 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] **Samples:**
   - Sandbox3D spawns shots through fixed-step commands
   - a window-size flag
-- [ ] Review pass and fixes
+- [x] Review pass (2 important, 6 medium, 5 nits, all fixed)
 
 ## M16: Rendering 2 (planned)
 - GPU skinning in the lit shader
