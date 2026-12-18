@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Navigation</PackageId>
+    <Description>Yeti navigation: 3D navmeshes (bake, save, load, path queries, off-mesh links, carving obstacles), 2D grid A*, and steering agents with local avoidance. Headless; runs on servers. Backed by DotRecast (zlib), which is not exposed.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Rule 1: headless. Only Core; physics integration lives in the optional Yeti.Navigation.Physics3D bridge. -->
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- D-012/D-057: backend types must not leak to games. -->
+    <PackageReference Include="DotRecast.Core" PrivateAssets="compile" />
+    <PackageReference Include="DotRecast.Recast" PrivateAssets="compile" />
+    <PackageReference Include="DotRecast.Detour" PrivateAssets="compile" />
+    <PackageReference Include="DotRecast.Detour.Crowd" PrivateAssets="compile" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Navigation.Tests" />
+  </ItemGroup>
+</Project>

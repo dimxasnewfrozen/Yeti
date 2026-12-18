@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Navigation.Physics3D</PackageId>
+    <Description>Optional bridge between Yeti.Navigation and Yeti.Physics3D: bakes navmeshes from static Collider3D entities (boxes, spheres, capsules and CollisionMesh models). Headless; runs on servers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Neither package knows the other; games that want both add this bridge. Uses only their public APIs. -->
+    <ProjectReference Include="../Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../Yeti.Physics3D/Yeti.Physics3D.csproj" />
+  </ItemGroup>
+</Project>
