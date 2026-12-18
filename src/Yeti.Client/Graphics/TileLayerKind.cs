@@ -108,6 +108,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     public override void Gather(RenderQueue queue)
     {
         ClearPayload();
+        ReleaseUnloadedMaps(); // also after the last layer entity is gone
         if (_plain.Count == 0 && _ordered.Count == 0) return;
         if (_maps == null && !_app.Resources.TryGet(out _maps)) return;
 
@@ -309,6 +310,31 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     private static TileInfo _missing = new() { Ready = true, Missing = true };
 
     private static ref TileInfo MissingTile => ref _missing;
+
+    /// <summary>
+    /// Drops the cache of each Tiled map that was unloaded, releasing the tile textures it held, so they can unload
+    /// too. Unload events arrive one frame late, so a map already loading again under the same id keeps its cache.
+    /// </summary>
+    internal void ReleaseUnloadedMaps()
+    {
+        if (_cache.Count == 0) return;
+        var assets = _textures.Assets;
+        foreach (var e in assets.Events)
+        {
+            if (e.Kind != AssetEventKind.Unloaded || !e.Is<TileMap>() || assets.GetState(e.Id) != LoadState.NotLoaded) continue;
+            if (!_cache.Remove(e.Id, out var cache)) continue;
+            cache.Release(assets);
+        }
+    }
+
+    /// <summary>Test support: the maps with a texture cache.</summary>
+    internal int CachedMapCount => _cache.Count;
+
+    /// <summary>Test support: uses <paramref name="textures"/> without attaching to an app (the cache only).</summary>
+    internal void AttachForTest(Textures textures) => _textures = textures;
+
+    /// <summary>Test support: caches <paramref name="map"/> under <paramref name="id"/> as its first draw would (tiles resolve lazily).</summary>
+    internal void CacheForTest(TileMap map, int id) => _cache[id] = new MapCache(map, id);
 
     /// <summary>Releases every texture reference the map caches hold. Called at shutdown, before the textures unload.</summary>
     internal void Shutdown()
