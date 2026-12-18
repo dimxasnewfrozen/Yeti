@@ -327,12 +327,14 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     }
 
     /// <summary>
-    /// The value a nullable starts with when switched on: identity rotation, white, a string's "", otherwise
-    /// <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
+    /// The value a nullable starts with when switched on, or a list's "+ Add" appends: identity rotation, white, a
+    /// string's "", an enabled <see cref="Graphics.PostEffect"/> (its default is off, which would look like a dead
+    /// effect), otherwise <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
     /// </summary>
-    private static object? DefaultOf(Type type)
+    internal static object? DefaultOf(Type type)
     {
         if (type == typeof(Quaternion)) return Quaternion.Identity;
+        if (type == typeof(Graphics.PostEffect)) return new Graphics.PostEffect(default);
         if (type == typeof(Color)) return Color.White;
         if (type == typeof(string)) return "";
         if (type.IsArray) return Array.CreateInstance(type.GetElementType()!, 0);

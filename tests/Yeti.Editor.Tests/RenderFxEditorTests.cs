@@ -68,4 +68,13 @@ public sealed class RenderFxEditorTests : IDisposable
         effects[0].Set("strength", 3f);
         Assert.Equal(0.5f, snapshot.Restore(app.World)[0].Get<PostProcess>().Effects![0].Uniforms[0].Value.X); // each restore copies
     }
+
+    [Fact]
+    public void Adding_a_post_effect_in_the_inspector_makes_an_enabled_one()
+    {
+        var added = Assert.IsType<PostEffect>(FieldEditor.DefaultOf(typeof(PostEffect)));
+        Assert.True(added.Enabled); // default(PostEffect) is off, which would add a dead effect
+        Assert.False(added.Shader.IsValid);
+        Assert.Equal(0f, Assert.IsType<float>(FieldEditor.DefaultOf(typeof(float)))); // other structs keep new T()
+    }
 }

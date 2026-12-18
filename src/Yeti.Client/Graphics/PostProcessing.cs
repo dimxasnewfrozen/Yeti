@@ -365,7 +365,17 @@ public sealed class Shaders
 /// numbers or textures, set with the typed <c>Set</c> overloads (setting an existing name allocates nothing). A name the
 /// shader doesn't use is ignored. Textures are bound to the next free texture units. The effect also fills
 /// <c>uniform vec2 resolution</c> and <c>uniform float time</c> if the shader declares them.</para>
-/// <para>It is a struct: change an effect in place (<c>post.Effects[0].Set("strength", 0.5f)</c>), not a copy.</para>
+/// <para><b>It is a struct</b>, so copies are independent values:</para>
+/// <list type="bullet">
+/// <item>Change an effect in place, through the array element: <c>post.Effects[0].Set("strength", 0.5f)</c>, or
+/// <c>ref var e = ref post.Effects[0];</c>. A <c>foreach</c> variable or a local (<c>var e = post.Effects[0];</c>) is a
+/// copy, and changing it changes nothing on screen.</item>
+/// <item>The array, on the other hand, is a reference: copying the component
+/// (<c>var post = entity.Get&lt;PostProcess&gt;();</c>, or a snapshot) copies the <see cref="PostProcess"/> but both
+/// copies share one <see cref="PostProcess.Effects"/> array, so writing an element through either changes both. Assign
+/// a new array (or clone it) to give a copy its own effects.</item>
+/// <item><c>default(PostEffect)</c> (and a new array's elements) is <i>disabled</i>; the constructor enables it.</item>
+/// </list>
 /// </remarks>
 public struct PostEffect
 {
@@ -538,6 +548,12 @@ public struct PostProcess : IComponent
     public ColorGrading ColorGrading;
 
     /// <summary>User shader passes, run in order after the built-in ones. Null or empty for none.</summary>
+    /// <remarks>
+    /// The elements are structs: edit them through the array (<c>Effects[i].Enabled = false</c> or
+    /// <c>ref var e = ref Effects[i]</c>), since <c>foreach</c> hands out copies. The array itself is shared by every
+    /// copy of this component (<c>var post = entity.Get&lt;PostProcess&gt;();</c> is a copy whose <c>Effects</c> is the same array),
+    /// so clone it before changing a copy you mean to keep separate. See <see cref="PostEffect"/>.
+    /// </remarks>
     public PostEffect[]? Effects;
 
     /// <summary>Creates enabled post-processing with every effect off and neutral settings.</summary>
