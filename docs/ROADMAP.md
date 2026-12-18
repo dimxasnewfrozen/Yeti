@@ -298,7 +298,7 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Docs, review pass and fixes (3 important, 6 medium, nits)
 - [x] Thread-safety audit of all static and global state, plus a multi-App parallel stress test. The human asked for this after two races (the `SceneSchema` registration and the Box2D world table) showed up as flaky tests.
 
-## M18: Outdoor worlds and action toolkit ✅ (branch `m18-outdoor`, PR open; D-061..D-071)
+## M18: Outdoor worlds and action toolkit ✅ (merged; D-061..D-071)
 Engine mechanisms and optional packages for big outdoor 3D games such as a third-person or top-down action RPG. Game rules and content (combat, quests, inventory, stats, NPC behaviour, specific plants) stay in game code (rule 10).
 
 **Phase A: Outdoor world** (done: terrain, instances and world tracks merged and integrated; D-063, D-064, D-065)
