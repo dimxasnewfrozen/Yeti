@@ -727,3 +727,9 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Auto-batching** applies only to shaders whose `matView` and `matProjection` are active.
   - **`#include`** expands only on real directive lines.
   - **`PostEffect`** copy semantics are documented, and editor "+ Add" creates an enabled effect.
+
+**D-057 (planning): M17 Gameplay toolkit** (2026-12-18)
+- **Scope:** the human chose M17 to be a gameplay toolkit: character controllers, animation state machines and IK, and the navigation package deferred in D-032.
+- **Navigation:** it is an opt-in package, `Yeti.Navigation`, and stays headless, as D-032 sketched. It uses DotRecast (zlib license) for navmeshes and grid A* for 2D, and it only answers path queries and steers agents. AI behaviour stays in game code, following rule 10.
+  - **New dependency:** DotRecast. The human approved it by choosing this scope.
+- **Animation parameters:** they live in a headless Core component. Client animation graphs read them, so shared gameplay code (and servers) can drive animation without referencing Client.

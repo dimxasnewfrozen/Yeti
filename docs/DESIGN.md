@@ -72,7 +72,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |
 | 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
 | Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | Tiled |
-| Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | *(planned)* |
+| Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | Navigation (M17, D-057) |
 | Tests | xUnit v3 on Microsoft.Testing.Platform | Apache-2.0 | tests |
 | Benchmarks | [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) | MIT | benchmarks (dev only) |
 
