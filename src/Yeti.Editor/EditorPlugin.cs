@@ -577,8 +577,8 @@ public sealed class EditorState
         _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
         // Scene instances live in the manager, not in components: save them too, holding their scenes' assets.
         _sceneState = _app.Resources.TryGet<SceneManager>(out var manager) ? manager.CaptureState() : null;
-        Undo.Clear();
-        Undo.Recording = false; // edits while playing are thrown away by Stop, so they aren't undoable either
+        Undo.ClearWorldCommands(); // asset edits (animation graphs) stay undoable across Play and Stop
+        Undo.Recording = false; // world edits while playing are thrown away by Stop, so they aren't undoable either
         UpdateScriptsRunning();
         _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
         return true;
@@ -589,7 +589,7 @@ public sealed class EditorState
     {
         if (_snapshot is not { } snapshot) return;
         _snapshot = null;
-        Undo.Clear();
+        Undo.ClearWorldCommands();
         Undo.Recording = true;
         var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
         var others = new List<int>();

@@ -117,12 +117,12 @@ internal sealed class AnimationGraphDocument : IDisposable
         Version++;
     }
 
-    /// <summary>Writes the graph (<see cref="DataAssets.Save{T}"/>) and its layout sidecar.</summary>
+    /// <summary>Writes the graph (<see cref="DataAssets.Save{T}"/>) and its layout sidecar, without orphaned positions.</summary>
     public void Save()
     {
         _data.Save(Asset);
         var file = System.IO.Path.Combine(_assets.Root, LayoutPath);
-        File.WriteAllText(file, Layout.ToJson());
+        File.WriteAllText(file, (Graph is { } graph ? Layout.Pruned(graph) : Layout).ToJson());
         _savedGraph = Graph;
         _savedLayout = Layout;
     }

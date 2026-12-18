@@ -142,6 +142,30 @@ internal sealed class UndoStack
         _open = false;
     }
 
+    /// <summary>
+    /// Drops the world edits and keeps the asset edits (<see cref="EditorCommand.RecordWhilePlaying"/>), in order: Play
+    /// and Stop replace the world, so its edits can't be undone across them, but an animation graph edited while playing
+    /// is still the same file afterwards.
+    /// </summary>
+    public void ClearWorldCommands()
+    {
+        KeepAssetCommands(_done);
+        KeepAssetCommands(_undone);
+        _remap.Clear();
+        _open = false;
+    }
+
+    private static void KeepAssetCommands(List<EditorCommand> commands)
+    {
+        var kept = 0;
+        for (var i = 0; i < commands.Count; i++)
+        {
+            if (commands[i].RecordWhilePlaying) commands[kept++] = commands[i];
+            else commands[i].Discard();
+        }
+        commands.RemoveRange(kept, commands.Count - kept);
+    }
+
     /// <summary>The undoable commands, oldest first (for <see cref="UndoHistoryFile"/>).</summary>
     internal IReadOnlyList<EditorCommand> Done => _done;
 

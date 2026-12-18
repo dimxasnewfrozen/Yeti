@@ -259,7 +259,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 if (value == null)
                 {
                     // Off: the value's editor greyed out (its default), so the row reads "enable checkbox + editor".
-                    var placeholder = DefaultOf(meta.Inner!.Type);
+                    var placeholder = Placeholder(meta.Inner!.Type); // cached: no boxing per frame
                     ImGui.BeginDisabled();
                     DrawValue(label, meta.Inner!, field, ref placeholder);
                     ImGui.EndDisabled();
@@ -377,6 +377,14 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     /// string's "", an enabled <see cref="Graphics.PostEffect"/> (its default is off, which would look like a dead
     /// effect), otherwise <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
     /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object?> s_placeholders = new();
+
+    /// <summary>
+    /// The greyed-out value drawn for a null nullable field: <see cref="DefaultOf"/>, made once per type and reused
+    /// (drawn disabled, so it's never edited).
+    /// </summary>
+    internal static object? Placeholder(Type type) => s_placeholders.GetOrAdd(type, static t => DefaultOf(t));
+
     internal static object? DefaultOf(Type type)
     {
         if (type == typeof(Quaternion)) return Quaternion.Identity;

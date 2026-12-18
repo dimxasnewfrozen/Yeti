@@ -78,6 +78,44 @@ internal sealed class GraphLayout
         _layers[newKey] = nodes;
     }
 
+    /// <summary>
+    /// Re-keys the layers after the graph's layer list changed (a layer moved or removed): the layer now at index i
+    /// takes the positions stored under <paramref name="oldKeys"/>[<paramref name="from"/>[i]] (its key before), saved
+    /// under its key now. Unnamed layers are keyed by index (<c>#i</c>), so without this a move would swap their layouts
+    /// and a removal would leave one behind. Layers not carried over are dropped.
+    /// </summary>
+    /// <param name="oldKeys">Every layer's key before the change, by old index.</param>
+    /// <param name="from">For each layer after the change, its old index (-1: new).</param>
+    /// <param name="newKeys">Every layer's key after the change, by new index.</param>
+    public void RemapLayers(IReadOnlyList<string> oldKeys, IReadOnlyList<int> from, IReadOnlyList<string> newKeys)
+    {
+        var old = new Dictionary<string, Dictionary<string, Vector2>>(_layers, StringComparer.Ordinal);
+        foreach (var key in oldKeys) _layers.Remove(key); // the layers' entries are rebuilt below; others (orphans) stay
+        for (var i = 0; i < newKeys.Count && i < from.Count; i++)
+            if ((uint)from[i] < (uint)oldKeys.Count && old.TryGetValue(oldKeys[from[i]], out var nodes))
+                _layers[newKeys[i]] = nodes;
+    }
+
+    /// <summary>
+    /// A copy without orphans: layers no layer of <paramref name="graph"/> is keyed by, and nodes for states that no
+    /// longer exist (the entry and Any State nodes stay). What <see cref="AnimationGraphDocument.Save"/> writes.
+    /// </summary>
+    public GraphLayout Pruned(AnimationGraph graph)
+    {
+        var copy = new GraphLayout();
+        var layers = graph.Layers ?? [];
+        for (var i = 0; i < layers.Length; i++)
+        {
+            var key = GraphEdit.LayerKey(graph, i);
+            if (!_layers.TryGetValue(key, out var nodes)) continue;
+            var kept = new Dictionary<string, Vector2>(StringComparer.Ordinal);
+            foreach (var (node, p) in nodes)
+                if (node is EntryNode or AnyNode || GraphEdit.FindState(layers[i], node) >= 0) kept[node] = p;
+            copy._layers[key] = kept;
+        }
+        return copy;
+    }
+
     /// <summary>A deep copy (the undo history keeps one per step).</summary>
     public GraphLayout Clone()
     {

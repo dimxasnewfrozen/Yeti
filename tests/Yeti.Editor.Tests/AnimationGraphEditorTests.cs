@@ -202,6 +202,89 @@ public class AnimationGraphEditorTests
     }
 
     [Fact]
+    public void Moving_or_removing_unnamed_layers_keeps_their_layouts_and_save_prunes_orphans()
+    {
+        var graph = new AnimationGraph
+        {
+            Layers =
+            [
+                new AnimationLayer { Name = "Base", States = [new AnimationState { Name = "Idle" }] },
+                new AnimationLayer { States = [new AnimationState { Name = "A" }] }, // "#1"
+                new AnimationLayer { States = [new AnimationState { Name = "B" }] }, // "#2"
+            ],
+        };
+        var layout = new GraphLayout();
+        layout.Set("Base", "Idle", new Vector2(1, 1));
+        layout.Set("#1", "A", new Vector2(10, 10));
+        layout.Set("#2", "B", new Vector2(20, 20));
+
+        GraphEdit.MoveLayer(graph, 2, 1, layout); // B's layer is now #1, A's #2
+        Assert.True(layout.TryGet("#1", "B", out var b) && b == new Vector2(20, 20));
+        Assert.True(layout.TryGet("#2", "A", out var a) && a == new Vector2(10, 10));
+        Assert.False(layout.TryGet("#1", "A", out _));
+
+        GraphEdit.RemoveLayer(graph, 1, layout); // B's layer goes; A's becomes #1
+        Assert.True(layout.TryGet("#1", "A", out a) && a == new Vector2(10, 10));
+        Assert.False(layout.TryGet("#2", "A", out _)); // no orphan left behind
+        Assert.False(layout.TryGet("#1", "B", out _));
+        Assert.True(layout.TryGet("Base", "Idle", out _));
+
+        // Saving drops positions nothing uses any more: stale layers and deleted states.
+        layout.Set("#7", "Ghost", new Vector2(5, 5));
+        layout.Set("Base", "Deleted", new Vector2(5, 5));
+        layout.Set("Base", GraphLayout.AnyNode, new Vector2(0, 50));
+        var saved = GraphLayout.FromJson(layout.Pruned(graph).ToJson());
+        Assert.False(saved.TryGet("#7", "Ghost", out _));
+        Assert.False(saved.TryGet("Base", "Deleted", out _));
+        Assert.True(saved.TryGet("Base", "Idle", out _));
+        Assert.True(saved.TryGet("Base", GraphLayout.AnyNode, out _));
+        Assert.True(saved.TryGet("#1", "A", out _));
+    }
+
+    [Fact]
+    public void Asset_edits_stay_undoable_across_play_and_stop_while_world_edits_go()
+    {
+        var undo = new UndoStack();
+        var asset = new CountingCommand(recordWhilePlaying: true);
+        var world = new CountingCommand(recordWhilePlaying: false);
+        undo.Execute(world);
+        undo.Execute(asset);
+        undo.ClearWorldCommands(); // Play
+        Assert.Equal(1, undo.Count);
+        Assert.Equal(1, world.Discarded);
+        Assert.Equal(0, asset.Discarded);
+        undo.Recording = false;
+        var whilePlaying = new CountingCommand(recordWhilePlaying: true);
+        undo.Execute(whilePlaying);
+        undo.Execute(new CountingCommand(recordWhilePlaying: false)); // a world edit while playing isn't recorded
+        undo.ClearWorldCommands(); // Stop
+        undo.Recording = true;
+        Assert.Equal(2, undo.Count);
+        Assert.True(undo.Undo());
+        Assert.Equal(1, whilePlaying.Undone);
+        Assert.True(undo.Undo());
+        Assert.Equal(1, asset.Undone);
+    }
+
+    private sealed class CountingCommand(bool recordWhilePlaying) : EditorCommand
+    {
+        public int Undone, Discarded;
+        public override bool RecordWhilePlaying => recordWhilePlaying;
+        public override void Do(UndoStack stack) { }
+        public override void Undo(UndoStack stack) => Undone++;
+        public override void Discard() => Discarded++;
+    }
+
+    [Fact]
+    public void A_null_nullable_field_draws_one_cached_placeholder()
+    {
+        var first = FieldEditor.Placeholder(typeof(Vector3));
+        Assert.Same(first, FieldEditor.Placeholder(typeof(Vector3))); // not boxed again every frame
+        Assert.Equal(Vector3.Zero, first);
+        Assert.Equal(Quaternion.Identity, FieldEditor.Placeholder(typeof(Quaternion)));
+    }
+
+    [Fact]
     public void Layout_json_round_trips_and_skips_bad_entries()
     {
         var layout = new GraphLayout();

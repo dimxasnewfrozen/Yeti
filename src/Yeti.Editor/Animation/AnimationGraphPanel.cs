@@ -379,15 +379,15 @@ internal sealed class AnimationGraphPanel : IEditorPanel
             _doc!.Edit(History, (g, _) => _layer = GraphEdit.AddLayer(g, "Layer"));
         _gui.SameLine();
         _gui.BeginDisabled(_layer == 0);
-        if (_gui.SmallButton("Up")) { var l = _layer; _doc!.Edit(History, (g, _) => GraphEdit.MoveLayer(g, l, l - 1)); _layer--; }
+        if (_gui.SmallButton("Up")) { var l = _layer; _doc!.Edit(History, (g, lay) => GraphEdit.MoveLayer(g, l, l - 1, lay)); _layer--; }
         _gui.EndDisabled();
         _gui.SameLine();
         _gui.BeginDisabled(_layer >= layers.Length - 1);
-        if (_gui.SmallButton("Down")) { var l = _layer; _doc!.Edit(History, (g, _) => GraphEdit.MoveLayer(g, l, l + 1)); _layer++; }
+        if (_gui.SmallButton("Down")) { var l = _layer; _doc!.Edit(History, (g, lay) => GraphEdit.MoveLayer(g, l, l + 1, lay)); _layer++; }
         _gui.EndDisabled();
         _gui.SameLine();
         _gui.BeginDisabled(layers.Length <= 1);
-        if (_gui.SmallButton("Remove")) { var l = _layer; _doc!.Edit(History, (g, _) => GraphEdit.RemoveLayer(g, l)); _layer = Math.Max(0, l - 1); ClearSelection(); }
+        if (_gui.SmallButton("Remove")) { var l = _layer; _doc!.Edit(History, (g, lay) => GraphEdit.RemoveLayer(g, l, lay)); _layer = Math.Max(0, l - 1); ClearSelection(); }
         _gui.EndDisabled();
 
         ref readonly var layer = ref layers[_layer];

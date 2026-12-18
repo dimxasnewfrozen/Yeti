@@ -118,17 +118,36 @@ internal static class GraphEdit
         return -1;
     }
 
-    /// <summary>Removes layer <paramref name="index"/>.</summary>
-    public static void RemoveLayer(AnimationGraph graph, int index)
+    /// <summary>Removes layer <paramref name="index"/>, and its positions from <paramref name="layout"/> (re-keying unnamed layers after it).</summary>
+    public static void RemoveLayer(AnimationGraph graph, int index, GraphLayout? layout = null)
     {
         if (graph.Layers == null || (uint)index >= (uint)graph.Layers.Length) return;
+        var before = LayerKeys(graph);
         graph.Layers = RemoveAt(graph.Layers, index);
+        if (layout == null) return;
+        var from = new int[graph.Layers.Length];
+        for (var i = 0; i < from.Length; i++) from[i] = i < index ? i : i + 1;
+        layout.RemapLayers(before, from, LayerKeys(graph));
     }
 
-    /// <summary>Moves a layer to another place in the stack (the first is the base layer).</summary>
-    public static void MoveLayer(AnimationGraph graph, int from, int to)
+    /// <summary>Moves a layer to another place in the stack (the first is the base layer); <paramref name="layout"/> follows.</summary>
+    public static void MoveLayer(AnimationGraph graph, int from, int to, GraphLayout? layout = null)
     {
-        if (graph.Layers != null) Move(graph.Layers, from, to);
+        if (graph.Layers == null || (uint)from >= (uint)graph.Layers.Length || (uint)to >= (uint)graph.Layers.Length) return;
+        var before = LayerKeys(graph);
+        Move(graph.Layers, from, to);
+        if (layout == null) return;
+        var order = new int[graph.Layers.Length];
+        for (var i = 0; i < order.Length; i++) order[i] = i;
+        Move(order, from, to); // order[i]: where the layer now at i was
+        layout.RemapLayers(before, order, LayerKeys(graph));
+    }
+
+    private static string[] LayerKeys(AnimationGraph graph)
+    {
+        var keys = new string[graph.Layers?.Length ?? 0];
+        for (var i = 0; i < keys.Length; i++) keys[i] = LayerKey(graph, i);
+        return keys;
     }
 
     /// <summary>Renames a layer (unique among layers); false if the name is taken or empty.</summary>

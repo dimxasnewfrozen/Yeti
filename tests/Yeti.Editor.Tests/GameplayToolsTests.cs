@@ -110,6 +110,39 @@ public class GameplayToolsTests
     }
 
     [Fact]
+    public void The_2D_bridge_binds_the_worlds_ControllerHits_and_draws_their_normals()
+    {
+        using var t = TestApp.Create(app => app.AddPlugin(new Physics2DPlugin()));
+        t.World.CreateEntity(new Transform2D(new Vector2(0, 10)), RigidBody2D.Static, Collider2D.Box(new Vector2(2000, 20)));
+        var wall = t.World.CreateEntity(new Transform2D(new Vector2(80, -50)), RigidBody2D.Static, Collider2D.Box(new Vector2(32, 100)));
+        var a = t.World.CreateEntity(new Transform2D(new Vector2(0, -32.5f)), new CharacterController2D());
+        var physics = t.Get<PhysicsWorld2D>();
+        t.Step();
+        physics.Move(a, new Vector2(0, 1));
+        t.Step();
+
+        var gizmos = ControllerDebugDraw.TryCreate(t.App);
+        Assert.NotNull(gizmos);
+        var quiet = NewDraw();
+        Assert.Equal(1, gizmos.Record(quiet, [a], all: false, now: 1, Colors));
+        var withoutWallHit = quiet.Count;
+
+        physics.Move(a, new Vector2(64, 0)); // into the wall: the bridge reads it through its ControllerHits delegate
+        Assert.Contains(physics.ControllerHits.ToArray(), h => h.Other == wall);
+        var hit = NewDraw();
+        Assert.Equal(1, gizmos.Record(hit, [a], all: false, now: 1.1, Colors));
+        Assert.True(hit.Count > withoutWallHit, $"{hit.Count} 2D lines with the wall hit, {withoutWallHit} before");
+
+        // The hit history ages out, and other controllers' hits aren't drawn for this selection.
+        var later = NewDraw();
+        gizmos.Record(later, [a], all: false, now: 100, Colors);
+        Assert.True(later.Count < hit.Count);
+        var none = NewDraw();
+        Assert.Equal(0, gizmos.Record(none, [wall], all: false, now: 1.1, Colors));
+        Assert.Equal(0, none.Count);
+    }
+
+    [Fact]
     public void Without_physics_there_are_no_controller_gizmos()
     {
         using var t = TestApp.Create();
