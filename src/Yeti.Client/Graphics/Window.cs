@@ -376,7 +376,7 @@ public sealed class Window
     internal bool ConfirmClose(Microsoft.Extensions.Logging.ILogger? log)
     {
         if (CloseRequested is not { } handlers) return true;
-        _closeRequest.Cancel = false;
+        _closeRequest.Reset();
         foreach (var handler in handlers.GetInvocationList())
         {
             try { ((Action<WindowCloseRequest>)handler)(_closeRequest); }
@@ -391,8 +391,20 @@ public sealed class WindowCloseRequest
 {
     internal WindowCloseRequest() { }
 
-    /// <summary>Set to true to keep the window open. Any handler that sets it keeps it open.</summary>
-    public bool Cancel { get; set; }
+    /// <summary>
+    /// Set to true to keep the window open. Once a handler sets it, it stays set for the later handlers: setting it back
+    /// to false is ignored, so one handler can't overrule another's reason to stay open.
+    /// </summary>
+    public bool Cancel
+    {
+        get => _cancel;
+        set => _cancel |= value;
+    }
+
+    private bool _cancel;
+
+    /// <summary>Starts a new request.</summary>
+    internal void Reset() => _cancel = false;
 }
 
 /// <summary>How <see cref="Window.Fullscreen"/> fills the screen.</summary>

@@ -625,6 +625,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             var moved = t;
             moved.Position += new System.Numerics.Vector2(16, 0);
             _state.Undo.Execute(new SetComponentCommand(e, ComponentInfo.For(typeof(Yeti.Transforms.Transform2D))!, t, moved, null));
+            _state.MarkSaved(); // not saved to the file, but the reload mustn't stop at the unsaved-changes prompt
             (_pendingSmokeSession.SmokeSelected, _pendingSmokeSession.SmokeMovedFromX) = (id, t.Position.X);
             break;
         }

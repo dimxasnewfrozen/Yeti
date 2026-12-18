@@ -266,6 +266,7 @@ public class UiPolishTests
         var asked = 0;
         var keepOpen = true;
         window.CloseRequested += r => { asked++; r.Cancel = keepOpen; };
+        window.CloseRequested += r => r.Cancel = false; // can't overrule the first handler's cancel
         window.CloseRequested += _ => throw new InvalidOperationException("a broken handler");
         Assert.False(window.ConfirmClose(null));
         keepOpen = false;

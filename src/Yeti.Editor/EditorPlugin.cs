@@ -80,7 +80,10 @@ public sealed class EditorPlugin : IPlugin
             if (startInEditMode) state.EditMode = true;
             state.UpdateScriptsRunning();
             // The window's close button (and Alt+F4) asks about unsaved changes, as Open does (EditorState.ConfirmClose).
-            a.Resources.Get<Graphics.Window>().CloseRequested += request => request.Cancel = !state.ConfirmClose();
+            a.Resources.Get<Graphics.Window>().CloseRequested += request =>
+            {
+                if (!state.ConfirmClose()) request.Cancel = true; // never clear another handler's cancel
+            };
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
