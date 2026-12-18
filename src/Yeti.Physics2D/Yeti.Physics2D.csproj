@@ -8,4 +8,8 @@
     <!-- D-012: backend types must not leak to games. -->
     <PackageReference Include="Box2D.NET" PrivateAssets="compile" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The character controller algorithm is shared with Yeti.Physics3D (each package compiles an internal copy). -->
+    <Compile Include="../Yeti.Physics3D/Controllers/CharacterMotor.cs" Link="Controllers/CharacterMotor.cs" />
+  </ItemGroup>
 </Project>

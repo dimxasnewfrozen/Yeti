@@ -83,6 +83,7 @@ public sealed class Physics3DPlugin : IPlugin
             throw new InvalidOperationException("Physics3DPlugin was already added.");
         var events = app.Resources.Insert(new CollisionEvents3D());
         var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
+        physics.ConfigureResources(app.Resources);
         // ConvexHull and Mesh colliders read CollisionMeshData through the asset server; a game's own loader, registered
         // before this plugin, is kept (or replace this one afterwards).
         if (app.Resources.TryGet<Assets.AssetServer>(out var assets))
