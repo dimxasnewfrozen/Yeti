@@ -274,7 +274,7 @@ public sealed class RobotVoice : Script, IScriptHandler<DialogueEvent>
 | `Background`, `TextColor`, `SpeakerColor`, `UnavailableColor`, `ChoiceButton`, `Font` | a dark theme, the built-in font |
 | `CloseWhenEnded` | true |
 
-The typewriter cuts the markup after N visible characters and keeps tags intact (`DialogueText.Reveal`). It allocates one string each time another character shows; when a line is fully shown, nothing allocates.
+The typewriter keeps the whole line in its `UiText` and sets `UiText.MaxVisibleCharacters`, so the line is laid out (wrapped and aligned) once and revealing allocates nothing. Tags count as no characters and an icon as one, like `DialogueText.VisibleLength`. `DialogueText.Reveal` still cuts the markup after N visible characters, for your own presentations.
 
 ### Speech bubbles
 
@@ -360,7 +360,7 @@ Advancing through lines and choices allocates nothing in steady state, as long a
 
 - Starting a session (the session object), and the first compile of an asset.
 - Lines with `{placeholders}` (one string per line shown) and `+` on strings in expressions.
-- The typewriter (one string per character step), and locale switches (re-resolved text).
+- Locale switches (re-resolved text).
 - The editor panel, the preview and validation.
 
 ## Limits

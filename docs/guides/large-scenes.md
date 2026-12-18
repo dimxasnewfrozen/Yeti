@@ -103,8 +103,11 @@ app.OnStartup(a =>
 });
 ```
 
-Settings apply to impostors baked afterwards; `Impostors.Clear()` frees every atlas (after a model hot-reloads, say), and
-each is baked again when next needed. An 8-view atlas of 256-pixel views is 3×3 tiles of 768×768, two of them, about 6
+Settings apply to impostors baked afterwards; `Impostors.Clear()` frees every atlas, and each is baked again when next
+needed. An atlas is baked again by itself when its model, mesh or texture reloads, and freed when that asset is
+unloaded; a bake that failed is tried again after a reload. At most `Impostors.MaxBakesPerFrame` atlases (2) are baked
+a frame, so a scene with many impostor sources doesn't stall its first frame: until a group's atlas is ready, it draws
+its last mesh level out to the impostor's threshold. An 8-view atlas of 256-pixel views is 3×3 tiles of 768×768, two of them, about 6
 MB with mipmaps.
 
 **Why N views and not octahedral impostors:** seen from the side or a little above, as trees, rocks and props on the
@@ -166,10 +169,12 @@ app.OnStartup(a =>
 
 Each chunk is culled as a whole, then its instances one by one against the camera (or shadow tile) and their prototype's
 `DrawDistance` and the camera's per-layer distance ([`Camera3D.LayerCullDistances`](world-streaming.md#distance-culling-per-layer), on the
-renderer's `Layer`); each visible instance picks its prototype's LOD level per camera (crossfade band, no hysteresis), and the
+renderer's `Layer`); each visible instance picks its prototype's LOD level per camera (the crossfade band, or the hysteresis, whose state is
+kept per camera, field and chunk), and the
 levels are drawn instanced. `ScatterPrototype` has the geometry and levels (`Lod`, a `LodGroup` whose `Level0` is
 required), the `Material` (its albedo also tints model levels and impostors), `DrawDistance` (0 for none),
-`CastShadows` and `ReceiveShadows`.
+`CastShadows`, `ReceiveShadows`, and `FadeAsOccluder` with `OccluderOpacity` (instances fade when they hide a camera
+rig's target, see [Cameras](cameras.md#occluders-fade-and-cutaway)).
 
 ### Placing instances in code
 

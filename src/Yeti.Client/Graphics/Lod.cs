@@ -299,6 +299,16 @@ internal static class LodMath
         return FadeCode(keep, mirror);
     }
 
+    /// <summary>
+    /// The dither threshold (0..1) of the pixel whose centre is (<paramref name="x"/>, <paramref name="y"/>), as lit.frag
+    /// and impostor.frag compute it: interleaved gradient noise, no repeating grid.
+    /// </summary>
+    public static float Dither(float x, float y)
+    {
+        static float Fract(float v) => v - MathF.Floor(v);
+        return Fract(52.9829189f * Fract(0.06711056f * x + 0.00583715f * y));
+    }
+
     /// <summary>Whether a pixel with dither threshold <paramref name="t"/> (0..1) is kept by <paramref name="code"/>, as lit.frag decides.</summary>
     public static bool Keeps(byte code, float t)
     {
@@ -338,16 +348,31 @@ internal static class LodMath
 
 /// <summary>
 /// The level each object had last frame, per camera, for hysteresis: one byte per object slot (0 = unknown, else level + 1).
-/// Grows to the largest slot seen; allocates only then.
+/// Grows to the largest slot seen; allocates only then. Scatter instances, which aren't entities, keep theirs per field
+/// and chunk (<see cref="Instances"/>).
 /// </summary>
 internal sealed class LodStates
 {
+    /// <summary>One scatter chunk's per-instance state for one camera.</summary>
+    internal sealed class InstanceTable
+    {
+        /// <summary>Per instance: the last level + 1 (0 unknown).</summary>
+        public byte[] Levels = [];
+        /// <summary>Per instance: the camera-occluder fade, 0 (none) to 255 (gone).</summary>
+        public byte[] Fades = [];
+        public long Frame;
+    }
+
     private readonly Dictionary<int, byte[]> _byCamera = [];
+    private readonly Dictionary<(int Camera, int Field, object Chunk), InstanceTable> _instances = [];
+    private (int Camera, int Field, object Chunk)[] _stale = new (int, int, object)[8];
     private byte[] _current = [];
+    private int _camera;
 
     /// <summary>Switches to <paramref name="camera"/>'s table.</summary>
     public void Use(int camera)
     {
+        _camera = camera;
         if (!_byCamera.TryGetValue(camera, out var table))
         {
             table = new byte[256];
@@ -370,6 +395,48 @@ internal sealed class LodStates
         }
         _current[slot] = (byte)Math.Clamp(level + 1, 0, 255);
     }
+
+    /// <summary>
+    /// The current camera's per-instance table for one chunk (<paramref name="chunk"/>, by reference) of scatter field
+    /// <paramref name="field"/>, sized for <paramref name="count"/> instances. Allocates only for a new chunk or when it
+    /// grows; tables unused for a while are dropped by <see cref="Prune"/>.
+    /// </summary>
+    public InstanceTable Instances(int field, object chunk, int count, long frame)
+    {
+        var key = (_camera, field, chunk);
+        if (!_instances.TryGetValue(key, out var table))
+        {
+            table = new InstanceTable();
+            _instances[key] = table;
+        }
+        if (table.Levels.Length < count)
+        {
+            Array.Resize(ref table.Levels, count);
+            Array.Resize(ref table.Fades, count);
+        }
+        table.Frame = frame;
+        return table;
+    }
+
+    /// <summary>How many per-chunk instance tables exist (tests).</summary>
+    public int InstanceTableCount => _instances.Count;
+
+    /// <summary>Drops the instance tables not used since <paramref name="before"/> (chunks out of view, unloaded fields).</summary>
+    public void Prune(long before)
+    {
+        var n = 0;
+        foreach (var (key, table) in _instances)
+        {
+            if (table.Frame >= before) continue;
+            if (n == _stale.Length) Array.Resize(ref _stale, n * 2);
+            _stale[n++] = key;
+        }
+        for (var i = 0; i < n; i++)
+        {
+            _instances.Remove(_stale[i]);
+            _stale[i] = default;
+        }
+    }
 }
 
 /// <summary>
@@ -385,8 +452,11 @@ internal struct LodChoice
     /// <summary>The crossfade code for the primary slot's instances.</summary>
     public readonly byte PrimaryCode => Fade > 0 ? LodMath.FadeCode(1f - Fade, false) : (byte)127;
 
-    /// <summary>The crossfade code for the next slot's instances.</summary>
-    public readonly byte NextCode => LodMath.FadeCode(Fade, true);
+    /// <summary>
+    /// The crossfade code for the next slot's instances: the exact complement of <see cref="PrimaryCode"/> in code steps,
+    /// so with a continuous dither threshold no pixel is drawn twice or skipped where the two meet.
+    /// </summary>
+    public readonly byte NextCode => (byte)(128 + 127 - PrimaryCode);
 
     /// <summary>
     /// Chooses: with a fade band, by the metric alone (the crossfade removes popping); otherwise with hysteresis from

@@ -127,12 +127,13 @@ internal sealed class UiRenderSystem(
             return; // the field draws its own text
         }
 
-        if (hasText && !string.IsNullOrEmpty(text.Text))
+        if (hasText && !string.IsNullOrEmpty(text.Text) && text.MaxVisibleCharacters is not <= 0)
         {
+            var visible = text.MaxVisibleCharacters ?? int.MaxValue;
             if (text.Markup && rich != null)
-                DrawMarkup(text.Font, text.Text, text.Size * n.Scale, n.Scale, text.Color, text.Align, text.Wrap, textRect);
+                DrawMarkup(text.Font, text.Text, text.Size * n.Scale, n.Scale, text.Color, text.Align, text.Wrap, textRect, visible);
             else
-                DrawText(text.Font, text.Text, text.Size * n.Scale, text.Color, text.Align, text.Wrap, textRect);
+                DrawText(text.Font, text.Text, text.Size * n.Scale, text.Color, text.Align, text.Wrap, textRect, visible);
         }
     }
 
@@ -268,8 +269,9 @@ internal sealed class UiRenderSystem(
         SetScissor(outer);
     }
 
-    private void DrawText(Graphics.Font font, string text, float size, Color color, TextAlign align, bool wrap, Rect r)
+    private void DrawText(Graphics.Font font, string text, float size, Color color, TextAlign align, bool wrap, Rect r, int visible = int.MaxValue)
     {
+        var cut = UiTextDraw.RevealIndex(text, visible); // laid out whole, drawn up to here
         if (size <= 0) return;
         var native = fonts.Native(font);
         var spacing = Fonts.Spacing(font, size);
@@ -287,16 +289,19 @@ internal sealed class UiRenderSystem(
         var c = A(color);
         while (UiTextDraw.NextLine(native, text, ref pos, size, spacing, maxWidth, out var start, out var length))
         {
+            if (start >= cut) break;
             var line = text.AsSpan(start, length);
             var w = UiTextDraw.Width(native, line, size, spacing, '\0');
             var x = col switch { 0 => r.X, 1 => r.X + (r.Width - w) * 0.5f, _ => r.Right - w };
+            if (start + length > cut) line = line[..(cut - start)]; // aligned as the whole line, drawn up to the cut
             UiTextDraw.DrawLine(native, line, new Vector2(MathF.Round(x), MathF.Round(y)), size, spacing, c, '\0');
             y += size;
         }
     }
 
     /// <summary>Rich text inside <paramref name="r"/>, aligned and wrapped like <see cref="DrawText"/>; links are recorded for clicks.</summary>
-    private void DrawMarkup(Graphics.Font font, string text, float size, float unitScale, Color color, TextAlign align, bool wrap, Rect r)
+    private void DrawMarkup(Graphics.Font font, string text, float size, float unitScale, Color color, TextAlign align, bool wrap, Rect r,
+        int visible = int.MaxValue)
     {
         if (size <= 0) return;
         var maxWidth = wrap ? r.Width : float.PositiveInfinity;
@@ -305,7 +310,7 @@ internal sealed class UiRenderSystem(
         var row = (int)align / 3;
         var y = row switch { 0 => r.Y, 1 => r.Y + (r.Height - extent.Y) * 0.5f, _ => r.Bottom - extent.Y };
         links?.SetSource(text);
-        rich.Draw(text, font, size, unitScale, color, new Vector2(r.X, MathF.Round(y)), maxWidth, col, r.Width, _alpha, links);
+        rich.Draw(text, font, size, unitScale, color, new Vector2(r.X, MathF.Round(y)), maxWidth, col, r.Width, _alpha, links, visible);
     }
 
     // ---- slot grids ----
@@ -479,6 +484,19 @@ internal sealed class UiRenderSystem(
 /// </summary>
 internal static unsafe class UiTextDraw
 {
+    /// <summary>
+    /// The index in <paramref name="text"/> just after its first <paramref name="visible"/> characters (a surrogate pair
+    /// is one), for <see cref="UiText.MaxVisibleCharacters"/> on plain text. Allocation-free.
+    /// </summary>
+    public static int RevealIndex(string text, int visible)
+    {
+        if (visible >= text.Length) return text.Length;
+        var i = 0;
+        for (var n = 0; n < visible && i < text.Length; n++)
+            i += char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+        return i;
+    }
+
     /// <summary>Advance of one code point at <paramref name="size"/>, without spacing.</summary>
     private static float Advance(RlFont font, int codePoint, float size)
     {

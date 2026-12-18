@@ -61,7 +61,7 @@ The `AudioReverb` resource has the global controls:
 - `Override` forces settings, for an underwater or flashback effect.
 - `Current` and `Active` report what the mix gets now.
 
-**How it works, and its limit.** raylib's audio (miniaudio underneath) has no reverb, so Yeti runs its own. It's a small Freeverb-style reverb (eight comb and four allpass filters per channel) on raylib's mixed-audio processor hook. That hook sees the **final mix**. raylib's per-stream hook runs before volume and pan and can't tell which stream called. So there's no per-bus send: music and UI sounds inside a reverb zone are reverberated too. Keep wet levels modest, or use `MaxWet`. The processor is attached only while some zone is heard (or `Override` is set), and costs nothing otherwise.
+**How it works, and its limit.** raylib's audio (miniaudio underneath) has no reverb, so Yeti runs its own. It's a small Freeverb-style reverb (eight comb and four allpass filters per channel) on raylib's mixed-audio processor hook. That hook sees the **final mix**. raylib's per-stream hook runs before volume and pan and can't tell which stream called. So there's no per-bus send: music and UI sounds inside a reverb zone are reverberated too. Keep wet levels modest, or use `MaxWet`. The processor is attached only while some zone is heard (or `Override` is set), and costs nothing otherwise. The audio device is shared by every App in the process, so several client Apps share one reverb: the hook is reference-counted and the settings applied last win.
 
 ## Surface materials
 

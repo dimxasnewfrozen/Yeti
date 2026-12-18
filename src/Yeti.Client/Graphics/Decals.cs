@@ -146,8 +146,10 @@ public readonly record struct DecalHandle
 /// <para><b>Who receives them:</b> renderables on the layers in <see cref="ReceiverLayers"/> (all by default). Put
 /// characters on their own <see cref="DrawOrder.Layer"/> and leave it out, and scorch marks stay off them.</para>
 /// <para><b>Cost.</b> One draw call per visible decal, and a depth copy per camera that shows any. The scene depth must be
-/// a texture, so while any decal exists, a window camera without post-processing renders through the post-processing
-/// buffer (one extra full-screen copy).</para>
+/// a texture, so by default (<see cref="WindowCamerasUsePostBuffer"/>), while any decal exists, a window camera without
+/// post-processing renders through the post-processing buffer: one extra full-screen copy, with every effect off (the
+/// image looks the same). Turn that off to keep such cameras drawing straight to the window; they then show no decals.
+/// Cameras with a <see cref="PostProcess"/> or a <see cref="RenderTarget"/> have a depth texture anyway.</para>
 /// <para><b>The pool</b> holds <see cref="Capacity"/> decals. Spawning into a full pool recycles the oldest, so a
 /// machine gun never runs out. Spawning, aging and drawing allocate nothing.</para>
 /// </remarks>
@@ -182,6 +184,13 @@ public sealed class Decals
 
     /// <summary>Whether decals draw at all. On by default.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Whether, while any decal exists, a window 3D camera without its own <see cref="PostProcess"/> renders through the
+    /// post-processing buffer (all effects off) so decals have a scene depth to read. On by default; off, such cameras
+    /// draw straight to the window and show no decals (cameras with post-processing or a render target still do).
+    /// </summary>
+    public bool WindowCamerasUsePostBuffer { get; set; } = true;
 
     /// <summary>The <see cref="DrawOrder.Layer"/> bits whose renderables receive decals. All layers by default.</summary>
     public uint ReceiverLayers { get; set; } = uint.MaxValue;

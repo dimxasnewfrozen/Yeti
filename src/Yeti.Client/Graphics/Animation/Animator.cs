@@ -1034,7 +1034,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         // GPU-skinned entities of one model and shader sort next to each other, so they batch.
         var batch = ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((offset >= 0 ? 0UL : 1UL) << 55)
                     | ((ulong)((uint)r.Shader.Id & 0x7F) << 48) | ((ulong)((uint)id & 0xFFFFF) << 16);
-        queue.Add(Id, payload, layer, batch, r.Tint.A < 255,
+        queue.Add(Id, payload, layer, batch, r.IsTransparent,
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 

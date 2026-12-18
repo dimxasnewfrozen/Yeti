@@ -91,11 +91,15 @@ world.CreateEntity(new Transform3D(house + new Vector3(0, 1.5f, 0), Quaternion.I
 - **Your own rules.** For other shapes, use a physics trigger. Call `CameraOccluders.SetGroupHidden(group, true)` on enter and `false` on exit.
 - **Bounds.** By default the test uses the renderer's bounding sphere. That's fine for tree crowns, but too fat for long walls. Give walls a local box with `BoundsSize` and `BoundsCenter`.
 - **Shadows.** Faded and cut-away objects still cast shadows, so the room under a hidden roof stays in shade. Turn this off with `CastShadowsWhenHidden = false`.
-- **Cameras without a rig.** Call `CameraOccluders.Focus(cameraPosition, targetPoint, target)` each frame, before PostUpdate's occluder pass (`SystemOrder.Engine + 70`).
+- **Cameras without a rig.** Call `CameraOccluders.Focus(cameraPosition, targetPoint, target, viewer: cameraEntity)` each frame, before PostUpdate's occluder pass (`SystemOrder.Engine + 70`).
+- **Close to the lens.** A dither right in front of the camera is coarse. `CameraOccluders.CutawayDistance` (0, off, by default) cuts away blocking occluders within that many meters of the camera instead of dithering them.
+- **Scatter.** Scatter instances aren't entities, so they have no `CameraOccluder`. Set `ScatterPrototype.FadeAsOccluder` and `OccluderOpacity` (0.3) instead: each instance's bounding sphere is tested against the same segments, per camera, and fades over `CameraOccluders.ScatterFadeTime` (0.25 s). Forest's firs do this, cut away completely.
 
-The fade is a screen-door dither in the built-in lit shader, not transparency, so there's no sorting and no depth trouble. It works for instanced renderers (faded ones draw in their own batch) and for LOD renderers (the fade folds into the LOD crossfade code). The fade is per object, so every camera sees it, the minimap too.
+**Per camera.** Each focus names the camera that sees its fades; a rig names its own camera. In split screen, each player's camera fades only what hides its own player, and a minimap or render-target camera draws the world whole. Every camera sees the fades of a group hidden with `SetGroupHidden` and of `Focus` calls without a viewer. `Camera3D.IgnoreOccluderFades` turns all fades off for one camera.
 
-A custom surface shader can honour the fade: declare `uniform float occluderFade;` and discard that fraction of the pixels. Otherwise the object draws unfaded. Animated (skinned) models and scatter instances don't fade.
+The fade is a screen-door dither in the built-in lit shader, not transparency, so there's no sorting and no depth trouble. It works for instanced renderers (faded ones draw in their own batch) and for LOD renderers (the fade folds into the LOD crossfade code). The dither is interleaved gradient noise, which has no repeating grid, and the occluder fade samples it apart from the LOD crossfade, so the two patterns don't line up.
+
+A custom surface shader can honour the fade: declare `uniform float occluderFade;` and discard that fraction of the pixels. Otherwise the object draws unfaded. Animated (skinned) models don't fade.
 
 ## Camera shake
 

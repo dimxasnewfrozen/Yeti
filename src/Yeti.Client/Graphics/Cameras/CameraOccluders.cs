@@ -16,7 +16,9 @@ namespace Yeti.Graphics;
 /// works with instancing and LOD crossfades). Custom surface shaders can honour it by declaring
 /// <c>uniform float occluderFade;</c> and discarding that fraction of pixels; otherwise they draw unfaded. Shadows still
 /// fall from faded objects (see <see cref="CastShadowsWhenHidden"/>), so a cut-away roof keeps the room in shade.</para>
-/// <para>The fade is per object, so every camera sees it (a minimap too).</para>
+/// <para>The fade is per object, but applied per camera: a rig's fades show only in its own camera (split screen sees
+/// each player's own), and a camera with <see cref="Camera3D.IgnoreOccluderFades"/> (a minimap) sees none. See
+/// <see cref="CameraOccluders"/>.</para>
 /// </remarks>
 public struct CameraOccluder : IComponent
 {
@@ -103,6 +105,12 @@ public struct OccluderVolume : IComponent
 /// <see cref="Phase.PostUpdate"/>'s occluder pass (<see cref="SystemOrder.Engine"/> + 70).</para>
 /// <para>An occluder blocks when the segment from the camera to the focus, thickened by <see cref="Radius"/> and
 /// stopping <see cref="TargetMargin"/> short of the focus, touches its bounds (box or sphere).</para>
+/// <para><b>Per camera.</b> Each focus names the camera that views it (a rig names its own camera). An occluder's fade
+/// shows only in the cameras whose focus made it fade: the other player's view in split screen, a minimap or a
+/// render-target camera draw it whole. Fades every camera shares: groups hidden with <see cref="SetGroupHidden"/>, and
+/// <see cref="Focus"/> calls without a viewer. <see cref="Camera3D.IgnoreOccluderFades"/> opts a camera out of all of
+/// them. Scatter prototypes with <see cref="ScatterPrototype.FadeAsOccluder"/> fade per instance against the same
+/// segments.</para>
 /// </remarks>
 public sealed class CameraOccluders
 {
@@ -112,17 +120,33 @@ public sealed class CameraOccluders
     /// <summary>The highest group number.</summary>
     public const int MaxGroup = 64;
 
+    /// <summary>The viewer bit every camera has (unless it ignores fades): shared fades.</summary>
+    internal const ushort Shared = 1 << MaxFoci;
+
+    /// <summary>Every viewer bit: what <see cref="FadeOf"/> applies before any camera began.</summary>
+    internal const ushort AllViewers = 0x1FF;
+
     internal struct Segment
     {
         public Vector3 Camera, Target;
         public Entity Owner;
+        /// <summary>The viewer bit of the camera that sees this segment's fades (<see cref="Shared"/> for every camera).</summary>
+        public ushort Viewers;
     }
 
     private readonly Segment[] _foci = new Segment[MaxFoci];
     private int _focusCount;
+    private readonly Segment[] _drawn = new Segment[MaxFoci];
+    private int _drawnCount;
+    private readonly Entity[] _viewerSlots = new Entity[MaxFoci];
+    private readonly long[] _viewerSeen = new long[MaxFoci];
+    private long _frame;
+    private ushort _viewMask = AllViewers;
     private ulong _hiddenGroups, _volumeGroups;
+    private readonly ushort[] _volumeViewers = new ushort[MaxGroup];
     private byte[] _fadeById = new byte[256];
     private bool[] _shadowById = new bool[256];
+    private ushort[] _viewersById = new ushort[256];
     private int[] _active = new int[64];
     private int _activeCount;
 
@@ -138,15 +162,72 @@ public sealed class CameraOccluders
     public float TargetMargin { get; set; } = 0.5f;
 
     /// <summary>
+    /// Blocking occluders whose bounds come within this distance of the camera, in meters, are cut away completely
+    /// instead of dithered to their <see cref="CameraOccluder.BlockingOpacity"/>: a screen-door dither right in front of
+    /// the lens is coarse and busy. 0 (the default) always dithers.
+    /// </summary>
+    public float CutawayDistance { get; set; }
+
+    /// <summary>
+    /// Seconds a scatter instance (<see cref="ScatterPrototype.FadeAsOccluder"/>) takes to fade out or back in. Default
+    /// 0.25; 0 switches at once.
+    /// </summary>
+    public float ScatterFadeTime { get; set; } = 0.25f;
+
+    /// <summary>
     /// Registers a view segment for this frame, from <paramref name="camera"/> to <paramref name="target"/> (world space):
     /// occluders on it fade. <paramref name="owner"/>, if given, is the followed entity: its own occluder never fades.
-    /// Extra calls beyond <see cref="MaxFoci"/> a frame are ignored.
+    /// <paramref name="viewer"/>, if given, is the camera entity that sees these fades (a <see cref="CameraRig"/> passes
+    /// its own); without one, every camera sees them. Extra calls beyond <see cref="MaxFoci"/> a frame are ignored.
     /// </summary>
-    public void Focus(Vector3 camera, Vector3 target, Entity owner = default)
+    public void Focus(Vector3 camera, Vector3 target, Entity owner = default, Entity viewer = default)
     {
         if (_focusCount >= MaxFoci) return;
-        _foci[_focusCount++] = new Segment { Camera = camera, Target = target, Owner = owner };
+        _foci[_focusCount++] = new Segment { Camera = camera, Target = target, Owner = owner, Viewers = ViewerBit(viewer) };
     }
+
+    /// <summary>The viewer bit of a camera entity: a slot kept while it registers foci, reused once it stops.</summary>
+    private ushort ViewerBit(Entity viewer)
+    {
+        if (!viewer.IsAlive) return Shared;
+        var free = -1;
+        for (var i = 0; i < MaxFoci; i++)
+        {
+            if (_viewerSlots[i] == viewer)
+            {
+                _viewerSeen[i] = _frame;
+                return (ushort)(1 << i);
+            }
+            if (free < 0 && (!_viewerSlots[i].IsAlive || _viewerSeen[i] < _frame - 1)) free = i;
+        }
+        if (free < 0) return Shared; // more viewers than slots this frame: shared
+        _viewerSlots[free] = viewer;
+        _viewerSeen[free] = _frame;
+        return (ushort)(1 << free);
+    }
+
+    /// <summary>The viewer bits <paramref name="camera"/> sees: the shared bit and its own slot's (0 with <paramref name="ignore"/>).</summary>
+    internal ushort ViewMaskOf(Entity camera, bool ignore)
+    {
+        if (ignore) return 0;
+        var mask = Shared;
+        if (camera.IsAlive)
+            for (var i = 0; i < MaxFoci; i++)
+                if (_viewerSlots[i] == camera) mask |= (ushort)(1 << i);
+        return mask;
+    }
+
+    /// <summary>Starts drawing a camera (each 3D camera's shadow passes and lit pass): which fades it sees from now on.</summary>
+    internal void BeginView(Entity camera, bool ignore) => _viewMask = ViewMaskOf(camera, ignore);
+
+    /// <summary>The current camera's viewer bits.</summary>
+    internal ushort ViewMask => _viewMask;
+
+    /// <summary>A fade gathered with <see cref="RawFadeOf"/>, as the current camera sees it: 0 unless one of its viewers is the camera's.</summary>
+    internal byte ForView(byte fade, ushort viewers) => fade != 0 && (viewers & _viewMask) != 0 ? fade : (byte)0;
+
+    /// <summary>Whether the current camera sees fades of <paramref name="viewers"/>.</summary>
+    internal bool Sees(ushort viewers) => (viewers & _viewMask) != 0;
 
     /// <summary>Hides (or shows again) the occluders of <paramref name="group"/> (1..64), e.g. from a trigger's enter and exit events.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The group is outside 1..64.</exception>
@@ -166,24 +247,64 @@ public sealed class CameraOccluders
 
     internal ReadOnlySpan<Segment> Foci => _foci.AsSpan(0, _focusCount);
 
+    /// <summary>The segments of the last occluder pass, kept for the renderers (scatter fades per instance against them).</summary>
+    internal ReadOnlySpan<Segment> DrawnFoci => _drawn.AsSpan(0, _drawnCount);
+
     internal ulong VolumeGroups
     {
         get => _volumeGroups;
         set => _volumeGroups = value;
     }
 
-    internal void ClearFoci() => _focusCount = 0;
+    /// <summary>The viewer bits of the foci whose owner is inside a volume of <paramref name="group"/> (1..64) this frame.</summary>
+    internal ushort VolumeViewers(int group) => group >= 1 && group <= MaxGroup ? _volumeViewers[group - 1] : (ushort)0;
+
+    internal void SetVolumeViewers(int group, ushort viewers) => _volumeViewers[group - 1] = viewers;
+
+    internal void ClearVolumeViewers() => Array.Clear(_volumeViewers);
+
+    /// <summary>The viewer bits that see group <paramref name="group"/> hidden: every camera when the game hid it, else the volumes' foci.</summary>
+    internal ushort GroupViewers(int group)
+    {
+        if (group < 1 || group > MaxGroup) return 0;
+        var bit = 1UL << (group - 1);
+        return (_hiddenGroups & bit) != 0 ? Shared : (_volumeGroups & bit) != 0 ? _volumeViewers[group - 1] : (ushort)0;
+    }
+
+    /// <summary>Keeps this frame's segments for the renderers, then clears them for the next frame.</summary>
+    internal void ClearFoci()
+    {
+        _foci.AsSpan(0, _focusCount).CopyTo(_drawn);
+        _drawnCount = _focusCount;
+        _focusCount = 0;
+        _frame++;
+    }
 
     /// <summary>
-    /// The fade renderers apply to entity <paramref name="id"/> (0 none, 255 gone) and whether it still casts shadows.
-    /// One array read; nothing at all while no occluder is faded.
+    /// The fade the current camera (<see cref="BeginView"/>) applies to entity <paramref name="id"/> (0 none, 255 gone)
+    /// and whether it still casts shadows. One array read; nothing at all while no occluder is faded.
     /// </summary>
     internal byte FadeOf(int id, out bool castShadows)
     {
+        var fade = RawFadeOf(id, out castShadows, out var viewers);
+        if (ForView(fade, viewers) != 0) return fade;
         castShadows = true;
+        return 0;
+    }
+
+    /// <summary>
+    /// Entity <paramref name="id"/>'s fade whatever the camera, for gathering once a frame: the fade, whether it casts
+    /// shadows while faded, and the viewer bits of the cameras that see it (apply with <see cref="ForView"/> per camera).
+    /// </summary>
+    internal byte RawFadeOf(int id, out bool castShadows, out ushort viewers)
+    {
+        castShadows = true;
+        viewers = 0;
         if (_activeCount == 0 || (uint)id >= (uint)_fadeById.Length) return 0;
         var fade = _fadeById[id];
-        if (fade != 0) castShadows = _shadowById[id];
+        if (fade == 0) return 0;
+        castShadows = _shadowById[id];
+        viewers = _viewersById[id];
         return fade;
     }
 
@@ -194,7 +315,7 @@ public sealed class CameraOccluders
         _activeCount = 0;
     }
 
-    internal void SetFade(int id, float fade, bool castShadows)
+    internal void SetFade(int id, float fade, bool castShadows, ushort viewers = AllViewers)
     {
         var code = (byte)Math.Clamp((int)MathF.Round(fade * 255f), 0, 255);
         if (code == 0 || id < 0) return;
@@ -203,6 +324,7 @@ public sealed class CameraOccluders
             var size = Math.Max(id + 1, _fadeById.Length * 2);
             Array.Resize(ref _fadeById, size);
             Array.Resize(ref _shadowById, size);
+            Array.Resize(ref _viewersById, size);
         }
         if (_fadeById[id] == 0)
         {
@@ -211,6 +333,7 @@ public sealed class CameraOccluders
         }
         _fadeById[id] = code;
         _shadowById[id] = castShadows || fade < 0.999f;
+        _viewersById[id] = viewers;
     }
 }
 
@@ -278,6 +401,7 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
 {
     private Query<CameraOccluder, RenderMatrix> _occluders = null!;
     private Query<OccluderVolume, RenderMatrix> _volumes = null!;
+    private ushort[] _sticky = new ushort[256]; // per entity id: the viewers of its fade, kept while it fades back in
 
     protected override void OnAttach()
     {
@@ -307,14 +431,25 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
                 ref var o = ref list[i];
                 var entity = entities[i];
                 var target = 0f;
+                ushort viewers = 0;
                 if (enabled)
                 {
-                    if (o.Group > 0 && occluders.IsGroupHidden(o.Group)) target = 1f;
-                    else if (o.FadeWhenBlocking && Blocks(entity, o, matrices[i].Value, foci)) target = 1f - Math.Clamp(o.BlockingOpacity, 0f, 1f);
+                    if (o.Group > 0 && occluders.IsGroupHidden(o.Group))
+                    {
+                        target = 1f;
+                        viewers = occluders.GroupViewers(o.Group);
+                    }
+                    else if (o.FadeWhenBlocking && (viewers = Blocks(entity, o, matrices[i].Value, foci, out var near)) != 0)
+                        target = near ? 1f : 1f - Math.Clamp(o.BlockingOpacity, 0f, 1f);
                 }
                 // Paused (dt 0): hold the fades as they are.
                 o.Fade = dt > 0f ? OccluderMath.Step(o.Fade, target, o.FadeTime, dt) : o.FadeTime > 0f ? o.Fade : target;
-                if (o.Fade > 0f) occluders.SetFade(entity.Id, o.Fade, o.CastShadowsWhenHidden);
+                var id = entity.Id;
+                if (id >= _sticky.Length) Array.Resize(ref _sticky, Math.Max(id + 1, _sticky.Length * 2));
+                // Fading back in, the cameras that saw it fade keep seeing it come back.
+                if (viewers != 0) _sticky[id] = viewers;
+                else if (o.Fade <= 0f) _sticky[id] = 0;
+                if (o.Fade > 0f) occluders.SetFade(id, o.Fade, o.CastShadowsWhenHidden, _sticky[id] != 0 ? _sticky[id] : CameraOccluders.AllViewers);
             }
         }
         occluders.ClearFoci();
@@ -322,6 +457,7 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
 
     private ulong VolumeGroups(ReadOnlySpan<CameraOccluders.Segment> foci)
     {
+        occluders.ClearVolumeViewers();
         if (_volumes.Count == 0 || foci.IsEmpty) return 0;
         ulong groups = 0;
         foreach (var chunk in _volumes.Chunks)
@@ -333,34 +469,42 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
                 ref readonly var v = ref volumes[i];
                 if (v.Group < 1 || v.Group > CameraOccluders.MaxGroup) continue;
                 if (!Matrix4x4.Invert(matrices[i].Value, out var inverse)) continue;
+                var viewers = occluders.VolumeViewers(v.Group);
                 foreach (ref readonly var f in foci)
                 {
                     // The owner's position (its feet) when known, else the focus point.
                     var point = f.Owner.IsAlive && f.Owner.TryGet<RenderMatrix>(out var owner) ? owner.Value.Translation : f.Target;
                     if (!OccluderMath.Contains(v.Center, Vector3.Abs(v.Size) * 0.5f, Vector3.Transform(point, inverse))) continue;
                     groups |= 1UL << (v.Group - 1);
-                    break;
+                    viewers |= f.Viewers; // only the cameras following a target inside see the group cut away
                 }
+                occluders.SetVolumeViewers(v.Group, viewers);
             }
         }
         return groups;
     }
 
-    private bool Blocks(Entity entity, in CameraOccluder o, in Matrix4x4 m, ReadOnlySpan<CameraOccluders.Segment> foci)
+    /// <summary>The viewer bits of the foci the occluder blocks (0: none); <paramref name="near"/> if any is within <see cref="CameraOccluders.CutawayDistance"/>.</summary>
+    private ushort Blocks(Entity entity, in CameraOccluder o, in Matrix4x4 m, ReadOnlySpan<CameraOccluders.Segment> foci, out bool near)
     {
-        if (foci.IsEmpty) return false;
+        near = false;
+        if (foci.IsEmpty) return 0;
         var radius = occluders.Radius;
         var margin = MathF.Max(occluders.TargetMargin, 0f);
+        var cutaway = MathF.Max(occluders.CutawayDistance, 0f);
         var hasBox = o.BoundsSize != Vector3.Zero;
         Matrix4x4 inverse = default;
         var center = Vector3.Zero;
         var sphere = 0f;
+        var scale = 1f;
         if (hasBox)
         {
-            if (!Matrix4x4.Invert(m, out inverse)) return false;
+            if (!Matrix4x4.Invert(m, out inverse)) return 0;
+            scale = RenderQueue3D.MaxScale(m);
         }
-        else if (!RendererBounds(entity, m, out center, out sphere)) return false;
+        else if (!RendererBounds(entity, m, out center, out sphere)) return 0;
 
+        ushort viewers = 0;
         foreach (ref readonly var f in foci)
         {
             if (f.Owner == entity) continue;
@@ -369,21 +513,27 @@ internal sealed class CameraOccluderSystem(CameraOccluders occluders, Meshes? me
             var length = Vector3.Distance(a, b);
             if (length <= margin) continue;
             b = a + (b - a) * ((length - margin) / length);
+            bool hit;
             if (hasBox)
             {
                 // Into local space; the thickness becomes a margin on the box (exact for uniform scale).
-                var scale = RenderQueue3D.MaxScale(m);
                 var localRadius = scale > 1e-6f ? radius / scale : radius;
-                if (OccluderMath.SegmentHitsBox(Vector3.Transform(a, inverse), Vector3.Transform(b, inverse), o.BoundsCenter,
-                        Vector3.Abs(o.BoundsSize) * 0.5f + new Vector3(localRadius)))
-                    return true;
+                var localCamera = Vector3.Transform(a, inverse);
+                var half = Vector3.Abs(o.BoundsSize) * 0.5f;
+                hit = OccluderMath.SegmentHitsBox(localCamera, Vector3.Transform(b, inverse), o.BoundsCenter, half + new Vector3(localRadius));
+                // The box's point closest to the camera, back in world space: exact under any scale.
+                if (hit && cutaway > 0f
+                    && Vector3.Distance(a, Vector3.Transform(Vector3.Clamp(localCamera, o.BoundsCenter - half, o.BoundsCenter + half), m)) <= cutaway)
+                    near = true;
             }
-            else if (OccluderMath.SegmentHitsSphere(a, b, center, sphere + radius))
+            else
             {
-                return true;
+                hit = OccluderMath.SegmentHitsSphere(a, b, center, sphere + radius);
+                if (hit && cutaway > 0f && Vector3.Distance(a, center) - sphere <= cutaway) near = true;
             }
+            if (hit) viewers |= f.Viewers;
         }
-        return false;
+        return viewers;
     }
 
     /// <summary>The world bounding sphere of the entity's mesh, model or LOD level 0.</summary>

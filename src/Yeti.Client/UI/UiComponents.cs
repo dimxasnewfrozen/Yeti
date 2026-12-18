@@ -370,6 +370,14 @@ public struct UiText : IComponent
     /// </summary>
     public string? Key;
 
+    /// <summary>
+    /// Draws only the first this many characters of <see cref="Text"/>, laid out (wrapped, aligned, sized) as if all of
+    /// it were shown, so a typewriter reveal never reflows: set the count each frame instead of cutting the string, which
+    /// allocates nothing. With <see cref="Markup"/>, tags count as nothing and an icon as one character; a surrogate
+    /// pair is one character. Null (the default) draws everything; 0 draws nothing.
+    /// </summary>
+    public int? MaxVisibleCharacters;
+
     /// <summary>Creates white, centered text in the default font.</summary>
     public UiText(string text, float size = 24f, TextAlign align = TextAlign.Center)
     {

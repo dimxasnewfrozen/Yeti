@@ -33,10 +33,17 @@ public class PresentationTests
 
         box.Update(0.35f);                                           // 3.5 characters at 10/s
         Assert.Equal(3, box.VisibleCharacters);
-        Assert.Equal("Hel", box.TextLabel.Get<UiText>().Text);
+        var label = box.TextLabel.Get<UiText>();
+        Assert.Equal("Hello, .", label.Text);                        // the whole line, laid out once (no string per character)
+        Assert.Equal(3, label.MaxVisibleCharacters);                 // only "Hel" draws
+        var whole = label.Text;
+        box.Update(0.1f);
+        Assert.Same(whole, box.TextLabel.Get<UiText>().Text);        // revealing more doesn't allocate a new string
+        Assert.Equal(4, box.TextLabel.Get<UiText>().MaxVisibleCharacters);
         Assert.True(box.IsRevealing);
         Assert.True(box.Submit());                                   // the first submit finishes the line
         Assert.Equal("Hello, .", box.TextLabel.Get<UiText>().Text);
+        Assert.Null(box.TextLabel.Get<UiText>().MaxVisibleCharacters); // all of it
         Assert.Equal("hello", s.NodeId);
         Assert.True(box.Submit());                                   // the second advances
         box.Update(0);

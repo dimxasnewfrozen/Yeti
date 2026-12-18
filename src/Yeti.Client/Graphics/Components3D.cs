@@ -91,6 +91,15 @@ public struct Camera3D : IComponent
     public float[]? LayerCullDistances;
 
     /// <summary>
+    /// Whether this camera draws every <see cref="CameraOccluder"/> unfaded. Off by default. A camera always sees the
+    /// fades of its own <see cref="CameraRig"/> (or of <see cref="CameraOccluders.Focus"/> calls naming it as the
+    /// viewer), never another camera's, plus the fades every camera shares (cutaway groups hidden by the game, and
+    /// <see cref="CameraOccluders.Focus"/> calls without a viewer); turn this on for a minimap or a render-target camera
+    /// that should see the world whole.
+    /// </summary>
+    public bool IgnoreOccluderFades;
+
+    /// <summary>
     /// Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window, and
     /// <see cref="CameraShadows.Auto"/> shadows (on unless it draws into a <see cref="Target"/>).
     /// </summary>
@@ -400,6 +409,12 @@ public struct ModelRenderer : IComponent
     /// <c>"doubleSided"</c> is honoured on cutout (<c>MASK</c>) materials.
     /// </summary>
     public bool TwoSided;
+
+    /// <summary>
+    /// Whether the model draws in the transparent pass: tint alpha below 255 and no <see cref="AlphaCutoff"/>, the same
+    /// rule as <see cref="Material.IsTransparent"/> (a cut-out model fades through its cutout, not by blending).
+    /// </summary>
+    public readonly bool IsTransparent => Tint.A < 255 && !(AlphaCutoff > 0);
 
     /// <summary>Creates a model renderer with no model and a white tint, casting and receiving shadows.</summary>
     public ModelRenderer() : this(default, Color.White) { }

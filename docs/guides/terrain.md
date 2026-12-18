@@ -224,7 +224,7 @@ All shortcuts, brush rates, colours and the defaults for new terrains are on `Ed
 - Layer paths inside `.terrain` files aren't rewritten when you rename a texture in the editor.
 - Physics rebuilds happen on the main thread, in the next step. A full-terrain change, such as an import, rebuilds every chunk at once.
 - If two entities share one `TerrainData`, only one of them draws. Give each terrain its own data.
-- A terrain is loaded whole; `WorldStreamer` doesn't split it into cells. For a very large world, place several terrain entities side by side.
+- A terrain is loaded whole; `WorldStreamer` doesn't split it into cells. For a very large world, place several terrain entities side by side. Entities may share one asset: each draws at its own corner with its own layer and shadow settings, and the GPU copy of the heights and splat is shared.
 
 ## See also
 

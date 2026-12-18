@@ -193,6 +193,7 @@ Test runners run tests in parallel, so many `TestApp`s live in one process at on
 - **Type registries:** scene names of components (`[SceneName]`), `GameTypes`, scene value converters, and replication codecs. Register converters (`SceneValueConverters.Register`) once at startup, before any App saves or loads the type.
 - **Limits on file contents:** `TileGrid.MaxCells` and `SpriteClip.MaxNames`. They apply to every App in the process. A test that changes one should restore it, and run in a collection with `DisableParallelization = true`.
 - **`GameTypes.Resolver`:** a host-level hook (the editor sets it for game reloads).
+- **The audio device and its reverb (clients):** raylib opens one audio device per process with a single hook on the final mix, so every App's `AudioReverb` shares one reverb. The hook is reference-counted (one App detaching doesn't remove another's), and the settings applied last win. Headless test Apps don't open the device, so this only matters for several client Apps playing sound at once.
 
 `tests/Yeti.Stress.Tests` runs 12 Apps at once through scenes, converters, data assets, scripts, 2D and 3D physics with controllers, navigation and animation parameters, and checks that every App gets the same, correct results. It does this in-process, and in fresh processes, where first-time registrations race.
 

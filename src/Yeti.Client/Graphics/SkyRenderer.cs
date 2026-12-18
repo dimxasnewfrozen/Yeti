@@ -19,7 +19,7 @@ internal sealed unsafe class SkyRenderer(Textures textures)
     private bool _ok;
     private int _locInvViewProj, _locMode, _locZenith, _locHorizon, _locGround, _locCurve, _locSunDir, _locSunColor, _locSunCos,
         _locSunGlow, _locRotation, _locTint;
-    private readonly HashSet<uint> _clamped = [];
+    private readonly Dictionary<uint, int> _clamped = []; // fallback without sampler objects: GL id -> texture asset id
 
     public void Load(ILogger log)
     {
@@ -121,9 +121,17 @@ internal sealed unsafe class SkyRenderer(Textures textures)
         SetFloat(_locRotation, sky.Rotation * (MathF.PI / 180f));
         SetVec3(_locTint, LitShader.ToVector(sky.Tint, exposure));
 
-        if (mode == SkyMode.Panorama) Bind(FirstUnit, ClampOnce(panorama));
+        if (mode == SkyMode.Panorama) Bind(FirstUnit, Clamped(panorama.Id, sky.Panorama.Id));
         else if (mode == SkyMode.Cubemap)
-            for (var i = 0; i < 6; i++) Bind(FirstUnit + i, ClampOnce(faces[i]));
+        {
+            ref readonly var f = ref sky.Faces;
+            Bind(FirstUnit, Clamped(faces[0], f.PositiveX.Id));
+            Bind(FirstUnit + 1, Clamped(faces[1], f.NegativeX.Id));
+            Bind(FirstUnit + 2, Clamped(faces[2], f.PositiveY.Id));
+            Bind(FirstUnit + 3, Clamped(faces[3], f.NegativeY.Id));
+            Bind(FirstUnit + 4, Clamped(faces[4], f.PositiveZ.Id));
+            Bind(FirstUnit + 5, Clamped(faces[5], f.NegativeZ.Id));
+        }
 
         Rlgl.DisableDepthTest();
         Rlgl.DisableDepthMask();
@@ -147,13 +155,18 @@ internal sealed unsafe class SkyRenderer(Textures textures)
             for (var i = 0; i < 6; i++) Bind(FirstUnit + i, 0);
     }
 
-    /// <summary>Clamps a sky image's edges once (so faces and the panorama's poles don't bleed); returns its id.</summary>
-    private uint ClampOnce(RlTexture texture) => ClampOnce(texture.Id);
-
-    private uint ClampOnce(uint id)
+    /// <summary>
+    /// A sky image's GL id, sampled with clamped edges so faces and the panorama's poles don't bleed. The clamp is a
+    /// sampler object bound to the image's unit for the sky draw only (<see cref="Bind"/>), so a texture the game also
+    /// draws elsewhere keeps its own wrapping. Only without sampler objects (contexts older than GL 3.3) is the
+    /// texture's own wrap set, once per GL texture (a reload makes a new one).
+    /// </summary>
+    private uint Clamped(uint id, int asset)
     {
-        if (id != 0 && _clamped.Add(id))
+        if (id == 0 || GlSamplers.Available) return id;
+        if (!_clamped.TryGetValue(id, out var owner) || owner != asset)
         {
+            _clamped[id] = asset;
             Rlgl.TextureParameters(id, 0x2802, 0x812F); // GL_TEXTURE_WRAP_S = GL_CLAMP_TO_EDGE
             Rlgl.TextureParameters(id, 0x2803, 0x812F); // GL_TEXTURE_WRAP_T
         }
@@ -165,6 +178,7 @@ internal sealed unsafe class SkyRenderer(Textures textures)
         Rlgl.ActiveTextureSlot(unit);
         if (id != 0) Rlgl.EnableTexture(id);
         else Rlgl.DisableTexture();
+        GlSamplers.Bind(unit, id != 0 ? GlSamplers.ClampedLinear : 0);
         Rlgl.ActiveTextureSlot(0);
     }
 }

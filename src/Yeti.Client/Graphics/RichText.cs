@@ -236,9 +236,10 @@ public sealed class RichText
     /// width). <paramref name="alpha"/> fades everything.
     /// </summary>
     internal void Draw(string text, Font font, float size, float unitScale, Color color, Vector2 origin, float maxWidth,
-        int align, float blockWidth, float alpha, ILinkSink? links)
+        int align, float blockWidth, float alpha, ILinkSink? links, int visible = int.MaxValue)
     {
         var metrics = Metrics();
+        var left = visible; // glyphs, icons and line breaks still to draw (UiText.MaxVisibleCharacters); the layout is the whole text's
         var r = new RichReader(this, text, color, size, unitScale, true);
         var y = origin.Y;
         while (RichLayout.NextLine(metrics, ref r, maxWidth, font, out var line))
@@ -259,6 +260,8 @@ public sealed class RichText
             var linkX = 0f;
             while (e.Next(out var t) && t.Index < line.End)
             {
+                if (left <= 0) break;
+                left--;
                 if (t.Kind == RichTokenKind.Newline) break;
                 var style = t.Style;
                 var drawFont = Resolve(font, style.Bold, style.Italic, out var fauxBold, out var fauxItalic);
@@ -307,6 +310,7 @@ public sealed class RichText
                 x += width;
             }
             if (linkStart >= 0 && linkLength > 0) links?.Add(new Rect(linkX, lineTop, x - linkX, bottom - lineTop), linkStart, linkLength);
+            if (left <= 0) return;
             y += line.Height;
         }
     }

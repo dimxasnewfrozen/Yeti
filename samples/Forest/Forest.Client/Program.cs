@@ -41,9 +41,8 @@ app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { 
     .AddPlugin(new DialogueUiPlugin(new DialogueBoxStyle { CharactersPerSecond = 60, CanvasOrder = 50 }));
 #if DEBUG
 // F2: the editor (--editor starts in it, on the level). Window > Behaviour Tree, Window > Dialogue, Window > Animation Graph.
-// The F1 stats overlay starts hidden: it would cover the HUD's top-left panel.
-app.AddPlugin(new Yeti.Editor.DebugOverlayPlugin(new Yeti.Editor.DebugOverlayConfig { StartVisible = false }))
-    .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { ScenePath = ForestPlugin.MainScene }))
+// The F1 stats overlay starts hidden (the default): it would cover the HUD's top-left panel.
+app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { ScenePath = ForestPlugin.MainScene }))
     .AddPlugin(new Yeti.AI.Editor.AIEditorPlugin { OpenPanel = args.Contains("--bt-panel") })
     .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? ForestClient.DialoguePath : null));
 #endif

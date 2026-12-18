@@ -16,7 +16,7 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 | Keys | Does |
 |---|---|
 | **F2** | In-game editor only: switch between the game and the editor |
-| **F1** | Stats overlay (`DebugOverlayConfig.ToggleKey`) |
+| **F1** | Stats overlay (`DebugOverlayConfig.ToggleKey`; hidden at start unless `StartVisible`) |
 | **W / E / R** | Move / rotate / scale gizmo |
 | **F** | Frame the selection |
 | Ctrl while dragging | Snap to the grid |

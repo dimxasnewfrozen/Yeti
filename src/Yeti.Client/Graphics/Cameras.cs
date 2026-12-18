@@ -324,6 +324,9 @@ internal struct CameraView
     /// <summary><see cref="Camera3D.LayerCullDistances"/>: per-layer maximum draw distances, or null.</summary>
     public float[]? LayerCullDistances;
 
+    /// <summary><see cref="Camera3D.IgnoreOccluderFades"/>.</summary>
+    public bool IgnoreOccluderFades;
+
     /// <summary>Whether this is a <see cref="Camera3D"/> (the 2D fields above are unused).</summary>
     public bool Is3D;
 
@@ -395,6 +398,7 @@ internal struct CameraView
             Near = near,
             Far = far,
             LayerCullDistances = camera.LayerCullDistances,
+            IgnoreOccluderFades = camera.IgnoreOccluderFades,
             Position = position,
             Forward = forward,
             Up = up,

@@ -141,7 +141,7 @@ gives you shiny bolts.
 - Linked prefabs have no per-instance overrides (by design, D-043). Each enemy's patrol route is a small per-instance
   component on its link root (`PatrolRoute` in `forest.scene.json`), which the enemy's `NextWaypoint` action reads. See
   [Per-instance values](../../docs/guides/scenes-and-prefabs.md#per-instance-values).
-- Scatter instances can't fade as occluders, so `NearTreesSystem` swaps the firs near the player for entities.
+- (Fixed) Scatter instances can fade or cut away as camera occluders (`ScatterPrototype.FadeAsOccluder`), so the firs near the player stay in the scatter set.
 - `DialogueRunner.Events` lasts until the next frame's `First`: code that advances a conversation must run before the
   systems that read its events (the smoke flow clicks the box at `Default - 40`).
 - The robot is scaled 0.5, and hitbox, hurtbox, perception and interaction offsets are in the scaled entity space.

@@ -22,12 +22,12 @@ uniform float occluderFade;  // > 0: drop this fraction of the pixels (an object
 
 out vec4 finalColor;
 
-// 4x4 ordered dither threshold in (0, 1) for this pixel.
-float yetiBayer(vec2 p)
+// Dither threshold in [0, 1) for this pixel: interleaved gradient noise (Jimenez 2014), mirrored by LodMath.Dither.
+// Unlike a small ordered matrix it has no visible repeating grid, so a screen-door fade close to the camera reads as
+// an even veil rather than a coarse checker.
+float yetiDither(vec2 p)
 {
-    const float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    ivec2 i = ivec2(mod(p, 4.0));
-    return (m[i.x + i.y * 4] + 0.5) / 16.0;
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 // LOD crossfade code (an RGBA8 alpha): 0..127 keeps the fraction a/127 of the pixels, 128..255 keeps (a-128)/127 of
@@ -37,14 +37,15 @@ bool yetiFadeDiscard(float code)
     float a = floor(code * 255.0 + 0.5);
     bool mirror = a >= 128.0;
     float keep = (mirror ? a - 128.0 : a) / 127.0;
-    float t = yetiBayer(gl_FragCoord.xy);
+    float t = yetiDither(gl_FragCoord.xy);
     return (mirror ? 1.0 - t : t) > keep;
 }
 
 void main()
 {
     if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) discard;
-    if (occluderFade > 0.0 && yetiBayer(gl_FragCoord.xy) > 1.0 - occluderFade) discard;
+    // The occluder fade samples the noise transposed and offset, so it doesn't correlate with a LOD crossfade's pattern.
+    if (occluderFade > 0.0 && yetiDither(gl_FragCoord.yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) discard;
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
     if (alphaCutoff > 0.0)
     {

@@ -99,7 +99,8 @@ internal static unsafe class LodDraw
         {
             var program = lit.Resolve(material.Shader);
             program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff, fade: program.CanInstance);
-            var m = lit.Material(program, Raylib_cs.Color.White, texture);
+            // The instance alpha is the crossfade code, so a translucent material's alpha rides on the material colour.
+            var m = lit.Material(program, new Raylib_cs.Color(255, 255, 255, (int)material.Albedo.A), texture);
             var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
             Instanced(lit, native, m, program.Instancing, program.CanInstance, items);
             if (bound) lit.ClearUniformTextures();
@@ -112,7 +113,7 @@ internal static unsafe class LodDraw
     /// its own material; instance matrices already include the model's root transform.
     /// </summary>
     public static void Model(LitShader lit, ModelAsset asset, int level, Shader custom, in MaterialUniforms uniforms, float cutoff, bool twoSided,
-        bool receiveShadows, ReadOnlySpan<InstanceData> items, bool depth)
+        bool receiveShadows, ReadOnlySpan<InstanceData> items, bool depth, byte alpha = 255)
     {
         if (items.IsEmpty) return;
         var model = asset.Native;
@@ -145,7 +146,12 @@ internal static unsafe class LodDraw
                 if (hasUniforms)
                     for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
                 var bound = hasUniforms && lit.ApplyUniforms(program, uniforms, ref material);
+                // The tint's alpha (a translucent model): the instance alpha is the crossfade code, so it goes on the material.
+                ref var albedoMap = ref material.Maps[(int)MaterialMapIndex.Albedo];
+                var original = albedoMap.Color;
+                if (alpha != 255) albedoMap.Color = original with { A = (byte)(original.A * alpha / 255) };
                 Instanced(lit, model.Meshes[i], material, program.Instancing, program.CanInstance, items);
+                albedoMap.Color = original;
                 if (bound)
                     for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             }
@@ -221,6 +227,21 @@ internal sealed class LodView
         if (store && slot >= 0 && group.FadeBand <= 0) States.Set(slot, choice.Slot, Camera);
         return choice;
     }
+
+    /// <summary>
+    /// Chooses like <see cref="Choose(in LodGroup, Lods, ReadOnlySpan{float}, Vector3, float, int, bool)"/>, with the
+    /// hysteresis state in <paramref name="state"/> (last level + 1, 0 unknown; a scatter instance's), updated when
+    /// <paramref name="store"/>.
+    /// </summary>
+    public LodChoice Choose(in LodGroup group, Lods settings, ReadOnlySpan<float> thresholds, Vector3 center, float radius, ref byte state, bool store)
+    {
+        if (!settings.Enabled) return new LodChoice { Slot = 0, Next = -1 };
+        var distance = Vector3.Distance(center, Position);
+        var s = LodMath.Measure(group.Metric, radius, distance, ProjScale, Orthographic, settings.Bias > 0 ? settings.Bias : 1f);
+        var choice = LodChoice.Choose(s, thresholds, state - 1, group.Hysteresis, group.FadeBand, settings.ForceLevel);
+        if (store && group.FadeBand <= 0) state = (byte)Math.Clamp(choice.Slot + 1, 0, 255);
+        return choice;
+    }
 }
 
 /// <summary>
@@ -247,8 +268,11 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         public Vector3 Center;
         public float Radius;
         public ImpostorAtlas? Atlas;
-        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone), folded into the crossfade codes.</summary>
+        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone), folded into the crossfade codes for the cameras in <see cref="FadeViewers"/>.</summary>
         public byte Fade;
+        public ushort FadeViewers;
+        /// <summary>Whether it casts no shadow in the cameras that see its fade.</summary>
+        public bool HideShadow;
     }
 
     private Meshes _meshes = null!;
@@ -258,6 +282,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     private ImpostorRenderer _impostors = null!;
     private LitShader _shader = null!;
     private CameraOccluders? _occluders;
+    private Time _time = null!;
     private Query<RenderMatrix, LodGroup, MeshRenderer> _meshPlain = null!;
     private Query<RenderMatrix, LodGroup, MeshRenderer, DrawOrder> _meshOrdered = null!;
     private Query<RenderMatrix, LodGroup, ModelRenderer> _modelPlain = null!;
@@ -274,6 +299,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         _lods = app.Resources.Get<Lods>();
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _shader = shader;
+        _time = app.Time;
         app.Resources.TryGet(out _occluders);
         _meshPlain = app.World.Query<RenderMatrix, LodGroup, MeshRenderer>().Without<DrawOrder>().Without<ModelRenderer>();
         _meshOrdered = app.World.Query<RenderMatrix, LodGroup, MeshRenderer, DrawOrder>().Without<ModelRenderer>();
@@ -286,6 +312,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     public override void Gather(RenderQueue3D queue)
     {
         ClearPayload();
+        _impostors.BeginFrame(_time.Frame); // the bake budget
         foreach (var chunk in _meshPlain.Chunks)
         {
             var ms = chunk.Span1; var ls = chunk.Span2; var rs = chunk.Span3; var es = chunk.Entities;
@@ -327,7 +354,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         if (lod.Impostor && _lods.ImpostorsEnabled)
             item.Atlas = level0.Model.IsValid ? _impostors.Request(ImpostorSource.Of(level0.Model))
                 : _impostors.Request(ImpostorSource.Of(level0.Mesh.IsValid ? level0.Mesh : r.Mesh, r.Material));
-        Finish(queue, ref item, m, bounds, layer, r.CastShadows,
+        Finish(queue, ref item, m, bounds, layer, r.CastShadows, r.Material.IsTransparent,
             ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)(level0.Mesh.IsValid ? level0.Mesh : r.Mesh).Id & 0xFFFFF) << 16));
     }
@@ -344,20 +371,24 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
             RendererModel = r.Model, Tint = r.Tint, Material = new Material(r.Tint), Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided,
         };
         if (lod.Impostor && _lods.ImpostorsEnabled) item.Atlas = _impostors.Request(ImpostorSource.Of(model0));
-        Finish(queue, ref item, m, asset.Bounds, layer, r.CastShadows,
+        Finish(queue, ref item, m, asset.Bounds, layer, r.CastShadows, r.IsTransparent,
             (1UL << 55) | ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48) | ((ulong)((uint)model0.Id & 0xFFFFF) << 16));
     }
 
-    private void Finish(RenderQueue3D queue, ref Item item, in Matrix4x4 m, BoundingSphere bounds, int layer, bool castShadows, ulong batch)
+    private void Finish(RenderQueue3D queue, ref Item item, in Matrix4x4 m, BoundingSphere bounds, int layer, bool castShadows, bool transparent, ulong batch)
     {
         var shadows = true;
-        item.Fade = _occluders?.FadeOf(item.Entity, out shadows) ?? 0;
-        castShadows &= shadows;
+        item.Fade = _occluders?.RawFadeOf(item.Entity, out shadows, out item.FadeViewers) ?? 0;
+        item.HideShadow = !shadows;
         item.Center = Vector3.Transform(bounds.Center, m);
         item.Radius = bounds.Radius * RenderQueue3D.MaxScale(m);
         var payload = AddPayload(item);
-        queue.Add(Id, payload, layer, batch, false, item.Center, item.Radius, castShadows);
+        // Translucent (the material's or the model tint's alpha, as without LOD): the transparent pass, back to front.
+        queue.Add(Id, payload, layer, batch, transparent, item.Center, item.Radius, castShadows);
     }
+
+    /// <summary>The occluder fade the current camera applies to a payload.</summary>
+    private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
@@ -372,6 +403,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         {
             var index = run[i].Payload;
             ref readonly var p = ref payloads[index];
+            var fade = ViewFade(p);
+            if (depth && p.HideShadow && fade != 0) continue;
             if (owner < 0 || !SameState(payloads[owner], p)) owner = index;
             var thresholds = _thresholds.AsSpan(0, LodMath.Thresholds(p.Lod, p.MeshLevels, p.Atlas != null, _thresholds));
             var choice = _view.Choose(p.Lod, _lods, thresholds, p.Center, p.Radius, p.Entity, store: !depth);
@@ -383,8 +416,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
                 AddSlot(owner, p, slot, 127);
                 continue;
             }
-            AddSlot(owner, p, choice.Slot, LodMath.WithOccluderFade(choice.PrimaryCode, p.Fade));
-            if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, p, choice.Next, LodMath.WithOccluderFade(choice.NextCode, p.Fade));
+            AddSlot(owner, p, choice.Slot, LodMath.WithOccluderFade(choice.PrimaryCode, fade));
+            if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, p, choice.Next, LodMath.WithOccluderFade(choice.NextCode, fade));
         }
         for (var b = 0; b < _batches.Count; b++)
         {
@@ -397,7 +430,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
                     break;
                 case LodBatchType.Model:
                     if (_models.TryGet(batch.Asset, out var asset))
-                        LodDraw.Model(_shader, asset, batch.Level, p.Shader, p.Uniforms, p.Cutoff, p.TwoSided, p.Receive, batch.Instances, depth);
+                        LodDraw.Model(_shader, asset, batch.Level, p.Shader, p.Uniforms, p.Cutoff, p.TwoSided, p.Receive, batch.Instances, depth, p.Tint.A);
                     break;
                 default:
                     if (_meshes.TryGet(batch.Asset, out var mesh, out _))
@@ -436,7 +469,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     {
         if (a.IsModel != b.IsModel || a.Receive != b.Receive) return false;
         if (a.IsModel)
-            return a.Shader.Id == b.Shader.Id && a.Cutoff == b.Cutoff && a.TwoSided == b.TwoSided && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms);
+            return a.Tint.A == b.Tint.A && a.Shader.Id == b.Shader.Id && a.Cutoff == b.Cutoff && a.TwoSided == b.TwoSided && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms);
         ref readonly var x = ref a.Material;
         ref readonly var y = ref b.Material;
         return x.Shader.Id == y.Shader.Id && x.Texture.Id == y.Texture.Id && x.Emissive.Equals(y.Emissive) && x.Unlit == y.Unlit
