@@ -1,0 +1,109 @@
+{
+ "compressionlevel": -1,
+ "height": 2,
+ "infinite": false,
+ "layers": [
+  {
+   "data": [1, 7, 0,
+            2147483656, 1610612738, 13],
+   "height": 2,
+   "id": 1,
+   "name": "ground",
+   "opacity": 1,
+   "type": "tilelayer",
+   "visible": true,
+   "width": 3,
+   "x": 0,
+   "y": 0,
+   "properties": [
+    { "name": "collision", "type": "bool", "value": true }
+   ]
+  },
+  {
+   "data": [0, 3, 0,
+            0, 0, 1073741833],
+   "height": 2,
+   "id": 2,
+   "name": "deco",
+   "offsetx": 4,
+   "offsety": -2,
+   "opacity": 0.5,
+   "type": "tilelayer",
+   "visible": false,
+   "width": 3,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "draworder": "topdown",
+   "id": 3,
+   "name": "spawns",
+   "objects": [
+    { "height": 0, "id": 1, "name": "start", "point": true, "rotation": 0, "type": "", "visible": true, "width": 0, "x": 8, "y": 8 }
+   ],
+   "opacity": 1,
+   "type": "objectgroup",
+   "visible": true,
+   "x": 0,
+   "y": 0
+  }
+ ],
+ "nextlayerid": 4,
+ "nextobjectid": 2,
+ "orientation": "orthogonal",
+ "renderorder": "right-down",
+ "tiledversion": "1.11.0",
+ "tileheight": 16,
+ "tilesets": [
+  {
+   "columns": 3,
+   "firstgid": 1,
+   "image": "tiles.png",
+   "imageheight": 37,
+   "imagewidth": 54,
+   "margin": 2,
+   "name": "terrain",
+   "spacing": 1,
+   "tilecount": 6,
+   "tileheight": 16,
+   "tilewidth": 16,
+   "tiles": [
+    { "id": 0, "type": "grass" },
+    { "id": 1, "properties": [ { "name": "solid", "type": "bool", "value": false } ] },
+    { "id": 2, "animation": [ { "duration": 100, "tileid": 2 }, { "duration": 200, "tileid": 4 } ] }
+   ]
+  },
+  {
+   "columns": 3,
+   "firstgid": 7,
+   "image": "tiles.png",
+   "imageheight": 37,
+   "imagewidth": 54,
+   "margin": 0,
+   "name": "props",
+   "spacing": 0,
+   "tilecount": 6,
+   "tileheight": 16,
+   "tilewidth": 16,
+   "tileoffset": { "x": 2, "y": -3 }
+  },
+  {
+   "columns": 0,
+   "firstgid": 13,
+   "grid": { "height": 1, "orientation": "orthogonal", "width": 1 },
+   "margin": 0,
+   "name": "pictures",
+   "spacing": 0,
+   "tilecount": 1,
+   "tileheight": 37,
+   "tilewidth": 54,
+   "tiles": [
+    { "id": 0, "image": "tiles.png", "imageheight": 37, "imagewidth": 54 }
+   ]
+  }
+ ],
+ "tilewidth": 16,
+ "type": "map",
+ "version": "1.10",
+ "width": 3
+}

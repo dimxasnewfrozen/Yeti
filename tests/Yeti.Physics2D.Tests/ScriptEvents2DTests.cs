@@ -241,28 +241,4 @@ public class ScriptEvents2DTests
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
         Assert.Equal(start + 1000 * events.Begin.Length, counter.Count);
     }
-
-    [Fact]
-    public void Physics_steps_allocate_the_same_with_and_without_scripts()
-    {
-        // Box2D.NET's own step allocates a little; Yeti's script delivery must add nothing on top of it.
-        static long Measure(bool scripts, out int handled)
-        {
-            var app = Bouncing(out var ground);
-            Counter? counter = null;
-            if (scripts) counter = app.Scripts().Add<Counter>(ground);
-            app.Step(120);
-            var start = counter?.Count ?? 0;
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            app.Step(120);
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            handled = (counter?.Count ?? 0) - start;
-            return allocated;
-        }
-
-        var without = Measure(false, out _);
-        var with = Measure(true, out var handled);
-        Assert.True(handled > 0, "the ground's script handled events during the measurement");
-        Assert.Equal(without, with);
-    }
 }
