@@ -23,6 +23,7 @@ The bar at the bottom shows the main controls; H shows all of them, wrapped to t
 | Space / A button | Jump (with coyote time and jump buffering) |
 | Shift | Walk instead of run |
 | Q / X button | Wave (an upper-body animation layer) |
+| E / Y button (`--dialogue-demo`) | Talk to the robot in reach; then Enter/Space/A advances and picks, arrows/stick choose |
 | Ctrl + left click | Send the walking robots near the clicked ground there |
 | N | Draw the navmesh, its off-mesh link and the walkers' paths |
 | Right mouse drag | Orbit |
@@ -47,6 +48,8 @@ The bar at the bottom shows the main controls; H shows all of them, wrapped to t
 cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
 cd samples/Sandbox3D.Client && dotnet run -- --ui-demo  # M18 UI: nameplates, damage numbers, a 6x4 inventory, F6 switches English/German
+cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo  # M18 dialogue: press E (gamepad Y) by the robot R-7 for a short quest conversation
+cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo --editor --dialogue-panel  # ...and its conversation open in Window > Dialogue
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
 

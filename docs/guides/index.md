@@ -36,6 +36,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [World streaming and scale](world-streaming.md) | Streaming grid cells of scenes around the player (budgets, events, servers), per-layer cull distances, float precision and why there's no origin shift |
 | [Game UI](ui.md) | Canvases, layout and widgets; world-space nameplates and health bars, floating damage numbers, rich text with icons and links, inventory slot grids with mouse and gamepad drag and drop, tooltips |
 | [Localization](localization.md) | String tables per locale, fallbacks, placeholders and plurals, hot reload, UI text that follows the locale, fonts with exactly the glyphs a language needs, what's out of scope (right-to-left) |
+| [Dialogue](dialogue.md) | Branching conversations as data assets: lines, choices, branches and events; a safe expression language; variables saved with the game; the runner and its events; the dialogue box and speech bubbles; localized lines; the Dialogue panel with validation and preview; running dialogue on a server |
 
 ## Going further
 

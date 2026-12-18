@@ -9,6 +9,9 @@
     <Project Path="src/Yeti.Tiled/Yeti.Tiled.csproj" />
     <Project Path="src/Yeti.Navigation/Yeti.Navigation.csproj" />
     <Project Path="src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <Project Path="src/Yeti.Dialogue/Yeti.Dialogue.csproj" />
+    <Project Path="src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <Project Path="src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
     <Project Path="src/Yeti.Build/Yeti.Build.csproj" />
     <Project Path="src/Yeti.Testing/Yeti.Testing.csproj" />
     <Project Path="src/Yeti.EditorApp/Yeti.EditorApp.csproj" />
@@ -37,6 +40,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
+    <Project Path="tests/Yeti.Dialogue.Tests/Yeti.Dialogue.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
     <Project Path="tests/Yeti.Navigation.Tests/Yeti.Navigation.Tests.csproj" />

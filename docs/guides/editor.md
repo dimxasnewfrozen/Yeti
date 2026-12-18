@@ -95,6 +95,10 @@ Your game loads the file the same way, with `NavMeshAsset.Load` and `NavMesh3D.U
 
 During Play, **Click to set destination** (in the panel) sends the selected agents to the point you click. The click is snapped to the nearest navmesh point.
 
+### The Dialogue panel
+
+With the optional `Yeti.Dialogue.Editor` package, **Window > Dialogue** edits dialogue assets (`.dialogue.data.json`) on a node canvas, checks them, and plays them from any node. See [Dialogue](dialogue.md#the-dialogue-panel).
+
 ### The Profiler
 
 **Window > Profiler** shows where each frame's time goes. It's built on the public extension API, like a game's panel.
@@ -264,6 +268,8 @@ editor.AddInspector<Health>((EditorContext ctx, Entity e, ref Health h) => ctx.G
 | Code that runs every editor frame | `AddUpdate(Action<EditorContext>)` |
 
 To change a component through undo from your own code, call `context.SetComponent(entity, value)` rather than writing to the entity directly.
+
+An extension that edits something other than the scene (an asset of its own, its own settings) records each edit with `context.Execute(apply, revert, mergeKey)`: it runs `apply` now, and Ctrl+Z and Ctrl+Y run `revert` and `apply` in the editor's one history. Make both set whole states (snapshots), so edits with the same `mergeKey` (typing into one field) merge into one step. These edits don't mark the scene unsaved and are recorded during Play too. The Dialogue panel ([Dialogue](dialogue.md#the-dialogue-panel)) is built this way.
 
 ### Extensions in YetiEditor
 

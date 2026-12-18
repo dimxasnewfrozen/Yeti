@@ -296,8 +296,44 @@ public sealed class EditorContext
         if (entity.IsAlive && !IsReadOnly(entity)) _undo.Execute(SubtreeCommand.Delete(entity));
     }
 
+    /// <summary>
+    /// Records an edit an extension makes outside the scene (to an asset it edits, or its own state) as one step in the
+    /// editor's undo history: runs <paramref name="apply"/> now; Undo runs <paramref name="revert"/> and Redo
+    /// <paramref name="apply"/> again. Consecutive edits with the same non-null <paramref name="mergeKey"/> merge into
+    /// one step (typing into a field, a drag): the first edit's revert and the last edit's apply. It doesn't mark the
+    /// scene unsaved, and it is recorded while playing too (Stop doesn't undo asset edits).
+    /// </summary>
+    /// <remarks>Make both actions set complete states (snapshots) rather than apply deltas, so merging stays correct.</remarks>
+    public void Execute(Action apply, Action revert, object? mergeKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        ArgumentNullException.ThrowIfNull(revert);
+        _undo.Execute(new ExtensionCommand(apply, revert, mergeKey));
+    }
+
     /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
     internal UndoStack UndoStack => _undo;
+
+    /// <summary>An extension's edit (<see cref="Execute"/>): snapshots in, snapshots out.</summary>
+    private sealed class ExtensionCommand(Action apply, Action revert, object? mergeKey) : EditorCommand
+    {
+        private Action _apply = apply;
+
+        public override object? MergeKey => mergeKey;
+        public override bool ChangesScene => false;
+        public override bool RecordWhilePlaying => true;
+
+        public override void Do(UndoStack stack) => _apply();
+
+        public override void Undo(UndoStack stack) => revert();
+
+        public override bool TryMerge(EditorCommand next, UndoStack stack)
+        {
+            if (next is not ExtensionCommand c || !Equals(c.MergeKey, MergeKey)) return false;
+            _apply = c._apply;
+            return true;
+        }
+    }
 
     /// <summary>Undoes the last edit; false if there was none.</summary>
     public bool Undo() => _undo.Undo();

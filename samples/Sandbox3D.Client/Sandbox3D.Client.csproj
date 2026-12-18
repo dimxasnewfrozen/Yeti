@@ -5,6 +5,9 @@
   <ItemGroup>
     <ProjectReference Include="../Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M18 phase C: dialogue (the runtime comes with the client helpers); the Dialogue panel in Debug, with the editor. -->
+    <ProjectReference Include="../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <ProjectReference Include="../../src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- Editor self-checks (the editor test flags), a dev tool from tools/Yeti.Editor.Checks: Debug only. -->
@@ -25,6 +28,8 @@
     <None Include="assets/terrain_*.png" CopyToOutputDirectory="PreserveNewest" />
     <!-- M18: the day cycle the sky flag shows. -->
     <None Include="assets/daycycle.data.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18 phase C: the dialogue demo's conversation. -->
+    <None Include="assets/robot.dialogue.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

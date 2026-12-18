@@ -1,0 +1,25 @@
+{
+  "type": "yeti.dialogue",
+  "version": 1,
+  "data": {
+    "Start": "start",
+    "Variables": [
+      { "Name": "gear_quest", "Scope": "Global", "Default": "false", "Description": "The player agreed to look for R-7's golden gear." },
+      { "Name": "trust", "Scope": "Actor", "Default": "0", "Description": "How much an actor trusts the player." }
+    ],
+    "Nodes": [
+      { "Id": "start", "Kind": "Branch", "Cases": [ { "Condition": "gear_quest", "Target": "again" } ], "Next": "hello", "Comment": "Met before? Skip the introduction." },
+      { "Id": "hello", "Kind": "Line", "Speaker": "npc", "Text": "Beep boop! A visitor. I'm <b>R-7</b>, keeper of this sandbox.", "Animation": "wave", "Next": "problem" },
+      { "Id": "problem", "Kind": "Line", "Speaker": "npc", "Text": "I dropped my <color=gold>golden gear</color> somewhere near the green goal. Could you find it for me?", "Portrait": "worried", "Next": "ask" },
+      { "Id": "ask", "Kind": "Choice", "Options": [ { "Text": "Sure, I'll look for it.", "Set": "gear_quest = true; npc.trust += 1", "Target": "accept" }, { "Text": "What's in it for me?", "Target": "haggle" }, { "Text": "<i>Trust me</i>, I'm an engineer.", "Condition": "npc.trust > 2", "Target": "accept", "ShowUnavailable": true }, { "Text": "Not now." } ], "Next": "bye" },
+      { "Id": "haggle", "Kind": "Line", "Speaker": "npc", "Text": "A robot's eternal gratitude. And five shiny bolts.", "Next": "ask" },
+      { "Id": "accept", "Kind": "Event", "Event": "quest_started", "Parameters": [ "\"golden_gear\"", "npc.trust" ], "Next": "thanks" },
+      { "Id": "thanks", "Kind": "Line", "Speaker": "npc", "Text": "Wonderful! Come back when you have found it. <icon=gear>", "Animation": "wave", "Next": "end" },
+      { "Id": "bye", "Kind": "Line", "Speaker": "npc", "Text": "Suit yourself. Beep.", "Next": "end" },
+      { "Id": "again", "Kind": "Line", "Speaker": "npc", "Text": "Any luck with my gear? It's <i>very</i> shiny.", "Next": "again_ask" },
+      { "Id": "again_ask", "Kind": "Choice", "Options": [ { "Text": "Still looking." }, { "Text": "Remind me where?", "Target": "hint" } ], "Next": "end" },
+      { "Id": "hint", "Kind": "Line", "Speaker": "npc", "Text": "Near the green goal. Probably.", "Next": "end" },
+      { "Id": "end", "Kind": "End" }
+    ]
+  }
+}
