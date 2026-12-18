@@ -448,6 +448,78 @@ public class CharacterController3DTests
     }
 
     [Fact]
+    public void A_controller_under_a_link_root_moves_in_world_space_and_keeps_its_local_transform()
+    {
+        var app = NewApp();
+        app.Ground();
+        StaticBox(app, new Vector3(13, 1, 0), new Vector3(1, 2, 20)); // a wall at world x = 12.5
+        // A placed prefab instance: a link root moved, turned a quarter about Y and scaled, with the character inside.
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var root = app.World.CreateEntity(new Transform3D(new Vector3(5, 0, 3)) { Rotation = turn, Scale = new Vector3(2) });
+        var player = app.World.CreateEntity(new Transform3D(new Vector3(0, 0.6f, 0)), new CharacterController3D());
+        root.AddChild(player);
+        app.Step();
+        var d = new Driver(app, player);
+        d.Run(Vector3.Zero, 30);
+        Assert.True(d.State.IsGrounded);
+        Near(new Vector3(5, 1, 3), player.WorldPosition(), 0.05f); // standing on the ground in world space
+        Near(new Vector3(0, 0.5f, 0), player.Pos(), 0.03f);       // written back relative to the root (scale 2)
+
+        // Walking +X in world space runs into the wall at x = 12.5 (the capsule's radius is 0.5).
+        d.Run(new Vector3(4, 0, 0), 120);
+        Assert.InRange(player.WorldPosition().X, 11.8f, 12.01f);
+        Assert.Equal(3f, player.WorldPosition().Z, 2);
+        Assert.True((d.Flags & CollisionFlags3D.Sides) != 0);
+        // The world move maps to the root's space: +X world is the root's local +Z (turned a quarter), halved by scale.
+        var local = player.Pos();
+        Assert.InRange(local.Z, 3.4f, 3.51f);
+        Assert.Equal((player.WorldPosition().X - 5) / 2, local.Z, 3);
+        Assert.Equal(0f, local.X, 2);
+
+        // The root moves (a teleport, as when a scene link is re-placed): the controller goes with it, unswept, and
+        // keeps standing on the ground at its new place.
+        root.Get<Transform3D>().Position = new Vector3(-5, 0, -3);
+        d.Run(Vector3.Zero, 10);
+        Near(new Vector3(-5 + (local.Z * 2), 1, -3), player.WorldPosition(), 0.05f);
+        Assert.True(d.State.IsGrounded);
+        app.Shutdown();
+    }
+
+    [Fact]
+    public void Prediction_replay_of_a_child_controller_reproduces_its_moves()
+    {
+        var app = NewApp();
+        app.Ground();
+        StaticBox(app, new Vector3(3, 0.1f, 0), new Vector3(2, 0.2f, 4));
+        var root = app.World.CreateEntity(new Transform3D(new Vector3(1, 0, -1)) { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.7f) });
+        var player = app.World.CreateEntity(new Transform3D(new Vector3(0, 2, 0)), new CharacterController3D());
+        root.AddChild(player);
+        app.Step();
+        var d = new Driver(app, player);
+        static Vector3 Input(int tick) => new(MathF.Sin(tick * 0.07f) * 4, tick % 40 == 0 ? 5 : 0, MathF.Cos(tick * 0.05f) * 3);
+        for (var i = 0; i < 60; i++) d.Tick(Input(i));
+        var savedTransform = player.Get<Transform3D>();
+        var savedState = player.Get<CharacterControllerState3D>();
+        var savedVelocity = d.Velocity;
+        var expected = new List<(Vector3, CharacterControllerState3D)>();
+        for (var i = 60; i < 120; i++)
+        {
+            d.MoveOnly(Input(i));
+            expected.Add((player.Pos(), player.Get<CharacterControllerState3D>()));
+        }
+        player.Get<Transform3D>() = savedTransform;
+        player.Get<CharacterControllerState3D>() = savedState;
+        d.Velocity = savedVelocity;
+        for (var i = 60; i < 120; i++)
+        {
+            d.MoveOnly(Input(i), sideEffects: false);
+            Assert.Equal(expected[i - 60].Item1, player.Pos());
+            Assert.Equal(expected[i - 60].Item2, player.Get<CharacterControllerState3D>());
+        }
+        app.Shutdown();
+    }
+
+    [Fact]
     public void Moves_allocate_nothing_in_steady_state()
     {
         var (app, player, d) = Scene(new Vector3(0, 1.02f, 0));

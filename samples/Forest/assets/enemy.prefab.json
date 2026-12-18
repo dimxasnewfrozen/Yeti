@@ -13,7 +13,7 @@
         "Yeti.Transforms.PreviousTransform3D": {},
         "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.55, 0.55, 0.55] },
         "forest.attack-clock": { "Playhead": { "Clip": 0, "Time": 0, "Speed": 0, "Loop": false, "Playing": false, "Finished": false } },
-        "forest.enemy": { "Damage": 9, "AttackLeft": 0, "FallSpeed": 0, "Route": 0 },
+        "forest.enemy": { "Damage": 9, "AttackLeft": 0, "FallSpeed": 0 },
         "forest.health": { "Current": 80, "Max": 80 },
         "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" },
         "yeti.animation-parameters": {},

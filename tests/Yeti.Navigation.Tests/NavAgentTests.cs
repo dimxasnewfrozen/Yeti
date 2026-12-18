@@ -48,6 +48,31 @@ public class NavAgentTests
     }
 
     [Fact]
+    public void Agent_UnderALinkRoot_WalksInWorldSpaceAndKeepsItsLocalTransform()
+    {
+        using var t = App();
+        t.Get<NavMesh3D>().Bake(WallLevel());
+        var target = new Vector3(5, 0, -5);
+        // A placed, turned prefab instance with the agent inside, its destination in world space.
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, 1.1f);
+        var root = t.World.CreateEntity(new Transform3D(new Vector3(-5, 0, -5)) { Rotation = turn });
+        var agent = new NavAgent { MovesTransform = true, RotatesTransform = true };
+        agent.SetDestination(target);
+        var e = t.World.CreateEntity(new Transform3D(Vector3.Zero), agent);
+        root.AddChild(e);
+        for (var i = 0; i < 60 * 20 && !e.Get<NavAgent>().Is(NavAgentStatus.Arrived); i++) t.StepFixed(1);
+
+        var a = e.Get<NavAgent>();
+        Assert.True(a.Is(NavAgentStatus.Arrived), $"status {a.Status}");
+        Assert.True(HorizontalDistance(e.WorldPosition(), target) <= a.StoppingDistance + 0.05f);
+        Assert.Equal(new Vector3(-5, 0, -5), root.Get<Transform3D>().Position); // the root stays where it was placed
+        // The facing written back is the world facing relative to the turned root.
+        var worldFacing = Quaternion.Concatenate(e.Get<Transform3D>().Rotation, turn);
+        var expected = Quaternion.CreateFromAxisAngle(Vector3.UnitY, a.Facing);
+        Assert.True(MathF.Abs(Quaternion.Dot(worldFacing, expected)) > 0.9999f, $"facing {worldFacing} vs {expected}");
+    }
+
+    [Fact]
     public void Agent_ReportsFailedAndPartialPaths()
     {
         using var t = App();

@@ -138,7 +138,7 @@ Speeds, gravity and jumping stay in your code, so the feel is yours.
 
 ### Moving
 
-Put the controller on a **root** entity with a transform, without a `RigidBody` or `Collider`. The entity gets a kinematic body of the controller's shape, so raycasts, triggers, other controllers and dynamic bodies all see it. Then call `Move` once per fixed step with the motion for that step:
+Put the controller on an entity with a transform, without a `RigidBody` or `Collider`. The entity gets a kinematic body of the controller's shape, so raycasts, triggers, other controllers and dynamic bodies all see it. Then call `Move` once per fixed step with the motion for that step:
 
 ```csharp
 using System.Numerics;
@@ -179,6 +179,7 @@ app.World.CreateEntity(new Transform3D(spawn),
 app.AddSystem(Phase.FixedUpdate, new PlayerMoveSystem(app.Resources.Get<PhysicsWorld3D>(), move, jump));
 ```
 
+- **Under a parent** (a character prefab placed as a [linked instance](scenes-and-prefabs.md#linked-scenes)), the controller still moves in world space: `Move` places it through the parent chain's current transforms and writes the result back relative to the parent, and `CharacterControllerState` stays in world space. The parent's own motion isn't swept: the character just goes where the parent puts it, like a teleport, and the next move pushes it out of anything it then overlaps. So parent controllers to placement roots that don't move every step. To ride something that moves, stand on it (`RidePlatforms`). Prediction replays work the same as for a root.
 - **Call `Move` every step, even with zero motion.** That's when the controller rides its platform and refreshes its ground state.
 - **Run the system after the physics step** (the default order): platforms have already moved, so the rider keeps up with them.
 - **`Move` returns `CollisionFlags3D`**: `Sides` for a wall or a too-steep slope, `Above` for a ceiling (stop rising), `Below` for walkable ground.

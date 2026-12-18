@@ -52,7 +52,7 @@ static class ForestClient
             // --view forest: the player starts out in the woods, between the clearing and the first patrol.
             var game = a.Resources.Get<ForestGame>();
             if (options.View == "forest" && game.Player.IsAlive && a.Resources.Get<Yeti.Terrains.TerrainQueries>().SampleHeight(new Vector3(30, 0, -12), out var ground))
-                game.Player.Teleport(game.Player.Get<Yeti.Transforms.Transform3D>() with { Position = new Vector3(30, ground, -12) });
+                Yeti.Transforms.WorldTransforms.TeleportToWorld(game.Player, new Vector3(30, ground, -12));
         });
     }
 }

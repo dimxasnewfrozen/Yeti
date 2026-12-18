@@ -13,6 +13,7 @@ namespace Forest;
 /// <summary>
 /// A game action for the enemies' tree (<c>enemy.bt.data.json</c>): writes the next point of the enemy's patrol route
 /// (<see cref="ForestLayout.PatrolRoutes"/>, on the terrain) into the Vector3 key <see cref="Key"/>, in order, looping.
+/// The route is the <see cref="PatrolRoute"/> on the enemy's linked instance (a per-instance value on the link root).
 /// Each enemy has its own instance, so <c>_next</c> is per enemy. Always succeeds.
 /// </summary>
 public sealed class NextWaypoint : IBehaviourAction
@@ -25,7 +26,8 @@ public sealed class NextWaypoint : IBehaviourAction
     /// <inheritdoc />
     public BtStatus OnTick(AIContext context)
     {
-        var route = ForestLayout.PatrolRoutes[Math.Clamp(context.Entity.Get<Enemy>().Route, 0, ForestLayout.PatrolRoutes.Length - 1)];
+        Placement.InstanceOf<PatrolRoute>(context.Entity, out var patrol); // none: route 0
+        var route = ForestLayout.PatrolRoutes[Math.Clamp(patrol.Index, 0, ForestLayout.PatrolRoutes.Length - 1)];
         var p = route[_next++ % route.Length];
         var point = new Vector3(p.X, 0, p.Y);
         if (context.Resources?.Get<TerrainQueries>() is { } terrains && terrains.SampleHeight(point, out var ground)) point.Y = ground;
@@ -58,7 +60,7 @@ public sealed class Punch : IBehaviourAction
         {
             var to = target.WorldPosition() - self.WorldPosition();
             if (to.X * to.X + to.Z * to.Z > 1e-4f)
-                self.Get<Transform3D>().Rotation = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(to.X, to.Z), 0, 0);
+                self.Get<Transform3D>().Rotation = Placement.LocalYaw(self, MathF.Atan2(to.X, to.Z));
         }
         self.Get<Enemy>().AttackLeft = Duration;
         self.SetAnimationTrigger("attack");
@@ -108,7 +110,7 @@ public sealed class EnemyMoveSystem(PhysicsWorld3D physics, Hitboxes hitboxes) :
                 var walk = enemy.AttackLeft > 0f ? Vector3.Zero : agent.DesiredVelocity with { Y = 0 };
                 physics.Move(entity, (walk with { Y = -enemy.FallSpeed }) * Delta);
                 if (enemy.AttackLeft <= 0f && walk.LengthSquared() > 0.01f)
-                    chunk.Span1[i].Rotation = Quaternion.CreateFromYawPitchRoll(agent.Facing, 0, 0);
+                    chunk.Span1[i].Rotation = Placement.LocalYaw(entity, agent.Facing); // Facing is a world yaw
                 entity.TryGet<CharacterControllerState3D>(out state);
                 ref var anim = ref entity.Get<AnimationParameters>();
                 anim.SetFloat("speed", walk.Length());

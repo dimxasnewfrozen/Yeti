@@ -253,7 +253,7 @@ sealed class NearTreesSystem(ForestGame game) : GameSystem
         foreach (var chunk in World.Query<Yeti.Physics3D.ScatterColliders>().WithTag<Woods>().Chunks)
             if (chunk.Length > 0) woods = chunk.Entities[0];
         if (!woods.IsAlive || !woods.Get<Yeti.Physics3D.ScatterColliders>().Data.TryGet(Resources.Get<AssetServer>(), out var data)) return;
-        var at = game.Player.Get<Transform3D>().Position;
+        var at = game.Player.WorldPosition();
 
         _gone.Clear();
         foreach (var (entity, instance) in _promoted)
@@ -433,8 +433,8 @@ sealed class RagdollSystem(ForestGame game) : QuerySystem<Transform3D, Forest.En
         {
             if (animators.BoneCount(enemy) == 0) continue; // not posed yet: try again next step
             _done.Add(enemy);
-            var at = enemy.Get<Transform3D>().Position;
-            var from = game.Player.IsAlive ? game.Player.Get<Transform3D>().Position : at - Vector3.UnitZ;
+            var at = enemy.WorldPosition();
+            var from = game.Player.IsAlive ? game.Player.WorldPosition() : at - Vector3.UnitZ;
             var push = Vector3.Normalize((at - from) with { Y = 0 } + new Vector3(0, 0.001f, 0));
             var chest = at + new Vector3(0, 1.3f, 0);
             if (!ragdolls.Activate(enemy, push * 120f + new Vector3(0, 40f, 0), chest, Profile, blendIn: 0.05f))

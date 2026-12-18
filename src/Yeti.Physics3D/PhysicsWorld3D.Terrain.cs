@@ -63,9 +63,17 @@ public sealed partial class PhysicsWorld3D
             for (var i = 0; i < chunk.Length; i++)
             {
                 ref readonly var terrain = ref chunk.Span1[i];
-                if (!terrain.Collision || !terrain.Data.TryGet(_assets, out var data)) continue;
+                if (!terrain.Collision) continue; // unstamped: its chunks go below
                 var entity = chunk.Entities[i];
                 var record = FindTerrain(entity);
+                if (!terrain.Data.TryGet(_assets, out var data))
+                {
+                    // The data is briefly unavailable (unloaded for a reload or refresh, or a new handle still loading):
+                    // keep the chunks built from the last data, so whatever stands on the terrain doesn't fall through.
+                    // They are rebuilt once data is back, and removed only when Collision goes off or the entity does.
+                    if (record != null) record.Stamp = _stamp;
+                    continue;
+                }
                 var origin = Terrain.GetOrigin(entity);
                 if (record != null && (record.Data != data || record.Origin != origin || !SameTerrainSettings(record.Settings, terrain)))
                 {

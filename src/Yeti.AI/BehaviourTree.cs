@@ -293,8 +293,8 @@ public sealed class BehaviourTree
 
     /// <summary>
     /// What's wrong with the tree: missing or duplicate ids, a missing root, wrong child counts, a node with two parents
-    /// or in a cycle, unknown keys, actions or conditions (resolved through <paramref name="registry"/>), and parameters
-    /// that don't fit. Empty when it can run.
+    /// or in a cycle, a path deeper than <see cref="BehaviourRegistry.MaxTreeDepth"/>, unknown keys, actions or conditions
+    /// (resolved through <paramref name="registry"/>), and parameters that don't fit. Empty when it can run.
     /// </summary>
     public IReadOnlyList<string> Validate(BehaviourRegistry? registry = null)
     {

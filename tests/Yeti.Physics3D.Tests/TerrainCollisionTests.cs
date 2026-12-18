@@ -115,4 +115,57 @@ public class TerrainCollisionTests
         Assert.True(player.Pos().Y < 24 * tan20 + 2f);
         app.Shutdown();
     }
+
+    [Fact]
+    public void A_character_standing_on_terrain_does_not_fall_while_its_data_reloads()
+    {
+        var app = NewApp();
+        var assets = app.Resources.Get<AssetServer>();
+        var (terrain, _) = Terrain(app, (x, z) => 3f);
+        var player = app.World.CreateEntity(new Transform3D(new Vector3(20, 4.1f, 20)), new CharacterController3D());
+        var physics = app.Physics();
+        var velocity = Vector3.Zero;
+        void Walk(int steps)
+        {
+            for (var s = 0; s < steps; s++)
+            {
+                app.Step();
+                player.TryGet(out CharacterControllerState3D state);
+                velocity.Y = state.IsGrounded ? -1f : velocity.Y - 9.81f / 60f;
+                physics.Move(player, velocity / 60f);
+            }
+        }
+        Walk(30);
+        Assert.InRange(player.Pos().Y, 3.9f, 4.1f);
+        var handle = terrain.Get<Terrain>().Data;
+
+        // Unloaded (a reload or refresh in progress): the data is gone, but the colliders built from it stay.
+        assets.UnloadAll<TerrainData>();
+        Assert.False(handle.TryGet(assets, out _));
+        Walk(60);
+        Assert.Equal(16, physics.TerrainChunkCount);
+        Assert.InRange(player.Pos().Y, 3.9f, 4.1f);
+        Assert.True(player.Get<CharacterControllerState3D>().IsGrounded);
+
+        // Loaded again under the same id (the flat file, height 0 this time): rebuilt from the new data.
+        Assert.Equal(handle.Id, TerrainAsset.LoadNow(assets, "yeti:terrain/flat?samples=65&size=64&chunk=16&height=100").Id);
+        Walk(60);
+        Assert.Equal(16, physics.TerrainChunkCount);
+        Assert.InRange(player.Pos().Y, 0.9f, 1.1f);
+
+        // Collision off, or the entity gone, still removes them.
+        assets.UnloadAll<TerrainData>();
+        terrain.Get<Terrain>().Collision = false;
+        app.Step();
+        Assert.Equal(0, physics.TerrainChunkCount);
+        terrain.Get<Terrain>().Collision = true;
+        TerrainAsset.LoadNow(assets, "yeti:terrain/flat?samples=65&size=64&chunk=16&height=100");
+        app.Step();
+        Assert.Equal(16, physics.TerrainChunkCount);
+        assets.UnloadAll<TerrainData>();
+        terrain.Delete();
+        app.Step();
+        Assert.Equal(0, physics.TerrainChunkCount);
+        app.Shutdown();
+    }
 }

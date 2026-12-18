@@ -93,7 +93,7 @@ public sealed class DamageSystem(ForestGame game, CombatFeed feed, Hitboxes hitb
         if (enemy.Has<NavAgent>()) enemy.Get<NavAgent>().Stop();
         var fist = hitboxes.Find(enemy, PlayerSystem.Fist);
         if (fist.IsAlive) hitboxes.Deactivate(fist);
-        App.Log.LogInformation("Forest: {Enemy} defeated", enemy.TryGet<SpawnedFrom>(out var from) ? from.Name : enemy.ToString());
+        App.Log.LogInformation("Forest: {Enemy} defeated", Placement.InstanceName(enemy) ?? enemy.ToString());
     }
 }
 

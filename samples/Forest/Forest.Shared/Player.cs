@@ -63,9 +63,9 @@ public sealed class PlayerSystem(ForestGame game, PhysicsWorld3D physics, AIPerc
             player.AttackLeft = PunchSeconds;
             entity.SetAnimationTrigger("attack");
             if (input.Move.LengthSquared() > 0.01f) // punch the way the stick points, at once
-                transform.Rotation = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(input.Move.X, input.Move.Y), 0, 0);
+                transform.Rotation = Placement.LocalYaw(entity, MathF.Atan2(input.Move.X, input.Move.Y));
             if (Resources.TryGet<AttackTiming>(out var timing)) timing.Start(entity); // a server's windows
-            perception.EmitNoise(transform.Position, 1.5f, entity, ForestPlugin.PlayerTeam);
+            perception.EmitNoise(entity.WorldPosition(), 1.5f, entity, ForestPlugin.PlayerTeam);
             move = Vector2.Zero;
         }
 
@@ -93,7 +93,7 @@ public sealed class PlayerSystem(ForestGame game, PhysicsWorld3D physics, AIPerc
 
         if (want.LengthSquared() > 0.01f)
         {
-            var facing = Quaternion.CreateFromYawPitchRoll(MathF.Atan2(want.X, want.Z), 0, 0);
+            var facing = Placement.LocalYaw(entity, MathF.Atan2(want.X, want.Z));
             transform.Rotation = Quaternion.Slerp(transform.Rotation, facing, 1f - MathF.Exp(-TurnRate * Delta));
         }
 
@@ -102,7 +102,7 @@ public sealed class PlayerSystem(ForestGame game, PhysicsWorld3D physics, AIPerc
         player.NoiseIn -= Delta;
         if (after.IsGrounded && speed > 3f && player.NoiseIn <= 0f)
         {
-            perception.EmitNoise(transform.Position, 1f, entity, ForestPlugin.PlayerTeam);
+            perception.EmitNoise(entity.WorldPosition(), 1f, entity, ForestPlugin.PlayerTeam);
             player.NoiseIn = 0.5f;
         }
 
@@ -113,13 +113,13 @@ public sealed class PlayerSystem(ForestGame game, PhysicsWorld3D physics, AIPerc
         if (jumped) anim.SetTrigger("jump");
 
         input.Jump = input.Attack = false; // presses are consumed; Move is held until the next write
-        if (transform.Position.Y < -60f) Respawn(entity, ref player, ref health);
+        if (entity.WorldPosition().Y < -60f) Respawn(entity, ref player, ref health);
     }
 
     /// <summary>Back at the spawn point, at full health.</summary>
     public static void Respawn(Entity entity, ref Player player, ref Health health)
     {
-        entity.Teleport(entity.Get<Transform3D>() with { Position = ForestLayout.PlayerSpawn, Rotation = Quaternion.CreateFromYawPitchRoll(MathF.PI, 0, 0) });
+        Placement.TeleportTo(entity, ForestLayout.PlayerSpawn, MathF.PI);
         player = default;
         health.Current = health.Max;
     }

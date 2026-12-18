@@ -136,6 +136,24 @@ public sealed class RagdollTests
         Assert.True(Vector3.Distance(character.Get<Transform3D>().Position, info.RootPosition - new Vector3(0, 1, 0)) < 1e-3f, $"{character.Get<Transform3D>().Position} vs {info.RootPosition}");
     }
 
+    [Fact]
+    public void A_child_character_follows_its_ragdoll_through_its_parent()
+    {
+        var app = Kit3D.NewApp();
+        app.Ground();
+        // The character inside a placed, turned prefab instance: the same world placement as Character(app).
+        var root = app.World.CreateEntity(new Transform3D(new Vector3(2, 0, -1), Quaternion.CreateFromAxisAngle(Vector3.UnitY, 0.5f)));
+        var character = app.World.CreateEntity(new Transform3D());
+        root.AddChild(character);
+        Assert.True(R(app).Activate(character, Definition(), Pose(Placement), new Vector3(30, 0, 0), new Vector3(2, 1.5f, -1), Humanoid()));
+        app.Step(240);
+        Assert.True(R(app).TryGetInfo(character, out var info));
+        Assert.True(info.RootPosition.X > 2f);
+        // Its world position follows the root body; its local one is relative to the (unmoved) instance root.
+        Assert.True(Vector3.Distance(character.WorldPosition(), info.RootPosition - new Vector3(0, 1, 0)) < 1e-3f, $"{character.WorldPosition()} vs {info.RootPosition}");
+        Assert.Equal(new Vector3(2, 0, -1), root.Get<Transform3D>().Position);
+    }
+
     private sealed class FakeSource(SkeletonDefinition skeleton, Matrix4x4[] world) : ISkeletonPoseSource
     {
         public SkeletonDefinition? GetSkeleton(Entity entity) => skeleton;

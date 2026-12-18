@@ -391,7 +391,9 @@ public sealed class Ragdolls
         }
 
         // The character's front and up in the root body's frame, for TryGetInfo.
-        var characterRotation = character.TryGet<Transform3D>(out var ct) && ct.Rotation != default ? Quaternion.Normalize(ct.Rotation) : Quaternion.Identity;
+        // In world space: the character may be a child (prefab content under its link root).
+        var characterRotation = character.Has<Transform3D>() && Matrix4x4.Decompose(character.ComputeWorldMatrix(), out _, out var cr, out _)
+            ? Quaternion.Normalize(cr) : Quaternion.Identity;
         var rootRotation = bodyRotation[order[0]];
         active.FrontLocal = Vector3.Transform(Vector3.Transform(Vector3.UnitZ, characterRotation), Quaternion.Conjugate(rootRotation));
         active.UpLocal = Vector3.Transform(Vector3.Transform(Vector3.UnitY, characterRotation), Quaternion.Conjugate(rootRotation));
@@ -471,8 +473,14 @@ public sealed class Ragdolls
                 _gone.Add(character);
                 continue;
             }
-            if (active.Follow && active.Root.IsAlive && character.Has<Transform3D>() && !character.Parent.IsAlive)
-                character.Get<Transform3D>().Position = active.Root.Get<Transform3D>().Position + active.Offset;
+            if (!active.Follow || !active.Root.IsAlive || !character.Has<Transform3D>()) continue;
+            var follow = active.Root.Get<Transform3D>().Position + active.Offset; // world
+            if (character.Parent.IsAlive) // a child: through its parent chain
+            {
+                if (!Matrix4x4.Invert(character.ParentWorldMatrix(), out var toLocal)) continue;
+                follow = Vector3.Transform(follow, toLocal);
+            }
+            character.Get<Transform3D>().Position = follow;
         }
         foreach (var character in _gone)
         {

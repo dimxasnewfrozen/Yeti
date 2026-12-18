@@ -66,6 +66,16 @@ public sealed partial class PhysicsWorld3D
     /// platform.
     /// </para>
     /// <para>The transform's position is the source of truth: write it to teleport. Allocation-free.</para>
+    /// <para>
+    /// <b>Under a parent</b> (such as prefab content under its linked instance's root, D-044), the controller still
+    /// moves in world space: its position is placed through the parent chain's current transforms
+    /// (<see cref="WorldTransforms"/>), and the result is written back relative to the parent. Motion of the parent
+    /// itself isn't swept: the child simply goes where the parent puts it, like a teleport, and the next move pushes it
+    /// out of anything it then overlaps. So parent a controller to placement roots that don't move every step (scene
+    /// links, spawn groups); to ride something that moves, stand on it (<see cref="CharacterController3D.RidePlatforms"/>).
+    /// A replay (<c>sideEffects: false</c>) needs nothing more than for a root: the local position, the state, and
+    /// the parent where it is.
+    /// </para>
     /// </remarks>
     /// <exception cref="InvalidOperationException">The entity isn't alive, lacks the components, or also has a <see cref="RigidBody3D"/>.</exception>
     public CollisionFlags3D Move(Entity entity, Vector3 delta, bool sideEffects = true)
@@ -92,7 +102,14 @@ public sealed partial class PhysicsWorld3D
         var dt = (float)_time.FixedDelta;
         if (!(dt > 0f)) dt = 1f / 60f;
 
-        var start = t.Position;
+        // A controller under a parent (prefab content under its link root) moves in world space: its local position
+        // is placed through the parent chain's current matrix, and the result is written back relative to it.
+        var parented = TryGetParentWorld(entity, out var parentWorld);
+        var toLocal = Matrix4x4.Identity;
+        if (parented && !Matrix4x4.Invert(parentWorld, out toLocal))
+            throw new InvalidOperationException($"Entity {entity.Id}'s parent chain has a zero scale; its controller can't move.");
+        var parentRotation = parented ? Rotation(parentWorld) : Quaternion.Identity;
+        var start = parented ? Vector3.Transform(t.Position, parentWorld) : t.Position;
         var position = start;
         var platformVelocity = Vector3.Zero;
         var carry = Vector3.Zero;
@@ -116,7 +133,11 @@ public sealed partial class PhysicsWorld3D
             {
                 var turn = Twist(Quaternion.Concatenate(Quaternion.Conjugate(oldRotation), ground.Orientation), settings.Up);
                 if (turn != Quaternion.Identity)
-                    t.Rotation = Quaternion.Normalize(Quaternion.Concatenate(Normalized(t.Rotation), turn));
+                {
+                    // Turn in world space; a child keeps its rotation relative to its parent.
+                    var world = Quaternion.Concatenate(Quaternion.Concatenate(Normalized(t.Rotation), parentRotation), turn);
+                    t.Rotation = Quaternion.Normalize(parented ? Quaternion.Concatenate(world, Quaternion.Conjugate(parentRotation)) : world);
+                }
             }
         }
 
@@ -124,8 +145,10 @@ public sealed partial class PhysicsWorld3D
         var result = _motor.Move(ref backend, ref position, delta, settings, wasGrounded, carry);
 
         // Write back: the transform, then the body, so the next controller's casts see this one where it ended.
-        t.Position = position;
+        t.Position = parented ? Vector3.Transform(position, toLocal) : position;
         ref var moved = ref _records[index];
+        moved.Parented = parented;
+        moved.ParentWorld = parentWorld;
         var body = _sim.Bodies[moved.Body];
         body.Pose = new RigidPose(position + ctrl.Offset, body.Pose.Orientation);
         body.Velocity = default;

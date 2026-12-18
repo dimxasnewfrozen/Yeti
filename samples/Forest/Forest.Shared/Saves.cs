@@ -47,20 +47,19 @@ public static class ForestSaves
     {
         var game = app.Resources.Get<ForestGame>();
         if (!game.Player.IsAlive) return false;
-        var t = game.Player.Get<Transform3D>();
-        var forward = Vector3.Transform(Vector3.UnitZ, t.Rotation);
+        var at = game.Player.WorldPosition(); // the player stays inside its linked instance: save world values
         var data = new ForestSaveData
         {
-            Player = [t.Position.X, t.Position.Y, t.Position.Z, MathF.Atan2(forward.X, forward.Z)],
+            Player = [at.X, at.Y, at.Z, Placement.WorldYaw(game.Player)],
             Health = game.Player.Get<Health>().Current,
             Inventory = [.. game.Inventory],
             Dialogue = app.Resources.Get<DialogueRunner>().Variables.Capture(),
         };
         foreach (var chunk in app.World.Query<TimeOfDay>().Chunks)
             if (chunk.Length > 0) data.Hours = chunk.Span1[0].Hours;
-        foreach (var chunk in app.World.Query<Enemy, SpawnedFrom>().WithTag<Defeated>().Chunks)
-            foreach (ref readonly var from in chunk.Span2)
-                if (from.Name != null) data.Defeated.Add(from.Name);
+        foreach (var chunk in app.World.Query<Enemy>().WithTag<Defeated>().Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+                if (Placement.InstanceName(chunk.Entities[i]) is { } name) data.Defeated.Add(name);
         try
         {
             app.Resources.Get<SaveGames>().Save(slot, data);
@@ -89,7 +88,7 @@ public static class ForestSaves
 
 /// <summary>
 /// Applies a pending load at the start of a fixed step: deletes the level's entities, spawns the level again, lets
-/// <see cref="WorldSetupSystem"/> take the characters out of their links, then applies the save. The navmesh is kept
+/// <see cref="WorldSetupSystem"/> find the characters, then applies the save. The navmesh is kept
 /// (the level's static geometry is the same).
 /// </summary>
 public sealed class SaveLoadSystem(ForestGame game) : GameSystem
@@ -106,11 +105,9 @@ public sealed class SaveLoadSystem(ForestGame game) : GameSystem
         runner.StopAll();
         game.Talk = null;
 
-        // The level: what was spawned from the scene, plus the characters taken out of it.
+        // The level: what was spawned from the scene (the characters are inside it).
         _doomed.Clear();
         foreach (var root in game.LevelRoots) if (root.IsAlive) _doomed.Add(root);
-        foreach (var chunk in World.Query<SpawnedFrom>().Chunks)
-            for (var i = 0; i < chunk.Length; i++) _doomed.Add(chunk.Entities[i]);
         foreach (var e in _doomed) if (e.IsAlive) e.DeleteTree();
         game.Player = game.Npc = game.Gear = default;
         var roots = new Entity[scenes.Get(game.Scene).RootCount];
@@ -124,19 +121,15 @@ public sealed class SaveLoadSystem(ForestGame game) : GameSystem
         var p = data.Player;
         if (game.Player.IsAlive && p.Length >= 4)
         {
-            game.Player.Teleport(game.Player.Get<Transform3D>() with
-            {
-                Position = new System.Numerics.Vector3(p[0], p[1], p[2]),
-                Rotation = System.Numerics.Quaternion.CreateFromYawPitchRoll(p[3], 0, 0),
-            });
+            Placement.TeleportTo(game.Player, new Vector3(p[0], p[1], p[2]), p[3]);
             game.Player.Get<Health>().Current = data.Health > 0 ? data.Health : game.Player.Get<Health>().Max;
         }
         foreach (var chunk in World.Query<TimeOfDay>().Chunks)
             foreach (ref var t in chunk.Span1) t.Hours = data.Hours;
         _doomed.Clear();
-        foreach (var chunk in World.Query<Enemy, SpawnedFrom>().Chunks)
+        foreach (var chunk in World.Query<Enemy>().Chunks)
             for (var i = 0; i < chunk.Length; i++)
-                if (chunk.Span2[i].Name is { } name && data.Defeated.Contains(name)) _doomed.Add(chunk.Entities[i]);
+                if (Placement.InstanceName(chunk.Entities[i]) is { } name && data.Defeated.Contains(name)) _doomed.Add(Placement.InstanceRoot(chunk.Entities[i]));
         foreach (var e in _doomed) e.DeleteTree();
         game.Inventory.Clear();
         game.Inventory.AddRange(data.Inventory);

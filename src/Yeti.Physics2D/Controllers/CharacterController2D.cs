@@ -44,8 +44,10 @@ public enum CollisionFlags2D
 /// </para>
 /// <para>
 /// The controller gets a kinematic body of its shape, so raycasts, triggers, other controllers and dynamic bodies see
-/// it. Its shape never rotates with the entity. Use it on root entities, without a <see cref="RigidBody2D"/> or
-/// <see cref="Collider2D"/>.
+/// it. Its shape never rotates with the entity. Use it without a <see cref="RigidBody2D"/> or <see cref="Collider2D"/>.
+/// It may be a child, such as prefab content under its linked instance's root: it moves in world space and keeps its
+/// position relative to the parent; a moving parent carries it unswept, like a teleport (see
+/// <see cref="PhysicsWorld2D.Move"/>), so parent it to placement roots and stand on moving platforms instead.
 /// </para>
 /// <para>
 /// <c>new CharacterController2D()</c> has the documented defaults; <c>default(CharacterController2D)</c> is degenerate

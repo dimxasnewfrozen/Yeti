@@ -33,8 +33,37 @@ public class ForestTests
 
     private static void Place(Entity player, Vector3 at, Vector3 facing)
     {
-        player.Teleport(new Transform3D(at, Quaternion.CreateFromYawPitchRoll(MathF.Atan2(facing.X, facing.Z), 0, 0), player.Get<Transform3D>().Scale));
+        Placement.TeleportTo(player, at, MathF.Atan2(facing.X, facing.Z));
         player.Get<Player>().Velocity = Vector3.Zero;
+    }
+
+    [Fact]
+    public void Each_enemy_walks_the_patrol_route_its_linked_instance_names()
+    {
+        // A per-instance value on linked prefabs (D-043 has no overrides): a PatrolRoute on each link root, saved per
+        // instance in forest.scene.json and read by the prefab's NextWaypoint action.
+        using var t = Level();
+        var routes = t.All<Enemy>().ToDictionary(e => Placement.InstanceName(e)!, e => Placement.InstanceOf<PatrolRoute>(e, out var r) ? r.Index : -1);
+        Assert.Equal(0, routes["Enemy A"]);
+        Assert.Equal(1, routes["Enemy B"]);
+        // Saving the level keeps each link root's component: per instance, next to its name and transform.
+        var game = t.Get<ForestGame>();
+        using (var stream = new MemoryStream())
+        {
+            t.Get<Yeti.Scenes.Scenes>().Save(t.World, stream, game.LevelRoots.ToArray());
+            var json = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+            Assert.Contains("\"forest.patrol-route\": { \"Index\": 0 }", json);
+            Assert.Contains("\"forest.patrol-route\": { \"Index\": 1 }", json);
+            Assert.DoesNotContain("forest.enemy", json); // the prefab's content isn't copied into the level
+        }
+        t.StepFixed(30);
+        var agents = t.Get<Yeti.AI.AIAgents>();
+        foreach (var enemy in t.All<Enemy>())
+        {
+            var first = ForestLayout.PatrolRoutes[routes[Placement.InstanceName(enemy)!]];
+            var target = agents.GetBlackboard(enemy).GetVector3("patrolPoint");
+            Assert.Contains(first, p => Vector2.Distance(p, new Vector2(target.X, target.Z)) < 0.01f);
+        }
     }
 
     [Fact]
@@ -73,9 +102,9 @@ public class ForestTests
         var game = t.Get<ForestGame>();
         var vars = t.Get<DialogueRunner>().Variables;
         Assert.True(game.Player.IsAlive && game.Npc.IsAlive && game.Gear.IsAlive);
-        // Characters were taken out of their linked prefab instances (a controller must be a root entity).
-        Assert.Equal(0, t.World.Query<Transform3D, Yeti.Physics3D.CharacterController3D>().WithTag<Yeti.Scenes.SceneLinkContent>().Count);
-        Assert.False(game.Player.Parent.IsAlive);
+        // The characters stay inside their linked prefab instances: controllers and navigation agents work as children (the player and two enemies).
+        Assert.Equal(3, t.World.Query<Transform3D, Yeti.Physics3D.CharacterController3D>().WithTag<Yeti.Scenes.SceneLinkContent>().Count);
+        Assert.True(game.Player.Parent.Has<Yeti.Scenes.SceneLink>());
 
         void Use(Vector3 near, Entity target)
         {
@@ -109,8 +138,10 @@ public class ForestTests
         using var t = Level();
         var game = t.Get<ForestGame>();
         var feed = t.Get<CombatFeed>();
-        var enemy = t.All<Enemy>().OrderBy(e => e.Get<SpawnedFrom>().Name).First();
-        var enemyName = enemy.Get<SpawnedFrom>().Name;
+        var enemy = t.All<Enemy>().OrderBy(e => Placement.InstanceName(e)).First();
+        var enemyName = Placement.InstanceName(enemy);
+        Assert.Equal("Enemy A", enemyName);
+        Assert.True(enemy.Parent.Has<Yeti.Scenes.SceneLink>()); // the characters stay inside their linked instances
         enemy.Get<Yeti.AI.BehaviourTreeRunner>().Enabled = false; // a passive target: this test is about the player's rules
         var at = enemy.WorldPosition();
         Place(game.Player, at + new Vector3(0, 0, 1.3f), -Vector3.UnitZ);
@@ -134,7 +165,7 @@ public class ForestTests
         t.StepFixed(2);
         Assert.True(game.Player.IsAlive);
         Assert.InRange(Vector3.Distance(game.Player.WorldPosition(), playerAt), 0f, 0.3f);
-        var names = t.All<Enemy>().Select(e => e.Get<SpawnedFrom>().Name).ToList();
+        var names = t.All<Enemy>().Select(Placement.InstanceName).ToList();
         Assert.DoesNotContain(enemyName, names);
         Assert.Single(names);
         Assert.All(t.All<Enemy>(), e => Assert.False(e.HasTag<Defeated>()));

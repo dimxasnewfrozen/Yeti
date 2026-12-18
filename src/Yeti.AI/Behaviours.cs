@@ -222,8 +222,31 @@ public sealed class BehaviourRegistry
         [new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal)];
     private readonly Dictionary<string, Type>[] _types = [new(StringComparer.Ordinal), new(StringComparer.Ordinal), new(StringComparer.Ordinal)];
 
+    /// <summary>The default <see cref="MaxTreeDepth"/>: 128 levels.</summary>
+    public const int DefaultMaxTreeDepth = 128;
+
+    private int _maxTreeDepth = DefaultMaxTreeDepth;
+
     /// <summary>A registry with the built-in actions (<see cref="MoveTo"/>).</summary>
     public BehaviourRegistry() => RegisterAction<MoveTo>("MoveTo");
+
+    /// <summary>
+    /// The deepest behaviour tree that compiles against this registry, in levels (the root is level 1). A deeper tree is
+    /// invalid, with an error naming the limit, and never runs: ticking and aborting recurse once per level, and a stack
+    /// overflow can't be caught. <see cref="DefaultMaxTreeDepth"/> (128) by default; <see cref="AIPlugin"/> sets it from
+    /// <see cref="AIConfig.MaxTreeDepth"/>. Changing it recompiles trees the next time an instance is built.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is less than 1 or more than 4096.</exception>
+    public int MaxTreeDepth
+    {
+        get => _maxTreeDepth;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 4096);
+            _maxTreeDepth = value;
+        }
+    }
 
     /// <summary>The interface a kind implements.</summary>
     public static Type InterfaceOf(BehaviourKind kind) => kind switch
