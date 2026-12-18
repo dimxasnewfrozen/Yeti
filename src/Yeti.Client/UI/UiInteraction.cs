@@ -26,11 +26,27 @@ internal sealed class UiCapture
     }
 }
 
+/// <summary>The UI's input actions (see <see cref="UiPlugin"/>).</summary>
+internal sealed record UiActions(
+    InputAction Navigate, InputAction Submit, InputAction Cancel, InputAction KeyboardDelete, InputAction KeyboardShift, InputAction KeyboardDone)
+{
+    /// <summary>
+    /// The UI's actions read gamepads through the UI's own capture (the on-screen keyboard), but not through anyone
+    /// else's (<paramref name="othersCaptured"/>: the editor's).
+    /// </summary>
+    public void ReadCapturedGamepads(bool othersCaptured)
+    {
+        var on = !othersCaptured;
+        Navigate.IgnoresGamepadCapture = Submit.IgnoresGamepadCapture = Cancel.IgnoresGamepadCapture = on;
+        KeyboardDelete.IgnoresGamepadCapture = KeyboardShift.IgnoresGamepadCapture = KeyboardDone.IgnoresGamepadCapture = on;
+    }
+}
+
 /// <summary>
 /// Pointer hit test in <see cref="Phase.First"/>, right after the device backend polled, so the capture it sets
 /// applies to this frame's action evaluation in <see cref="Phase.PreUpdate"/>. Uses last frame's layout.
 /// </summary>
-internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture capture, InputDevices devices, UiOnScreenKeyboard keyboard) : GameSystem
+internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture capture, InputDevices devices, UiOnScreenKeyboard keyboard, UiActions ui) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -39,6 +55,7 @@ internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture ca
         capture.BaseMouse = devices.MouseCapturedByUI;
         capture.BaseKeyboard = devices.KeyboardCapturedByUI;
         capture.BaseGamepad = devices.GamepadCapturedByUI;
+        ui.ReadCapturedGamepads(capture.BaseGamepad); // before this frame's actions are evaluated
 
         var hovered = default(Entity);
         var over = false;
@@ -89,8 +106,12 @@ internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture ca
 /// </summary>
 internal sealed class UiInteractionSystem(
     UiFrame frame, UiFocus focus, UiEvents events, UiCapture capture, InputDevices devices,
-    InputAction navigate, InputAction submit, InputAction cancel, UiOnScreenKeyboard keyboard) : GameSystem
+    UiActions ui, UiOnScreenKeyboard keyboard) : GameSystem
 {
+    private readonly InputAction navigate = ui.Navigate;
+    private readonly InputAction submit = ui.Submit;
+    private readonly InputAction cancel = ui.Cancel;
+
     private Entity _pressed;
     private Vector2 _lastNav;
     private float _navTimer;
@@ -232,12 +253,13 @@ internal sealed class UiInteractionSystem(
 
     /// <summary>
     /// The navigation direction this frame (a unit axis vector or zero): the action plus the d-pad, read directly (Core
-    /// has no four-button Vector2 binding yet). Sets <see cref="_gamepadUsed"/>. With <paramref name="padsOnly"/>, the
-    /// action is skipped and the left stick is read directly (the action is captured while the on-screen keyboard is open).
+    /// has no four-button Vector2 binding yet). Sets <see cref="_gamepadUsed"/>. While the on-screen keyboard is open the
+    /// action still reads gamepads (<see cref="InputAction.IgnoresGamepadCapture"/>) and its keys are captured by the
+    /// field being edited.
     /// </summary>
-    private Vector2 Direction(bool padsOnly)
+    private Vector2 Direction()
     {
-        var v = padsOnly ? Vector2.Zero : navigate.Vector;
+        var v = navigate.Vector;
         _gamepadUsed = false;
         if (!capture.BaseGamepad)
         {
@@ -249,7 +271,6 @@ internal sealed class UiInteractionSystem(
                 if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceUp)) v.Y -= 1;
                 if (devices.IsGamepadButtonDown(pad, GamepadButton.LeftFaceDown)) v.Y += 1;
                 var stick = new Vector2(devices.GetGamepadAxis(pad, GamepadAxis.LeftX), devices.GetGamepadAxis(pad, GamepadAxis.LeftY));
-                if (padsOnly) v += stick;
                 for (var b = GamepadButton.LeftFaceUp; b <= GamepadButton.RightThumb; b++)
                     _gamepadUsed |= devices.WasGamepadButtonPressed(pad, b);
                 _gamepadUsed |= MathF.Abs(stick.X) > 0.5f || MathF.Abs(stick.Y) > 0.5f;
@@ -274,7 +295,7 @@ internal sealed class UiInteractionSystem(
 
     private void Navigate(Span<UiNode> nodes, float dt)
     {
-        var dir = Direction(padsOnly: false);
+        var dir = Direction();
         if (_gamepadUsed && !focus.Focused.IsAlive) FocusFirst(nodes);
 
         if (Fire(dir, dt))
@@ -368,8 +389,10 @@ internal sealed class UiInteractionSystem(
     }
 
     /// <summary>
-    /// Drives the open on-screen keyboard: gamepads (read directly, since they are captured from actions while it is
-    /// open) move between keys and press them; a clicked key was selected by <see cref="Pointer"/>.
+    /// Drives the open on-screen keyboard through the UI's actions (<see cref="UiPlugin"/>): <c>ui.navigate</c> (and the
+    /// d-pad) moves between keys, <c>ui.submit</c> presses the selected one, <c>ui.keyboard.delete</c>,
+    /// <c>ui.keyboard.shift</c> and <c>ui.keyboard.done</c> are shortcuts, and <c>ui.cancel</c> closes it. A clicked
+    /// key was selected by <see cref="Pointer"/>.
     /// </summary>
     private void OnScreenKeys(float dt)
     {
@@ -380,23 +403,16 @@ internal sealed class UiInteractionSystem(
             return;
         }
         var press = _pendingKey;
-        if (!capture.BaseGamepad)
+        if (Fire(Direction(), dt)) keyboard.Move(_lastNav);
+        press |= submit.WasPressed;
+        if (ui.KeyboardDelete.WasPressed) Type(e, OnScreenKeyKind.Backspace, '\0');
+        if (ui.KeyboardShift.WasPressed) keyboard.Shifted = !keyboard.Shifted;
+        if (ui.KeyboardDone.WasPressed) Type(e, OnScreenKeyKind.Done, '\0');
+        if (cancel.WasPressed)
         {
-            if (Fire(Direction(padsOnly: true), dt)) keyboard.Move(_lastNav);
-            for (var pad = 0; pad < devices.GamepadCount; pad++)
-            {
-                if (!devices.IsGamepadConnected(pad)) continue;
-                press |= devices.WasGamepadButtonPressed(pad, GamepadButton.RightFaceDown);
-                if (devices.WasGamepadButtonPressed(pad, GamepadButton.RightFaceLeft)) Type(e, OnScreenKeyKind.Backspace, '\0');
-                if (devices.WasGamepadButtonPressed(pad, GamepadButton.RightFaceUp)) keyboard.Shifted = !keyboard.Shifted;
-                if (devices.WasGamepadButtonPressed(pad, GamepadButton.MiddleRight)) Type(e, OnScreenKeyKind.Done, '\0');
-                if (devices.WasGamepadButtonPressed(pad, GamepadButton.RightFaceRight))
-                {
-                    keyboard.Close();
-                    focus.IsEditing = false;
-                    return;
-                }
-            }
+            keyboard.Close();
+            focus.IsEditing = false;
+            return;
         }
         if (press && focus.IsEditing)
         {

@@ -244,6 +244,84 @@ public class UiPolishTests
     }
 
     [Fact]
+    public void The_on_screen_keyboard_follows_rebound_and_game_defined_actions()
+    {
+        Entity field = default;
+        using var t = TestApp.Create(app =>
+        {
+            // A game defines one of the keyboard actions itself, before the UI: the UI uses it as it is.
+            app.Resources.Get<InputActions>().Button(UiPlugin.KeyboardDone).Bind(GamepadButton.LeftTrigger1);
+            var window = new Window("t", 800, 600);
+            var assets = app.Resources.Get<Yeti.Assets.AssetServer>();
+            app.Resources.Insert(window);
+            app.Resources.Insert(new Textures(window, assets));
+            app.Resources.Insert(new Fonts(window, assets));
+            app.AddPlugin(new UiPlugin());
+            var canvas = app.World.CreateEntity(new UiCanvas { Mode = UiScaleMode.ConstantPixel });
+            field = app.World.CreateEntity(UiRect.Center(new Vector2(200, 40)), new UiTextField());
+            canvas.AddChild(field);
+        });
+        t.Step();
+        var actions = t.Get<InputActions>();
+        var keyboard = t.Get<UiOnScreenKeyboard>();
+        var focus = t.Get<UiFocus>();
+        // Rebind at runtime: type with the right trigger, delete with the left trigger, move with the right stick.
+        actions.Get(UiPlugin.Submit).ClearBindings().Bind(GamepadButton.RightTrigger2);
+        actions.Get(UiPlugin.KeyboardDelete).ClearBindings().Bind(GamepadButton.LeftTrigger2);
+        actions.Get(UiPlugin.KeyboardShift).ClearBindings().Bind(GamepadButton.RightThumb);
+        actions.Get(UiPlugin.Cancel).ClearBindings().Bind(GamepadButton.MiddleLeft);
+        Assert.Equal(1, actions.Get(UiPlugin.KeyboardDone).BindingCount); // the game's own, not replaced
+
+        Pad(t, GamepadButton.RightTrigger2); // opens the field and the keyboard
+        Assert.True(keyboard.IsOpen && focus.IsEditing);
+        Pad(t, GamepadButton.RightFaceDown);  // the old A: nothing now
+        Assert.Equal("", field.Get<UiTextField>().Text ?? "");
+        Pad(t, GamepadButton.RightTrigger2);  // '1'
+        Pad(t, GamepadButton.RightTrigger2);  // '1'
+        Pad(t, GamepadButton.RightFaceLeft);  // the old X: nothing
+        Assert.Equal("11", field.Get<UiTextField>().Text);
+        Pad(t, GamepadButton.LeftTrigger2);   // delete
+        Assert.Equal("1", field.Get<UiTextField>().Text);
+        Pad(t, GamepadButton.RightThumb);     // Shift
+        Assert.True(keyboard.Shifted);
+        Pad(t, GamepadButton.RightFaceRight); // the old B: still open
+        Assert.True(keyboard.IsOpen);
+        Pad(t, GamepadButton.MiddleRight);    // the default Start isn't bound: the game's Done is
+        Assert.True(focus.IsEditing);
+        Pad(t, GamepadButton.LeftTrigger1);   // the game's Done
+        Assert.False(focus.IsEditing);
+        Assert.False(keyboard.IsOpen);
+        Assert.Equal("1", field.Get<UiTextField>().Text);
+
+        // Cancel, rebound, closes it.
+        focus.Focus(field, edit: true);
+        keyboard.Open();
+        t.Step();
+        Pad(t, GamepadButton.MiddleLeft);
+        Assert.False(keyboard.IsOpen);
+    }
+
+    [Fact]
+    public void An_action_reads_captured_gamepads_only_when_it_ignores_gamepad_capture()
+    {
+        using var t = TestApp.Create(_ => { });
+        var actions = t.Get<InputActions>();
+        var plain = actions.Button("plain").Bind(GamepadButton.RightFaceDown);
+        var ui = actions.Button("ui").Bind(GamepadButton.RightFaceDown).Bind(Key.Space);
+        ui.IgnoresGamepadCapture = true;
+        var devices = t.Get<InputDevices>();
+        devices.GamepadCapturedByUI = true;
+        devices.KeyboardCapturedByUI = true;
+        t.Input.Press(GamepadButton.RightFaceDown);
+        t.Step();
+        Assert.False(plain.IsDown);
+        Assert.True(ui.IsDown);
+        t.Input.Release(GamepadButton.RightFaceDown).Press(Key.Space);
+        t.Step();
+        Assert.False(ui.IsDown); // keys stay captured
+    }
+
+    [Fact]
     public void Focus_can_skip_the_outline()
     {
         using var t = UiTestApp(out var field);

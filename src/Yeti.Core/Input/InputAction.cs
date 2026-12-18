@@ -71,6 +71,22 @@ public sealed class InputAction
     public int BindingCount => _bindings.Count;
 
     /// <summary>
+    /// Whether this action keeps reading gamepads while <see cref="InputDevices.GamepadCapturedByUI"/> is set (and
+    /// ignores the suppression of buttons held across a capture). Default false: captured gamepad input reaches no
+    /// action. For the UI's own actions: a UI that captures gamepads from gameplay (an on-screen keyboard) still needs
+    /// them itself. Key and mouse bindings stay subject to capture.
+    /// </summary>
+    /// <remarks><c>UiPlugin</c> sets it on its <c>ui.*</c> actions while no one else (an editor) has captured the
+    /// gamepads.</remarks>
+    public bool IgnoresGamepadCapture { get; set; }
+
+    private bool PadButton(InputDevices devices, int pad, GamepadButton button) =>
+        IgnoresGamepadCapture ? devices.IsGamepadButtonDown(pad, button) : devices.IsGamepadButtonDownForActions(pad, button);
+
+    private float PadAxis(InputDevices devices, int pad, GamepadAxis axis) =>
+        IgnoresGamepadCapture ? devices.GetGamepadAxis(pad, axis) : devices.GetGamepadAxisForActions(pad, axis);
+
+    /// <summary>
     /// Whether the action is held. For Axis and Vector2 actions: whether its magnitude is at least 0.5,
     /// so they can also drive menus.
     /// </summary>
@@ -320,11 +336,11 @@ public sealed class InputAction
                     break;
                 case BindingType.GamepadButton:
                     for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        if (devices.IsGamepadButtonDownForActions(pad, (GamepadButton)b.A)) return true;
+                        if (PadButton(devices, pad, (GamepadButton)b.A)) return true;
                     break;
                 case BindingType.GamepadAxis:
                     for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        if (devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A) > PressThreshold) return true;
+                        if (PadAxis(devices, pad, (GamepadAxis)b.A) > PressThreshold) return true;
                     break;
                 case BindingType.Source:
                     if (b.Source!.Read(devices).X > PressThreshold) return true;
@@ -350,11 +366,11 @@ public sealed class InputAction
                     break;
                 case BindingType.GamepadButton:
                     for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        best = Larger(best, devices.IsGamepadButtonDownForActions(pad, (GamepadButton)b.A) ? 1f : 0f);
+                        best = Larger(best, PadButton(devices, pad, (GamepadButton)b.A) ? 1f : 0f);
                     break;
                 case BindingType.GamepadAxis:
                     for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        best = Larger(best, ApplyAxisDeadzone(devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A), deadzone));
+                        best = Larger(best, ApplyAxisDeadzone(PadAxis(devices, pad, (GamepadAxis)b.A), deadzone));
                     break;
                 case BindingType.KeyAxis:
                     var v = (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
@@ -388,8 +404,8 @@ public sealed class InputAction
                 for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
                 {
                     var raw = new Vector2(
-                        devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.A),
-                        devices.GetGamepadAxisForActions(pad, (GamepadAxis)b.B));
+                        PadAxis(devices, pad, (GamepadAxis)b.A),
+                        PadAxis(devices, pad, (GamepadAxis)b.B));
                     sum += ApplyStickDeadzone(raw, deadzone);
                 }
             }
