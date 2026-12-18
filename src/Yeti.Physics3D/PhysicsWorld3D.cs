@@ -106,6 +106,11 @@ public sealed partial class PhysicsWorld3D : IDisposable
         public bool MeshShape;
         public MeshShapeKey MeshKey;
         public Vector3 ShapeCenter;
+        // A CharacterController3D's body: posed at the entity position plus the controller offset, never rotated with the
+        // entity, and never written back (the controller moves it). State is the fallback until the entity has a
+        // CharacterControllerState3D component.
+        public bool IsController;
+        public CharacterControllerState3D State;
     }
 
     /// <summary>A shape built from a mesh asset, shared by every collider with the same mesh, revision, scale and kind.</summary>
@@ -127,6 +132,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
         _events = events;
         _query = world.Query<RigidBody3D, Collider3D, Transform3D>();
         _jointQuery = world.Query<Joint3D>();
+        _controllerQuery = world.Query<CharacterController3D, Transform3D>().Without<RigidBody3D>();
         _sleepThreshold = config.EnableSleep ? config.SleepThreshold : -1f;
         _subSteps = config.SubSteps;
         _jointSpring = new BepuPhysics.Constraints.SpringSettings(config.JointFrequency, config.JointDampingRatio);
@@ -425,7 +431,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
         for (var i = 0; i < _recordCount; i++)
         {
             ref var rec = ref _records[i];
-            if (rec.IsStatic) continue;
+            if (rec.IsStatic || rec.IsController) continue;
             var body = _sim.Bodies[rec.Body];
             if (body.Awake)
                 WriteBack(ref rec, body.Pose);
@@ -467,6 +473,11 @@ public sealed partial class PhysicsWorld3D : IDisposable
                 if (colliders[i].UsesMesh && !TryGetMesh(colliders[i], out _, out meshRevision))
                     continue;
                 var index = FindRecord(entity);
+                if (index >= 0 && _records[index].IsController)
+                {
+                    RemoveRecordAt(index); // it was a character controller until now
+                    index = -1;
+                }
                 if (index < 0)
                 {
                     index = CreateRecord(entity, bodies[i], colliders[i], transforms[i]);
@@ -484,12 +495,16 @@ public sealed partial class PhysicsWorld3D : IDisposable
             }
         }
 
+        // 1a: character controllers.
+        SyncControllers();
+
         // 1b: destroy bodies whose entity is gone or lost a component.
         for (var i = _recordCount - 1; i >= 0; i--)
         {
             if (_records[i].Stamp != _stamp)
                 RemoveRecordAt(i);
         }
+        AddMissingControllerStates();
 
         // 1c: joints, now that their bodies exist.
         SyncJoints();
@@ -543,7 +558,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
         return dynamic;
     }
 
-    private int CreateRecord(Entity entity, in RigidBody3D rb, in Collider3D col, in Transform3D t)
+    private int CreateRecord(Entity entity, in RigidBody3D rb, in Collider3D col, in Transform3D t, bool controller = false)
     {
         if (_recordCount == _records.Length)
             Array.Resize(ref _records, _records.Length * 2);
@@ -556,6 +571,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
             Collider = col,
             SyncedPosition = t.Position,
             SyncedRotation = t.Rotation,
+            IsController = controller,
         };
         rec.Parented = TryGetParentWorld(entity, out rec.ParentWorld);
         LocalToWorld(t, rec.Parented, rec.ParentWorld, out var worldPos, out var worldRot);
@@ -656,7 +672,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
             }
         }
 
-        var pose = ShapePose(BodyOffset(rec), col.Rotation, entityPos, entityRot);
+        var pose = ShapePose(BodyOffset(rec), col.Rotation, entityPos, rec.IsController ? Quaternion.Identity : entityRot);
         // Triangle meshes have no volume: a dynamic body with one is simulated as kinematic (documented on Shape3D.Mesh).
         var type = rb.Type == BodyType3D.Dynamic && col.Shape == Shape3D.Mesh ? BodyType3D.Kinematic : rb.Type;
         rec.IsStatic = type == BodyType3D.Static;
@@ -818,7 +834,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
     {
         rec.Parented = TryGetParentWorld(rec.Entity, out rec.ParentWorld);
         LocalToWorld(t, rec.Parented, rec.ParentWorld, out var worldPos, out var worldRot);
-        var pose = ShapePose(BodyOffset(rec), rec.Collider.Rotation, worldPos, worldRot);
+        var pose = ShapePose(BodyOffset(rec), rec.Collider.Rotation, worldPos, rec.IsController ? Quaternion.Identity : worldRot);
         if (rec.IsStatic)
         {
             var description = new StaticDescription(pose, rec.Shape);

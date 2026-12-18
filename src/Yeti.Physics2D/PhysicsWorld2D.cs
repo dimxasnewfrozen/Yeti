@@ -94,17 +94,25 @@ public sealed partial class PhysicsWorld2D : IDisposable
         // Counts placements by something other than the simulation (creation and every push): world-anchored joints
         // in AnchorSpace2D.Local re-read the entity's placement when it changes.
         public int Placements;
+        // A CharacterController2D's body: rotated to the controller's up (ControllerAngle) rather than the entity's
+        // rotation, and never written back (the controller moves it). State is the fallback until the entity has a
+        // CharacterControllerState2D component.
+        public bool IsController;
+        public float ControllerAngle;
+        public CharacterControllerState2D State;
     }
 
-    internal PhysicsWorld2D(World world, Physics2DConfig config, CollisionEvents2D events)
+    internal PhysicsWorld2D(World world, Time time, Physics2DConfig config, CollisionEvents2D events)
     {
         _world = world;
+        _time = time;
         _events = events;
         _ppm = config.PixelsPerMeter;
         _mpp = 1f / _ppm;
         _subSteps = config.SubSteps;
         _query = world.Query<RigidBody2D, Collider2D, Transform2D>();
         _jointQuery = world.Query<Joint2D>();
+        _controllerQuery = world.Query<CharacterController2D, Transform2D>().Without<RigidBody2D>();
 
         var def = b2DefaultWorldDef();
         def.gravity = ToMeters(config.Gravity);
@@ -357,7 +365,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
         for (var i = 0; i < _recordCount; i++)
         {
             ref var rec = ref _records[i];
-            if (rec.RigidBody.Type == BodyType2D.Static) continue;
+            if (rec.RigidBody.Type == BodyType2D.Static || rec.IsController) continue;
             WriteBack(ref rec);
         }
         FollowParents();
@@ -392,6 +400,11 @@ public sealed partial class PhysicsWorld2D : IDisposable
             {
                 var entity = entities[i];
                 var index = FindRecord(entity);
+                if (index >= 0 && _records[index].IsController)
+                {
+                    RemoveRecordAt(index); // it was a character controller until now
+                    index = -1;
+                }
                 if (index < 0)
                 {
                     index = CreateRecord(entity, bodies[i], colliders[i], transforms[i]);
@@ -408,12 +421,16 @@ public sealed partial class PhysicsWorld2D : IDisposable
             }
         }
 
+        // 1a: character controllers.
+        SyncControllers();
+
         // 1b: destroy bodies whose entity is gone or lost a component.
         for (var i = _recordCount - 1; i >= 0; i--)
         {
             if (_records[i].Stamp != _stamp)
                 RemoveRecordAt(i);
         }
+        AddMissingControllerStates();
 
         // 1c: tile map bodies (D-046).
         SyncTileBodies();
@@ -453,10 +470,11 @@ public sealed partial class PhysicsWorld2D : IDisposable
         return _records[index].Body;
     }
 
-    private int CreateRecord(Entity entity, in RigidBody2D rb, in Collider2D col, in Transform2D t)
+    private int CreateRecord(Entity entity, in RigidBody2D rb, in Collider2D col, in Transform2D t, bool controller = false, float controllerAngle = 0f)
     {
         var parented = TryGetParentWorld(entity, out var parentWorld);
         LocalToWorld(t, parented, parentWorld, out var worldPos, out var worldRot);
+        if (controller) worldRot = controllerAngle;
 
         var def = b2DefaultBodyDef();
         def.type = ToB2(rb.Type);
@@ -485,6 +503,8 @@ public sealed partial class PhysicsWorld2D : IDisposable
             Parented = parented,
             ParentWorld = parentWorld,
             Placements = ++_placementSerial,
+            IsController = controller,
+            ControllerAngle = controllerAngle,
         };
         rec.Shape = CreateShape(body, col, entity);
         _recordByEntityId[entity.Id] = index;
@@ -593,6 +613,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
         rec.Parented = parented;
         rec.ParentWorld = parentWorld;
         LocalToWorld(t, parented, parentWorld, out var worldPos, out var worldRot);
+        if (rec.IsController) worldRot = rec.ControllerAngle;
         b2Body_SetTransform(rec.Body, ToMeters(worldPos), b2MakeRot(worldRot));
         if (rec.RigidBody.Type != BodyType2D.Static)
             b2Body_SetAwake(rec.Body, true);
