@@ -296,6 +296,7 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [ ] **Editor:** a state machine editor panel, a navmesh bake button and debug view, character controller gizmos
 - [ ] **Samples:** Sandbox3D gets a controllable character (controller, state machine, IK look-at) and robots that walk to a clicked point; Platformer gets the 2D controller if it simplifies the sample
 - [ ] Docs, review pass and fixes
+- [ ] Thread-safety audit of all static and global state, plus a multi-App parallel stress test. The human asked for this after two races (the `SceneSchema` registration and the Box2D world table) showed up as flaky tests.
 
 ## M18: Outdoor worlds and action toolkit (planned, after M17; D-061)
 Engine mechanisms and optional packages for big outdoor 3D games such as a third-person or top-down action RPG. Game rules and content (combat, quests, inventory, stats, NPC behaviour, specific plants) stay in game code (rule 10).
