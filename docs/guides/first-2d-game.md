@@ -140,10 +140,10 @@ Now make the map:
 
 1. In the **Tile Map** panel, under **Create Tile Map**, pick `tiles.png` as the **Image**, keep **Tile width** and **Tile height** at 16, and click **Create Tile Map**. The editor makes `tiles.tileset.data.json` (the tileset, a data asset) and a new entity with a `TileMap2D` on it.
 2. The **Paint** tool is active. Click a tile in the palette, then click and drag in the view to paint. Paint a floor and a few platforms. Drag over several tiles in the palette to paint a multi-tile stamp.
-3. In **Layers**, tick **Collision** on "Layer 1". Every painted tile on that layer now collides; the physics package merges them into a few boxes for you.
+3. In **Layers**, tick the **solid** box on "Layer 1" (the third checkbox; its tooltip says "Collision layer"). Every painted tile on that layer now collides; the physics package merges them into a few boxes for you. Tick **Show collision** at the top of the panel to see them.
 4. Optional: **Add** a second layer for decoration (bushes, flowers) and leave its Collision off.
 
-Other tools: **Erase**, **Rect** (fill a rectangle), **Fill** (flood fill) and **Pick** (pick a tile from the map). Their keys are B, E, U, G and I. Each stroke is one undo step.
+Other tools: **Erase**, **Rect** (fill a rectangle), **Fill** (flood fill) and **Pick** (pick a tile from the map). The keys for Paint, Erase, Rect, Fill and Pick are B, E, U, G and I, and Esc goes back to selecting. Each stroke is one undo step. [Tile maps](tile-maps.md) is the full reference: every tool, layer setting and collision option.
 
 Press **Ctrl+S** to save.
 
@@ -247,3 +247,4 @@ The HUD only shows in the game window. Inside the editor, Play runs your shared 
 - The Platformer sample (`samples/Platformer.*`) is this game grown up: coyote time and jump buffering, a menu, music and sounds, save/continue, and levels imported from Tiled. Its README walks through how it's put together.
 - [ECS basics](ecs-basics.md) explains components, systems and queries properly.
 - [Scripts and data assets](scripts-and-data-assets.md) covers coroutines, script fields and typed data files.
+- [Tile maps](tile-maps.md) covers the tile tools, layers, per-tile solidity and animation, collision and Tiled import in depth.

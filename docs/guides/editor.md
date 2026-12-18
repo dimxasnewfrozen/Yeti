@@ -28,8 +28,8 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 | **Ctrl+= / Ctrl+- / Ctrl+0** | Editor UI zoom in / out / reset (saved between sessions) |
 | **Ctrl+S** | Save the scene (`EditorKeys.SaveScene`) |
 | **Ctrl+R** | YetiEditor only: Rebuild & Reload (`EditorKeys.RebuildAndReload`) |
-| **B / E / U / G / I** | Tile tools: paint, erase, rectangle, fill, pick (while the Tile Map panel is active) |
-| **Esc** | Tile tools: back to Select |
+| **B / E / U / G / I** | Tile tools: paint, erase, rectangle, fill, pick (while a tile map is selected in a 2D view; see [Tile maps](tile-maps.md)) |
+| **Esc** | Tile, terrain and scatter tools: back to Select ([Painting tools](painting-tools.md)) |
 
 **The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
 
@@ -326,5 +326,6 @@ YetiEditor then builds the editor project (which builds the gameplay project too
 
 ## See also
 
+- [Painting tools](painting-tools.md): the tile map, terrain and scatter brushes.
 - `src/Yeti.EditorApp/README.md` in the repository: the hub, the project file, crash handling and the reload model in full detail.
 - API: [EditorExtensions](xref:Yeti.Editor.EditorExtensions), [EditorConfig](xref:Yeti.Editor.EditorConfig), [EditorGui](xref:Yeti.Editor.EditorGui).
