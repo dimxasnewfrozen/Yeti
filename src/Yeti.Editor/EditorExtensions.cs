@@ -309,6 +309,7 @@ public sealed class EditorContext
     /// asset edits). With a <paramref name="mergeKey"/>, consecutive edits with an equal key while a widget is held (a
     /// drag) merge into one step: the first edit's revert, the last edit's apply.
     /// </summary>
+    /// <remarks>Make both actions set complete states (snapshots) rather than apply deltas, so merging stays correct.</remarks>
     public void RecordAssetEdit(Action apply, Action revert, object? mergeKey = null)
     {
         ArgumentNullException.ThrowIfNull(apply);

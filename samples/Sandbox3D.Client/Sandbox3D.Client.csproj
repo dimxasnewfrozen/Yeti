@@ -9,6 +9,9 @@
     <ProjectReference Include="../../src/Yeti.AI/Yeti.AI.csproj" />
     <ProjectReference Include="../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
     <ProjectReference Include="../../src/Yeti.AI.Editor/Yeti.AI.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+    <!-- M18 phase C: dialogue (the runtime comes with the client helpers); the Dialogue panel in Debug, with the editor. -->
+    <ProjectReference Include="../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <ProjectReference Include="../../src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- Editor self-checks (the editor test flags), a dev tool from tools/Yeti.Editor.Checks: Debug only. -->
@@ -31,6 +34,8 @@
     <None Include="assets/daycycle.data.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- M18 phase C: the guards' behaviour tree (the editor lays it out on first open). -->
     <None Include="assets/guard.bt.data.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18 phase C: the dialogue demo's conversation. -->
+    <None Include="assets/robot.dialogue.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

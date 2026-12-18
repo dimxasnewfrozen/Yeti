@@ -50,6 +50,8 @@
     href: ui.md
   - name: Localization
     href: localization.md
+  - name: Dialogue
+    href: dialogue.md
 - name: Going further
   items:
   - name: Multiplayer

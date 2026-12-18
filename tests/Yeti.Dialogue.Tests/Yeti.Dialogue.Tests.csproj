@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Dialogue/Yeti.Dialogue.csproj" />
+    <!-- The dialogue box (client) and the Dialogue panel's editing commands (editor); both are tested without a window. -->
+    <ProjectReference Include="../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <ProjectReference Include="../../src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared "cleanest of N windows" allocation check and SDK-boundary checker. -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
+</Project>

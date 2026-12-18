@@ -16,6 +16,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
+    // M18 phase C: Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
+    .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? DialogueDemo.AssetPath : null))
 #endif
     // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
     // --terrain: the terrain around the sandbox (M18); --hero-terrain also runs the hero up a hill on it.
@@ -103,6 +105,7 @@ Forest.Add(app, args); // M18: --forest, a few thousand scattered trees and rock
 WorldAndSky.Add(app, args); // M18: --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
 UiDemo.Add(app, args); // M18: --ui-demo, nameplates, floating damage numbers, an inventory grid and a locale toggle (UiDemo.cs)
 AiDemo.Add(app, args); // M18 phase C: --ai-demo, guards with a behaviour tree, perception and MoveTo (AiDemo.cs)
+DialogueDemo.Add(app, args); // M18 phase C: --dialogue-demo, talk to a robot (E) for a short quest conversation (DialogueDemo.cs)
 CamFx.Add(app, args); // M18 phase B: --cam-rig (B: top-down), --trails, --ambience, --profiler (CamFx.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>(), hideGround: args.Contains("--terrain") || args.Contains("--hero-terrain")));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);

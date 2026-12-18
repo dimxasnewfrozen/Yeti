@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Dialogue.Editor</PackageId>
+    <Description>Yeti dialogue editor: the Dialogue panel (a node canvas for dialogue assets, inline text with localization keys, expressions with syntax errors, variables, validation and play-from-node preview), added through the editor's extension API. Development builds only.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Dialogue/Yeti.Dialogue.csproj" />
+    <!-- Only the public extension API (EditorExtensions, EditorGui, EditorContext): no UI library types. -->
+    <ProjectReference Include="../Yeti.Editor/Yeti.Editor.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Dialogue.Tests" />
+  </ItemGroup>
+</Project>

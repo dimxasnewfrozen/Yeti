@@ -16,6 +16,9 @@
             "Yeti.AI/Yeti.AI.csproj",
             "Yeti.AI.Navigation/Yeti.AI.Navigation.csproj",
             "Yeti.AI.Editor/Yeti.AI.Editor.csproj",
+            "Yeti.Dialogue/Yeti.Dialogue.csproj",
+            "Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj",
+            "Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj",
             "Yeti.Tiled/Yeti.Tiled.csproj",
             "Yeti.Net/Yeti.Net.csproj",
             "Yeti.Testing/Yeti.Testing.csproj"
