@@ -733,3 +733,14 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Navigation:** it is an opt-in package, `Yeti.Navigation`, and stays headless, as D-032 sketched. It uses DotRecast (zlib license) for navmeshes and grid A* for 2D, and it only answers path queries and steers agents. AI behaviour stays in game code, following rule 10.
   - **New dependency:** DotRecast. The human approved it by choosing this scope.
 - **Animation parameters:** they live in a headless Core component. Client animation graphs read them, so shared gameplay code (and servers) can drive animation without referencing Client.
+
+**D-061 (planning): M18 Outdoor worlds and action toolkit** (2026-12-18)
+- **Why:** the human wants a third-person or top-down action RPG set in a big forest, with NPCs. The gap analysis was split by rule 10: the engine provides mechanisms, and the game decides policy and content.
+- **Engine (Phase A):** terrain, dense-instance rendering (LOD, impostors, alpha cutout), a scatter brush for any mesh, chunk streaming, and sky/atmosphere.
+- **Engine (Phase B):** generic camera rigs with occluder cutaway, root motion, retargeting, ragdolls, hitbox/hurtbox events, an interaction helper, world-space UI, rich text, grid widgets, localization, trails and mesh particles, audio zones, material tags, and a profiler.
+- **Optional packages (Phase C):** `Yeti.AI` (behaviour tree, utility AI and perception runtime) and `Yeti.Dialogue` (graph asset, runner and editor).
+- **Stays in game code:** combat rules, quests, inventory and stats logic, NPC behaviours, and specific content.
+- **"Foliage" means:** dense-instance rendering plus the scatter tool. It applies to any repeated mesh: trees, rocks, props or debris.
+- **Open-world streaming:** D-043 ruled it out. This revises that to a lightweight chunk-streaming *helper* on top of linked scenes, not a full world-partition system.
+- **Proof:** a new `samples/Forest` vertical slice.
+- **Order:** M18 starts after M17 merges.
