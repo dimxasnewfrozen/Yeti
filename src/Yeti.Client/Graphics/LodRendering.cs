@@ -192,6 +192,8 @@ internal sealed class LodView
     public float ProjScale = 1f;
     public bool Orthographic;
     public int Camera;
+    /// <summary>The camera's <see cref="Camera3D.LayerCullDistances"/> (M18), for kinds that cull per instance.</summary>
+    public float[]? LayerCullDistances;
     public readonly LodStates States = new();
 
     public void Begin(in CameraView view)
@@ -201,6 +203,7 @@ internal sealed class LodView
         Orthographic = p.M44 != 0f;
         ProjScale = MathF.Abs(p.M22) > 0 ? MathF.Abs(p.M22) : 1f;
         Camera = view.Entity.Id;
+        LayerCullDistances = view.LayerCullDistances;
         States.Use(Camera);
     }
 

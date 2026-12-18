@@ -110,6 +110,23 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
   3.64 ms with GPU skinning (463 draw calls, 256 of them instanced) vs 172.9 ms with CPU skinning (16,384 draw
   calls); 500 robots 4.74 ms vs 222.0 ms.
 
+## World, sky and atmosphere (M18)
+
+Each behind a flag (`WorldAndSky.cs`), so the default sandbox is unchanged:
+
+- `--sky`: a procedural `Sky` behind the main camera and a `TimeOfDay` driven by `assets/daycycle.data.json` (sun,
+  ambient, fog and sky colours). The clock is the sample's: a game hour per 20 s, hold T for 30 times faster;
+  `--hour H` picks the start (16.5 by default). The time shows top-right.
+- `--ssao`: screen-space ambient occlusion on the main camera (`--ssao-full`, `--ssao-samples N` for measuring).
+- `--decals`: a ball hitting something static leaves a scorch mark (pooled `Decals`, 20 s each); six marks and one
+  placed `Decal` entity (orange) are there from the start, between the pyramid and the goal and behind the pyramid.
+- `--stream`: a ring of 16 m cells around the sandbox (`Sandbox3D.Shared/assets/stream.streaming.data.json`, each a copy
+  of `streamcell.scene.json` placed at its cell) loads and unloads around the hero; the count shows top-right.
+  `Sandbox3D.Server --stream` loads every cell (`LoadAll`).
+- `--bench-until S` stretches `--bench`'s window from second 1 to second S, for small differences.
+- Measured on the dev machine (Release, 1600x900, `--smoke 10 --bench --bench-until 9.5`): about 3.4 ms a frame; SSAO
+  (half resolution, 16 samples) under 0.3 ms more, within the noise; the decals 0.2–0.4 ms more.
+
 ## Scenes and prefabs
 
 - **Ball prefab:** `Sandbox3D.Shared/assets/ball.scene.json` holds a `Prop`, a bullet `RigidBody3D`, a sphere

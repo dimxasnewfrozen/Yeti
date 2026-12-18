@@ -18,7 +18,7 @@ internal sealed unsafe class LitProgram
     public int Stamp = -1;
     public float Emissive = float.NaN;
     public int Unlit = -1, Receive = -1;
-    public readonly int ViewPos, Ambient, Time, DirCount, DirDirection, DirColor, PointCount, PointPosition, PointColor,
+    public readonly int ViewPos, Ambient, AmbientGround, Time, DirCount, DirDirection, DirColor, PointCount, PointPosition, PointColor,
         PointRange, SpotCount, SpotPosition, SpotDirection, SpotColor, SpotRange, SpotCone, LocEmissive, LocUnlit,
         FogEnabled, FogColor, FogStart, FogEnd, FlipFacing, ShadowLight, ReceiveShadows, ShadowMap, LightVP, ShadowTexel,
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
@@ -44,6 +44,7 @@ internal sealed unsafe class LitProgram
         Shader = shader;
         ViewPos = Location("viewPos");
         Ambient = Location("ambient");
+        AmbientGround = Location("ambientGround"); // M18: hemispheric ambient
         Time = Location("time");
         DirCount = Location("dirCount");
         DirDirection = Location("dirDirection");
@@ -218,7 +219,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private int _stamp;
 
     // The current camera pass's data, uploaded lazily per program.
-    private Vector3 _viewPos, _viewDir, _ambient;
+    private Vector3 _viewPos, _viewDir, _ambient, _ambientGround;
     private Vector3[] _dirDirection = [], _dirColor = [];
     private int _dirCount;
     private Vector3[] _pointPosition = [], _pointColor = [];
@@ -534,6 +535,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         _viewPos = viewPos;
         _viewDir = viewDir;
         _ambient = ambient;
+        _ambientGround = lighting.GroundAmbient is { } ground ? ToVector(ground.Color, ground.Intensity) : ambient; // M18
         (_dirDirection, _dirColor, _dirCount) = (dirDirection, dirColor, dirCount);
         (_pointPosition, _pointColor, _pointRange, _pointCount) = (pointPosition, pointColor, pointRange, pointCount);
         (_spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, _spotCount) = (spotPosition, spotDirection, spotColor, spotRange, spotCone, spotCount);
@@ -593,6 +595,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         p.Set(p.ViewPos, &viewPos, ShaderUniformDataType.Vec3);
         p.Set(p.ViewDir, &viewDir, ShaderUniformDataType.Vec3);
         p.Set(p.Ambient, &ambient, ShaderUniformDataType.Vec3);
+        var ambientGround = _ambientGround;
+        p.Set(p.AmbientGround, &ambientGround, ShaderUniformDataType.Vec3);
         p.Set(p.Time, &t, ShaderUniformDataType.Float);
 
         var dirCount = _dirCount;

@@ -34,6 +34,10 @@
     href: navigation.md
   - name: Terrain
     href: terrain.md
+  - name: Sky and atmosphere
+    href: sky-and-atmosphere.md
+  - name: World streaming and scale
+    href: world-streaming.md
 - name: Going further
   items:
   - name: Multiplayer

@@ -6,6 +6,7 @@ using Yeti.Navigation.Physics3D;
 using Yeti.Physics3D;
 using Yeti.Scenes;
 using Yeti.Scripting;
+using Yeti.Streaming;
 using Yeti.Transforms;
 
 namespace Sandbox3D;
@@ -50,6 +51,17 @@ public sealed class SandboxPlugin : IPlugin
 
     /// <summary>M18: spawn the terrain around the sandbox (<c>--terrain</c>; see <see cref="SandboxTerrain"/>). Off by default, so the scene stays as it was.</summary>
     public bool Terrain { get; init; }
+    /// <summary>
+    /// M18 (<c>--stream</c>): a ring of streamed 16 m cells around the sandbox (<see cref="StreamingWorldAsset"/>), loaded
+    /// and unloaded around the hero by the engine's <see cref="WorldStreamer"/>.
+    /// </summary>
+    public bool Stream { get; init; }
+
+    /// <summary>With <see cref="Stream"/>: load every cell regardless of distance (the server does: it simulates them all).</summary>
+    public bool StreamLoadAll { get; init; }
+
+    /// <summary>The streamed world: cells around the sandbox, each a copy of <c>streamcell.scene.json</c> placed at its cell.</summary>
+    public const string StreamingWorldAsset = "stream.streaming.data.json";
     public const float BoxSize = 1f, SphereRadius = 0.5f, CapsuleRadius = 0.3f, CapsuleHeight = 1.4f, KillY = -20f;
     public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
     public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
@@ -80,6 +92,7 @@ public sealed class SandboxPlugin : IPlugin
             NavMesh = new NavMeshSettings { AgentRadius = Walkers.Radius, AgentHeight = Walkers.Height, AgentMaxClimb = 0.3f },
         }));
         app.AddPlugin(new NavigationPhysics3DPlugin()); // its startup adds the collider source before ours bakes
+        if (Stream) app.AddPlugin(new WorldStreamingPlugin()); // M18
         var physics = app.Resources.Get<PhysicsWorld3D>();
         var navMesh = app.Resources.Get<NavMesh3D>();
         var rng = new Random(Seed);
@@ -104,7 +117,16 @@ public sealed class SandboxPlugin : IPlugin
             zone.Get<Transform3D>().Position = GoalCenter;
             SpawnProps(a.World, rng);
             Course.Spawn(a.World);
-            HeroSystem.Spawn(a.World);
+            var hero = HeroSystem.Spawn(a.World);
+            if (Stream)
+            {
+                // M18: the hero keeps the cells around it loaded; the world's layout is a data asset.
+                hero.AddTag<StreamingSource>();
+                var data = a.Resources.Get<Yeti.Assets.DataAssets>();
+                var streamer = a.Resources.Get<WorldStreamer>();
+                streamer.LoadAll = StreamLoadAll;
+                streamer.Use(data.Get(data.LoadNow<StreamingWorld>(StreamingWorldAsset)));
+            }
             Walkers.Spawn(a.World);
             SpawnNavigationExtras(a.World);
             if (Terrain) SandboxTerrain.Spawn(a.World, a.Resources.Get<Yeti.Assets.AssetServer>()); // before the bake, which includes it

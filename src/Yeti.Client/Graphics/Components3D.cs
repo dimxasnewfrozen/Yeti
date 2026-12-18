@@ -78,6 +78,19 @@ public struct Camera3D : IComponent
     public CameraShadows Shadows;
 
     /// <summary>
+    /// Per-layer maximum draw distances in meters, indexed by <see cref="DrawOrder.Layer"/> (0..31): a renderable on layer
+    /// <c>i</c> whose bounding sphere is entirely farther than <c>LayerCullDistances[i]</c> from the camera isn't drawn by
+    /// this camera, and doesn't cast shadows in its view. Put small props on their own layer and cull them at 50 m, say.
+    /// Null (the default), a missing entry, or 0 means no limit. Applies to every 3D renderable, on top of any per-kind
+    /// distance (such as an instance set's own); <see cref="Far"/> still clips everything.
+    /// </summary>
+    /// <remarks>
+    /// An array, so copies of the component share it (like <see cref="PostProcess.Effects"/>); assign a new array to give
+    /// one camera its own distances. Saved in scenes.
+    /// </remarks>
+    public float[]? LayerCullDistances;
+
+    /// <summary>
     /// Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window, and
     /// <see cref="CameraShadows.Auto"/> shadows (on unless it draws into a <see cref="Target"/>).
     /// </summary>
@@ -588,7 +601,8 @@ public struct Fog
 /// <c>int receiveShadows</c>, plus the material's <see cref="MaterialUniforms"/>.</item>
 /// <item>Camera: <c>vec3 viewPos</c>, <c>float time</c> (scaled seconds, <see cref="Time.Elapsed"/>), <c>int flipFacing</c>
 /// (1 when drawing off-screen, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
-/// <item>Lights: <c>vec3 ambient</c>; <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
+/// <item>Lights: <c>vec3 ambient</c> (from above), <c>vec3 ambientGround</c> (from below: <see cref="GroundAmbient"/>, or
+/// <c>ambient</c> when unset); <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
 /// the light travels), <c>vec3 dirColor[]</c> (color times intensity); <c>int pointCount</c>, <c>vec3 pointPosition[MAX_POINT]</c>,
 /// <c>vec3 pointColor[]</c>, <c>float pointRange[]</c>; <c>int spotCount</c>, <c>vec3 spotPosition[MAX_SPOT]</c>,
 /// <c>vec3 spotDirection[]</c> (the direction it shines), <c>vec3 spotColor[]</c>, <c>float spotRange[]</c>,
@@ -634,6 +648,13 @@ public sealed class Lighting
 
     /// <summary>Ambient light added to every lit surface. Defaults to a dim cool white.</summary>
     public AmbientLight Ambient { get; set; } = new(new Color(200, 210, 230), 0.3f);
+
+    /// <summary>
+    /// The ambient light from below, for hemispheric ambient: surfaces facing up get <see cref="Ambient"/>, surfaces facing
+    /// down get this, and the ones between a blend (by the normal's Y). Null (the default) gives flat ambient. A
+    /// <see cref="Sky"/> with <see cref="Sky.AmbientFromSky"/> and a <see cref="Yeti.Atmosphere.TimeOfDay"/> set it; so can the game.
+    /// </summary>
+    public AmbientLight? GroundAmbient { get; set; }
 
     /// <summary>Optional distance fog. Null (the default) disables it.</summary>
     public Fog? Fog { get; set; }

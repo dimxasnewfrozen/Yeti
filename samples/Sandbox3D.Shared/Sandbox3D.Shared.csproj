@@ -14,5 +14,7 @@
     <None Include="assets/*.navmesh" CopyToOutputDirectory="PreserveNewest" />
     <!-- M18: the terrain for the terrain flag, written by the server's save-terrain flag. -->
     <None Include="assets/*.terrain" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the streamed world's layout (its cells are streamcell.scene.json). -->
+    <None Include="assets/*.streaming.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

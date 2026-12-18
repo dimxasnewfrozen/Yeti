@@ -19,7 +19,13 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
 #endif
     // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
     // --terrain: the terrain around the sandbox (M18); --hero-terrain also runs the hero up a hill on it.
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Terrain = args.Contains("--terrain") || args.Contains("--hero-terrain") });
+    // --stream (M18): a ring of streamed cells around the hero.
+    .AddPlugin(new SandboxPlugin
+    {
+        PrebakedNavMesh = args.Contains("--prebaked-navmesh"),
+        Terrain = args.Contains("--terrain") || args.Contains("--hero-terrain"),
+        Stream = args.Contains("--stream"),
+    });
 
 var window = app.Resources.Get<Window>();
 var draw = app.Resources.Get<Draw>();
@@ -93,6 +99,7 @@ ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000
 Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
 Characters.Add(app, args); // M17: the hero, the walking robots, IK, the follow camera and click-to-walk (Characters.cs)
 Forest.Add(app, args); // M18: --forest, a few thousand scattered trees and rocks with LOD, impostors and cutout leaves (Forest.cs)
+WorldAndSky.Add(app, args); // M18: --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.

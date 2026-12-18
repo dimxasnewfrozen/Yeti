@@ -117,9 +117,13 @@ internal static class ScatterCulling
     /// valid (and casts shadows, for <paramref name="shadows"/>), they are within its draw distance of
     /// <paramref name="eye"/>, and their bounding sphere (the prototype's, through <paramref name="matrices"/> times
     /// <paramref name="field"/>) touches <paramref name="frustum"/>. Returns how many were written.
+    /// <paramref name="layerDistances"/> and <paramref name="layerBit"/> apply the camera's
+    /// <see cref="Camera3D.LayerCullDistances"/> per instance too (M18), so a field's chunk that is partly in range only
+    /// draws its instances that are.
     /// </summary>
     public static int Cull(ReadOnlySpan<ScatterInstance> instances, ReadOnlySpan<Matrix4x4> matrices, in Matrix4x4 field, bool identity,
-        float fieldScale, ReadOnlySpan<ScatterBounds> prototypes, in Frustum frustum, Vector3 eye, bool shadows, Span<int> visible)
+        float fieldScale, ReadOnlySpan<ScatterBounds> prototypes, in Frustum frustum, Vector3 eye, bool shadows, Span<int> visible,
+        float[]? layerDistances = null, uint layerBit = 0)
     {
         var n = 0;
         for (var i = 0; i < instances.Length && n < visible.Length; i++)
@@ -134,6 +138,7 @@ internal static class ScatterCulling
             if (Vector3.DistanceSquared(center, eye) > proto.DrawDistanceSquared) continue;
             var radius = proto.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * fieldScale;
             if (!frustum.Intersects(center, radius)) continue;
+            if (!DistanceCulling.Visible(layerDistances, layerBit, eye, center, radius)) continue;
             visible[n++] = i;
         }
         return n;
@@ -277,7 +282,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
             if (_visible.Length < instances.Length) _visible = new int[Math.Max(instances.Length, _visible.Length * 2)];
             var matrices = chunk.Matrices;
             var count = ScatterCulling.Cull(instances, matrices, field.World, field.Identity, field.Scale,
-                field.Bounds.AsSpan(0, field.Prototypes.Length), frustum, _view.Position, depth, _visible);
+                field.Bounds.AsSpan(0, field.Prototypes.Length), frustum, _view.Position, depth, _visible, _view.LayerCullDistances, item.LayerBit);
             for (var v = 0; v < count; v++)
             {
                 var i = _visible[v];

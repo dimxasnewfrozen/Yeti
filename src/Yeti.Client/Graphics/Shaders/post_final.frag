@@ -1,10 +1,12 @@
 #version 330
 
-// Yeti post-processing composite: bloom, exposure, tone mapping, color grading and vignette in one pass.
+// Yeti post-processing composite: ambient occlusion, bloom, exposure, tone mapping, color grading and vignette in one pass.
 in vec2 fragTexCoord;
 
 uniform sampler2D texture0;
 uniform sampler2D bloomTex;
+uniform sampler2D aoTex;     // SSAO visibility in red (M18)
+uniform int aoEnabled;
 uniform int bloomEnabled;
 uniform float bloomIntensity;
 uniform float exposure;
@@ -30,6 +32,7 @@ vec3 aces(vec3 x)
 void main()
 {
     vec3 color = texture(texture0, fragTexCoord).rgb;
+    if (aoEnabled != 0) color *= texture(aoTex, fragTexCoord).r;
     if (bloomEnabled != 0) color += texture(bloomTex, fragTexCoord).rgb * bloomIntensity;
     color *= exposure;
     if (toneMapper == 1) color = color / (1.0 + color);
