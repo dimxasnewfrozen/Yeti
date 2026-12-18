@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-WORK="${1:-$ROOT/artifacts/package-e2e}"
+WORK="${1:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/yeti-package-e2e}"  # outside the repo, so its Directory.Packages.props (central package versions) does not apply
 FEED="$WORK/feed"
 GAME_NAME=PkgGame
 GAME="$WORK/$GAME_NAME"
