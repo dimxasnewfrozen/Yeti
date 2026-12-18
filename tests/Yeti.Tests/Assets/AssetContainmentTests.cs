@@ -20,7 +20,6 @@ public class AssetContainmentTests
     [InlineData("../../secret.txt")]
     [InlineData("sub/../../../secret.txt")]
     [InlineData("../assets-sibling/x.txt")] // a sibling folder whose name starts like the root's
-    [InlineData(@"\\server\share\secret.txt")]
     public void Paths_leaving_the_asset_root_are_refused(string path)
     {
         var context = Context("models/a.gltf");
@@ -32,6 +31,18 @@ public class AssetContainmentTests
         Assert.Throws<ArgumentException>(() => context.OpenRead(deep));
         Assert.False(context.Exists(deep));
         Assert.Empty(context.Dependencies);
+    }
+
+    [Fact]
+    public void Unc_paths_are_refused_on_Windows()
+    {
+        // On Linux and macOS a backslash is an ordinary file-name character, so this is just an odd file name inside
+        // the asset folder; only Windows treats it as a network share (and would send credentials to it).
+        if (!OperatingSystem.IsWindows()) return;
+        var context = Context("models/a.gltf");
+        var e = Assert.Throws<ArgumentException>(() => context.Resolve(@"\\server\share\secret.txt"));
+        Assert.Contains("outside the asset folder", e.Message);
+        Assert.False(context.Exists(@"\\server\share\secret.txt"));
     }
 
     [Fact]
