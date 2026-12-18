@@ -14,8 +14,9 @@ namespace Platformer;
 /// The platforming rules, identical on client and server. Levels are editor-authored scenes (<c>level1.scene.json</c>,
 /// ...): a <see cref="TileMap2D"/> with a collision layer and the <see cref="LevelDef"/>, plus linked prefab instances
 /// (player, coins, goal, plank, torch). Nothing is built in code: when a level scene switches in,
-/// <see cref="LevelStartSystem"/> only reads it. Coins, the goal and the plank are scripts in their prefabs
-/// (<see cref="CoinPickup"/>, <see cref="GoalTrigger"/>, <see cref="PlankHinge"/>); player movement stays a fixed-step
+/// <see cref="LevelStartSystem"/> only reads it. Coins and the goal are scripts in their prefabs
+/// (<see cref="CoinPickup"/>, <see cref="GoalTrigger"/>); the plank is only data, a <see cref="Yeti.Physics2D.Joint2D"/>
+/// hinged where the instance is placed (<see cref="Yeti.Physics2D.AnchorSpace2D.Local"/>); player movement stays a fixed-step
 /// system. Which scene loads when is up to the game (the client's menus, or the server's startup).
 /// </summary>
 public sealed class PlatformerPlugin : IPlugin

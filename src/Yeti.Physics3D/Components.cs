@@ -59,6 +59,22 @@ public enum Shape3D
     /// with a <see cref="Collider3D.Radius"/>. If the height is below twice the radius it is a sphere.
     /// </summary>
     Capsule,
+
+    /// <summary>
+    /// The convex hull of <see cref="Collider3D.Mesh"/>'s vertices, scaled per axis by <see cref="Collider3D.Size"/>: a
+    /// solid that works for every body type, including dynamic. "Convex hull from a model": point
+    /// <see cref="Collider3D.Mesh"/> at the model file the client draws. Its mass comes from the hull's volume.
+    /// </summary>
+    ConvexHull,
+
+    /// <summary>
+    /// <see cref="Collider3D.Mesh"/>'s triangles, scaled per axis by <see cref="Collider3D.Size"/>: level geometry and
+    /// other concave shapes. <b>Static or kinematic only</b>: triangle meshes have no volume, so a dynamic body with a
+    /// mesh collider is simulated as kinematic (use <see cref="ConvexHull"/>, or several bodies, for moving parts).
+    /// Triangles are one-sided: they collide and are hit by rays from their front, where the vertices run
+    /// counter-clockwise (the glTF and OBJ convention). Mesh colliders don't collide with each other.
+    /// </summary>
+    Mesh,
 }
 
 /// <summary>
@@ -70,7 +86,8 @@ public enum Shape3D
 /// <para>
 /// The body's pose is the entity's <see cref="Transforms.Transform3D"/>, converted to world space by walking
 /// its ancestors. <b>Dynamic</b> bodies should be root entities. Static and kinematic children follow their
-/// parent's current world pose, and are re-pushed whenever the parent moves. Scale is ignored.
+/// parent's current world pose, and are re-pushed whenever the parent moves, in the same step when physics moves
+/// it. Scale is ignored.
 /// </para>
 /// <para>
 /// Changing fields at runtime is supported; changes apply on the next fixed step.
@@ -129,7 +146,8 @@ public struct RigidBody3D : IComponent
 /// The collision shape of a <see cref="RigidBody3D"/> entity. One collider per entity. All lengths are in meters.
 /// </summary>
 /// <remarks>
-/// Prefer the factories (<see cref="Box"/>, <see cref="Sphere"/>, <see cref="Capsule"/>) and <c>with</c>:
+/// Prefer the factories (<see cref="Box"/>, <see cref="Sphere"/>, <see cref="Capsule"/>, <see cref="ConvexHull"/>,
+/// <see cref="TriangleMesh"/>) and <c>with</c>:
 /// <c>Collider3D.Box(new(1, 2, 1)) with { Friction = 0, IsTrigger = true }</c>.
 /// <c>default(Collider3D)</c> has a zero size, zero density and a zero <see cref="Mask"/> (collides with
 /// nothing). Changing fields at runtime rebuilds the shape on the next fixed step.
@@ -139,7 +157,10 @@ public struct Collider3D : IComponent
     /// <summary>The geometry.</summary>
     public Shape3D Shape;
 
-    /// <summary>The box's full size (width x height x depth) in meters.</summary>
+    /// <summary>
+    /// The box's full size (width x height x depth) in meters; for <see cref="Shape3D.ConvexHull"/> and
+    /// <see cref="Shape3D.Mesh"/>, a per-axis scale on the mesh (1, 1, 1 from the factories).
+    /// </summary>
     public Vector3 Size;
 
     /// <summary>The sphere's or capsule's radius in meters.</summary>
@@ -147,6 +168,13 @@ public struct Collider3D : IComponent
 
     /// <summary>The capsule's total height in meters, caps included, along the collider's local Y axis.</summary>
     public float Height;
+
+    /// <summary>
+    /// The mesh of a <see cref="Shape3D.ConvexHull"/> or <see cref="Shape3D.Mesh"/> collider (ignored by the other
+    /// shapes). The body is created once the mesh has loaded, and rebuilt when it hot-reloads; while the handle is
+    /// invalid or the load failed, the entity has no body.
+    /// </summary>
+    public CollisionMesh Mesh;
 
     /// <summary>The shape's center relative to the body origin, in body space (meters).</summary>
     public Vector3 Offset;
@@ -173,8 +201,8 @@ public struct Collider3D : IComponent
     /// <summary>
     /// If true, the collider is a trigger: it doesn't collide but reports
     /// <see cref="CollisionEvents3D.TriggerEnter"/>/<see cref="CollisionEvents3D.TriggerExit"/> for overlapping
-    /// non-trigger colliders. Triggers don't detect other triggers, and raycasts ignore them. Changing it
-    /// rebuilds the shape.
+    /// non-trigger colliders. Triggers don't detect other triggers, and raycasts ignore them unless asked to include
+    /// them. Changing it rebuilds the shape.
     /// </summary>
     public bool IsTrigger;
 
@@ -220,8 +248,22 @@ public struct Collider3D : IComponent
             Size = new Vector3(radius * 2, height, radius * 2), Offset = offset,
         };
 
+    /// <summary>The convex hull of <paramref name="mesh"/>'s vertices (any body type), scaled by <paramref name="scale"/> (default 1).</summary>
+    public static Collider3D ConvexHull(CollisionMesh mesh, Vector3? scale = null, Vector3 offset = default) =>
+        new() { Shape = Shape3D.ConvexHull, Mesh = mesh, Size = scale ?? Vector3.One, Offset = offset };
+
+    /// <summary>
+    /// <paramref name="mesh"/>'s triangles, scaled by <paramref name="scale"/> (default 1). For static and kinematic
+    /// bodies; see <see cref="Shape3D.Mesh"/>.
+    /// </summary>
+    public static Collider3D TriangleMesh(CollisionMesh mesh, Vector3? scale = null, Vector3 offset = default) =>
+        new() { Shape = Shape3D.Mesh, Mesh = mesh, Size = scale ?? Vector3.One, Offset = offset };
+
+    /// <summary>Whether the shape is built from <see cref="Mesh"/>.</summary>
+    internal readonly bool UsesMesh => Shape is Shape3D.ConvexHull or Shape3D.Mesh;
+
     internal readonly bool SameAs(in Collider3D o) =>
-        Shape == o.Shape && Size == o.Size && Radius.Equals(o.Radius) && Height.Equals(o.Height)
+        Shape == o.Shape && Size == o.Size && Radius.Equals(o.Radius) && Height.Equals(o.Height) && Mesh == o.Mesh
         && Offset == o.Offset && Rotation == o.Rotation
         && Density.Equals(o.Density) && Friction.Equals(o.Friction) && Restitution.Equals(o.Restitution)
         && IsTrigger == o.IsTrigger && Category == o.Category && Mask == o.Mask;

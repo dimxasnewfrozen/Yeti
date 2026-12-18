@@ -41,21 +41,6 @@ public sealed class GoalTrigger : Script, IScriptHandler<TriggerEnter2D>
 }
 
 /// <summary>
-/// On the plank prefab's board (<c>plank.prefab.json</c>): its <see cref="Joint2D"/> hinges it to the world
-/// (<see cref="Joint2D.BodyB"/> unset), whose anchor is a world point, which a prefab can't know. On start this pins
-/// that anchor under the board's own anchor, wherever the instance was placed, before the first physics step.
-/// </summary>
-public sealed class PlankHinge : Script
-{
-    public override void OnStart()
-    {
-        ref var joint = ref Entity.Get<Joint2D>();
-        if (joint.BodyB.IsAlive) return; // hinged to a body: its anchor is already local
-        joint.AnchorB = WorldSpace.ToWorld(Entity, joint.AnchorA);
-    }
-}
-
-/// <summary>
 /// World-space helpers for entities under a parent, such as prefab content under its linked instance's root. They
 /// compose the parent chain's <see cref="Transform2D"/>s directly, so they are exact inside the fixed step and on
 /// the frame an entity spawned, before <see cref="WorldMatrix"/> is updated.

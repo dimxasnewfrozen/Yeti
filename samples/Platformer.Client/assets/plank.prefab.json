@@ -7,11 +7,10 @@
       "components": {
         "Yeti.Name": { "Value": "Plank" },
         "Yeti.Physics2D.Collider2D": { "Shape": "Box", "Size": [44, 8], "Radius": 0, "Offset": [0, 0], "Density": 2, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 1, "Mask": 4294967295 },
-        "Yeti.Physics2D.Joint2D": { "Type": "Revolute", "BodyA": 0, "BodyB": 0, "AnchorA": [0, 0], "AnchorB": [0, 0], "Axis": [1, 0], "ReferenceAngle": 0, "CollideConnected": false, "Length": 0, "EnableLimit": true, "Lower": -0.35, "Upper": 0.35, "EnableMotor": false, "MotorSpeed": 0, "MaxMotorForce": 0, "EnableSpring": true, "Frequency": 1.5, "DampingRatio": 0.4, "Target": [0, 0], "MaxForce": 0, "BreakForce": 0, "BreakTorque": 0, "Broken": false },
+        "Yeti.Physics2D.Joint2D": { "Type": "Revolute", "BodyA": 0, "BodyB": 0, "AnchorA": [0, 0], "AnchorB": [0, 0], "AnchorSpace": "Local", "Axis": [1, 0], "ReferenceAngle": 0, "CollideConnected": false, "Length": 0, "EnableLimit": true, "Lower": -0.35, "Upper": 0.35, "EnableMotor": false, "MotorSpeed": 0, "MaxMotorForce": 0, "EnableSpring": true, "Frequency": 1.5, "DampingRatio": 0.4, "Target": [0, 0], "MaxForce": 0, "BreakForce": 0, "BreakTorque": 0, "Broken": false },
         "Yeti.Physics2D.RigidBody2D": { "Type": "Dynamic", "GravityScale": 1, "FixedRotation": false, "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
         "Yeti.Transforms.PreviousTransform2D": {},
-        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] },
-        "yeti.scripts": { "Items": [{ "Type": "Platformer.PlankHinge" }] }
+        "Yeti.Transforms.Transform2D": { "Position": [0, 0], "Rotation": 0, "Scale": [1, 1] }
       },
       "tags": ["Platformer.Plank"]
     },

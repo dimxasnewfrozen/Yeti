@@ -27,7 +27,8 @@ namespace Yeti.Physics2D;
 /// (2) pushes edited <see cref="Transform2D"/>s into the simulation (a teleport, for every body type), and
 /// re-pushes static and kinematic children whose parent chain moved (the parent pose is composed from the
 /// ancestors' current transforms; dynamic bodies should be roots);
-/// (3) steps with the fixed delta; (4) writes dynamic and kinematic bodies back to <see cref="Transform2D"/>;
+/// (3) steps with the fixed delta; (4) writes dynamic and kinematic bodies back to <see cref="Transform2D"/>, then
+/// re-pushes static and kinematic children of the bodies that moved, so they follow in the same step;
 /// (5) fills <see cref="CollisionEvents2D"/>.
 /// </para>
 /// <para>
@@ -66,9 +67,11 @@ public sealed partial class PhysicsWorld2D : IDisposable
     private readonly Dictionary<ulong, Entity> _entityByShape = new();
     private readonly List<ulong> _retiredShapes = new();
     private int _stamp;
+    private int _placementSerial;
 
     // Query scratch state (queries are not reentrant).
     private bool _rayHit;
+    private bool _rayTriggers;
     private B2ShapeId _rayShape;
     private B2Vec2 _rayPoint, _rayNormal;
     private float _rayFraction;
@@ -88,6 +91,9 @@ public sealed partial class PhysicsWorld2D : IDisposable
         // World matrix of the parent chain at the last push (static/kinematic children only).
         public bool Parented;
         public Matrix4x4 ParentWorld;
+        // Counts placements by something other than the simulation (creation and every push): world-anchored joints
+        // in AnchorSpace2D.Local re-read the entity's placement when it changes.
+        public int Placements;
     }
 
     internal PhysicsWorld2D(World world, Physics2DConfig config, CollisionEvents2D events)
@@ -145,11 +151,22 @@ public sealed partial class PhysicsWorld2D : IDisposable
         }
     }
 
-    /// <summary>World gravity in px/s², +Y down.</summary>
+    /// <summary>World gravity in px/s², +Y down. Setting a new value wakes every dynamic body, so sleeping bodies feel it.</summary>
     public Vector2 Gravity
     {
         get => ToPixels(b2World_GetGravity(WorldId));
-        set => b2World_SetGravity(WorldId, ToMeters(value));
+        set
+        {
+            var meters = ToMeters(value);
+            var old = b2World_GetGravity(WorldId);
+            if (old.X == meters.X && old.Y == meters.Y) return;
+            b2World_SetGravity(_worldId, meters);
+            for (var i = 0; i < _recordCount; i++)
+            {
+                if (_records[i].RigidBody.Type == BodyType2D.Dynamic)
+                    b2Body_SetAwake(_records[i].Body, true);
+            }
+        }
     }
 
     /// <summary>The pixels-per-meter scale from <see cref="Physics2DConfig.PixelsPerMeter"/>.</summary>
@@ -210,7 +227,19 @@ public sealed partial class PhysicsWorld2D : IDisposable
     /// <param name="hit">The closest hit, if any.</param>
     /// <returns>True if something was hit.</returns>
     /// <remarks>Triggers are ignored. A ray starting inside a collider doesn't hit that collider.</remarks>
-    public bool Raycast(Vector2 origin, Vector2 direction, float distance, uint mask, out RaycastHit2D hit)
+    public bool Raycast(Vector2 origin, Vector2 direction, float distance, uint mask, out RaycastHit2D hit) =>
+        Raycast(origin, direction, distance, mask, includeTriggers: false, out hit);
+
+    /// <summary>Casts a ray against all colliders, optionally including triggers, and returns the closest hit.</summary>
+    /// <param name="origin">Ray start in world pixels.</param>
+    /// <param name="direction">Ray direction; need not be normalized.</param>
+    /// <param name="distance">Ray length in pixels.</param>
+    /// <param name="mask">Only colliders whose <see cref="Collider2D.Category"/> intersects this mask are hit.</param>
+    /// <param name="includeTriggers">Whether triggers (<see cref="Collider2D.IsTrigger"/>) can be hit. The other overloads pass false.</param>
+    /// <param name="hit">The closest hit, if any.</param>
+    /// <returns>True if something was hit.</returns>
+    /// <remarks>A ray starting inside a collider doesn't hit that collider.</remarks>
+    public bool Raycast(Vector2 origin, Vector2 direction, float distance, uint mask, bool includeTriggers, out RaycastHit2D hit)
     {
         hit = default;
         var len = direction.Length();
@@ -218,6 +247,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
             return false;
 
         _rayHit = false;
+        _rayTriggers = includeTriggers;
         var translation = ToMeters(direction * (distance / len));
         b2World_CastRay(WorldId, ToMeters(origin), translation, QueryFilter(mask), s_rayFcn, this);
         if (!_rayHit || !_entityByShape.TryGetValue(ShapeKey(_rayShape), out var entity))
@@ -322,13 +352,15 @@ public sealed partial class PhysicsWorld2D : IDisposable
         // 3: step.
         b2World_Step(_worldId, dt, _subSteps);
 
-        // 4: write moving bodies back.
+        // 4: write moving bodies back, then move static and kinematic children whose parents physics just moved, so
+        // they follow in this step rather than the next one.
         for (var i = 0; i < _recordCount; i++)
         {
             ref var rec = ref _records[i];
             if (rec.RigidBody.Type == BodyType2D.Static) continue;
             WriteBack(ref rec);
         }
+        FollowParents();
 
         // 5: events.
         CheckJointBreaks();
@@ -452,6 +484,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
             SyncedRotation = t.Rotation,
             Parented = parented,
             ParentWorld = parentWorld,
+            Placements = ++_placementSerial,
         };
         rec.Shape = CreateShape(body, col, entity);
         _recordByEntityId[entity.Id] = index;
@@ -565,6 +598,21 @@ public sealed partial class PhysicsWorld2D : IDisposable
             b2Body_SetAwake(rec.Body, true);
         rec.SyncedPosition = t.Position;
         rec.SyncedRotation = t.Rotation;
+        rec.Placements = ++_placementSerial;
+    }
+
+    /// <summary>
+    /// Re-pushes the static and kinematic children whose parent chain moved since their last push (the bodies physics
+    /// just wrote back), so they follow their parent in the same step.
+    /// </summary>
+    private void FollowParents()
+    {
+        for (var i = 0; i < _recordCount; i++)
+        {
+            ref var rec = ref _records[i];
+            if (!rec.Parented || !ParentMoved(rec) || !rec.Entity.IsAlive) continue;
+            PushTransform(ref rec, rec.Entity.Get<Transform2D>());
+        }
     }
 
     private void WriteBack(ref BodyRecord rec)
@@ -573,9 +621,22 @@ public sealed partial class PhysicsWorld2D : IDisposable
         var worldPos = ToPixels(xf.p);
         var worldRot = b2Rot_GetAngle(xf.q);
 
+        // A kinematic child was placed in its parent's pose at its last push: convert back in that same pose (the
+        // parent may have moved since; FollowParents then re-places it).
         Vector2 pos;
         float rot;
-        if (TryGetParentWorld(rec.Entity, out var parent) && Matrix4x4.Invert(parent, out var inv))
+        bool parented;
+        Matrix4x4 parent;
+        if (rec.RigidBody.Type != BodyType2D.Dynamic)
+        {
+            parented = rec.Parented;
+            parent = rec.ParentWorld;
+        }
+        else
+        {
+            parented = TryGetParentWorld(rec.Entity, out parent);
+        }
+        if (parented && Matrix4x4.Invert(parent, out var inv))
         {
             pos = Vector2.Transform(worldPos, inv);
             rot = worldRot - Rotation(parent);
@@ -702,9 +763,9 @@ public sealed partial class PhysicsWorld2D : IDisposable
 
     private static float RayCallback(B2ShapeId shapeId, B2Vec2 point, B2Vec2 normal, float fraction, object context)
     {
-        if (b2Shape_IsSensor(shapeId))
-            return -1f; // skip triggers
         var self = (PhysicsWorld2D)context;
+        if (!self._rayTriggers && b2Shape_IsSensor(shapeId))
+            return -1f; // skip triggers
         self._rayHit = true;
         self._rayShape = shapeId;
         self._rayPoint = point;
