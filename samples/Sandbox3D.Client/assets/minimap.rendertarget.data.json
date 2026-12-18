@@ -1,0 +1,9 @@
+{
+  "type": "yeti.render-target",
+  "version": 1,
+  "data": {
+    "Width": 220,
+    "Height": 220,
+    "Filter": "Bilinear"
+  }
+}

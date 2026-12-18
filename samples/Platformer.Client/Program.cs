@@ -72,6 +72,9 @@ app.OnStartup(a =>
     art.Sheet = sheet;
     art.Idle = clips.Add(sheet, first: 0, count: 2, fps: 2);
     art.Run = clips.Add(sheet, first: 2, count: 4, fps: 12);
+    // M16 frame events: the run cycle's two contact frames are footsteps (GameAudio plays a soft step on each).
+    clips.AddEvent(art.Run, 0, "footstep");
+    clips.AddEvent(art.Run, 2, "footstep");
     art.Jump = clips.Add(sheet, first: 6, count: 1, fps: 1);
 
 #if DEBUG

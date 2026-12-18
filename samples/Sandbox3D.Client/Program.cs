@@ -48,8 +48,18 @@ app.OnStartup(a =>
     a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(-1.2f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f, castShadows: true)).AddTag<Persistent>();
     lighting.Shadows = new ShadowSettings { Distance = 45f };
 
-    // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD.
-    minimap = a.Resources.Get<RenderTargets>().Create(220, 220);
+    // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD. The target
+    // is an asset (M16), so a scene saving this camera keeps it by path: assets/minimap.rendertarget.data.json.
+    var targets = a.Resources.Get<RenderTargets>();
+    try
+    {
+        minimap = targets.Load("minimap.rendertarget.data.json");
+    }
+    catch (Exception e) when (e is FileNotFoundException or InvalidDataException)
+    {
+        a.Log.LogWarning("Minimap target asset: {Message}; using a code-made one", e.Message);
+        minimap = targets.Create(220, 220);
+    }
     a.World.CreateEntity(new Transform3D(new Vector3(0, 40, 0), Quaternion.CreateFromYawPitchRoll(0, -MathF.PI / 2, 0)),
         new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap }).AddTag<Persistent>();
     a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f)).AddTag<Persistent>();

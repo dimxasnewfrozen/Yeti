@@ -1,0 +1,10 @@
+{
+  "type": "yeti.animation-events",
+  "version": 1,
+  "data": {
+    "Events": [
+      { "Clip": "Robot_Walking", "Name": "footstep", "Time": 0.0, "Normalized": true },
+      { "Clip": "Robot_Walking", "Name": "footstep", "Time": 0.5, "Normalized": true }
+    ]
+  }
+}
