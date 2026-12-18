@@ -44,7 +44,7 @@ public static class GameNet
 }
 ```
 
-`NetServer` and `NetClient` both derive from `NetEndpoint`. The handshake checks the game id, the protocol version, the fixed tick rate and a hash of everything registered, and rejects a mismatch with a readable reason.
+`NetServer` and `NetClient` both derive from `NetEndpoint`. The handshake checks the engine's wire version (currently 5), the game id, the protocol version, the fixed tick rate and a hash of everything registered, and rejects a mismatch with a readable reason. A client and server built against Yeti versions with different wire versions can't connect, so update both together.
 
 ## The server
 
@@ -106,6 +106,11 @@ Replicated entities appear on the client with the registered components. They do
 
 The client draws other entities slightly in the past (`InterpolationDelay`, 0.1 s by default), interpolating between snapshots, so movement looks smooth despite packet timing.
 
+### Timeouts
+
+- **Connecting:** a connection attempt that hasn't been welcomed within `NetClientConfig.ConnectTimeout` (10 s by default; `double.PositiveInfinity` waits forever) gives up with `DisconnectCause.Timeout`. With a connect token that lists several servers, it moves on to the next one.
+- **Connected:** a client that hears nothing from the server for `DisconnectTimeout` (5 s) disconnects.
+
 ### Messages
 
 For one-off events (chat, "match started", "play a sound"), register a message type on both sides and send it:
@@ -156,6 +161,8 @@ By default (`NetSecurity.None`) anyone who can reach the port can join, and the 
 2. The client connects with it: `client.Connect(ConnectToken.FromBase64(text))`.
 3. The server, started with `NetSecurity.Tokens(key, publicAddresses)`, checks the token before allocating anything, then encrypts every packet. `server.GetUser(connection)` tells your gameplay who the player is.
 
+The session keys come from the token, mixed with 16 random bytes (a **salt**) the server picks for each connection. So even a recorded, replayed connection to a restarted server gets fresh keys and can't decrypt or inject anything. The client accepts a salt only once a message really opens under it, so a forged salt can't break a session. This is automatic; there's nothing to configure.
+
 ```csharp
 var key = NetSecurityKey.Load("env:YETI_NET_KEY");   // or file:<path>, or base64
 var security = NetSecurity.Tokens(key, ["203.0.113.10:7777"]);
@@ -176,10 +183,11 @@ Inside the editor itself, Play runs the scene offline with your game plugin, wit
 
 - **Relevance:** `server.Relevance = new MyFilter()` (an `IRelevanceFilter`) chooses which entities each client receives. Bounce's `NearPlayerRelevance` sends only balls near each player.
 - **Custom transports:** `NetServerConfig.Transport` / `NetClientConfig.Transport` take a factory for your own `INetTransport` (a relay, a platform's networking). UDP through LiteNetLib is the default, and `LoopbackNetwork` runs in-process for tests.
-- **Testing on a bad network:** `NetClientConfig.SimulateLatencyMs` and `SimulatePacketLoss`.
+- **Testing on a bad network:** `NetClientConfig.SimulateLatencyMs` and `SimulatePacketLoss`. For automated tests, run a server and clients in one process over a `LoopbackNetwork` ([Testing your game](testing.md#networked-gameplay)).
+- **Very large entities:** a snapshot message is capped at `MaxReliableMessageBytes` (64 KiB by default, on both configs). A single replicated entity bigger than that can't be sent: the server leaves it out of snapshots and logs one warning, and everything else keeps replicating. Split huge state across entities, or send it as messages.
 - **Deploying:** `deploy/` has a Dockerfile for any `*.Server` project, and `deploy/README.md` explains running servers on Linux.
 
-**Not yet:** lag compensation (rewinding the world for hit checks), choosing message channels, and matchmaking or lobbies (that's your login service's job, or a platform's).
+**Not yet:** lag compensation (rewinding the world for hit checks), choosing message channels, and matchmaking or lobbies (that's your login service's job, or a platform's). Protection against volumetric (DDoS) attacks needs a host or a relay in front of the server.
 
 ## See also
 

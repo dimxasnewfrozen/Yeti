@@ -39,6 +39,36 @@ It's designed to merge well in version control:
 
 Components are named by their full type name, or by `[SceneName("...")]` if the type has one. Give your types a `[SceneName]` if you might rename or move them; the files keep working. Mark a component `[Transient]` to keep it out of scene files altogether.
 
+### What gets saved
+
+Fields of numbers, strings, enums, vectors, colours, arrays, lists, nested structs, `Entity` references and asset handles all save. Asset handles save as the file's path, so these are saved too:
+
+- **Render targets** loaded from a `.rendertarget.data.json` file: a camera's `Target`, or a material, sprite or UI image showing it. Loading the scene creates the target ([Rendering and shadows](rendering-and-shadows.md#render-targets)). A target made in code with `RenderTargets.Create` has no file and saves as none.
+- **Post-processing:** a camera's `PostProcess`, including its `Effects` list: each effect's shader path, enabled flag and uniform values.
+- **Sprite animators:** a `SpriteAnimator` saves its clip's **name**. Register the clip by name in code (`SpriteAnimations.Add("player.run", ...)`), before or after the scene loads, and the animator finds it ([Animation](animation.md#sprite-animation)). An unnamed clip saves as no clip.
+- **Mesh colliders:** a `Collider3D`'s `Mesh` saves as the model file's path.
+
+### Your own value types: `[SceneValueConverter]`
+
+A type the serializer can't express as fields (a handle with a runtime id, a class with private state, a compact custom format) can name its own converter. Put `[SceneValueConverter]` on the type, and it saves wherever it's used, with no registration call and no ordering to get right:
+
+```csharp
+using System.Text.Json;
+using Yeti.Scenes;
+
+/// <summary>A reference to a quest by its id, saved as the quest's name.</summary>
+[SceneValueConverter(typeof(QuestRefConverter))]
+public readonly record struct QuestRef(int Id);
+
+public sealed class QuestRefConverter : SceneValueConverter<QuestRef>
+{
+    public override void Write(Utf8JsonWriter writer, QuestRef value) => writer.WriteStringValue(Quests.NameOf(value.Id));
+    public override QuestRef Read(JsonElement json) => new(Quests.IdOf(json.GetString() ?? ""));
+}
+```
+
+(`Quests` stands for your own lookup.) The converter needs a public parameterless constructor. Yeti's own `SpriteClip` saves its name this way. `SceneValueConverters.Register` does the same from code, and wins over the attribute; register before the first scene that uses the type loads. A converted value is opaque to scenes: entity and asset references inside it aren't remapped, the Inspector doesn't edit it, and replication needs a custom codec for it.
+
 ## Loading scenes in code
 
 Two resources handle scenes:
@@ -120,7 +150,20 @@ In code: `scenes.MakeLocal(instance)`.
 
 ### Working with linked content in code
 
-The content of a linked instance is a child of its root, so its `Transform2D` is relative to the root, not the world. Read `WorldMatrix` for the world position, and when you delete "the coin", delete its root:
+The content of a linked instance is a child of its root, so its `Transform2D`/`Transform3D` is relative to the root, not the world. The `WorldTransforms` extension methods (in `Yeti.Transforms`) work in world space instead. They compute from the parent chain on the spot, so they're exact inside `FixedUpdate` and on the frame an entity spawned, before `WorldMatrix` has been updated:
+
+```csharp
+using Yeti.Transforms;
+
+Vector2 where = coin.WorldPosition2D();            // WorldPosition() for 3D
+coin.TeleportToWorld(new Vector2(320, 96));        // move it to a world position, through its parent
+Vector3 tip = sword.LocalToWorld(new Vector3(0, 1, 0));
+Matrix4x4 world = coin.ComputeWorldMatrix();
+```
+
+`TeleportToWorld` keeps rotation and scale and teleports, so an interpolated entity jumps instead of smearing.
+
+When you delete "the coin", delete its root:
 
 ```csharp
 var root = coin.Parent;

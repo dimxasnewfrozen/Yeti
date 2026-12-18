@@ -9,7 +9,10 @@ Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component
 
 The same game code runs in a window or as a **headless dedicated server** on Windows and Linux.
 
+**Documentation: https://dimxasnewfrozen.github.io/Yeti/** (the guides and the full API reference).
+
 - **Guides:** [docs/guides](docs/guides/index.md). Start with [Getting started](docs/guides/getting-started.md), then [Your first 2D game](docs/guides/first-2d-game.md). Coming from another engine? See [Coming from Unity, Godot or Unreal](docs/guides/coming-from-unity-godot-unreal.md).
+- Testing your game: [docs/guides/testing.md](docs/guides/testing.md). Publishing it: [docs/PUBLISHING.md](docs/PUBLISHING.md).
 - Architecture: [docs/DESIGN.md](docs/DESIGN.md)
 - Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Decisions: [docs/DECISIONS.md](docs/DECISIONS.md)
@@ -21,11 +24,13 @@ The same game code runs in a window or as a **headless dedicated server** on Win
 |---|---|---|
 | `Yeti.Core` | ECS (`World`, `Entity`, queries, systems), app loop and phases, fixed timestep, transforms and hierarchy, input actions, asset server (async, refcounted, hot reload, disk or zip file providers), scenes and prefabs (JSON), scene manager with transitions, timers/tweens/coroutines, save games and settings (pluggable storage); every built-in plugin can be left out or replaced | ✅ |
 | `Yeti.Physics2D` | 2D rigid bodies, colliders, triggers, contacts, raycasts, joints (pixels, y-down) | ✅ |
-| `Yeti.Physics3D` | 3D rigid bodies, colliders, triggers, contacts, raycasts, joints (meters, y-up) | ✅ |
+| `Yeti.Physics3D` | 3D rigid bodies, colliders (primitives, plus convex-hull and triangle-mesh colliders from model files), triggers, contacts, raycasts, joints (meters, y-up) | ✅ |
 | `Yeti.Tiled` | Tiled (.tmx/.tmj) maps: data, spawning, collision rects | ✅ |
-| `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication with optional quantization, interpolation, opt-in **client-side prediction**, **host mode** (listen server), per-client relevance, pluggable transports (UDP default); optional **secure connections** (connect tokens, encrypted sessions) | ✅ |
-| `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, animation, text, tilemaps; meshes, models, lighting (directional, point, spot) and shadows; custom surface shaders and render passes; render targets and post-processing (bloom, tone mapping, color grading); particles; skeletal animation (glTF); debug `Draw`; **game UI** (layout, widgets, gamepad navigation); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
-| `Yeti.Editor` | editor panels used by `YetiEditor` and the in-game editor (Debug builds, **F2**): tile map painting, scripts, data assets, linked prefabs, add-component menu, asset previews, hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, undo/redo, play/stop, scene open/save, asset browser; extension API for game panels, inspectors, menus and gizmos | ❌ |
+| `Yeti.Net` | authoritative server and client: messages, input commands, delta snapshot replication with optional quantization, interpolation, opt-in **client-side prediction**, **host mode** (listen server), per-client relevance, pluggable transports (UDP default, in-process loopback for tests); optional **secure connections** (connect tokens, encrypted sessions with a per-connection server salt) | ✅ |
+| `Yeti.Client` | window and display settings; 2D and 3D cameras; shapes, sprites, sprite animation with frame events, text, tilemaps; meshes, models, lighting (directional, point, spot) with **shadows for every light type** (cascaded directional, spot, point); automatic and explicit **instancing**; custom surface shaders (engine includes, shadow variants) and render passes; render targets (also as assets) and post-processing (bloom, tone mapping, color grading, saved shader effects); lit and fogged particles; skeletal animation (glTF) with **GPU skinning**, crossfades, bone attachment and **animation events**; debug `Draw`; **game UI** (layout, widgets, gamepad navigation, on-screen keyboard); **audio** (sounds, music, buses, spatial sources); keyboard, mouse, gamepad and text input | ❌ |
+| `Yeti.Editor` | editor panels used by `YetiEditor` and the in-game editor (Debug builds, **F2**): tile map painting, scripts, data assets, linked prefabs, add-component menu, asset previews, hierarchy, inspector, gizmos, grid snapping, prefab placement, multi-select, copy/paste, align, UI layout editing, scene settings, lighting panel, joint debug view, undo/redo, play/stop, scene open/save, asset browser; extension API for game panels, inspectors, menus and gizmos | ❌ |
+| `Yeti.Testing` | headless test helpers for games and the engine: `TestApp` with deterministic time, simulated input, in-memory assets and saves, scene helpers and assertions; works with any test framework | tests |
+| `Yeti.Build` | build time only: the one-command `YetiPublish` target (self-contained clients per OS, headless servers with a Dockerfile, optional asset packs and zips); ships nothing in the game | build |
 
 ## Hello Yeti
 
@@ -70,7 +75,7 @@ To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and an
 | `samples/Bounce.*` | ECS basics, hierarchy (orbiting moons), input actions, pause, time scale and step; **networked mode**: a dedicated server plus clients that each steer a predicted player ball (`--connect host`, `--latency ms`), or host and play in one app (`--host`) |
 | `samples/Platformer.*` | **a small complete game**: main menu, two levels with fade transitions, music and sound effects, pause and settings menus, save/continue, **editor-authored levels** (tile maps, linked prefabs, scripts), 2D physics, sprites, particles, tweens and coroutines |
 | `samples/LoginService` | sample login service that issues connect tokens for secured servers (`Bounce.Server --key`, `Bounce.Client --login`) |
-| `samples/Sandbox3D.*` | 3D rendering, lighting and shadows, bloom and tone mapping (F6/F7), a render-target minimap, particles, an animated glTF robot (F8), BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9) |
+| `samples/Sandbox3D.*` | 3D rendering, lighting with cascaded, spot and point shadows (F7, F10 tints the cascades), bloom and tone mapping (F6), a render-target-asset minimap, lit particles, an animated glTF robot with footstep events (F8), a field of 5,000 instanced blocks (F3/F4), a GPU-skinned robot crowd (G, K switches CPU/GPU), BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9) |
 
 Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server`.
 

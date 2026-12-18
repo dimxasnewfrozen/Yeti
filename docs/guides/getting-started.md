@@ -2,6 +2,8 @@
 
 This guide takes you from nothing to a running 2D project in the Yeti editor. It takes about ten minutes.
 
+These guides and the API reference are online at **https://dimxasnewfrozen.github.io/Yeti/**.
+
 You'll:
 1. install the .NET SDK,
 2. start YetiEditor,
@@ -131,7 +133,7 @@ Save the file. Back in YetiEditor the **Reload** button lights up. Press it (or 
 1. The editor builds `MyGame.Shared`. If the build fails, the errors show in Output and nothing restarts.
 2. If it succeeds, the editor saves the world, restarts itself with the new code (about 4 seconds) and puts the world back.
 
-Press Play and Space again: the ball now hops sideways. Your unsaved scene edits survive the reload. [The editor](editor.md) explains what's kept and what isn't.
+Press Play and Space again: the ball now hops sideways. Your unsaved scene edits survive the reload, and so do the selection and most of your undo history. [The editor](editor.md#rebuild--reload-ctrlr) explains what's kept and what isn't.
 
 ## 6. The command line alternative
 
@@ -158,6 +160,8 @@ To open a command-line project in YetiEditor, use **Open project** in the hub an
 ## Next steps
 
 - [Your first 2D game](first-2d-game.md): build a tiny platformer.
+- [Your first 3D scene](first-3d-scene.md): lights, shadows, models and 3D physics.
 - [ECS basics](ecs-basics.md): how entities, components and systems fit together.
+- [Testing your game](testing.md): headless gameplay tests with `Yeti.Testing`.
 - [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md): if you know another engine.
 - `templates/README.md` and `src/Yeti.EditorApp/README.md` in the repository have every template parameter and editor detail.

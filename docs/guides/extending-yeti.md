@@ -62,7 +62,10 @@ Most behaviour is a setting on a config record passed to a plugin. A few example
 | Asset folder, hot reload, loader concurrency | `AppConfig.Assets` (`AssetConfig`) |
 | 2D gravity, pixels per meter, tile collision | `Physics2DConfig` |
 | 3D gravity, solver settings | `Physics3DConfig` |
-| Light limits, shadow quality | `Lighting.MaxPointLights` etc., `Lighting.Shadows` |
+| Light limits, shadow quality and cascades | `Lighting.MaxPointLights` etc., `Lighting.Shadows` |
+| Instancing, GPU skinning | `Instancing`, `Animators.Skinning`, `Animators.MaxGpuBones` |
+| Collision mesh limits | `Physics3DConfig.CollisionMeshMaxVertices` etc. |
+| Connect timeout | `NetClientConfig.ConnectTimeout` |
 | Every editor key, colour and limit | `EditorConfig` |
 | Gamepad count, deadzones | `InputDevices.GamepadCount`, `InputActions.StickDeadzone` |
 
@@ -129,6 +132,8 @@ if (assets.TryGet<Dialogue>(id, out var dialogue)) { /* dialogue.Lines */ }
 
 Hot reload works automatically. If your asset is built from other files too, declare them with `context.Dependency(path)` so it reloads when they change.
 
+**Loaders can't leave the asset folder.** Every other file a load reads or declares (`context.ReadAllBytes(path)`, `OpenRead(path)`, `Exists`, `Dependency`) must resolve inside `context.ContainmentRoot`: the asset root, or, for an asset the game loaded by absolute path from outside it, that asset's own folder. Relative paths with `..` that stay inside work; a path that leaves (`../../secret.txt`, another drive, a network share) is refused. So a file's contents, such as a glTF buffer URI or a tileset path, can't make your game read files it never pointed at. The check runs before the file provider sees the path, so it holds for custom providers too.
+
 To let components and scenes refer to your asset, give it a handle struct. Scenes then save it as the file's path and load it back:
 
 ```csharp
@@ -142,7 +147,7 @@ public readonly record struct DialogueHandle(int Id) : IAssetHandle<DialogueHand
 
 For plain data you edit in the editor, a [data asset](scripts-and-data-assets.md#data-assets) is usually simpler than a loader.
 
-Scene files can also hold types the serializer doesn't know: register a `SceneValueConverter<T>` with `SceneValueConverters`.
+Scene files can also hold types the serializer doesn't know. Write a `SceneValueConverter<T>` and name it on the type with `[SceneValueConverter(typeof(MyConverter))]`, or register it with `SceneValueConverters.Register` before the first scene that uses it loads ([Scenes and prefabs](scenes-and-prefabs.md#your-own-value-types-scenevalueconverter) has an example).
 
 ## Custom rendering
 
@@ -173,7 +178,12 @@ sealed class OrbitRing(Vector3 center, float radius) : Renderable3D
     // One item, culled by its bounding sphere.
     protected override void Gather(RenderGather3D items) => items.Add(0, center, radius + 0.5f, castShadows: true);
 
-    protected override void Draw(ReadOnlySpan<int> items, RenderPass pass)
+    protected override void Draw(ReadOnlySpan<int> items, RenderPass pass) => DrawCubes(pass);
+
+    // castShadows above puts the item in the shadow passes; Mesh writes depth only there.
+    protected override void DrawShadows(ReadOnlySpan<int> items, RenderPass pass) => DrawCubes(pass);
+
+    private void DrawCubes(RenderPass pass)
     {
         for (var i = 0; i < 8; i++)
         {
@@ -187,7 +197,20 @@ sealed class OrbitRing(Vector3 center, float radius) : Renderable3D
 app.Resources.Get<RenderPipeline>().Add(new OrbitRing(new Vector3(4, 1, 5), 2f));
 ```
 
-Sandbox3D's `CustomRendering.cs` is this example in full, with shadows. For materials, surface shaders (`Shaders.LoadSurface`) and replacing the default lit shader (`Lighting.Shader`), see [Your first 3D scene](first-3d-scene.md#a-custom-shader). Post-processing effects of your own are `PostEffect` shaders in a camera's `PostProcess.Effects`.
+Sandbox3D's `CustomRendering.cs` is this example in full. For thousands of copies of one mesh, draw them with `pass.MeshInstanced(mesh, material, worlds)` instead of one `Mesh` call each, or use the ready-made `MeshInstances` renderable ([Rendering and shadows](rendering-and-shadows.md#instancing)).
+
+**Texture units.** OpenGL 3.3 guarantees 16 texture units, and the engine reserves some: 0 for a material's texture, 1..4 for `MaterialUniforms` textures, **13** for the GPU skinning bone texture, **14** for the directional shadow atlas and **15** for the spot/point shadow atlas. A renderable that binds its own textures should use units **5..12**.
+
+### Shaders: includes and hooks
+
+A surface shader (`Shaders.LoadSurface`, for `Material.Shader`, `ModelRenderer.Shader` or `Lighting.Shader` to replace the default everywhere) gets the engine's lighting through two includes, which the engine expands when it compiles:
+
+- `#include "yeti_lighting.glsl"` in the `.frag`: every light, shadow and fog uniform, plus `yetiLight`, `yetiFog` and `yetiFacingNormal`.
+- `#include "yeti_vertex.glsl"` in a `.vert`: the matrices and instancing attributes, `yetiModelMatrix`, `yetiNormalMatrix`, `yetiInstanceColor`, `yetiClipPosition` and the **`yetiDeform`** hook.
+
+`yetiDeform(position, normal)` is where the engine bends vertices: it's empty for ordinary meshes and does GPU skinning in the variant the engine compiles for animated models. Call it first, on the object-space position and normal, and your vertex shader works for static meshes, instanced batches and skinned characters alike. The engine also compiles your `.vert` with `#define SHADOW_PASS 1` for the shadow maps, so vertex animation casts matching shadows. [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders) has a complete example.
+
+Post-processing effects of your own are `PostEffect` screen shaders in a camera's `PostProcess.Effects` ([Rendering and shadows](rendering-and-shadows.md#post-processing)).
 
 ## Input from anywhere
 
@@ -212,5 +235,5 @@ Yeti hides its backend libraries (the ECS, raylib, ImGui, Box2D, BepuPhysics, Li
 
 ## See also
 
-- `docs/DESIGN.md`, the "Principles" section, and decisions D-038 to D-041 in [DECISIONS.md](../DECISIONS.md).
+- `docs/DESIGN.md`, the "Principles" section, and decisions D-038 to D-041 and D-053 to D-056 in [DECISIONS.md](../DECISIONS.md).
 - API: [AppConfig](xref:Yeti.AppConfig), [IAssetLoader&lt;T&gt;](xref:Yeti.Assets.IAssetLoader`1), [RenderPipeline](xref:Yeti.Graphics.RenderPipeline).

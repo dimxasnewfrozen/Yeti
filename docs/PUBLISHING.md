@@ -1,6 +1,6 @@
 # Publishing a Yeti game
 
-One command turns a Yeti game into a ready-to-ship client per OS and a headless server (M13, D-048). The work is done
+One command turns a Yeti game into a ready-to-ship client per OS and a headless server (M13, D-049). The work is done
 by **Yeti.Build**, a build-time-only package of MSBuild props and targets: no runtime code, and nothing of it ships
 with the game. Games from the templates reference it already; the samples import it from `src/Yeti.Build/build/`.
 
@@ -128,6 +128,15 @@ and `YetiDockerfile=false` to skip the file.
   `DOCKER_BUILDKIT=1` on older versions).
 - **The user:** Microsoft's .NET images define `APP_UID` (1654). For another base image the Dockerfile falls back to
   `ARG APP_UID=1654` (`YetiDockerUid`), a numeric id that needs no account in the image. To build the image from source instead, see `deploy/README.md`.
+
+## Checked in CI
+
+Every push to `main` and every pull request runs the publish path end to end (`.github/workflows/ci.yml`):
+
+- **`package-e2e`** (Ubuntu): packs the engine and templates, generates a game from the packages, publishes it with an asset pack, then runs the server and the client from `dist/` (the client reads its assets from the pack).
+- **`publish-windows`**: a generated game's `publish.cmd` under Windows PowerShell 5.1, including the version and `-p:` argument handling.
+- **`docker`** (Ubuntu): builds the published server's image and the from-source image (`deploy/`), runs each as a non-root user and checks that it stops cleanly.
+- **`build`**: publishes the samples on Windows and Linux.
 
 ## Known limits
 - **macOS:** an `osx-arm64` cross-publish is offered but untested, and it is unsigned and not an `.app` bundle.

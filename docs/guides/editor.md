@@ -33,6 +33,8 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 
 **The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
 
+**The View menu:** UI zoom, and **Physics > Joints**, which draws every acting physics joint (anchors, axes, limits, lengths) in edit mode and during Play. It's there when the game uses `Yeti.Physics2D` or `Yeti.Physics3D`.
+
 **The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
 
 **Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy.
@@ -62,13 +64,20 @@ The **File** menu also has:
 - **New Scene...** asks for a path inside the asset folder, such as `levels/level3.scene.json`, writes an empty scene there and opens it. If the open scene has unsaved changes, it asks first. It won't overwrite an existing file.
 - **Save Scene As...** saves the open scene under a new path, and you go on editing the new file.
 
-**Save as Prefab...** (right-click an entity in the Hierarchy) writes that entity and its children to a `.prefab.json`, with the entity at the origin, then puts a linked instance of the new prefab where it was: same parent, position, name and id. It's one undo step; undo brings the original entities back and leaves the file. Linked content can't be saved this way (open its source scene instead).
+**Save as Prefab...** (right-click an entity in the Hierarchy) writes that entity and its children to a `.prefab.json`, with the entity at the origin, then puts a linked instance of the new prefab where it was: same parent, position, name, id and place among its siblings. References from the rest of the scene to the entity (a script's `Entity` field, a joint's body) now point at the new instance's root; references to its children, which are now read-only prefab content, can't be kept. It's one undo step; undo brings the original entities back and leaves the file. Linked content can't be saved this way (open its source scene instead).
 
 In the in-game editor the File menu is in the toolbar; `EditorConfig.ShowFileMenu = false` hides it.
 
 YetiEditor edits your project's source `assets/` folder directly. The in-game editor works on the copies in `bin/.../assets`, so copy any files you change back to your source folder.
 
-The window title shows `*` while the scene has unsaved changes. Opening another scene, switching projects, exiting and reloading all ask **Save / Don't Save / Cancel** first (`EditorConfig.ConfirmUnsavedChanges`).
+The window title shows `*` while the scene has unsaved changes. Opening another scene, switching projects, exiting and reloading all ask **Save / Don't Save / Cancel** first (`EditorConfig.ConfirmUnsavedChanges`). That includes the window's close button (X) and Alt+F4, in both YetiEditor and the in-game editor; in YetiEditor it also asks before stopping a publish that's running.
+
+### Opening a scene
+
+**Open** (and **New Scene**) replaces the world with the scene file, with two exceptions:
+
+- **Play stops first.** Opening during Play restores the pre-Play snapshot, then opens the file.
+- **Your game's persistent roots stay.** Root entities tagged `Persistent` that your code made (a camera, a UI root, a music player) survive, as they do across a `SceneManager` level change. Persistent entities that came from a scene file are replaced, since the new file brings its own copy.
 
 ## Rebuild & Reload (Ctrl+R)
 
@@ -80,9 +89,11 @@ When you change code in your gameplay project, the editor notices and the **Relo
 
 It takes about four seconds on the 2D template; the Output panel prints the timing of each reload.
 
-**Kept:** the world, including unsaved edits and which entities are authored; the open scene and whether it had unsaved changes; the editor camera; the window size.
+**Kept:** the world, including unsaved edits and which entities are authored; the open scene and whether it had unsaved changes; the editor camera; the window size; the **selection**; and the **undo history**, as far as it can be carried over.
 
-**Lost:** undo history, the selection, Play state, the window position, and anything a scene file can't store (for example, handles to assets made in code).
+**Undo across a reload:** the history is saved to `.yeti/session.history.json` and matched to entities by their authored id. Component edits, tag changes and reparenting carry over. Creating, deleting, pasting, Make Local and script edits don't, so undo after a reload goes back as far as the most recent step of that kind; it and everything older are dropped (redo works the same way). If the history file doesn't match the restored world, it's dropped with a warning and the world is still restored.
+
+**Lost:** Play state (Stop first), the window position, the undo steps that can't be carried, and anything a scene file can't store (for example, handles to assets made in code).
 
 ### Why a restart?
 

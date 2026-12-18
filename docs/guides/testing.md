@@ -6,17 +6,28 @@ The engine's own tests use it too.
 
 ## Set up a test project
 
-Add a test project next to your gameplay library (`<Game>.Shared`) and reference both:
+Add a test project next to your gameplay library (`<Game>.Shared`), for example `MyGame.Tests/MyGame.Tests.csproj`. In a game made from a Yeti template, `YetiReference` picks the package or the engine source the same way the other projects do:
 
 ```xml
-<ItemGroup>
-  <ProjectReference Include="../MyGame.Shared/MyGame.Shared.csproj" />
-  <PackageReference Include="Yeti.Testing" />
-  <PackageReference Include="xunit.v3" />
-</ItemGroup>
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MyGame.Shared/MyGame.Shared.csproj" />
+    <YetiReference Include="Yeti.Testing" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+  </ItemGroup>
+</Project>
 ```
 
-`Yeti.Testing` depends only on `Yeti.Core`, so tests run on a build server with no display, like a dedicated server does.
+Run the tests with `dotnet run --project MyGame.Tests`. xunit v3 test projects are programs, so that works with no extra setup. To use `dotnet test` on the .NET 10 SDK, add a `global.json` next to your solution that selects the new test platform, as the Yeti repository does:
+
+```json
+{ "test": { "runner": "Microsoft.Testing.Platform" } }
+```
+
+Outside a template game, reference the `Yeti.Testing` package (or the project) directly. `Yeti.Testing` depends only on `Yeti.Core`, so tests run on a build server with no display, like a dedicated server does. It can't test client-only code (rendering, audio, UI, animation), which needs a window.
 
 ## A first test
 
@@ -128,6 +139,44 @@ To test your real content, point `TestAppOptions.AssetDirectory` at the game's `
 - **Hot reload is deterministic.** Writing a file in `test.Files` reloads every asset built from it at the next frame. Background loads run on the thread pool; `test.WaitForAssets()` runs zero-length frames until they are done, without moving game time.
 - **Saving scenes.** `test.SaveScene(path, options)` writes the world into the in-memory files, and `test.SceneJson(options)` returns it as a string. The engine's own `Scenes.Save(world, path)` and `DataAssets.Save` always write to disk.
 - **Saves and settings.** `SaveGames` and `Settings<T>` write to `test.Saves`, a `MemorySaveStorage`, never to the player's data folder. Set `FailWrites` on it to test a full disk.
+
+## Networked gameplay
+
+Server and client are both ordinary apps, so a test can run one of each in the same process. A `LoopbackNetwork` connects them through memory, with no sockets. Give both configs its `CreateTransport`, and step both apps in turn:
+
+```csharp
+using Yeti.Net;
+using Yeti.Testing;
+
+[Fact]
+public void Client_connects_and_gets_a_player()
+{
+    var network = new LoopbackNetwork();
+    using var server = TestApp.Create(app =>
+    {
+        app.AddPlugin(new NetServerPlugin(new NetServerConfig { GameId = GameNet.GameId, Port = 1, Transport = network.CreateTransport }));
+        app.AddPlugin<GameServerPlugin>();
+    });
+    using var client = TestApp.Create(app =>
+    {
+        app.AddPlugin(new NetClientPlugin(new NetClientConfig
+        {
+            GameId = GameNet.GameId, Address = "loopback", Port = 1, Transport = network.CreateTransport,
+        }));
+        GameNet.Configure(app.Resources.Get<NetClient>());
+    });
+
+    var net = client.Get<NetClient>();
+    for (var i = 0; i < 300 && net.State != NetClientState.Connected; i++)
+    {
+        server.Step();
+        client.Step();
+    }
+    Assert.Equal(NetClientState.Connected, net.State);
+}
+```
+
+The game state steps deterministically, but the network endpoints keep their own clock for pings and timeouts, which reads real time. Keep networked tests to "does it connect, replicate, apply input" checks with generous step counts, and leave timing-sensitive checks to the engine. (The engine's own networking tests use a fully simulated clock, latency and loss, `SimNet` in `tests/Yeti.Net.Tests`; it relies on engine internals and isn't public.)
 
 ## Logs
 
