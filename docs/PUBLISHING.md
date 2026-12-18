@@ -71,6 +71,13 @@ They apply to any `dotnet publish -r <rid>` of a project that imports Yeti.Build
 | Hot reload in the published game | off (recorded in `runtimeconfig.json`) | `-p:YetiHotReload=true` or `auto`, or `AssetConfig.HotReload` |
 | All of the above | | `-p:YetiPublishDefaults=false` restores the SDK's defaults |
 
+**Games that use Yeti.Build as a package** (the templates' default): NuGet restores a project without the props its
+packages bring, so a plain `dotnet publish -r <rid>` restores for a framework-dependent build and then fails with
+NETSDK1112 once the self-contained default applies. Add `--self-contained -p:PublishReadyToRun=true` to such a command,
+or publish through `publish.cmd`/`publish.sh` or the editor: `YetiPublish` passes `-p:SelfContained=true
+-p:PublishReadyToRun=true` to each publish itself. For the same reason, turn a default off on the command line
+(`-p:SelfContained=false`), not with a property in the project file, which those arguments override.
+
 **Why trimming is off:** the ECS discovers component types by scanning assemblies, scenes and scripts create
 components, scripts and data assets by type name and set their fields by reflection, and the network codec reflects
 over replicated fields. The trimmer can't see those uses, so a trimmed game loses types it needs at run time.

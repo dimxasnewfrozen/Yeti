@@ -256,7 +256,12 @@
       <Output TaskParameter="Result" PropertyName="_YetiForwardedArgs" />
     </YetiGlobalPropertyArgs>
     <PropertyGroup>
-      <_YetiPublishCommon>-c $(YetiConfiguration) -nologo -tl:off -nodeReuse:false -p:YetiAppVersion=$(_YetiVersion) -p:YetiAssetPack=$(YetiAssetPack)$(_YetiForwardedArgs) $(YetiPublishArgs)</_YetiPublishCommon>
+      <!-- With Yeti.Build as a package, NuGet restores without package props (ExcludeRestorePackageImports), so the inner
+           publish's restore wouldn't see Yeti.Build.props' self-contained and ReadyToRun defaults and would skip the
+           runtime and crossgen packs (NETSDK1112). Pass them explicitly; a -p:SelfContained or -p:PublishReadyToRun on
+           the command line comes later in the forwarded arguments and wins. -->
+      <_YetiPublishDefaultArgs Condition="'$(YetiPublishDefaults)' == 'true'"> -p:SelfContained=true -p:PublishReadyToRun=true</_YetiPublishDefaultArgs>
+      <_YetiPublishCommon>-c $(YetiConfiguration) -nologo -tl:off -nodeReuse:false -p:YetiAppVersion=$(_YetiVersion) -p:YetiAssetPack=$(YetiAssetPack)$(_YetiPublishDefaultArgs)$(_YetiForwardedArgs) $(YetiPublishArgs)</_YetiPublishCommon>
     </PropertyGroup>
 
     <ItemGroup>
