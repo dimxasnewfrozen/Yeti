@@ -678,3 +678,45 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - Save as Prefab retargets outside references and keeps sibling order.
   - Open and New Scene keep the game's `Persistent` roots: those that aren't `Authored` (a scene file brings its own copy). Open while playing stops play (restores the snapshot) first.
   - Selection and undo history survive Ctrl+R (`.yeti/session.history.json`), keyed by `Authored` id. Component, tag and reparent edits carry over. Create, delete, paste, Make Local and script edits don't; the history stops at the first of those. This revises D-045's "undo is lost". The history file carries a session id also written beside `session.scene.json` (`.id`); a mismatched, malformed or failing history is dropped with a warning (the restored world stays), and the file is deleted after each restore.
+
+**D-054: Shadows for every light type, and instancing** (2026-12-18, M16; extends D-030)
+- **Directional light:** cascaded shadow maps, 1–4 cascades (default 1), all in one atlas on texture unit 14.
+  - Cascades are split with the practical scheme (`CascadeSplitLambda`), snapped to texels per cascade, and blended over a band (`CascadeBlend`).
+  - `DebugCascades` tints each cascade a different colour.
+- **Spot and point lights:** they cast shadows (`CastShadows`) into one shared atlas on unit 15.
+  - A spot light gets one perspective tile.
+  - A point light gets six cube-face tiles, each with a 3-texel border, because rlgl can't create depth cubemaps.
+  - Shadowed lights come first in the light arrays. The defaults allow 2 shadowed spot lights and 1 shadowed point light.
+- **Uniform budget:** a shadowed spot light costs +5 slots and a shadowed point light +1, within the 160-slot budget. Cascades cost a fixed 25 slots.
+- **Custom vertex shaders:** a surface shader's `.vert` gets a `SHADOW_PASS` variant.
+  - The engine provides two includes, `yeti_vertex.glsl` and `yeti_lighting.glsl`.
+  - `yetiDeform` is the hook point for deforming vertices.
+- **Instancing:**
+  - `MeshRenderer`s that match on everything except albedo are batched automatically, in both the lit and the shadow passes.
+  - The rlgl path uses a growable buffer, carries an RGBA8 tint per instance and allocates nothing per frame.
+  - `RenderPass.MeshInstanced` and `MeshInstances` give an explicit API.
+  - Transparent items are never batched.
+- **Measured:** 5,000 objects with 11 shadow tiles take 2.9 ms per frame with instancing, against 33 ms without.
+
+**D-055: Animation events, lit particles, render targets as assets, post effects in scenes** (2026-12-18, M16; supersedes D-030's "targets aren't assets")
+- **Events:** clips and sprite frames fire events over half-open spans that are unwrapped across loops.
+  - Each animator fires at most `MaxEventsPerAnimator` events per frame.
+  - During a crossfade, only the target clip fires.
+  - Jumping the time directly fires nothing.
+  - Events come from three sources: code, a `<model>.anim.data.json` sidecar file, and glTF `extras.events`.
+  - Systems read them as a per-frame span, and scripts receive them through `ScriptRunner.Raise`.
+- **Particles:** `ParticleEmitter.Lighting` can be `Unlit` (the default), `Lit` or `Fog`.
+  - Shading is computed per particle on the CPU and baked into the vertex colour, with no shadows.
+  - Because of that, lit particles clamp at 1 and can't trigger bloom.
+- **Render targets:** `.rendertarget.data.json` files load as texture assets that own a framebuffer. Cameras, materials, sprites and UI save them by path, and hot reload resizes them.
+- **Post effects:** `PostEffect` is a plain-data struct (a shader, an enabled flag, and a 4-slot uniform block), so `PostProcess.Effects` saves in scenes.
+
+**D-056: GPU skinning** (2026-12-18, M16; supersedes D-031's per-entity skinned mesh copies, which remain only in CPU mode)
+- **Where it happens:** skinning runs in the vertex shader, through `yetiDeform` and `YETI_SKINNING` shader variants that are compiled on demand.
+- **Bone data:** skin matrices live in one RGBA32F bone texture per frame, on unit 13, at 3 texels per bone. Uniforms couldn't hold them within GL 3.3 limits, and a texture also allows instancing.
+- **Meshes:** bone ids and weights (vertex attributes 6–7) are uploaded once per shared mesh. Each entity keeps only its pose.
+- **Instancing:** instanced skinned draws carry a per-instance bone offset (attribute 15), in every lit and shadow pass.
+- **Limits:** a skeleton can have at most 256 bones (`Animators.MaxGpuBones`).
+- **CPU fallback:** `Animators.Skinning = Cpu`, or chosen automatically when a skeleton is over the bone limit, the model brings its own shader, or a custom `.vert` doesn't call `yetiDeform`.
+- **Free units for custom renderables:** texture units 5..12.
+- **Measured:** 300 robots take 3.64 ms per frame on the GPU, against 172.9 ms on the CPU.

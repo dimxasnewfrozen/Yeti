@@ -191,17 +191,21 @@ Each section says which milestone built it; anything not marked built is still p
   - Set `DirectionalLight.CastShadows` on one light to make it cast.
   - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`.
   - `MeshRenderer`/`ModelRenderer` have `CastShadows`/`ReceiveShadows`.
-  - Each window 3D camera renders one shadow map fitted to its view frustum (no cascades). `Camera3D.Shadows` is `Auto`, which skips the map for render-target cameras; set it to `On` to include them.
+  - Each window 3D camera renders its own shadow maps, fitted to its view frustum. `Camera3D.Shadows` is `Auto`, which skips them for render-target cameras; set it to `On` to include them.
+  - **M16 (D-054):** the directional light can use 1–4 cascades in one atlas. Spot lights and point lights (as six cube faces) cast shadows into a second atlas. Custom vertex shaders get a `SHADOW_PASS` variant.
+- **Instancing (M16, D-054):** `MeshRenderer`s with the same mesh and material batch automatically into instanced draws, in both the lit and shadow passes. `RenderPass.MeshInstanced` and `MeshInstances` draw thousands of objects explicitly.
 - **Particles (M9, D-031):**
   - `ParticleEmitter` is plain data: rate, bursts, shape, ranges, gravity and drag, size/alpha curves and a colour gradient, sprite-sheet frames, blend mode, and local or world space.
   - The `Particles` resource provides Play, Stop, Clear and Emit.
   - 2D particles sort by `DrawOrder`. 3D particles are unlit billboards drawn after opaque geometry.
   - Simulation runs client-only in PostUpdate (Late), from pooled arrays per entity.
+  - Particles can be `Lit` and `Fog` (M16, D-055).
 - **Skeletal animation (M9, D-031):**
   - `Models.LoadAnimations` loads a glTF/GLB file's clips as a `ModelAnimations` asset.
   - An `Animator` component next to a `ModelRenderer` plays a clip by name, with speed, looping and crossfade.
   - The `Animators` resource provides Play and bone lookup, and returns bone matrices for attaching objects.
-  - Skinning runs on the CPU; each animated entity owns a skinned copy of the mesh buffers.
+  - Skinning runs on the GPU (M16, D-056): animated entities share the model's buffers, the bone matrices go in a per-frame bone texture, and crowds draw instanced, shadows included. CPU skinning is kept as a fallback.
+  - Events (M16, D-055) fire from clips and sprite frames. They come from code, a `.anim.data.json` sidecar or glTF extras, and reach systems and scripts.
 
 ### Networking (built in M5, `Yeti.Net`, D-023)
 - **Model:** an authoritative server, hidden behind Yeti types. An app runs either `NetServerPlugin` or `NetClientPlugin`. A dedicated server is `HeadlessRunner` + `NetServerPlugin`. With `NetServerConfig.LocalPlayer`, the server app also plays as a socketless local connection (host mode, M10).
