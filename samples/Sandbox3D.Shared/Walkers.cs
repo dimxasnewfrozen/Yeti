@@ -27,6 +27,12 @@ public struct Walker : IComponent
 public static class Walkers
 {
     public const int Count = 8;
+
+    /// <summary>
+    /// The fixed step the walkers start patrolling on (2 s at 60 Hz), on client and server alike, however long the
+    /// navmesh takes to bake or load: their seeded choices then line up step for step on both sides (rule 9).
+    /// </summary>
+    public const long PatrolStartTick = 120;
     public const float PatrolSpeed = 1.6f, OrderSpeed = 4f, Gravity = 20f, Radius = 0.35f, Height = 1.5f;
 
     /// <summary>
@@ -95,19 +101,21 @@ public static class Walkers
 /// <summary>
 /// The walkers' "AI", which is game code, not navigation's (D-057): once a walker has arrived and waited, it picks a
 /// patrol point (seeded, so client and server agree). Runs before the navigation system, which plans the path the same
-/// step. Waits for the navmesh.
+/// step. It starts on a fixed step (<see cref="Walkers.PatrolStartTick"/>), not when the navmesh happens to be ready,
+/// because a background bake finishes at a different step on each machine. A walker given a patrol point before the
+/// navmesh is there waits for it (its path fails until then, which doesn't count as giving up), then walks there.
 /// </summary>
 public sealed class WalkerBrainSystem(NavMesh3D mesh, Random rng) : QuerySystem<NavAgent, Walker>
 {
     protected override void OnUpdate()
     {
-        if (!mesh.IsReady) return;
+        if (App.Time.FixedTick < Walkers.PatrolStartTick) return;
         foreach (var chunk in Query.Chunks)
             for (var i = 0; i < chunk.Length; i++)
             {
                 ref var agent = ref chunk.Span1[i];
                 ref var walker = ref chunk.Span2[i];
-                var idle = !agent.HasDestination || agent.Is(NavAgentStatus.Arrived) || agent.Is(NavAgentStatus.PathFailed);
+                var idle = !agent.HasDestination || agent.Is(NavAgentStatus.Arrived) || agent.Is(NavAgentStatus.PathFailed) && mesh.IsReady;
                 if (!idle) continue;
                 walker.Wait -= Delta;
                 if (walker.Wait > 0) continue;

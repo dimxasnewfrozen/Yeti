@@ -114,7 +114,8 @@ public sealed class SandboxPlugin : IPlugin
             else
             {
                 // Bake on a background thread: collecting the colliders happens now, the bake doesn't hold up a frame,
-                // and the result is swapped in at the start of the frame after it finishes. Walkers wait for it.
+                // and the result is swapped in at the start of the frame after it finishes. Walkers start patrolling on a
+                // fixed step regardless (Walkers.PatrolStartTick), so the bake's timing can't change their choices.
                 navMesh.BakeAsync();
             }
             // Kept loaded for the whole run: the client spawns one per shot, and the loaded prefab is what holds the
