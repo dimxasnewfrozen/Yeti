@@ -610,3 +610,12 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - YetiEditor builds it and loads it from bytes before the first world (D-045). It adds those plugins after `EditorPlugin`, and they survive Rebuild & Reload.
   - Game panels written with D-040 now work in YetiEditor as well as in the in-game editor.
 - **Configurable keys:** Ctrl+S and Ctrl+R are `EditorConfig.Keys` settings.
+
+**D-051: Public docs on GitHub Pages; LoginService tested without an HTTP host** (2026-12-17, M14)
+- **Docs:** the human chose a public docs site on GitHub Pages. The repo itself turned out to be public. A `docs-pages` workflow builds the DocFX site and deploys it on every push to `main`. This supersedes D-048's "no Pages deploy".
+- **LoginService:** the human declined `Microsoft.AspNetCore.Mvc.Testing`. The token-issuing logic is tested directly, with no in-memory HTTP host.
+- **M14 lifts the "no new tests" rule.** The test pass is split across four parallel tracks:
+  1. Core, plus a public `Yeti.Testing` helper package
+  2. Networking, using a deterministic loopback harness
+  3. Physics, tiles and the client's headless logic
+  4. CI hardening, editor and EditorApp tests under xvfb, publish end-to-end runs, and Docker
