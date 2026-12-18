@@ -54,6 +54,29 @@ public abstract class SceneValueConverter<T> : ISceneValueConverter
 }
 
 /// <summary>
+/// Names the <see cref="ISceneValueConverter"/> for the type it is placed on, so the type saves in scenes without
+/// a <see cref="SceneValueConverters.Register"/> call (and so without any ordering constraint against the first
+/// scene load). A converter registered with <see cref="SceneValueConverters.Register"/> for the same type wins.
+/// </summary>
+/// <remarks>
+/// Use it for handle-like types that must save as something stable across runs, such as a name or an asset path,
+/// instead of a runtime id:
+/// <code>
+/// [SceneValueConverter(typeof(ClipRefConverter))]
+/// public readonly record struct ClipRef(int Id) { ... }
+/// sealed class ClipRefConverter : SceneValueConverter&lt;ClipRef&gt; { /* write the name, read it back */ }
+/// </code>
+/// The converter type needs a public parameterless constructor and its <see cref="ISceneValueConverter.Type"/> must
+/// be the attributed type. One instance is created per process.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Struct | AttributeTargets.Class | AttributeTargets.Enum, Inherited = false)]
+public sealed class SceneValueConverterAttribute(Type converterType) : Attribute
+{
+    /// <summary>The converter type: implements <see cref="ISceneValueConverter"/> and has a public parameterless constructor.</summary>
+    public Type ConverterType { get; } = converterType;
+}
+
+/// <summary>
 /// The process-wide registry of <see cref="ISceneValueConverter"/>s used by scene saving and loading (and by the
 /// editor's clipboard and anything else that uses the scene field rules). A registered converter takes precedence
 /// over the built-in handling of its type.
@@ -89,8 +112,29 @@ public static class SceneValueConverters
         }
     }
 
-    /// <summary>Whether a converter is registered for <paramref name="type"/>.</summary>
+    /// <summary>Whether a converter is registered for <paramref name="type"/> (not counting <see cref="SceneValueConverterAttribute"/>).</summary>
     public static bool IsRegistered(Type type) => Converters.ContainsKey(type);
 
-    internal static ISceneValueConverter? Find(Type type) => Converters.GetValueOrDefault(type);
+    /// <summary>The registered converter for <paramref name="type"/>, else the one its <see cref="SceneValueConverterAttribute"/> names, else null.</summary>
+    /// <exception cref="InvalidOperationException">The attribute names an unusable converter type.</exception>
+    internal static ISceneValueConverter? Find(Type type) =>
+        Converters.GetValueOrDefault(type) ?? FromAttribute.GetOrAdd(type, CreateFromAttribute);
+
+    private static readonly ConcurrentDictionary<Type, ISceneValueConverter?> FromAttribute = new();
+
+    private static ISceneValueConverter? CreateFromAttribute(Type type)
+    {
+        if (type.GetCustomAttributes(typeof(SceneValueConverterAttribute), false) is not [SceneValueConverterAttribute attribute])
+            return null;
+        var converterType = attribute.ConverterType;
+        if (converterType == null || !typeof(ISceneValueConverter).IsAssignableFrom(converterType)
+            || converterType.IsAbstract || converterType.GetConstructor(Type.EmptyTypes) == null)
+            throw new InvalidOperationException(
+                $"[SceneValueConverter] on {type.FullName} names {converterType?.FullName ?? "null"}, which is not a concrete ISceneValueConverter with a public parameterless constructor.");
+        var converter = (ISceneValueConverter)Activator.CreateInstance(converterType)!;
+        if (converter.Type != type)
+            throw new InvalidOperationException(
+                $"[SceneValueConverter] on {type.FullName} names {converterType.FullName}, which converts {converter.Type?.FullName ?? "null"} instead.");
+        return converter;
+    }
 }
