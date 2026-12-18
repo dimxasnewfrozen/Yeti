@@ -109,14 +109,14 @@ static class Smoke
         app.World.Query<Transform2D>().WithTag<Coin>().ForEach((ref Transform2D _, Entity e) => coin = e);
         var at = coin.Get<WorldMatrix>().Translation;
         var before = score.Collected; // the player may have fallen through the coin under the spawn point already
-        WorldSpace.TeleportTo(level.Player, new Vector2(at.X, at.Y));
+        level.Player.TeleportToWorld(new Vector2(at.X, at.Y));
         yield return Wait.Seconds(0.3f);
         Check(score.Collected == before + 1, $"3. teleported onto a coin: coins {before} -> {score.Collected}");
         var coins = score.Collected;
         var goal = default(Entity);
         app.World.Query<Transform2D>().WithTag<Goal>().ForEach((ref Transform2D t, Entity e) => goal = e);
-        WorldSpace.TeleportTo(level.Player, WorldSpace.Position(goal));
-        log.LogInformation("smoke: teleported to the goal at {Goal}", WorldSpace.Position(goal));
+        level.Player.TeleportToWorld(goal.WorldPosition2D());
+        log.LogInformation("smoke: teleported to the goal at {Goal}", goal.WorldPosition2D());
         yield return Wait.Until(() => level.Completed);
         Check(true, "4. level 1 complete");
         yield return Wait.Until(() => scenes.IsTransitioning && scenes.TransitionAlpha > 0.5f);
@@ -141,7 +141,7 @@ static class Smoke
 
         yield return Wait.Seconds(0.3f);
         app.World.Query<Transform2D>().WithTag<Goal>().ForEach((ref Transform2D t, Entity e) => goal = e);
-        WorldSpace.TeleportTo(level.Player, WorldSpace.Position(goal));
+        level.Player.TeleportToWorld(goal.WorldPosition2D());
         yield return MenuShown(flow);
         var message = flow.MessageText.Get<UiText>().Text ?? "";
         Check(message.StartsWith("You win, Tester!") && !saves.Exists(GameFlow.SaveSlot), $"9. back at the menu: \"{message}\", save cleared");

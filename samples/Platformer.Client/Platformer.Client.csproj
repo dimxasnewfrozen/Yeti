@@ -16,4 +16,8 @@
     <!-- Images, sounds, music and the menu backdrop; the level scenes, prefabs and tileset come with Platformer.Shared. -->
     <None Include="assets/*.png;assets/*.wav;assets/menu.scene.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The samples' shared window-size flag (WindowArgs). -->
+    <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+  </ItemGroup>
 </Project>
