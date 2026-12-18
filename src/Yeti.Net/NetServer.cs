@@ -112,7 +112,7 @@ public sealed class NetServer : NetEndpoint
         if (config.ConnectRateLimit != null && !_net.SecuresSessions)
             _connectLimiter = new ConnectRateLimiter<string>(config.ConnectRateLimit);
         app.Resources.TryGet<Yeti.Assets.AssetServer>(out var assets);
-        _replicator = new ServerReplicator(this, app.World, assets);
+        _replicator = new ServerReplicator(this, app.World, assets, config.MaxReliableMessageBytes, Log);
         _snapshotInterval = Math.Max(1, (int)Math.Round(FixedHz / config.SnapshotHz));
         _owners = app.World.Store.Query().AllComponents(ComponentTypes.Get<NetOwner>());
         _ownedTagged = app.World.Store.Query().AllTags(FTags.Get<LocallyOwned>());

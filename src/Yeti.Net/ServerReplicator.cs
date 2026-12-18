@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using Friflo.Engine.ECS;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Yeti.Assets;
 using FTags = Friflo.Engine.ECS.Tags;
 
@@ -107,6 +109,12 @@ internal sealed class RelevanceRecord
 /// of the current snapshot against its view of the baseline: an entity that left the view is a despawn, one that
 /// (re)entered it a spawn with every slot, so baselines stay exact.
 /// </para>
+/// <para>
+/// <b>Oversized entities.</b> An entity whose state can't fit one reliable message (more than
+/// <see cref="MaxEntityBytes"/>, or a component over 64 KiB) is left out of the snapshot, as if it weren't
+/// replicated, with one warning until it fits again. Leaving it out of the state (rather than out of one client's
+/// packet) keeps every baseline exact: when it shrinks it simply spawns.
+/// </para>
 /// </remarks>
 internal sealed class ServerReplicator
 {
@@ -115,6 +123,12 @@ internal sealed class ServerReplicator
     // lo u32, hi u32, the client's applied input tick u32.
     private const int CountOffset = 13;
     private const int HiOffset = 19;
+
+    /// <summary>
+    /// Room kept in a reliable part beside one entity's state: the part header, its entry header, slot length
+    /// varints and per-field delta masks. A quarter of the limit when that is smaller.
+    /// </summary>
+    public const int PartOverhead = 1024;
 
     private readonly NetEndpoint _endpoint;
     private readonly World _world;
@@ -127,13 +141,18 @@ internal sealed class ServerReplicator
     private readonly ByteBuffer _delta = new();
     private readonly List<ByteBuffer> _parts = new();
     private readonly FieldWriter _writer;
+    private readonly ILogger _log;
+    private readonly HashSet<uint> _oversized = []; // NetIds warned about; bounded by replicated entities
     private uint _seq;
     private uint _nextNetId = 1;
 
-    public ServerReplicator(NetEndpoint endpoint, World world, AssetServer? assets)
+    public ServerReplicator(NetEndpoint endpoint, World world, AssetServer? assets, int maxReliableBytes = NetLimits.DefaultMaxReliableMessageBytes,
+        ILogger? log = null)
     {
         _endpoint = endpoint;
         _world = world;
+        _log = log ?? NullLogger.Instance;
+        MaxEntityBytes = maxReliableBytes - Math.Min(PartOverhead, maxReliableBytes / 4);
         var tags = FTags.Get<Replicated>();
         _all = world.Store.Query().AllTags(tags);
         _unassigned = world.Store.Query().AllTags(tags).WithoutAllComponents(ComponentTypes.Get<NetId>());
@@ -142,6 +161,12 @@ internal sealed class ServerReplicator
     }
 
     public SnapshotState Current => _history[_seq % HistorySize];
+
+    /// <summary>The largest state one entity may encode to (its slots and their length prefixes) and still be replicated.</summary>
+    public int MaxEntityBytes { get; }
+
+    /// <summary>NetIds currently left out of snapshots for being too large (for tests).</summary>
+    internal int OversizedCount => _oversized.Count;
 
     public List<ByteBuffer> Parts => _parts;
 
@@ -192,11 +217,27 @@ internal sealed class ServerReplicator
                 Slots.End(buffer, at);
                 mask |= 1UL << SnapshotState.OwnerSlot;
             }
+            string? tooLarge = null;
             foreach (var type in types)
             {
                 var at = Slots.Begin(buffer);
-                if (type.TryWrite(entity, _writer))
+                bool written;
+                try
                 {
+                    written = type.TryWrite(entity, _writer);
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException) // e.g. a string over 64 KiB
+                {
+                    tooLarge = e.Message;
+                    break;
+                }
+                if (written)
+                {
+                    if (buffer.Length - at - 2 > ushort.MaxValue)
+                    {
+                        tooLarge = "a component is over 64 KiB";
+                        break;
+                    }
                     Slots.End(buffer, at);
                     mask |= 1UL << type.Slot;
                 }
@@ -205,10 +246,36 @@ internal sealed class ServerReplicator
                     buffer.Length = at; // drop the reserved length prefix
                 }
             }
+            if (tooLarge == null && buffer.Length > MaxEntityBytes)
+                tooLarge = $"{buffer.Length} bytes, more than the {MaxEntityBytes} that fit one reliable message";
+            if (tooLarge != null)
+            {
+                if (_oversized.Add(netId.Value))
+                    _log.LogWarning(
+                        "Replicated entity {Entity} (NetId {NetId}) can't be sent ({Reason}); it isn't replicated until it shrinks. Raise MaxReliableMessageBytes on the server and clients, or replicate less of it.",
+                        fe.Id, netId.Value, tooLarge);
+                continue;
+            }
+            if (_oversized.Count != 0 && _oversized.Remove(netId.Value))
+                _log.LogInformation("Replicated entity {Entity} (NetId {NetId}) fits again and is replicated", fe.Id, netId.Value);
             state.AddCopy(netId.Value, mask, buffer.Span, fe.Id);
         }
+        if (_oversized.Count != 0) ForgetDeletedOversized();
         state.Sort();
         return state;
+    }
+
+    private readonly List<uint> _forget = [];
+
+    /// <summary>Drops warned NetIds whose entity is gone, so the set stays bounded by live replicated entities.</summary>
+    private void ForgetDeletedOversized()
+    {
+        if (_oversized.Count <= _all.Count) return; // cheap check: only scan when it may hold stale ids
+        _forget.Clear();
+        foreach (var id in _oversized) _forget.Add(id);
+        foreach (var fe in _all.Entities)
+            if (new Entity(fe).TryGet<NetId>(out var n)) _forget.Remove(n.Value);
+        foreach (var id in _forget) _oversized.Remove(id);
     }
 
     /// <summary>
@@ -240,8 +307,8 @@ internal sealed class ServerReplicator
         foreach (var p in _parts) p.Reset();
         var partCount = 0;
         var part = StartPart(ref partCount, current, baseline, lo: 0, inputTick);
-        WriteStringDefinitions(part, client, current.Seq, maxPartSize / 2);
-        var entriesInPart = 0;
+        // Part 0's string definitions count as content: a large entity then starts its own part instead of adding to them.
+        var entriesInPart = WriteStringDefinitions(part, client, current.Seq, maxPartSize / 2) > 0 ? 1 : 0;
         uint previous = 0;
 
         int ci = 0, bi = 0;
@@ -346,7 +413,7 @@ internal sealed class ServerReplicator
     private static void FinishPart(ByteBuffer part, uint hi) =>
         BinaryPrimitives.WriteUInt32LittleEndian(new Span<byte>(part.Data, HiOffset, 4), hi);
 
-    private void WriteStringDefinitions(ByteBuffer part, ClientReplication client, uint seq, int budget)
+    private int WriteStringDefinitions(ByteBuffer part, ClientReplication client, uint seq, int budget)
     {
         var countAt = part.Length;
         part.Reserve(2);
@@ -361,6 +428,7 @@ internal sealed class ServerReplicator
             count++;
         }
         BinaryPrimitives.WriteUInt16LittleEndian(new Span<byte>(part.Data, countAt, 2), count);
+        return count;
     }
 
     /// <summary>A spawn: the slot mask, then every slot as a varint length and its bytes.</summary>
