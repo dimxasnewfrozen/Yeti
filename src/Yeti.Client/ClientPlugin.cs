@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Yeti.Assets;
 using Yeti.Client.Input;
 using Yeti.Graphics;
@@ -51,12 +52,18 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var models = app.Resources.Insert(new Models(win, assets));
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
-        var lit = new LitShader(lighting, shaders, textures, app.Time);
+        var instancing = app.Resources.Insert(new Instancing());
+        var renderStats = app.Resources.Insert(new RenderStats());
+        var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
         pass.SetLit(lit);
+        var post = new PostProcessor(shaders, textures, app.Time);
+        var shaderLog = app.CreateLogger<Shaders>();
+        shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = id =>
         {
             lit.Forget(id);
             pass.Forget(id);
+            post.Forget(id);
         };
         app.Runner = new RaylibRunner(config, win, draw);
         if (sceneSettings != null)
@@ -71,12 +78,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         List<RenderableKind> kinds = [tileLayers, tileMaps, new RectKind(), new CircleKind(), new SpriteKind()];
         List<RenderableKind3D> kinds3D = [new MeshRendererKind(), new ModelRendererKind { SkipAnimated = (features & ClientFeatures.Animation) != 0 }];
         Particles? particles = null;
+        ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
         {
             particles = app.Resources.Insert(new Particles());
             var particleRenderer = new ParticleRenderer();
             kinds.Add(new ParticleKind2D(particleRenderer));
-            kinds3D.Add(new ParticleKind3D(particleRenderer));
+            kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
             // M9 (D-031): particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
         }
@@ -85,11 +93,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if ((features & ClientFeatures.Animation) != 0)
         {
             animators = app.Resources.Insert(new Animators(models));
+            var skinLog = app.CreateLogger<Animators>();
+            animators.Gpu = new GpuSkinning(lit) // D-056: skinning in the vertex shader, CPU as the fallback
+            {
+                Full = capacity => skinLog.LogWarning("The GPU skinning bone texture is full ({Capacity} bones this frame); further animated entities draw in their bind pose.", capacity),
+            };
             kinds3D.Insert(2, new AnimatedModelKind());
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
-        var post = new PostProcessor(shaders, app.Time);
+        if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>

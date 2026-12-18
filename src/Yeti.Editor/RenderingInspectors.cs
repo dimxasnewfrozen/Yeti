@@ -17,6 +17,8 @@ internal static class RenderingInspectors
     {
         FieldEditor.AssetKeyOptions[typeof(Shader)] = ("?surface",
             "Material and model shaders load as surface shaders (Shaders.LoadSurface): the path gets '?surface'.");
+        FieldEditor.FieldAssetKeyOptions[typeof(PostEffect).GetField(nameof(PostEffect.Shader))!] = ("",
+            "A post effect runs a screen shader (Shaders.Load): a fragment shader over the camera's image.");
         extensions.AddFieldDrawer<MaterialUniforms>(DrawUniforms);
         extensions.AddPanel(new LightingPanel(), EditorDock.Right, open: false);
     }
@@ -142,10 +144,23 @@ internal sealed class LightingPanel : IEditorPanel
         if (gui.IntField("Directional (1-16)", ref d, 0.05f, 1, 16)) TrySet(context, () => lighting.MaxDirectionalLights = d);
         if (gui.IntField("Point (0-64)", ref p, 0.05f, 0, 64)) TrySet(context, () => lighting.MaxPointLights = p);
         if (gui.IntField("Spot (0-64)", ref s, 0.05f, 0, 64)) TrySet(context, () => lighting.MaxSpotLights = s);
+        var ss = lighting.MaxShadowedSpotLights;
+        var sp = lighting.MaxShadowedPointLights;
+        if (gui.IntField("Shadowed spot (0-16)", ref ss, 0.05f, 0, 16)) TrySet(context, () => lighting.MaxShadowedSpotLights = ss);
+        if (gui.IntField("Shadowed point (0-8)", ref sp, 0.05f, 0, 8)) TrySet(context, () => lighting.MaxShadowedPointLights = sp);
         gui.EndDisabled();
-        var slots = Lighting.LightUniformSlots(lighting.MaxDirectionalLights, lighting.MaxPointLights, lighting.MaxSpotLights);
-        gui.LabelDim($"{slots} of {Lighting.LightUniformBudget} vec4 uniform slots (2 per directional, 3 per point, 5 per spot light)");
+        var slots = Lighting.LightUniformSlots(lighting.MaxDirectionalLights, lighting.MaxPointLights, lighting.MaxSpotLights,
+            lighting.MaxShadowedSpotLights, lighting.MaxShadowedPointLights);
+        gui.LabelDim($"{slots} of {Lighting.LightUniformBudget} vec4 uniform slots (2 per directional, 3 per point, 5 per spot, 5 per shadowed spot, 1 per shadowed point light)");
         if (frozen) gui.LabelDim("Fixed: the renderer has started. Set them while building the app.");
+        gui.Separator();
+
+        gui.Label("Shadows");
+        var shadows = lighting.Shadows;
+        var shadowsChanged = gui.IntField("Cascades (1-4)", ref shadows.Cascades, 0.05f, 1, ShadowSettings.MaxCascades);
+        shadowsChanged |= gui.Checkbox("Tint cascades", ref shadows.DebugCascades);
+        if (shadowsChanged) lighting.Shadows = shadows;
+        gui.Tooltip("Tints the directional light's shadow cascades red, green, blue and yellow, to show where the splits fall.");
         gui.Separator();
 
         gui.Label("Ambient");

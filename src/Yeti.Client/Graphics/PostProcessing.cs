@@ -61,15 +61,25 @@ internal sealed class ShaderAsset
     public string? VertexSource;
     public bool Surface;
     public RlShader Native;
+
+    /// <summary>A surface shader with its own vertex shader: that vertex shader with <c>SHADOW_PASS</c> and the depth-only fragment shader.</summary>
+    public RlShader ShadowNative;
+
+    /// <summary>GPU skinning's variants (<c>YETI_SKINNING</c>), compiled on first use by an animated model: lit and shadow.</summary>
+    public RlShader SkinnedNative, SkinnedShadowNative;
+
+    /// <summary>0 before the skinned variants were tried, 1 compiled, -1 failed or unsupported (CPU skinning then).</summary>
+    public int SkinState;
 }
 
 /// <summary>
 /// Reads GLSL source on a worker (through the file provider) and compiles it on the main thread. A path ending in
 /// <c>?surface</c> is a 3D surface shader: compiled with a sibling <c>.vert</c> file if there is one (else the built-in lit
-/// vertex shader) and with <see cref="Lighting"/>'s light-limit defines. Otherwise it is a screen shader, compiled with
-/// the full-screen vertex shader.
+/// vertex shader) and with <see cref="Lighting"/>'s light-limit defines and the engine's <c>#include</c>s expanded; with
+/// its own <c>.vert</c> it also gets a shadow variant (the <c>.vert</c> with <c>SHADOW_PASS</c> defined, and the depth
+/// fragment shader). Otherwise it is a screen shader, compiled with the full-screen vertex shader.
 /// </summary>
-internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint> unloaded) : IAssetLoader<ShaderAsset>
+internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint> unloaded, Action<string> warn) : IAssetLoader<ShaderAsset>
 {
     /// <summary>The query that marks a surface shader's asset path.</summary>
     public const string SurfaceSuffix = "?surface";
@@ -104,8 +114,8 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
         {
             var defines = lighting.FreezeDefines();
             native = Raylib.LoadShaderFromMemory(
-                LitShader.InjectDefines(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
-                LitShader.InjectDefines(asset.Source, defines));
+                LitShader.Preprocess(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
+                LitShader.Preprocess(asset.Source, defines));
         }
         else
         {
@@ -114,6 +124,16 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
         if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
             throw new InvalidDataException($"The shader '{context.Path}' failed to compile (see the log for the GLSL error).");
         asset.Native = native;
+        if (asset.Surface && asset.VertexSource != null)
+        {
+            var shadow = Raylib.LoadShaderFromMemory(
+                LitShader.Preprocess(asset.VertexSource, lighting.FreezeDefines() + "#define SHADOW_PASS 1\n"),
+                LitShader.ReadResource("shadow.frag"));
+            if (shadow.Id == 0 || shadow.Id == Rlgl.GetShaderIdDefault())
+                warn($"The shadow variant of '{context.Path}' (its .vert with SHADOW_PASS) failed to compile; its casters use the built-in depth shader.");
+            else
+                asset.ShadowNative = shadow;
+        }
         return true;
     }
 
@@ -125,6 +145,60 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
             Raylib.UnloadShader(asset.Native);
         }
         asset.Native = default;
+        if (asset.ShadowNative.Id != 0)
+        {
+            unloaded(asset.ShadowNative.Id);
+            Raylib.UnloadShader(asset.ShadowNative);
+        }
+        asset.ShadowNative = default;
+        Free(ref asset.SkinnedNative);
+        Free(ref asset.SkinnedShadowNative);
+        asset.SkinState = 0;
+    }
+
+    private void Free(ref RlShader shader)
+    {
+        if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault())
+        {
+            unloaded(shader.Id);
+            Raylib.UnloadShader(shader);
+        }
+        shader = default;
+    }
+
+    /// <summary>
+    /// Compiles a surface shader's GPU-skinning variants once: its vertex shader (own <c>.vert</c>, which must call
+    /// <c>yetiDeform</c> from yeti_vertex.glsl, or the built-in) with <c>YETI_SKINNING</c>, and with an own <c>.vert</c>
+    /// also the skinned shadow variant. A failure is logged once and leaves the shader to CPU skinning.
+    /// </summary>
+    public void CompileSkinned(ShaderAsset asset, string path)
+    {
+        if (asset.SkinState != 0 || !asset.Surface || asset.Native.Id == 0) return;
+        asset.SkinState = -1;
+        if (!SkinningPolicy.VertexShaderSkins(asset.VertexSource))
+        {
+            warn($"'{path}' has its own .vert without the yetiDeform hook (#include \"yeti_vertex.glsl\"); models drawn with it skin on the CPU.");
+            return;
+        }
+        var defines = lighting.FreezeDefines();
+        var native = Raylib.LoadShaderFromMemory(
+            LitShader.Preprocess(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines + LitShader.SkinningDefine),
+            LitShader.Preprocess(asset.Source, defines));
+        if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
+        {
+            warn($"The skinned variant of '{path}' (YETI_SKINNING) failed to compile; models drawn with it skin on the CPU.");
+            return;
+        }
+        asset.SkinnedNative = native;
+        asset.SkinState = 1;
+        if (asset.VertexSource == null) return; // its casters use the built-in skinned depth shader
+        var shadow = Raylib.LoadShaderFromMemory(
+            LitShader.Preprocess(asset.VertexSource, defines + "#define SHADOW_PASS 1\n" + LitShader.SkinningDefine),
+            LitShader.ReadResource("shadow.frag"));
+        if (shadow.Id == 0 || shadow.Id == Rlgl.GetShaderIdDefault())
+            warn($"The skinned shadow variant of '{path}' failed to compile; its animated casters use the built-in skinned depth shader.");
+        else
+            asset.SkinnedShadowNative = shadow;
     }
 }
 
@@ -153,18 +227,30 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
 /// </code>
 /// <para>Files ending in <c>.frag</c>, <c>.fs</c> or <c>.glsl</c>. A shader that fails to compile fails to load; the GLSL
 /// error is in the log. Shaders need the window: load them in <c>app.OnStartup</c> callbacks or in systems.</para>
+/// <para><b>A surface shader's own <c>.vert</c> and instancing.</b> To be batched (<see cref="Instancing"/>) and drawn
+/// with <see cref="RenderPass.MeshInstanced"/>, it must <c>#include "yeti_vertex.glsl"</c> and take its position from
+/// the include: <c>world = yetiModelMatrix() * vec4(position, 1.0)</c> and
+/// <c>gl_Position = yetiClipPosition(position, world.xyz)</c>. A <c>.vert</c> that writes
+/// <c>gl_Position = mvp * ...</c> itself would draw every instance at the first one's place, so the engine only batches
+/// a shader whose <c>instanceTransform</c>, <c>instancing</c>, <c>matView</c> and <c>matProjection</c> are all active
+/// (which <c>yetiClipPosition</c> guarantees); any other is drawn one renderer at a time, correctly.</para>
 /// </remarks>
 public sealed class Shaders
 {
     private readonly Window _window;
     private readonly AssetServer _assets;
+    private readonly ShaderLoader _loader;
 
     internal Shaders(Window window, AssetServer assets, Lighting lighting)
     {
         _window = window;
         _assets = assets;
-        assets.Register(new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id)));
+        _loader = new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id), message => Warning?.Invoke(message));
+        assets.Register(_loader);
     }
+
+    /// <summary>Called with a warning to log (a surface shader's shadow variant didn't compile).</summary>
+    internal Action<string>? Warning { get; set; }
 
     /// <summary>Called with a native program id just before it is freed (the lit shaders forget its uniform locations).</summary>
     internal Action<uint>? Unloaded { get; set; }
@@ -191,7 +277,9 @@ public sealed class Shaders
     /// Loads and compiles a 3D surface shader now, or returns the handle of the same file. Adds a reference.
     /// <paramref name="path"/> is the fragment shader; a vertex shader with the same name and the <c>.vert</c> extension
     /// is used if it exists, otherwise the built-in lit vertex shader. Both get <see cref="Lighting"/>'s light limits as
-    /// <c>#define</c>s. The asset's path is <c>path?surface</c>, so the same file can also be a screen shader.
+    /// <c>#define</c>s and may <c>#include "yeti_lighting.glsl"</c> / <c>"yeti_vertex.glsl"</c>. An own <c>.vert</c> is
+    /// also compiled for the shadow passes, with <c>#define SHADOW_PASS 1</c>. The asset's path is <c>path?surface</c>,
+    /// so the same file can also be a screen shader.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The shader didn't compile.</exception>
@@ -233,6 +321,37 @@ public sealed class Shaders
         return false;
     }
 
+    /// <summary>A loaded surface shader's shadow variant (it has its own vertex shader and the variant compiled).</summary>
+    internal bool TryGetShadowNative(int id, out RlShader native)
+    {
+        if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.ShadowNative.Id != 0)
+        {
+            native = asset.ShadowNative;
+            return true;
+        }
+        native = default;
+        return false;
+    }
+
+    /// <summary>A loaded surface shader's GPU-skinning lit variant, compiled on first request; false if it has none.</summary>
+    internal bool TryGetSkinned(int id, out RlShader native)
+    {
+        native = default;
+        if (id <= 0 || !_assets.TryGet<ShaderAsset>(id, out var asset)) return false;
+        if (asset.SkinState == 0) _loader.CompileSkinned(asset, _assets.GetPath(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        native = asset.SkinnedNative;
+        return asset.SkinState == 1;
+    }
+
+    /// <summary>A loaded surface shader's skinned shadow variant (it has its own .vert and the variant compiled).</summary>
+    internal bool TryGetSkinnedShadow(int id, out RlShader native)
+    {
+        native = default;
+        if (!TryGetSkinned(id, out _) || !_assets.TryGet<ShaderAsset>(id, out var asset) || asset.SkinnedShadowNative.Id == 0) return false;
+        native = asset.SkinnedShadowNative;
+        return true;
+    }
+
     /// <summary>Frees every shader. Called at shutdown, before the window closes.</summary>
     internal void UnloadAll() => _assets.UnloadAll<ShaderAsset>();
 
@@ -244,108 +363,72 @@ public sealed class Shaders
 }
 
 /// <summary>
-/// One user full-screen pass in a <see cref="PostProcess.Effects"/> list: a fragment <see cref="Graphics.Shader"/> plus the
-/// uniform values to give it. Effects run in list order, after bloom, tone mapping and color grading.
+/// One user full-screen pass in a <see cref="PostProcess.Effects"/> list: a screen <see cref="Graphics.Shader"/> plus the
+/// uniform values to give it. Effects run in list order, after bloom, tone mapping and color grading. Plain data, so
+/// scenes save it (the shader as its path, the uniforms by name) and the editor edits it.
 /// </summary>
 /// <remarks>
-/// Uniforms are set by name with the typed <c>Set</c> overloads and kept until changed; set them once, or each frame for
-/// animated values (setting an existing name allocates nothing). A name the shader doesn't use is ignored. The effect
-/// also fills <c>uniform vec2 resolution</c> and <c>uniform float time</c> if the shader declares them.
+/// <para>Uniforms live in <see cref="Uniforms"/>: up to <see cref="MaterialUniforms.Capacity"/> (4) named values,
+/// numbers or textures, set with the typed <c>Set</c> overloads (setting an existing name allocates nothing). A name the
+/// shader doesn't use is ignored. Textures are bound to the next free texture units. The effect also fills
+/// <c>uniform vec2 resolution</c> and <c>uniform float time</c> if the shader declares them.</para>
+/// <para><b>It is a struct</b>, so copies are independent values:</para>
+/// <list type="bullet">
+/// <item>Change an effect in place, through the array element: <c>post.Effects[0].Set("strength", 0.5f)</c>, or
+/// <c>ref var e = ref post.Effects[0];</c>. A <c>foreach</c> variable or a local (<c>var e = post.Effects[0];</c>) is a
+/// copy, and changing it changes nothing on screen.</item>
+/// <item>The array, on the other hand, is a reference: copying the component
+/// (<c>var post = entity.Get&lt;PostProcess&gt;();</c>, or a snapshot) copies the <see cref="PostProcess"/> but both
+/// copies share one <see cref="PostProcess.Effects"/> array, so writing an element through either changes both. Assign
+/// a new array (or clone it) to give a copy its own effects.</item>
+/// <item><c>default(PostEffect)</c> (and a new array's elements) is <i>disabled</i>; the constructor enables it.</item>
+/// </list>
 /// </remarks>
-public sealed class PostEffect
+public struct PostEffect
 {
-    private Param[] _params = new Param[4];
-    private int _count;
-    private uint _locationsFor; // native shader id the cached locations belong to
-    private int _locResolution = -1, _locTime = -1;
-    private Shader _shader;
+    /// <summary>The screen (fragment) shader, from <see cref="Shaders.Load"/>. A shader that isn't loaded (yet) skips the effect.</summary>
+    public Shader Shader;
 
-    private struct Param
-    {
-        public string Name;
-        public ShaderUniformDataType Type;
-        public Vector4 Value;
-        public int Location;
-    }
+    /// <summary>Whether the effect runs. The constructor turns it on.</summary>
+    public bool Enabled;
+
+    /// <summary>The uniform values, by name.</summary>
+    public MaterialUniforms Uniforms;
 
     /// <summary>Creates an enabled effect running <paramref name="shader"/>.</summary>
-    public PostEffect(Shader shader) => _shader = shader;
-
-    /// <summary>The fragment shader. A shader that isn't loaded (yet) skips the effect.</summary>
-    public Shader Shader
+    public PostEffect(Shader shader)
     {
-        get => _shader;
-        set
-        {
-            _shader = value;
-            _locationsFor = 0;
-        }
+        Shader = shader;
+        Enabled = true;
     }
-
-    /// <summary>Whether the effect runs. On by default.</summary>
-    public bool Enabled { get; set; } = true;
 
     /// <summary>Sets a <c>float</c> uniform.</summary>
-    public void Set(string name, float value) => Put(name, ShaderUniformDataType.Float, new Vector4(value, 0, 0, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, float value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec2</c> uniform.</summary>
-    public void Set(string name, Vector2 value) => Put(name, ShaderUniformDataType.Vec2, new Vector4(value, 0, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Vector2 value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec3</c> uniform.</summary>
-    public void Set(string name, Vector3 value) => Put(name, ShaderUniformDataType.Vec3, new Vector4(value, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Vector3 value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec4</c> uniform.</summary>
-    public void Set(string name, Vector4 value) => Put(name, ShaderUniformDataType.Vec4, value);
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Vector4 value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec4</c> uniform to a color, each channel 0..1.</summary>
-    public void Set(string name, Color value) => Set(name, new Vector4(value.R, value.G, value.B, value.A) / 255f);
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Color value) => Uniforms.Set(name, value);
 
     /// <summary>Sets an <c>int</c> uniform.</summary>
-    public void Set(string name, int value) => Put(name, ShaderUniformDataType.Int, new Vector4(value, 0, 0, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, int value) => Uniforms.Set(name, value);
 
-    private void Put(string name, ShaderUniformDataType type, Vector4 value)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        for (var i = 0; i < _count; i++)
-        {
-            if (!string.Equals(_params[i].Name, name, StringComparison.Ordinal)) continue;
-            _params[i].Type = type;
-            _params[i].Value = value;
-            return;
-        }
-        if (_count == _params.Length) Array.Resize(ref _params, _count * 2);
-        _params[_count++] = new Param { Name = name, Type = type, Value = value, Location = -2 };
-    }
-
-    /// <summary>Uploads the uniforms to the compiled shader (looking locations up after a load or reload).</summary>
-    internal unsafe void Apply(RlShader native, Vector2 resolution, float time)
-    {
-        if (_locationsFor != native.Id)
-        {
-            _locationsFor = native.Id;
-            _locResolution = Raylib.GetShaderLocation(native, "resolution");
-            _locTime = Raylib.GetShaderLocation(native, "time");
-            for (var i = 0; i < _count; i++) _params[i].Location = -2;
-        }
-        if (_locResolution >= 0) Raylib.SetShaderValue(native, _locResolution, &resolution, ShaderUniformDataType.Vec2);
-        if (_locTime >= 0) Raylib.SetShaderValue(native, _locTime, &time, ShaderUniformDataType.Float);
-        for (var i = 0; i < _count; i++)
-        {
-            ref var p = ref _params[i];
-            if (p.Location == -2) p.Location = Raylib.GetShaderLocation(native, p.Name);
-            if (p.Location < 0) continue;
-            if (p.Type == ShaderUniformDataType.Int)
-            {
-                var v = (int)p.Value.X;
-                Raylib.SetShaderValue(native, p.Location, &v, ShaderUniformDataType.Int);
-            }
-            else
-            {
-                var v = p.Value;
-                Raylib.SetShaderValue(native, p.Location, &v, p.Type);
-            }
-        }
-    }
+    /// <summary>Sets a <c>sampler2D</c> uniform (a missing or loading texture binds the magenta checker).</summary>
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Texture value) => Uniforms.Set(name, value);
 }
 
 /// <summary>How <see cref="ToneMapping"/> maps HDR color into the displayable 0..1 range.</summary>
@@ -455,7 +538,7 @@ public struct ColorGrading
 /// effect on, the camera's viewport becomes opaque: it starts from the scene's clear color when the camera has no
 /// <see cref="Camera3D.ClearColor"/>, instead of showing cameras drawn before it.</para>
 /// <para>Create it with <c>new PostProcess()</c> (everything off but ready to enable) or an object initializer.
-/// <see cref="Effects"/> isn't saved in scenes; set it in code.</para>
+/// Everything is saved in scenes, <see cref="Effects"/> included (each effect's shader path and uniform values).</para>
 /// </remarks>
 public struct PostProcess : IComponent
 {
@@ -471,8 +554,13 @@ public struct PostProcess : IComponent
     /// <summary>Contrast, saturation, brightness, tint and vignette.</summary>
     public ColorGrading ColorGrading;
 
-    /// <summary>User shader passes, run in order after the built-in ones. Null or empty for none. Not saved in scenes.</summary>
-    [Scenes.Transient]
+    /// <summary>User shader passes, run in order after the built-in ones. Null or empty for none.</summary>
+    /// <remarks>
+    /// The elements are structs: edit them through the array (<c>Effects[i].Enabled = false</c> or
+    /// <c>ref var e = ref Effects[i]</c>), since <c>foreach</c> hands out copies. The array itself is shared by every
+    /// copy of this component (<c>var post = entity.Get&lt;PostProcess&gt;();</c> is a copy whose <c>Effects</c> is the same array),
+    /// so clone it before changing a copy you mean to keep separate. See <see cref="PostEffect"/>.
+    /// </remarks>
     public PostEffect[]? Effects;
 
     /// <summary>Creates enabled post-processing with every effect off and neutral settings.</summary>
@@ -489,8 +577,18 @@ public struct PostProcess : IComponent
 /// Runs a camera's <see cref="PostProcess"/> stack: owns the built-in pass shaders and a small pool of HDR buffers keyed
 /// by size (reused across cameras and frames; buffers unused for a few seconds are freed).
 /// </summary>
-internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
+internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, Time time)
 {
+    // Uniform locations by (program, name): looked up once, so applying effects allocates nothing per frame.
+    private readonly Dictionary<(uint Program, string Name), int> _locations = new();
+
+    /// <summary>Forgets a freed program's uniform locations.</summary>
+    public void Forget(uint program)
+    {
+        foreach (var key in _locations.Keys)
+            if (key.Program == program) _locations.Remove(key);
+    }
+
     private const int MaxMips = 6;
     private const int EvictAfterFrames = 300;
 
@@ -573,8 +671,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
     {
         if (effects == null) return 0;
         var n = 0;
-        foreach (var e in effects)
-            if (e is { Enabled: true } && shaders.TryGetNative(e.Shader.Id, out _)) n++;
+        foreach (ref readonly var e in effects.AsSpan())
+            if (e.Enabled && shaders.TryGetNative(e.Shader.Id, out _)) n++;
         return n;
     }
 
@@ -643,12 +741,12 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
         var source = b.Ping;
         var spare = b.Pong;
         var done = 0;
-        foreach (var e in p.Effects!)
+        foreach (ref readonly var e in p.Effects.AsSpan())
         {
-            if (e is not { Enabled: true } || !shaders.TryGetNative(e.Shader.Id, out var native)) continue;
+            if (!e.Enabled || !shaders.TryGetNative(e.Shader.Id, out var native)) continue;
             done++;
             Raylib.BeginShaderMode(native);
-            e.Apply(native, new Vector2(b.Width, b.Height), (float)time.Elapsed);
+            Apply(native, e.Uniforms, new Vector2(b.Width, b.Height), (float)time.Elapsed);
             if (done == effects)
             {
                 ToOutput(source.Texture, src, output, outputTarget, view, default);
@@ -658,6 +756,48 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
             Pass(source.Texture, spare, default);
             Raylib.EndShaderMode();
             (source, spare) = (spare, source);
+        }
+    }
+
+    private int Location(RlShader native, string name)
+    {
+        if (_locations.TryGetValue((native.Id, name), out var location)) return location;
+        location = Raylib.GetShaderLocation(native, name);
+        _locations[(native.Id, name)] = location;
+        return location;
+    }
+
+    /// <summary>Uploads an effect's uniforms plus <c>resolution</c> and <c>time</c> to its program (bound with BeginShaderMode).</summary>
+    private void Apply(RlShader native, in MaterialUniforms uniforms, Vector2 resolution, float seconds)
+    {
+        var loc = Location(native, "resolution");
+        if (loc >= 0) Raylib.SetShaderValue(native, loc, &resolution, ShaderUniformDataType.Vec2);
+        loc = Location(native, "time");
+        if (loc >= 0) Raylib.SetShaderValue(native, loc, &seconds, ShaderUniformDataType.Float);
+        for (var i = 0; i < MaterialUniforms.Capacity; i++)
+        {
+            var u = uniforms[i];
+            if (string.IsNullOrEmpty(u.Name) || u.Kind == MaterialUniformKind.None) continue;
+            loc = Location(native, u.Name);
+            if (loc < 0) continue;
+            var v = u.Value;
+            switch (u.Kind)
+            {
+                case MaterialUniformKind.Float: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Float); break;
+                case MaterialUniformKind.Vec2: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Vec2); break;
+                case MaterialUniformKind.Vec3: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Vec3); break;
+                case MaterialUniformKind.Vec4: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Vec4); break;
+                case MaterialUniformKind.Int:
+                {
+                    var n = (int)v.X;
+                    Raylib.SetShaderValue(native, loc, &n, ShaderUniformDataType.Int);
+                    break;
+                }
+                case MaterialUniformKind.Texture:
+                    var texture = textures.Resolve(u.Texture.Id);
+                    if (texture.Id != 0) Raylib.SetShaderValueTexture(native, loc, texture); // bound to a free unit at the draw
+                    break;
+            }
         }
     }
 

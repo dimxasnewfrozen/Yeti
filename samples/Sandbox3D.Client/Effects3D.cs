@@ -10,6 +10,8 @@ using Yeti.Transforms;
 /// M9 effects for the 3D sandbox (client only): sparks where a shot ball hits something, a glowing fountain over the
 /// goal zone, and an animated robot (assets/robot.glb, CC0 by Quaternius) whose right hand carries a light trail. F8
 /// cycles the robot's clips with a crossfade.
+/// M16: the robot's walk and run fire <c>footstep</c> animation events (the walk's from assets/robot.anim.data.json,
+/// the run's added in code), and each one kicks up a lit, fogged dust puff under the lower foot.
 /// </summary>
 static class Effects3D
 {
@@ -82,7 +84,38 @@ static class Effects3D
         var names = new string[models.ClipCount(clips)];
         for (var i = 0; i < names.Length; i++) names[i] = models.ClipName(clips, i) ?? "";
         app.Log.LogInformation("robot.glb clips: {Clips}", string.Join(", ", names));
-        var start = Math.Max(0, Array.FindIndex(names, n => n.Contains("Dance", StringComparison.OrdinalIgnoreCase)));
+        // Start walking (in place), so the footstep events show from the first second; F8 moves on to the other clips.
+        var start = Array.FindIndex(names, n => n.EndsWith("Walking", StringComparison.OrdinalIgnoreCase));
+        if (start < 0) start = Math.Max(0, Array.FindIndex(names, n => n.Contains("Dance", StringComparison.OrdinalIgnoreCase)));
+
+        // Footsteps: the walk's come from the event table beside the model; the run's are added here, half a cycle apart.
+        var animators = app.Resources.Get<Animators>();
+        if (Array.Find(names, n => n.EndsWith("Running", StringComparison.OrdinalIgnoreCase)) is { } run)
+        {
+            animators.AddEvent(clips, run, "footstep", 0f, normalized: true);
+            animators.AddEvent(clips, run, "footstep", 0.5f, normalized: true);
+        }
+
+        // Dust: lit by the sun, ambient and nearby point lights, and fading into the fog with distance (M16).
+        var dust = world.CreateEntity(new Transform3D(), new ParticleEmitter
+        {
+            PlayOnStart = false,
+            Loop = false,
+            Rate = 0,
+            MaxParticles = 200,
+            Shape = ParticleShape.Sphere,
+            Radius = 0.12f,
+            Speed = new ParticleRange(0.3f, 0.9f),
+            Lifetime = new ParticleRange(0.6f, 1.1f),
+            Size = new ParticleRange(0.45f, 0.8f),
+            Gravity = new Vector3(0, 0.4f, 0),
+            Drag = 2f,
+            Tint = new Color(150, 120, 90),
+            AlphaOverLifetime = ParticleCurve.Linear(0.8f, 0f),
+            SizeOverLifetime = ParticleCurve.Linear(0.6f, 1.6f),
+            Look = ParticleLook.Soft,
+            Lighting = ParticleLighting.Lit | ParticleLighting.Fog,
+        });
 
         var robot = world.CreateEntity(
             new Transform3D(RobotPosition, Quaternion.CreateFromYawPitchRoll(0.6f, 0, 0), new Vector3(0.8f)),
@@ -104,8 +137,9 @@ static class Effects3D
         });
         robot.AddChild(hand);
 
-        app.AddSystem(Phase.Update, new RobotSystem(robot, hand, names, start, next, app.Resources.Get<Animators>(), app.Resources.Get<Draw>(), app.Resources.Get<Window>()),
+        app.AddSystem(Phase.Update, new RobotSystem(robot, hand, names, start, next, animators, app.Resources.Get<Draw>(), app.Resources.Get<Window>()),
             SystemOrder.Late + 10); // after AnimatorSystem (Late) has posed the robot this frame
+        app.AddSystem(Phase.Update, new FootstepSystem(robot, dust, animators, particles), SystemOrder.Late + 10); // reads this frame's events
     }
 }
 
@@ -136,6 +170,29 @@ sealed class ImpactSystem(Particles particles, Entity sparks, CollisionEvents3D 
     }
 }
 
+/// <summary>A dust puff under the robot's lower foot on each <c>footstep</c> animation event.</summary>
+sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Particles particles) : GameSystem
+{
+    private int _left = -2, _right = -2;
+
+    /// <summary>Footsteps so far (shown in the robot label).</summary>
+    public static int Count;
+
+    protected override void OnUpdate()
+    {
+        foreach (ref readonly var e in animators.Events)
+        {
+            if (e.Entity != robot || e.Name != "footstep") continue;
+            Count++;
+            if (_left == -2 && animators.BoneCount(robot) > 0) (_left, _right) = (animators.FindBone(robot, "Foot.L"), animators.FindBone(robot, "Foot.R"));
+            var at = robot.Get<Transform3D>().Position;
+            if (animators.TryGetBoneMatrix(robot, _left, out var l) && animators.TryGetBoneMatrix(robot, _right, out var r))
+                at = l.Translation.Y < r.Translation.Y ? l.Translation : r.Translation;
+            particles.Emit(dust, 14, at with { Y = Math.Max(at.Y, 0.05f) });
+        }
+    }
+}
+
 /// <summary>Moves the hand attachment onto the robot's hand bone, cycles clips on F8, and shows the clip name.</summary>
 sealed class RobotSystem(Entity robot, Entity hand, string[] clips, int start, InputAction next, Animators animators, Draw draw, Window window) : GameSystem
 {
@@ -144,6 +201,7 @@ sealed class RobotSystem(Entity robot, Entity hand, string[] clips, int start, I
     private int _clip = start;
     private int _handBone = -2;
     private string _label = "";
+    private int _steps = -1;
 
     protected override void OnUpdate()
     {
@@ -153,7 +211,11 @@ sealed class RobotSystem(Entity robot, Entity hand, string[] clips, int start, I
             _clip = (_clip + 1) % clips.Length;
             animators.Play(robot, clips[_clip]);
         }
-        if (_label.Length == 0 || next.WasPressed) _label = $"F8: next robot clip ({_clip + 1}/{clips.Length}: {clips[_clip]})";
+        if (_label.Length == 0 || next.WasPressed || _steps != FootstepSystem.Count)
+        {
+            _steps = FootstepSystem.Count;
+            _label = $"F8: next robot clip ({_clip + 1}/{clips.Length}: {clips[_clip]})   footsteps: {_steps}";
+        }
         var k = window.ContentScale;
         draw.Screen.Text(_label, new Vector2(10 * k, window.Height - HudSystem.HelpBarHeight(window) - 26 * k), 20 * k, Color.OffWhite); // above the help bar
 

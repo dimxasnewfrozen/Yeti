@@ -42,8 +42,9 @@ public enum RenderStage
 /// <remarks>
 /// <para><b>2D</b> calls (<see cref="Line"/>, <see cref="Rect(Rect, Color)"/>, <see cref="Circle"/>, <see cref="Texture(Texture, Rect, Rect, Vector2, float, Color)"/>,
 /// <see cref="Text"/>) use world units in a 2D camera and surface pixels in screen-space stages. <b>3D</b> calls
-/// (<see cref="Mesh"/>, <see cref="Model"/>, <see cref="Line3D"/>) need a 3D camera in a world-space stage; meshes are lit
-/// like <see cref="MeshRenderer"/>s, and inside <see cref="Renderable3D.DrawShadows"/> they draw depth only.</para>
+/// (<see cref="Mesh"/>, <see cref="MeshInstanced"/>, <see cref="Model"/>, <see cref="Line3D"/>) need a 3D camera in a
+/// world-space stage; meshes are lit like <see cref="MeshRenderer"/>s, and inside <see cref="Renderable3D.DrawShadows"/>
+/// they draw depth only (once per shadow map tile: each directional cascade, spot light and point light face).</para>
 /// <para><b>Screen shaders</b>: <see cref="BeginShader"/> makes 2D draws (textures, rectangles) use a shader from
 /// <see cref="Shaders.Load"/>, with values from the <c>SetUniform</c> methods, until <see cref="EndShader"/>.</para>
 /// <para>Calls allocate nothing (text in raylib's UTF-8 path aside); call from the main thread inside the callback.</para>
@@ -57,7 +58,8 @@ public sealed unsafe class RenderPass
     private readonly Shaders _shaders;
     private readonly Time _time;
     private LitShader? _lit;
-    private RlMaterial _depth;
+    private Frustum _frustum;
+    private InstanceData[] _instances = new InstanceData[256];
     private bool _shadow, _active, _inShader;
     private readonly Dictionary<(uint, string), int> _locations = [];
 
@@ -86,7 +88,7 @@ public sealed unsafe class RenderPass
     /// <summary>True in the screen-space stages (<see cref="RenderStage.BeforePostProcess"/>, <see cref="RenderStage.AfterPostProcess"/>): coordinates are surface pixels.</summary>
     public bool IsScreenSpace => Stage is RenderStage.BeforePostProcess or RenderStage.AfterPostProcess;
 
-    /// <summary>True inside <see cref="Renderable3D.DrawShadows"/>: 3D draws write depth only, from the light's view.</summary>
+    /// <summary>True inside <see cref="Renderable3D.DrawShadows"/>: 3D draws write depth only, from the light's view (a directional cascade, a spot light, or one face of a point light).</summary>
     public bool IsShadowPass => _shadow;
 
     /// <summary>True when drawing into an off-screen buffer (a <see cref="RenderTarget"/> or the post-processing buffer), where Y is flipped.</summary>
@@ -134,6 +136,7 @@ public sealed unsafe class RenderPass
         ViewForward = view.Forward;
         View = view.View;
         Projection = view.Projection;
+        _frustum = Frustum.From(view.ViewProjection);
     }
 
     /// <summary>A screen-space stage for <paramref name="view"/> on <paramref name="surface"/>.</summary>
@@ -148,7 +151,7 @@ public sealed unsafe class RenderPass
         Projection = view.Projection;
     }
 
-    internal void BeginShadow(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, RlMaterial depth)
+    internal void BeginShadow(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Frustum lightFrustum)
     {
         Camera = view.Entity;
         Stage = RenderStage.BeforeScene;
@@ -156,10 +159,9 @@ public sealed unsafe class RenderPass
         Offscreen = true;
         ViewPosition = view.Position;
         ViewForward = view.Forward;
-        // ShadowMap stores rlgl-order matrices; expose the System.Numerics ones.
-        View = Matrix4x4.Transpose(lightView);
-        Projection = Matrix4x4.Transpose(lightProjection);
-        _depth = depth;
+        View = lightView; // System.Numerics order, like the camera's
+        Projection = lightProjection;
+        _frustum = lightFrustum;
         _shadow = true;
         _active = true;
     }
@@ -353,18 +355,96 @@ public sealed unsafe class RenderPass
         Check3D();
         if (!_meshes.TryGet(mesh.Id, out var native, out _)) return;
         var transform = Matrix4x4.Transpose(world);
+        var lit = _lit!;
+        lit.Stats.MeshDraws++;
         if (_shadow)
         {
-            Raylib.DrawMesh(native, _depth, transform);
+            var depth = lit.Depth.Resolve(material.Shader);
+            Raylib.DrawMesh(native, lit.Depth.Material(depth, material.Uniforms), transform);
             return;
         }
-        var lit = _lit!;
         var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
         var program = lit.Resolve(material.Shader);
         program.SetSurface(material.Emissive, material.Unlit, receiveShadows);
         var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
         var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
         Raylib.DrawMesh(native, m, transform);
+        if (bound) lit.ClearUniformTextures();
+    }
+
+    /// <summary>
+    /// Draws a mesh once per matrix in <paramref name="worlds"/> (System.Numerics order, scale included) with one
+    /// material, in as few instanced draw calls as <see cref="Instancing.MaxInstancesPerDraw"/> allows: grass, debris,
+    /// crowds of props. Lit (or depth only in the shadow pass) like <see cref="Mesh"/>.
+    /// </summary>
+    /// <param name="mesh">The mesh.</param>
+    /// <param name="material">The material; its <see cref="Material.Albedo"/> multiplies every tint.</param>
+    /// <param name="worlds">One model matrix per instance.</param>
+    /// <param name="tints">Optional per-instance colors, by index (the last repeats if there are fewer); empty means white.</param>
+    /// <param name="receiveShadows">Whether shadows darken the instances.</param>
+    /// <param name="cull">
+    /// Whether to skip instances whose bounding sphere is outside the camera's (or the shadow tile's) frustum. On by
+    /// default; turn it off when the caller already culled.
+    /// </param>
+    /// <remarks>
+    /// Instances are not sorted: with a transparent albedo they blend in the given order, so sort them back to front
+    /// yourself (or draw them one by one with <see cref="Mesh"/>). A material shader whose <c>.vert</c> doesn't include
+    /// <c>yeti_vertex.glsl</c> can't be instanced; its instances are drawn one by one. Allocates nothing once its scratch
+    /// buffer has grown to the largest batch.
+    /// </remarks>
+    public void MeshInstanced(Mesh mesh, in Material material, ReadOnlySpan<Matrix4x4> worlds, ReadOnlySpan<Color> tints = default,
+        bool receiveShadows = true, bool cull = true)
+    {
+        Check3D();
+        if (worlds.IsEmpty || !_meshes.TryGet(mesh.Id, out var native, out var bounds)) return;
+        var lit = _lit!;
+        var max = lit.Instancing.MaxInstancesPerDraw;
+        if (_instances.Length < Math.Min(worlds.Length, max)) _instances = new InstanceData[Math.Min(Math.Max(worlds.Length, _instances.Length * 2), max)];
+        var albedo = _shadow ? Color.White : material.Albedo;
+
+        RlMaterial m;
+        int instancing;
+        bool canInstance, bound = false;
+        if (_shadow)
+        {
+            var depth = lit.Depth.Resolve(material.Shader);
+            m = lit.Depth.Material(depth, material.Uniforms);
+            instancing = depth.Instancing;
+            canInstance = depth.CanInstance;
+        }
+        else
+        {
+            var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
+            var program = lit.Resolve(material.Shader);
+            program.SetSurface(material.Emissive, material.Unlit, receiveShadows);
+            m = lit.Material(program, Raylib_cs.Color.White, texture);
+            bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
+            instancing = program.Instancing;
+            canInstance = program.CanInstance;
+        }
+
+        for (var start = 0; start < worlds.Length; start += max)
+        {
+            var slice = worlds.Slice(start, Math.Min(max, worlds.Length - start));
+            var sliceTints = tints.IsEmpty ? tints : tints[Math.Min(start, tints.Length - 1)..];
+            var n = InstanceMath.Cull(slice, sliceTints, albedo, bounds.Center, bounds.Radius, _frustum, cull, _instances);
+            if (n == 0) continue;
+            if (canInstance)
+            {
+                lit.Instancer.Draw(native, m, instancing, _instances.AsSpan(0, n));
+                lit.Stats.InstancedDraws++;
+                lit.Stats.Instances += n;
+                continue;
+            }
+            for (var i = 0; i < n; i++) // the shader can't instance: one draw each, the tint as the material color
+            {
+                var c = _instances[i].Color;
+                m.Maps[0].Color = new Raylib_cs.Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), (byte)(c >> 24));
+                Raylib.DrawMesh(native, m, Matrix4x4.Transpose(_instances[i].World));
+            }
+            m.Maps[0].Color = Raylib_cs.Color.White;
+            lit.Stats.MeshDraws += n;
+        }
         if (bound) lit.ClearUniformTextures();
     }
 
@@ -377,7 +457,7 @@ public sealed unsafe class RenderPass
         var native = asset.Native;
         if (_shadow)
         {
-            for (var i = 0; i < native.MeshCount; i++) Raylib.DrawMesh(native.Meshes[i], _depth, transform);
+            ModelRendererKind.DrawModelDepth(_lit!, native, native.Meshes, transform, default, default);
             return;
         }
         ModelRendererKind.DrawModel(_lit!, native, native.Meshes, transform, tint, true, default, default);

@@ -40,7 +40,11 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 | Tilemap | TileMap | Paper2D tile map | `TileMap2D` and the editor's Tile Map panel |
 | uGUI / UI Toolkit | Control nodes | UMG | `Ui*` components (`UiCanvas`, `UiButton`, ...) |
 | Animator (sprites) | AnimatedSprite2D | Paper2D flipbook | `SpriteAnimator` |
-| Animator (3D clips) | AnimationPlayer | Animation Blueprint | `Animator` (plays and crossfades glTF clips; no state machine) |
+| Animator (3D clips) | AnimationPlayer | Animation Blueprint | `Animator` (plays and crossfades glTF clips, GPU skinned; no state machine) |
+| Animation events | Method call tracks | Anim notifies | Clip events (`Animators.AddEvent`, `.anim.data.json`, glTF extras) and sprite frame events, read in systems or `IScriptHandler<AnimationEvent>` |
+| GPU instancing | MultiMesh | Instanced static mesh | Automatic for `MeshRenderer`s; `MeshInstances` for explicit sets |
+| MeshCollider (convex or not) | ConvexPolygonShape3D, ConcavePolygonShape3D | Simple/complex collision | `Collider3D` with `ConvexHull` or `Mesh` and a `CollisionMesh` |
+| `Application.wantsToQuit` | `NOTIFICATION_WM_CLOSE_REQUEST` | `UGameViewportClient::OnCloseRequested` | `Window.CloseRequested` (set `Cancel` to keep running) |
 | Shader Graph, HLSL | Visual shader, Godot shader | Material editor | GLSL 330 surface shaders (`Shaders.LoadSurface`) |
 | Packages (UPM) | Add-ons | Plugins | `IPlugin`s, shipped as NuGet packages |
 | Editor windows | `EditorPlugin`, `@tool` | Editor Utility Widgets | `EditorExtensions` |
@@ -61,7 +65,7 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 | **Editor-only behaviour** that differs from the build. | The editor runs your real game code; there's no separate editor runtime. |
 | **A heavy engine.** | Small, opt-in packages. Leave out what you don't use: a server doesn't ship a renderer. |
 | **The engine owns your program.** | Your game owns `Main`. Engine features are plugins on the same public API your code uses. |
-| **Gameplay tests need the editor.** | The app runs headless, so tests can create an `App` and step it. Public test helpers are planned for the M14 milestone. |
+| **Gameplay tests need the editor.** | The app runs headless. The `Yeti.Testing` package gives tests a `TestApp` with deterministic time, simulated input and in-memory assets and saves ([Testing your game](testing.md)). |
 
 ## Things that work differently
 
@@ -82,11 +86,11 @@ Yeti is young. Some of these are planned and some are out of scope on purpose.
 **Not there yet:**
 - **Platforms:** Windows and Linux. A macOS (`osx-arm64`) cross-publish is offered but untested and unsigned, and there is no macOS editor. No mobile, web or console targets.
 - **Distribution:** the Yeti packages aren't on NuGet yet, and YetiEditor has no installer; you run both from source. Games publish with one command ([Publishing](../PUBLISHING.md)).
-- **Editor:** undo history doesn't survive a reload, and there's no profiler beyond the F1 stats overlay. Game editor extensions reach YetiEditor through a separate editor project ([The editor](editor.md#extensions-in-yetieditor)).
-- **Rendering:** one shadow-casting directional light (no point or spot light shadows, no cascades), CPU skinning, no mesh instancing, no lightmaps or global illumination, no terrain, no shader graph.
-- **Physics:** primitive colliders only (box, circle or sphere, capsule); no mesh or convex-hull colliders yet. Tile maps get collision automatically.
-- **Navigation:** no navmesh or pathfinding yet. An optional package is planned after M14.
-- **Animation:** clips and crossfades, but no state machines, blend trees or animation events.
+- **Editor:** some undo steps (create, delete, paste, Make Local, script edits) don't survive a Rebuild & Reload, and there's no profiler beyond the F1 stats overlay (draw calls, instancing and shadow passes included). Game editor extensions reach YetiEditor through a separate editor project ([The editor](editor.md#extensions-in-yetieditor)).
+- **Rendering:** cascaded directional shadows plus spot and point light shadows, instancing and GPU skinning are all there, but only one directional light casts shadows, and there are no lightmaps, global illumination, reflection probes, screen-space effects, terrain, level-of-detail or shader graph. OpenGL 3.3 only ([Rendering and shadows](rendering-and-shadows.md#whats-not-there-yet)).
+- **Physics:** box, circle/sphere and capsule colliders, plus 3D convex-hull and triangle-mesh colliders (mesh colliders are static or kinematic only). No 2D polygon colliders, no character controller. Tile maps get collision automatically.
+- **Navigation:** no navmesh or pathfinding yet. An optional package is planned.
+- **Animation:** clips, crossfades, bone attachments and events, but no state machines, blend trees, IK, root motion or morph targets.
 - **Text:** left-to-right text without shaping, so no right-to-left or complex scripts.
 - **Networking:** no lag compensation; no matchmaking or lobbies.
 

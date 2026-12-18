@@ -85,7 +85,7 @@ ship.AddTag<Enemy>();
 bool isEnemy = ship.HasTag<Enemy>();
 ```
 
-**Hierarchy:** `parent.AddChild(child)`, `entity.Parent`, `entity.Children`. A child's `Transform2D`/`Transform3D` is relative to its parent. The engine works out the world position for you each frame in `WorldMatrix` (for gameplay) and `RenderMatrix` (for drawing).
+**Hierarchy:** `parent.AddChild(child)`, `entity.Parent`, `entity.Children`. A child's `Transform2D`/`Transform3D` is relative to its parent. The engine works out the world position for you each frame in `WorldMatrix` (for gameplay) and `RenderMatrix` (for drawing). To read or set a world position right now, before `WorldMatrix` is updated (in `FixedUpdate`, or on the frame an entity spawned), use the `WorldTransforms` extensions: `entity.WorldPosition()`, `entity.TeleportToWorld(position)` ([Scenes and prefabs](scenes-and-prefabs.md#working-with-linked-content-in-code)).
 
 **Naming:** Yeti's own components have names like `Transform2D` and `Transform3D`. Avoid the names `Position`, `Rotation`, `Scale3` and `Transform` for your own components: the ECS library underneath already uses them.
 

@@ -1,6 +1,6 @@
 # Your first 3D scene
 
-This guide builds a small lit 3D scene with physics: a camera, lights and shadows, meshes and a glTF model, a custom shader, and boxes that fall and bounce. The Sandbox3D sample (`samples/Sandbox3D.*`) does all of this and more, if you want to see a bigger version.
+This guide builds a small lit 3D scene with physics: a camera, lights and shadows, meshes and an animated glTF model, a custom shader, and boxes that fall and bounce. The Sandbox3D sample (`samples/Sandbox3D.*`) does all of this and more, if you want to see a bigger version.
 
 Start with a **3D** project: in YetiEditor's hub choose **New project**, template **3D** (or `dotnet new yeti-3d -n My3DGame --YetiSource <path to Yeti>/src`). You get a camera, a sun, a ground plane and a spinning cube.
 
@@ -33,14 +33,31 @@ Add more lights by creating an entity with a `Transform3D` and one of these:
 | Component | Fields |
 |---|---|
 | `DirectionalLight` | `Color`, `Intensity`, `CastShadows`. Shines down its -Z; position doesn't matter. |
-| `PointLight` | `Color`, `Intensity`, `Range` in meters. |
-| `SpotLight` | `Color`, `Intensity`, `Range`, `InnerAngle` and `OuterAngle` in degrees. Shines down its -Z. |
+| `PointLight` | `Color`, `Intensity`, `Range` in meters, `CastShadows`. |
+| `SpotLight` | `Color`, `Intensity`, `Range`, `InnerAngle` and `OuterAngle` in degrees, `CastShadows`. Shines down its -Z. |
+
+**Spot and point lights cast shadows too.** Tick their `CastShadows`. A spot light renders one shadow map; a point light renders six (one per cube face), so it's the most expensive. By default each camera gives shadows to the best 2 spot lights and 1 point light that ask for them; the others still light, without shadows.
 
 The renderer uses up to 4 directional, 8 point and 4 spot lights per camera by default, choosing the strongest visible ones. **Window > Lighting** shows those limits, the ambient light and the default light.
 
-Ambient light and fog belong to the scene. Open the **Scene Settings** tab next to the Inspector, click **Create Scene Settings**, then tick and set `AmbientColor`, `AmbientIntensity`, `FogColor`, `FogStart` and `FogEnd`. Scene settings also set `ShadowDistance` and `ShadowStrength`. The rest of the shadow settings (resolution, softness, biases) are on the `Lighting` resource in code.
+Ambient light and fog belong to the scene. Open the **Scene Settings** tab next to the Inspector, click **Create Scene Settings**, then tick and set `AmbientColor`, `AmbientIntensity`, `FogColor`, `FogStart` and `FogEnd`. Scene settings also set `ShadowDistance` and `ShadowStrength`. The rest of the shadow settings are on the `Lighting` resource in code.
 
 Each `MeshRenderer` and `ModelRenderer` has `CastShadows` and `ReceiveShadows`, both on by default.
+
+### Cascades
+
+The sun's shadow is one map fitted to the camera's view, out to 40 m. That's sharp enough for a small scene. For shadows that reach far, split it into **cascades**: sharp maps near the camera, coarser ones further away.
+
+```csharp
+var lighting = app.Resources.Get<Lighting>();
+var shadows = lighting.Shadows;
+shadows.Distance = 80f;
+shadows.Cascades = 4;        // 1..4
+shadows.Resolution = 1024;   // per cascade: 4 × 1024 costs what one 2048 map does
+lighting.Shadows = shadows;
+```
+
+To see where the cascades fall, tick **Tint cascades** in **Window > Lighting** (or set `ShadowSettings.DebugCascades`). Every extra cascade draws the shadow casters again, so stay at 1 unless you need the distance. [Rendering and shadows](rendering-and-shadows.md) has every setting and the budgets.
 
 ## Meshes and materials
 
@@ -74,7 +91,9 @@ Copy a glTF (`.gltf`/`.glb`) or OBJ file into `assets/`. Sandbox3D has one you c
 
 Click the file in Assets first to see a turntable preview. A model brings its own meshes and materials; `Tint` colours the whole thing.
 
-To play the model's animations, add an `Animator` too. In code that looks like Sandbox3D's `Effects3D.cs`:
+### An animated model
+
+To play the model's animations, add an `Animator` too, and drop `robot.glb` on its `Animations` field. Its `Clip` field takes a clip name, such as `Robot_Dance`. In code that looks like Sandbox3D's `Effects3D.cs`:
 
 ```csharp
 var models = app.Resources.Get<Models>();
@@ -82,6 +101,21 @@ var robot = models.Load("robot.glb");
 var clips = models.LoadAnimations("robot.glb");
 app.World.CreateEntity(new Transform3D(new Vector3(-3, 0, 2)), new ModelRenderer(robot), new Animator(clips, "Robot_Dance"));
 ```
+
+The model is **skinned on the GPU**: any number of entities can share one model, and those that share a model and material draw with one instanced call, shadows included. In Sandbox3D, 300 animated robots take under 4 ms a frame.
+
+Clips can fire **events**, such as a footstep at the moment a foot lands. Add them in code, or in a `robot.anim.data.json` file next to the model, and read them from `Animators.Events`:
+
+```csharp
+var animators = app.Resources.Get<Animators>();
+animators.AddEvent(clips, "Robot_Walking", "footstep", 0.5f, normalized: true);  // halfway through the clip
+```
+
+[Animation](animation.md) covers crossfades, bone attachments, events, and when skinning falls back to the CPU.
+
+### Lots of the same thing
+
+When many `MeshRenderer`s share a mesh and a material (colours may differ), Yeti **instances** them: one draw call per batch instead of one per object. You don't have to do anything. Press F1 in a Debug build to see the draw calls and instanced draws. In Sandbox3D, a field of 5,000 blocks takes 2.9 ms a frame with instancing and 33 ms without. For thousands of things that don't need to be entities, see `MeshInstances` in [Rendering and shadows](rendering-and-shadows.md#instancing).
 
 ## Code: client and shared
 
@@ -111,7 +145,7 @@ app.OnStartup(a =>
 
 ### A custom shader
 
-A **surface shader** is a GLSL 330 fragment shader that replaces the lighting for one material. The engine compiles it with its own vertex shader and fills in the camera, light and fog uniforms. Sandbox3D's `assets/toon.frag` is a complete example, and the `Lighting` API docs list every uniform the engine provides.
+A **surface shader** is a GLSL 330 fragment shader that replaces the lighting for one material. The engine compiles it with its own vertex shader (or yours, from a `.vert` file of the same name) and fills in the camera, light, shadow and fog uniforms. `#include "yeti_lighting.glsl"` gives your shader the engine's lighting as one function call. Sandbox3D's `assets/toon.frag` is a complete example, and [Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders) explains the includes and the rules for your own vertex shader.
 
 ```csharp
 var material = new Material(new Color(90, 170, 255));
@@ -142,7 +176,7 @@ Press **Play**. The cube falls and lands, with its shadow following. (Remove its
 > [!IMPORTANT]
 > Colliders ignore the transform's scale. Set the collider's size to match the mesh. Sandbox3D uses unit-size meshes scaled by the transform, and sizes the collider to match.
 
-Other shapes are `Sphere` (`Radius`) and `Capsule` (`Radius`, `Height`). `IsTrigger` turns a collider into a trigger that reports overlaps without blocking, which scripts receive as `TriggerEnter3D`/`TriggerExit3D`.
+Other shapes are `Sphere` (`Radius`), `Capsule` (`Radius`, `Height`), and two built from a model file through the collider's `Mesh` field: `ConvexHull` (any body, including dynamic) and `Mesh` (the triangles themselves, for static level geometry). [Physics](physics.md#mesh-colliders-3d) has the details and limits. `IsTrigger` turns a collider into a trigger that reports overlaps without blocking, which scripts receive as `TriggerEnter3D`/`TriggerExit3D`.
 
 ### Spawning bodies from code
 
@@ -187,14 +221,15 @@ On a server, the same prefab loads without its `MeshRenderer` (one log line says
 
 ## What's not there yet
 
-- Shadows come from one directional light. Point and spot lights don't cast shadows, and there are no cascaded shadow maps.
-- Skinning runs on the CPU, which suits dozens of animated characters, not thousands. No mesh instancing yet.
-- No lightmaps, global illumination, terrain or level-of-detail.
-- Convex-hull and triangle-mesh colliders aren't available yet: only boxes, spheres and capsules.
+- Only one directional light casts shadows (spot and point lights can cast too, within the per-camera limits).
+- No lightmaps, global illumination, reflection probes, terrain or level-of-detail.
+- No animation state machines or blend trees: you pick and crossfade clips in code.
+- Triangle-mesh colliders are for static and kinematic bodies only; moving parts use convex hulls.
 
 ## See also
 
+- [Rendering and shadows](rendering-and-shadows.md), [Animation](animation.md) and [Physics](physics.md) go deeper.
 - [ECS basics](ecs-basics.md) and [Scenes and prefabs](scenes-and-prefabs.md).
 - [Extending Yeti](extending-yeti.md#custom-rendering): your own renderables and render passes.
-- The Sandbox3D README lists its controls (F6 post-processing, F7 shadows, F8 robot animations).
+- The Sandbox3D README lists its controls (F3 the instanced field, F6 post-processing, F7 shadows, F8 robot animations, F10 cascade tints, G a robot crowd).
 - API: [Camera3D](xref:Yeti.Graphics.Camera3D), [Material](xref:Yeti.Graphics.Material), [Lighting](xref:Yeti.Graphics.Lighting), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D).

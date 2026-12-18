@@ -35,6 +35,12 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     public static readonly Dictionary<Type, (string Suffix, string Hint)> AssetKeyOptions = new();
 
     /// <summary>
+    /// Per-field overrides of <see cref="AssetKeyOptions"/> (a <see cref="Graphics.PostEffect"/>'s shader is a screen
+    /// shader, though other <see cref="Graphics.Shader"/> fields are surface shaders). An empty suffix adds none.
+    /// </summary>
+    public static readonly Dictionary<FieldInfo, (string Suffix, string Hint)> FieldAssetKeyOptions = new();
+
+    /// <summary>
     /// The asset handles the last <see cref="DrawStruct"/> changed (old id, new id), or null. Each new id carries the
     /// reference its load took; the caller hands them to the undo command (<see cref="AssetRefs"/>).
     /// </summary>
@@ -194,7 +200,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{meta.Type.Name}: saved by a scene converter. Register a field drawer to edit it.");
                 return false;
             }
-            case ValueKind.AssetHandle: return DrawAsset(label, meta, ref value);
+            case ValueKind.AssetHandle: return DrawAsset(label, meta, ref value, field);
             case ValueKind.Nullable:
             {
                 var has = value != null;
@@ -321,12 +327,14 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     }
 
     /// <summary>
-    /// The value a nullable starts with when switched on: identity rotation, white, a string's "", otherwise
-    /// <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
+    /// The value a nullable starts with when switched on, or a list's "+ Add" appends: identity rotation, white, a
+    /// string's "", an enabled <see cref="Graphics.PostEffect"/> (its default is off, which would look like a dead
+    /// effect), otherwise <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
     /// </summary>
-    private static object? DefaultOf(Type type)
+    internal static object? DefaultOf(Type type)
     {
         if (type == typeof(Quaternion)) return Quaternion.Identity;
+        if (type == typeof(Graphics.PostEffect)) return new Graphics.PostEffect(default);
         if (type == typeof(Color)) return Color.White;
         if (type == typeof(string)) return "";
         if (type.IsArray) return Array.CreateInstance(type.GetElementType()!, 0);
@@ -468,12 +476,12 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     /// the handle's asset type. The load's reference goes to the undo command (see <see cref="TakeAssetChanges"/>); the
     /// editor never releases references the game or a scene added.
     /// </summary>
-    private unsafe bool DrawAsset(string label, ValueMeta meta, ref object? value)
+    private unsafe bool DrawAsset(string label, ValueMeta meta, ref object? value, FieldInfo? field = null)
     {
         var ops = meta.Handle!;
         var id = ops.GetId(value!);
         var path = PathOf(id);
-        var hasOptions = AssetKeyOptions.TryGetValue(meta.Type, out var options);
+        var hasOptions = field != null && FieldAssetKeyOptions.TryGetValue(field, out var options) || AssetKeyOptions.TryGetValue(meta.Type, out options);
         var entered = ImGui.InputTextWithHint(label, id == 0 ? "(none: drop a file here)" : "(made in code)", ref path, 512, ImGuiInputTextFlags.EnterReturnsTrue);
         if (!entered && ImGui.IsItemHovered())
             ImGui.SetTooltip($"{ops.AssetType.Name} #{id}. Type a path under the asset root and press Enter, or drop a file from the Assets panel."
@@ -491,7 +499,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
         if (!entered) return false;
 
         path = path.Trim();
-        if (hasOptions && path.Length > 0 && path.IndexOf('?') < 0) path += options.Suffix;
+        if (hasOptions && options.Suffix.Length > 0 && path.Length > 0 && path.IndexOf('?') < 0) path += options.Suffix;
         int newId;
         if (path.Length == 0) newId = 0;
         else

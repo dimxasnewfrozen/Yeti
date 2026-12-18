@@ -111,6 +111,25 @@ public sealed class Particles
         }
     }
 
+    /// <summary>
+    /// How many point and spot lights (each) light one <see cref="ParticleLighting.Lit"/> emitter: the strongest whose
+    /// range reaches its particles. Each costs every lit particle a little CPU time per frame. Defaults to 4; 0 leaves
+    /// only ambient and directional light. Directional lights are all used (up to <see cref="Lighting.MaxDirectionalLights"/>).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..64.</exception>
+    public int MaxLightsPerEmitter
+    {
+        get => _maxLights;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 64);
+            _maxLights = value;
+        }
+    }
+
+    private int _maxLights = 4;
+
     /// <summary>The live particles of every emitter together.</summary>
     public int TotalCount
     {

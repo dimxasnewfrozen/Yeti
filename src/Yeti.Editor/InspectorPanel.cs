@@ -346,7 +346,6 @@ internal sealed class InspectorPanel
                     _undo.Execute(new SetComponentCommand(entity, component, before, after, (entity, component), refs));
                 }
                 if (component.Type == typeof(UI.UiRect)) AnchorPresets.Draw(entity, _undo);
-                if (component.Type == typeof(PostProcess)) DrawPostEffects(entity);
             }
             if (!keep) _toRemove = component;
         }
@@ -356,30 +355,6 @@ internal sealed class InspectorPanel
     /// <summary>Asset loads from the field editor and from field drawers that used <see cref="EditorGui.AssetField{T}"/>.</summary>
     private static (int Old, int New)[]? Merge((int Old, int New)[]? a, (int Old, int New)[]? b) =>
         a == null ? b : b == null ? a : [.. a, .. b];
-
-    /// <summary>A <see cref="PostProcess"/>'s user effects: runtime-only (not saved), toggled live.</summary>
-    private void DrawPostEffects(Entity entity)
-    {
-        var effects = entity.Get<PostProcess>().Effects;
-        if (effects == null || effects.Length == 0)
-        {
-            Ui.Dim("Effects: none (user shader passes are set in code, not saved)");
-            return;
-        }
-        if (!ImGui.TreeNodeEx("Effects (runtime, not saved)", ImGuiTreeNodeFlags.DefaultOpen)) return;
-        for (var i = 0; i < effects.Length; i++)
-        {
-            var effect = effects[i];
-            if (effect == null) continue;
-            ImGui.PushID(i);
-            var enabled = effect.Enabled;
-            if (ImGui.Checkbox("##on", ref enabled)) effect.Enabled = enabled;
-            ImGui.SameLine();
-            ImGui.TextUnformatted(Authoring.RelativePath(_assets, _assets.GetPath(effect.Shader.Id)) ?? "(no shader)");
-            ImGui.PopID();
-        }
-        ImGui.TreePop();
-    }
 
     /// <summary>Every public field as text: for transient and unsupported components.</summary>
     private void DrawReadOnly(object box)

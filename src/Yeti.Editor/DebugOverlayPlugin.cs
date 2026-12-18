@@ -151,15 +151,18 @@ internal sealed class StatsView(App app)
 {
     private readonly Window _window = app.Resources.Get<Window>();
     private readonly Cameras _cameras = app.Resources.Get<Cameras>();
+    private readonly RenderStats? _render = app.Resources.TryGet<RenderStats>(out var stats) ? stats : null;
     private readonly StatsText _text = new();
 
     public unsafe void Draw()
     {
         var time = app.Time;
         _text.Format(new StatsSample(Raylib_cs.Raylib.GetFPS(), time.RealDelta, time.Scale, time.Paused, time.FixedTick,
-            time.FixedStepsThisFrame, app.World.Count, _window.Width, _window.Height, _cameras.Count));
+            time.FixedStepsThisFrame, app.World.Count, _window.Width, _window.Height, _cameras.Count,
+            _render?.DrawCalls ?? 0, _render?.InstancedDraws ?? 0, _render?.Instances ?? 0, _render?.ShadowPasses ?? 0));
         for (var i = 0; i < StatsText.LineCount; i++)
         {
+            if (i == StatsText.Line3D && !_cameras.Has3D) continue; // 3D draw counts only where there is a 3D camera
             var line = _text.Line(i);
             fixed (byte* p = line)
                 ImGuiNative.igTextUnformatted(p, p + line.Length); // UTF-8 straight from the buffer: no per-frame string
@@ -169,7 +172,8 @@ internal sealed class StatsView(App app)
 
 /// <summary>One frame's numbers for <see cref="StatsText"/>.</summary>
 internal readonly record struct StatsSample(int Fps, double FrameSeconds, double TimeScale, bool Paused, long FixedTick,
-    int FixedSteps, int Entities, int WindowWidth, int WindowHeight, int Cameras);
+    int FixedSteps, int Entities, int WindowWidth, int WindowHeight, int Cameras,
+    int DrawCalls3D = 0, int InstancedDraws = 0, int Instances = 0, int ShadowTiles = 0);
 
 /// <summary>
 /// Formats the stats lines as UTF-8 into one reused buffer, so the overlay builds its text without allocating
@@ -178,7 +182,10 @@ internal readonly record struct StatsSample(int Fps, double FrameSeconds, double
 /// </summary>
 internal sealed class StatsText
 {
-    public const int LineCount = 6;
+    public const int LineCount = 7;
+
+    /// <summary>The line with the 3D draw counts (<see cref="RenderStats"/>).</summary>
+    public const int Line3D = 6;
     private const int LineCapacity = 96;
     private readonly byte[] _buffer = new byte[LineCount * LineCapacity];
     private readonly int[] _lengths = new int[LineCount];
@@ -194,6 +201,8 @@ internal sealed class StatsText
         new LineWriter(this, 3).Text("Fixed tick ").Number(s.FixedTick).Text("  (").Number(s.FixedSteps).Text("/frame)").End();
         new LineWriter(this, 4).Text("Entities   ").Number(s.Entities).End();
         new LineWriter(this, 5).Text("Window     ").Number(s.WindowWidth).Text("x").Number(s.WindowHeight).Text("  cameras ").Number(s.Cameras).End();
+        new LineWriter(this, Line3D).Text("3D draws   ").Number(s.DrawCalls3D).Text("  instanced ").Number(s.InstancedDraws).Text(" (")
+            .Number(s.Instances).Text(")  shadow tiles ").Number(s.ShadowTiles).End();
     }
 
     /// <summary>Writes one line into its slot; what doesn't fit is cut off.</summary>

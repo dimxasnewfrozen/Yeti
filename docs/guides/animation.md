@@ -1,0 +1,250 @@
+# Animation
+
+Yeti animates two kinds of things:
+
+- **3D models** with skeletons: glTF clips played by an `Animator`, crossfaded, skinned on the GPU, with bones you can attach things to.
+- **2D sprites**: frame-by-frame clips played by a `SpriteAnimator`.
+
+Both can fire **named events** (a footstep, a hit frame, a sound cue) that systems and scripts react to.
+
+Animation is presentation, so it lives in `Yeti.Client` and runs only on clients: a server doesn't animate. The code on this page goes in your client project. For tweening values (moving, fading, scaling over time), see `Tweens` in `Yeti.Timing` instead.
+
+## Models and clips
+
+A glTF (`.gltf`/`.glb`) file can hold a model and its animation clips. Load them separately: the model with `Models.Load`, the clips with `Models.LoadAnimations`. Then put a `ModelRenderer` and an `Animator` on one entity:
+
+```csharp
+using System.Numerics;
+using Yeti;
+using Yeti.Graphics;
+using Yeti.Transforms;
+
+app.OnStartup(a =>
+{
+    var models = a.Resources.Get<Models>();
+    var robot = models.Load("robot.glb");
+    var clips = models.LoadAnimations("robot.glb");
+
+    a.World.CreateEntity(
+        new Transform3D(new Vector3(0, 0, 2)),
+        new ModelRenderer(robot),
+        new Animator(clips, "Robot_Walking") { CrossFade = 0.3f });
+});
+```
+
+`Sandbox3D.Client/assets/robot.glb` (CC0) has 14 clips if you need one to try. `models.ClipCount(clips)` and `models.ClipName(clips, i)` list them, and `ClipDuration` gives each length.
+
+In the editor, add `ModelRenderer` and `Animator` components and drop the `.glb` on their `Model` and `Animations` fields; the `Clip` field takes a clip name.
+
+### The Animator
+
+| Field | Default | What |
+|---|---|---|
+| `Animations` | | The clips, from `Models.LoadAnimations`. They must match the model's skeleton. |
+| `Clip` | first clip | The clip's name (exact match first, then ignoring case). |
+| `Time` | 0 | Seconds into the clip. |
+| `Speed` | 1 | Playback speed; negative plays backwards. |
+| `Loop` | true | Wrap at the end, or stop on the last frame and set `Finished`. |
+| `Playing` | true | Whether time advances. |
+| `CrossFade` | 0.2 | Seconds to blend from the old clip when `Clip` changes. 0 snaps. |
+
+Create it with a constructor or `new Animator { ... }`. `default(Animator)` has speed 0 and doesn't move.
+
+### Playing and crossfading
+
+Changing `Clip` blends from the old clip over `CrossFade` seconds. `Animators.Play` does the same and restarts the clip, with an optional crossfade of its own:
+
+```csharp
+var animators = app.Resources.Get<Animators>();
+animators.Play(robot, "Robot_Running");             // blend over the animator's CrossFade
+animators.Play(robot, "Robot_Jump", crossFade: 0.1f); // a quicker blend this time
+```
+
+There is no state machine or blend tree: your code decides which clip plays, usually a small system that reads the character's state each frame.
+
+### When the pose is ready
+
+The pose is computed once per frame, in `Phase.Update` at `SystemOrder.Late`. Anything that reads bones (attachments, events) should run after it: later in `Update` (`SystemOrder.Late + 10`) or in `PostUpdate`.
+
+## Attaching things to bones
+
+`Animators` finds bones and reads their current transforms:
+
+- `FindBone(entity, "Palm2.R")` gives a bone's index (-1 if missing), `BoneCount` and `BoneName` list them.
+- `TryGetBoneLocalMatrix(entity, bone, out matrix)`: the bone relative to the entity. Use it for a **child** entity's local transform: a sword in a hand.
+- `TryGetBoneMatrix(entity, bone, out matrix)`: the bone in world space (the simulation's `WorldMatrix`, not the interpolated render pose).
+
+Bones exist once the model has been posed, so look them up lazily. Parent the attachment to the character and copy the bone's local transform each frame:
+
+```csharp
+/// <summary>Keeps <paramref name="sword"/> (a child of <paramref name="character"/>) in the character's right hand.</summary>
+sealed class HoldSwordSystem(Entity character, Entity sword, Animators animators) : GameSystem
+{
+    private int _hand = -2; // not looked up yet
+
+    protected override void OnUpdate()
+    {
+        if (_hand == -2 && animators.BoneCount(character) > 0) _hand = animators.FindBone(character, "Palm2.R");
+        if (_hand >= 0 && animators.TryGetBoneLocalMatrix(character, _hand, out var m)
+            && Matrix4x4.Decompose(m, out _, out var rotation, out var position))
+            sword.Get<Transform3D>() = new Transform3D(position, rotation);
+    }
+}
+
+// After the animator has posed the model this frame:
+app.AddSystem(Phase.Update, new HoldSwordSystem(robot, sword, animators), SystemOrder.Late + 10);
+```
+
+Dropping the bone's scale, as above, keeps the attachment its own size.
+
+## GPU and CPU skinning
+
+**Skinning** bends a model's mesh to follow its bones. By default Yeti does it in the **vertex shader** (GPU skinning):
+
+- Every animated entity shares its model's GPU buffers. Each keeps only its pose.
+- All the bone matrices of a frame go into one bone texture (texture unit 13), uploaded once.
+- Entities that share a model, shader and material are drawn with **one instanced call per mesh**, in the lit pass and every shadow pass, so crowds are cheap and their shadows animate.
+
+In Sandbox3D, 300 robots take 3.6 ms a frame with GPU skinning and 173 ms with CPU skinning (press G to spawn them and K to switch).
+
+The `Animators` resource has the settings:
+
+| Setting | Default | What |
+|---|---|---|
+| `Skinning` | `SkinningMode.Gpu` | `Cpu` skins every entity on the CPU. Can change at any time. |
+| `MaxGpuBones` | 256 | The most bones a skeleton may have for GPU skinning, 1..256. |
+| `GpuSkinnedCount`, `CpuSkinnedCount` | | How many entities took each path last frame. |
+
+**When an entity falls back to the CPU** even in GPU mode:
+
+- its skeleton has more than `MaxGpuBones` bones (256 is the hard limit: raylib stores bone indices as bytes);
+- the model file brought its own shader;
+- its surface shader has its own `.vert` that doesn't call `yetiDeform` from `yeti_vertex.glsl` ([Rendering and shadows](rendering-and-shadows.md#custom-surface-shaders)).
+
+CPU skinning works with any shader, but each entity keeps its own copy of the meshes, skinned and uploaded again every frame its pose changes. It suits dozens of characters, not hundreds. If a crowd is slow, check `CpuSkinnedCount`.
+
+## Animation events
+
+A clip can carry **named events** at a time in seconds, or at a normalized time (0..1 of its length). Each frame, every event the playhead crosses fires once. Events come from three places, and all of them fire (nothing de-duplicates them):
+
+**1. Code**, with `Animators.AddEvent`. The clips need not be loaded yet, and the events survive hot reloads:
+
+```csharp
+var animators = app.Resources.Get<Animators>();
+animators.AddEvent(clips, "Robot_Running", "footstep", 0f, normalized: true);
+animators.AddEvent(clips, "Robot_Running", "footstep", 0.5f, normalized: true);
+```
+
+`RemoveEvents(clips, clip, name)` removes events added this way.
+
+**2. A sidecar file** next to the model, named after it: `robot.anim.data.json` for `robot.glb`. It's a data asset (`AnimationEventTable`), so you can edit it in the editor's Inspector, and it hot-reloads:
+
+```json
+{
+  "type": "yeti.animation-events",
+  "version": 1,
+  "data": {
+    "Events": [
+      { "Clip": "Robot_Walking", "Name": "footstep", "Time": 0.0, "Normalized": true },
+      { "Clip": "Robot_Walking", "Name": "footstep", "Time": 0.5, "Normalized": true }
+    ]
+  }
+}
+```
+
+**3. The glTF file itself**, in each animation's `extras`, which some exporters can write: `"extras": { "events": [{ "name": "footstep", "time": 0.4 }] }` (or `"normalizedTime": 0.5` instead of `"time"`).
+
+### Reacting to events
+
+**In a system**, read `Animators.Events`: a span of this frame's `AnimationEvent`s (`Entity`, `Name`, `Clip`, `Time`). It's filled at `SystemOrder.Late` in `Update`, so read it after that:
+
+```csharp
+sealed class FootstepSystem(Animators animators, Particles particles, Entity dust) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        foreach (ref readonly var e in animators.Events)
+        {
+            if (e.Name != "footstep") continue;
+            particles.Emit(dust, 12, e.Entity.Get<Transform3D>().Position);
+        }
+    }
+}
+
+app.AddSystem(Phase.Update, new FootstepSystem(animators, particles, dust), SystemOrder.Late + 10);
+```
+
+The buffer is reused every frame; copy what you keep.
+
+**In a script**, implement `IScriptHandler<AnimationEvent>` on a script on the animated entity. It's called after every animator has stepped:
+
+```csharp
+using Yeti.Graphics;
+using Yeti.Scripting;
+
+public sealed class FootstepSounds : Script, IScriptHandler<AnimationEvent>
+{
+    public int Steps;
+
+    public void OnEvent(in AnimationEvent e)
+    {
+        if (e.Name == "footstep") Steps++;
+    }
+}
+```
+
+`AnimationEvent` is a client type, so a script that handles it lives in your **client** project; your shared gameplay project can't see it. Attach it in code with `ScriptRunner.Add<FootstepSounds>(entity)`. If shared gameplay needs to know, raise your own event from the client.
+
+### The rules
+
+- **Half-open spans.** An event at the starting time fires (a clip played from 0 fires its event at 0 at once); one exactly at the end of a frame's span fires next frame.
+- **Loops.** A frame that wraps fires the rest of the pass, then the start of the next. Each event fires exactly once per pass at any frame rate.
+- **Fast playback** fires each event once per pass covered, up to `MaxEventsPerAnimator` (64) per animator per frame.
+- **Crossfades:** only the target clip fires. The outgoing clip goes silent the moment the clip changes.
+- **Jumps fire nothing.** Setting `Time` directly, or `Play`, skips what it jumps over. A paused animator fires nothing. Backwards playback crosses events backwards.
+
+## Sprite animation
+
+A sprite clip is a list of source rectangles played at a fixed rate. Register clips once with the `SpriteAnimations` resource and play them with a `SpriteAnimator` next to a `Sprite`:
+
+```csharp
+app.OnStartup(a =>
+{
+    var sheet = new SpriteSheet(a.Resources.Get<Textures>().Load("player.png"), 16, 16);
+    var clips = a.Resources.Get<SpriteAnimations>();
+    var idle = clips.Add("player.idle", sheet, first: 0, count: 2, fps: 2);
+    var run = clips.Add("player.run", sheet, first: 2, count: 4, fps: 12);
+
+    a.World.CreateEntity(new Transform2D(new Vector2(100, 100)), sheet.Sprite(0), new SpriteAnimator(idle));
+});
+```
+
+`animator.Play(run)` switches clips; calling it every frame with the same clip keeps it going. `Speed`, `Playing` and `Finished` work like the 3D `Animator`'s.
+
+**Name your clips** (the `string` overloads of `Add`) when animators are saved in scenes. A named clip's handle comes from its name (`SpriteClip.Named("player.run")`), so a scene saves the name and finds the clip again, even if the scene loads before the code registers it. An unnamed clip saves as no clip. Clip names are process-wide and the table only grows, up to `SpriteClip.MaxNames` (65,536).
+
+### Sprite frame events
+
+`AddEvent` names a frame of a clip. Each time an animator reaches the start of that frame, the event fires:
+
+```csharp
+clips.AddEvent(run, 0, "footstep");   // the run cycle's two contact frames
+clips.AddEvent(run, 2, "footstep");
+```
+
+Read them from `SpriteAnimations.Events` (`SpriteFrameEvent`: `Entity`, `Clip`, `Frame`, `Name`) in `PostUpdate` or later, since sprites animate at the end of `Update`. Scripts on the entity receive them through `IScriptHandler<SpriteFrameEvent>`. The firing rules are the same as for skeletal events: frame 0 fires when a clip starts and at each loop, fast playback fires every frame it passes, and switching clips or setting `Time` fires nothing for the jump.
+
+The Platformer's run cycle plays a footstep sound this way (`Platformer.Client/Program.cs` and `GameAudio.cs`).
+
+## What's not there yet
+
+- No animation state machines, blend trees, layers or masks, and no animation editor. A crossfade blends two clips.
+- No inverse kinematics or root motion.
+- No morph targets (blend shapes).
+- Sprite clips are made in code; there is no sprite-clip asset or editor.
+
+## See also
+
+- [Rendering and shadows](rendering-and-shadows.md): custom vertex shaders and `yetiDeform`.
+- [Scripts and data assets](scripts-and-data-assets.md#events-collisions-triggers-and-your-own): script events.
+- API: [Animator](xref:Yeti.Graphics.Animator), [Animators](xref:Yeti.Graphics.Animators), [AnimationEvent](xref:Yeti.Graphics.AnimationEvent), [AnimationEventTable](xref:Yeti.Graphics.AnimationEventTable), [SkinningMode](xref:Yeti.Graphics.SkinningMode), [SpriteAnimations](xref:Yeti.Graphics.SpriteAnimations), [SpriteClip](xref:Yeti.Graphics.SpriteClip).

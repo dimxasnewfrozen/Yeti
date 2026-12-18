@@ -53,7 +53,7 @@ internal sealed class ParticleRenderer
     /// (world directions of the texture's +u and -v). With <paramref name="sortForward"/> set (alpha-blended 3D),
     /// particles are drawn back to front along it from <paramref name="eye"/>.
     /// </summary>
-    public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward)
+    public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights = null)
     {
         ref readonly var config = ref pool.Config;
         var texture = TextureFor(config);
@@ -92,8 +92,10 @@ internal sealed class ParticleRenderer
 
         // No culling changes: the quads wind like raylib's own (tl, bl, br, tr facing the viewer), so they pass whatever
         // face culling the pass set up, including the flipped winding of off-screen 3D surfaces.
+        var shaded = lights is { Active: true };
+        var additive = config.Blend == ParticleBlend.Additive;
         Rlgl.DrawRenderBatchActive();
-        if (config.Blend == ParticleBlend.Additive) Raylib.BeginBlendMode(BlendMode.Additive);
+        if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
         Rlgl.SetTexture(texture.Id);
         for (var k = 0; k < count; k++)
         {
@@ -114,6 +116,7 @@ internal sealed class ParticleRenderer
             var v0 = frame / columns * dv;
 
             var center = local ? Vector3.Transform(p.Position, m) : p.Position;
+            if (shaded) color = lights!.Shade(color, center, eye, additive);
             var (s, c) = MathF.SinCos(p.Rotation);
             var ax = (right * c + up * s) * half;
             var ay = (up * c - right * s) * half;
@@ -138,7 +141,7 @@ internal sealed class ParticleRenderer
         }
         Rlgl.SetTexture(0);
         Rlgl.DrawRenderBatchActive();
-        if (config.Blend == ParticleBlend.Additive) Raylib.EndBlendMode();
+        if (additive) Raylib.EndBlendMode();
     }
 
     private static byte ToByte(float v) => (byte)(Math.Clamp(v, 0f, 1f) * 255f + 0.5f);
@@ -216,10 +219,15 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
     }
 
     private Particles _particles = null!;
+    private ParticleLights _lights = null!;
+
+    /// <summary>The frame's gathered lights, for <see cref="ParticleLighting.Lit"/> emitters (set by the client plugin).</summary>
+    public Renderer3D? Lights { get; set; }
 
     public override void Attach(App app, LitShader shader)
     {
         _particles = app.Resources.Get<Particles>();
+        _lights = new ParticleLights(app.Resources.Get<Lighting>());
         renderer.Attach(app);
     }
 
@@ -257,8 +265,88 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
         Rlgl.DrawRenderBatchActive();
         Rlgl.DisableDepthMask();
         foreach (ref readonly var item in run)
-            renderer.Draw(Payload(item.Payload).Pool, right, up, eye, forward);
+        {
+            var pool = Payload(item.Payload).Pool;
+            var lights = pool.Config.Lighting != ParticleLighting.Unlit && _lights.Prepare(pool, Lights, _particles.MaxLightsPerEmitter) ? _lights : null;
+            renderer.Draw(pool, right, up, eye, forward, lights);
+        }
         Rlgl.DrawRenderBatchActive();
         Rlgl.EnableDepthMask();
+    }
+}
+
+/// <summary>
+/// One <see cref="ParticleLighting"/> emitter's light and fog for this draw: the scene's ambient, directional lights
+/// and fog, plus the strongest point and spot lights reaching the emitter's bounds (reused buffers, no allocation).
+/// </summary>
+internal sealed class ParticleLights(Lighting lighting)
+{
+    private int[] _points = new int[4], _spots = new int[4];
+    private float[] _scores = new float[4];
+    private int _pointCount, _spotCount;
+    private bool _lit, _fogged;
+    private Vector3 _ambient, _fogColor;
+    private float _fogStart, _fogEnd;
+    private Renderer3D? _source;
+
+    /// <summary>Whether <see cref="Shade"/> changes anything for the prepared emitter.</summary>
+    public bool Active => _lit || _fogged;
+
+    /// <summary>Gets ready to shade <paramref name="pool"/>; false when it needs nothing (no fog to apply, say).</summary>
+    public bool Prepare(ParticlePool pool, Renderer3D? source, int maxLights)
+    {
+        _source = source;
+        var mode = pool.Config.Lighting;
+        _lit = (mode & ParticleLighting.Lit) != 0;
+        _fogged = (mode & ParticleLighting.Fog) != 0 && lighting.Fog.HasValue;
+        if (_fogged)
+        {
+            var fog = lighting.Fog!.Value;
+            _fogColor = LitShader.ToVector(fog.Color, 1f);
+            _fogStart = fog.Start;
+            _fogEnd = fog.End;
+        }
+        _pointCount = _spotCount = 0;
+        if (_lit)
+        {
+            _ambient = LitShader.ToVector(lighting.Ambient.Color, lighting.Ambient.Intensity);
+            if (_points.Length < maxLights)
+            {
+                _points = new int[maxLights];
+                _spots = new int[maxLights];
+                _scores = new float[maxLights];
+            }
+            if (source != null && maxLights > 0)
+            {
+                var center = (pool.Min + pool.Max) * 0.5f;
+                var radius = (pool.Max - pool.Min).Length() * 0.5f;
+                if (pool.Config.Space == ParticleSpace.Local)
+                {
+                    radius *= RenderQueue3D.MaxScale(pool.Matrix);
+                    center = Vector3.Transform(center, pool.Matrix);
+                }
+                _pointCount = ParticleShading.Select(source.GatheredPointLights, center, radius, _points.AsSpan(0, maxLights), _scores);
+                _spotCount = ParticleShading.Select(source.GatheredSpotLights, center, radius, _spots.AsSpan(0, maxLights), _scores);
+            }
+        }
+        return Active;
+    }
+
+    /// <summary>A particle's color (0..1 rgba) lit and fogged at <paramref name="position"/>, seen from <paramref name="eye"/>.</summary>
+    public Vector4 Shade(Vector4 color, Vector3 position, Vector3 eye, bool additive)
+    {
+        var toEye = eye - position;
+        var distance = toEye.Length();
+        if (_lit)
+        {
+            var normal = distance > 1e-5f ? toEye / distance : Vector3.UnitY;
+            var light = _source != null
+                ? ParticleShading.Light(position, normal, _ambient, _source.DirectionalDirections, _source.DirectionalColors,
+                    _source.GatheredPointLights, _points.AsSpan(0, _pointCount), _source.GatheredSpotLights, _spots.AsSpan(0, _spotCount))
+                : _ambient;
+            color = new Vector4(color.X * light.X, color.Y * light.Y, color.Z * light.Z, color.W);
+        }
+        if (_fogged) color = ParticleShading.ApplyFog(color, ParticleShading.Visibility(distance, _fogStart, _fogEnd), _fogColor, additive);
+        return color;
     }
 }

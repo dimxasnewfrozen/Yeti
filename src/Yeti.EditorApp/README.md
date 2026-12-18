@@ -212,7 +212,8 @@ prints each reload's timing.
 runtime entities stay runtime), the open scene's path and whether it had unsaved changes, the editor camera (2D/3D,
 position, zoom, orbit) and the window size.
 
-**Lost:** undo history, the selection, Play state (Stop first), the window position, and anything scenes can't store.
+**Kept (M15):** the selection and the undo/redo history, keyed by `Authored` id in `.yeti/session.history.json`. Create, delete, paste, Make Local and script edits can't carry over, so history stops at the newest one of those.
+**Lost:** Play state (Stop first), the window position, and anything scenes can't store.
 Code-made asset handles are saved empty, and `[Transient]` components are dropped.
 
 **Loading details:**

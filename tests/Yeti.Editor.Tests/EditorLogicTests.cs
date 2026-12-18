@@ -373,12 +373,12 @@ public sealed class EditorLogicTests : IDisposable
     public void Stats_text_formats_into_its_buffer_without_allocating()
     {
         var text = new StatsText();
-        var sample = new StatsSample(60, 0.0166667, 1.0, true, 1234, 2, 56, 1280, 720, 3);
+        var sample = new StatsSample(60, 0.0166667, 1.0, true, 1234, 2, 56, 1280, 720, 3, 144, 30, 15673, 11);
         text.Format(sample);
         string[] expected =
         [
             "FPS        60", "Frame      16.67 ms", "Time scale 1  PAUSED", "Fixed tick 1234  (2/frame)", "Entities   56",
-            "Window     1280x720  cameras 3",
+            "Window     1280x720  cameras 3", "3D draws   144  instanced 30 (15673)  shadow tiles 11",
         ];
         Assert.Equal(expected, Enumerable.Range(0, StatsText.LineCount).Select(i => Encoding.UTF8.GetString(text.Line(i))));
 

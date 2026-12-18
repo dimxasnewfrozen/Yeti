@@ -42,17 +42,37 @@ app.OnStartup(a =>
         ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.25f },
     };
     // The game's own cameras and lights are Persistent: the editor keeps them when it opens another scene.
-    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, post, new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f)).AddTag<Persistent>();
+    // --orbit yaw,pitch,distance,x,y,z (hidden, for screenshots): where the orbit camera starts.
+    var orbit = new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f);
+    var orbitAt = Array.IndexOf(args, "--orbit");
+    if (orbitAt >= 0 && orbitAt + 1 < args.Length)
+    {
+        var o = args[orbitAt + 1].Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+        orbit = new OrbitCamera(new Vector3(o[3], o[4], o[5]), o[0], o[1], o[2]);
+    }
+    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, post, orbit).AddTag<Persistent>();
     // The sun shines down its local -Z: pitched 50° down, from the left of the starting view, so the shadows it
     // casts (F7 toggles them) fall into view.
     a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(-1.2f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f, castShadows: true)).AddTag<Persistent>();
-    lighting.Shadows = new ShadowSettings { Distance = 45f };
+    // Four cascades of 1024 px (the memory of one 2048 map) over 60 m: sharp up close, still shadowed far away. F10 tints them.
+    lighting.Shadows = new ShadowSettings { Distance = 60f, Cascades = 4, Resolution = 1024 };
 
-    // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD.
-    minimap = a.Resources.Get<RenderTargets>().Create(220, 220);
+    // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD. The target
+    // is an asset (M16), so a scene saving this camera keeps it by path: assets/minimap.rendertarget.data.json.
+    var targets = a.Resources.Get<RenderTargets>();
+    try
+    {
+        minimap = targets.Load("minimap.rendertarget.data.json");
+    }
+    catch (Exception e) when (e is FileNotFoundException or InvalidDataException)
+    {
+        a.Log.LogWarning("Minimap target asset: {Message}; using a code-made one", e.Message);
+        minimap = targets.Create(220, 220);
+    }
     a.World.CreateEntity(new Transform3D(new Vector3(0, 40, 0), Quaternion.CreateFromYawPitchRoll(0, -MathF.PI / 2, 0)),
         new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap }).AddTag<Persistent>();
-    a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f)).AddTag<Persistent>();
+    // The warm point light casts shadows in every direction (Lighting.MaxShadowedPointLights, 1 by default).
+    a.World.CreateEntity(new Transform3D(new Vector3(-5, 3, 5)), new PointLight(new Color(255, 170, 90), 1.6f, 12f, castShadows: true)).AddTag<Persistent>();
     a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f)).AddTag<Persistent>();
 #if DEBUG
     // The editor (F2, --editor) opens with the top box of the pyramid selected.
@@ -67,6 +87,8 @@ app.OnStartup(a =>
 
 Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects3D.cs)
 CustomRendering.Add(app); // M11: toon surface shader, spot light, custom renderable (CustomRendering.cs)
+ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
+Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.
@@ -289,7 +311,7 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
     /// <summary>Height of the two-line controls bar at the bottom, in window pixels; the robot label (Effects3D) sits just above it.</summary>
     public static float HelpBarHeight(Window window) => 64 * window.ContentScale;
     private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
-    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain";
+    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain   F3: field   F4: instancing   F10: cascades   G: crowd   K: skinning";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;

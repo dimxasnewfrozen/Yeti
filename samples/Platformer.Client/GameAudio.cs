@@ -33,6 +33,14 @@ sealed class GameAudio
         // Each coin in a row rings a little higher.
         events.CoinCollected += _ => Player.Play(Coin, 0.8f, 1f + 0.06f * (score.LevelCollected % 6), bus: AudioBus.Sfx);
         events.GoalReached += () => Player.Play(LevelComplete, 0.9f, bus: AudioBus.Sfx);
+
+        // Footsteps: the run clip's "footstep" frame events (Program.cs), as a quiet, high-pitched landing thud.
+        var clips = app.Resources.Get<Yeti.Graphics.SpriteAnimations>();
+        app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
+        {
+            foreach (ref readonly var e in clips.Events)
+                if (e.Name == "footstep") Player.Play(Land, 0.25f, 1.7f, bus: AudioBus.Sfx);
+        }));
     }
 
     public void Ui(Sound sound) => Player.Play(sound, 0.7f, bus: AudioBus.UI);

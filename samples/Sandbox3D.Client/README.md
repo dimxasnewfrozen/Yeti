@@ -1,6 +1,6 @@
 # Sandbox3D
 
-A small 3D physics sandbox that shows off M3: Box3D bodies (boxes, spheres, capsules), a trigger volume,
+A small 3D physics sandbox that shows off M3: BepuPhysics v2 bodies (D-020) (boxes, spheres, capsules), a trigger volume,
 `Camera3D` with an orbit camera, picking with `Cameras.ScreenRay`, meshes and materials, lights and fog,
 and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
@@ -22,7 +22,13 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 | R | Reset the stack |
 | F5 | Save the props to `sandbox-save.scene.json` |
 | F9 | Delete the props and load the saved ones |
-| F1 (Debug) | Toggle the stats overlay |
+| F3 | Show or hide the field of 5,000 swaying blocks (instanced `MeshRenderer`s with a custom vertex shader) |
+| F4 | Turn automatic instancing on or off (compare the frame time and the draw counts in F1) |
+| F7 | Turn all shadows on or off |
+| F10 | Tint the sun's four shadow cascades |
+| G | Spawn or remove a crowd of animated robots (300, or `--crowd N`), each on one of the 14 clips |
+| K | Switch animation skinning between GPU (default) and CPU |
+| F1 (Debug) | Toggle the stats overlay (with the 3D draw calls, instanced draws and shadow tiles) |
 | F2 (Debug) | Switch between the game and the in-game editor; `--editor` starts in it, with the top box selected. In the editor: right-drag orbits, middle-drag pans, wheel zooms, F frames the selection; left-click selects; W/E/R move/rotate/scale gizmo (Ctrl snaps); Ctrl+Z/Ctrl+Y undo/redo; Play/Stop run and restore the scene |
 
 ## Run
@@ -32,6 +38,27 @@ cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
+
+## Shadows and instancing (M16)
+
+- The sun casts 4 cascades of 1024 px over 60 m; the magenta spot light by the toon sphere and the warm point light
+  (with a post beside it) cast shadows too. `ShadowsAndInstancing.cs` holds the field and the keys above.
+- Flags: `--field` (start with the field shown), `--no-instancing`, `--cascade-debug`, `--cascades N`, and `--bench`
+  (vsync off; logs the average frame time between second 1 and the smoke screenshot). `--orbit yaw,pitch,distance,x,y,z`
+  sets where the camera starts, for screenshots.
+- Measured on the dev machine (Release, 1600x900, `--smoke 3 --field --bench`): 32.5 ms a frame (31 FPS, 15,787 draw
+  calls) with `--no-instancing`, 2.9 ms (340 FPS, 144 draw calls) with instancing.
+
+## GPU skinning crowd (M16)
+
+- `Crowd.cs`: G spawns a grid of robots behind the field, on a floor of their own, sharing one model; every 5th uses the
+  toon surface shader and every 7th the `bob` shader (`assets/bob.frag` + `bob.vert`, a custom vertex shader that calls
+  `yetiDeform`), so all three skin on the GPU and batch per shader. Their shadows animate in every shadow pass.
+- Flags: `--crowd N` (start with N robots), `--skinning cpu|gpu`; with `--bench` the log line also says how many
+  robots skinned on each path.
+- Measured on the dev machine (Release, 1600x900, `--smoke 3 --bench`): 1.75 ms a frame without the crowd; 300 robots
+  3.64 ms with GPU skinning (463 draw calls, 256 of them instanced) vs 172.9 ms with CPU skinning (16,384 draw
+  calls); 500 robots 4.74 ms vs 222.0 ms.
 
 ## Scenes and prefabs
 

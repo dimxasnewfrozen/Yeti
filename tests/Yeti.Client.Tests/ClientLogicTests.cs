@@ -151,10 +151,12 @@ public class ClientLogicTests
         var e = Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxPointLights = 64);
         Assert.Contains("160", e.Message);
         Assert.Equal((4, 8, 4), (l.MaxDirectionalLights, l.MaxPointLights, l.MaxSpotLights));
-        // Raising one past the budget needs the others lowered first.
-        Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxSpotLights = 28); // 8 + 24 + 140 = 172
+        // Raising one past the budget needs the others lowered first (M16: shadowed spot and point lights count too).
+        Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxSpotLights = 28); // 8 + 24 + 140 + 10 + 1 = 183
         l.MaxPointLights = 0;
-        l.MaxSpotLights = 28; // 8 + 3 + 140 = 151
+        Assert.Throws<ArgumentOutOfRangeException>(() => l.MaxSpotLights = 28); // 8 + 3 + 140 + 10 + 1 = 162
+        l.MaxShadowedSpotLights = 0;
+        l.MaxSpotLights = 28; // 8 + 3 + 140 + 0 + 1 = 152
         Assert.Equal(28, l.MaxSpotLights);
     }
 
