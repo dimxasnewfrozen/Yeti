@@ -66,6 +66,8 @@ public sealed class Physics3DPlugin : IPlugin
             || !NonNegative(config.ContactBeginDistance) || !(config.ContactEndDistance >= config.ContactBeginDistance) || !float.IsFinite(config.ContactEndDistance))
             throw new ArgumentOutOfRangeException(nameof(config),
                 "Damping ratios, SleepThreshold and ContactBeginDistance must be non-negative, and ContactEndDistance at least ContactBeginDistance.");
+        if (config.CollisionMeshMaxVertices < 1 || config.CollisionMeshMaxTriangles < 1 || config.CollisionMeshMaxNodeVisits < 1)
+            throw new ArgumentOutOfRangeException(nameof(config), "CollisionMeshMaxVertices, CollisionMeshMaxTriangles and CollisionMeshMaxNodeVisits must be at least 1.");
         // Copy so later edits to the caller's config don't half-apply.
         _config = config.Copy();
     }
@@ -86,7 +88,7 @@ public sealed class Physics3DPlugin : IPlugin
         if (app.Resources.TryGet<Assets.AssetServer>(out var assets))
         {
             if (!assets.HasLoader<CollisionMeshData>())
-                assets.Register(new CollisionMeshLoader());
+                assets.Register(new CollisionMeshLoader(new CollisionMeshLimits(_config.CollisionMeshMaxVertices, _config.CollisionMeshMaxTriangles, _config.CollisionMeshMaxNodeVisits)));
             physics.ConfigureAssets(assets);
         }
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
