@@ -12,7 +12,8 @@
             "Yeti.Physics2D/Yeti.Physics2D.csproj",
             "Yeti.Physics3D/Yeti.Physics3D.csproj",
             "Yeti.Tiled/Yeti.Tiled.csproj",
-            "Yeti.Net/Yeti.Net.csproj"
+            "Yeti.Net/Yeti.Net.csproj",
+            "Yeti.Testing/Yeti.Testing.csproj"
           ]
         }
       ],
@@ -33,6 +34,11 @@
       { "files": [ "DESIGN.md", "DECISIONS.md", "ROADMAP.md", "PUBLISHING.md" ] }
     ],
     "output": "../artifacts/docs",
+    "sitemap": {
+      "baseUrl": "https://dimxasnewfrozen.github.io/Yeti/",
+      "changefreq": "weekly",
+      "priority": 0.5
+    },
     "template": [ "default", "modern" ],
     "globalMetadata": {
       "_appName": "Yeti",

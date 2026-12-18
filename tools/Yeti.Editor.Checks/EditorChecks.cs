@@ -12,9 +12,9 @@ namespace Yeti.Editor.Checks;
 /// <summary>
 /// The editor self-checks, moved out of the engine in M11. They drive the editor's internal tools directly (through
 /// <c>InternalsVisibleTo</c>) from an <see cref="EditorExtensions.AddUpdate"/> hook, one step per frame, log what
-/// happened, and exit the app. See README.md.
+/// happened, and exit the app. Each assertion logs <c>PASS</c> or <c>FAIL</c>; a failure sets the exit code to 1. See README.md.
 /// </summary>
-internal sealed class EditorChecks(App app, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest)
+internal sealed class EditorChecks(App app, double? playtest, bool undotest, bool leveltest, bool m8test, bool reftest, double timeout = 120)
 {
     private readonly App _app = app;
     private readonly ILogger _log = app.CreateLogger<EditorChecks>();
@@ -22,6 +22,52 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
     private EditorUi _ui = null!;
     private int _testPhase;
     private double _testStart;
+    private int _failures;
+    private bool _finished;
+
+    /// <summary>Logs one assertion (<c>&lt;Check&gt; check &lt;what&gt;: PASS|FAIL</c>) and counts a failure.</summary>
+    private void Check(string check, string what, bool ok, string? detail = null)
+    {
+        if (!ok) _failures++;
+        if (ok) _log.LogInformation("{Check} check {What}: PASS", check, what);
+        else _log.LogError("{Check} check {What}: FAIL{Detail}", check, what, detail == null ? "" : " (" + detail + ")");
+    }
+
+    /// <summary>Ends the run: logs <c>&lt;Check&gt; done: PASS|FAIL</c>, sets the exit code on a failure and exits the app.</summary>
+    private void Finish(string check, string? note = null)
+    {
+        if (_finished) return;
+        _finished = true;
+        var pass = _failures == 0;
+        if (pass) _log.LogInformation("{Check} done: PASS ({Failures} failed){Note}", check, _failures, note == null ? "" : "; " + note);
+        else _log.LogError("{Check} done: FAIL ({Failures} failed){Note}", check, _failures, note == null ? "" : "; " + note);
+        if (!pass) Environment.ExitCode = 1;
+        _app.RequestExit();
+    }
+
+    /// <summary>A failure that ends the check at once.</summary>
+    private void Fail(string check, string what)
+    {
+        Check(check, what, false);
+        Finish(check);
+    }
+
+    private static bool Near(Vector3 a, Vector3 b, float tolerance = 1e-3f) => Vector3.DistanceSquared(a, b) <= tolerance * tolerance;
+
+    /// <summary>A root entity's position (2D as x, y, 0), or null without a transform.</summary>
+    private static Vector3? Pos(Entity e)
+    {
+        if (!e.IsAlive) return null;
+        if (e.TryGet<Transform2D>(out var t2)) return new Vector3(t2.Position, 0);
+        if (e.TryGet<Transform3D>(out var t3)) return t3.Position;
+        return null;
+    }
+
+    private static bool SamePos(Vector3? a, Vector3? b) => a is { } x && b is { } y ? Near(x, y) : a == null && b == null;
+
+    /// <summary>Whether <paramref name="value"/> is a whole multiple of <paramref name="step"/>.</summary>
+    private static bool OnStep(float value, float step) =>
+        step <= 0 || MathF.Abs(value / step - MathF.Round(value / step)) < 1e-3f;
 
     // The editor's tools, as the checks used them when they lived inside EditorUi.
     private EditorState _state => _ui.Context.State;
@@ -42,6 +88,13 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
     public void Update(EditorContext context)
     {
         _ui ??= context.State.Ui ?? throw new InvalidOperationException("The editor UI isn't running.");
+        if (_finished) return;
+        if (_app.Time.RealElapsed > timeout)
+        {
+            // A step that waits for something that never happens: fail instead of running until a CI job's timeout.
+            Fail("Editor checks", $"finished within {timeout:0.#} s");
+            return;
+        }
         if (playtest is { } seconds) RunPlaytest(seconds);
         if (undotest) RunUndoTest();
         if (leveltest) RunLevelTest();
@@ -50,7 +103,11 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
     }
 
 
-    /// <summary>--editor-playtest: Play, wait, Stop, and log the entity count and the selected entity's position each time.</summary>
+    private int _playCount;
+    private Vector3? _playSelected;
+    private bool _playPaused;
+
+    /// <summary>--editor-playtest: Play, wait, Stop; the entity count, the selection's position and pause come back.</summary>
     private void RunPlaytest(double seconds)
     {
         var now = _app.Time.RealElapsed;
@@ -58,7 +115,11 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
         {
             case 0 when now >= 0.5:
                 _log.LogInformation("Playtest before Play: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
+                _playCount = _app.World.Count;
+                _playSelected = Pos(_state.Selected);
+                _playPaused = _app.Time.Paused;
                 _state.Play();
+                Check("Playtest", "playing after Play", _state.IsPlaying);
                 _testStart = now;
                 _testPhase = 1;
                 break;
@@ -67,8 +128,13 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 _state.Stop();
                 _log.LogInformation("Playtest after Stop: {Count} entities, selected {Pos}, paused {Paused}",
                     _app.World.Count, Describe(_state.Selected), _app.Time.Paused);
+                Check("Playtest", "editing after Stop", !_state.IsPlaying && _state.EditMode);
+                Check("Playtest", "entity count restored", _app.World.Count == _playCount, $"{_playCount} before Play, {_app.World.Count} after Stop");
+                Check("Playtest", "selection restored in place", SamePos(Pos(_state.Selected), _playSelected),
+                    $"{_playSelected?.ToString() ?? "none"} before Play, {Describe(_state.Selected)} after Stop");
+                Check("Playtest", "paused state restored", _app.Time.Paused == _playPaused);
                 _testPhase = 2;
-                _app.RequestExit();
+                Finish("Playtest");
                 break;
         }
     }
@@ -89,42 +155,60 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 if (root.Has<Transform3D>() || root.Has<Transform2D>()) { e = root; break; }
             if (!e.IsAlive)
             {
-                _log.LogInformation("Undotest: nothing selected and no entity with a transform; skipped");
-                _app.RequestExit();
+                Fail("Undotest", "an entity with a transform to move");
                 return;
             }
         }
         _log.LogInformation("Undotest selected {Pos}", Describe(e));
+        if (Pos(e) is not { } start)
+        {
+            Fail("Undotest", $"the selected {Describe(e)} has a transform");
+            return;
+        }
+        var steps = _undo.Count;
+        Vector3 delta;
         if (e.TryGet<Transform3D>(out var t3))
         {
             var info = ComponentInfo.For(typeof(Transform3D))!;
             var key = new object();
             for (var i = 1; i <= 5; i++) // a drag: five merged steps of +0.5 on X
                 _undo.Execute(new SetComponentCommand(e, info, t3, t3 with { Position = t3.Position + new Vector3(0.5f * i, 0, 0) }, key));
+            delta = new Vector3(2.5f, 0, 0);
         }
-        else if (e.TryGet<Transform2D>(out var t2))
+        else
         {
+            var t2 = e.Get<Transform2D>();
             var info = ComponentInfo.For(typeof(Transform2D))!;
             var key = new object();
             for (var i = 1; i <= 5; i++)
                 _undo.Execute(new SetComponentCommand(e, info, t2, t2 with { Position = t2.Position + new Vector2(8f * i, 0) }, key));
+            delta = new Vector3(40f, 0, 0);
         }
         _undo.CloseMerge();
+        var moved = start + delta;
         _log.LogInformation("Undotest after move: {Pos} ({Steps} undo step(s))", Describe(e), _undo.Count);
+        Check("Undotest", "the drag moved it", SamePos(Pos(e), moved), $"expected {moved}, got {Describe(e)}");
+        Check("Undotest", "five steps merged into one undo step", _undo.Count == steps + 1, $"{_undo.Count - steps} steps");
         _undo.Undo();
         _log.LogInformation("Undotest after undo: {Pos}", Describe(e));
+        Check("Undotest", "undo restores the start", SamePos(Pos(e), start), Describe(e));
         _undo.Redo();
         _log.LogInformation("Undotest after redo: {Pos}", Describe(e));
+        Check("Undotest", "redo moves it again", SamePos(Pos(e), moved), Describe(e));
         var count = _app.World.Count;
         _undo.Execute(SubtreeCommand.Delete(e));
         var afterDelete = _app.World.Count;
+        Check("Undotest", "delete removes it", !e.IsAlive && afterDelete < count, $"{count} -> {afterDelete} entities");
         _undo.Undo();
         var restored = _undo.Resolve(e);
         _log.LogInformation("Undotest delete: {Before} -> {Deleted} -> undo {Restored} entities; restored {Pos}",
             count, afterDelete, _app.World.Count, Describe(restored));
+        Check("Undotest", "undo of the delete restores it", restored.IsAlive && _app.World.Count == count && SamePos(Pos(restored), moved),
+            $"{_app.World.Count} entities, {Describe(restored)}");
         _undo.Undo();
         _log.LogInformation("Undotest undo of the move on the restored entity: {Pos}", Describe(restored));
-        _app.RequestExit();
+        Check("Undotest", "undo of the move applies to the restored entity", SamePos(Pos(restored), start), Describe(restored));
+        Finish("Undotest");
     }
 
     /// <summary>
@@ -144,12 +228,15 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 var path = FindPrefab();
                 _log.LogInformation("Leveltest: snap {Snap}, steps 2D {Step2D} / 3D {Step3D}, {Mode} view; placing {Path}",
                     _grid.Snap, _grid.Step2D, _grid.Step3D, is3D ? "3D" : "2D", path ?? "(none found)");
-                if (path == null || !_placement.Begin(path, is3D)) { _app.RequestExit(); return; }
+                if (path == null) { Fail("Leveltest", "a prefab or scene to place"); return; }
+                if (!_placement.Begin(path, is3D)) { Fail("Leveltest", $"placement of {path} begins"); return; }
                 var viewport = _ui.Context.Viewport; // the editor camera as of the last frame, like _camera.View
                 var screen = viewport.Position + viewport.Size * 0.5f + new Vector2(37, 23);
                 _placement.MoveTo(_placement.PlacementPoint(in view, is3D, screen, snap: true));
+                var steps = _undo.Count;
                 _testEntity = _placement.Commit();
                 _log.LogInformation("Leveltest placed: {Entity} at {Pos} (undo steps {Steps})", _labels.Label(_testEntity), Placement.Position(_testEntity), _undo.Count);
+                Check("Leveltest", "placement creates an entity as one undo step", _testEntity.IsAlive && _undo.Count == steps + 1);
                 break;
             }
             case 1:
@@ -168,12 +255,19 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 picked.Add(_testEntity);
                 _state.SetSelection(picked, _testEntity);
                 LogSelection("selected");
+                Check("Leveltest", "three entities selected", _state.Selection.Count == 3, $"{_state.Selection.Count}");
                 break;
             }
             case 2:
             {
                 _state.RootMost(_rootMost, _labels);
-                if (!_gizmo.Resolve(_rootMost, _state.Selected, is3D, out var reference, out var pivot)) break;
+                if (!_gizmo.Resolve(_rootMost, _state.Selected, is3D, out var reference, out var pivot))
+                {
+                    Fail("Leveltest", "the gizmo resolves the selection");
+                    return;
+                }
+                var before = SelectionPositions();
+                var steps = _undo.Count;
                 _gizmo.Transform.Begin(_gizmo.Targets, reference, is3D, pivot);
                 var key = new object();
                 Vector3[] axes = is3D ? [Vector3.UnitX, Vector3.UnitZ] : [Vector3.UnitX, Vector3.UnitY];
@@ -182,28 +276,56 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 _undo.CloseMerge();
                 _log.LogInformation("Leveltest snapped move by raw {Raw} (pivot {Pivot}, reference {Ref}): {Steps} undo steps", raw, pivot, _labels.Label(reference), _undo.Count);
                 LogSelection("after move");
+                var after = SelectionPositions();
+                var step = is3D ? _grid.Step3D : _grid.Step2D;
+                var d = after[0] - before[0];
+                var same = before.Count == after.Count;
+                for (var i = 0; same && i < after.Count; i++) same = Near(after[i] - before[i], d);
+                Check("Leveltest", "the drag is one undo step", _undo.Count == steps + 1, $"{_undo.Count - steps} steps");
+                Check("Leveltest", "every selected entity moves by the same delta", same && d != Vector3.Zero, $"delta {d}");
+                Check("Leveltest", "the delta is snapped to the grid", OnStep(d.X, step) && OnStep(d.Y, step) && OnStep(d.Z, step), $"delta {d}, step {step}");
                 break;
             }
             case 3:
-                _aligner.Align(0, AlignTo.Min, is3D);
+            {
+                var steps = _undo.Count;
+                var aligned = _aligner.Align(0, AlignTo.Min, is3D);
                 LogSelection("after align X min");
+                var once = SelectionPositions();
+                var afterAlign = _undo.Count;
+                Check("Leveltest", "align X min is one undo step", aligned && afterAlign == steps + 1, $"{afterAlign - steps} steps");
+                // Aligning an aligned selection again moves nothing.
+                _aligner.Align(0, AlignTo.Min, is3D);
+                var twice = SelectionPositions();
+                var stable = once.Count == twice.Count;
+                for (var i = 0; stable && i < once.Count; i++) stable = Near(once[i], twice[i]);
+                Check("Leveltest", "aligning again moves nothing", stable);
+                if (_undo.Count > afterAlign) _undo.Undo(); // the no-op align, if it was recorded
                 break;
+            }
             case 4:
             {
                 var before = _app.World.Count;
+                var selected = _state.Selection.Count;
                 var copied = _clipboard.Copy();
                 var pasted = _clipboard.Paste(null, is3D);
+                var afterPaste = _app.World.Count;
                 _log.LogInformation("Leveltest copy {Copied}, paste {Pasted}: entities {Before} -> {After}", copied, pasted?.Count ?? 0, before, _app.World.Count);
                 LogSelection("pasted");
+                Check("Leveltest", "copy and paste every selected root", copied == selected && pasted?.Count == copied && afterPaste > before,
+                    $"selected {selected}, copied {copied}, pasted {pasted?.Count ?? 0}");
                 _undo.Undo();
                 _log.LogInformation("Leveltest undo paste: entities {Count}", _app.World.Count);
+                Check("Leveltest", "undo paste", _app.World.Count == before, $"{_app.World.Count} entities");
                 _undo.Redo();
                 _state.ResolveSelection(_undo);
                 _log.LogInformation("Leveltest redo paste: entities {Count}", _app.World.Count);
                 LogSelection("after redo");
+                Check("Leveltest", "redo paste", _app.World.Count == afterPaste && _state.Selection.Count == copied, $"{_app.World.Count} entities");
                 // A non-scene clipboard is ignored.
                 var none = _clipboard.PasteText("hello, not a scene", null, is3D); // what Paste does with the clipboard's text
                 _log.LogInformation("Leveltest paste of plain text: {Result}", none == null ? "ignored" : "PASTED (wrong)");
+                Check("Leveltest", "plain text isn't pasted", none == null);
                 break;
             }
             case 40:
@@ -211,12 +333,20 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 _log.LogInformation("Leveltest: screenshot editor-leveltest.png");
                 break;
             case 43:
-                _app.RequestExit();
+                Finish("Leveltest");
                 break;
         }
     }
 
     private Entity _testEntity;
+
+    /// <summary>The selected entities' positions, in selection order.</summary>
+    private List<Vector3> SelectionPositions()
+    {
+        var list = new List<Vector3>();
+        foreach (var e in _state.Selection) list.Add(Pos(e) ?? Vector3.Zero);
+        return list;
+    }
 
     private void LogSelection(string what)
     {
@@ -272,12 +402,15 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                     var created = _sceneSettings.Create(_ui.Context);
                     _log.LogInformation("M8test settings: created {Label} #{Id}, has SceneSettings {Has}, root {Root}, undo steps {Steps}",
                         _labels.Label(created), created.Id, created.Has<SceneSettings>(), !created.Parent.IsAlive, _undo.Count);
+                    Check("M8test", "scene settings created as a root", created.IsAlive && created.Has<SceneSettings>() && !created.Parent.IsAlive);
                     _undo.Undo();
                     _log.LogInformation("M8test settings: after undo alive {Alive}, panel source {Source}", created.IsAlive,
                         _sceneSettings.Source.IsAlive ? _labels.Label(_sceneSettings.Source) : "none");
+                    Check("M8test", "undo removes the scene settings", !created.IsAlive && !_sceneSettings.Source.IsAlive);
                     _undo.Redo();
                     var back = _undo.Resolve(created);
                     _log.LogInformation("M8test settings: after redo {Label} alive {Alive}", back.IsAlive ? _labels.Label(back) : "-", back.IsAlive);
+                    Check("M8test", "redo brings the scene settings back", back.IsAlive && back.Has<SceneSettings>());
                 }
                 _m8Phase = 1;
                 _m8Wait = _app.Time.RealElapsed;
@@ -304,6 +437,9 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 var r1 = e.Get<UiRect>();
                 _log.LogInformation("M8test ui: resize by (60,30) px, snapped to {Step} units: min {Min} max {Max} (size {Before} -> {After}), undo steps {Steps}",
                     _grid.Step2D, r1.OffsetMin, r1.OffsetMax, r0.Size, r1.Size, _undo.Count - steps);
+                Check("M8test", "the handle drag grows the rect as one undo step", r1.Size.X > r0.Size.X && r1.Size.Y > r0.Size.Y && _undo.Count == steps + 1,
+                    $"{r0.Size} -> {r1.Size}, {_undo.Count - steps} steps");
+                Check("M8test", "the resize keeps the min corner", r1.OffsetMin == r0.OffsetMin);
                 _m8Rect0 = r0;
                 _m8Phase = 10; // the Shift-resize next frame, once the layout has caught up
                 break;
@@ -316,12 +452,15 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 var r2 = e.Get<UiRect>();
                 _log.LogInformation("M8test ui: Shift-resize by (60,0) px keeps the aspect {A0:F3} -> {A1:F3} (size {S1} -> {S2})",
                     r1.Size.X / r1.Size.Y, r2.Size.X / r2.Size.Y, r1.Size, r2.Size);
+                Check("M8test", "Shift-resize keeps the aspect", r2.Size.X > r1.Size.X && MathF.Abs(r1.Size.X / r1.Size.Y - r2.Size.X / r2.Size.Y) < 0.01f,
+                    $"{r1.Size} -> {r2.Size}");
                 _undo.Undo();
                 _undo.Undo();
                 var r3 = e.Get<UiRect>();
                 var r0 = _m8Rect0;
                 _log.LogInformation("M8test ui: after 2 undos min {Min} max {Max} (restored {Same})", r3.OffsetMin, r3.OffsetMax,
                     r3.OffsetMin == r0.OffsetMin && r3.OffsetMax == r0.OffsetMax);
+                Check("M8test", "two undos restore the rect", r3.OffsetMin == r0.OffsetMin && r3.OffsetMax == r0.OffsetMax);
                 _m8Phase = 2;
                 _m8Frame = 0;
                 break;
@@ -363,8 +502,10 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 var boundsT = RaySphereNear(_m8Origin, -Vector3.UnitZ, _m8Sphere.Get<WorldMatrix>().Value.Translation, 2f * MathF.Sqrt(3f));
                 _log.LogInformation("M8test pick: ray hits the sphere's bounds at t={T:F2} (bounding spheres alone would pick the sphere); triangle pick: {Picked} ({Ok})",
                     boundsT, picked.IsAlive ? _labels.Label(picked) : "none", picked == _m8Cube ? "the box: OK" : "WRONG");
+                Check("M8test", "triangle picking finds the box behind the sphere's bounds", picked == _m8Cube, picked.IsAlive ? _labels.Label(picked) : "none");
                 _picking.Surface(_m8Origin, -Vector3.UnitZ, 100f, default, out var point);
                 _log.LogInformation("M8test pick: surface point {Point} (box face at z = 0.5)", point);
+                Check("M8test", "the surface point is on the box face", Near(point, new Vector3(0, 60, 0.5f), 0.01f), $"{point}");
                 _m8Cube.DeleteTree();
                 _m8Sphere.DeleteTree();
                 _m8Phase = 6;
@@ -391,6 +532,7 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 var hit = RaycastPhysics(target, out var hitEntity);
                 _log.LogInformation("M8test physics: Stop then raycast the same frame at {Target}: hit {Hit}, entity {Entity} alive {Alive}, is the restored target {Same}",
                     _labels.Label(target), hit, hitEntity.IsAlive ? _labels.Label(hitEntity) : $"#{hitEntity.Id}", hitEntity.IsAlive, hitEntity == target);
+                Check("M8test", "a raycast right after Stop hits the restored body", hit && hitEntity.IsAlive && hitEntity == target);
                 _m8Phase = 8;
                 _m8Frame = 0;
                 break;
@@ -399,8 +541,8 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
                 _m8Phase = 9;
                 break;
             case 9:
-                _app.RequestExit();
-                _m8Phase = 10;
+                _m8Phase = 11;
+                Finish("M8test");
                 break;
         }
     }
@@ -487,12 +629,7 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
     {
         if (_refDone || _app.Time.RealElapsed < 1.0) return;
         _refDone = true;
-        var failures = 0;
-        void Check(string what, bool ok)
-        {
-            if (!ok) failures++;
-            _log.LogInformation("Reftest {What}: {Result}", what, ok ? "PASS" : "FAIL");
-        }
+        void Check(string what, bool ok) => this.Check("Reftest", what, ok);
         bool Mutual(Entity a, Entity b) =>
             a.IsAlive && b.IsAlive && a != b && a.TryGet<UiNavigation>(out var na) && b.TryGet<UiNavigation>(out var nb)
             && na.Right == b && nb.Right == a;
@@ -567,7 +704,6 @@ internal sealed class EditorChecks(App app, double? playtest, bool undotest, boo
         var settingsCopy = _clipboard.Paste(null, is3D: false);
         Check("paste strips SceneSettings", settingsCopy is { Count: 1 } && !settingsCopy[0].Has<SceneSettings>());
 
-        _log.LogInformation("Reftest done: {Result} ({Failures} failed)", failures == 0 ? "PASS" : "FAIL", failures);
-        _app.RequestExit();
+        Finish("Reftest");
     }
 }

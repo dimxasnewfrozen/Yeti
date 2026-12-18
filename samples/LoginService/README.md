@@ -13,7 +13,8 @@ curl -X POST http://localhost:5000/token -H "Content-Type: application/json" -d 
 `POST /token` checks the user against `Login:Users` in `appsettings.json` (demo/demo, demo2/demo2), then issues a
 token with `ConnectTokenIssuer.Create` for the servers in `Login:Servers`, valid for `Login:TokenLifetimeSeconds`
 (45). The user name goes in the token's user data, which the game server reads with `NetServer.GetUser`.
-`Bounce.Client --login http://localhost:5000` uses it; see `samples/Bounce.Client/README.md`.
+`Bounce.Client --login http://localhost:5000` uses it; see `samples/Bounce.Client/README.md`. The login logic lives in
+`TokenService.cs`, apart from the HTTP host, and `tests/LoginService.Tests` tests it directly.
 
 **The key.** Set `YETI_NET_KEY` (base64, 32 bytes) as an environment variable, or in Development with
 `dotnet user-secrets set YETI_NET_KEY <base64> --project samples/LoginService`. The game servers need the same key.

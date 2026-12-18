@@ -91,7 +91,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         {
             ref readonly var layer = ref layers[l];
             if (layer.Hidden || !(layer.Opacity > 0) || layer.Tiles is not { Width: > 0 } grid) continue;
-            var origin = position + (layer.Offset + new Vector2(grid.Origin.X, grid.Origin.Y) * cell) * scale;
+            var origin = LayerOrigin(position, scale, layer.Offset, grid.Origin, cell);
             var min = origin - overhang * scale;
             var max = origin + (new Vector2(grid.Width, grid.Height) * cell + overhang) * scale;
             var alpha = (byte)Math.Clamp(MathF.Round(layer.Opacity * 255f), 0f, 255f);
@@ -195,14 +195,21 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
                 var tile = c.Tile;
                 if (animated) tile = Frame(set, tile, timeMs);
                 if (count > 0 && tile >= count) continue;
-                var src = new Rectangle(
-                    set.Margin + tile % columns * (set.TileWidth + set.Spacing),
-                    set.Margin + tile / columns * (set.TileHeight + set.Spacing),
-                    set.TileWidth, set.TileHeight);
+                var src = SourceRect(set, tile, columns);
                 TileLayerKind.DrawTile(texture, src, c.FlipH, c.FlipV, c.FlipD, set.TileOffset, item.Position, item.Scale, item.Tint, x, y, cell);
             }
         }
     }
+
+    /// <summary>Where a layer's cell (0, 0) of grid origin is drawn: the map's position plus the layer offset and grid origin, scaled.</summary>
+    internal static Vector2 LayerOrigin(Vector2 position, Vector2 scale, Vector2 layerOffset, TileCoord gridOrigin, Vector2 cell) =>
+        position + (layerOffset + new Vector2(gridOrigin.X, gridOrigin.Y) * cell) * scale;
+
+    /// <summary>Tile <paramref name="tile"/>'s rectangle in the tileset image of <paramref name="columns"/> columns.</summary>
+    internal static Rectangle SourceRect(TileSet set, int tile, int columns) => new(
+        set.Margin + tile % columns * (set.TileWidth + set.Spacing),
+        set.Margin + tile / columns * (set.TileHeight + set.Spacing),
+        set.TileWidth, set.TileHeight);
 
     private static int Frame(TileSet set, int tile, long timeMs)
     {

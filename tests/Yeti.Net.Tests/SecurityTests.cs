@@ -783,9 +783,17 @@ public class TokenFormatTests
         string? Check(byte[] request)
         {
             v.Validate(request, now, out _); // warm: the first exception of a kind initializes its stack-trace machinery
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            var reason = v.Validate(request, now, out var grant);
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            // The least of a few calls: a one-off runtime cost on this thread (tiered recompilation or OSR kicking in
+            // mid-call under load, exception-dispatch setup) shows once; an allocation the request causes shows every time.
+            string? reason = null;
+            TokenGrant? grant = null;
+            var allocated = long.MaxValue;
+            for (var i = 0; i < 3; i++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                reason = v.Validate(request, now, out grant);
+                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            }
             if (reason != null)
             {
                 Assert.Null(grant);

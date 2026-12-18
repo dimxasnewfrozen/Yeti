@@ -25,7 +25,7 @@ COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ src/
 COPY samples/ samples/
 RUN NAME="$(basename "$PROJECT")" \
- && dotnet restore "$PROJECT/$NAME.csproj" -r linux-x64
+ && dotnet restore "$PROJECT/$NAME.csproj" -r linux-x64 -p:SelfContained=true -p:PublishReadyToRun=true
 
 # Yeti.Build's publish defaults: self-contained, ReadyToRun; fails if graphics libraries reach the output.
 RUN NAME="$(basename "$PROJECT")" \

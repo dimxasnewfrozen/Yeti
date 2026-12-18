@@ -26,5 +26,7 @@
     href: multiplayer.md
   - name: Extending Yeti
     href: extending-yeti.md
+  - name: Testing your game
+    href: testing.md
   - name: Publishing a game
     href: ../PUBLISHING.md

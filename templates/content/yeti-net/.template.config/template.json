@@ -98,6 +98,11 @@
       ]
     }
   },
+  "SpecialCustomOperations": {
+    "**/Directory.Build.*": {
+      "operations": []
+    }
+  },
   "sources": [
     {
       "modifiers": [

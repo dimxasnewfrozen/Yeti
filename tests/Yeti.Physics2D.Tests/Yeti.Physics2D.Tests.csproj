@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
     <PackageReference Include="xunit.v3" />
+    <!-- Yeti.Physics2D hides Box2D from its consumers; the config-parity test compares with Box2D's defaults. -->
+    <PackageReference Include="Box2D.NET" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->

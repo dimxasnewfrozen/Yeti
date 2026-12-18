@@ -311,6 +311,11 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         }
     }
 
+    /// <summary>The 2D cull test: the item's layer is in <paramref name="layerMask"/> and its bounds touch the view's world bounds.</summary>
+    internal static bool IsVisible(in RenderItem item, uint layerMask, Vector2 min, Vector2 max) =>
+        (item.LayerBit & layerMask) != 0
+        && !(item.Max.X < min.X || item.Min.X > max.X || item.Max.Y < min.Y || item.Min.Y > max.Y);
+
     private void DrawScene2D(in CameraView view, RenderPass pass, Vector2 min, Vector2 max)
     {
         pipeline.RunPasses(RenderStage.BeforeScene, pass);
@@ -321,9 +326,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         var count = 0;
         foreach (ref readonly var item in items)
         {
-            if ((item.LayerBit & view.LayerMask) == 0) continue;
-            if (item.Max.X < min.X || item.Min.X > max.X || item.Max.Y < min.Y || item.Min.Y > max.Y) continue;
-            _visible[count++] = item;
+            if (IsVisible(item, view.LayerMask, min, max)) _visible[count++] = item;
         }
 
         // Sort and draw runs of the same kind.

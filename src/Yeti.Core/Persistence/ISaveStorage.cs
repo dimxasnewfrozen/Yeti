@@ -97,7 +97,19 @@ public sealed class FileSaveStorage : ISaveStorage
     }
 
     /// <inheritdoc />
-    public void Write(string key, ReadOnlySpan<byte> data) => AtomicFile.Write(GetPath(key), data);
+    /// <remarks>A permission error (read-only file or folder) is reported as <see cref="IOException"/>, as the interface documents.</remarks>
+    public void Write(string key, ReadOnlySpan<byte> data)
+    {
+        var path = GetPath(key);
+        try
+        {
+            AtomicFile.Write(path, data);
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            throw new IOException($"Can't write {path}: {e.Message}", e);
+        }
+    }
 
     /// <inheritdoc />
     public bool Delete(string key)

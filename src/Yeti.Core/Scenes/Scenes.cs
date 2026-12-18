@@ -563,7 +563,8 @@ public sealed class Scenes
     /// were refreshed. Called automatically on reload while <see cref="AutoRefreshLinks"/> is on.
     /// </summary>
     /// <remarks>
-    /// An instance whose source now contains itself is left empty and the cycle is logged as an error. Structural
+    /// An instance whose source now contains itself is not refreshed (it keeps its previous content) and the cycle is
+    /// logged as an error. Structural
     /// changes: don't call it while iterating a query.
     /// </remarks>
     public int RefreshLinks(World world, SceneHandle scene)

@@ -8,6 +8,7 @@
     <Project Path="src/Yeti.Net/Yeti.Net.csproj" />
     <Project Path="src/Yeti.Tiled/Yeti.Tiled.csproj" />
     <Project Path="src/Yeti.Build/Yeti.Build.csproj" />
+    <Project Path="src/Yeti.Testing/Yeti.Testing.csproj" />
     <Project Path="src/Yeti.EditorApp/Yeti.EditorApp.csproj" />
   </Folder>
   <Folder Name="/samples/">
@@ -32,7 +33,10 @@
     <Project Path="tools/Yeti.Editor.Checks/Yeti.Editor.Checks.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
+    <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />
+    <Project Path="tests/Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
     <Project Path="tests/Yeti.Net.Tests/Yeti.Net.Tests.csproj" />
     <Project Path="tests/Yeti.Physics2D.Tests/Yeti.Physics2D.Tests.csproj" />
     <Project Path="tests/Yeti.Physics3D.Tests/Yeti.Physics3D.Tests.csproj" />

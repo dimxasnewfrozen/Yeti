@@ -98,7 +98,25 @@ dotnet run --project samples/Bounce.Client -- --connect localhost
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg
 ```
 
-This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu.
+This needs the .NET 10 SDK or newer.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests; a newer push to the same branch cancels the
+older run. Every job has a timeout, NuGet packages are cached per job, and test results (`.trx`) are uploaded when a test
+fails. On `main` the test suites run twice, to catch flaky tests.
+
+| Job | What |
+|---|---|
+| `build` (Windows, Ubuntu) | Release build, headless and SDK-boundary checks, all tests, server smokes, packages (Ubuntu), sample publishes |
+| `editor` (Ubuntu) | `tests/Yeti.Editor.Tests` with `YETI_GUI_TESTS=1` under `xvfb-run` and Mesa llvmpipe: the editor self-checks in both samples and the YetiEditor smokes |
+| `package-e2e` (Ubuntu) | `.github/scripts/package-e2e.sh`: a game generated from the packed templates and engine, published, its server and client run |
+| `publish-windows` | `.github/scripts/publish-windows.ps1`: a generated game's `publish.cmd` under Windows PowerShell 5.1 |
+| `docker` (Ubuntu) | `.github/scripts/docker-e2e.sh`: the published and the from-source server images run as non-root and stop cleanly |
+| `docs` | builds the documentation site |
+
+The GUI tests run locally too (they open windows): `YETI_GUI_TESTS=1 dotnet test --project tests/Yeti.Editor.Tests`.
+Without that variable they are skipped.
 
 ## Documentation site
 
@@ -109,4 +127,6 @@ bash docs/build-docs.sh                 # -> artifacts/docs/index.html (Windows:
 bash docs/build-docs.sh --serve         # the same, then serves it at http://localhost:8080
 ```
 
-The DocFX project is `docs/docfx.json`: the guides in `docs/guides/`, DESIGN, DECISIONS and ROADMAP as pages, and the API of every engine package. CI builds the site in its `docs` job and uploads it as the `docs` artifact. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).
+The DocFX project is `docs/docfx.json`: the guides in `docs/guides/`, DESIGN, DECISIONS and ROADMAP as pages, and the API of every engine package. CI builds the site in its `docs` job and uploads it as the `docs` artifact.
+
+The site is published at **https://dimxasnewfrozen.github.io/Yeti/** by `.github/workflows/docs-pages.yml` on every push to `main` (or by hand: Actions > docs-pages > Run workflow). One-time setup, by a repository admin: **Settings > Pages > Build and deployment > Source: GitHub Actions**. Until then the workflow's deploy step fails. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).

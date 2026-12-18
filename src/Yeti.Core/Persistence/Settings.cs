@@ -135,12 +135,13 @@ public static class PersistenceAppExtensions
     /// <see cref="SaveGames.Storage"/> (by default <see cref="SaveGames.DataDirectory"/>/<c>settings.json</c>) and loads
     /// it now, so plugins added later can read it while building.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">There is no <see cref="SaveGames"/> resource (see <see cref="DefaultPlugins.Persistence"/>).</exception>
+    /// <exception cref="InvalidOperationException">There is no <see cref="SaveGames"/> resource (<see cref="DefaultPlugins.Persistence"/> was left out); the message says how to fix it.</exception>
     public static App AddSettings<T>(this App app) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(app);
         if (app.Resources.Contains<Settings<T>>()) return app;
-        var saves = app.Resources.Get<SaveGames>();
+        var saves = app.Resources.Require<SaveGames>($"AddSettings<{typeof(T).Name}>",
+            "Keep DefaultPlugins.Persistence, or add PersistencePlugin (or a plugin that inserts a SaveGames resource) before AddSettings.");
         var settings = new Settings<T>(saves.Storage, "settings.json", saves.JsonOptions, app.CreateLogger<Settings<T>>());
         settings.Load();
         app.Resources.Insert(settings);

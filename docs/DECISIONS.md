@@ -610,3 +610,37 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - YetiEditor builds it and loads it from bytes before the first world (D-045). It adds those plugins after `EditorPlugin`, and they survive Rebuild & Reload.
   - Game panels written with D-040 now work in YetiEditor as well as in the in-game editor.
 - **Configurable keys:** Ctrl+S and Ctrl+R are `EditorConfig.Keys` settings.
+
+**D-051: Public docs on GitHub Pages; LoginService tested without an HTTP host** (2026-12-17, M14)
+- **Docs:** the human chose a public docs site on GitHub Pages. The repo itself turned out to be public. A `docs-pages` workflow builds the DocFX site and deploys it on every push to `main`. This supersedes D-048's "no Pages deploy".
+- **LoginService:** the human declined `Microsoft.AspNetCore.Mvc.Testing`. The token-issuing logic is tested directly, with no in-memory HTTP host.
+- **M14 lifts the "no new tests" rule.** The test pass is split across four parallel tracks:
+  1. Core, plus a public `Yeti.Testing` helper package
+  2. Networking, using a deterministic loopback harness
+  3. Physics, tiles and the client's headless logic
+  4. CI hardening, editor and EditorApp tests under xvfb, publish end-to-end runs, and Docker
+
+**D-052: M14 test pass results** (2026-12-17)
+- **Coverage:** the suite grew from 440 to 996 tests. Three consecutive full runs passed with 0 failures. 19 tests are skipped by design: GUI tests that run only under CI's xvfb, plus Unix-only and symlink-privilege tests.
+- **`Yeti.Testing`** is a public, headless test-helper package for games and the engine: `TestApp`, simulated time and input, in-memory assets and saves, scene helpers, assertions. See the "Testing your game" guide.
+- **Determinism:**
+  - Networking timing tests run on `SimNet`, which simulates the clock, latency, jitter and loss with a seeded RNG over `LoopbackNetwork`. The known flaky `ServerTick` and interpolation tests are now deterministic.
+  - The hot-reload delay is a setting (`AssetConfig.HotReloadDelayMs`).
+- **Editor and EditorApp tests:**
+  - The editor self-checks report PASS/FAIL and exit non-zero on failure.
+  - CI runs them, plus the YetiEditor smokes, on Ubuntu under xvfb with Mesa llvmpipe. GitHub's Windows runners have no OpenGL 3.3, so the GUI tests are Linux-only in CI.
+- **New CI jobs:**
+  - a package-mode end-to-end run: generate a game from packages, publish it, run the server and client from the asset pack
+  - Windows PowerShell 5.1 publish checks
+  - Docker build, run and clean stop as a non-root user
+  - the docs build, and a Pages deploy
+- **Bugs the tests exposed (all fixed):**
+  - **Scenes:** a self-containing Single scene load wiped the world.
+  - **Error contracts:** three exception types didn't match their docs: save permissions, zip path, and settings without persistence.
+  - **Publishing:** package mode was broken. Template engine-mode conditions were resolved when the project was generated, so a game couldn't switch modes. Relaunch arguments containing line breaks were split.
+  - **Physics:** a Box2D world-creation race across threads, the 2D contact filter wrongly applied to triggers, and a 3D bounce that used each collider's own restitution instead of the combined value.
+  - **Networking:**
+    - Reconciliation with mixed acked ticks: an entity whose server state is for a later tick than the replay start now always holds that state. This clarifies D-035.
+    - Host mode: local messages leaked to the next local player, and an invalid `Delivery` to the local player wasn't rejected.
+- **Accepted exception to rule 7:** Box2D.NET itself allocates about 350 B per world step, even for an empty world. It's third-party code, so Yeti's own 2D paths stay allocation-free and are tested that way. Report it upstream if it matters.
+- **Testability refactors** split out internal-only seams, with no behaviour change: `AnimatorTiming`, `ShadowFit`, render-target native seams, tile placement helpers, and `NetEndpoint.Clock`.

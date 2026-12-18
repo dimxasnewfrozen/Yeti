@@ -215,7 +215,8 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [ ] Save as Prefab doesn't retarget outside references or keep sibling order
 - [ ] macOS: signing, `.app` bundle, untested
 
-## M14: Testing (in progress, branch `m14-testing`)
+## M14: Testing ✅ (branch `m14-testing`, awaiting merge approval; D-051, D-052)
+- [x] 996 tests (from 440), 3 clean full runs; `Yeti.Testing` package; deterministic net harness; editor and EditorApp tests under xvfb in CI; publish e2e, Windows PS 5.1 and Docker CI jobs; GitHub Pages workflow; 13 bugs found and fixed
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
 - Public headless test helpers for games (create an App, step frames, assert), used by the engine's own tests
 - **M13 priorities:**

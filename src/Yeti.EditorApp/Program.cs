@@ -14,6 +14,8 @@ using Yeti.EditorApp;
 //   --smoke <seconds>                 screenshot the hub (yeti-editor-hub.png) and the opened project
 //                                     (yeti-editor-project.png) in the working folder; exit after the project's
 //   --smoke-reload                    after the project screenshot: edit a .cs file, Rebuild & Reload, check the change
+//   --smoke-reload-fail               after the project screenshot: add a .cs file that doesn't compile, Rebuild & Reload,
+//                                     check that nothing restarted and the world is intact
 //   --smoke-authoring                 after the project screenshot: the M12 authoring flows (add component and script,
 //                                     linked prefab + refresh + Make Local, data asset, rename, keep changes, unsaved prompt)
 //   --smoke-multiplayer <clients>     after the project screenshot: Run Server + N Clients, wait for them to connect, stop
@@ -47,7 +49,7 @@ namespace Yeti.EditorApp
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
         public string? Error;
         public double? Smoke;
-        public bool SmokeReload, SmokeReloadCheck, SmokeAuthoring, SmokeAuthoringReload;
+        public bool SmokeReload, SmokeReloadCheck, SmokeReloadFail, SmokeAuthoring, SmokeAuthoringReload;
         public int SmokeMultiplayer;
         public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
@@ -72,6 +74,7 @@ namespace Yeti.EditorApp
                     case "--smoke": o.Smoke = double.Parse(Next(), CultureInfo.InvariantCulture); break;
                     case "--smoke-reload": o.SmokeReload = true; break;
                     case "--smoke-reload-check": o.SmokeReloadCheck = true; break;
+                    case "--smoke-reload-fail": o.SmokeReloadFail = true; break;
                     case "--smoke-authoring": o.SmokeAuthoring = true; break;
                     case "--smoke-authoring-reload": o.SmokeAuthoringReload = true; break;
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
@@ -92,6 +95,7 @@ namespace Yeti.EditorApp
             var list = new List<string>();
             if (Smoke is { } s) list.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
             if (SmokeReload) list.Add("--smoke-reload");
+            if (SmokeReloadFail) list.Add("--smoke-reload-fail");
             if (SmokeAuthoring) list.Add("--smoke-authoring");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
             if (SmokePublish != null) list.AddRange(["--smoke-publish", SmokePublish]);
@@ -106,7 +110,7 @@ namespace Yeti.EditorApp
     internal static class Supervisor
     {
         public const int RelaunchCode = 75;
-        private const string NextFileVariable = "YETI_EDITOR_NEXT";
+        internal const string NextFileVariable = "YETI_EDITOR_NEXT";
 
         public static int Run(string[] args)
         {
@@ -155,8 +159,7 @@ namespace Yeti.EditorApp
                         }
                         return code;
                     }
-                    childArgs = File.ReadAllLines(next);
-                    File.Delete(next);
+                    childArgs = ReadRelaunch(next);
                     Console.WriteLine($"YetiEditor: restarting ({string.Join(' ', childArgs)})");
                 }
             }
@@ -164,6 +167,41 @@ namespace Yeti.EditorApp
             {
                 File.Delete(next);
             }
+        }
+
+        /// <summary>
+        /// Reads (and deletes) the next command line an editor process left in <paramref name="file"/> with
+        /// <see cref="RequestRelaunch"/>: one argument per line.
+        /// </summary>
+        internal static string[] ReadRelaunch(string file)
+        {
+            var lines = File.ReadAllLines(file);
+            File.Delete(file);
+            return Array.ConvertAll(lines, UnescapeLine);
+        }
+
+        /// <summary>
+        /// One argument as one line of the relaunch file: a backslash is written as two, and line breaks as <c>\n</c> and
+        /// <c>\r</c>, so an argument with a line break (an error message from game code, say) stays one argument.
+        /// </summary>
+        internal static string EscapeLine(string arg) => arg.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\r", "\\r");
+
+        /// <summary>The inverse of <see cref="EscapeLine"/>.</summary>
+        internal static string UnescapeLine(string line)
+        {
+            if (!line.Contains('\\')) return line;
+            var sb = new System.Text.StringBuilder(line.Length);
+            for (var i = 0; i < line.Length; i++)
+            {
+                var c = line[i];
+                if (c == '\\' && i + 1 < line.Length)
+                {
+                    var n = line[++i];
+                    sb.Append(n switch { 'n' => '\n', 'r' => '\r', _ => n });
+                }
+                else sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         /// <summary>
@@ -254,7 +292,7 @@ namespace Yeti.EditorApp
                 File.Delete(file);
                 using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var writer = new StreamWriter(stream))
-                    foreach (var line in list) writer.WriteLine(line);
+                    foreach (var a in list) writer.WriteLine(EscapeLine(a));
                 Environment.ExitCode = RelaunchCode;
                 return;
             }
