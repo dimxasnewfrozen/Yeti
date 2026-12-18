@@ -12,7 +12,8 @@
             "Yeti.Physics2D/Yeti.Physics2D.csproj",
             "Yeti.Physics3D/Yeti.Physics3D.csproj",
             "Yeti.Tiled/Yeti.Tiled.csproj",
-            "Yeti.Net/Yeti.Net.csproj"
+            "Yeti.Net/Yeti.Net.csproj",
+            "Yeti.Testing/Yeti.Testing.csproj"
           ]
         }
       ],
