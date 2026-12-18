@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Golden gear" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "forest.gear-pickup": { "Item": "golden_gear" },
+        "yeti.interactable": { "Prompt": "prompt.pickup", "Radius": 2.4, "Priority": 0, "Enabled": true, "Offset": [0, 0.7, 0] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cylinder?radius=0.32&height=0.1&slices=20", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Wheel" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.75, 0], "Rotation": [0.70710677, 0, 0, 0.70710677], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.38, 0, 0], "Rotation": [-0, -0, -0, 1], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.26870057, 0, 0.26870057], "Rotation": [-0, -0.38268346, -0, 0.9238795], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [-1.6610327E-08, 0, 0.38], "Rotation": [-0, -0.70710677, -0, 0.70710677], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 6,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [-0.26870057, 0, 0.26870057], "Rotation": [-0, -0.9238795, -0, 0.38268343], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 7,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [-0.38, 0, -3.3220655E-08], "Rotation": [-0, -1, -0, -4.371139E-08], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [-0.2687005, 0, -0.2687006], "Rotation": [-0, -0.9238795, -0, -0.38268352], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 9,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [4.5314548E-09, 0, -0.38], "Rotation": [-0, -0.70710677, -0, -0.70710677], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 10,
+      "parent": 2,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#FFC43CFF", "Texture": null, "Emissive": 0.35, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Tooth" },
+        "Yeti.Transforms.Transform3D": { "Position": [0.26870066, 0, -0.26870048], "Rotation": [-0, -0.38268328, -0, -0.9238796], "Scale": [0.14, 0.1, 0.12] }
+      }
+    },
+    {
+      "id": 11,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.PointLight": { "Color": "#FFC85AFF", "Intensity": 1.2, "Range": 4, "CastShadows": false },
+        "Yeti.Name": { "Value": "Glow" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 1.1, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    }
+  ]
+}

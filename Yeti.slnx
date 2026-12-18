@@ -29,6 +29,9 @@
     <Project Path="samples/Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <Project Path="samples/Sandbox3D.Client/Sandbox3D.Client.csproj" />
     <Project Path="samples/Sandbox3D.Server/Sandbox3D.Server.csproj" />
+    <Project Path="samples/Forest/Forest.Shared/Forest.Shared.csproj" />
+    <Project Path="samples/Forest/Forest.Client/Forest.Client.csproj" />
+    <Project Path="samples/Forest/Forest.Server/Forest.Server.csproj" />
     <Project Path="samples/LoginService/LoginService.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
@@ -41,6 +44,7 @@
     <Project Path="tools/Yeti.Editor.Checks/Yeti.Editor.Checks.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Forest.Tests/Forest.Tests.csproj" />
     <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
     <Project Path="tests/Yeti.AI.Tests/Yeti.AI.Tests.csproj" />
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />

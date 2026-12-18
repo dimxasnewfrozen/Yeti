@@ -1,0 +1,29 @@
+{
+  "type": "yeti.dialogue",
+  "version": 1,
+  "data": {
+    "Start": "start",
+    "Variables": [
+      { "Name": "gear_quest", "Scope": "Global", "Default": "false", "Description": "The player agreed to look for R-7's golden gear." },
+      { "Name": "gear_found", "Scope": "Global", "Default": "false", "Description": "The player picked the gear up in the forest (set by game code)." },
+      { "Name": "gear_returned", "Scope": "Global", "Default": "false", "Description": "The player gave the gear back." }
+    ],
+    "Nodes": [
+      { "Id": "start", "Kind": "Branch", "Cases": [ { "Condition": "gear_returned", "Target": "after" }, { "Condition": "gear_found", "Target": "turn_in" }, { "Condition": "gear_quest", "Target": "again" } ], "Next": "hello", "Comment": "Where the quest stands decides the greeting." },
+      { "Id": "hello", "Kind": "Line", "Speaker": "npc", "Key": "npc.hello", "Text": "Beep! A visitor. I'm <b>R-7</b>, keeper of this clearing.", "Animation": "wave", "Next": "problem" },
+      { "Id": "problem", "Kind": "Line", "Speaker": "npc", "Key": "npc.problem", "Text": "I lost my <color=gold>golden gear</color> <icon=gear> in the forest, past the dirt path to the north-east. Could you find it?", "Next": "ask" },
+      { "Id": "ask", "Kind": "Choice", "Options": [ { "Key": "npc.ask.accept", "Text": "Sure, I'll look for it.", "Set": "gear_quest = true", "Target": "accept" }, { "Key": "npc.ask.danger", "Text": "Is it dangerous out there?", "Target": "danger" }, { "Key": "npc.ask.later", "Text": "Not now." } ], "Next": "bye" },
+      { "Id": "danger", "Kind": "Line", "Speaker": "npc", "Key": "npc.danger", "Text": "Rusty robots patrol the woods. They <i>hear</i> you run. Punch with the left mouse button.", "Next": "ask" },
+      { "Id": "accept", "Kind": "Event", "Event": "quest_started", "Parameters": [ "\"golden_gear\"" ], "Next": "thanks" },
+      { "Id": "thanks", "Kind": "Line", "Speaker": "npc", "Key": "npc.thanks", "Text": "Wonderful! Follow the path. Come back when you have it.", "Animation": "wave", "Next": "end" },
+      { "Id": "bye", "Kind": "Line", "Speaker": "npc", "Key": "npc.bye", "Text": "Suit yourself. Beep.", "Next": "end" },
+      { "Id": "again", "Kind": "Line", "Speaker": "npc", "Key": "npc.again", "Text": "Any luck with my gear? It's <i>very</i> shiny.", "Next": "end" },
+      { "Id": "turn_in", "Kind": "Line", "Speaker": "npc", "Key": "npc.turn_in", "Text": "Is that... my <color=gold>golden gear</color>?", "Animation": "wave", "Next": "give" },
+      { "Id": "give", "Kind": "Choice", "Options": [ { "Key": "npc.give.yes", "Text": "Here you go.", "Set": "gear_returned = true", "Target": "complete" } ], "Next": "end" },
+      { "Id": "complete", "Kind": "Event", "Event": "quest_completed", "Parameters": [ "\"golden_gear\"" ], "Next": "reward" },
+      { "Id": "reward", "Kind": "Line", "Speaker": "npc", "Key": "npc.reward", "Text": "Thank you, friend! Take these shiny bolts.", "Next": "end" },
+      { "Id": "after", "Kind": "Line", "Speaker": "npc", "Key": "npc.after", "Text": "My gears have never turned so smoothly. Beep!", "Next": "end" },
+      { "Id": "end", "Kind": "End" }
+    ]
+  }
+}

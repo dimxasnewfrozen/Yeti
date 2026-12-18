@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windowed game: rendering, animation, camera, audio, UI and the smoke checks. Gameplay is Forest.Shared. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Forest.Shared/Forest.Shared.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- The default dialogue box (the runtime itself is in Forest.Shared, headless). -->
+    <ProjectReference Include="../../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <!-- Debug only: the editor (F2, or the editor flag) with the Behaviour Tree and Dialogue panels. -->
+    <ProjectReference Include="../../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+    <ProjectReference Include="../../../src/Yeti.AI.Editor/Yeti.AI.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+    <ProjectReference Include="../../../src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../assets/**/*" LinkBase="assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The samples' shared window-size flag (WindowArgs). -->
+    <Compile Include="../../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.DirectionalLight": { "Color": "#FFF4E1FF", "Intensity": 1, "CastShadows": true },
+        "Yeti.Name": { "Value": "Sun" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 30, 0], "Rotation": [-0.40062976, -0.3506506, -0.16938356, 0.82936674], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 0,
+      "components": {
+        "Yeti.Atmosphere.TimeOfDay": { "Hours": 10.5, "Profile": "daycycle.data.json", "Sun": 1 },
+        "Yeti.Name": { "Value": "Clock" }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Terrain" },
+        "Yeti.Transforms.Transform3D": { "Position": [-256, -14, -256], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.terrain": { "Data": "forest.terrain", "CastShadows": true, "ReceiveShadows": true, "RenderLayer": 0, "Collision": true, "Category": 1, "Mask": 4294967295, "Friction": 0.6, "Navigation": true }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Woods" },
+        "Yeti.Physics3D.ScatterColliders": { "Data": "forest.scatter", "Prototypes": [{ "Shape": "Capsule", "Size": [0.6, 7, 0.6], "Radius": 0.3, "Height": 7, "Mesh": null, "Offset": [0, 3.5, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }, { "Shape": "Sphere", "Size": [1.6, 1.6, 1.6], "Radius": 0.8, "Height": 1, "Mesh": null, "Offset": [0, 0.1, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 32, "Mask": 4294967295, "Group": 0 }], "Radius": 40 },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      },
+      "tags": ["forest.woods"]
+    },
+    {
+      "id": 5,
+      "parent": 0,
+      "components": {
+        "Yeti.Audio.AmbienceZone": { "Shape": "Box", "Size": [512, 120, 512], "Radius": 10, "BlendDistance": 20, "Priority": 0, "Loop": "sounds/wind.wav", "Volume": 0.45, "Bus": { "Id": 0 }, "Sprinkles": { "Count": 3, "Sound0": "sounds/bird-a.wav", "Sound1": "sounds/bird-b.wav", "Sound2": "sounds/bird-c.wav", "Sound3": null }, "SprinkleMinInterval": 1.2, "SprinkleMaxInterval": 4, "SprinkleMinVolume": 0.4, "SprinkleMaxVolume": 0.9, "SprinklePitchVariation": 0.1, "SprinkleSpread": 0.8, "Seed": 1234 },
+        "Yeti.Name": { "Value": "Forest ambience" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 20, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 6,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Hut" },
+        "Yeti.Transforms.Transform3D": { "Position": [-9, 0, -8], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "hut.prefab.json" }
+      }
+    },
+    {
+      "id": 7,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Campfire" },
+        "Yeti.Transforms.Transform3D": { "Position": [-2, 0, -2], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "campfire.prefab.json" }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "R-7" },
+        "Yeti.Transforms.Transform3D": { "Position": [-7.4, 0, -4.4], "Rotation": [0, 0.17410813, 0, 0.98472655], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "npc.prefab.json" }
+      }
+    },
+    {
+      "id": 9,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Player" },
+        "Yeti.Transforms.Transform3D": { "Position": [2, 0, 9], "Rotation": [0, 1, -0, -4.371139E-08], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "player.prefab.json" }
+      }
+    },
+    {
+      "id": 10,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Enemy A" },
+        "Yeti.Transforms.Transform3D": { "Position": [26, 1.3261662, -24], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "enemy.prefab.json" }
+      }
+    },
+    {
+      "id": 11,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Enemy B" },
+        "Yeti.Transforms.Transform3D": { "Position": [52, 3.2145844, -48], "Rotation": [0, 0.84147096, 0, 0.5403023], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "enemy.prefab.json" }
+      }
+    },
+    {
+      "id": 12,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Golden gear" },
+        "Yeti.Transforms.Transform3D": { "Position": [46, 3.4361877, -58], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] },
+        "yeti.scene-link": { "Scene": "gear.prefab.json" }
+      }
+    }
+  ]
+}

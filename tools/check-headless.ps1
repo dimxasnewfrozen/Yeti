@@ -41,7 +41,9 @@ $headless = @(
     'samples/Platformer.Shared/Platformer.Shared.csproj',
     'samples/Platformer.Server/Platformer.Server.csproj',
     'samples/Sandbox3D.Shared/Sandbox3D.Shared.csproj',
-    'samples/Sandbox3D.Server/Sandbox3D.Server.csproj'
+    'samples/Sandbox3D.Server/Sandbox3D.Server.csproj',
+    'samples/Forest/Forest.Shared/Forest.Shared.csproj',
+    'samples/Forest/Forest.Server/Forest.Server.csproj'
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')

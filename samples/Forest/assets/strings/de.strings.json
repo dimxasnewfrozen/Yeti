@@ -1,0 +1,49 @@
+{
+  "locale": "de",
+  "strings": {
+    "speaker": { "npc": "R-7", "player": "Du" },
+    "npc": {
+      "hello": "Piep! Besuch. Ich bin <b>R-7</b>, Hüter dieser Lichtung.",
+      "problem": "Ich habe mein <color=gold>goldenes Zahnrad</color> <icon=gear> im Wald verloren, hinter dem Pfad nach Nordosten. Findest du es?",
+      "ask": { "accept": "Klar, ich suche es.", "danger": "Ist es da draußen gefährlich?", "later": "Jetzt nicht." },
+      "danger": "Rostige Roboter streifen durch den Wald. Sie <i>hören</i>, wenn du rennst. Schlag mit der linken Maustaste.",
+      "thanks": "Wunderbar! Folge dem Pfad. Komm zurück, wenn du es hast.",
+      "bye": "Wie du willst. Piep.",
+      "again": "Schon Glück mit meinem Zahnrad? Es glänzt <i>sehr</i>.",
+      "turn_in": "Ist das... mein <color=gold>goldenes Zahnrad</color>?",
+      "give": { "yes": "Bitte schön." },
+      "reward": "Danke, Freund! Nimm diese glänzenden Bolzen.",
+      "after": "Meine Zahnräder liefen noch nie so rund. Piep!"
+    },
+    "prompt": { "talk": "<b>E</b>  Reden", "pickup": "<b>E</b>  Aufheben" },
+    "enemy": { "name": "Rostiger Roboter" },
+    "hud": {
+      "health": "Leben",
+      "quest": {
+        "none": "Sprich mit <b>R-7</b> an der Hütte",
+        "find": "Finde das <color=gold>goldene Zahnrad</color> im Wald (Nordosten)",
+        "return": "Bring das <color=gold>goldene Zahnrad</color> zu <b>R-7</b> zurück",
+        "done": "Auftrag erledigt: R-7 ist glücklich"
+      },
+      "time": "{0:00}:{1:00} Uhr",
+      "help": "WASD gehen  Umschalt langsam  Leertaste springen  LMT schlagen  E benutzen  C Kamera  I Inventar  T Zeitraffer  Esc Menü  L Sprache"
+    },
+    "inventory": { "title": "<b>Inventar</b>", "empty": "Leer" },
+    "item": {
+      "golden_gear": "<b>Goldenes Zahnrad</b>\nDas verlorene Zahnrad von R-7. Glänzt <i>sehr</i>.",
+      "bolts": "<b>Glänzende Bolzen</b>\nEine Belohnung von R-7."
+    },
+    "menu": {
+      "title": "Pause",
+      "resume": "Weiter",
+      "save": "Speichern",
+      "load": "Laden",
+      "language": "English",
+      "quit": "Beenden",
+      "saved": "Gespeichert.",
+      "loaded": "Geladen.",
+      "nosave": "Noch kein Spielstand."
+    },
+    "toast": { "picked": "Das <color=gold>goldene Zahnrad</color> aufgehoben", "defeated": "Gegner besiegt" }
+  }
+}

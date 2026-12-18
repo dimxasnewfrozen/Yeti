@@ -66,6 +66,8 @@ jobs:
         run: dotnet run -c Release --no-build --project samples/Bounce.Server -- --ticks 120
       - name: Headless 3D physics smoke test
         run: dotnet run -c Release --no-build --project samples/Sandbox3D.Server -- --ticks 120
+      - name: Headless Forest slice (level, navmesh bake, behaviour trees, timed attacks)
+        run: dotnet run -c Release --no-build --project samples/Forest/Forest.Server -- --ticks 300
       - name: Pack engine packages
         if: matrix.os == 'ubuntu-latest'
         run: dotnet pack -c Release --no-build
@@ -137,6 +139,47 @@ jobs:
             TestResults/
             samples/*/editor-*.png
           retention-days: 14
+
+  # The Forest slice's scripted end-to-end check (samples/Forest, --smoke-flow): talk, quest, gear, fight, turn in, save,
+  # reload, with PASS/FAIL per step and a non-zero exit on failure. Optional and manual (Run workflow): it takes about a
+  # minute on a GPU, but a 512 m forest with shadows, SSAO and impostors under llvmpipe is far slower than the 2-minute
+  # budget of the editor job, so it runs at a small window size and doesn't gate merges.
+  forest-smoke-flow:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6
+      - name: Build (Release)
+        run: dotnet build samples/Forest/Forest.Client -c Release
+      - name: Forest smoke flow (xvfb, llvmpipe)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MESA_GL_VERSION_OVERRIDE: "3.3"
+          MESA_GLSL_VERSION_OVERRIDE: "330"
+        working-directory: samples/Forest/Forest.Client
+        run: xvfb-run -a -s "-screen 0 1280x720x24" dotnet run -c Release --no-build -- --smoke-flow --window 640x360
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: forest-smoke-flow
+          path: samples/Forest/Forest.Client/forest-flow-*.png
+          retention-days: 7
+          if-no-files-found: ignore
 
   # Package mode end to end (.github/scripts/package-e2e.sh): pack the engine and templates into a local feed, generate a
   # yeti-2d game with no YetiSource, publish it with its publish.sh, run the published server (--ticks 60) and client
