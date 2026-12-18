@@ -53,10 +53,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
         var lit = new LitShader(lighting, shaders, textures, app.Time);
         pass.SetLit(lit);
+        var post = new PostProcessor(shaders, textures, app.Time);
         shaders.Unloaded = id =>
         {
             lit.Forget(id);
             pass.Forget(id);
+            post.Forget(id);
         };
         app.Runner = new RaylibRunner(config, win, draw);
         if (sceneSettings != null)
@@ -71,12 +73,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         List<RenderableKind> kinds = [tileLayers, tileMaps, new RectKind(), new CircleKind(), new SpriteKind()];
         List<RenderableKind3D> kinds3D = [new MeshRendererKind(), new ModelRendererKind { SkipAnimated = (features & ClientFeatures.Animation) != 0 }];
         Particles? particles = null;
+        ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
         {
             particles = app.Resources.Insert(new Particles());
             var particleRenderer = new ParticleRenderer();
             kinds.Add(new ParticleKind2D(particleRenderer));
-            kinds3D.Add(new ParticleKind3D(particleRenderer));
+            kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
             // M9 (D-031): particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
         }
@@ -89,7 +92,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
-        var post = new PostProcessor(shaders, app.Time);
+        if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>

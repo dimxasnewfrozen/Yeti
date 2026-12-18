@@ -232,18 +232,8 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         var path = context.Path;
         switch (Path.GetExtension(path).ToLowerInvariant())
         {
-            case ".gltf":
-                AddGltfUris(context.ReadAllBytes(), found);
-                break;
-            case ".glb":
-                var glb = context.ReadAllBytes();
-                // Header (magic, version, length), then the JSON chunk (length, type "JSON", data).
-                if (glb.Length >= 20 && BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(16)) == 0x4E4F534A)
-                {
-                    var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(12));
-                    if (length > 0 && 20 + length <= glb.Length)
-                        AddGltfUris(glb.AsSpan(20, length).ToArray(), found);
-                }
+            case ".gltf" or ".glb":
+                if (GltfJson(context) is { } json) AddGltfUris(json, found);
                 break;
             case ".obj":
                 foreach (var line in Lines(context.ReadAllBytes()))
@@ -266,6 +256,27 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
                 break;
         }
         return found;
+    }
+
+    /// <summary>The JSON of a .gltf file, or the JSON chunk of a .glb; null for other files or a GLB without one.</summary>
+    internal static byte[]? GltfJson(AssetLoadContext context)
+    {
+        switch (Path.GetExtension(context.Path).ToLowerInvariant())
+        {
+            case ".gltf":
+                return context.ReadAllBytes();
+            case ".glb":
+                var glb = context.ReadAllBytes();
+                // Header (magic, version, length), then the JSON chunk (length, type "JSON", data).
+                if (glb.Length >= 20 && BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(16)) == 0x4E4F534A)
+                {
+                    var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(glb.AsSpan(12));
+                    if (length > 0 && 20 + length <= glb.Length) return glb.AsSpan(20, length).ToArray();
+                }
+                return null;
+            default:
+                return null;
+        }
     }
 
     private static string[] Lines(byte[] text) => Encoding.UTF8.GetString(text).Split('\n');
@@ -307,7 +318,7 @@ public sealed partial class Models
         _window = window;
         _assets = assets;
         assets.Register(new ModelLoader(window));
-        assets.Register(new AnimationClipsLoader(window));
+        assets.Register(new AnimationClipsLoader(window, assets.Log));
     }
 
     /// <summary>The number of models currently loaded.</summary>

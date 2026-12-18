@@ -224,6 +224,11 @@ public sealed class SpriteClipConverter : Yeti.Scenes.SceneValueConverter<Sprite
 /// <see cref="Client.ClientPlugin"/>. Register clips once (e.g. at startup) and keep the handles; give them names
 /// (<see cref="Add(string, ReadOnlySpan{Rect}, float, bool)"/>) so animators in scenes can refer to them.
 /// </summary>
+/// <remarks>
+/// <b>Frame events.</b> <see cref="AddEvent"/> names a frame of a clip (a footstep on a run cycle's contact frames);
+/// each time a <see cref="SpriteAnimator"/> reaches that frame the event fires into <see cref="Events"/> and to the
+/// entity's scripts (<c>IScriptHandler&lt;SpriteFrameEvent&gt;</c>).
+/// </remarks>
 public sealed class SpriteAnimations
 {
     internal sealed class Clip(Rect[] frames, float fps, bool loop)
@@ -232,9 +237,114 @@ public sealed class SpriteAnimations
         public readonly float Fps = fps;
         public readonly bool Loop = loop;
         public float Duration => Frames.Length / Fps;
+
+        // Resolved frame events (frame indices as floats, sorted), rebuilt when the event list changes.
+        public int EventVersion = -1;
+        public float[] EventFrames = [];
+        public string[] EventNames = [];
     }
 
     private readonly Dictionary<int, Clip> _clips = new();
+    private readonly Dictionary<int, List<(int Frame, string Name)>> _eventDefs = new();
+    private readonly List<int> _hits = [];
+    private SpriteFrameEvent[] _events = new SpriteFrameEvent[16];
+    private int _eventCount, _eventsVersion, _maxEvents = 64;
+
+    /// <summary>
+    /// The frame events fired by the last sprite animation update, at the end of <see cref="Phase.Update"/>: read them
+    /// in PostUpdate or later. The buffer is reused each frame. Scripts on the entity receive each one too
+    /// (<c>IScriptHandler&lt;SpriteFrameEvent&gt;</c>).
+    /// </summary>
+    /// <remarks>
+    /// An event fires when playback reaches the start of its frame, by the same rules as skeletal events
+    /// (<see cref="Animators.Events"/>): once per crossing; a clip played from its start fires frame 0's events on its
+    /// first update; each wrap of a looping clip fires frame 0 again; fast playback fires every frame it passes (up to
+    /// <see cref="MaxEventsPerAnimator"/>); setting <see cref="SpriteAnimator.Time"/> or switching clips fires nothing
+    /// for the jump. Backwards playback fires a frame's events as it passes the frame's start going back.
+    /// </remarks>
+    public ReadOnlySpan<SpriteFrameEvent> Events => _events.AsSpan(0, _eventCount);
+
+    /// <summary>The most events one animator fires in one update (very fast playback). Defaults to 64.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Below 1.</exception>
+    public int MaxEventsPerAnimator
+    {
+        get => _maxEvents;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            _maxEvents = value;
+        }
+    }
+
+    /// <summary>
+    /// Fires an event named <paramref name="name"/> whenever an animator playing <paramref name="clip"/> reaches frame
+    /// <paramref name="frame"/> (0-based). The clip need not be registered yet, and its events survive registering it
+    /// again; events past its last frame never fire.
+    /// </summary>
+    /// <exception cref="ArgumentException">The clip is invalid or the name is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frame"/> is negative.</exception>
+    public void AddEvent(SpriteClip clip, int frame, string name)
+    {
+        if (!clip.IsValid) throw new ArgumentException("Invalid sprite clip.", nameof(clip));
+        ArgumentOutOfRangeException.ThrowIfNegative(frame);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (!_eventDefs.TryGetValue(clip.Id, out var list)) _eventDefs[clip.Id] = list = [];
+        list.Add((frame, name));
+        _eventsVersion++;
+    }
+
+    /// <summary>Removes <paramref name="clip"/>'s events, or only those named <paramref name="name"/>. Returns how many.</summary>
+    public int RemoveEvents(SpriteClip clip, string? name = null)
+    {
+        if (!_eventDefs.TryGetValue(clip.Id, out var list)) return 0;
+        var removed = list.RemoveAll(e => name == null || string.Equals(e.Name, name, StringComparison.Ordinal));
+        if (removed > 0) _eventsVersion++;
+        return removed;
+    }
+
+    /// <summary>Starts a frame's events (called by the system before advancing animators).</summary>
+    internal void BeginEvents() => _eventCount = 0;
+
+    /// <summary>Collects the events <paramref name="entity"/>'s animator crossed moving from <paramref name="start"/> by <paramref name="delta"/> seconds.</summary>
+    internal void CollectEvents(Entity entity, SpriteClip id, Clip clip, float start, float delta)
+    {
+        if (clip.EventVersion != _eventsVersion)
+        {
+            clip.EventVersion = _eventsVersion;
+            var count = 0;
+            var defs = _eventDefs.GetValueOrDefault(id.Id);
+            if (defs != null)
+                foreach (var (f, _) in defs)
+                    if (f < clip.Frames.Length) count++;
+            clip.EventFrames = new float[count];
+            clip.EventNames = new string[count];
+            var n = 0;
+            if (defs != null)
+                foreach (var (f, name) in defs)
+                    if (f < clip.Frames.Length)
+                    {
+                        clip.EventFrames[n] = f;
+                        clip.EventNames[n++] = name;
+                    }
+            EventTiming.Sort(clip.EventFrames, clip.EventNames);
+        }
+        if (clip.EventFrames.Length == 0) return;
+        _hits.Clear();
+        // In frame units, so an event sits exactly on its frame's start.
+        EventTiming.Collect(clip.EventFrames, start * clip.Fps, delta * clip.Fps, clip.Frames.Length, clip.Loop, _maxEvents, _hits);
+        if (_hits.Count == 0) return;
+        if (_eventCount + _hits.Count > _events.Length) Array.Resize(ref _events, Math.Max(_events.Length * 2, _eventCount + _hits.Count));
+        foreach (var hit in _hits)
+            _events[_eventCount++] = new SpriteFrameEvent(entity, id, (int)clip.EventFrames[hit], clip.EventNames[hit]);
+    }
+
+    /// <summary>Hands this frame's events to the entities' scripts.</summary>
+    internal void RaiseEvents(Scripting.ScriptRunner? runner)
+    {
+        if (_eventCount == 0 || runner is not { Running: true } || runner.EntityCount == 0) return;
+        for (var i = 0; i < _eventCount; i++)
+            if (_events[i].Entity.IsAlive) runner.Raise(_events[i].Entity, in _events[i]);
+    }
 
     /// <summary>The number of registered clips.</summary>
     public int Count => _clips.Count;
@@ -357,9 +467,14 @@ public struct SpriteAnimator : IComponent
 /// <summary>Advances <see cref="SpriteAnimator"/>s and writes the frame into <see cref="Sprite.Source"/>.</summary>
 internal sealed class SpriteAnimationSystem(SpriteAnimations animations) : QuerySystem<SpriteAnimator, Sprite>
 {
+    private Scripting.ScriptRunner? _scripts;
+
+    protected override void OnAttach() => App.Resources.TryGet(out _scripts);
+
     protected override void OnUpdate()
     {
         var dt = Delta;
+        animations.BeginEvents();
         foreach (var chunk in Query.Chunks)
         {
             var animators = chunk.Span1;
@@ -369,6 +484,7 @@ internal sealed class SpriteAnimationSystem(SpriteAnimations animations) : Query
                 ref var a = ref animators[i];
                 if (!animations.TryGet(a.Clip, out var clip)) continue;
                 var duration = clip.Duration;
+                if (a.Playing && dt * a.Speed != 0) animations.CollectEvents(chunk.Entities[i], a.Clip, clip, a.Time, dt * a.Speed);
                 if (a.Playing)
                 {
                     a.Time += dt * a.Speed;
@@ -388,5 +504,37 @@ internal sealed class SpriteAnimationSystem(SpriteAnimations animations) : Query
                 sprites[i].Source = clip.Frames[a.Frame];
             }
         }
+        animations.RaiseEvents(_scripts);
     }
+}
+
+/// <summary>
+/// A named sprite frame event fired this frame (see <see cref="SpriteAnimations.AddEvent"/>). Read them from
+/// <see cref="SpriteAnimations.Events"/>, or handle them in a script with <c>IScriptHandler&lt;SpriteFrameEvent&gt;</c>.
+/// </summary>
+public readonly struct SpriteFrameEvent
+{
+    /// <summary>Creates an event.</summary>
+    public SpriteFrameEvent(Entity entity, SpriteClip clip, int frame, string name)
+    {
+        Entity = entity;
+        Clip = clip;
+        Frame = frame;
+        Name = name;
+    }
+
+    /// <summary>The entity whose <see cref="SpriteAnimator"/> reached the frame.</summary>
+    public Entity Entity { get; }
+
+    /// <summary>The clip playing.</summary>
+    public SpriteClip Clip { get; }
+
+    /// <summary>The frame reached (0-based).</summary>
+    public int Frame { get; }
+
+    /// <summary>The event's name.</summary>
+    public string Name { get; }
+
+    /// <inheritdoc />
+    public override string ToString() => $"SpriteFrameEvent({Name} @ frame {Frame}, {Entity})";
 }

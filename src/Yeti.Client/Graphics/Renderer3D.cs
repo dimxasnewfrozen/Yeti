@@ -459,6 +459,16 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The shared lit shaders, for kinds and render passes.</summary>
     public LitShader Shader => shader;
 
+    // M16 (client, lit particles): read-only views of the lights gathered this frame, valid after Gather. Additive only.
+    /// <summary>The directional lights used this frame (direction of travel), including the default light.</summary>
+    internal ReadOnlySpan<Vector3> DirectionalDirections => _dirDirection.AsSpan(0, _dirCount);
+    /// <summary>Their colors times intensities, aligned with <see cref="DirectionalDirections"/>.</summary>
+    internal ReadOnlySpan<Vector3> DirectionalColors => _dirColor.AsSpan(0, _dirCount);
+    /// <summary>Every enabled point light this frame, before per-camera selection.</summary>
+    internal ReadOnlySpan<LightData> GatheredPointLights => _allPoints.AsSpan(0, _allPointCount);
+    /// <summary>Every enabled spot light this frame, before per-camera selection.</summary>
+    internal ReadOnlySpan<LightData> GatheredSpotLights => _allSpots.AsSpan(0, _allSpotCount);
+
     public void Attach(App app)
     {
         _app = app;

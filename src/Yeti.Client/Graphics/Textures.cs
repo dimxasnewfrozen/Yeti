@@ -87,16 +87,35 @@ internal sealed class TextureAsset
 {
     public Image Cpu;
     public RlTexture Gpu;
+
+    /// <summary>For a render-target asset: its settings (read on the worker) and its <see cref="RenderTargets"/> entry (0 once freed).</summary>
+    public RenderTargetSettings? Target;
+    public int RenderTarget;
 }
 
 /// <summary>Decodes image files on a worker and uploads them on the main thread.</summary>
-internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor) : IAssetLoader<TextureAsset>
+/// <remarks>
+/// Also loads render-target assets (<c>.rendertarget.data.json</c>, <see cref="RenderTargetSettings"/>) as textures
+/// backed by a <see cref="RenderTargets"/> framebuffer, so every texture field can show them and scenes save them by path.
+/// </remarks>
+internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor, Func<RenderTargets?> targets, Microsoft.Extensions.Logging.ILogger log)
+    : IAssetLoader<TextureAsset>
 {
     public IReadOnlyList<string> Extensions { get; } =
-        [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm"];
+        [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm", ".json"];
 
     public TextureAsset LoadOnWorker(AssetLoadContext context)
     {
+        if (Path.GetExtension(context.Path).Equals(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!RenderTargetSettings.IsAssetPath(context.Path))
+                throw new NotSupportedException($"Only '{RenderTargetSettings.Suffix}' JSON files load as textures ({context.Path}).");
+            var (data, _) = DataAssets.Parse(context.ReadAllBytes(), context.Path, typeof(RenderTargetSettings), log);
+            var settings = (RenderTargetSettings)data;
+            if (settings.Width is < 1 or > RenderTargetSettings.MaxSize || settings.Height is < 1 or > RenderTargetSettings.MaxSize)
+                throw new InvalidDataException($"{context.Path}: a render target is 1..{RenderTargetSettings.MaxSize} pixels wide and high, not {settings.Width}x{settings.Height}.");
+            return new TextureAsset { Target = settings };
+        }
         var bytes = context.ReadAllBytes();
         var image = Raylib.LoadImageFromMemory(Path.GetExtension(context.Path).ToLowerInvariant(), bytes);
         if (!Raylib.IsImageValid(image))
@@ -109,6 +128,12 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
 
     public bool FinishOnMainThread(TextureAsset asset, AssetLoadContext context)
     {
+        if (asset.Target != null)
+        {
+            var owner = targets() ?? throw new InvalidOperationException($"'{context.Path}' is a render target, which needs the RenderTargets resource.");
+            owner.CreateForAsset(asset, asset.Target, context.Path);
+            return true;
+        }
         if (!window.IsOpen)
             throw new InvalidOperationException("Textures need the window: load them in app.OnStartup or in a system, not while building the app.");
         var gpu = Raylib.LoadTextureFromImage(asset.Cpu);
@@ -122,6 +147,11 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
 
     public void Unload(TextureAsset asset)
     {
+        if (asset.Target != null)
+        {
+            if (targets() is { } owner) owner.FreeForAsset(asset); // the framebuffer owns the color texture
+            return;
+        }
         if (asset.Cpu.Width != 0 || asset.Cpu.Height != 0) Raylib.UnloadImage(asset.Cpu);
         if (asset.Gpu.Id != 0) Raylib.UnloadTexture(asset.Gpu);
         asset.Cpu = default;
@@ -158,8 +188,11 @@ public sealed class Textures
     {
         _window = window;
         _assets = assets;
-        assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter));
+        assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter, () => Targets, assets.Log));
     }
+
+    /// <summary>The render targets that render-target texture assets live in; set by <see cref="RenderTargets"/>.</summary>
+    internal RenderTargets? Targets { get; set; }
 
     /// <summary>
     /// The filter loaded textures start with, unless <see cref="SetFilter"/> chose one for that file:

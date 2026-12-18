@@ -44,6 +44,32 @@ public enum ParticleBlend
     Additive,
 }
 
+/// <summary>
+/// How 3D particles react to the scene's light and fog (<see cref="Graphics.Lighting"/>). Flags: combine
+/// <see cref="Lit"/> and <see cref="Fog"/>. 2D particles ignore it.
+/// </summary>
+[Flags]
+public enum ParticleLighting
+{
+    /// <summary>Drawn in their own colors, whatever the lights (fire, sparks, magic). The default.</summary>
+    Unlit = 0,
+
+    /// <summary>
+    /// Shaded by the scene's ambient light plus its directional, point and spot lights (smoke, dust, snow). Each particle
+    /// is lit once at its center, as a soft camera-facing card (half-Lambert, so lights behind it still show through a
+    /// little); point and spot lights fade with distance like on surfaces. No shadows: particles neither cast nor
+    /// receive them. Point and spot lights are the strongest ones reaching the emitter, up to
+    /// <see cref="Particles.MaxLightsPerEmitter"/>.
+    /// </summary>
+    Lit = 1,
+
+    /// <summary>
+    /// Fade into <see cref="Graphics.Lighting.Fog"/> with distance from the camera, like surfaces. Alpha-blended
+    /// particles take on the fog color; additive ones fade out. Nothing changes while there is no fog.
+    /// </summary>
+    Fog = 2,
+}
+
 /// <summary>What an untextured particle looks like.</summary>
 public enum ParticleLook
 {
@@ -305,7 +331,7 @@ public struct ParticleBursts
 /// <c>default(ParticleEmitter)</c> emits nothing visible.</para>
 /// <para>2D emitters sort with other 2D renderables by <see cref="DrawOrder"/> (layer and order); 3D emitters draw as
 /// camera-facing billboards after opaque geometry, depth-tested but not writing depth, on <see cref="DrawOrder.Layer"/>
-/// (default 0). 2D is y-down: "up" is (0, -1, 0). Particles are unlit.</para>
+/// (default 0). 2D is y-down: "up" is (0, -1, 0). Particles are unlit unless <see cref="Lighting"/> says otherwise.</para>
 /// <para>Particles live in pooled arrays owned by <see cref="Particles"/>, kept per entity and freed when the entity or
 /// this component goes away. Changing fields takes effect for particles spawned afterwards (curves and colors apply to
 /// live ones at once).</para>
@@ -419,6 +445,9 @@ public struct ParticleEmitter : IComponent
 
     /// <summary>How particles blend. Default <see cref="ParticleBlend.Alpha"/>.</summary>
     public ParticleBlend Blend;
+
+    /// <summary>Whether 3D particles are lit and/or fogged. Default <see cref="ParticleLighting.Unlit"/>.</summary>
+    public ParticleLighting Lighting;
 
     /// <summary>Creates an emitter with the defaults listed on each field: 10 soft white particles per second, looping.</summary>
     public ParticleEmitter()

@@ -18,6 +18,7 @@ namespace Yeti.Graphics;
 /// clip over <see cref="CrossFade"/> seconds. The pose is skinned on the CPU once per frame in <see cref="Phase.Update"/>
 /// (at <see cref="SystemOrder.Late"/>), into a copy of the model's vertex buffers that belongs to this entity, so any
 /// number of entities can share one <see cref="Model"/>. Read bones with <see cref="Animators.TryGetBoneMatrix(Entity, string, out Matrix4x4)"/>.</para>
+/// <para>Clips can carry named events (<see cref="AnimationEvent"/>, e.g. footsteps): see <see cref="Animators.Events"/>.</para>
 /// </remarks>
 public struct Animator : IComponent
 {
@@ -85,6 +86,12 @@ internal sealed unsafe class SkinInstance
     public int PreviousIndex = -1;
     public float PreviousTime, FadeElapsed, FadeDuration;
     public float? PendingFade;
+
+    // The current clip's resolved events (seconds, sorted), rebuilt when the clip, the clip set or the code events change.
+    public AnimationClipsAsset? EventClips;
+    public int EventClipIndex = -1, EventVersion = -1;
+    public float[] EventTimes = [];
+    public string[] EventNames = [];
 
     public float LastFrame = float.NaN, LastPreviousFrame = float.NaN, LastBlend = float.NaN;
     public int LastIndex = -1, LastPreviousIndex = -1;
@@ -183,17 +190,99 @@ internal sealed unsafe class SkinInstance
 /// <para>Cost: each animated entity keeps its own copy of the skinned meshes' vertex buffers (all attributes, on the
 /// GPU) plus CPU position and normal arrays, and pays a CPU skinning pass and a buffer upload per frame while its pose
 /// changes. Fine for dozens of characters, not thousands; GPU skinning is a follow-up.</para>
+/// <para><b>Events.</b> A clip can carry named events at a time in seconds or a normalized time (0..1 of its length).
+/// They come from three sources, which all fire: <see cref="AddEvent"/> in code, the model's
+/// <see cref="AnimationEventTable"/> file (<c>robot.anim.data.json</c> beside <c>robot.glb</c>, authored in the
+/// editor) and glTF <c>animations[i].extras.events</c> (<c>[{ "name": "footstep", "time": 0.4 }]</c>, or
+/// <c>"normalizedTime"</c>). Each step of the clip's playhead fires the events it crosses, exactly once per crossing
+/// (see <see cref="Events"/> for the rules), into <see cref="Events"/> and to scripts.</para>
 /// </remarks>
 public sealed class Animators
 {
     private readonly Models _models;
     private readonly Dictionary<int, SkinInstance> _byEntity = new();
     private readonly List<SkinInstance> _instances = [];
+    private readonly Dictionary<int, List<(string Clip, ClipEventDef Event)>> _codeEvents = new();
+    private readonly List<int> _hits = [];
+    private AnimationEvent[] _events = new AnimationEvent[16];
+    private int _eventCount, _eventsVersion, _maxEvents = 64;
     private long _frame;
 
     internal Animators(Models models) => _models = models;
 
     internal ILogger? Log { get; set; }
+
+    /// <summary>Where events go besides <see cref="Events"/>; found by the system when the app has scripts.</summary>
+    internal Scripting.ScriptRunner? Scripts { get; set; }
+
+    /// <summary>
+    /// The animation events fired by the last animation update (this frame's, from <see cref="Phase.Update"/> at
+    /// <see cref="SystemOrder.Late"/> on): read them later in Update, or in PostUpdate. The buffer is reused; copy what
+    /// you keep. Scripts on the entity receive each one as well, through <c>IScriptHandler&lt;AnimationEvent&gt;</c>
+    /// (<see cref="Scripting.ScriptRunner.Raise{TEvent}"/>), after every animator has stepped.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>When an event fires.</b> Each frame the playhead moves from <see cref="Animator.Time"/> by
+    /// delta × <see cref="Animator.Speed"/>, and every event in that span fires once, in the order crossed. The span is
+    /// half-open: an event at the starting time fires (playing a clip from 0 fires its event at 0 at once), one at the
+    /// ending time fires next frame. Backwards playback crosses events backwards.</para>
+    /// <list type="bullet">
+    /// <item><b>Loops:</b> a frame that wraps fires the rest of the pass, then the start of the next. Events at 0 and at
+    /// the clip's end are the same instant on a loop and fire together.</item>
+    /// <item><b>Fast playback:</b> a frame longer than the clip fires each event once per pass covered, up to
+    /// <see cref="MaxEventsPerAnimator"/> per animator per frame.</item>
+    /// <item><b>One-shot clips</b> fire events exactly at their end on the frame they finish, then stop.</item>
+    /// <item><b>Crossfades:</b> only the target clip (<see cref="Animator.Clip"/>) fires. The outgoing clip goes silent
+    /// the moment the clip changes, even while it is still blended in.</item>
+    /// <item><b>Setting <see cref="Animator.Time"/></b> (scrubbing, <see cref="Play"/>) jumps without firing what it
+    /// skipped; playback from the new time fires as usual. A paused animator fires nothing.</item>
+    /// </list>
+    /// </remarks>
+    public ReadOnlySpan<AnimationEvent> Events => _events.AsSpan(0, _eventCount);
+
+    /// <summary>The most events one animator fires in one frame (very fast playback). Defaults to 64.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Below 1.</exception>
+    public int MaxEventsPerAnimator
+    {
+        get => _maxEvents;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            _maxEvents = value;
+        }
+    }
+
+    /// <summary>
+    /// Adds an event named <paramref name="name"/> to clip <paramref name="clip"/> of <paramref name="animations"/>, at
+    /// <paramref name="time"/> seconds, or at that fraction of the clip's length when <paramref name="normalized"/>
+    /// (0.25 is a quarter of the way). Times are clamped to the clip. Applies to every animator playing those clips, and
+    /// survives hot reloads; the clips need not be loaded yet.
+    /// </summary>
+    /// <exception cref="ArgumentException">The handle is invalid, or the clip or event name is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="time"/> is not finite.</exception>
+    public void AddEvent(ModelAnimations animations, string clip, string name, float time, bool normalized = false)
+    {
+        if (!animations.IsValid) throw new ArgumentException("Invalid animations handle.", nameof(animations));
+        ArgumentException.ThrowIfNullOrEmpty(clip);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (!float.IsFinite(time)) throw new ArgumentOutOfRangeException(nameof(time), time, "The time must be finite.");
+        if (!_codeEvents.TryGetValue(animations.Id, out var list)) _codeEvents[animations.Id] = list = [];
+        list.Add((clip, new ClipEventDef(name, time, normalized)));
+        _eventsVersion++;
+    }
+
+    /// <summary>
+    /// Removes events added with <see cref="AddEvent"/> for <paramref name="animations"/>: all of them, or only those of
+    /// <paramref name="clip"/> and/or named <paramref name="name"/> (exact names). Events from files stay. Returns how many.
+    /// </summary>
+    public int RemoveEvents(ModelAnimations animations, string? clip = null, string? name = null)
+    {
+        if (!_codeEvents.TryGetValue(animations.Id, out var list)) return 0;
+        var removed = list.RemoveAll(e => (clip == null || string.Equals(e.Clip, clip, StringComparison.Ordinal))
+                                          && (name == null || string.Equals(e.Event.Name, name, StringComparison.Ordinal)));
+        if (removed > 0) _eventsVersion++;
+        return removed;
+    }
 
     /// <summary>
     /// Plays <paramref name="clip"/> from its start, blending from the current clip over <paramref name="crossFade"/>
@@ -282,6 +371,7 @@ public sealed class Animators
     internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt)
     {
         _frame++;
+        BeginEvents();
         foreach (var chunk in query.Chunks)
         {
             var animators = chunk.Span1;
@@ -313,9 +403,10 @@ public sealed class Animators
                     instance.Free(); // the model was hot-reloaded (or first use): rebuild from the new data
                     instance.Build(model);
                 }
-                Animate(instance, ref animators[i], dt);
+                Animate(instance, entity, ref animators[i], dt);
             }
         }
+        RaiseEvents();
 
         for (var i = _instances.Count - 1; i >= 0; i--)
         {
@@ -328,19 +419,47 @@ public sealed class Animators
         }
     }
 
-    private unsafe void Animate(SkinInstance instance, ref Animator animator, float dt)
+    private unsafe void Animate(SkinInstance instance, Entity entity, ref Animator animator, float dt)
     {
         if (!_models.TryGetAnimations(animator.Animations.Id, out var clips)) return;
+        if (!Step(instance, entity, ref animator, clips, dt, out var current, out var frame, out var previous, out var previousFrame, out var blend))
+            return;
+
+        // Skin only when the pose changed (a paused or finished clip costs nothing).
+        if (current == instance.LastIndex && frame == instance.LastFrame && previous == instance.LastPreviousIndex
+            && (previous < 0 || previousFrame == instance.LastPreviousFrame && blend == instance.LastBlend))
+            return;
+        if (previous >= 0) Raylib.UpdateModelAnimationEx(instance.Model, clips[previous], previousFrame, clips[current], frame, blend);
+        else Raylib.UpdateModelAnimation(instance.Model, clips[current], frame);
+        instance.LastIndex = current;
+        instance.LastFrame = frame;
+        instance.LastPreviousIndex = previous;
+        instance.LastPreviousFrame = previousFrame;
+        instance.LastBlend = blend;
+    }
+
+    /// <summary>
+    /// The clock side of one animator's frame, without raylib: resolves the clip (starting a crossfade when it changed),
+    /// advances time and the fade, and collects the events crossed into <see cref="Events"/>. False when no clip plays.
+    /// Outputs the keyframes to sample and the blend weight of <paramref name="current"/> over <paramref name="previous"/>.
+    /// </summary>
+    internal bool Step(SkinInstance instance, Entity entity, ref Animator animator, AnimationClipsAsset clips, float dt,
+        out int current, out float frame, out int previous, out float previousFrame, out float blend)
+    {
+        frame = previousFrame = 0f;
+        blend = 1f;
+        previous = -1;
 
         // Resolve the clip when its name or the clip set (hot reload) changes; a new clip starts a crossfade.
         if (!ReferenceEquals(clips, instance.Clips) || !string.Equals(animator.Clip, instance.ClipName, StringComparison.Ordinal))
         {
             var index = clips.Find(animator.Clip);
-            if (index >= 0 && clips[index].BoneCount != instance.Model.Skeleton.BoneCount)
+            var bones = instance.BoneNames.Length;
+            if (index >= 0 && clips.BoneCounts[index] != bones)
             {
                 if (!instance.WarnedSkeleton)
                     Log?.LogWarning("Animation clip '{Clip}' has {ClipBones} bones but the model has {ModelBones}; it can't play on it.",
-                        clips.Names[index], clips[index].BoneCount, instance.Model.Skeleton.BoneCount);
+                        clips.Names[index], clips.BoneCounts[index], bones);
                 instance.WarnedSkeleton = true;
                 index = -1;
             }
@@ -361,16 +480,18 @@ public sealed class Animators
             instance.ClipName = animator.Clip;
             instance.ClipIndex = index;
         }
-        var current = instance.ClipIndex;
-        if (current < 0 || current >= clips.Count) return;
+        current = instance.ClipIndex;
+        if (current < 0 || current >= clips.Count) return false;
 
-        // Advance.
+        // Advance, collecting the events the playhead crosses (only the target clip's: see Events).
         var duration = clips.Duration(current);
-        var frame = AnimatorTiming.Advance(ref animator, duration, dt) * AnimationClipsAsset.FramesPerSecond;
+        var start = animator.Time;
+        var delta = animator.Playing ? dt * animator.Speed : 0f;
+        var time = AnimatorTiming.Advance(ref animator, duration, dt);
+        frame = time * AnimationClipsAsset.FramesPerSecond;
+        if (delta != 0) CollectEvents(instance, entity, animator.Animations.Id, clips, current, start, delta, duration, animator.Loop);
 
-        var previous = instance.PreviousIndex;
-        var blend = 1f;
-        var previousFrame = 0f;
+        previous = instance.PreviousIndex;
         if (previous >= 0 && previous < clips.Count)
         {
             blend = AnimatorTiming.AdvanceCrossFade(ref instance.FadeElapsed, instance.FadeDuration, ref instance.PreviousTime,
@@ -382,18 +503,64 @@ public sealed class Animators
         {
             previous = instance.PreviousIndex = -1;
         }
+        return true;
+    }
 
-        // Skin only when the pose changed (a paused or finished clip costs nothing).
-        if (current == instance.LastIndex && frame == instance.LastFrame && previous == instance.LastPreviousIndex
-            && (previous < 0 || previousFrame == instance.LastPreviousFrame && blend == instance.LastBlend))
-            return;
-        if (previous >= 0) Raylib.UpdateModelAnimationEx(instance.Model, clips[previous], previousFrame, clips[current], frame, blend);
-        else Raylib.UpdateModelAnimation(instance.Model, clips[current], frame);
-        instance.LastIndex = current;
-        instance.LastFrame = frame;
-        instance.LastPreviousIndex = previous;
-        instance.LastPreviousFrame = previousFrame;
-        instance.LastBlend = blend;
+    private void CollectEvents(SkinInstance instance, Entity entity, int animationsId, AnimationClipsAsset clips, int clip, float start,
+        float delta, float duration, bool loop)
+    {
+        if (instance.EventClips != clips || instance.EventClipIndex != clip || instance.EventVersion != _eventsVersion)
+            ResolveEvents(instance, animationsId, clips, clip, duration);
+        if (instance.EventTimes.Length == 0) return;
+        _hits.Clear();
+        EventTiming.Collect(instance.EventTimes, start, delta, duration, loop, _maxEvents, _hits);
+        if (_hits.Count == 0) return;
+        if (_eventCount + _hits.Count > _events.Length) Array.Resize(ref _events, Math.Max(_events.Length * 2, _eventCount + _hits.Count));
+        var name = clips.Names[clip];
+        foreach (var hit in _hits)
+            _events[_eventCount++] = new AnimationEvent(entity, instance.EventNames[hit], name, instance.EventTimes[hit]);
+    }
+
+    /// <summary>Merges the clip's file events and code events into sorted seconds (allocates; only when they change).</summary>
+    private void ResolveEvents(SkinInstance instance, int animationsId, AnimationClipsAsset clips, int clip, float duration)
+    {
+        instance.EventClips = clips;
+        instance.EventClipIndex = clip;
+        instance.EventVersion = _eventsVersion;
+        var file = clip < clips.FileEvents.Length ? clips.FileEvents[clip] : [];
+        var code = _codeEvents.GetValueOrDefault(animationsId);
+        var count = file.Length;
+        if (code != null)
+            foreach (var (c, _) in code)
+                if (clips.Find(c) == clip) count++;
+        var times = new float[count];
+        var names = new string[count];
+        var n = 0;
+        foreach (var e in file) Put(e);
+        if (code != null)
+            foreach (var (c, e) in code)
+                if (clips.Find(c) == clip) Put(e);
+        EventTiming.Sort(times, names);
+        instance.EventTimes = times;
+        instance.EventNames = names;
+
+        void Put(ClipEventDef e)
+        {
+            var t = e.Normalized ? e.Time * duration : e.Time;
+            times[n] = Math.Clamp(float.IsFinite(t) ? t : 0f, 0f, Math.Max(duration, 0f));
+            names[n++] = e.Name;
+        }
+    }
+
+    /// <summary>Empties <see cref="Events"/> for a new frame.</summary>
+    internal void BeginEvents() => _eventCount = 0;
+
+    /// <summary>Hands this frame's events to the scripts of their entities (after the query loop: scripts may change the world).</summary>
+    internal void RaiseEvents()
+    {
+        if (_eventCount == 0 || Scripts is not { Running: true } runner || runner.EntityCount == 0) return;
+        for (var i = 0; i < _eventCount; i++)
+            if (_events[i].Entity.IsAlive) runner.Raise(_events[i].Entity, in _events[i]);
     }
 
     /// <summary>Frees every instance. Called at shutdown, before models unload and the window closes.</summary>
@@ -408,7 +575,11 @@ public sealed class Animators
 /// <summary>Advances and skins every <see cref="Animator"/> with a <see cref="ModelRenderer"/>.</summary>
 internal sealed class AnimatorSystem(Animators animators) : QuerySystem<Animator, ModelRenderer>
 {
-    protected override void OnAttach() => animators.Log = App.Log;
+    protected override void OnAttach()
+    {
+        animators.Log = App.Log;
+        animators.Scripts = App.Resources.TryGet<Scripting.ScriptRunner>(out var scripts) ? scripts : null;
+    }
 
     protected override void OnUpdate() => animators.Update(Query, Delta);
 }

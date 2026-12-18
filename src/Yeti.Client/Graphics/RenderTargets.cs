@@ -6,8 +6,8 @@ using RlTexture = Raylib_cs.Texture2D;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// A handle to an off-screen image that cameras can draw into, made by <see cref="RenderTargets.Create"/>. Copy it
-/// freely; <c>default</c> is invalid.
+/// A handle to an off-screen image that cameras can draw into, made by <see cref="RenderTargets.Create"/> or loaded from
+/// a render-target asset with <see cref="RenderTargets.Load"/>. Copy it freely; <c>default</c> is invalid.
 /// </summary>
 /// <remarks>
 /// <para>Set it as a camera's <see cref="Camera2D.Target"/> or <see cref="Camera3D.Target"/> to draw that camera into
@@ -15,10 +15,14 @@ namespace Yeti.Graphics;
 /// <see cref="Graphics.Texture"/> goes: a <see cref="Sprite"/>, a <see cref="Material.Texture"/>, a UI image or
 /// <see cref="DrawList.Texture(Graphics.Texture, Rect, Color)"/>, through <see cref="Texture"/> or the implicit
 /// conversion.</para>
-/// <para>Render targets aren't assets: they have no path, and scenes don't save them (a texture field holding one is
-/// saved empty, like a <see cref="Textures.Create"/> texture). Create them in code.</para>
+/// <para><b>Assets.</b> A <c>.rendertarget.data.json</c> file (<see cref="RenderTargetSettings"/>: size and filter) is
+/// a render target that scenes can save: a camera's <c>Target</c> and any texture field (material, sprite, UI image)
+/// holding it save as the file's path, and loading the scene creates the target. That is how a security-camera screen is
+/// authored in the editor: drop the file on the camera's Target and on the screen's material texture. Editing the file
+/// hot-reloads the target at its new size. Targets from <see cref="RenderTargets.Create"/> have no path and save as
+/// none.</para>
 /// </remarks>
-public readonly struct RenderTarget : IEquatable<RenderTarget>
+public readonly struct RenderTarget : IEquatable<RenderTarget>, Yeti.Assets.IAssetHandle<RenderTarget>
 {
     private readonly int _textureId;
 
@@ -30,7 +34,10 @@ public readonly struct RenderTarget : IEquatable<RenderTarget>
         Height = height;
     }
 
-    /// <summary>The target's id in <see cref="RenderTargets"/>; 0 is invalid.</summary>
+    /// <summary>
+    /// The target's id: positive for targets from <see cref="RenderTargets.Create"/>, negative (minus the asset id) for
+    /// targets loaded from an asset, 0 for invalid.
+    /// </summary>
     public int Id { get; }
 
     /// <summary>The width in pixels when the handle was made; <see cref="RenderTargets.Size"/> reads the current size.</summary>
@@ -57,6 +64,15 @@ public readonly struct RenderTarget : IEquatable<RenderTarget>
 
     /// <summary>The target's image as a texture (<see cref="Texture"/>).</summary>
     public static implicit operator Texture(RenderTarget target) => target.Texture;
+
+    /// <summary>The <see cref="Yeti.Assets.AssetServer"/> id of a target loaded from an asset; 0 for created targets and invalid handles.</summary>
+    public int AssetId => Id < 0 ? -Id : 0;
+
+    /// <summary>The asset type render-target assets load as (they are textures with a framebuffer).</summary>
+    public static Type AssetType => typeof(TextureAsset);
+
+    /// <summary>A handle for the render-target asset with <see cref="Yeti.Assets.AssetServer"/> id <paramref name="id"/>. Its <see cref="Width"/> and <see cref="Height"/> are 0.</summary>
+    public static RenderTarget FromAssetId(int id) => id > 0 ? new RenderTarget(-id, id, 0, 0) : default;
 
     /// <inheritdoc />
     public bool Equals(RenderTarget other) => Id == other.Id;
@@ -99,12 +115,14 @@ public sealed class RenderTargets
         public RlRenderTexture Native;
         public int TextureId;
         public TextureFilter Filter;
+        public TextureAsset? Asset; // set for targets loaded from a .rendertarget.data.json asset
     }
 
     internal RenderTargets(Window window, Textures textures)
     {
         _window = window;
         _textures = textures;
+        textures.Targets = this;
         IsWindowOpen = () => _window.IsOpen;
     }
 
@@ -136,6 +154,70 @@ public sealed class RenderTargets
     }
 
     /// <summary>
+    /// Loads a render-target asset (a <c>.rendertarget.data.json</c> file holding <see cref="RenderTargetSettings"/>) now,
+    /// or returns the handle of the same file if it is loaded. Adds a reference; <see cref="Release"/> drops it. Scenes
+    /// save the handle as the file's path.
+    /// </summary>
+    /// <exception cref="ArgumentException">The path doesn't end in <c>.rendertarget.data.json</c>.</exception>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="InvalidDataException">The file isn't valid render-target settings.</exception>
+    /// <exception cref="InvalidOperationException">The window isn't open yet, or the GPU refused the target.</exception>
+    public RenderTarget Load(string path)
+    {
+        CheckAssetPath(path);
+        if (!IsWindowOpen())
+            throw new InvalidOperationException("Render targets need the window: load them in app.OnStartup or in a system, not while building the app.");
+        return RenderTarget.FromAssetId(_textures.Assets.LoadNow<TextureAsset>(path));
+    }
+
+    /// <summary>Starts loading a render-target asset (see <see cref="Load"/>) and returns its handle at once. Cameras skip it until it is loaded.</summary>
+    /// <exception cref="ArgumentException">The path doesn't end in <c>.rendertarget.data.json</c>.</exception>
+    public RenderTarget LoadAsync(string path)
+    {
+        CheckAssetPath(path);
+        return RenderTarget.FromAssetId(_textures.Assets.Load<TextureAsset>(path));
+    }
+
+    /// <summary>A loaded target's load state; created targets are <see cref="Yeti.Assets.LoadState.Loaded"/> until released.</summary>
+    public Yeti.Assets.LoadState GetState(RenderTarget target) =>
+        target.Id < 0 ? _textures.Assets.GetState(-target.Id)
+        : IsLoaded(target) ? Yeti.Assets.LoadState.Loaded : Yeti.Assets.LoadState.NotLoaded;
+
+    private static void CheckAssetPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (!RenderTargetSettings.IsAssetPath(path))
+            throw new ArgumentException($"A render-target asset is a '{RenderTargetSettings.Suffix}' file; got '{path}'.", nameof(path));
+    }
+
+    /// <summary>Creates the framebuffer of a render-target asset (its loader, main thread). Returns the entry index.</summary>
+    internal int CreateForAsset(TextureAsset asset, RenderTargetSettings settings, string path)
+    {
+        if (!IsWindowOpen())
+            throw new InvalidOperationException($"Render targets need the window: '{path}' can't load before the app starts.");
+        var native = AllocateNative(settings.Width, settings.Height, settings.Filter);
+        _entries.Add(new Entry { Native = native, Filter = settings.Filter, Asset = asset });
+        _count++;
+        asset.Gpu = native.Texture;
+        asset.RenderTarget = _entries.Count - 1;
+        return asset.RenderTarget;
+    }
+
+    /// <summary>Frees a render-target asset's framebuffer (its loader's unload). Harmless if already freed.</summary>
+    internal void FreeForAsset(TextureAsset asset)
+    {
+        var index = asset.RenderTarget;
+        if (index > 0 && index < _entries.Count && ReferenceEquals(_entries[index].Asset, asset) && _entries[index].Native.Id != 0)
+        {
+            FreeNative(_entries[index].Native);
+            _entries[index] = default;
+            _count--;
+        }
+        asset.Gpu = default;
+        asset.RenderTarget = 0;
+    }
+
+    /// <summary>
     /// Changes the target's size, keeping its handle and texture handle. The image is cleared. Does nothing for a
     /// released target or an unchanged size.
     /// </summary>
@@ -150,12 +232,22 @@ public sealed class RenderTargets
         FreeNative(entry.Native);
         entry.Native = AllocateNative(width, height, entry.Filter);
         _entries[index] = entry;
-        _textures.SetExternal(entry.TextureId, entry.Native.Texture);
+        if (entry.Asset != null) entry.Asset.Gpu = entry.Native.Texture;
+        else _textures.SetExternal(entry.TextureId, entry.Native.Texture);
     }
 
-    /// <summary>Frees the target now. Its handles (and its texture handle) draw nothing afterwards. Releasing twice is harmless.</summary>
+    /// <summary>
+    /// Frees a created target now; its handles (and its texture handle) draw nothing afterwards. For a target loaded
+    /// from an asset, drops one reference instead: the target is freed when none are left. Releasing a created target
+    /// twice is harmless.
+    /// </summary>
     public void Release(RenderTarget target)
     {
+        if (target.Id < 0)
+        {
+            _textures.Assets.Release(-target.Id);
+            return;
+        }
         if (!TryGetEntry(target.Id, out var index)) return;
         var entry = _entries[index];
         FreeNative(entry.Native);
@@ -179,7 +271,7 @@ public sealed class RenderTargets
     {
         if (!TryGetEntry(target.Id, out var index)) return default;
         var entry = _entries[index];
-        return new Texture(entry.TextureId, entry.Native.Texture.Width, entry.Native.Texture.Height);
+        return new Texture(target.Id < 0 ? -target.Id : entry.TextureId, entry.Native.Texture.Width, entry.Native.Texture.Height);
     }
 
     /// <summary>The backend render texture of a live target.</summary>
@@ -210,7 +302,9 @@ public sealed class RenderTargets
     private bool TryGetEntry(int id, out int index)
     {
         index = id;
-        return id > 0 && id < _entries.Count && _entries[id].Native.Id != 0;
+        if (id < 0)
+            index = _textures.Assets.TryGet<TextureAsset>(-id, out var asset) ? asset.RenderTarget : 0; // a loaded asset's target
+        return index > 0 && index < _entries.Count && _entries[index].Native.Id != 0;
     }
 
     private static RlRenderTexture Allocate(int width, int height, TextureFilter filter)
@@ -233,12 +327,44 @@ public sealed class RenderTargets
         {
             if (_entries[i].Native.Id == 0) continue;
             FreeNative(_entries[i].Native);
-            _textures.SetExternal(_entries[i].TextureId, default);
+            if (_entries[i].Asset is { } asset)
+            {
+                asset.Gpu = default; // its loader's unload then frees nothing
+                asset.RenderTarget = 0;
+            }
+            else _textures.SetExternal(_entries[i].TextureId, default);
         }
         _entries.Clear();
         _entries.Add(default);
         _count = 0;
     }
+}
+
+/// <summary>
+/// A render-target asset: a <c>.rendertarget.data.json</c> data asset with the target's size and filter, loaded as a
+/// <see cref="RenderTarget"/> by <see cref="RenderTargets.Load"/> or by a scene that references it (see
+/// <see cref="RenderTarget"/>). Edit it in the editor like any data asset; saving it re-creates the target at the new size.
+/// </summary>
+[Yeti.Assets.DataAsset, Yeti.Scenes.SceneName("yeti.render-target")]
+public sealed class RenderTargetSettings
+{
+    /// <summary>The file suffix of render-target assets: <c>.rendertarget.data.json</c>.</summary>
+    public const string Suffix = ".rendertarget.data.json";
+
+    /// <summary>The largest width or height an asset may ask for: 16384.</summary>
+    public const int MaxSize = 16384;
+
+    /// <summary>Width in pixels, 1..<see cref="MaxSize"/>. Default 256.</summary>
+    public int Width = 256;
+
+    /// <summary>Height in pixels, 1..<see cref="MaxSize"/>. Default 256.</summary>
+    public int Height = 256;
+
+    /// <summary>How the image is sampled when drawn scaled. Default <see cref="TextureFilter.Bilinear"/>.</summary>
+    public TextureFilter Filter = TextureFilter.Bilinear;
+
+    /// <summary>Whether <paramref name="path"/> names a render-target asset (ends in <see cref="Suffix"/>, ignoring case).</summary>
+    public static bool IsAssetPath(string path) => path.EndsWith(Suffix, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

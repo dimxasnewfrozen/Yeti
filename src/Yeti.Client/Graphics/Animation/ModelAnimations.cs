@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using Yeti.Assets;
 using RlModelAnimation = Raylib_cs.ModelAnimation;
@@ -57,10 +58,52 @@ internal sealed unsafe class AnimationClipsAsset
     public int Count;
     public string[] Names = [];
 
+    /// <summary>Each clip's length in seconds, copied out of the native clips (so timing works without them).</summary>
+    public float[] Durations = [];
+
+    /// <summary>Each clip's bone count.</summary>
+    public int[] BoneCounts = [];
+
+    /// <summary>Each clip's events from the file's event table and glTF extras, in file order (times unresolved).</summary>
+    public ClipEventDef[][] FileEvents = [];
+
+    // Read on the worker, matched to clips on the main thread once raylib has named them.
+    public List<ClipEventDef>[]? GltfEvents;
+    public List<(string Clip, ClipEventDef Event)>? TableEvents;
+
     public ref RlModelAnimation this[int index] => ref Clips[index];
 
     /// <summary>A clip's length in seconds: keyframes are 1/60 s apart, the last one ends the clip.</summary>
-    public float Duration(int index) => Math.Max(Clips[index].KeyFrameCount - 1, 0) / FramesPerSecond;
+    public float Duration(int index) => Durations[index];
+
+    /// <summary>Fills <see cref="Durations"/>, <see cref="BoneCounts"/> and <see cref="FileEvents"/> from the native clips and the staged events.</summary>
+    public void Index()
+    {
+        Durations = new float[Count];
+        BoneCounts = new int[Count];
+        for (var i = 0; i < Count; i++)
+        {
+            Durations[i] = Math.Max(Clips[i].KeyFrameCount - 1, 0) / FramesPerSecond;
+            BoneCounts[i] = Clips[i].BoneCount;
+        }
+        MatchEvents();
+    }
+
+    /// <summary>Distributes <see cref="GltfEvents"/> (by animation index) and <see cref="TableEvents"/> (by clip name) over the clips.</summary>
+    public void MatchEvents()
+    {
+        var lists = new List<ClipEventDef>?[Count];
+        if (GltfEvents != null)
+            for (var i = 0; i < GltfEvents.Length && i < Count; i++) // raylib keeps the file's animation order
+                if (GltfEvents[i] is { } list) (lists[i] ??= []).AddRange(list);
+        if (TableEvents != null)
+            foreach (var (clip, e) in TableEvents)
+                if (Find(clip) is var index and >= 0) (lists[index] ??= []).Add(e);
+        FileEvents = new ClipEventDef[Count][];
+        for (var i = 0; i < Count; i++) FileEvents[i] = lists[i]?.ToArray() ?? [];
+        GltfEvents = null;
+        TableEvents = null;
+    }
 
     public int Find(string? name)
     {
@@ -77,7 +120,12 @@ internal sealed unsafe class AnimationClipsAsset
 /// Loads animation clips from glTF/GLB files. The worker finds referenced buffers (dependencies for hot reload); raylib
 /// parses the clips on the main thread, like models.
 /// </summary>
-internal sealed class AnimationClipsLoader(Window window) : IAssetLoader<AnimationClipsAsset>
+/// <remarks>
+/// Events come along: the sidecar <see cref="AnimationEventTable"/> (<c>&lt;name&gt;.anim.data.json</c>, a dependency
+/// even before it exists, so creating or editing it hot-reloads the clips) and glTF <c>animations[i].extras.events</c>.
+/// A broken event table is logged and skipped; the clips still load.
+/// </remarks>
+internal sealed class AnimationClipsLoader(Window window, ILogger log) : IAssetLoader<AnimationClipsAsset>
 {
     public IReadOnlyList<string> Extensions { get; } = [".gltf", ".glb"];
 
@@ -93,7 +141,26 @@ internal sealed class AnimationClipsLoader(Window window) : IAssetLoader<Animati
         {
             // Only for hot reload; raylib reports a broken file when it loads it.
         }
-        return new AnimationClipsAsset();
+        var asset = new AnimationClipsAsset();
+        try
+        {
+            if (ModelLoader.GltfJson(context) is { } json) asset.GltfEvents = AnimationEventSources.FromGltf(json);
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidDataException or IOException or ArgumentException or InvalidOperationException or FormatException)
+        {
+            // Extras are optional; raylib reports a broken file when it loads it.
+        }
+        var table = AnimationEventTable.PathFor(context.Path);
+        try
+        {
+            var full = context.Dependency(table);
+            if (context.Exists(full)) asset.TableEvents = AnimationEventSources.FromTable(context.ReadAllBytes(full), full, log);
+        }
+        catch (Exception e) when (e is InvalidDataException or NotSupportedException or IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            log.LogWarning("Animation events in {Path} were skipped: {Message}", table, e.Message);
+        }
+        return asset;
     }
 
     public unsafe bool FinishOnMainThread(AnimationClipsAsset asset, AssetLoadContext context)
@@ -113,6 +180,7 @@ internal sealed class AnimationClipsLoader(Window window) : IAssetLoader<Animati
         asset.Count = count;
         asset.Names = new string[count];
         for (var i = 0; i < count; i++) asset.Names[i] = clips[i].NameToString();
+        asset.Index();
         return true;
     }
 

@@ -244,108 +244,62 @@ public sealed class Shaders
 }
 
 /// <summary>
-/// One user full-screen pass in a <see cref="PostProcess.Effects"/> list: a fragment <see cref="Graphics.Shader"/> plus the
-/// uniform values to give it. Effects run in list order, after bloom, tone mapping and color grading.
+/// One user full-screen pass in a <see cref="PostProcess.Effects"/> list: a screen <see cref="Graphics.Shader"/> plus the
+/// uniform values to give it. Effects run in list order, after bloom, tone mapping and color grading. Plain data, so
+/// scenes save it (the shader as its path, the uniforms by name) and the editor edits it.
 /// </summary>
 /// <remarks>
-/// Uniforms are set by name with the typed <c>Set</c> overloads and kept until changed; set them once, or each frame for
-/// animated values (setting an existing name allocates nothing). A name the shader doesn't use is ignored. The effect
-/// also fills <c>uniform vec2 resolution</c> and <c>uniform float time</c> if the shader declares them.
+/// <para>Uniforms live in <see cref="Uniforms"/>: up to <see cref="MaterialUniforms.Capacity"/> (4) named values,
+/// numbers or textures, set with the typed <c>Set</c> overloads (setting an existing name allocates nothing). A name the
+/// shader doesn't use is ignored. Textures are bound to the next free texture units. The effect also fills
+/// <c>uniform vec2 resolution</c> and <c>uniform float time</c> if the shader declares them.</para>
+/// <para>It is a struct: change an effect in place (<c>post.Effects[0].Set("strength", 0.5f)</c>), not a copy.</para>
 /// </remarks>
-public sealed class PostEffect
+public struct PostEffect
 {
-    private Param[] _params = new Param[4];
-    private int _count;
-    private uint _locationsFor; // native shader id the cached locations belong to
-    private int _locResolution = -1, _locTime = -1;
-    private Shader _shader;
+    /// <summary>The screen (fragment) shader, from <see cref="Shaders.Load"/>. A shader that isn't loaded (yet) skips the effect.</summary>
+    public Shader Shader;
 
-    private struct Param
-    {
-        public string Name;
-        public ShaderUniformDataType Type;
-        public Vector4 Value;
-        public int Location;
-    }
+    /// <summary>Whether the effect runs. The constructor turns it on.</summary>
+    public bool Enabled;
+
+    /// <summary>The uniform values, by name.</summary>
+    public MaterialUniforms Uniforms;
 
     /// <summary>Creates an enabled effect running <paramref name="shader"/>.</summary>
-    public PostEffect(Shader shader) => _shader = shader;
-
-    /// <summary>The fragment shader. A shader that isn't loaded (yet) skips the effect.</summary>
-    public Shader Shader
+    public PostEffect(Shader shader)
     {
-        get => _shader;
-        set
-        {
-            _shader = value;
-            _locationsFor = 0;
-        }
+        Shader = shader;
+        Enabled = true;
     }
-
-    /// <summary>Whether the effect runs. On by default.</summary>
-    public bool Enabled { get; set; } = true;
 
     /// <summary>Sets a <c>float</c> uniform.</summary>
-    public void Set(string name, float value) => Put(name, ShaderUniformDataType.Float, new Vector4(value, 0, 0, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, float value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec2</c> uniform.</summary>
-    public void Set(string name, Vector2 value) => Put(name, ShaderUniformDataType.Vec2, new Vector4(value, 0, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Vector2 value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec3</c> uniform.</summary>
-    public void Set(string name, Vector3 value) => Put(name, ShaderUniformDataType.Vec3, new Vector4(value, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Vector3 value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec4</c> uniform.</summary>
-    public void Set(string name, Vector4 value) => Put(name, ShaderUniformDataType.Vec4, value);
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Vector4 value) => Uniforms.Set(name, value);
 
     /// <summary>Sets a <c>vec4</c> uniform to a color, each channel 0..1.</summary>
-    public void Set(string name, Color value) => Set(name, new Vector4(value.R, value.G, value.B, value.A) / 255f);
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Color value) => Uniforms.Set(name, value);
 
     /// <summary>Sets an <c>int</c> uniform.</summary>
-    public void Set(string name, int value) => Put(name, ShaderUniformDataType.Int, new Vector4(value, 0, 0, 0));
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, int value) => Uniforms.Set(name, value);
 
-    private void Put(string name, ShaderUniformDataType type, Vector4 value)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        for (var i = 0; i < _count; i++)
-        {
-            if (!string.Equals(_params[i].Name, name, StringComparison.Ordinal)) continue;
-            _params[i].Type = type;
-            _params[i].Value = value;
-            return;
-        }
-        if (_count == _params.Length) Array.Resize(ref _params, _count * 2);
-        _params[_count++] = new Param { Name = name, Type = type, Value = value, Location = -2 };
-    }
-
-    /// <summary>Uploads the uniforms to the compiled shader (looking locations up after a load or reload).</summary>
-    internal unsafe void Apply(RlShader native, Vector2 resolution, float time)
-    {
-        if (_locationsFor != native.Id)
-        {
-            _locationsFor = native.Id;
-            _locResolution = Raylib.GetShaderLocation(native, "resolution");
-            _locTime = Raylib.GetShaderLocation(native, "time");
-            for (var i = 0; i < _count; i++) _params[i].Location = -2;
-        }
-        if (_locResolution >= 0) Raylib.SetShaderValue(native, _locResolution, &resolution, ShaderUniformDataType.Vec2);
-        if (_locTime >= 0) Raylib.SetShaderValue(native, _locTime, &time, ShaderUniformDataType.Float);
-        for (var i = 0; i < _count; i++)
-        {
-            ref var p = ref _params[i];
-            if (p.Location == -2) p.Location = Raylib.GetShaderLocation(native, p.Name);
-            if (p.Location < 0) continue;
-            if (p.Type == ShaderUniformDataType.Int)
-            {
-                var v = (int)p.Value.X;
-                Raylib.SetShaderValue(native, p.Location, &v, ShaderUniformDataType.Int);
-            }
-            else
-            {
-                var v = p.Value;
-                Raylib.SetShaderValue(native, p.Location, &v, p.Type);
-            }
-        }
-    }
+    /// <summary>Sets a <c>sampler2D</c> uniform (a missing or loading texture binds the magenta checker).</summary>
+    /// <exception cref="InvalidOperationException">All 4 slots hold other names.</exception>
+    public void Set(string name, Texture value) => Uniforms.Set(name, value);
 }
 
 /// <summary>How <see cref="ToneMapping"/> maps HDR color into the displayable 0..1 range.</summary>
@@ -455,7 +409,7 @@ public struct ColorGrading
 /// effect on, the camera's viewport becomes opaque: it starts from the scene's clear color when the camera has no
 /// <see cref="Camera3D.ClearColor"/>, instead of showing cameras drawn before it.</para>
 /// <para>Create it with <c>new PostProcess()</c> (everything off but ready to enable) or an object initializer.
-/// <see cref="Effects"/> isn't saved in scenes; set it in code.</para>
+/// Everything is saved in scenes, <see cref="Effects"/> included (each effect's shader path and uniform values).</para>
 /// </remarks>
 public struct PostProcess : IComponent
 {
@@ -471,8 +425,7 @@ public struct PostProcess : IComponent
     /// <summary>Contrast, saturation, brightness, tint and vignette.</summary>
     public ColorGrading ColorGrading;
 
-    /// <summary>User shader passes, run in order after the built-in ones. Null or empty for none. Not saved in scenes.</summary>
-    [Scenes.Transient]
+    /// <summary>User shader passes, run in order after the built-in ones. Null or empty for none.</summary>
     public PostEffect[]? Effects;
 
     /// <summary>Creates enabled post-processing with every effect off and neutral settings.</summary>
@@ -489,8 +442,18 @@ public struct PostProcess : IComponent
 /// Runs a camera's <see cref="PostProcess"/> stack: owns the built-in pass shaders and a small pool of HDR buffers keyed
 /// by size (reused across cameras and frames; buffers unused for a few seconds are freed).
 /// </summary>
-internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
+internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, Time time)
 {
+    // Uniform locations by (program, name): looked up once, so applying effects allocates nothing per frame.
+    private readonly Dictionary<(uint Program, string Name), int> _locations = new();
+
+    /// <summary>Forgets a freed program's uniform locations.</summary>
+    public void Forget(uint program)
+    {
+        foreach (var key in _locations.Keys)
+            if (key.Program == program) _locations.Remove(key);
+    }
+
     private const int MaxMips = 6;
     private const int EvictAfterFrames = 300;
 
@@ -573,8 +536,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
     {
         if (effects == null) return 0;
         var n = 0;
-        foreach (var e in effects)
-            if (e is { Enabled: true } && shaders.TryGetNative(e.Shader.Id, out _)) n++;
+        foreach (ref readonly var e in effects.AsSpan())
+            if (e.Enabled && shaders.TryGetNative(e.Shader.Id, out _)) n++;
         return n;
     }
 
@@ -643,12 +606,12 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
         var source = b.Ping;
         var spare = b.Pong;
         var done = 0;
-        foreach (var e in p.Effects!)
+        foreach (ref readonly var e in p.Effects.AsSpan())
         {
-            if (e is not { Enabled: true } || !shaders.TryGetNative(e.Shader.Id, out var native)) continue;
+            if (!e.Enabled || !shaders.TryGetNative(e.Shader.Id, out var native)) continue;
             done++;
             Raylib.BeginShaderMode(native);
-            e.Apply(native, new Vector2(b.Width, b.Height), (float)time.Elapsed);
+            Apply(native, e.Uniforms, new Vector2(b.Width, b.Height), (float)time.Elapsed);
             if (done == effects)
             {
                 ToOutput(source.Texture, src, output, outputTarget, view, default);
@@ -658,6 +621,48 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Time time)
             Pass(source.Texture, spare, default);
             Raylib.EndShaderMode();
             (source, spare) = (spare, source);
+        }
+    }
+
+    private int Location(RlShader native, string name)
+    {
+        if (_locations.TryGetValue((native.Id, name), out var location)) return location;
+        location = Raylib.GetShaderLocation(native, name);
+        _locations[(native.Id, name)] = location;
+        return location;
+    }
+
+    /// <summary>Uploads an effect's uniforms plus <c>resolution</c> and <c>time</c> to its program (bound with BeginShaderMode).</summary>
+    private void Apply(RlShader native, in MaterialUniforms uniforms, Vector2 resolution, float seconds)
+    {
+        var loc = Location(native, "resolution");
+        if (loc >= 0) Raylib.SetShaderValue(native, loc, &resolution, ShaderUniformDataType.Vec2);
+        loc = Location(native, "time");
+        if (loc >= 0) Raylib.SetShaderValue(native, loc, &seconds, ShaderUniformDataType.Float);
+        for (var i = 0; i < MaterialUniforms.Capacity; i++)
+        {
+            var u = uniforms[i];
+            if (string.IsNullOrEmpty(u.Name) || u.Kind == MaterialUniformKind.None) continue;
+            loc = Location(native, u.Name);
+            if (loc < 0) continue;
+            var v = u.Value;
+            switch (u.Kind)
+            {
+                case MaterialUniformKind.Float: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Float); break;
+                case MaterialUniformKind.Vec2: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Vec2); break;
+                case MaterialUniformKind.Vec3: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Vec3); break;
+                case MaterialUniformKind.Vec4: Raylib.SetShaderValue(native, loc, &v, ShaderUniformDataType.Vec4); break;
+                case MaterialUniformKind.Int:
+                {
+                    var n = (int)v.X;
+                    Raylib.SetShaderValue(native, loc, &n, ShaderUniformDataType.Int);
+                    break;
+                }
+                case MaterialUniformKind.Texture:
+                    var texture = textures.Resolve(u.Texture.Id);
+                    if (texture.Id != 0) Raylib.SetShaderValueTexture(native, loc, texture); // bound to a free unit at the draw
+                    break;
+            }
         }
     }
 
