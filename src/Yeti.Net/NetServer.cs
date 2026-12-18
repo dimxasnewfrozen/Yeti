@@ -278,7 +278,8 @@ public sealed class NetServer : NetEndpoint
     /// <summary>
     /// Host mode: queues a message from the local player to the server, what <see cref="NetClient.Send{T}"/> is on a
     /// client. It arrives in next frame's <see cref="NetEndpoint.Received{T}"/>, sent by <see cref="LocalConnection"/>,
-    /// and is always delivered, in order. Returns false, sending nothing, without a connected local player.
+    /// and is always delivered, in order, unless the local player disconnects first (then, as with a remote client, its
+    /// undelivered messages are dropped). Returns false, sending nothing, without a connected local player.
     /// </summary>
     /// <exception cref="InvalidOperationException"><typeparamref name="T"/> isn't registered, or the message is larger
     /// than <see cref="NetServerConfig.MaxReliableMessageBytes"/>.</exception>
@@ -510,6 +511,8 @@ public sealed class NetServer : NetEndpoint
             SendPacket(_net, client.Peer, client.Seal, SendBuffer.Span, delivery, _config.MaxReliableMessageBytes);
             return;
         }
+        if (delivery > Delivery.ReliableUnordered)
+            throw new ArgumentOutOfRangeException(nameof(delivery), delivery, "Not a Delivery value."); // as for remote clients
         CheckLocalSize();
         if (BinaryPrimitives.ReadUInt16LittleEndian(SendBuffer.Span) >= Wire.FirstUserId) Queue(_toLocal); // engine messages don't apply
     }
@@ -788,6 +791,9 @@ public sealed class NetServer : NetEndpoint
         if (client.IsLocal)
         {
             _local = null;
+            // Undelivered messages belong to this connection: a later local player (a new connection) must not get them.
+            _fromLocal.Reset();
+            _toLocal.Reset();
             foreach (var t in InputTypes) t.SetLocal(ConnectionId.None);
         }
         else
