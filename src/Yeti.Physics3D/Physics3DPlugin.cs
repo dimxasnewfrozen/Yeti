@@ -35,6 +35,11 @@ namespace Yeti.Physics3D;
 /// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
 /// </para>
 /// <para>
+/// <b>M18:</b> also adds <see cref="Ragdolls"/> (and the shared <see cref="Animation.SkeletonPoses"/>), and moves character
+/// controllers whose <see cref="Animation.RootMotion"/> is in <see cref="Animation.RootMotionMode.Controller"/> mode, once
+/// per fixed step at <see cref="SystemOrder.Default"/>.
+/// </para>
+/// <para>
 /// The backend is pure C# (no native libraries), so it runs anywhere .NET runs, including headless Linux servers.
 /// </para>
 /// </remarks>
@@ -94,6 +99,11 @@ public sealed class Physics3DPlugin : IPlugin
             physics.ConfigureAssets(assets);
         }
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
+        // M18: ragdolls (bodies driving skeleton poses through SkeletonPoses) and root motion moving character controllers.
+        var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
+        var ragdolls = app.Resources.Insert(new Ragdolls(app.World, physics, poses) { Log = app.CreateLogger<Ragdolls>() });
+        app.AddSystem(Phase.FixedUpdate, new RagdollSystem(ragdolls), SystemOrder.Physics + 10);
+        app.AddSystem(Phase.FixedUpdate, new RootMotionControllerSystem(physics), SystemOrder.Default);
         if (app.Resources.TryGet<AssetServer>(out var scatterAssets)) // M18: colliders for scattered instances near a ScatterFocus
             app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets), SystemOrder.BeforePhysics);
         app.WorldRestored += _ =>

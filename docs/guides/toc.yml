@@ -30,6 +30,8 @@
     href: animation.md
   - name: Physics
     href: physics.md
+  - name: Combat and interaction
+    href: combat-and-interaction.md
   - name: Navigation
     href: navigation.md
   - name: Terrain

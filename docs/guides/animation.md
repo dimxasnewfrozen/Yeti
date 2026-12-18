@@ -5,7 +5,7 @@ Yeti animates two kinds of things:
 - **3D models** with skeletons: glTF clips played by an `Animator`, crossfaded, skinned on the GPU, with bones you can attach things to.
 - **2D sprites**: frame-by-frame clips played by a `SpriteAnimator`.
 
-For characters, an **animation graph** (state machines, blend trees, layers) chooses and blends the clips from parameters your gameplay sets, and **IK** bends limbs and heads towards targets after the pose.
+For characters, an **animation graph** (state machines, blend trees, layers) chooses and blends the clips from parameters your gameplay sets, and **IK** bends limbs and heads towards targets after the pose. Clips can also **move the character** (root motion), play on **other humanoid rigs** (retargeting), and hand the skeleton to physics as a **ragdoll**.
 
 Both kinds of clip can fire **named events** (a footstep, a hit frame, a sound cue) that systems and scripts react to.
 
@@ -428,6 +428,149 @@ IK runs in `PostUpdate`, after transform propagation, and works in render space:
 
 IK always starts from the animated pose. When a pose isn't sampled again in a frame (a paused clip, an unknown clip name, a graph that hasn't loaded), last frame's IK is undone before this frame's runs, so goals never stack up past their `Weight` or `MaxAngle`. Non-finite targets, poles and limits are ignored.
 
+## Root motion
+
+Some clips move the character themselves: a lunge, a roll, a turn on the spot. **Root motion** takes that travel out of the pose (the model plays in place) and hands it to gameplay, which moves the entity. Add a `RootMotion` component (`Yeti.Animation`, in Core) next to the `Animator`:
+
+```csharp
+using Yeti.Animation;
+
+var hero = a.World.CreateEntity(
+    new Transform3D(new Vector3(0, 0, 2)),
+    new ModelRenderer(robot),
+    new Animator(clips, "Robot_Walking"),
+    new RootMotion { Bone = "Body", Mode = RootMotionMode.Transform });
+```
+
+| `RootMotion` field | Default | What |
+|---|---|---|
+| `Bone` | the first root bone | The bone that carries the motion (often the hips). |
+| `Mode` | `Expose` | `Expose` only accumulates it; `Transform` moves the `Transform3D`; `Controller` moves a `CharacterController3D`. |
+| `ExtractYaw` | true | Turning about +Y becomes the entity's turn; the pose keeps its starting heading. |
+| `ExtractVertical` | false | Vertical travel too. Off, the pose keeps it (jumps, crouches). |
+| `ControllerVelocity` | 0 | `Controller` mode: a velocity added to each step's move, for gravity, which root motion doesn't give. |
+| `PendingPosition`, `PendingYaw` | | What has accumulated and not been consumed yet, in the entity's own space. Not saved. |
+
+- **Plain clips** always extract when the component is there. In an **animation graph**, only states with `"RootMotion": true` do, and only the base layer's motion moves the entity (other layers' root-motion states still play in place).
+- **Blending:** crossfades and blend trees blend the motion with the same weights as the pose, so a half-walk, half-run tree moves at the average speed, and a fade into an in-place state slows the character smoothly.
+- **Retargeted clips** (below) work too, when `Bone` is the target's hips: the travel is scaled by hip height.
+- `Animators.TryGetRootMotion(entity, out position, out yaw)` gives this frame's motion, for debugging or your own use.
+
+**Timing.** Animation samples in `Update`, but gameplay moves in `FixedUpdate`. Each frame's motion is added to `PendingPosition`/`PendingYaw`, and the first fixed step after it consumes all of it: `Transform` mode at `BeforePhysics`, `Controller` mode at the default order (after physics, like any character system). So the distance and the turn are exactly what the clips travel at any frame rate, the entity trails the pose by at most a frame, and a frame without a fixed step carries its motion to the next one.
+
+In `Expose` mode, your own fixed system takes the motion and decides:
+
+```csharp
+/// <summary>Moves characters by their root motion, but only while they are attacking.</summary>
+sealed class LungeSystem : QuerySystem<RootMotion, Transform3D>
+{
+    protected override void OnUpdate()
+    {
+        foreach (var chunk in Query.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                if (!chunk.Span1[i].Consume(out var move, out var turn)) continue;
+                ref var t = ref chunk.Span2[i];
+                t.Position += RootMotion.ToWorld(t, move, turn, out var rotation);
+                t.Rotation = rotation;
+            }
+    }
+}
+```
+
+With a character controller, use `Controller` mode and set `ControllerVelocity` from your gravity each step; the engine calls `PhysicsWorld3D.Move` once per step with the motion plus that velocity, so the controller still slides, steps and rides platforms. Don't call `Move` yourself for those entities.
+
+**Multiplayer:** root motion comes from client-side animation, and servers don't animate. For authoritative movement, drive the character from gameplay code (speeds, curves, `AnimationTiming` data) and keep root motion for presentation or single-player games.
+
+## Retargeting between humanoid rigs
+
+Clips authored on one humanoid rig (a Mixamo skeleton, a mocap set) can play on another model. Describe both skeletons with a **`HumanoidRig`** data asset (`<name>.humanoid.data.json`) that maps their bone names to the standard humanoid bones:
+
+```json
+{
+  "type": "yeti.humanoid-rig",
+  "version": 1,
+  "data": {
+    "Bones": [
+      { "Bone": "Hips", "Name": "mixamorig:Hips" }, { "Bone": "Spine", "Name": "mixamorig:Spine" },
+      { "Bone": "Chest", "Name": "mixamorig:Spine2" }, { "Bone": "Neck", "Name": "mixamorig:Neck" },
+      { "Bone": "Head", "Name": "mixamorig:Head" },
+      { "Bone": "LeftUpperArm", "Name": "mixamorig:LeftArm" }, { "Bone": "LeftLowerArm", "Name": "mixamorig:LeftForeArm" },
+      { "Bone": "LeftHand", "Name": "mixamorig:LeftHand" }
+    ]
+  }
+}
+```
+
+Then put an `AnimationRetarget` next to the `Animator`, naming the model the clips were made for (only its skeleton is used; it needn't be drawn) and the two maps:
+
+```csharp
+var data = a.Resources.Get<DataAssets>();
+var source = models.Load("mocap.glb");              // the rig the clips were authored on
+var mocap = models.LoadAnimations("mocap.glb");
+a.World.CreateEntity(
+    new Transform3D(new Vector3(3, 0, 2)),
+    new ModelRenderer(robot),
+    new Animator(mocap, "Run"),
+    new AnimationRetarget(source, data.Load<HumanoidRig>("mocap.humanoid.data.json"), data.Load<HumanoidRig>("robot.humanoid.data.json")));
+```
+
+How it works:
+
+- Each mapped bone takes the source bone's rotation change from its bind pose (in model space) and applies it to its own bind pose, after first turning that to point where the source's rest pose points. So an A-pose model plays T-pose clips, and bones whose local axes differ between the rigs still move the same way.
+- Bone lengths stay the target's. The hips' travel is scaled by the ratio of the hip heights, so a short character takes short steps.
+- Unmapped bones (fingers, twist bones, an extra root) keep their bind pose relative to their parent.
+- Both models must face the same way (+Z for glTF) with +Y up.
+- A plan is built once per (clip set, rig pair) and shared by every entity using it. Plain clips, graphs, layers, blend trees, events and root motion all work, on both skinning paths. Mapping problems (a name the model lacks, no hips) are logged once.
+
+## Ragdolls
+
+`Ragdolls` (in `Yeti.Physics3D`, so your client references it) turns an animated character into physics bodies and back. Activate it from a fixed system, for example when a character dies or is blown away:
+
+```csharp
+using Yeti.Physics3D;
+
+var ragdolls = app.Resources.Get<Ragdolls>();
+// A shot at the chest: the nearest body takes the impulse.
+ragdolls.Activate(enemy, impulse: shotDirection * 150f, point: chest, profile: profile, blendIn: 0.05f);
+```
+
+- **Bodies and joints:** each chosen bone gets a capsule (or box or sphere) from its head to its tail, placed exactly where the bone is drawn now, and a `Joint3D` to its parent's body: swing-twist (a cone and a twist range) or a hinge, with limits centred on the current pose. The whole ragdoll weighs `TotalMass`, shared by volume. Its bodies don't collide with each other (they share a `Collider3D.Group`) unless `SelfCollision` is set.
+- **Drawing:** the skinned model follows the bodies where they are drawn (interpolated), on both skinning paths. Bones without bodies keep their animated pose relative to their parent, so hands and fingers ride on the forearms. `blendIn` fades from the animation to the bodies.
+- **Profiles:** a `RagdollProfile` (data asset `<name>.ragdoll.data.json`, or built in code) lists the bones, their shapes, joints and limits. Without one, every bone at least `MinBoneLength` long gets a capsule and a swing-twist joint. Rigs that hang the feet off the root (IK-target rigs, like the Sandbox robot) name the shin with `Parent`.
+- **Your controller:** leave the character controller's category out of the profile's `Mask`, or remove the controller while ragdolled, or the two push each other. `FollowRoot` (on by default) moves the character's transform with the root body, so culling and attachments follow.
+
+**Getting up** is your game's choice. `TryGetInfo` says where the hips lie, whether the character is face up, and where its head points. `Deactivate` removes the bodies and fades the model back to its animation over `blendOut` seconds from the last ragdoll pose, optionally moving the character first:
+
+```csharp
+if (ragdolls.TryGetInfo(enemy, out var info) && info.RootVelocity.Length() < 0.1f)
+{
+    var facing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-info.HeadDirection.X, -info.HeadDirection.Z));
+    ragdolls.Deactivate(enemy, blendOut: 0.5f, position: new Vector3(info.RootPosition.X, 0, info.RootPosition.Z), rotation: facing);
+    animators.PlayState(enemy, info.FaceUp ? "GetUpFromBack" : "GetUpFromFront", crossFade: 0f);
+}
+```
+
+**Servers** can simulate ragdolls (the bodies are ordinary headless physics) or skip them. Without animation there is no pose to read, so pass the skeleton and the bones' world matrices yourself: `Activate(entity, skeleton, boneWorld, ...)` with a `SkeletonDefinition`. The skeleton bridge behind all this, `SkeletonPoses` (Core), is open to your own code as well: `Source` reads skeletons and poses, and `Drive` hands bones to any entities you move.
+
+## Hit reactions
+
+A flinch is an **additive** layer that plays a short clip once on top of whatever the character is doing. Give the layer an empty entry state (it adds nothing) and the reaction clips:
+
+```json
+{ "Name": "Hit", "Blend": "Additive", "Entry": "None", "MaskRoots": [ "Torso" ],
+  "States": [ { "Name": "None" }, { "Name": "Flinch", "Clip": "Robot_No", "Loop": false } ] }
+```
+
+Then play it with `Animators.PlayOneShot`, which restarts the state and gives the layer a weight envelope: up over `fadeIn`, held, down over the last `fadeOut` seconds of the clip, then 0 until the next one-shot:
+
+```csharp
+// In the client, when a hit lands on this character.
+animators.PlayOneShot(victim, "Flinch", animators.FindLayer(victim, "Hit"), fadeIn: 0.05f, fadeOut: 0.15f);
+```
+
+Calling it again during a flinch restarts it. An additive clip adds its motion relative to its first keyframe, so author the flinch to start from rest. `PlayState` on the layer gives it back its own `Weight`/`WeightParameter`. For which hits cause a flinch, see [Combat and interaction](combat-and-interaction.md).
+
 ## In the Sandbox3D sample
 
 The hero and the walking robots in `samples/Sandbox3D.*` put this together:
@@ -439,10 +582,12 @@ The hero and the walking robots in `samples/Sandbox3D.*` put this together:
 - **IK** (`Sandbox3D.Client/Characters.cs`): a `LookAtIK` on `Head` with `ChainLength` 2 follows the nearest ball, eased so the head doesn't snap. Two foot goals use `MidBone`/`RootBone` and `PlaceOnGround`, with `Animators.Raycast` calling `PhysicsWorld3D.Raycast`. Their weight drops to 0 in the air.
 - **Footsteps** still fire through the graph: the walk and run clips' events come from the blend tree's heaviest clip, and each one kicks up dust.
 - `Sandbox3D.Client --hero` runs a scripted course and logs each layer's state, the parameters and the foot heights.
+- `Sandbox3D.Client --ragdoll` (`Ragdoll.cs`) shoots the hero from the camera into a ragdoll (F, or by script every few seconds) and gets it up again where it fell. Its `RagdollProfile` names the robot's bones; its feet hang from the shins.
 
 ## What's not there yet
 
-- No root motion.
+- Retargeting is per-bone rotation: no full-body IK retargeting (feet sliding when proportions differ a lot), and no finger map.
+- No powered (active) ragdolls: bodies don't try to hold the animated pose.
 - IK has no hip adjustment for uneven ground (the hips don't lower to let a foot reach a lower step), no full-body solver, and no rotation targets for hands.
 - No morph targets (blend shapes).
 - Sprite clips are made in code; there is no sprite-clip asset or editor.
@@ -451,4 +596,5 @@ The hero and the walking robots in `samples/Sandbox3D.*` put this together:
 
 - [Rendering and shadows](rendering-and-shadows.md): custom vertex shaders and `yetiDeform`.
 - [Scripts and data assets](scripts-and-data-assets.md#events-collisions-triggers-and-your-own): script events.
-- API: [Animator](xref:Yeti.Graphics.Animator), [Animators](xref:Yeti.Graphics.Animators), [AnimationGraph](xref:Yeti.Graphics.AnimationGraph), [AnimationGraphPlayer](xref:Yeti.Graphics.AnimationGraphPlayer), [AnimationParameters](xref:Yeti.Animation.AnimationParameters), [TwoBoneIK](xref:Yeti.Graphics.TwoBoneIK), [LookAtIK](xref:Yeti.Graphics.LookAtIK), [AnimationEvent](xref:Yeti.Graphics.AnimationEvent), [AnimationEventTable](xref:Yeti.Graphics.AnimationEventTable), [SkinningMode](xref:Yeti.Graphics.SkinningMode), [SpriteAnimations](xref:Yeti.Graphics.SpriteAnimations), [SpriteClip](xref:Yeti.Graphics.SpriteClip).
+- [Combat and interaction](combat-and-interaction.md): hitboxes toggled by animation events, and server timing.
+- API: [Animator](xref:Yeti.Graphics.Animator), [Animators](xref:Yeti.Graphics.Animators), [AnimationGraph](xref:Yeti.Graphics.AnimationGraph), [AnimationGraphPlayer](xref:Yeti.Graphics.AnimationGraphPlayer), [AnimationParameters](xref:Yeti.Animation.AnimationParameters), [TwoBoneIK](xref:Yeti.Graphics.TwoBoneIK), [LookAtIK](xref:Yeti.Graphics.LookAtIK), [AnimationEvent](xref:Yeti.Graphics.AnimationEvent), [AnimationEventTable](xref:Yeti.Animation.AnimationEventTable), [SkinningMode](xref:Yeti.Graphics.SkinningMode), [SpriteAnimations](xref:Yeti.Graphics.SpriteAnimations), [SpriteClip](xref:Yeti.Graphics.SpriteClip), [RootMotion](xref:Yeti.Animation.RootMotion), [HumanoidRig](xref:Yeti.Graphics.HumanoidRig), [AnimationRetarget](xref:Yeti.Graphics.AnimationRetarget), [Ragdolls](xref:Yeti.Physics3D.Ragdolls), [RagdollProfile](xref:Yeti.Physics3D.RagdollProfile), [SkeletonPoses](xref:Yeti.Animation.SkeletonPoses).

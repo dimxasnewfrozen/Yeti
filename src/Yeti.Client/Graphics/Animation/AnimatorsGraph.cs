@@ -87,6 +87,23 @@ public sealed partial class Animators : IGraphEventSink
         return true;
     }
 
+    /// <summary>
+    /// Plays <paramref name="state"/> once on graph layer <paramref name="layer"/>, from its start, with the layer's weight
+    /// following an envelope: up over <paramref name="fadeIn"/> seconds, held, and down over the last
+    /// <paramref name="fadeOut"/> seconds of one pass, then 0 until the next one-shot (or <see cref="PlayState"/>, which
+    /// gives the layer back its own weight). Calling it again restarts it. Meant for hit reactions on an
+    /// <see cref="AnimationLayerBlend.Additive"/> layer (a flinch on top of whatever plays). False without a running
+    /// graph, such a layer or such a state.
+    /// </summary>
+    public bool PlayOneShot(Entity entity, string state, int layer, float fadeIn = 0.05f, float fadeOut = 0.15f)
+    {
+        if (!TryGetGraph(entity, out var graph) || (uint)layer >= (uint)graph.Layers.Length) return false;
+        var index = graph.Plan!.Layers[layer].FindState(state);
+        if (index < 0) return false;
+        GraphRunner.PlayOneShot(graph, layer, index, fadeIn, fadeOut);
+        return true;
+    }
+
     private bool TryGetGraph(Entity entity, out GraphState graph)
     {
         graph = null!;
@@ -135,7 +152,8 @@ public sealed partial class Animators : IGraphEventSink
         _graphEntity = entity;
         _graphAnimations = animationsId;
         _budget = _maxEvents;
-        _runner.Step(state, parameters, dt, this);
+        if (instance.Setup is { } setup) setup.HasDelta = false;
+        _runner.Step(state, parameters, dt, this, instance.Setup);
         return state;
     }
 
@@ -143,7 +161,7 @@ public sealed partial class Animators : IGraphEventSink
     internal void PoseGraph(SkinInstance instance, GraphState state, in AnimationParameters parameters)
     {
         if (instance.Pose.Length == 0) return;
-        _runner.Pose(state, parameters, new GraphRunner.Skeleton(instance.Parents, instance.Bind, instance.Partners ?? []), instance.Pose);
+        _runner.Pose(state, parameters, new GraphRunner.Skeleton(instance.Parents, instance.Bind, instance.Partners ?? [], instance.Setup), instance.Pose);
         instance.Dirty = true;
         instance.Repose = false;
         instance.IKFrame = 0; // freshly posed: no IK on it
@@ -164,8 +182,9 @@ public sealed partial class Animators : IGraphEventSink
     {
         if (plan.UsesMirror && instance.Partners == null) instance.Partners = PoseMath.MirrorPartners(instance.BoneNames);
         state.Build(plan, instance.BoneNames, instance.Parents, bone => WarnOnce($"An animation graph layer mask names bone '{bone}', which the model doesn't have."));
+        var expected = instance.Setup?.Retarget?.SourceBones ?? instance.BoneNames.Length;
         for (var i = 0; i < clips.Count && i < clips.BoneCounts.Length; i++)
-            if (clips.BoneCounts[i] != instance.BoneNames.Length)
+            if (clips.BoneCounts[i] != expected)
             {
                 WarnOnce($"Animation clip '{clips.Names[i]}' has {clips.BoneCounts[i]} bones but the model has {instance.BoneNames.Length}; graph states playing it show the bind pose.");
                 break;

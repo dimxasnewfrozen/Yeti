@@ -609,6 +609,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
             Serial = serial != 0 ? serial : ++_lastSerial,
             Category = col.Category,
             Mask = col.Mask,
+            Group = col.Group,
             Friction = col.Friction,
             Restitution = col.Restitution,
             IsTrigger = col.IsTrigger,

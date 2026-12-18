@@ -16,6 +16,8 @@ public sealed class AssetsPlugin : IPlugin
         if (!server.HasLoader<Terrains.TerrainData>()) server.Register(new Terrains.TerrainLoader());
         app.Resources.GetOrInsert(() => new Terrains.TerrainQueries(app.World, server));
         if (!server.TryGetLoader<Scatter.ScatterData>(out _)) server.Register(new Scatter.ScatterDataLoader()); // M18: .scatter files (headless)
+        // M18: clip lengths and events of .gltf/.glb files without animating them (servers' attack windows), headless.
+        if (!server.HasLoader<Animation.AnimationTiming>()) server.Register(new Animation.AnimationTimingLoader(app.CreateLogger<Animation.AnimationTiming>()));
         app.AddSystem(Phase.First, new AssetUpdateSystem(server), SystemOrder.Engine);
         app.OnShutdown(_ => server.Dispose());
     }
