@@ -9,7 +9,7 @@ BenchmarkDotNet benchmarks for engine hot paths, in `Yeti.Benchmarks`. They are 
 | `InputBenchmarks` | One `PreUpdate` evaluating 64 input actions with 3 bindings each |
 | `PhysicsFollowBenchmarks` | One 2D physics `FixedUpdate` with 1,000 static boxes: unparented, parented to 100 resting kinematic bodies, or to 100 moving ones (each step re-pushes every child through `FollowParents`/`ParentMoved`) |
 
-Each benchmark builds its scene and runs one frame in `[GlobalSetup]`, then calls a single phase directly through `app.GetPhase(phase).Update(tick)`, so only steady-state work is measured. All use `[MemoryDiagnoser]`: **steady state must allocate 0 B**, and any non-zero `Allocated` value is a bug to report.
+Each benchmark builds its scene and runs one frame in `[GlobalSetup]`, then calls a single phase directly through `app.GetPhase(phase).Update(tick)`, so only steady-state work is measured. All use `[MemoryDiagnoser]`: **steady state must allocate 0 B**, and any non-zero `Allocated` value is a bug to report. The one known exception is Box2D.NET's own ~350 B per 2D world step (D-052), which shows up in the Physics2D benchmarks.
 
 ## Running
 
