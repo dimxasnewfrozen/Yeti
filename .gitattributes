@@ -3,3 +3,4 @@
 *.ttf binary
 *.cmd text eol=crlf
 *.navmesh binary
+*.terrain binary
