@@ -225,9 +225,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         public int Mesh;
         public Material Material;
         public bool ReceiveShadows;
+        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone).</summary>
+        public byte Fade;
     }
 
     private Meshes _meshes = null!;
+    private CameraOccluders? _occluders;
     private Textures _textures = null!;
     private LitShader _shader = null!;
     private Query<RenderMatrix, MeshRenderer> _plain = null!;
@@ -239,6 +242,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         _meshes = app.Resources.Get<Meshes>();
         _textures = app.Resources.Get<Textures>();
         _shader = shader;
+        app.Resources.TryGet(out _occluders);
         _plain = app.World.Query<RenderMatrix, MeshRenderer>().Without<DrawOrder>().Without<LodGroup>(); // LodGroup: LodRendererKind
         _ordered = app.World.Query<RenderMatrix, MeshRenderer, DrawOrder>().Without<LodGroup>();
     }
@@ -248,27 +252,30 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         ClearPayload();
         foreach (var chunk in _plain.Chunks)
         {
-            var ms = chunk.Span1; var rs = chunk.Span2;
+            var ms = chunk.Span1; var rs = chunk.Span2; var ids = chunk.Entities.Ids;
             for (var i = 0; i < ms.Length; i++)
-                Add(queue, ms[i].Value, rs[i], 0);
+                Add(queue, ms[i].Value, rs[i], 0, ids[i]);
         }
         foreach (var chunk in _ordered.Chunks)
         {
-            var ms = chunk.Span1; var rs = chunk.Span2; var os = chunk.Span3;
+            var ms = chunk.Span1; var rs = chunk.Span2; var os = chunk.Span3; var ids = chunk.Entities.Ids;
             for (var i = 0; i < ms.Length; i++)
-                Add(queue, ms[i].Value, rs[i], os[i].Layer);
+                Add(queue, ms[i].Value, rs[i], os[i].Layer, ids[i]);
         }
     }
 
-    private void Add(RenderQueue3D queue, in Matrix4x4 m, in MeshRenderer r, int layer)
+    private void Add(RenderQueue3D queue, in Matrix4x4 m, in MeshRenderer r, int layer, int entity)
     {
         if (r.Material.Albedo.A == 0 || !_meshes.TryGet(r.Mesh.Id, out _, out var bounds)) return;
-        var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows });
+        var castShadows = true;
+        var fade = _occluders?.FadeOf(entity, out castShadows) ?? 0;
+        var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows, Fade = fade });
+        // M18 phase B: the occluder fade in the low bits, so faded renderers sort (and batch) apart from the rest.
         var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
                     | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
-                    | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16);
+                    | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16) | ((ulong)fade << 8);
         queue.Add(Id, payload, layer, batch, r.Material.IsTransparent,
-            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows);
+            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows && castShadows);
     }
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
@@ -288,6 +295,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
             program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows, p.Material.AlphaCutoff);
+            if (p.Fade != 0) program.SetOccluderFade(p.Fade / 255f); // the whole batch has the same fade (SameBatch)
             var twoSided = p.Material.TwoSided;
             if (twoSided) Renderer3D.SetTwoSided(true);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
@@ -311,6 +319,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 stats.MeshDraws += end - i;
             }
             if (twoSided) Renderer3D.SetTwoSided(false);
+            if (p.Fade != 0) program.SetOccluderFade(0f);
             i = end;
         }
     }
@@ -396,7 +405,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         if (a.Material.AlphaCutoff > 0 && (a.Material.Texture.Id != b.Material.Texture.Id || a.Material.Albedo.A != b.Material.Albedo.A))
             return false; // the cutout depth pass reads the texture and the albedo alpha
         return depth || (a.Material.Texture.Id == b.Material.Texture.Id && a.Material.Emissive.Equals(b.Material.Emissive)
-                         && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows);
+                         && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows && a.Fade == b.Fade);
     }
 }
 
@@ -414,10 +423,13 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         public MaterialUniforms Uniforms;
         public float Cutoff;
         public bool TwoSided;
+        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone).</summary>
+        public byte Fade;
     }
 
     private Models _models = null!;
     private LitShader _shader = null!;
+    private CameraOccluders? _occluders;
     private Query<RenderMatrix, ModelRenderer> _plain = null!;
     private Query<RenderMatrix, ModelRenderer, DrawOrder> _ordered = null!;
 
@@ -428,6 +440,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     {
         _models = app.Resources.Get<Models>();
         _shader = shader;
+        app.Resources.TryGet(out _occluders);
         _plain = app.World.Query<RenderMatrix, ModelRenderer>().Without<DrawOrder>().Without<LodGroup>(); // LodGroup: LodRendererKind
         _ordered = app.World.Query<RenderMatrix, ModelRenderer, DrawOrder>().Without<LodGroup>();
         if (!SkipAnimated) return;
@@ -440,31 +453,33 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         ClearPayload();
         foreach (var chunk in _plain.Chunks)
         {
-            var ms = chunk.Span1; var rs = chunk.Span2;
+            var ms = chunk.Span1; var rs = chunk.Span2; var ids = chunk.Entities.Ids;
             for (var i = 0; i < ms.Length; i++)
-                Add(queue, ms[i].Value, rs[i], 0);
+                Add(queue, ms[i].Value, rs[i], 0, ids[i]);
         }
         foreach (var chunk in _ordered.Chunks)
         {
-            var ms = chunk.Span1; var rs = chunk.Span2; var os = chunk.Span3;
+            var ms = chunk.Span1; var rs = chunk.Span2; var os = chunk.Span3; var ids = chunk.Entities.Ids;
             for (var i = 0; i < ms.Length; i++)
-                Add(queue, ms[i].Value, rs[i], os[i].Layer);
+                Add(queue, ms[i].Value, rs[i], os[i].Layer, ids[i]);
         }
     }
 
-    private void Add(RenderQueue3D queue, in Matrix4x4 m, in ModelRenderer r, int layer)
+    private void Add(RenderQueue3D queue, in Matrix4x4 m, in ModelRenderer r, int layer, int entity)
     {
         var id = r.Model.Id;
         if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;
         var bounds = model.Bounds;
+        var castShadows = true;
+        var fade = _occluders?.FadeOf(entity, out castShadows) ?? 0;
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
-            Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided,
+            Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided, Fade = fade,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)id & 0xFFFFF) << 16), r.Tint.A < 255,
-            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows);
+            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows && castShadows);
     }
 
     public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
@@ -474,7 +489,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
-                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
+                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: p.Fade / 255f);
         }
     }
 
@@ -489,7 +504,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// </remarks>
     internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
         Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
-        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0)
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f)
     {
         for (var i = 0; i < model.MeshCount; i++)
         {
@@ -512,7 +527,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             if (hasUniforms)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
             var bound = hasUniforms && shader.ApplyUniforms(program, uniforms, ref material);
+            if (occluderFade > 0f) program.SetOccluderFade(occluderFade);
             Raylib.DrawMesh(meshes[i], material, transform);
+            if (occluderFade > 0f) program.SetOccluderFade(0f);
             shader.Stats.MeshDraws++;
             if (meshTwoSided) Renderer3D.SetTwoSided(false);
             if (bound)

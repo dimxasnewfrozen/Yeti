@@ -387,6 +387,33 @@ public sealed class AudioPlayer
     public Voice GetSourceVoice(Entity entity) =>
         _sources.TryGetValue(entity.Id, out var e) && e.Entity == entity && TryResolve(e.Voice, out _) ? e.Voice : default;
 
+    // ================================================================ zones (M18 phase B)
+
+    /// <summary>Starts <paramref name="sound"/> looping on <paramref name="bus"/> (ambience loops); invalid while not loaded or without a device.</summary>
+    internal Voice PlayLoop(Sound sound, float volume, AudioBus bus)
+    {
+        var busId = BusIndex(bus, AudioBus.Sfx);
+        if (!_assets.TryGet<SoundAsset>(sound.Id, out var asset) || !asset.HasBase) return default;
+        return PlayVoice(asset, volume, 1f, 0f, busId, loop: true, 1f, 0f);
+    }
+
+    /// <summary>Plays a one-shot with a pitch and pan (ambience sprinkles).</summary>
+    internal Voice PlayOneShot(Sound sound, float volume, float pitch, float pan, AudioBus bus)
+    {
+        var busId = BusIndex(bus, AudioBus.Sfx);
+        if (!_assets.TryGet<SoundAsset>(sound.Id, out var asset) || !asset.HasBase) return default;
+        return PlayVoice(asset, volume, pitch, pan, busId, loop: false, 1f, 0f);
+    }
+
+    /// <summary>The listener now (as <see cref="Update"/> finds it): its position and right axis.</summary>
+    internal bool TryGetListener(out Vector3 position, out Vector3 right)
+    {
+        FindListener(); // also without an audio device (the upkeep skips it then), so zone weights stay right
+        position = _listenerPos;
+        right = _listenerRight;
+        return _hasListener;
+    }
+
     // ================================================================ per frame
 
     /// <summary>The per-frame upkeep: music streams and fades, sources and spatialization, pause, finished voices.</summary>
@@ -913,7 +940,16 @@ internal sealed class AudioPlugin : IPlugin
             app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings) ? sceneSettings : null));
         var sounds = app.Resources.Insert(new Sounds(assets, audio));
         var musics = app.Resources.Insert(new Musics(assets, audio));
-        app.OnStartup(a => a.AddSystem(Phase.PostUpdate, new AudioSystem(audio), SystemOrder.Final));
+        // M18 phase B: ambience zones and reverb areas, right after the player's upkeep has found this frame's listener.
+        var ambience = app.Resources.Insert(new Ambience());
+        var reverb = app.Resources.Insert(new AudioReverb());
+        app.OnStartup(a =>
+        {
+            a.AddSystem(Phase.PostUpdate, new AudioSystem(audio), SystemOrder.Final);
+            a.AddSystem(Phase.PostUpdate, new AmbienceSystem(audio, ambience), SystemOrder.Final);
+            a.AddSystem(Phase.PostUpdate, new ReverbSystem(audio, reverb), SystemOrder.Final);
+        });
+        app.OnShutdown(_ => reverb.Detach()); // runs after the shutdown below (reverse order), before the device closes
         // Runs before AssetsPlugin's shutdown (registered earlier) disposes the server, and the runner closes the
         // audio device only after every shutdown callback: voices stop, then aliases, sounds and streams are freed.
         app.OnShutdown(_ =>

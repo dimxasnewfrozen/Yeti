@@ -247,6 +247,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         public Vector3 Center;
         public float Radius;
         public ImpostorAtlas? Atlas;
+        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone), folded into the crossfade codes.</summary>
+        public byte Fade;
     }
 
     private Meshes _meshes = null!;
@@ -255,6 +257,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     private Lods _lods = null!;
     private ImpostorRenderer _impostors = null!;
     private LitShader _shader = null!;
+    private CameraOccluders? _occluders;
     private Query<RenderMatrix, LodGroup, MeshRenderer> _meshPlain = null!;
     private Query<RenderMatrix, LodGroup, MeshRenderer, DrawOrder> _meshOrdered = null!;
     private Query<RenderMatrix, LodGroup, ModelRenderer> _modelPlain = null!;
@@ -271,6 +274,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         _lods = app.Resources.Get<Lods>();
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _shader = shader;
+        app.Resources.TryGet(out _occluders);
         _meshPlain = app.World.Query<RenderMatrix, LodGroup, MeshRenderer>().Without<DrawOrder>().Without<ModelRenderer>();
         _meshOrdered = app.World.Query<RenderMatrix, LodGroup, MeshRenderer, DrawOrder>().Without<ModelRenderer>();
         _modelPlain = app.World.Query<RenderMatrix, LodGroup, ModelRenderer>().Without<DrawOrder>().Without<Animator>();
@@ -346,6 +350,9 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
 
     private void Finish(RenderQueue3D queue, ref Item item, in Matrix4x4 m, BoundingSphere bounds, int layer, bool castShadows, ulong batch)
     {
+        var shadows = true;
+        item.Fade = _occluders?.FadeOf(item.Entity, out shadows) ?? 0;
+        castShadows &= shadows;
         item.Center = Vector3.Transform(bounds.Center, m);
         item.Radius = bounds.Radius * RenderQueue3D.MaxScale(m);
         var payload = AddPayload(item);
@@ -376,8 +383,8 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
                 AddSlot(owner, p, slot, 127);
                 continue;
             }
-            AddSlot(owner, p, choice.Slot, choice.PrimaryCode);
-            if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, p, choice.Next, choice.NextCode);
+            AddSlot(owner, p, choice.Slot, LodMath.WithOccluderFade(choice.PrimaryCode, p.Fade));
+            if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, p, choice.Next, LodMath.WithOccluderFade(choice.NextCode, p.Fade));
         }
         for (var b = 0; b < _batches.Count; b++)
         {

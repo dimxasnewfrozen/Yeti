@@ -4,7 +4,7 @@
 // lights, ambient, emissive, unlit, linear distance fog, cascaded directional shadows and spot/point light shadows, all
 // from yeti_lighting.glsl. The engine injects the light limits (MAX_DIRECTIONAL, MAX_POINT, MAX_SPOT,
 // MAX_SHADOW_SPOT, MAX_SHADOW_POINT, MAX_CASCADES) after the #version line. Also: alpha cutout (alphaCutoff > 0) and
-// the LOD dither crossfade (fragFade >= 0).
+// the LOD dither crossfade (fragFade >= 0), and the camera-occluder dither (occluderFade > 0, M18 phase B).
 #include "yeti_lighting.glsl"
 
 in vec3 fragPosition;
@@ -18,6 +18,7 @@ uniform vec4 colDiffuse;
 uniform float emissive;
 uniform int unlit;
 uniform float alphaCutoff;   // > 0: alpha test at this threshold, and the surface is opaque
+uniform float occluderFade;  // > 0: drop this fraction of the pixels (an object between the camera and its target)
 
 out vec4 finalColor;
 
@@ -43,6 +44,7 @@ bool yetiFadeDiscard(float code)
 void main()
 {
     if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) discard;
+    if (occluderFade > 0.0 && yetiBayer(gl_FragCoord.xy) > 1.0 - occluderFade) discard;
     vec4 albedo = texture(texture0, fragTexCoord) * colDiffuse * fragColor;
     if (alphaCutoff > 0.0)
     {

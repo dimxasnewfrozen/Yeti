@@ -28,6 +28,10 @@
     href: large-scenes.md
   - name: Animation
     href: animation.md
+  - name: Cameras
+    href: cameras.md
+  - name: Audio
+    href: audio.md
   - name: Physics
     href: physics.md
   - name: Combat and interaction

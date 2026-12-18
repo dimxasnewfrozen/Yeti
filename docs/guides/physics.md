@@ -81,6 +81,14 @@ if (physics.Raycast(origin, direction, 50f, uint.MaxValue, includeTriggers: true
 
 `PhysicsWorld2D.Raycast` has the same overload. A ray that starts inside a collider doesn't hit that collider.
 
+**Sphere casts (3D).** `PhysicsWorld3D.SphereCast(origin, direction, distance, radius, mask, out hit)` sweeps a sphere: a thick ray, for camera collision ([Cameras](cameras.md#collision)), projectiles with a size, or a line of sight that a crack can't sneak through.
+
+- `hit.Distance` is how far the center travelled before touching, so the sphere fits at `origin + direction * hit.Distance`.
+- `hit.Point` is the contact point.
+- Triggers are ignored, and so is anything the sphere overlaps at the start.
+
+**Surface materials (3D).** Tag colliders with a `ColliderSurface` and terrain layers with `TerrainLayer.Surface`. Then `SurfaceAt(point)` and `SurfaceOf(hit)` tell you what's underfoot: grass, rock, wood. See [Audio](audio.md#surface-materials).
+
 ## Events
 
 Contacts and triggers reach your code two ways:

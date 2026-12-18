@@ -14,10 +14,11 @@ namespace Yeti.Terrains;
 /// </summary>
 /// <remarks>
 /// <code>
-/// "YTER" u16 version(1) u16 flags(bit 0: float heights)
+/// "YTER" u16 version(2) u16 flags(bit 0: float heights)
 /// i32 samplesX, samplesZ, chunkSize, splatWidth, splatDepth
 /// f32 sizeX, sizeZ, heightScale, blendSharpness
-/// u8 layerCount, per layer: str texture, str normalMap (u16 length + UTF-8), f32 tiling, u8 r g b a, u8 flags(bit 0 triplanar)
+/// u8 layerCount, per layer: str texture, str normalMap (u16 length + UTF-8), f32 tiling, u8 r g b a, u8 flags(bit 0 triplanar),
+///   u16 surface material (version 2+; version 1 files load with none)
 /// deflate: heights row by row (u16 deltas, or f32), then planes × splatWidth × splatDepth × 4 bytes
 /// </code>
 /// A 257 × 257 terrain with 4 layers takes about 100–200 KB.
@@ -25,7 +26,7 @@ namespace Yeti.Terrains;
 public static class TerrainFile
 {
     /// <summary>The current format version; files up to it load.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     private static ReadOnlySpan<byte> Magic => "YTER"u8;
 
@@ -60,6 +61,7 @@ public static class TerrainFile
             w.Write(l.Tint.B);
             w.Write(l.Tint.A);
             w.Write((byte)(l.Triplanar ? 1 : 0));
+            w.Write(l.Surface.Id); // version 2
         }
         w.Flush();
 
@@ -130,6 +132,7 @@ public static class TerrainFile
                     Tint = new Color(r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte()),
                     Triplanar = (r.ReadByte() & 1) != 0,
                 };
+                if (version >= 2) layers[i].Surface = new Surfaces.SurfaceMaterial(r.ReadUInt16());
                 if (!(layers[i].Tiling > 0) || !float.IsFinite(layers[i].Tiling)) layers[i].Tiling = 4f;
             }
 
