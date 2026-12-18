@@ -42,6 +42,9 @@ internal static class GameLoader
         var context = AssemblyLoadContext.Default;
         context.Resolving += (ctx, name) =>
         {
+            // Already loaded from bytes (the gameplay assembly, when the editor plugins' assembly asks for it): reuse it.
+            foreach (var loaded in ctx.Assemblies)
+                if (string.Equals(loaded.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase)) return loaded;
             var candidate = Path.Combine(dir, name.Name + ".dll");
             return File.Exists(candidate) ? FromBytes(ctx, candidate) : null;
         };
@@ -76,11 +79,11 @@ internal static class GameLoader
         return context.LoadFromStream(dll, pdb);
     }
 
-    /// <summary>Creates the game plugin named in the project, with a readable error when it can't.</summary>
-    public static IPlugin CreatePlugin(Assembly game, string typeName)
+    /// <summary>Creates a plugin named in the project (<paramref name="setting"/>: which entry), with a readable error when it can't.</summary>
+    public static IPlugin CreatePlugin(Assembly game, string typeName, string setting = "\"gamePlugin\"")
     {
         var type = game.GetType(typeName, throwOnError: false)
-            ?? throw new InvalidOperationException($"{game.GetName().Name} has no type {typeName} (\"gamePlugin\" in yeti.project.json).");
+            ?? throw new InvalidOperationException($"{game.GetName().Name} has no type {typeName} ({setting} in yeti.project.json).");
         if (!typeof(IPlugin).IsAssignableFrom(type))
             throw new InvalidOperationException($"{typeName} doesn't implement Yeti.IPlugin.");
         if (type.GetConstructor(Type.EmptyTypes) == null)

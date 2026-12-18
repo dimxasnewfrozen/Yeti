@@ -16,7 +16,8 @@ namespace Yeti.EditorApp;
 /// inspector; refuse a linked drop that would make the scene contain itself; place a linked prefab, rewrite its source
 /// and see the instance refresh; Make Local (and its undo); create, edit and save a data asset; rename the prefab and
 /// check the saved scene's reference followed; keep a component value across Play/Stop (and undo it); answer the
-/// unsaved-changes prompt with Cancel, then Don't Save. Then Rebuild &amp; Reload, and in the restored editor: Make Local
+/// unsaved-changes prompt with Cancel, then Don't Save; Save as Prefab (the file, the linked instance in place, undo and
+/// redo); New Scene (the unsaved prompt, an empty world, an existing file refused) and Save Scene As. Then Rebuild &amp; Reload, and in the restored editor: Make Local
 /// on the restored linked instance and Save keep its children; a rename onto a path an asset in use is cached under is
 /// refused before any file changes, and one onto an unused cached asset evicts it, both keeping unsaved edits; Run
 /// Server + Clients, then the editor process is killed: the supervisor checks no game survives it
@@ -30,6 +31,11 @@ internal sealed partial class ProjectHost
     private const string SmokeData = SmokeFolder + "/SmokeData.data.json";
     private const string SmokeConflictSource = SmokeFolder + "/ConflictSource.data.json";
     private const string SmokeConflictTarget = SmokeFolder + "/ConflictTarget.data.json";
+    private const string SmokeSavedPrefab = SmokeFolder + "/SavedPrefab.prefab.json";
+    private const string SmokeNewScene = SmokeFolder + "/SmokeNew.scene.json";
+    private const string SmokeSavedAs = SmokeFolder + "/SmokeSavedAs.scene.json";
+    private Entity _smokePrefabRoot;
+    private string _smokeScene = "";
     private const int AfterReloadStep = 100;
     private bool _smokeAuthoringReload;
 
@@ -272,6 +278,78 @@ internal sealed partial class ProjectHost
             }
             case 17:
             {
+                // Save as Prefab: a root with a child, through the Hierarchy's dialog (screenshot), then the command.
+                var root = world.CreateEntity(new Name("PrefabRoot"), new Transform3D { Position = new Vector3(3, 0, 3), Rotation = Quaternion.Identity, Scale = Vector3.One }, new Authored());
+                var child = world.CreateEntity(new Name("PrefabChild"), new Transform3D { Position = Vector3.UnitY, Rotation = Quaternion.Identity, Scale = Vector3.One }, new Authored());
+                root.AddChild(child);
+                Ui.Context.RecordCreated(root);
+                _smokePrefabRoot = root;
+                File.Delete(Path.Combine(assets.Root, SmokeSavedPrefab));
+                Ui.RequestSceneFileDialog(SceneFileDialog.SavePrefab, root);
+                Wait(0.5);
+                return true;
+            }
+            case 18:
+                _window.Screenshot("yeti-editor-prefab.png"); // the Save as Prefab dialog
+                Note("screenshot yeti-editor-prefab.png");
+                Wait(0.3);
+                return true;
+            case 19:
+            {
+                Ui.CloseSceneFileDialog();
+                var instance = Ui.SavePrefab(_smokePrefabRoot, SmokeSavedPrefab);
+                var file = Path.Combine(assets.Root, SmokeSavedPrefab);
+                var text = File.Exists(file) ? File.ReadAllText(file) : "";
+                if (!Check(text.Contains("PrefabRoot", StringComparison.Ordinal) && text.Contains("PrefabChild", StringComparison.Ordinal), "Save as Prefab wrote the subtree to " + SmokeSavedPrefab)) return false;
+                if (!Check(instance.IsAlive && instance.Has<SceneLink>() && instance.Has<Authored>() && ContentCount(instance) == 1 && !_smokePrefabRoot.IsAlive
+                           && instance.Get<Transform3D>().Position == new Vector3(3, 0, 3) && instance.Get<Name>().Value == "PrefabRoot" && _state.Selected == instance
+                           && LinkTo(SmokeSavedPrefab) == instance,
+                        "the subtree was replaced by a linked instance in its place, selected")) return false;
+                var contentRoot = instance.Children.FirstOrDefault(c => c.HasTag<SceneLinkContent>());
+                if (!Check(contentRoot.IsAlive && contentRoot.Get<Transform3D>().Position == Vector3.Zero && contentRoot.ChildCount == 1,
+                        "the prefab's root is at the origin under the instance, with its child")) return false;
+                Ui.History.Undo();
+                var original = FindByName("PrefabRoot");
+                if (!Check(!LinkTo(SmokeSavedPrefab).IsAlive && original.IsAlive && !original.Has<SceneLink>() && original.ChildCount == 1
+                           && original.Get<Transform3D>().Position == new Vector3(3, 0, 3), "undo puts the original subtree back")) return false;
+                Ui.History.Redo();
+                var again = LinkTo(SmokeSavedPrefab);
+                return Check(again.IsAlive && ContentCount(again) == 1 && FindByName("PrefabChild").HasTag<SceneLinkContent>(), "redo links it again");
+            }
+            case 20:
+            {
+                // New Scene: asks about the unsaved changes; Cancel keeps everything, Don't Save starts the empty scene.
+                _smokeScene = _state.ScenePath;
+                foreach (var f in new[] { SmokeNewScene, SmokeSavedAs }) File.Delete(Path.Combine(assets.Root, f));
+                if (!Check(_state.IsDirty, "dirty before New Scene")) return false;
+                Ui.StartNewScene(SmokeNewScene);
+                if (!Check(_state.PendingUnsavedAction != null, "New Scene asks about unsaved changes")) return false;
+                _state.ResolveUnsaved(UnsavedChoice.Cancel);
+                if (!Check(_state.ScenePath == _smokeScene && world.Count > 0 && _state.IsDirty, "Cancel keeps the scene")) return false;
+                Ui.StartNewScene(SmokeNewScene);
+                _state.ResolveUnsaved(UnsavedChoice.DontSave);
+                if (!Check(_state.ScenePath == SmokeNewScene && File.Exists(Path.Combine(assets.Root, SmokeNewScene)) && !_state.IsDirty && world.Count == 0,
+                        $"New Scene: {SmokeNewScene} written, the world is empty ({world.Count}) and clean")) return false;
+                var refused = false;
+                try { _state.NewScene(SmokeNewScene); }
+                catch (InvalidOperationException) { refused = true; }
+                if (!Check(refused, "New Scene onto an existing file is refused")) return false;
+                var e = world.CreateEntity(new Name("InNewScene"), new Transform3D { Rotation = Quaternion.Identity, Scale = Vector3.One }, new Authored());
+                Ui.Context.RecordCreated(e);
+                Ui.SaveSceneAs(SmokeSavedAs);
+                var text = File.ReadAllText(Path.Combine(assets.Root, SmokeSavedAs));
+                return Check(_state.ScenePath == SmokeSavedAs && !_state.IsDirty && text.Contains("InNewScene", StringComparison.Ordinal),
+                    "Save Scene As wrote the new file and the editor edits it now");
+            }
+            case 21:
+            {
+                _state.OpenScene(_smokeScene);
+                _state.ScenePath = _smokeScene;
+                foreach (var f in new[] { SmokeSavedPrefab, SmokeNewScene, SmokeSavedAs }) File.Delete(Path.Combine(assets.Root, f));
+                return Check(!_state.IsDirty && _state.ScenePath == _smokeScene, "back on " + _smokeScene);
+            }
+            case 22:
+            {
                 // The saved scene holds a linked instance of the renamed prefab. Reload the game code: the editor
                 // restarts and restores the world from the session snapshot (steps from AfterReloadStep on).
                 if (!Check(!_state.IsDirty && LinkTo(SmokePrefabRenamed).IsAlive, "before the reload: saved, with a linked instance")) return false;
@@ -279,7 +357,7 @@ internal sealed partial class ProjectHost
                 StartReload();
                 return true;
             }
-            case 18:
+            case 23:
                 return false; // the reload exits this process
 
             case AfterReloadStep:
@@ -326,7 +404,7 @@ internal sealed partial class ProjectHost
                 foreach (var f in new[] { SmokePrefabRenamed, SmokeData, SmokeConflictSource, SmokeConflictTarget })
                     File.Delete(Path.Combine(assets.Root, f));
                 _state.SaveScene(_state.ScenePath);
-                Note("authoring: add component/script, linked prefab refresh, make local, data asset, rename, keep changes, unsaved prompt, reload + make local + save, rename conflict");
+                Note("authoring: add component/script, linked prefab refresh, make local, data asset, rename, keep changes, unsaved prompt, save as prefab, new scene, save scene as, reload + make local + save, rename conflict");
                 // #3: games started from the editor die with it. Needs a client and a server project.
                 if (_project.ClientProjectPath == null || _project.ServerProjectPath == null)
                 {

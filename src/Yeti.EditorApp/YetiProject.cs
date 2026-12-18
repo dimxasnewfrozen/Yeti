@@ -15,7 +15,8 @@ namespace Yeti.EditorApp;
 ///   "assets": "assets",
 ///   "startupScene": "main.scene.json",
 ///   "clientProject": "MyGame.Client/MyGame.Client.csproj",
-///   "serverProject": "MyGame.Server/MyGame.Server.csproj"
+///   "serverProject": "MyGame.Server/MyGame.Server.csproj",
+///   "editorPlugins": { "project": "MyGame.Editor/MyGame.Editor.csproj", "types": ["MyGame.Editor.MyGameEditorPlugin"] }
 /// }
 /// </code>
 /// </remarks>
@@ -53,6 +54,22 @@ internal sealed class YetiProject
     /// <summary>The headless server (Run Server + Clients). Optional.</summary>
     public string? ServerProject { get; set; }
 
+    /// <summary>
+    /// The game's editor extensions for YetiEditor. Optional: a class library referencing <c>Yeti.Editor</c> and the
+    /// gameplay project, built and loaded with the game, and the <c>IPlugin</c> types in it to add after the editor.
+    /// </summary>
+    public EditorPluginsEntry? EditorPlugins { get; set; }
+
+    /// <summary>The <c>editorPlugins</c> entry of <c>yeti.project.json</c>.</summary>
+    public sealed class EditorPluginsEntry
+    {
+        /// <summary>The editor extension project (<c>*.Editor.csproj</c>), relative to the project file.</summary>
+        public string Project { get; set; } = "";
+
+        /// <summary>Full names of the <c>IPlugin</c> types to add (parameterless constructors), in order.</summary>
+        public List<string> Types { get; set; } = [];
+    }
+
     /// <summary>The project file's full path (not saved).</summary>
     [JsonIgnore] public string FilePath { get; private set; } = "";
 
@@ -63,6 +80,13 @@ internal sealed class YetiProject
     public string AssetsPath => Resolve(Assets);
     public string? ClientProjectPath => string.IsNullOrWhiteSpace(ClientProject) ? null : Resolve(ClientProject);
     public string? ServerProjectPath => string.IsNullOrWhiteSpace(ServerProject) ? null : Resolve(ServerProject);
+    public string? EditorPluginsProjectPath => string.IsNullOrWhiteSpace(EditorPlugins?.Project) ? null : Resolve(EditorPlugins.Project);
+
+    /// <summary>
+    /// What the editor builds before it loads the game: the editor plugins' project when there is one (it references the
+    /// gameplay project, so that builds too), else the gameplay project.
+    /// </summary>
+    public string BuildProjectPath => EditorPluginsProjectPath ?? GameplayProjectPath;
 
     /// <summary>The editor's per-project working folder (layout, reload session); the templates git-ignore it.</summary>
     public string StateDirectory => Path.Combine(Directory, ".yeti");
@@ -122,7 +146,7 @@ internal sealed class YetiProject
         if (string.IsNullOrWhiteSpace(GameplayProject)) return "\"gameplayProject\" is missing.";
         // Every path stays inside the project folder: the editor builds, runs and writes what they name.
         var outside = Outside("gameplayProject", GameplayProject) ?? Outside("assets", Assets) ?? Outside("clientProject", ClientProject)
-            ?? Outside("serverProject", ServerProject);
+            ?? Outside("serverProject", ServerProject) ?? Outside("editorPlugins.project", EditorPlugins?.Project);
         if (outside != null) return outside;
         if (StartupScene is { Length: > 0 } scene && !IsInside(AssetsPath, Path.GetFullPath(scene, AssetsPath)))
             return $"\"startupScene\" ({scene}) is outside the asset folder; it must name a scene inside it.";
@@ -131,6 +155,13 @@ internal sealed class YetiProject
         if (!System.IO.Directory.Exists(AssetsPath)) return $"the asset folder {AssetsPath} doesn't exist.";
         if (ClientProjectPath is { } c && !File.Exists(c)) return $"the client project {c} doesn't exist.";
         if (ServerProjectPath is { } s && !File.Exists(s)) return $"the server project {s} doesn't exist.";
+        if (EditorPlugins != null)
+        {
+            if (EditorPluginsProjectPath is not { } e) return "\"editorPlugins\" needs a \"project\" (the editor extension .csproj).";
+            if (!File.Exists(e)) return $"the editor plugins project {e} doesn't exist.";
+            if (EditorPlugins.Types.Count == 0 || EditorPlugins.Types.Any(string.IsNullOrWhiteSpace))
+                return "\"editorPlugins\" needs \"types\": the full names of the IPlugin types to add.";
+        }
         return null;
     }
 }

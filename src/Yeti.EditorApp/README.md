@@ -43,7 +43,11 @@ then the usual install locations. The version check runs from the user's profile
   "assets": "assets",
   "startupScene": "main.scene.json",
   "clientProject": "MyGame.Client/MyGame.Client.csproj",
-  "serverProject": "MyGame.Server/MyGame.Server.csproj"
+  "serverProject": "MyGame.Server/MyGame.Server.csproj",
+  "editorPlugins": {
+    "project": "MyGame.Editor/MyGame.Editor.csproj",
+    "types": ["MyGame.Editor.MyGameEditorPlugin"]
+  }
 }
 ```
 - Paths are relative to the file, and must stay inside the project folder: an `assets`, `gameplayProject`,
@@ -52,14 +56,59 @@ then the usual install locations. The version check runs from the user's profile
 - `gamePlugin` is an `IPlugin` with a parameterless constructor in the gameplay assembly.
 - `assets` is the **source** asset folder. It is the editor's asset root, so Save writes into the project, not `bin/`.
 - `clientProject` and `serverProject` are optional. They enable Run and Server + Clients.
+- `editorPlugins` is optional: the game's editor extensions (see below). Its `project` follows the same path rules.
+
+## Game editor extensions (editorPlugins)
+The gameplay project can't reference `Yeti.Editor` (it is headless, rule 1), so a game's panels, inspectors and menu
+items live in their own class library, which references `Yeti.Editor` and the gameplay project and is referenced by
+nothing (the client and server never ship it). The templates don't include one; add it when you need it:
+
+```xml
+<!-- MyGame.Editor/MyGame.Editor.csproj -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MyGame.Shared/MyGame.Shared.csproj" />
+    <YetiReference Include="Yeti.Editor" />
+  </ItemGroup>
+</Project>
+```
+
+```csharp
+using Yeti;
+using Yeti.Editor;
+
+namespace MyGame.Editor;
+
+public sealed class MyGameEditorPlugin : IPlugin
+{
+    public void Build(App app) => app.Resources.Get<EditorExtensions>().AddPanel(new HelloPanel(), EditorDock.Right);
+}
+
+sealed class HelloPanel : IEditorPanel
+{
+    public string Title => "Hello";
+    public void Draw(EditorContext context) => context.Gui.Label($"{context.App.World.Count} entities");
+}
+```
+
+Then name it in `yeti.project.json` (`editorPlugins` above). With it:
+- **Build:** the hub, a command-line open and Rebuild & Reload build the editor project instead of the gameplay
+  project (it builds the gameplay project through its reference), and the change watcher covers both folders.
+- **Load:** the editor DLL is loaded like the gameplay DLL: from bytes, before the first world (so component types in
+  it register too), with its own dependencies from its output folder. The gameplay assembly is shared, not loaded twice.
+  A reload passes the path on (`--editor-dll`).
+- **Plugins:** each type in `types` (a public `IPlugin` with a parameterless constructor) is added in order after
+  `EditorPlugin`, so `EditorExtensions` exists when it builds. The Output panel lists them.
 
 ## Project editor
 - **The app:**
   1. Builds an `App` with `ClientPlugin`, the game plugin and `EditorPlugin`, starting in edit mode.
   2. Opens `startupScene`.
-- **Menus:** **File** (New/Open Project, Recent, Save Scene Ctrl+S, Open Project Folder, Exit) and **Game** (Rebuild &
-  Reload Ctrl+R, Build & Run, Run Server + Clients, Stop Running Games, Publish..., Open Publish Folder) come first in
-  the editor's menu bar.
+- **Menus:** **File** (New/Open Project, Recent, New Scene..., Save Scene Ctrl+S, Save Scene As..., Open Project
+  Folder, Exit) and **Game** (Rebuild & Reload Ctrl+R, Build & Run, Run Server + Clients, Stop Running Games,
+  Publish..., Open Publish Folder) come first in the editor's menu bar. The editor's own toolbar File menu is off
+  (`EditorConfig.ShowFileMenu = false`); the scene commands are the same ones. Ctrl+S and Ctrl+R are
+  `EditorConfig.Keys.SaveScene` and `.RebuildAndReload`.
 - **Toolbar buttons:** Reload, Run and Server+Clients.
 - **Output panel:** docked with Assets. It shows the log, build output and the output of the games you started; double-click
   an error to open it (VS Code through `code --goto` when installed, otherwise the system's editor).
@@ -72,8 +121,18 @@ then the usual install locations. The version check runs from the user's profile
   project's `Version`), pack assets into `assets.yetipak`, the server, its Docker image, zip each folder, and the output
   folder (default `<project>/dist`). It runs Yeti.Build's `YetiPublish` target on the client project, the same as the
   project's `publish.ps1`/`publish.sh` (`dotnet msbuild <client> -restore -t:YetiPublish -p:...`, with the client,
-  server and game name from `yeti.project.json`), and streams the output into the Output panel. While it runs, the
-  menu item becomes **Cancel Publish**; leaving the editor or reloading cancels it too. See `docs/PUBLISHING.md`.
+  server and game name from `yeti.project.json`), and streams the output into the Output panel. See
+  `docs/PUBLISHING.md`.
+  - **One at a time:** Publish is off while a build, Build & Run, Server + Clients or a reload is under way, and
+    those are off while a publish runs. Ctrl+R or the Reload button during a publish, a project switch and Exit ask
+    "Cancel it and ...?" first.
+  - **Cancel:** while it runs, the menu item is **Cancel Publish**. The publish runs in its own kill-on-close Job
+    Object on Windows, so cancelling (and the editor dying) ends the whole process tree at once; on Linux the tree is
+    killed from a worker thread. The UI never waits more than a moment (one second on exit).
+  - **Output folder:** must not contain `; " % $ @` (MSBuild would split or expand it) and must be writable (checked
+    when you press Publish); a folder inside the asset folder gets a warning.
+  - **Open Publish Folder** offers the last publish that succeeded; a failed or cancelled one is reported as
+    incomplete in the Output panel and not offered.
 - **Cleanup:** every game process started from the editor is stopped on exit, on reload and on switching projects,
   and also when the editor crashes or is killed (see Crashes).
 - **Window:** the title shows the project and scene, with `*` while the scene has unsaved changes. It scales with the
@@ -92,6 +151,12 @@ The editing tools live in `Yeti.Editor`, so the in-game editor (F2) has them too
   chain is shown. Instance roots show `[link]`. Their content is read-only, and a click in the view selects the root.
   Right-click (or the Inspector) offers **Make Local** (undoable) and **Open Source Scene**. Saving a nested scene
   refreshes its instances: through hot reload, or `AssetServer.ReloadFile` when hot reload is off.
+- **Scene files:** **File > New Scene...** asks for a path inside the asset folder, asks about unsaved changes, writes
+  an empty scene there (never over an existing file) and opens it. **Save Scene As...** saves under a new path and
+  edits that file from then on. The Hierarchy's **Save as Prefab...** writes the entity and its children as a
+  `.prefab.json` (authored ids, the root at the origin), then replaces them with a linked instance of the new file in
+  the same place (parent, local transform, name and id), selected, as one undoable step; undo leaves the file.
+  `EditorState.NewScene`, `SaveSceneAs` and `SaveAsPrefab` are the same commands in code.
 - **Inspector:** Add Component (components and tags) and Add Script are searchable lists, grouped by namespace, with
   recent picks on top (saved in the preferences file). Each script is its own section, with an enable toggle, its fields
   (entity fields take drops from the Hierarchy, asset fields from Assets), Up/Down, remove, and a hint listing unsaved
@@ -187,13 +252,16 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
   at the first check that doesn't hold. It covers: Add Component and Add Script (plus a script field edit with undo);
   a refused self-link; a linked prefab placed, then refreshed after its source is rewritten; Make Local with undo; Create
   Data Asset, then edit and save it; a rename that rewrites the saved scene's reference; keep a component after
-  Play/Stop, then undo it; and the unsaved prompt (Cancel, then Don't Save). Then it does Rebuild & Reload and, in the
+  Play/Stop, then undo it; the unsaved prompt (Cancel, then Don't Save); Save as Prefab (the file, the linked instance
+  in place, undo and redo); New Scene (the unsaved prompt, an empty world, an existing file refused) and Save Scene As.
+  Then it does Rebuild & Reload and, in the
   restored editor (`--smoke-authoring-reload`): Make Local on the restored linked instance, then Save, keeps its
   children; a rename onto an asset in use is refused and one onto an unused cached asset evicts it, both keeping an
   unsaved edit; then, when the project has a server, it starts Server + 1 client and kills its own process: the
   supervisor checks that no game process survives (`SMOKE PASS: editor crash with Server + Clients running`). It
   needs a project with a `Script` and a `[DataAsset]` type (the templates have `Bob` and `GameSettings`). It writes
-  `yeti-editor-addcomponent.png`, `-script`, `-data`, `-keep` and `-unsaved` screenshots. It saves the startup scene,
+  `yeti-editor-addcomponent.png`, `-script`, `-data`, `-keep`, `-unsaved` and `-prefab` (the Save as Prefab dialog)
+  screenshots. It saves the startup scene,
   so run it on a scratch project (`--smoke-new`).
 - With a project path that isn't trusted yet, the hub smoke screenshots the trust prompt (`yeti-editor-trust.png`),
   then answers Trust and Open.

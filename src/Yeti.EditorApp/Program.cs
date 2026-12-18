@@ -40,8 +40,8 @@ namespace Yeti.EditorApp
         public bool IsChild;
         /// <summary>Hub: build and open this project right away.</summary>
         public string? Open;
-        /// <summary>Project mode: the project file and the built gameplay assembly.</summary>
-        public string? Project, GameDll;
+        /// <summary>Project mode: the project file, the built gameplay assembly and the built editor plugins assembly.</summary>
+        public string? Project, GameDll, EditorDll;
         /// <summary>Project mode: restore the reload session (world, scene path, camera, window).</summary>
         public bool Restore;
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
@@ -66,6 +66,7 @@ namespace Yeti.EditorApp
                     case "--open": o.Open = Next(); break;
                     case "--project": o.Project = Next(); break;
                     case "--game-dll": o.GameDll = Next(); break;
+                    case "--editor-dll": o.EditorDll = Next(); break;
                     case "--restore": o.Restore = true; break;
                     case "--error": o.Error = Next(); break;
                     case "--smoke": o.Smoke = double.Parse(Next(), CultureInfo.InvariantCulture); break;
