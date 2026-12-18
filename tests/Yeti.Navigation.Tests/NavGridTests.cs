@@ -16,10 +16,11 @@ public class NavGridTests
         var g = new NavGrid2D(40, 40, Vector2.One) { Smoothing = false, Connectivity = NavGridConnectivity.Four };
         var list = new List<Vector2>(1024);
         g.FindPath(C(g, 0, 0), C(g, 30, 30), list, maxCorners: 1000); // warm: grows the scratch once
-        var before = GC.GetAllocatedBytesForCurrentThread();
         var failed = 0;
-        for (var i = 0; i < 20; i++) failed += g.FindPath(C(g, 0, 0), C(g, 30, 30), list, maxCorners: 1000) == NavPathStatus.Complete ? 0 : 1;
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 20; i++) failed += g.FindPath(C(g, 0, 0), C(g, 30, 30), list, maxCorners: 1000) == NavPathStatus.Complete ? 0 : 1;
+        });
         Assert.Equal(0, failed);
         Assert.True(list.Count >= 2);
     }
@@ -118,9 +119,10 @@ public class NavGridTests
         var corners = new Vector2[64];
         g.FindPath(C(g, 1, 1), C(g, 62, 1), corners, out _);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 20; i++) g.FindPath(C(g, 1, 1), C(g, 62, 1), corners, out _);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 20; i++) g.FindPath(C(g, 1, 1), C(g, 62, 1), corners, out _);
+        });
     }
 
     [Fact]

@@ -18,4 +18,8 @@
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shared "cleanest of N windows" allocation check. -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+  </ItemGroup>
 </Project>

@@ -1,3 +1,4 @@
+using Yeti.Testing;
 using System.Numerics;
 using Yeti.Assets;
 using Yeti.Graphics;
@@ -174,9 +175,10 @@ public class SkinningTests
         for (var i = 0; i < 64; i++) (bind[i], pose[i], scratch[i]) = (At(i), At(i, 1, rotation: Quaternion.CreateFromYawPitchRoll(i, 0, 0)), At(-i));
         var rows = new Vector4[64 * 3];
         for (var i = 0; i < 3; i++) Run();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 20; i++) Run();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 20; i++) Run();
+        });
 
         void Run()
         {
@@ -325,13 +327,14 @@ public class SkinningTests
             gpu.Begin();
             for (var i = 0; i < 500; i++) gpu.Add(robot);
         }
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var f = 0; f < 5; f++)
+        Allocations.AssertNone(() =>
         {
-            gpu.Begin();
-            for (var i = 0; i < 500; i++) gpu.Add(robot);
-        }
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (var f = 0; f < 5; f++)
+            {
+                gpu.Begin();
+                for (var i = 0; i < 500; i++) gpu.Add(robot);
+            }
+        });
     }
 
     // ---------------------------------------------------------------- model buffers

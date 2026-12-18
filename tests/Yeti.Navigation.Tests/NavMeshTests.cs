@@ -160,10 +160,11 @@ public class NavMeshTests
         var mesh = Mesh(WallLevel());
         var list = new List<Vector3>(1024);
         mesh.FindPath(Left, Right, list, maxCorners: 1000); // warm: grows the scratch once
-        var before = GC.GetAllocatedBytesForCurrentThread();
         var failed = 0;
-        for (var i = 0; i < 20; i++) failed += mesh.FindPath(Left, Right, list, maxCorners: 1000) == NavPathStatus.Complete ? 0 : 1;
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 20; i++) failed += mesh.FindPath(Left, Right, list, maxCorners: 1000) == NavPathStatus.Complete ? 0 : 1;
+        });
         Assert.Equal(0, failed);
     }
 
@@ -178,15 +179,16 @@ public class NavMeshTests
         mesh.Raycast(Left, Right, out _);
         mesh.SamplePosition(Left, 1, out _);
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 50; i++)
+        Allocations.AssertNone(() =>
         {
-            mesh.FindPath(Left, Right, corners, out _, filter);
-            mesh.FindPath(Left, new Vector3(30, 0, 0), corners, out _);
-            mesh.Raycast(Left, Right, out _);
-            mesh.SamplePosition(Left, 1, out _);
-        }
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (var i = 0; i < 50; i++)
+            {
+                mesh.FindPath(Left, Right, corners, out _, filter);
+                mesh.FindPath(Left, new Vector3(30, 0, 0), corners, out _);
+                mesh.Raycast(Left, Right, out _);
+                mesh.SamplePosition(Left, 1, out _);
+            }
+        });
     }
 
     [Fact]

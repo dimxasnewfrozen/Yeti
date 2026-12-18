@@ -156,9 +156,7 @@ public class NavAgentTests
             Agent3D(t, new Vector3(-8 + i, 0, -8), new Vector3(8 - i, 0, -8 + i));
         t.StepFixed(60); // warm up: slots, paths, buffers
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        t.StepFixed(120); // steering, avoidance and periodic re-planning
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() => t.StepFixed(120)); // steering, avoidance and periodic re-planning
     }
 
     [Fact]

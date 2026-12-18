@@ -29,4 +29,8 @@
     <AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
     <AssemblyMetadata Include="Configuration" Value="$(Configuration)" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shared "cleanest of N windows" allocation check. -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+  </ItemGroup>
 </Project>

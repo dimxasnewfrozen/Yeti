@@ -855,9 +855,11 @@ public sealed class AnimationGraphTests
         rig.Params.SetFloat("speed", 1.5f);
         var scratch = new BonePose[Bones.Length];
         for (var i = 0; i < 130; i++) Frame(i); // warm: a jump and back, every clip's events resolved once
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 130; i < 330; i++) Frame(i);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        var next = 130;
+        Allocations.AssertNone(() =>
+        {
+            for (var k = 0; k < 200; k++) Frame(next++);
+        });
 
         void Frame(int i)
         {
