@@ -51,6 +51,18 @@ public sealed class Fields : Script
     public int Secret { get => _secret; set => _secret = value; }
 }
 
+/// <summary>Records whether its data asset was loaded when it started.</summary>
+public sealed class DataAtStart : Script
+{
+    public DataAsset<M14Data> Data;
+    public int ValueAtStart = -1;
+
+    public override void OnStart()
+    {
+        if (GetResource<DataAssets>().TryGet(Data, out var data)) ValueAtStart = data.V;
+    }
+}
+
 /// <summary>Scripts (D-037, D-044, D-047): lifecycle, structural changes from callbacks, faults, fields, cost.</summary>
 public class ScriptTests
 {
@@ -369,5 +381,55 @@ public class ScriptTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         test.Step(200);
         Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    private static string DataAtStartScene(string asset) =>
+        $$"""{ "version": 1, "entities": [ { "id": 1, "components": { "yeti.scripts": { "Items": [ { "Type": "{{GameTypes.NameOf(typeof(DataAtStart))}}", "Fields": [ { "Name": "Data", "Asset": "{{asset}}" } ] } ] } } } ] }""";
+
+    [Fact]
+    public void A_synchronous_scene_load_gives_scripts_their_data_assets_at_start()
+    {
+        using var test = Create();
+        test.Files.Write("d.data.json", """{ "type": "m14.data", "version": 1, "data": { "V": 5 } }""");
+        var scene = test.LoadScene("s.scene.json", DataAtStartScene("d.data.json")); // synchronous, like its component assets
+        Assert.Equal(0, test.Assets.PendingCount); // the data asset loaded with the scene, nothing queued
+        var spawned = test.Spawn(scene);
+        test.Step(); // no WaitForAssets: the scene already holds the loaded asset
+        Assert.Equal(5, Runner(test).Get<DataAtStart>(spawned)!.ValueAtStart);
+
+        // The scene holds one reference and the script another; releasing the scene leaves the script's.
+        var id = Runner(test).Get<DataAtStart>(spawned)!.Data.Id;
+        Assert.Equal(2, test.Assets.GetRefCount(id));
+        test.Scenes.Release(scene);
+        Assert.Equal(1, test.Assets.GetRefCount(id));
+    }
+
+    [Fact]
+    public void An_asynchronous_scene_waits_for_its_script_assets()
+    {
+        using var test = Create();
+        test.Files.Write("d.data.json", """{ "type": "m14.data", "version": 1, "data": { "V": 6 } }""");
+        test.Files.Write("a.scene.json", DataAtStartScene("d.data.json"));
+        var handle = test.Scenes.LoadAsync("a.scene.json");
+        test.WaitForAssets();
+        Assert.Equal(LoadState.Loaded, test.Scenes.GetState(handle));
+        Assert.True(test.Scenes.TryGet(handle, out var scene));
+        Assert.False(scene.HasPendingAssets(test.Assets)); // the script asset was counted and has finished
+
+        var spawned = test.Spawn(handle);
+        test.Step();
+        Assert.Equal(6, Runner(test).Get<DataAtStart>(spawned)!.ValueAtStart);
+    }
+
+    [Fact]
+    public void A_script_asset_that_names_a_missing_file_is_logged_and_the_scene_still_loads()
+    {
+        using var test = Create();
+        var scene = test.LoadScene("m.scene.json", DataAtStartScene("missing.data.json"));
+        var spawned = test.Spawn(scene);
+        test.Step();
+        test.WaitForAssets();
+        Assert.Equal(-1, Runner(test).Get<DataAtStart>(spawned)!.ValueAtStart);
+        Assert.Contains(test.Log.Warnings, w => w.Contains("missing.data.json"));
     }
 }
