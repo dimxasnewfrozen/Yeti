@@ -18,7 +18,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
 #endif
     // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh") });
+    // --terrain: the terrain around the sandbox (M18); --hero-terrain also runs the hero up a hill on it.
+    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Terrain = args.Contains("--terrain") || args.Contains("--hero-terrain") });
 
 var window = app.Resources.Get<Window>();
 var draw = app.Resources.Get<Draw>();

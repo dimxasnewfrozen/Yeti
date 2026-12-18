@@ -30,6 +30,8 @@
     href: physics.md
   - name: Navigation
     href: navigation.md
+  - name: Terrain
+    href: terrain.md
 - name: Going further
   items:
   - name: Multiplayer

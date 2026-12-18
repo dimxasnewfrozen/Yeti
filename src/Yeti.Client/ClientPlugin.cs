@@ -13,7 +13,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
-/// <see cref="Lighting"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/> and <see cref="RenderPipeline"/>, and the optional
+/// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/> and <see cref="RenderPipeline"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
 /// (<see cref="RaylibInputPlugin"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
@@ -77,6 +77,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var tileMaps = new TileMap2DKind(); // Yeti-native maps (Yeti.Tilemaps, D-046)
         List<RenderableKind> kinds = [tileLayers, tileMaps, new RectKind(), new CircleKind(), new SpriteKind()];
         List<RenderableKind3D> kinds3D = [new MeshRendererKind(), new ModelRendererKind { SkipAnimated = (features & ClientFeatures.Animation) != 0 }];
+        // M18: heightfield terrains (Yeti.Terrains), their own kind and surface shader; settings in the TerrainRendering resource.
+        var terrains = new TerrainKind { Settings = app.Resources.Insert(new TerrainRendering()) };
+        kinds3D.Add(terrains);
         Particles? particles = null;
         ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
@@ -121,6 +124,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // so every GPU asset is freed while the context still exists. AssetServer.Dispose unloads nothing.
         app.OnShutdown(_ =>
         {
+            terrains.Shutdown();
             renderer3D.Unload();
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();

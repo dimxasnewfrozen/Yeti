@@ -47,6 +47,9 @@ public sealed class SandboxPlugin : IPlugin
     /// server's <c>--save-navmesh &lt;file&gt;</c> writes that file.
     /// </summary>
     public bool PrebakedNavMesh { get; init; }
+
+    /// <summary>M18: spawn the terrain around the sandbox (<c>--terrain</c>; see <see cref="SandboxTerrain"/>). Off by default, so the scene stays as it was.</summary>
+    public bool Terrain { get; init; }
     public const float BoxSize = 1f, SphereRadius = 0.5f, CapsuleRadius = 0.3f, CapsuleHeight = 1.4f, KillY = -20f;
     public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
     public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
@@ -104,6 +107,7 @@ public sealed class SandboxPlugin : IPlugin
             HeroSystem.Spawn(a.World);
             Walkers.Spawn(a.World);
             SpawnNavigationExtras(a.World);
+            if (Terrain) SandboxTerrain.Spawn(a.World, a.Resources.Get<Yeti.Assets.AssetServer>()); // before the bake, which includes it
             if (PrebakedNavMesh)
             {
                 // The second path: a navmesh baked earlier and saved (Sandbox3D.Server --save-navmesh), loaded as an asset.

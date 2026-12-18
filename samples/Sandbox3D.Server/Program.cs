@@ -14,7 +14,16 @@ var saveAt = Array.IndexOf(args, "--save-navmesh");
 var savePath = saveAt >= 0 && saveAt + 1 < args.Length ? args[saveAt + 1] : null;
 
 var app = new App(new AppConfig { Name = "Sandbox3D.Server", FixedHz = 60, HeadlessTickHz = 60 })
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh") });
+    // M18: --terrain adds the terrain; --save-terrain <file> writes the generated terrain (assets/sandbox.terrain) and exits.
+    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Terrain = args.Contains("--terrain") });
+
+var saveTerrainAt = Array.IndexOf(args, "--save-terrain");
+if (saveTerrainAt >= 0 && saveTerrainAt + 1 < args.Length)
+{
+    Yeti.Terrains.TerrainFile.Save(SandboxTerrain.Generate(), args[saveTerrainAt + 1]);
+    app.Log.LogInformation("terrain saved to {Path}", Path.GetFullPath(args[saveTerrainAt + 1]));
+    return;
+}
 
 var goal = app.Resources.Get<GoalCount>();
 var physics = app.Resources.Get<PhysicsWorld3D>();

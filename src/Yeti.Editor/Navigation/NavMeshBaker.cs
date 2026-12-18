@@ -50,7 +50,7 @@ internal sealed class NavMeshBaker(NavBridge nav, AssetServer assets)
         }
         if (nav.SourceCount == 0)
         {
-            Fail("Nothing to bake from: add NavigationPhysics3DPlugin (static colliders) or a geometry source to NavMesh3D.Sources.");
+            Fail("Nothing to bake from: add NavigationPhysics3DPlugin (static colliders), keep NavigationConfig.IncludeTerrain (terrains) or add a geometry source to NavMesh3D.Sources.");
             return false;
         }
         try

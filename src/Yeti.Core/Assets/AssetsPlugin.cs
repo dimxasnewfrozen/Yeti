@@ -1,7 +1,7 @@
 namespace Yeti.Assets;
 
 /// <summary>
-/// Adds the <see cref="AssetServer"/> and <see cref="DataAssets"/> resources, configured from <see cref="AppConfig.Assets"/>, and the
+/// Adds the <see cref="AssetServer"/>, <see cref="DataAssets"/> and <see cref="Terrains.TerrainQueries"/> resources (and the <c>.terrain</c> loader), configured from <see cref="AppConfig.Assets"/>, and the
 /// <see cref="Phase.First"/> system that finishes loads, applies hot reloads and publishes
 /// <see cref="AssetServer.Events"/>. <see cref="App"/> adds it automatically unless <see cref="AppConfig.DefaultPlugins"/> leaves it out; it is headless and runs on servers.
 /// </summary>
@@ -12,6 +12,9 @@ public sealed class AssetsPlugin : IPlugin
     {
         var server = app.Resources.GetOrInsert(() => new AssetServer(app.Config.Assets, app.CreateLogger<AssetServer>()));
         app.Resources.GetOrInsert(() => new DataAssets(server, app.CreateLogger<DataAssets>()));
+        // M18: heightfield terrains (.terrain files and yeti:terrain/flat paths), headless; a loader the game registered first is kept.
+        if (!server.HasLoader<Terrains.TerrainData>()) server.Register(new Terrains.TerrainLoader());
+        app.Resources.GetOrInsert(() => new Terrains.TerrainQueries(app.World, server));
         app.AddSystem(Phase.First, new AssetUpdateSystem(server), SystemOrder.Engine);
         app.OnShutdown(_ => server.Dispose());
     }

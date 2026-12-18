@@ -38,7 +38,7 @@ static class Characters
             actions.Button("hero.camera").Bind(Key.V));
         var view = app.Resources.Insert(new CharacterView
         {
-            Follow = args.Contains("--hero") || args.Contains("--hero-platform"),
+            Follow = args.Contains("--hero") || args.Contains("--hero-platform") || args.Contains("--hero-terrain"),
             NavDebug = args.Contains("--nav-debug"),
             FootIK = !args.Contains("--no-foot-ik"), // hidden: compare foot placement on and off
         });

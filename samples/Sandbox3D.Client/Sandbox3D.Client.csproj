@@ -21,6 +21,8 @@
     <None Include="assets/robot.animgraph.data.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/grass.frag;assets/grass.vert" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/bob.frag;assets/bob.vert" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the terrain layers (generated noise textures, CC0). -->
+    <None Include="assets/terrain_*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

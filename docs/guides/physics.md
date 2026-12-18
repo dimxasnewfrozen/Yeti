@@ -260,7 +260,7 @@ The hero in `samples/Sandbox3D.Shared/Hero.cs` runs up a ramp and steps, jumps w
 
 ## What's not there yet
 
-- No 2D polygon or chain colliders, and no 3D heightfields. Tile maps get 2D collision automatically.
+- No 2D polygon or chain colliders. Tile maps get 2D collision automatically, and terrains get 3D collision automatically ([Terrain](terrain.md#collision)).
 - No cloth, ragdoll helpers, soft bodies or vehicles.
 
 ## See also

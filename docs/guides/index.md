@@ -28,6 +28,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, animation graphs (state machines, blend trees, layers), parameters from shared code, IK and foot placement, sprite animation and frame events |
 | [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs, character controllers (slopes, steps, platforms, jump assist, prediction) |
 | [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
+| [Terrain](terrain.md) | Heightfield terrains: the data asset, height and raycast queries, splat layers, chunked LOD rendering with shadows, collision, navmesh bakes, brushes in code and the editor's sculpt and paint tools |
 
 ## Going further
 

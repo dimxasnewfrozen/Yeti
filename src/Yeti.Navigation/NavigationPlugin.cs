@@ -44,6 +44,12 @@ public sealed class NavigationConfig
     /// </summary>
     public int AgentSystemOrder { get; set; } = SystemOrder.BeforePhysics - 100;
 
+    /// <summary>
+    /// Whether <see cref="NavigationPlugin"/> adds a <see cref="TerrainNavGeometrySource"/> to <see cref="NavMesh3D.Sources"/>,
+    /// so bakes include every <c>Terrain</c> (M18). Defaults to true; false to leave terrains out or add your own source.
+    /// </summary>
+    public bool IncludeTerrain { get; set; } = true;
+
     /// <summary>Whether the agent system is added. Defaults to true; false to steer agents with your own system.</summary>
     public bool AddAgentSystem { get; set; } = true;
 
@@ -110,6 +116,8 @@ public sealed class NavigationPlugin : IPlugin
         var agents = app.Resources.Insert(new NavAgents(_config));
         if (app.Resources.TryGet<AssetServer>(out var assets) && !assets.HasLoader<NavMeshData>())
             assets.Register(new NavMeshDataLoader());
+        if (_config.IncludeTerrain && app.Resources.TryGet<AssetServer>(out var terrainAssets))
+            mesh.Sources.Add(new TerrainNavGeometrySource(terrainAssets));
         app.AddSystem(Phase.First, new NavMeshUpdateSystem(mesh, grid, app.Resources), SystemOrder.Engine + 300);
         if (_config.AddAgentSystem)
             app.AddSystem(Phase.FixedUpdate, new NavAgentSystem(agents, mesh, grid, _config), _config.AgentSystemOrder);

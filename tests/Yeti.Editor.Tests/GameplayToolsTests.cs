@@ -216,7 +216,7 @@ public class GameplayToolsTests
     public void A_bake_without_geometry_sources_fails_with_a_reason()
     {
         using var dir = new TempDir();
-        using var t = TestApp.Create(new TestAppOptions { AssetDirectory = dir.Path }, app => app.AddPlugin(new NavigationPlugin()));
+        using var t = TestApp.Create(new TestAppOptions { AssetDirectory = dir.Path }, app => app.AddPlugin(new NavigationPlugin(new NavigationConfig { IncludeTerrain = false })));
         var nav = NavBridge.TryCreate(t.App.Resources)!;
         var baker = new NavMeshBaker(nav, t.Get<AssetServer>());
         Assert.False(baker.Start("a.scene.json", nav.GetSettings()));
