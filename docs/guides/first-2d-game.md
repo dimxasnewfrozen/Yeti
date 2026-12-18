@@ -7,8 +7,8 @@ You need a 2D project open in YetiEditor. If you don't have one, follow [Getting
 The plan:
 1. Write the code: a `Player` component, a movement system, a coin script and a door script.
 2. Make a tile-map level.
-3. Make a player prefab and a coin prefab.
-4. Place them, add a door, and make a second level.
+3. Make a player prefab in a scene of its own.
+4. Place it, make a coin in the level and turn it into a prefab, add a door, and make a second level.
 5. Show the coin count in the game window.
 
 ## 1. The code
@@ -147,48 +147,42 @@ Other tools: **Erase**, **Rect** (fill a rectangle), **Fill** (flood fill) and *
 
 Press **Ctrl+S** to save.
 
-## 3. Prefabs: the player and a coin
+## 3. A player prefab
 
-A prefab is just a scene file you place inside other scenes. The editor saves the scene that's open, so to make a new prefab you start with an empty file.
-
-> [!NOTE]
-> The editor has no "New Scene" or "Save selection as prefab" command yet. Starting from an empty file, as below, is the way for now.
+A prefab is just a scene file you place inside other scenes. There are two ways to make one: build it in a scene of its own (**File > New Scene...**), or build it right in your level and turn it into a prefab (**Save as Prefab...** in the Hierarchy's right-click menu). The player uses the first way; the coin, in the next section, the second.
 
 ### The player
 
-1. In your project's `assets/` folder, create `player.prefab.json` containing:
-   ```json
-   { "version": 1, "entities": [] }
-   ```
-2. In the toolbar's **Scene** box, type `player.prefab.json` and click **Open**. The world is now empty.
-3. In the Hierarchy, click **Create**. Select the new entity and set its `Name` to `Player` in the Inspector.
-4. **Add Component** each of these, and set the fields shown:
+1. **Save** the level first. Then choose **File > New Scene...**, type `player.prefab.json` and click **Create**. The editor writes the empty file and opens it; the world is now empty.
+2. In the Hierarchy, click **Create**. Select the new entity and set its `Name` to `Player` in the Inspector.
+3. **Add Component** each of these, and set the fields shown:
    - `Transform2D`
    - `RectShape`: Size 10 × 16, any colour you like. (Or use a `Sprite` with the Platformer's `player.png`.)
    - `RigidBody2D`: Type `Dynamic`, `FixedRotation` on, so the player doesn't tip over.
    - `Collider2D`: Shape `Box`, Size 10 × 16, Friction 0, so the player doesn't stick to walls.
    - `PreviousTransform2D`: turns on interpolation, so movement looks smooth at any frame rate.
    - `Player`: the defaults are fine.
-5. With the player selected, click **Child**. On the child, **Add Component** `Camera2D` and set its `Zoom` to 3. A camera under the player follows it around.
-6. **Save**.
-
-### A coin
-
-1. Create `assets/coin.prefab.json` with the same empty content, and open it.
-2. **Create** an entity named `Coin`, with:
-   - `Transform2D`
-   - `CircleShape`: Radius 5, a gold colour.
-   - `RigidBody2D`: Type `Static`.
-   - `Collider2D`: Shape `Circle`, Radius 6, `IsTrigger` on. A trigger reports overlaps without blocking anything.
-3. **Add Script > CoinPickup**.
-4. **Save**.
+4. With the player selected, click **Child**. On the child, **Add Component** `Camera2D` and set its `Zoom` to 3. A camera under the player follows it around.
+5. **Save**.
 
 ## 4. Build the level
 
-Open `main.scene.json` again (type it in the Scene box and click **Open**, or double-click it in Assets).
+Open `main.scene.json` again (double-click it in Assets).
 
 1. Drag `player.prefab.json` from Assets into the view, above the floor.
-2. Drag `coin.prefab.json` in a few times, along your platforms.
+
+### A coin
+
+Now make the coin in place, in the level:
+
+1. **Create** an entity named `Coin`, with:
+   - `Transform2D`: put it over one of your platforms.
+   - `CircleShape`: Radius 5, a gold colour.
+   - `RigidBody2D`: Type `Static`.
+   - `Collider2D`: Shape `Circle`, Radius 6, `IsTrigger` on. A trigger reports overlaps without blocking anything.
+2. **Add Script > CoinPickup**.
+3. Right-click `Coin` in the Hierarchy, choose **Save as Prefab...**, keep the suggested `coin.prefab.json` and click **Save**. The editor writes the prefab and swaps your coin for a linked instance of it, in the same spot. (Ctrl+Z undoes the swap; the file stays.)
+4. Drag `coin.prefab.json` from Assets into the view a few more times, along your platforms.
 
 Placed prefabs show `[link]` in the Hierarchy. They're **linked**: if you change `coin.prefab.json` later, every coin in every level follows. You can move a linked instance, but its content is read-only. To edit it, right-click and choose **Open Source Scene**. [Scenes and prefabs](scenes-and-prefabs.md) explains linking and **Make Local**.
 
@@ -199,7 +193,7 @@ Press **Play**. Run with A/D or the arrow keys, jump with Space or W, and collec
 First make level 2. The simplest way is to save a copy of level 1:
 
 1. **Save** `main.scene.json`.
-2. In the Scene box, change the name to `level2.scene.json` and click **Save**. That writes a copy under the new name, and you're now editing the copy.
+2. Choose **File > Save Scene As...**, type `level2.scene.json` and click **Save**. That writes a copy under the new name, and you're now editing the copy.
 3. Repaint it a little so you can tell the levels apart, and **Save**.
 
 Now add the door to level 1. Open `main.scene.json` and:

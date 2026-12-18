@@ -2,6 +2,12 @@
 
 A **scene** is a JSON file of entities and their components. A **prefab** is the same thing used as a building block: a scene you place inside other scenes, or spawn from code. Yeti doesn't distinguish the two. `level1.scene.json` and `coin.prefab.json` have the same format, and the extensions are only a naming convention.
 
+## Making scenes and prefabs in the editor
+
+- **File > New Scene...** writes an empty scene at the path you give (inside the asset folder) and opens it. Use it for a new level, or to build a prefab on its own.
+- **File > Save Scene As...** saves the open scene under a new name and goes on editing the copy.
+- **Save as Prefab...** in the Hierarchy's right-click menu turns an entity you built in a level into a prefab. It writes the entity and its children to a `.prefab.json` (the entity at the origin, authored ids, the same diff-friendly format), then replaces them with a [linked](#linked-scenes) instance of the new file in the same place. It's one undo step; undo brings the entities back and leaves the file.
+
 ## The file format
 
 ```json

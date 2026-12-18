@@ -32,6 +32,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     private readonly EditorContext _context;
     private readonly EditorKeys _keys;
     private readonly EditorColors _colors;
+    private readonly bool _showFileMenu;
     private int _panelsDocked; // extension panels already checked for a dock node
     private readonly string _moveTip, _rotateTip, _scaleTip, _cameraTip, _gameViewHint; // built once from the key settings
     private readonly string _zoomInKeys, _zoomOutKeys, _zoomResetKeys;
@@ -69,6 +70,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         _extensions = extensions;
         _keys = config.Keys;
         _colors = config.Colors;
+        _showFileMenu = config.ShowFileMenu;
         _hideScreenDraw = config.HideScreenDrawWhileEditing;
         _moveTip = _keys.MoveTool.ToString();
         _rotateTip = _keys.RotateTool.ToString();
@@ -166,6 +168,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         DrawPanels();
         DockNewWindows();
         DrawUnsavedPrompt();
+        DrawSceneFileDialog();
         if (_placement.LastError is { } placeError && placeError != _shownPlaceError) _context.Status = _shownPlaceError = placeError;
 
         // While the game runs, its keys are its own unless an editor window has focus.
@@ -321,6 +324,7 @@ internal sealed partial class EditorUi : IImGuiLayer
         else if (Pressed(_keys.ZoomIn)) SetZoom(_prefs.UiZoom + EditorPreferences.ZoomStep);
         else if (Pressed(_keys.ZoomOut)) SetZoom(_prefs.UiZoom - EditorPreferences.ZoomStep);
         else if (Pressed(_keys.ZoomReset, repeat: false)) SetZoom(1f);
+        else if (_showFileMenu && Pressed(_keys.SaveScene, repeat: false)) Save(); // a host with its own File menu binds it itself
 
         var items = _extensions.MenuItems;
         for (var i = 0; i < items.Count; i++)
@@ -347,6 +351,9 @@ internal sealed partial class EditorUi : IImGuiLayer
         var key = ToImGuiKey(shortcut.Key);
         return key != ImGuiKey.None ? ImGui.IsKeyPressed(key, repeat) : _devices.WasKeyPressed(shortcut.Key);
     }
+
+    /// <summary>Whether a host's shortcut (<see cref="EditorKeys.RebuildAndReload"/>, ...) was pressed this frame, without key repeat.</summary>
+    internal bool ShortcutPressed(EditorShortcut shortcut) => Pressed(shortcut, repeat: false);
 
     private static ImGuiKey ToImGuiKey(Key key) => key switch
     {
@@ -405,6 +412,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     private void DrawToolbar()
     {
         if (!ImGui.BeginMainMenuBar()) return;
+        if (_showFileMenu) DrawFileMenu();
         var time = _app.Time;
         var blocked = _state.PlayBlockedReason;
         var why = blocked ?? _state.PlayWaitReason; // networked, or a scene switch in flight in edit mode

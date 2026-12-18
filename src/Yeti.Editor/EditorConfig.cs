@@ -112,6 +112,13 @@ public sealed class EditorConfig
     /// </summary>
     public bool ConfirmUnsavedChanges { get; init; } = true;
 
+    /// <summary>
+    /// Whether the toolbar shows the editor's File menu: New Scene, Save Scene (<see cref="EditorKeys.SaveScene"/>) and
+    /// Save Scene As. Default true. A host with its own File menu (YetiEditor) turns it off and offers the same commands
+    /// there.
+    /// </summary>
+    public bool ShowFileMenu { get; init; } = true;
+
     /// <summary>How many recently added component, tag and script types the Add menus list at the top. 0 hides the list. Default 6.</summary>
     public int RecentTypeCount { get; init; } = 6;
 
@@ -217,6 +224,15 @@ public sealed class EditorKeys
 
     /// <summary>Resets the editor UI zoom to 100%. Default Ctrl+0.</summary>
     public EditorShortcut ZoomReset { get; init; } = EditorShortcut.WithCtrl(Key.Zero);
+
+    /// <summary>Saves the open scene (File &gt; Save Scene). Default Ctrl+S.</summary>
+    public EditorShortcut SaveScene { get; init; } = EditorShortcut.WithCtrl(Key.S);
+
+    /// <summary>
+    /// YetiEditor's Rebuild &amp; Reload (build the game code and reload it). Default Ctrl+R. The in-game editor has no
+    /// such command and ignores it.
+    /// </summary>
+    public EditorShortcut RebuildAndReload { get; init; } = EditorShortcut.WithCtrl(Key.R);
 }
 
 /// <summary>The colours of the editor's viewport drawing (<see cref="EditorConfig.Colors"/>).</summary>

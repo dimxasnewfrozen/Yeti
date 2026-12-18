@@ -3,6 +3,7 @@ using Yeti.Assets;
 using Yeti.Client;
 using Yeti.Scenes;
 using Yeti.Scripting;
+using Yeti.Transforms;
 
 namespace Yeti.Editor;
 
@@ -655,6 +656,145 @@ public sealed class EditorState
     }
 
     /// <summary>
+    /// Saves the edited scene under a new path (<see cref="SaveScene"/>), which becomes <see cref="ScenePath"/>: you go
+    /// on editing the new file. An existing file there is replaced. Not while playing.
+    /// </summary>
+    /// <param name="path">Relative to <see cref="Assets.AssetServer.Root"/>, inside it; <c>.scene.json</c> is added when the
+    /// name has no <c>.json</c> extension.</param>
+    /// <returns>The path saved to, as normalized (forward slashes).</returns>
+    /// <exception cref="ArgumentException">The path is empty, absolute or leaves the asset folder.</exception>
+    /// <exception cref="InvalidOperationException">Playing: Stop first.</exception>
+    public string SaveSceneAs(string path)
+    {
+        var file = AssetFilePath(path, ".scene.json");
+        SaveScene(file);
+        ScenePath = file;
+        MarkSaved();
+        return file;
+    }
+
+    /// <summary>
+    /// Starts a new, empty scene at <paramref name="path"/>: writes the empty scene file, deletes every entity in the
+    /// world (as opening a scene does), clears the undo history, and makes it the <see cref="ScenePath"/>. Doesn't ask
+    /// about unsaved changes; wrap it in <see cref="ConfirmUnsaved"/> for that. Not while playing.
+    /// </summary>
+    /// <param name="path">Relative to <see cref="Assets.AssetServer.Root"/>, inside it; <c>.scene.json</c> is added when the
+    /// name has no <c>.json</c> extension.</param>
+    /// <returns>The new scene's path, as normalized (forward slashes).</returns>
+    /// <exception cref="ArgumentException">The path is empty, absolute or leaves the asset folder.</exception>
+    /// <exception cref="InvalidOperationException">Playing, or a file already exists at the path (open it instead).</exception>
+    public string NewScene(string path)
+    {
+        if (IsPlaying) throw new InvalidOperationException("Stop before starting a new scene.");
+        var file = AssetFilePath(path, ".scene.json");
+        var assets = _app.Resources.Get<AssetServer>();
+        if (File.Exists(Path.Combine(assets.Root, file))) throw new InvalidOperationException($"{file} already exists: open it instead, or pick another name.");
+        var scenes = _app.Resources.Get<Scenes.Scenes>();
+        scenes.Save(_app.World, file, ReadOnlySpan<Entity>.Empty, SceneSaveOptions.Editor); // first: nothing changes if it fails
+        ResetForOpen(scenes);
+        _openScene = default;
+        ScenePath = file;
+        MarkSaved();
+        _app.NotifyWorldRestored();
+        _log.LogInformation("Editor: new scene {Path}", file);
+        return file;
+    }
+
+    /// <summary>
+    /// Save as Prefab: writes <paramref name="root"/> and its subtree to <paramref name="path"/> as a prefab (an authored
+    /// scene file, with the root at the origin), then replaces the subtree in the world with a linked instance of the new
+    /// file in the same place (same parent, local transform, name and id), selected. The replacement is one undoable step;
+    /// the file stays when it is undone. An existing file at the path is replaced. Not while playing.
+    /// </summary>
+    /// <param name="root">The subtree's root. Not linked content (content belongs to its source scene).</param>
+    /// <param name="path">Relative to <see cref="Assets.AssetServer.Root"/>, inside it; <c>.prefab.json</c> is added when the
+    /// name has no <c>.json</c> extension.</param>
+    /// <returns>The linked instance's root.</returns>
+    /// <exception cref="ArgumentException">The path is empty, absolute, leaves the asset folder or is the open scene, or
+    /// <paramref name="root"/> isn't alive.</exception>
+    /// <exception cref="InvalidOperationException">Playing, networked, <paramref name="root"/> is linked content, or the
+    /// prefab would contain a linked instance of itself.</exception>
+    public Entity SaveAsPrefab(Entity root, string path)
+    {
+        if (IsPlaying) throw new InvalidOperationException("Stop before saving a prefab: the played world isn't the edited scene.");
+        if (NetworkRole != null) throw new InvalidOperationException($"Save as Prefab is off in a networked {NetworkRole}.");
+        if (!root.IsAlive) throw new ArgumentException("The entity no longer exists.", nameof(root));
+        if (root.HasTag<SceneLinkContent>()) throw new InvalidOperationException("Part of a linked instance: open its source scene, or Make Local first.");
+        var file = AssetFilePath(path, ".prefab.json");
+        if (string.Equals(file, ScenePath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"{file} is the open scene; pick another name for the prefab.", nameof(path));
+        var scenes = _app.Resources.Get<Scenes.Scenes>();
+        var assets = _app.Resources.Get<AssetServer>();
+
+        // Write the subtree with its root at the origin (the instance root carries the placement), keeping the entities'
+        // own ids: a save gives id-less ones prefab ids, which mean nothing in this scene.
+        var parent = root.Parent;
+        Transform2D? t2 = root.TryGet<Transform2D>(out var a) ? a : null;
+        Transform3D? t3 = root.TryGet<Transform3D>(out var b) ? b : null;
+        var ids = new List<(Entity Entity, int Id)>();
+        CollectIds(root, ids);
+        try
+        {
+            if (t2 != null) root.Get<Transform2D>() = Transform2D.Identity;
+            if (t3 != null) root.Get<Transform3D>() = Transform3D.Identity;
+            scenes.Save(_app.World, file, [root], root.Has<Authored>() ? SceneSaveOptions.Editor : SceneSaveOptions.Default);
+        }
+        finally
+        {
+            if (t2 is { } r2) root.Get<Transform2D>() = r2;
+            if (t3 is { } r3) root.Get<Transform3D>() = r3;
+            foreach (var (e, id) in ids)
+                if (e.IsAlive && e.Has<Authored>()) e.Get<Authored>().Id = id;
+        }
+        AfterFileSaved(file);
+
+        var handle = scenes.Load(file, fresh: true);
+        _prefabHandles.Add(handle); // keeps the prefab (and its assets) loaded for the instance, as placement does
+        var instance = scenes.Spawn(handle, _app.World, default, SpawnOptions.Linked | SpawnOptions.Authored);
+        instance.Get<Authored>().Id = root.TryGet<Authored>(out var rootId) ? rootId.Id : 0;
+        if (t2 is { } p2)
+        {
+            if (instance.Has<Transform2D>()) instance.Get<Transform2D>() = p2;
+            else instance.Add(p2);
+        }
+        if (t3 is { } p3)
+        {
+            if (instance.Has<Transform3D>()) instance.Get<Transform3D>() = p3;
+            else instance.Add(p3);
+        }
+        if (root.TryGet<Name>(out var name)) instance.Add(name);
+        if (parent.IsAlive) parent.AddChild(instance);
+        Undo.Execute(new CompositeCommand([SubtreeCommand.Delete(root), SubtreeCommand.Created(instance)]));
+        Selected = instance;
+        _log.LogInformation("Editor: saved prefab {Path} and linked it in place", file);
+        return instance;
+    }
+
+    private readonly List<SceneHandle> _prefabHandles = [];
+
+    private static void CollectIds(Entity e, List<(Entity, int)> into)
+    {
+        if (e.TryGet<Authored>(out var authored)) into.Add((e, authored.Id));
+        foreach (var child in e.Children) CollectIds(child, into);
+    }
+
+    /// <summary>
+    /// <paramref name="path"/> as an asset path for a new file: relative to the asset root with forward slashes, no
+    /// <c>.</c> or <c>..</c> segments, and <paramref name="extension"/> added when it doesn't end in <c>.json</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">Empty, absolute, or leaving the asset folder.</exception>
+    internal static string AssetFilePath(string path, string extension)
+    {
+        var file = (path ?? "").Trim().Replace('\\', '/');
+        if (file.Length == 0) throw new ArgumentException("Enter a file name.", nameof(path));
+        if (Path.IsPathRooted(file) || file.StartsWith('/')) throw new ArgumentException("Use a path relative to the asset folder.", nameof(path));
+        if (file.Split('/').Any(part => part is "" or "." or "..")) throw new ArgumentException("Stay inside the asset folder (no empty, . or .. parts).", nameof(path));
+        if (file.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || file.Contains(':')) throw new ArgumentException("The name has characters a file name can't have.", nameof(path));
+        if (!file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) file += extension;
+        return file;
+    }
+
+    /// <summary>
     /// After the editor wrote a scene or data file: with hot reload off, reload it now so linked instances and handles
     /// follow (with hot reload on, the watcher does it).
     /// </summary>
@@ -693,6 +833,20 @@ public sealed class EditorState
         // Fresh: a cached copy may predate the file (a save, a rename's rewrite, an outside edit). Throws before anything
         // is deleted if the file is bad.
         var handle = scenes.Load(path, fresh: true);
+        ResetForOpen(scenes);
+        _openScene = handle;
+        var roots = new Entity[scenes.Get(handle).RootCount];
+        scenes.SpawnAll(handle, _app.World, roots, default, options);
+        MarkSaved();
+        _app.NotifyWorldRestored();
+    }
+
+    /// <summary>
+    /// What opening a scene (or starting a new one) does before the new content: ends play mode without restoring,
+    /// clears the undo history and the selection, deletes every entity, releases the previously open scene, and pauses.
+    /// </summary>
+    private void ResetForOpen(Scenes.Scenes scenes)
+    {
         _snapshot = null;
         _kept.Clear();
         if (_sceneState is { } sceneState && _app.Resources.TryGet<SceneManager>(out var manager)) manager.ReleaseState(sceneState);
@@ -701,16 +855,14 @@ public sealed class EditorState
         Undo.Recording = true;
         DeleteAll(_app.World);
         if (_openScene.IsValid) scenes.Release(_openScene);
-        _openScene = handle;
-        var roots = new Entity[scenes.Get(handle).RootCount];
-        scenes.SpawnAll(handle, _app.World, roots, default, options);
+        _openScene = default;
+        foreach (var prefab in _prefabHandles) scenes.Release(prefab);
+        _prefabHandles.Clear();
         Selected = default;
         SelectedAsset = null;
         _app.Time.Paused = true;
         _pausedByEditor = true;
         UpdateScriptsRunning();
-        MarkSaved();
-        _app.NotifyWorldRestored();
     }
 
     internal static List<Entity> CollectRoots(World world)

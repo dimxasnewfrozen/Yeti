@@ -588,6 +588,14 @@ internal sealed class HierarchyPanel
         var readOnly = _state.IsReadOnly(e, _labels);
         if (ImGui.MenuItem("Duplicate", "", false, !readOnly)) DuplicateSelected();
         if (ImGui.MenuItem("Delete", "", false, !readOnly)) DeleteSelected();
+        ImGui.Separator();
+        var prefabWhy = _scenes == null ? "Needs the scenes plugin."
+            : _state.IsPlaying ? "Stop first: the played world isn't the edited scene."
+            : readOnly ? "Read-only here (linked content or replicated)."
+            : null;
+        if (ImGui.MenuItem("Save as Prefab...", "", false, prefabWhy == null)) _state.Ui?.RequestSceneFileDialog(SceneFileDialog.SavePrefab, e);
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(prefabWhy ?? "Write this entity and its children as a .prefab.json, and put a linked instance in its place (one undo step).");
         ImGui.EndPopup();
     }
 
