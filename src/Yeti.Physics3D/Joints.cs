@@ -50,6 +50,25 @@ public enum JointType3D
     Target,
 }
 
+/// <summary>
+/// What a world-side joint anchor is relative to: <see cref="Joint3D.AnchorB"/>, <see cref="Joint3D.AxisB"/> and
+/// <see cref="Joint3D.ReferenceRotation"/> of a joint whose <see cref="Joint3D.BodyB"/> is the world.
+/// </summary>
+public enum AnchorSpace3D
+{
+    /// <summary>A world point, axis and rotation (the default).</summary>
+    World,
+
+    /// <summary>
+    /// The joint entity's own space at its placement: the anchor is a point relative to where the entity was put, the
+    /// axis and the hinge's zero angle turn with its rotation, and the reference rotation is relative to it. For
+    /// prefabs, whose instances can't know their world position. The placement is taken from the entity's world pose
+    /// when the joint is built, and again whenever something other than the simulation moves the entity (a scene edit,
+    /// a teleport, a restore).
+    /// </summary>
+    Local,
+}
+
 /// <summary>Why a joint stopped acting (see <see cref="CollisionEvents3D.JointBroken"/>).</summary>
 public enum JointBreakReason3D
 {
@@ -123,8 +142,17 @@ public struct Joint3D : IComponent
     /// <summary>The anchor on body A, in its local space (m).</summary>
     public Vector3 AnchorA;
 
-    /// <summary>The anchor on body B, in its local space (m); a world point when <see cref="BodyB"/> is the world.</summary>
+    /// <summary>
+    /// The anchor on body B, in its local space (m); a world point when <see cref="BodyB"/> is the world (or relative
+    /// to the joint entity's placement, see <see cref="AnchorSpace"/>).
+    /// </summary>
     public Vector3 AnchorB;
+
+    /// <summary>
+    /// What <see cref="AnchorB"/>, <see cref="AxisB"/> and <see cref="ReferenceRotation"/> are relative to when
+    /// <see cref="BodyB"/> is the world. <see cref="AnchorSpace3D.World"/> by default; ignored when BodyB is a body.
+    /// </summary>
+    public AnchorSpace3D AnchorSpace;
 
     /// <summary>
     /// The hinge or twist axis in body A's local space. Need not be normalized; zero means +Y. +Y by default.
@@ -276,12 +304,70 @@ public struct Joint3D : IComponent
         && Frequency > 0 == o.Frequency > 0 && Length > 0 == o.Length > 0;
 
     internal readonly bool SameAs(in Joint3D o) =>
-        SameStructure(o) && AnchorA == o.AnchorA && AnchorB == o.AnchorB && AxisA == o.AxisA && AxisB == o.AxisB
+        SameStructure(o) && AnchorA == o.AnchorA && AnchorB == o.AnchorB && AnchorSpace == o.AnchorSpace && AxisA == o.AxisA && AxisB == o.AxisB
         && ReferenceRotation == o.ReferenceRotation && Length.Equals(o.Length) && Lower.Equals(o.Lower)
         && Upper.Equals(o.Upper) && MaxSwingAngle.Equals(o.MaxSwingAngle) && MotorSpeed.Equals(o.MotorSpeed)
         && MaxMotorForce.Equals(o.MaxMotorForce) && Frequency.Equals(o.Frequency) && DampingRatio.Equals(o.DampingRatio)
         && Target == o.Target && MaxForce.Equals(o.MaxForce) && BreakForce.Equals(o.BreakForce)
         && BreakTorque.Equals(o.BreakTorque) && Broken == o.Broken;
+}
+
+/// <summary>
+/// The world-space geometry of one acting joint, for debug drawing (see <see cref="PhysicsWorld3D.GetJointDebugShapes"/>).
+/// Meters and radians. Physics doesn't draw; a client or tool draws these with its own API.
+/// </summary>
+/// <remarks>
+/// A suggested drawing: a line from <see cref="AnchorB"/> to <see cref="AnchorA"/> and a small sphere at each anchor;
+/// for hinges and swing-twist joints, <see cref="AxisB"/> and <see cref="AxisA"/> as short lines from the anchors; for a
+/// limited hinge or twist, an arc around <see cref="AxisB"/> at <see cref="AnchorB"/> starting from
+/// <see cref="ZeroDirection"/> rotated by <see cref="Lower"/> to <see cref="Upper"/> (right-hand rule) with a tick at
+/// <see cref="Angle"/>; for a swing-twist joint, a cone of half-angle <see cref="MaxSwingAngle"/> around
+/// <see cref="AxisB"/>; for a slider, the segment from <c>AnchorB + AxisB * Lower</c> to <c>AnchorB + AxisB * Upper</c>;
+/// for a limited distance joint, spheres of radius <see cref="Lower"/> and <see cref="Upper"/> around <see cref="AnchorB"/>.
+/// </remarks>
+public struct JointDebugShape3D
+{
+    /// <summary>The entity with the <see cref="Joint3D"/>.</summary>
+    public Entity Joint;
+
+    /// <summary>The joint's type.</summary>
+    public JointType3D Type;
+
+    /// <summary>Body A's anchor (the moving part) in world space.</summary>
+    public Vector3 AnchorA;
+
+    /// <summary>Body B's anchor (the base) in world space: the world point for a world joint, the target for a <see cref="JointType3D.Target"/> joint.</summary>
+    public Vector3 AnchorB;
+
+    /// <summary>Body A's hinge or twist axis in world space (unit length).</summary>
+    public Vector3 AxisA;
+
+    /// <summary>Body B's hinge, twist or slide axis in world space (unit length).</summary>
+    public Vector3 AxisB;
+
+    /// <summary>
+    /// Hinges and swing-twist joints: a unit vector perpendicular to <see cref="AxisB"/> pointing where the joint angle
+    /// is 0, measured on body B's side.
+    /// </summary>
+    public Vector3 ZeroDirection;
+
+    /// <summary>Hinges and swing-twist joints: the current hinge or twist angle in radians, right-handed about <see cref="AxisB"/>.</summary>
+    public float Angle;
+
+    /// <summary>Whether the limit is enabled (<see cref="Joint3D.EnableLimit"/>).</summary>
+    public bool LimitEnabled;
+
+    /// <summary>The lower limit: radians (hinge, twist), meters along <see cref="AxisB"/> (slider) or the minimum length (distance).</summary>
+    public float Lower;
+
+    /// <summary>The upper limit, in the same units as <see cref="Lower"/>.</summary>
+    public float Upper;
+
+    /// <summary>Swing-twist joints: the largest swing angle in radians.</summary>
+    public float MaxSwingAngle;
+
+    /// <summary>Distance joints: the length or rest length in meters (<see cref="Joint3D.Length"/>).</summary>
+    public float Length;
 }
 
 /// <summary>A joint broke or lost a body (see <see cref="CollisionEvents3D.JointBroken"/>).</summary>

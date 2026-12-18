@@ -19,6 +19,11 @@ namespace Yeti.Physics3D;
 /// to match the components at once, without stepping, so raycasts and overlaps made in the same frame see them.
 /// </para>
 /// <para>
+/// <b>Meshes:</b> registers the headless <see cref="CollisionMeshData"/> loader (<c>.obj</c>, <c>.gltf</c>, <c>.glb</c>)
+/// on the app's <see cref="Assets.AssetServer"/>, if it has one, for <see cref="Shape3D.ConvexHull"/> and
+/// <see cref="Shape3D.Mesh"/> colliders. A loader the game registered first is kept.
+/// </para>
+/// <para>
 /// <b>Scene settings:</b> while the active scene's <see cref="Scenes.SceneSettings.Gravity3D"/> is set, it replaces the
 /// gravity (applied in <see cref="Phase.First"/> when it changes); when it goes back to null, or the scene changes to
 /// one without it, the configured <c>Gravity</c> is restored.
@@ -76,6 +81,14 @@ public sealed class Physics3DPlugin : IPlugin
             throw new InvalidOperationException("Physics3DPlugin was already added.");
         var events = app.Resources.Insert(new CollisionEvents3D());
         var physics = app.Resources.Insert(new PhysicsWorld3D(app.World, app.Time, _config, events));
+        // ConvexHull and Mesh colliders read CollisionMeshData through the asset server; a game's own loader, registered
+        // before this plugin, is kept (or replace this one afterwards).
+        if (app.Resources.TryGet<Assets.AssetServer>(out var assets))
+        {
+            if (!assets.HasLoader<CollisionMeshData>())
+                assets.Register(new CollisionMeshLoader());
+            physics.ConfigureAssets(assets);
+        }
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
         app.WorldRestored += _ =>
         {
