@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    YetiEditor (src/Yeti.EditorApp) and the editor self-checks (tools/Yeti.Editor.Checks):
+      - unit tests of the app's supervision, relaunch, trust, project-path and template logic (always run);
+      - GUI runs of the editor checks and the YetiEditor smokes (only with YETI_GUI_TESTS=1: they open windows and need
+        OpenGL 3.3; CI runs them under xvfb with Mesa's software renderer). See README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.EditorApp/Yeti.EditorApp.csproj" />
+    <!-- A stand-in game process (copied next to the tests). -->
+    <ProjectReference Include="../Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
+    <!-- Built so the GUI tests can run them (the checks exist in Debug builds only); not referenced as assemblies. -->
+    <ProjectReference Include="../../samples/Platformer.Client/Platformer.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../../samples/Sandbox3D.Client/Sandbox3D.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+    <AssemblyMetadata Include="Configuration" Value="$(Configuration)" />
+  </ItemGroup>
+</Project>
