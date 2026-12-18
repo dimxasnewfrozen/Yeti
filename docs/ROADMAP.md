@@ -289,5 +289,8 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Render targets and `PostProcess.Effects` saved in scenes
 - [x] Review pass (1 important, 1 medium, 7 nits, all fixed)
 
+## Human testing
+- 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
+
 ## Later
 - Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)
