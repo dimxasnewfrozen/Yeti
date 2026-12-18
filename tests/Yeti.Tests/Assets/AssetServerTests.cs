@@ -380,4 +380,36 @@ public class AssetServerTests
         Assert.True(server.TryGet<TextAsset>(id, out current));
         Assert.Equal("v3", current.Text);
     }
+
+    [Fact]
+    public void Unloading_raises_Unloaded_once_on_the_next_update()
+    {
+        using var dir = new TempDir();
+        dir.Write("a.txt", "a");
+        dir.Write("b.txt", "b");
+        dir.Write("c.txt", "c");
+        using var server = Server(dir);
+        server.Register(new TextLoader());
+
+        var a = server.LoadNow<TextAsset>("a.txt");
+        var b = server.LoadNow<TextAsset>("b.txt");
+        var c = server.LoadNow<TextAsset>("c.txt");
+        server.Pin(b);
+        server.Update();
+
+        server.Release(a);            // last reference
+        server.Release(a);            // nothing left: no second event
+        server.Release(b);            // pinned: stays
+        Assert.DoesNotContain(server.Events.ToArray(), e => e.Kind == AssetEventKind.Unloaded); // published by the next Update
+        server.Update();
+        Assert.Equal([new AssetEvent(a, AssetEventKind.Unloaded, typeof(TextAsset))], server.Events.ToArray());
+
+        server.Unpin(b);              // no references: unloads now
+        server.UnloadAll<TextAsset>(); // c, regardless of its reference; a and b are already unloaded
+        server.Update();
+        Assert.Equal([b, c], server.Events.ToArray().Where(e => e.Kind == AssetEventKind.Unloaded).Select(e => e.Id).ToArray());
+        Assert.Equal(LoadState.NotLoaded, server.GetState(c));
+        server.Update();
+        Assert.Empty(server.Events.ToArray());
+    }
 }

@@ -757,7 +757,7 @@ public sealed class ScenesPlugin : IPlugin
             if (!scenes.AutoRefreshLinks) return;
             foreach (var e in assets.Events)
             {
-                if (e.AssetType != typeof(Scene) || e.Kind == AssetEventKind.Failed) continue;
+                if (e.AssetType != typeof(Scene) || e.Kind is not (AssetEventKind.Loaded or AssetEventKind.Reloaded)) continue;
                 _roots.Clear();
                 foreach (var chunk in _links.Chunks)
                 {

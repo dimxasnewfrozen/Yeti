@@ -27,8 +27,8 @@ namespace Yeti.Assets;
 /// <para>
 /// <b>References.</b> <see cref="Load{TAsset}"/> and <see cref="LoadNow{TAsset}"/> each add one reference and
 /// <see cref="Release"/> drops one. When the count reaches 0 and the asset isn't <see cref="Pin">pinned</see>, it is
-/// unloaded at once (its loader's <see cref="IAssetLoader{TAsset}.Unload"/> runs) and its state goes back to
-/// <see cref="LoadState.NotLoaded"/>.
+/// unloaded at once (its loader's <see cref="IAssetLoader{TAsset}.Unload"/> runs), its state goes back to
+/// <see cref="LoadState.NotLoaded"/>, and an <see cref="AssetEventKind.Unloaded"/> event is raised.
 /// </para>
 /// <para>
 /// <b>Files.</b> Asset files are read through <see cref="Files"/> (<see cref="AssetConfig.Files"/>): the disk by
@@ -797,9 +797,11 @@ public sealed class AssetServer : IDisposable
         slot.ReloadQueued = false;
         slot.Error = null;
         if (slot.State == LoadState.NotLoaded) return;
+        var published = slot.State is LoadState.Loaded or LoadState.Failed; // a cancelled load was never announced
         slot.State = LoadState.NotLoaded;
         slot.UnloadAsset();
         SetDependencies(slot, null);
+        if (published) Raise(slot, AssetEventKind.Unloaded);
     }
 
     private void Raise(Slot slot, AssetEventKind kind) => _nextEvents.Add(new AssetEvent(slot.Id, kind, slot.AssetType));
