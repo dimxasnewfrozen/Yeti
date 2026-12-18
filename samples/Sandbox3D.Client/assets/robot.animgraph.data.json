@@ -1,0 +1,47 @@
+{
+  "type": "yeti.animation-graph",
+  "version": 1,
+  "data": {
+    "Layers": [
+      {
+        "Name": "Base",
+        "Entry": "Locomotion",
+        "States": [
+          { "Name": "Locomotion", "Tree": "Move" },
+          { "Name": "Jump", "Clip": "Robot_Jump", "Loop": false },
+          { "Name": "Fall", "Clip": "Robot_Jump", "Speed": 0, "Loop": false }
+        ],
+        "Transitions": [
+          { "From": "Locomotion", "To": "Jump", "Conditions": [ { "Parameter": "jump", "Op": "True" } ], "Duration": 0.08 },
+          { "From": "Locomotion", "To": "Fall", "Conditions": [ { "Parameter": "grounded", "Op": "False" } ], "Duration": 0.25, "Offset": 0.45 },
+          { "From": "Jump", "To": "Locomotion", "Conditions": [ { "Parameter": "grounded", "Op": "True" } ], "ExitTime": 0.45, "Duration": 0.15 },
+          { "From": "Jump", "To": "Fall", "ExitTime": 0.7, "Duration": 0.2, "Offset": 0.45 },
+          { "From": "Fall", "To": "Locomotion", "Conditions": [ { "Parameter": "grounded", "Op": "True" } ], "Duration": 0.15 }
+        ]
+      },
+      {
+        "Name": "Upper",
+        "Blend": "Override",
+        "MaskRoots": [ "Torso" ],
+        "WeightParameter": "waveWeight",
+        "Entry": "Wave",
+        "States": [ { "Name": "Wave", "Clip": "Robot_Wave" } ],
+        "Transitions": [
+          { "From": "*", "To": "Wave", "Conditions": [ { "Parameter": "wave", "Op": "True" } ], "Duration": 0, "CanTransitionToSelf": true }
+        ]
+      }
+    ],
+    "BlendTrees": [
+      {
+        "Name": "Move",
+        "Kind": "Simple1D",
+        "ParameterX": "speed",
+        "Children": [
+          { "Clip": "Robot_Idle", "Threshold": 0 },
+          { "Clip": "Robot_Walking", "Threshold": 1.6 },
+          { "Clip": "Robot_Running", "Threshold": 4.5 }
+        ]
+      }
+    ]
+  }
+}

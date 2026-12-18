@@ -1,11 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Gameplay shared by client and server: Core + Physics3D, no graphics. -->
+  <!-- Gameplay shared by client and server: Core + Physics3D + Navigation, no graphics. -->
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <!-- M17: navigation and its physics bridge (both headless). -->
+    <ProjectReference Include="../../src/Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../../src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Prefabs: client and server load the same files (the server skips the render components). -->
     <None Include="assets/*.scene.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M17: the pre-baked navmesh for the prebaked-navmesh flag, written by the server's save-navmesh flag. -->
+    <None Include="assets/*.navmesh" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
