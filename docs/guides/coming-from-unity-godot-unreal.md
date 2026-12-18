@@ -35,12 +35,19 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 | `SceneManager.LoadScene` | `change_scene_to_file` | `OpenLevel` | `SceneManager.Load` (single or additive, with fades) |
 | Input System actions | InputMap | Enhanced Input | `InputActions` |
 | Rigidbody, Collider | RigidBody, CollisionShape | Physics body, collision | `RigidBody2D/3D`, `Collider2D/3D` |
+| CharacterController (`Move`, `isGrounded`) | CharacterBody3D (`move_and_slide`) | Character Movement Component | `CharacterController2D/3D` moved by `PhysicsWorld2D/3D.Move`, results in `CharacterControllerState2D/3D`; gravity and jumping are your code, `JumpAssist3D` adds coyote time and buffering ([Physics](physics.md#character-controllers)) |
+| NavMeshSurface (bake) | NavigationRegion3D | Nav Mesh Bounds Volume, Recast | `NavMesh3D.BakeAsync` (background) or a saved `.navmesh` asset; `Yeti.Navigation.Physics3D` bakes from colliders ([Navigation](navigation.md)) |
+| NavMeshAgent | NavigationAgent3D | AI Move To, Path Following | `NavAgent`: set a destination, read `DesiredVelocity`, move it yourself (usually through a character controller) or set `MovesTransform` |
+| NavMeshObstacle (carve), OffMeshLink | NavigationObstacle3D, NavigationLink3D | Nav Modifier, Nav Link Proxy | `NavObstacle`, `NavOffMeshLink` |
 | `OnTriggerEnter` | `body_entered` signal | `OnComponentBeginOverlap` | `IScriptHandler<TriggerEnter2D>` on a script, or `CollisionEvents2D` in a system |
 | Tags, layers | Groups | Tags | Tags (`ITag`); collider `Category`/`Mask`; `DrawOrder.Layer` |
 | Tilemap | TileMap | Paper2D tile map | `TileMap2D` and the editor's Tile Map panel |
 | uGUI / UI Toolkit | Control nodes | UMG | `Ui*` components (`UiCanvas`, `UiButton`, ...) |
 | Animator (sprites) | AnimatedSprite2D | Paper2D flipbook | `SpriteAnimator` |
-| Animator (3D clips) | AnimationPlayer | Animation Blueprint | `Animator` (plays and crossfades glTF clips, GPU skinned; no state machine) |
+| Animator (3D clips) | AnimationPlayer | Animation sequence player | `Animator` (plays and crossfades glTF clips, GPU skinned) |
+| Animator Controller (states, blend trees, layers, avatar masks) | AnimationTree (state machine, BlendSpace1D/2D) | Animation Blueprint (state machines, blend spaces, layered blend per bone) | `AnimationGraph` (`.animgraph.data.json`) played by an `AnimationGraphPlayer`; layers with bone masks, override or additive ([Animation](animation.md#animation-graphs)) |
+| Animator parameters (`SetFloat`, `SetTrigger`) | AnimationTree parameters | Anim Blueprint variables | `AnimationParameters`, a headless Core component: set from shared gameplay or a server, and replicated |
+| Animation Rigging (Two Bone IK, Multi-Aim), foot IK | SkeletonIK3D, LookAtModifier3D | Two Bone IK, Look At, foot placement | `TwoBoneIK` (with `PlaceOnGround`), `LookAtIK` |
 | Animation events | Method call tracks | Anim notifies | Clip events (`Animators.AddEvent`, `.anim.data.json`, glTF extras) and sprite frame events, read in systems or `IScriptHandler<AnimationEvent>` |
 | GPU instancing | MultiMesh | Instanced static mesh | Automatic for `MeshRenderer`s; `MeshInstances` for explicit sets |
 | MeshCollider (convex or not) | ConvexPolygonShape3D, ConcavePolygonShape3D | Simple/complex collision | `Collider3D` with `ConvexHull` or `Mesh` and a `CollisionMesh` |
@@ -81,16 +88,16 @@ That's the ECS model, like Unity DOTS or Unreal's Mass. It's fast and keeps game
 
 Yeti is young. Some of these are planned and some are out of scope on purpose.
 
-**Out of scope:** visual scripting, open-world streaming, an asset marketplace, an animation graph editor.
+**Out of scope:** visual scripting, open-world streaming, an asset marketplace.
 
 **Not there yet:**
 - **Platforms:** Windows and Linux. A macOS (`osx-arm64`) cross-publish is offered but untested and unsigned, and there is no macOS editor. No mobile, web or console targets.
 - **Distribution:** the Yeti packages aren't on NuGet yet, and YetiEditor has no installer; you run both from source. Games publish with one command ([Publishing](../PUBLISHING.md)).
 - **Editor:** some undo steps (create, delete, paste, Make Local, script edits) don't survive a Rebuild & Reload, and there's no profiler beyond the F1 stats overlay (draw calls, instancing and shadow passes included). Game editor extensions reach YetiEditor through a separate editor project ([The editor](editor.md#extensions-in-yetieditor)).
 - **Rendering:** cascaded directional shadows plus spot and point light shadows, instancing and GPU skinning are all there, but only one directional light casts shadows, and there are no lightmaps, global illumination, reflection probes, screen-space effects, terrain, level-of-detail or shader graph. OpenGL 3.3 only ([Rendering and shadows](rendering-and-shadows.md#whats-not-there-yet)).
-- **Physics:** box, circle/sphere and capsule colliders, plus 3D convex-hull and triangle-mesh colliders (mesh colliders are static or kinematic only). No 2D polygon colliders, no character controller. Tile maps get collision automatically.
-- **Navigation:** no navmesh or pathfinding yet. An optional package is planned.
-- **Animation:** clips, crossfades, bone attachments and events, but no state machines, blend trees, IK, root motion or morph targets.
+- **Physics:** box, circle/sphere and capsule colliders, plus 3D convex-hull and triangle-mesh colliders (mesh colliders are static or kinematic only), and kinematic character controllers. No 2D polygon colliders, and no ragdolls, vehicles or one-way platforms built into the controller. Tile maps get collision automatically.
+- **Navigation:** navmeshes, a 2D grid and agents with avoidance are there; crowd formations, flow fields and multi-size navmeshes in one bake aren't.
+- **Animation:** state machines, blend trees, masked layers and two-bone and look-at IK are there, but there is no graph editor yet (graphs are JSON or Inspector-edited data), no root motion, no full-body IK and no morph targets.
 - **Text:** left-to-right text without shaping, so no right-to-left or complex scripts.
 - **Networking:** no lag compensation; no matchmaking or lobbies.
 

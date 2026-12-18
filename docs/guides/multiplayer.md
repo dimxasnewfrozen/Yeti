@@ -143,6 +143,54 @@ Read input with `TryGetCommand<T>` on the `NetEndpoint` you were given, never fr
 
 Predicted code must be deterministic: fixed step only, no wall-clock time, explicitly seeded randomness. The Bounce sample's `BounceNet.AddPrediction` is a working example; try `Bounce.Client --connect localhost --latency 150` with and without `--no-predict`.
 
+### Predicted character controllers
+
+A [character controller](physics.md#character-controllers) is a good fit for a predicted player: it moves only when your code calls `Move`, and the result depends only on its input and the world. Three things make it replay correctly:
+
+1. **Replicate what a move starts from:** the transform and the controller's state. Replicate your own motion component too, if it carries velocity between steps:
+
+```csharp
+net.Replicate<Transform3D>(NetPrecision.Transform);
+net.Replicate<CharacterControllerState3D>();   // grounded, platform pose: what the next move starts from
+net.Replicate<PlayerMotion>();                 // your velocity, if it carries over between steps
+net.Replicate<JumpAssist3D>();                 // if you use it: its timers are state too
+```
+
+2. **Move from the command, inside a predicted system**, as with any predicted gameplay.
+3. **Don't touch the world twice.** During a replay, pass `sideEffects: false`. The move and its state come out the same, but dynamic bodies aren't pushed again and `ControllerHit3D` isn't raised again:
+
+```csharp
+public sealed class PlayerMoveSystem(NetEndpoint net, PhysicsWorld3D physics) : QuerySystem<PlayerMotion>
+{
+    protected override void OnUpdate()
+    {
+        foreach (var chunk in Query.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var entity = chunk.Entities[i];
+                if (!net.TryGetCommand<PlayerInput>(entity, out var input)) continue;
+                ref var motion = ref chunk.Span1[i];
+                motion.Velocity = new Vector3(input.Move.X, 0, input.Move.Y) * 5f;
+                physics.Move(entity, motion.Velocity * Delta, sideEffects: !net.IsReplaying);
+            }
+    }
+}
+```
+
+Only predicted entities re-simulate. Platforms, other players and pushed props aren't rewound, so a replay rides a platform where it is now. Corrections near moving platforms are therefore usually small, but not zero.
+
+### Replicating animation parameters
+
+Animation graphs are client-only, but what drives them isn't. `AnimationParameters` is a plain Core component that shared gameplay sets (`speed`, `grounded`, a `jump` trigger), so the server sets it too and replicates it like any other component:
+
+```csharp
+net.Replicate<AnimationParameters>();
+```
+
+Every client's graph then plays the same states for remote players. A predicted client's own player animates from the values its own prediction writes.
+
+**Triggers** are counters, so they survive replication: each client's graph remembers how many it has consumed. A trigger fires exactly once per `SetTrigger`, a snapshot can't re-fire a consumed one, and a client that joins late doesn't replay old triggers. The graph never writes back, so nothing flows from client to server. [Animation](animation.md#parameters-shared-gameplay) has the details.
+
 ## Host mode (listen server)
 
 One player hosts and plays, and others connect to them. Add the *server* plugin to the client app with `LocalPlayer = true`:

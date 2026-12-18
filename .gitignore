@@ -12,6 +12,7 @@ bounce-smoke.png
 bounce-smoke-*.png
 platformer-smoke.png
 sandbox3d-smoke.png
+sandbox3d-*.png
 sandbox-save.scene.json
 BenchmarkDotNet.Artifacts/
 __pycache__/

@@ -290,9 +290,9 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Review pass (1 important, 1 medium, 7 nits, all fixed)
 
 ## M17: Gameplay toolkit (in progress, branch `m17-gameplay`; D-057)
-- [ ] **Character controllers:** kinematic 2D (Box2D) and 3D (Bepu) controllers with ground detection, slopes, steps, moving platforms, coyote/snap helpers, and collision callbacks
-- [ ] **Animation state machines:** a state machine data asset, blend trees (1D and 2D), transitions on parameters, triggers and exit times, layers with masks, IK basics (two-bone, look-at). Parameters live in a headless Core component, so shared gameplay can drive them.
-- [ ] **`Yeti.Navigation` (opt-in package):** DotRecast navmesh baking from colliders and meshes (editor bake and runtime), path queries, nav agents with steering and simple avoidance, off-mesh links; grid A* for 2D tile maps. Headless, so it works on servers.
+- [x] **Character controllers:** kinematic 2D (Box2D) and 3D (Bepu) controllers with ground detection, slopes, steps, moving platforms, coyote/snap helpers, and collision callbacks
+- [x] **Animation state machines:** a state machine data asset, blend trees (1D and 2D), transitions on parameters, triggers and exit times, layers with masks, IK basics (two-bone, look-at). Parameters live in a headless Core component, so shared gameplay can drive them.
+- [x] **`Yeti.Navigation` (opt-in package):** DotRecast navmesh baking from colliders and meshes (editor bake and runtime), path queries, nav agents with steering and simple avoidance, off-mesh links; grid A* for 2D tile maps. Headless, so it works on servers.
 - [ ] **Editor:** a state machine editor panel, a navmesh bake button and debug view, character controller gizmos
 - [ ] **Samples:** Sandbox3D gets a controllable character (controller, state machine, IK look-at) and robots that walk to a clicked point; Platformer gets the 2D controller if it simplifies the sample
 - [ ] Docs, review pass and fixes

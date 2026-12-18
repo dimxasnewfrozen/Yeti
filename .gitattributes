@@ -2,3 +2,4 @@
 *.png binary
 *.ttf binary
 *.cmd text eol=crlf
+*.navmesh binary

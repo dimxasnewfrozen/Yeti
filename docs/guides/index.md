@@ -9,7 +9,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Getting started](getting-started.md) | Install .NET, open YetiEditor, make a 2D project, tour the editor and run the game |
 | [Your first 2D game](first-2d-game.md) | A tiny platformer end to end: tile map, player prefab, movement system, coin script, scene switch |
 | [Your first 3D scene](first-3d-scene.md) | Camera, lights and shadows, meshes and animated models, instancing, materials and shaders, physics |
-| [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md) | How the concepts you know map to Yeti, and what Yeti doesn't have yet |
+| [Coming from Unity, Godot or Unreal](coming-from-unity-godot-unreal.md) | How the concepts you know (character controllers, animator state machines, navmesh agents included) map to Yeti, and what Yeti doesn't have yet |
 
 ## Core concepts
 
@@ -25,14 +25,15 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | Guide | What you'll learn |
 |---|---|
 | [Rendering and shadows](rendering-and-shadows.md) | Lights, the four kinds of shadow, cascades and their debug view, budgets and limits, instancing, custom surface shaders and the includes, render targets, post-processing, lit particles |
-| [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, sprite animation and frame events |
-| [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs |
+| [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, animation graphs (state machines, blend trees, layers), parameters from shared code, IK and foot placement, sprite animation and frame events |
+| [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs, character controllers (slopes, steps, platforms, jump assist, prediction) |
+| [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
 
 ## Going further
 
 | Guide | What you'll learn |
 |---|---|
-| [Multiplayer](multiplayer.md) | Server/client/shared projects, replication, prediction, host mode, connect tokens and session salts, timeouts, Run Server + Clients |
+| [Multiplayer](multiplayer.md) | Server/client/shared projects, replication, prediction (predicted character controllers too), animation parameters, host mode, connect tokens and session salts, timeouts, Run Server + Clients |
 | [Extending Yeti](extending-yeti.md) | Replacing built-in plugins, file providers, asset loaders and their containment, scene value converters, custom rendering, shader includes and texture units |
 | [Testing your game](testing.md) | Headless gameplay tests with `Yeti.Testing`: stepping time, simulated input, in-memory scenes and saves, networked tests over a loopback network |
 

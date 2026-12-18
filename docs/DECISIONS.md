@@ -744,3 +744,35 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Open-world streaming:** D-043 ruled it out. This revises that to a lightweight chunk-streaming *helper* on top of linked scenes, not a full world-partition system.
 - **Proof:** a new `samples/Forest` vertical slice.
 - **Order:** M18 starts after M17 merges.
+
+**D-058: Kinematic character controllers** (2026-12-18, M17)
+- **Moving a controller:** `CharacterController2D/3D` move only through an immediate call, `PhysicsWorld2D/3D.Move(entity, delta, sideEffects)`, which returns `CollisionFlags` the same tick.
+  - Why immediate, not an intent the physics step consumes: prediction replay (D-033) re-runs predicted systems but never the physics step.
+  - A replay needs only the transform position plus the transient `CharacterControllerState`. Pass `sideEffects: false` during replays to skip pushes and events.
+- **One motor for both:** a single shared motor runs on each backend's shape casts: depenetrate, then move up, sideways (slide, slope, step) and down, then snap.
+- **Collisions:** each controller gets a kinematic body, so raycasts, triggers and other bodies see it.
+- **Hit events:** `ControllerHit` is raised inside `Move`. This is an exception to D-047, which raises collision events after the physics step.
+- **Game logic:** gravity, jumping and speeds stay in game code. `JumpAssist` is optional.
+- **Bepu workaround:** every 3D controller sweep covers at least 1 m and ignores hits past the asked-for distance, because Bepu's convex-versus-mesh sweeps miss triangles on very short sweeps.
+
+**D-059: Animation graphs and IK** (2026-12-18, M17)
+- **Parameters:** `AnimationParameters` is a fixed 16-slot plain-data Core component. Fixed slots rather than an array let it replicate with the field codec.
+  - Triggers are counters. Each client consumes them locally and never writes back.
+  - Triggers already set when a graph starts count as consumed.
+- **Graphs:** an `AnimationGraph` is a client data asset (`.animgraph.data.json`). It is compiled per graph and clip set into a shared plan, and the runtime state lives per entity.
+  - Layers are override or additive, each with a mask, and blend in parent-relative space.
+  - State machines support any-state, exit time, crossfades and interruption rules.
+  - Blend trees: 1D, 2D directional and 2D cartesian, with synced time.
+- **Pose pipeline:** the GPU and CPU skinning paths share one managed pose. CPU skinning receives it through a one-keyframe raylib clip.
+- **Events:** within each layer, only the state being transitioned to fires events. Inside a blend tree, only the heaviest clip fires.
+- **IK:** two-bone and look-at goals are separate entities that name the character. They run after posing and before skinning. Foot placement uses a raycast callback the game supplies.
+
+**D-060: Navigation package** (2026-12-18, M17; implements D-032/D-057)
+- **Packaging:** `Yeti.Navigation` depends only on Core and uses DotRecast 2026.3.1 (zlib). Physics integration lives in a separate optional bridge, `Yeti.Navigation.Physics3D`, so neither Navigation nor Physics3D depends on the other.
+- **3D navmesh:** tiled, baked in the background and applied in `First`.
+  - `.navmesh` is a versioned Yeti binary format, validated before anything is allocated.
+  - `NavObstacle` carves by rebuilding only the tiles it touches.
+- **2D:** grid A* with a preallocated node pool, which can sync from a `TileMap2D`.
+- **Agents:** they output `DesiredVelocity`; `MovesTransform` lets them move themselves (off by default). Path planning has a per-step budget.
+  - Avoidance uses Detour's velocity-obstacle sampler with priorities. `DtCrowd` isn't used because it allocates every update and owns agent positions.
+- **AI decisions** stay in game code (rule 10).

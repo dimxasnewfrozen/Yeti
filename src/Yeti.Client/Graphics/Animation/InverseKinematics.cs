@@ -15,6 +15,10 @@ namespace Yeti.Graphics;
 /// <para>The middle joint bends towards <see cref="Pole"/> (or <see cref="PoleEntity"/>), the knee or elbow hint; without
 /// one it keeps the plane the animation bends it in. A target out of reach straightens the limb towards it; bones are
 /// never stretched. Goals are applied in no particular order, after every animator has posed.</para>
+/// <para><b>Rigs with IK-target bones:</b> some rigs (the Sandbox3D robot among them) hang the foot or hand off the root
+/// instead of off the limb, so the limb is not the end bone's parent and grandparent. Name the limb with
+/// <see cref="MidBone"/> and <see cref="RootBone"/>: the end bone then rides on the end of the lower bone, moved with it,
+/// keeping its animated orientation.</para>
 /// <para><b>Foot placement:</b> with <see cref="PlaceOnGround"/>, the target comes from the ground under the animated
 /// end bone, found by <see cref="Animators.Raycast"/> (a callback the game supplies, e.g. from its physics, since
 /// Yeti.Client doesn't reference physics). See <see cref="Animators.Raycast"/>.</para>
@@ -25,8 +29,14 @@ public struct TwoBoneIK : IComponent
     /// <summary>The animated entity (with an <see cref="Animator"/>).</summary>
     public Entity Character;
 
-    /// <summary>The end bone: a hand or foot. Its parent is the middle joint, its grandparent the root of the limb.</summary>
+    /// <summary>The end bone: a hand or foot. Its parent is the middle joint, its grandparent the root of the limb, unless <see cref="MidBone"/> and <see cref="RootBone"/> say otherwise.</summary>
     public string? Bone;
+
+    /// <summary>The middle joint (a knee or elbow). Null (the default): <see cref="Bone"/>'s parent.</summary>
+    public string? MidBone;
+
+    /// <summary>The root of the limb (a thigh or upper arm). Null (the default): the middle joint's parent.</summary>
+    public string? RootBone;
 
     /// <summary>The world position to reach, when <see cref="TargetEntity"/> isn't set.</summary>
     public Vector3 Target;
@@ -67,6 +77,8 @@ public struct TwoBoneIK : IComponent
     {
         Character = default;
         Bone = null;
+        MidBone = null;
+        RootBone = null;
         Target = default;
         TargetEntity = default;
         Pole = null;
@@ -155,7 +167,9 @@ internal static class IKSolver
     /// Bends <paramref name="root"/>, <paramref name="mid"/> and <paramref name="end"/> so the end reaches
     /// <paramref name="target"/> (all model space). The middle joint bends towards <paramref name="pole"/>, or keeps its
     /// current plane. Out-of-reach targets straighten the chain towards them. <paramref name="weight"/> below 1 blends
-    /// from the input pose using <paramref name="scratch"/>. Returns false if the chain is degenerate.
+    /// from the input pose using <paramref name="scratch"/>. Returns false if the chain is degenerate. An end bone that
+    /// isn't below <paramref name="mid"/> (an IK-target bone) keeps its offset from the middle joint as the lower
+    /// segment and is moved, with its subtree, to where that segment ends.
     /// </summary>
     public static bool SolveTwoBone(Span<BonePose> pose, ReadOnlySpan<int> parents, int root, int mid, int end, Vector3 target, Vector3? pole,
         float weight, bool keepEndRotation, Span<BonePose> scratch)
@@ -191,9 +205,19 @@ internal static class IKSolver
         var endGoal = a + direction * reach;
 
         var endRotation = pose[end].Rotation;
+        var detached = !PoseMath.IsInSubtree(parents, end, mid);
+        var endOffset = Vector3.Transform(c - b, Quaternion.Conjugate(pose[mid].Rotation)); // in the middle joint's frame
         RotateSubtree(pose, parents, root, a, FromTo(b - a, midGoal - a));
         var midNow = pose[mid].Translation;
-        RotateSubtree(pose, parents, mid, midNow, FromTo(pose[end].Translation - midNow, endGoal - midNow));
+        var endNow = detached ? midNow + Vector3.Transform(endOffset, pose[mid].Rotation) : pose[end].Translation;
+        RotateSubtree(pose, parents, mid, midNow, FromTo(endNow - midNow, endGoal - midNow));
+        if (detached)
+        {
+            // An IK-target end bone isn't moved by the limb's turns: carry it (and its children) to the limb's end.
+            var shift = (midNow + Vector3.Transform(endOffset, pose[mid].Rotation)) - pose[end].Translation;
+            for (var i = 0; i < pose.Length; i++)
+                if (PoseMath.IsInSubtree(parents, i, end)) pose[i].Translation += shift;
+        }
         if (keepEndRotation) pose[end].Rotation = endRotation;
         if (weight < 1f) SkinningMath.Blend(scratch, pose, weight);
         if (weight < 1f) scratch.CopyTo(pose);
