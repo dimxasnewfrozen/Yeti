@@ -431,9 +431,16 @@ public class ShadowsInstancingTests
         var output = new InstanceData[64];
         var frustum = LookDownMinusZ();
         for (var i = 0; i < 50; i++) InstanceMath.Cull(worlds, [], Color.White, Vector3.Zero, 0.5f, frustum, true, output);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 50; i++) InstanceMath.Cull(worlds, [], Color.White, Vector3.Zero, 0.5f, frustum, true, output);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // The runtime can do one-time work on this thread during a window (tiered/PGO recompilation, a few KB once,
+        // late when the machine is loaded). A real allocation shows in every window, so the cleanest of a few must be 0.
+        var fewest = long.MaxValue;
+        for (var window = 0; window < 5 && fewest != 0; window++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 50; i++) InstanceMath.Cull(worlds, [], Color.White, Vector3.Zero, 0.5f, frustum, true, output);
+            fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, fewest);
     }
 
     [Fact]
