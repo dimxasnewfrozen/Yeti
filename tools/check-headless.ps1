@@ -30,6 +30,8 @@ $headless = @(
     'src/Yeti.Physics3D/Yeti.Physics3D.csproj',
     'src/Yeti.Net/Yeti.Net.csproj',
     'src/Yeti.Tiled/Yeti.Tiled.csproj',
+    'src/Yeti.Navigation/Yeti.Navigation.csproj',
+    'src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj',
     'src/Yeti.Testing/Yeti.Testing.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
     'samples/Bounce.Server/Bounce.Server.csproj',
