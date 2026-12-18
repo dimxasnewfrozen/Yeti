@@ -6,16 +6,27 @@ namespace Yeti.EditorApp;
 /// <summary>Where the editor keeps its own files, and what this build knows about the engine it came from.</summary>
 internal static class EditorPaths
 {
-    /// <summary>The per-user editor folder: <c>%APPDATA%/Yeti/editor</c> on Windows, <c>~/.config/Yeti/editor</c> on Linux.</summary>
+    /// <summary>Environment variable naming another folder for <see cref="UserDirectory"/> (a full path): test runs and CI use it.</summary>
+    public const string UserDirectoryVariable = "YETI_EDITOR_DATA";
+
+    /// <summary>
+    /// The per-user editor folder: <c>%APPDATA%/Yeti/editor</c> on Windows, <c>~/.config/Yeti/editor</c> on Linux, or
+    /// <c>$YETI_EDITOR_DATA</c> when that is a full path.
+    /// </summary>
     public static string UserDirectory
     {
         get
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "Yeti", "editor");
+            var dir = UserDirectoryOverride
+                ?? (Environment.GetEnvironmentVariable(UserDirectoryVariable) is { Length: > 0 } custom && Path.IsPathFullyQualified(custom) ? custom : null)
+                ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create), "Yeti", "editor");
             Directory.CreateDirectory(dir);
             return dir;
         }
     }
+
+    /// <summary>Tests only: another folder for <see cref="UserDirectory"/>, so they never touch the user's files.</summary>
+    internal static string? UserDirectoryOverride { get; set; }
 
     /// <summary>The <c>dotnet new</c> templates shipped next to the app.</summary>
     public static string Templates => Path.Combine(AppContext.BaseDirectory, "templates");

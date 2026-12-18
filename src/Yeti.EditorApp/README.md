@@ -28,7 +28,8 @@ then the usual install locations. The version check runs from the user's profile
   folder in `trusted.json`, next to `recent.json`; **Cancel** opens nothing. Projects the hub creates are trusted
   automatically. Recent projects opened before this check existed are asked about once.
 - **Open:** a project folder or its `yeti.project.json`. **Recent:** stored in `%APPDATA%/Yeti/editor/recent.json`
-  (`~/.config/Yeti/editor` on Linux).
+  (`~/.config/Yeti/editor` on Linux). `YETI_EDITOR_DATA` (a full path) moves this data folder (recent and trusted
+  projects, preferences, the template store); the tests use it so they never touch yours.
 - **Checks:** the .NET SDK is present and at least version 10, the name is a C# identifier, the target folder is empty,
   and the engine source folder is valid.
 - Build output streams into the hub. If the build fails, the hub stays open with the errors; double-click an error to
@@ -236,6 +237,8 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - **The relaunch file** (the supervisor's next command line) lives in a per-user private folder:
   `$XDG_RUNTIME_DIR/yeti-editor` on Linux when set, else `LocalApplicationData/Yeti/editor/run` (also on Windows). On
   Linux it is owner-only (0700), a symbolic link in its place is refused, and the file is created fresh each time.
+  It holds one argument per line; a backslash inside an argument is written as two, and line breaks as `\n` and `\r`, so
+  a multi-line error message from game code stays one argument.
 
 ## Hidden test flags
 - `--smoke <s>`: screenshot the hub (`yeti-editor-hub.png`) and the opened project (`yeti-editor-project.png`) in the
@@ -248,6 +251,9 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
   3. checks that the type is in the reloaded game and registered with the ECS, and that the world came back;
   4. screenshots `yeti-editor-reload.png`;
   5. removes the file.
+- `--smoke-reload-fail`: adds a source file that doesn't compile, then Rebuild & Reload; passes when the build fails
+  and nothing restarts (no relaunch asked of the supervisor), the error reached the Output panel and the world is
+  intact. Removes the file.
 - `--smoke-authoring`: after the project screenshot, drives the authoring flows through the editor's tools and fails
   at the first check that doesn't hold. It covers: Add Component and Add Script (plus a script field edit with undo);
   a refused self-link; a linked prefab placed, then refreshed after its source is rewritten; Make Local with undo; Create
@@ -271,4 +277,7 @@ Code-made asset handles are saved empty, and `[Transient]` components are droppe
 - `--smoke-multiplayer N`: Run Server + N Clients. Waits until the server logs N connections (the clients get
   `--smoke 8`), screenshots `yeti-editor-multiplayer.png`, and stops everything.
 
-The exit code is 0 for a pass. The output says `SMOKE PASS` or `SMOKE FAIL`.
+The exit code is 0 for a pass. The output says `SMOKE PASS` or `SMOKE FAIL`. `tests/Yeti.Editor.Tests`
+(`YetiEditorSmokeTests`, with `YETI_GUI_TESTS=1`) runs `--smoke-new yeti-2d` with `--smoke-authoring`,
+`--smoke-reload`, `--smoke-reload-fail` and `--smoke-publish <this OS's RID>`; the same project has unit tests of the
+supervision, relaunch, trust and project-path logic.

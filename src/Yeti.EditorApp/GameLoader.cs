@@ -29,7 +29,8 @@ internal static class GameLoader
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory, "Yeti.*.dll"))
         {
             try { AssemblyLoadContext.Default.LoadFromAssemblyName(AssemblyName.GetAssemblyName(file)); }
-            catch (Exception e) when (e is BadImageFormatException or FileLoadException) { } // not a managed assembly
+            // Not a managed assembly, or a stray file the app doesn't reference (not in its deps.json): skip it.
+            catch (Exception e) when (e is BadImageFormatException or FileLoadException or FileNotFoundException) { }
         }
     }
 

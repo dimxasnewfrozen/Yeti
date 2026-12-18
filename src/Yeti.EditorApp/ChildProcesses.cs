@@ -180,7 +180,7 @@ internal static partial class ChildProcesses
         {
             if (entries.Count == 0)
             {
-                File.Delete(file);
+                if (File.Exists(file)) File.Delete(file); // (File.Delete throws when the folder doesn't exist)
                 return;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
