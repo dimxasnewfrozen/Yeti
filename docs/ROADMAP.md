@@ -312,17 +312,17 @@ Engine mechanisms and optional packages for big outdoor 3D games such as a third
 - [x] **Sky and atmosphere:** skybox or procedural sky, time-of-day support (sun direction, colours and fog driven by one value; the cycle itself is game policy), ambient occlusion (SSAO), and decals (projected textures)
 
 **Phase B: Action toolkit (engine mechanisms)**
-- [ ] **Camera rigs:** a generic follow camera (offset, smoothing, collision pull-in, look-ahead) and an occluder fade/cutaway mechanism for top-down games (roofs, trees, walls between the camera and the target)
-- [ ] **Animation:** root motion (to transforms or a character controller), retargeting between humanoid rigs, a ragdoll builder from the skeleton and joints, and additive hit-reaction layers on top of M17 graphs
-- [ ] **Combat building blocks:**
+- [x] **Camera rigs:** a generic follow camera (offset, smoothing, collision pull-in, look-ahead) and an occluder fade/cutaway mechanism for top-down games (roofs, trees, walls between the camera and the target)
+- [x] **Animation:** root motion (to transforms or a character controller), retargeting between humanoid rigs, a ragdoll builder from the skeleton and joints, and additive hit-reaction layers on top of M17 graphs
+- [x] **Combat building blocks:**
   - hitbox and hurtbox components with overlap events
   - attack windows driven by animation events
   - hit-stop via time scale (already exists, so documented)
-- [ ] **Interaction helper:** the nearest interactable in range, plus a prompt hook
-- [ ] **UI:** world-space UI anchored to entities (nameplates, health bars, damage numbers), rich text (colours, inline icons), drag-and-drop grid widgets (inventory-style), and localization string tables
-- [ ] **VFX:** a ribbon and trail renderer, and mesh particles
-- [ ] **Audio:** ambience zones, reverb areas, and physics material tags (footstep surfaces)
-- [ ] **Frame profiler:** per-phase and per-system timings, GPU pass timings where possible, and an editor panel
+- [x] **Interaction helper:** the nearest interactable in range, plus a prompt hook
+- [x] **UI:** world-space UI anchored to entities (nameplates, health bars, damage numbers), rich text (colours, inline icons), drag-and-drop grid widgets (inventory-style), and localization string tables
+- [x] **VFX:** a ribbon and trail renderer, and mesh particles
+- [x] **Audio:** ambience zones, reverb areas, and physics material tags (footstep surfaces)
+- [x] **Frame profiler:** per-phase and per-system timings, GPU pass timings where possible, and an editor panel
 
 **Phase C: Optional packages (opt-in, like `Yeti.Navigation`)**
 - [ ] **`Yeti.AI`:** a behaviour tree and utility AI runtime (tree assets, blackboard, an editor panel), plus perception queries (sight cones, hearing radius, line of sight)

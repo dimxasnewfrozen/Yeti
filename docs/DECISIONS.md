@@ -817,3 +817,35 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Time of day:** `TimeOfDay` (Core, one `Hours` value) plus a `DayCycleProfile` data asset drive the sun, ambient, fog and sky colours; how time advances is the game's choice.
 - **SSAO:** a `PostProcess.Ssao` pass on the scene's depth texture (the post buffer now has a sampleable depth), half resolution and bilateral blur by default.
 - **Decals:** forward depth-reconstruction box decals, as `Decal` components or a pooled, allocation-free `Decals.Spawn`. The opaque pass splits into receivers (`Decals.ReceiverLayers`), then decals, then non-receivers; while any decal exists, window cameras render through the post buffer for a depth texture.
+
+**D-066: Animation and combat building blocks** (2026-12-18, M18 phase B)
+- **Root motion:** extracted on the client into Core's `RootMotion` component, then consumed once per fixed step, so total distance doesn't depend on frame rate.
+  - Modes: expose only, move the transform, or move a `CharacterController3D`.
+  - Servers extract none, so authoritative movement comes from gameplay code.
+- **Retargeting:** rotation-based through `HumanoidRig` maps, with rest-pose correction and hip-height scaling. Plans are cached per clip set and rig pair.
+- **Ragdolls:** built in Physics3D from the skeleton and an optional `RagdollProfile`.
+  - The bodies drive the pose through Core's `SkeletonPoses`.
+  - `Collider3D.Group` keeps a ragdoll's own limbs from colliding.
+  - Get-up is game policy; `TryGetInfo` gives the hook to match a get-up animation.
+- **Hit reactions:** `PlayOneShot` with an envelope on an additive layer.
+- **Combat and interaction:** plain math in Core (`Yeti.Combat`, `Yeti.Interaction`), with no physics bodies.
+  - Each victim gets one hit per hitbox window, delivered to systems and scripts.
+  - Animation events such as `hitbox_on:x` and `hitbox_off:x` toggle hitboxes.
+  - Servers use `AnimationTiming` and `ClipPlayhead`, which apply the client's event rule. `EventTiming` moved to Core for this.
+  - Damage, line-of-sight policy and prompts are game code.
+
+**D-067: UI building blocks** (2026-12-18, M18 phase B)
+- **World-space UI:** a `UiWorldAnchor` component on ordinary UI elements, projected at the end of PostUpdate through the main camera.
+  - Occlusion is a hook the game wires to a raycast.
+  - `FloatingText` is a pooled resource for floating damage numbers.
+- **Rich text:** opt-in, parsed without allocation straight from the string. The tags are `<b> <i> <color> <size> <icon> <link>`, and `<<` escapes a literal `<`. Bold and italic are faked when no font variant is registered.
+- **Slot grids:** `UiSlotGrid` only provides the mechanism. It pulls contents from `IUiSlotSource` and raises events; the game decides what moves.
+- **Localization:** headless, in Core. There is one `.strings.json` table per locale, read through the `Localizer` resource, with a documented subset of CLDR plural rules. Right-to-left text and shaping are out of scope.
+
+**D-068: Cameras, effects, audio zones and the profiler** (2026-12-18, M18 phase B)
+- **Camera rig:** `CameraRig` runs in PostUpdate after transform propagation and writes the camera's final matrices before UI anchors read them. Collision uses a cast hook the game supplies.
+  - **Occluder fade:** objects between camera and target fade out through a dither in the lit shader. Cutaway groups use `OccluderVolume`. Shadows are kept.
+- **Effects:** trails are CPU-built ribbons on the client. Mesh particles are drawn instanced.
+- **Reverb:** raylib exposes no per-bus effect send, so reverb is Yeti's own DSP on the final mix and applies to everything, music included.
+- **Surface materials:** headless `ushort` ids on colliders and terrain layers. The `.terrain` format is now version 2.
+- **Profiler:** `FrameProfiler` lives in Core so servers can profile too. It times each system and costs nothing when off. GPU timer queries go through `rlGetProcAddress`. It exports Chrome trace files.
