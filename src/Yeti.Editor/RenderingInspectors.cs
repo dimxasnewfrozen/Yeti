@@ -17,6 +17,8 @@ internal static class RenderingInspectors
     {
         FieldEditor.AssetKeyOptions[typeof(Shader)] = ("?surface",
             "Material and model shaders load as surface shaders (Shaders.LoadSurface): the path gets '?surface'.");
+        FieldEditor.FieldAssetKeyOptions[typeof(PostEffect).GetField(nameof(PostEffect.Shader))!] = ("",
+            "A post effect runs a screen shader (Shaders.Load): a fragment shader over the camera's image.");
         extensions.AddFieldDrawer<MaterialUniforms>(DrawUniforms);
         extensions.AddPanel(new LightingPanel(), EditorDock.Right, open: false);
     }
