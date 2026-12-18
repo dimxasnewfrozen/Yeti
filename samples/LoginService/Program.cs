@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using System.Text;
+using LoginService;
 using Yeti.Net;
 
 // A demo login service (D-024). Players sign in here over HTTPS; the game servers never see credentials. On success
@@ -18,36 +18,19 @@ var config = builder.Configuration.GetSection("Login");
 var app = builder.Build();
 
 var key = LoadKey(app.Configuration, app.Environment, app.Logger);
-var issuer = new ConnectTokenIssuer(key);
-var gameId = config["GameId"] ?? throw new InvalidOperationException("Login:GameId is not configured.");
-var protocol = config.GetValue("ProtocolVersion", 1);
-var lifetime = TimeSpan.FromSeconds(config.GetValue("TokenLifetimeSeconds", 45));
-var servers = config.GetSection("Servers").Get<string[]>() is { Length: > 0 } s ? s
-    : throw new InvalidOperationException("Login:Servers lists no game servers.");
-var users = config.GetSection("Users").GetChildren().ToDictionary(
-    u => u.Key,
-    u => (Password: u["Password"] ?? "", UserId: u.GetValue<ulong>("UserId")),
-    StringComparer.OrdinalIgnoreCase);
+var service = new TokenService(key, LoginSettings.From(config)); // the login logic, testable without HTTP (TokenService.cs)
+var settings = service.Settings;
 app.Logger.LogInformation("Issuing tokens for {GameId} protocol {Protocol}, servers {Servers}, {Users} demo users",
-    gameId, protocol, string.Join(", ", servers), users.Count);
+    settings.GameId, settings.ProtocolVersion, string.Join(", ", settings.Servers), settings.Users.Count);
 if (!app.Environment.IsDevelopment())
     app.Logger.LogWarning("Serve this over HTTPS (a reverse proxy, or Kestrel with a certificate): a connect token carries its session keys.");
 
-// An unknown user is checked against a dummy password, the same way as a known one, so the response time doesn't
-// reveal which usernames exist. Comparing SHA-256 digests keeps the comparison fixed-length (FixedTimeEquals
-// returns early on a length mismatch).
-var dummyPassword = SHA256.HashData(RandomNumberGenerator.GetBytes(32));
 app.MapPost("/token", (LoginRequest request) =>
 {
-    var known = users.TryGetValue(request.Username ?? "", out var user);
-    var expected = known ? SHA256.HashData(Encoding.UTF8.GetBytes(user.Password!)) : dummyPassword;
-    var match = CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(request.Password ?? "")), expected);
-    if (!(known & match))
+    if (service.Login(request.Username, request.Password, out var userId) is not { } response)
         return Results.Unauthorized();
-    // User data travels sealed to the game server (NetServer.GetUser): here, the display name.
-    var token = issuer.Create(user.UserId, Encoding.UTF8.GetBytes(request.Username!), servers, lifetime, gameId, protocol);
-    app.Logger.LogInformation("Issued a token to {User} (id {UserId})", request.Username, user.UserId);
-    return Results.Ok(new TokenResponse(token.ToBase64(), token.ExpiresAt, token.ServerAddresses));
+    app.Logger.LogInformation("Issued a token to {User} (id {UserId})", request.Username, userId);
+    return Results.Ok(response);
 });
 app.MapGet("/", () => "Yeti login service sample. POST /token {\"username\":\"demo\",\"password\":\"demo\"}");
 
@@ -105,5 +88,3 @@ static string DevKeyPath()
 }
 
 record LoginRequest(string? Username, string? Password);
-
-record TokenResponse(string Token, DateTimeOffset ExpiresAt, IReadOnlyList<string> Servers);

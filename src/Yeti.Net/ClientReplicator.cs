@@ -847,10 +847,12 @@ internal sealed class ClientReplicator
         if (!any || !diverged) return;
         PredictionCorrections++;
 
-        // Rewind: to the server's state where it is of tick `from`, otherwise to the recorded prediction of it. Tick 0
-        // is never recorded (ticks start at 1; an empty ring reads as tick 0), so it always takes the server state. An
-        // entity with no record of `from` takes its newest server state, which is of its own, later, ServerInputTick:
-        // it holds that state until the replay reaches its tick, and only advances from there.
+        // Rewind: to the server's state where it is of tick `from` or later, otherwise to the recorded prediction of
+        // `from`. Tick 0 is never recorded (ticks start at 1; an empty ring reads as tick 0), so it always takes the
+        // server state. An entity whose newest server state is of a later ServerInputTick (its part came from a newer
+        // snapshot than another entity's, or it has no record of `from`) takes that state, which may be the very one
+        // that diverged, and holds it until the replay reaches its tick, only advancing from there. Restoring its own
+        // prediction of `from` instead would replay the divergence and need a second correction.
         var size = (uint)_config.PredictionHistory;
         var index = (int)(from % size);
         foreach (var m in _predicted)
@@ -858,7 +860,7 @@ internal sealed class ClientReplicator
             var p = m.Prediction!;
             p.Before = WorldPositionOf(m.Entity);
             p.HoldUntil = 0;
-            if (from == 0 || p.ServerInputTick == from || p.Ticks[index] != from)
+            if (from == 0 || p.ServerInputTick >= from || p.Ticks[index] != from)
             {
                 ApplyServerState(m);
                 if (p.ServerInputTick > from) p.HoldUntil = p.ServerInputTick;
