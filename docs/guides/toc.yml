@@ -24,12 +24,34 @@
   items:
   - name: Rendering and shadows
     href: rendering-and-shadows.md
+  - name: Large scenes (LOD, impostors, scatter)
+    href: large-scenes.md
   - name: Animation
     href: animation.md
+  - name: Cameras
+    href: cameras.md
+  - name: Audio
+    href: audio.md
   - name: Physics
     href: physics.md
+  - name: Combat and interaction
+    href: combat-and-interaction.md
   - name: Navigation
     href: navigation.md
+  - name: AI (behaviour trees, utility, perception)
+    href: ai.md
+  - name: Terrain
+    href: terrain.md
+  - name: Sky and atmosphere
+    href: sky-and-atmosphere.md
+  - name: World streaming and scale
+    href: world-streaming.md
+  - name: Game UI
+    href: ui.md
+  - name: Localization
+    href: localization.md
+  - name: Dialogue
+    href: dialogue.md
 - name: Going further
   items:
   - name: Multiplayer

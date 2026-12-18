@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Publishes a sample (Platformer, Sandbox3D or Bounce): a ready-to-ship client per OS and the headless server, in
+    Publishes a sample (Platformer, Sandbox3D, Bounce or Forest): a ready-to-ship client per OS and the headless server, in
     <repo>/dist/ (Windows PowerShell 5.1 or PowerShell 7; needs the .NET 10 SDK). Same flags as a template's publish.ps1.
     On Windows, run samples/publish.cmd: it runs this script even where the execution policy blocks scripts.
 
@@ -39,9 +39,11 @@ function Get-FlagValue([string]$flag) {
 }
 
 if ($argv.Count -ge 1 -and ([string]$argv[0]) -in '-h', '--help') { Get-Help $PSCommandPath -Detailed; exit 0 }
-if ($argv.Count -lt 1 -or ([string]$argv[0]).StartsWith('-')) { Stop-Publish 'usage: samples/publish.ps1 <Platformer|Sandbox3D|Bounce> [flags]' }
+if ($argv.Count -lt 1 -or ([string]$argv[0]).StartsWith('-')) { Stop-Publish 'usage: samples/publish.ps1 <Platformer|Sandbox3D|Bounce|Forest> [flags]' }
 $sample = [string]$argv[0]
 $project = Join-Path $here "$sample.Client/$sample.Client.csproj"
+# A sample in a folder of its own (samples/Forest/Forest.Client/...), like a game made from a template.
+if (-not (Test-Path $project)) { $project = Join-Path $here "$sample/$sample.Client/$sample.Client.csproj" }
 if (-not (Test-Path $project)) { Stop-Publish "no sample client at $project" }
 
 $rids = @()

@@ -1,0 +1,40 @@
+{
+  "type": "yeti.behaviour-tree",
+  "version": 1,
+  "data": {
+    "Root": "root",
+    "Keys": [
+      { "Name": "target", "Type": "Entity" },
+      { "Name": "targetVisible", "Type": "Bool" },
+      { "Name": "targetPosition", "Type": "Vector3" },
+      { "Name": "noisePosition", "Type": "Vector3" },
+      { "Name": "patrolPoint", "Type": "Vector3" },
+      { "Name": "mode", "Type": "String", "Default": "patrol" }
+    ],
+    "Nodes": [
+      { "Id": "root", "Kind": "Selector", "Children": [ "seesPlayer", "remembers", "heard", "patrol" ] },
+      { "Id": "seesPlayer", "Kind": "BlackboardCondition", "Key": "targetVisible", "Abort": "Both", "Children": [ "fight" ], "Comment": "In sight: run at the player and punch; drop whatever else was running." },
+      { "Id": "fight", "Kind": "Sequence", "Children": [ "modeChase", "runAt", "punch", "recover" ] },
+      { "Id": "modeChase", "Kind": "SetBlackboard", "Key": "mode", "Value": "chase" },
+      { "Id": "runAt", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "target" }, { "Name": "Speed", "Value": "3.6" }, { "Name": "AcceptanceRadius", "Value": "1.5" }, { "Name": "RepathDistance", "Value": "0.4" } ] },
+      { "Id": "punch", "Kind": "Action", "Name": "Punch", "Params": [ { "Name": "Target", "Value": "target" }, { "Name": "Duration", "Value": "1.1" } ] },
+      { "Id": "recover", "Kind": "Wait", "Seconds": 0.5, "RandomDeviation": 0.2 },
+      { "Id": "remembers", "Kind": "BlackboardCondition", "Key": "targetPosition", "Abort": "LowerPriority", "Children": [ "search" ], "Comment": "Lost sight but still remembered: search where it was last seen." },
+      { "Id": "search", "Kind": "Sequence", "Children": [ "modeSearch", "goLook", "lookAround" ] },
+      { "Id": "modeSearch", "Kind": "SetBlackboard", "Key": "mode", "Value": "search" },
+      { "Id": "goLook", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "targetPosition" }, { "Name": "Speed", "Value": "2.6" }, { "Name": "AcceptanceRadius", "Value": "1" } ] },
+      { "Id": "lookAround", "Kind": "Wait", "Seconds": 2, "RandomDeviation": 0.5 },
+      { "Id": "heard", "Kind": "BlackboardCondition", "Key": "noisePosition", "Abort": "LowerPriority", "Children": [ "investigate" ], "Comment": "Heard something: go and look." },
+      { "Id": "investigate", "Kind": "Sequence", "Children": [ "modeListen", "goListen", "listen" ] },
+      { "Id": "modeListen", "Kind": "SetBlackboard", "Key": "mode", "Value": "search" },
+      { "Id": "goListen", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "noisePosition" }, { "Name": "Speed", "Value": "2.2" }, { "Name": "AcceptanceRadius", "Value": "1.5" } ] },
+      { "Id": "listen", "Kind": "Wait", "Seconds": 1.5, "RandomDeviation": 0.5 },
+      { "Id": "patrol", "Kind": "Sequence", "Children": [ "modePatrol", "next", "walk", "rest" ] },
+      { "Id": "modePatrol", "Kind": "SetBlackboard", "Key": "mode", "Value": "patrol" },
+      { "Id": "next", "Kind": "Action", "Name": "NextWaypoint", "Params": [ { "Name": "Key", "Value": "patrolPoint" } ] },
+      { "Id": "walk", "Kind": "TimeLimit", "Seconds": 25, "Children": [ "walkTo" ] },
+      { "Id": "walkTo", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "patrolPoint" }, { "Name": "Speed", "Value": "1.5" } ] },
+      { "Id": "rest", "Kind": "Wait", "Seconds": 1.5, "RandomDeviation": 1 }
+    ]
+  }
+}

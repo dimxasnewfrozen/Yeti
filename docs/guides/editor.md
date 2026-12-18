@@ -16,7 +16,7 @@ All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for t
 | Keys | Does |
 |---|---|
 | **F2** | In-game editor only: switch between the game and the editor |
-| **F1** | Stats overlay (`DebugOverlayConfig.ToggleKey`) |
+| **F1** | Stats overlay (`DebugOverlayConfig.ToggleKey`; hidden at start unless `StartVisible`) |
 | **W / E / R** | Move / rotate / scale gizmo |
 | **F** | Frame the selection |
 | Ctrl while dragging | Snap to the grid |
@@ -94,6 +94,40 @@ The **Navigation** panel (Window menu) bakes the navmesh:
 Your game loads the file the same way, with `NavMeshAsset.Load` and `NavMesh3D.Use` ([Navigation](navigation.md)).
 
 During Play, **Click to set destination** (in the panel) sends the selected agents to the point you click. The click is snapped to the nearest navmesh point.
+
+### The Dialogue panel
+
+With the optional `Yeti.Dialogue.Editor` package, **Window > Dialogue** edits dialogue assets (`.dialogue.data.json`) on a node canvas, checks them, and plays them from any node. See [Dialogue](dialogue.md#the-dialogue-panel).
+
+### The Profiler
+
+**Window > Profiler** shows where each frame's time goes. It's built on the public extension API, like a game's panel.
+
+- **Profile** turns the app's `FrameProfiler` on. Off (the default), profiling costs one flag test per phase and nothing per system.
+- On, the app times every phase and every system with a high-resolution timestamp and allocates nothing after the first frame. The client also times its render passes: shadows, the scene, and post-processing.
+- **GPU timings** adds the GPU time of those passes. It uses OpenGL timer queries (`glQueryCounter`, core in GL 3.3, loaded through rlgl's procedure loader) and reads them back a few frames later, so it never stalls. Each timed pass flushes the draw batch. If the driver has no timer queries, the GPU rows stay empty and the CPU rows still work.
+- **The graph** shows frame times over the history, the last 120 frames by default (`FrameProfiler.HistoryLength`).
+- **The table** lists each phase with its systems under it, then the render passes (CPU, then GPU), then your own scopes. Each row has the last, average, min and max milliseconds per frame. **Sort by average** puts the costliest systems first. FixedUpdate sums its steps.
+- **Capture** records every scope of the next N frames. When they're in, it saves them as a Chrome trace (`profiler-capture.json` by default). Open the file in `chrome://tracing`, `ui.perfetto.dev` or Speedscope.
+
+While the profiler is on, the **F1 overlay** adds a summary below the stats: the frame time (last, average, max), the render passes' CPU and GPU totals, and the five costliest systems on average.
+
+Your game can measure its own work and capture from code. That works in Release builds and on servers too, since the profiler is part of Core:
+
+```csharp
+var profiler = app.Profiler;
+var pathfinding = profiler.Register("Game.Pathfinding");
+profiler.Enabled = true;
+using (profiler.Scope(pathfinding))
+{
+    // ... the work to measure
+}
+var stats = profiler.GetStats(pathfinding);
+profiler.StartCapture(frames: 2);
+profiler.WriteChromeTrace(trace); // SaveChromeTrace("capture.json") writes a file
+```
+
+Scopes nest up to 64 deep; a deeper one isn't timed, and its `End` is ignored too, so it never closes an outer scope. Timestamps are wall-clock time, so the profiler only measures: it never feeds the simulation. `samples/Sandbox3D.Client --profiler` turns it on and saves 120 frames to `sandbox3d-profile.json`.
 
 ## Play and Stop
 
@@ -234,6 +268,8 @@ editor.AddInspector<Health>((EditorContext ctx, Entity e, ref Health h) => ctx.G
 | Code that runs every editor frame | `AddUpdate(Action<EditorContext>)` |
 
 To change a component through undo from your own code, call `context.SetComponent(entity, value)` rather than writing to the entity directly.
+
+An extension that edits something other than the scene (an asset of its own, its own settings) records each edit with `context.Execute(apply, revert, mergeKey)`: it runs `apply` now, and Ctrl+Z and Ctrl+Y run `revert` and `apply` in the editor's one history. Make both set whole states (snapshots), so edits with the same `mergeKey` (typing into one field) merge into one step. These edits don't mark the scene unsaved and are recorded during Play too. The Dialogue panel ([Dialogue](dialogue.md#the-dialogue-panel)) is built this way.
 
 ### Extensions in YetiEditor
 

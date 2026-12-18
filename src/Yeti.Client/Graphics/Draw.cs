@@ -13,13 +13,15 @@ public abstract class DrawList
 {
     private readonly Fonts _fonts;
     private readonly Textures _textures;
+    private readonly RichText _rich;
     private DrawCommand[] _commands = new DrawCommand[64];
     private int _count;
 
-    private protected DrawList(Fonts fonts, Textures textures)
+    private protected DrawList(Fonts fonts, Textures textures, RichText rich)
     {
         _fonts = fonts;
         _textures = textures;
+        _rich = rich;
     }
 
     /// <summary>The number of commands recorded this frame.</summary>
@@ -68,6 +70,22 @@ public abstract class DrawList
     }
 
     /// <summary>
+    /// Draws text with inline markup (colors, bold, italic, sizes, icons; see <see cref="Graphics.RichText"/>) with its
+    /// top-left corner at <paramref name="position"/>, wrapped at spaces to <paramref name="maxWidth"/> (infinite: only at
+    /// newlines). <paramref name="size"/> is the base line height, and <c>&lt;size=N&gt;</c> is in the same units.
+    /// Links draw but aren't clickable here (use <c>UiText</c>). Allocation-free; pass strings you keep.
+    /// </summary>
+    public void RichText(Font font, string text, Vector2 position, float size, Color color, float maxWidth = float.PositiveInfinity)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        Add(new DrawCommand { Op = DrawOp.RichText, A = position, F = size, G = maxWidth, Text = text, Color = color, Font = font });
+    }
+
+    /// <summary>Draws text with inline markup in the default font (see <see cref="RichText(Font, string, Vector2, float, Color, float)"/>).</summary>
+    public void RichText(string text, Vector2 position, float size, Color color, float maxWidth = float.PositiveInfinity) =>
+        RichText(default, text, position, size, color, maxWidth);
+
+    /// <summary>
     /// Draws a whole texture stretched over <paramref name="destination"/>, tinted. Accepts a
     /// <see cref="RenderTarget"/> (through its implicit conversion), for showing what a camera drew into it.
     /// </summary>
@@ -111,6 +129,9 @@ public abstract class DrawList
                 case DrawOp.Text:
                     var font = _fonts.Native(c.Font);
                     Raylib.DrawTextEx(font, c.Text!, c.A, c.F, Fonts.Spacing(c.Font, c.F), color);
+                    break;
+                case DrawOp.RichText:
+                    if (c.F > 0) _rich.Draw(c.Text!, c.Font, c.F, 1f, c.Color, c.A, c.G, 0, 0f, 1f, null);
                     break;
                 case DrawOp.Texture:
                     var texture = _textures.Resolve(c.TextureId);
@@ -243,11 +264,17 @@ public sealed class Draw : DrawList
         }
     }
 
-    internal Draw(Fonts fonts, Textures textures) : base(fonts, textures)
+    internal Draw(Fonts fonts, Textures textures) : this(fonts, textures, new RichText(fonts, textures)) { }
+
+    private Draw(Fonts fonts, Textures textures, RichText rich) : base(fonts, textures, rich)
     {
         _fonts = fonts;
-        Screen = new ScreenDraw(fonts, textures);
+        Markup = rich;
+        Screen = new ScreenDraw(fonts, textures, rich);
     }
+
+    /// <summary>The markup registry (icons, colors, font variants) these lists draw rich text with; the <see cref="Graphics.RichText"/> resource.</summary>
+    internal RichText Markup { get; }
 
     /// <summary>Screen-space drawing (pixels, top-left origin), drawn in <see cref="Phase.RenderUI"/> after all cameras.</summary>
     public ScreenDraw Screen { get; }
@@ -277,10 +304,10 @@ public sealed class Draw : DrawList
 /// <summary>Screen-space immediate drawing, in pixels from the window's top-left corner. Get it from <see cref="Draw.Screen"/>.</summary>
 public sealed class ScreenDraw : DrawList
 {
-    internal ScreenDraw(Fonts fonts, Textures textures) : base(fonts, textures) { }
+    internal ScreenDraw(Fonts fonts, Textures textures, RichText rich) : base(fonts, textures, rich) { }
 }
 
-internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text, Texture }
+internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text, Texture, RichText }
 
 internal struct DrawCommand
 {

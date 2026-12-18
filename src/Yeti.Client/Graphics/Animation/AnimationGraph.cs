@@ -120,6 +120,12 @@ public struct AnimationState
     /// <summary>Plays the motion mirrored left to right (see <see cref="Animators"/>: bones are paired by name).</summary>
     public bool Mirror;
 
+    /// <summary>
+    /// Whether the state's root motion is taken out of the pose and handed to the entity's
+    /// <see cref="Animation.RootMotion"/> (only when it has one). Only the base layer's motion moves the entity. Default false.
+    /// </summary>
+    public bool RootMotion;
+
     /// <summary>A state with speed 1 that loops.</summary>
     public AnimationState()
     {

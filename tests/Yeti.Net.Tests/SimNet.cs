@@ -99,6 +99,20 @@ internal sealed class SimNet : IDisposable
         foreach (var app in _apps.ToArray()) app.Update(Dt);
     }
 
+    /// <summary>Like <see cref="Frame"/>, but returns the bytes each app's Update allocated on this thread (in update order).</summary>
+    public long[] MeasuredFrame()
+    {
+        Time += Dt;
+        var result = new long[_apps.Count];
+        for (var i = 0; i < _apps.Count; i++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            _apps[i].Update(Dt);
+            result[i] = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        return result;
+    }
+
     public void Frames(int count)
     {
         for (var i = 0; i < count; i++) Frame();
@@ -179,6 +193,7 @@ internal sealed class SimTransport(SimNet sim, INetTransport inner) : INetTransp
         public Kind Kind;
         public TransportPeer Peer;
         public byte[] Data = [];
+        public int Length;
         public Delivery Delivery;
         public DisconnectCause Cause;
         public string Reason = "";
@@ -187,6 +202,7 @@ internal sealed class SimTransport(SimNet sim, INetTransport inner) : INetTransp
     }
 
     private readonly List<Item> _queue = new();
+    private readonly Stack<Item> _free = new(); // delivered data items, reused so steady state allocates nothing
     private INetTransportListener? _listener;
     private long _seq;
     private double _lastOrdered;
@@ -239,7 +255,10 @@ internal sealed class SimTransport(SimNet sim, INetTransport inner) : INetTransp
             {
                 case Kind.Connected: _listener!.OnConnected(item.Peer); break;
                 case Kind.Disconnected: _listener!.OnDisconnected(item.Peer, item.Cause, item.Reason); break;
-                default: _listener!.OnReceive(item.Peer, item.Data, item.Delivery, 0); break;
+                default:
+                    _listener!.OnReceive(item.Peer, item.Data.AsSpan(0, item.Length), item.Delivery, 0);
+                    _free.Push(item);
+                    break;
             }
         }
     }
@@ -285,8 +304,11 @@ internal sealed class SimTransport(SimNet sim, INetTransport inner) : INetTransp
             Dropped++;
             return;
         }
-        Enqueue(new Item { Kind = Kind.Data, Peer = peer, Data = data.ToArray(), Delivery = delivery },
-            ordered: delivery is Delivery.ReliableOrdered or Delivery.UnreliableSequenced);
+        var item = _free.Count > 0 ? _free.Pop() : new Item { Kind = Kind.Data };
+        if (item.Data.Length < data.Length) item.Data = new byte[Math.Max(data.Length, 256)];
+        data.CopyTo(item.Data);
+        (item.Peer, item.Length, item.Delivery) = (peer, data.Length, delivery);
+        Enqueue(item, ordered: delivery is Delivery.ReliableOrdered or Delivery.UnreliableSequenced);
     }
 
     private void Enqueue(Item item, bool ordered)

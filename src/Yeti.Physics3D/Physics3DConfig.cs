@@ -91,5 +91,13 @@ public sealed class Physics3DConfig
     /// </summary>
     public int CollisionMeshMaxNodeVisits { get; set; } = 1 << 16;
 
+    /// <summary>
+    /// The most static bodies <see cref="ScatterColliders"/> make per fixed step, over every scatter field, chunks
+    /// nearest a <see cref="ScatterFocus"/> first; the rest follow on later steps. It spreads the cost of a focus
+    /// arriving among dense scatter (or a teleport) over several steps. 0 means no limit. Must be non-negative.
+    /// Defaults to 512.
+    /// </summary>
+    public int ScatterSpawnBudget { get; set; } = 512;
+
     internal Physics3DConfig Copy() => (Physics3DConfig)MemberwiseClone();
 }

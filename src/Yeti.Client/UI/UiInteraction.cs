@@ -46,7 +46,8 @@ internal sealed record UiActions(
 /// Pointer hit test in <see cref="Phase.First"/>, right after the device backend polled, so the capture it sets
 /// applies to this frame's action evaluation in <see cref="Phase.PreUpdate"/>. Uses last frame's layout.
 /// </summary>
-internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture capture, InputDevices devices, UiOnScreenKeyboard keyboard, UiActions ui) : GameSystem
+internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture capture, InputDevices devices, UiOnScreenKeyboard keyboard, UiActions ui,
+    UiLinkHits? links = null) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -59,10 +60,12 @@ internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture ca
 
         var hovered = default(Entity);
         var over = false;
+        if (links != null) links.Hovered = -1;
         if (!capture.BaseMouse)
         {
             var p = devices.Mouse.Position;
             var nodes = frame.Nodes;
+            var top = -1;
             if (keyboard.IsOpen && keyboard.Area.Contains(p)) over = true; // the on-screen keyboard is on top of everything
             else for (var i = nodes.Length - 1; i >= 0; i--)
             {
@@ -70,7 +73,18 @@ internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture ca
                 if (!n.Entity.IsAlive || !(n.Blocks || n.Widget != UiWidget.None) || !n.Hit(p)) continue;
                 over = n.Blocks;
                 hovered = SelectableSelfOrAncestor(i);
+                top = i;
                 break;
+            }
+            // Links in text drawn above the topmost hit element (text is drawn after its parent panel or button).
+            if (links != null && !(keyboard.IsOpen && keyboard.Area.Contains(p)))
+            {
+                var k = links.HitTest(p, top);
+                if (k >= 0)
+                {
+                    links.Hovered = k;
+                    over = true;
+                }
             }
         }
         focus.Hovered = hovered;
@@ -106,8 +120,14 @@ internal sealed class UiPointerSystem(UiFrame frame, UiFocus focus, UiCapture ca
 /// </summary>
 internal sealed class UiInteractionSystem(
     UiFrame frame, UiFocus focus, UiEvents events, UiCapture capture, InputDevices devices,
-    UiActions ui, UiOnScreenKeyboard keyboard) : GameSystem
+    UiActions ui, UiOnScreenKeyboard keyboard, UiSlotGrids? grids = null, UiLinkHits? links = null,
+    UiTooltipState? tooltip = null, UiTheme? theme = null) : GameSystem
 {
+    private readonly UiSlotGrids _grids = grids ?? new UiSlotGrids();
+    private Entity _linkEntity;
+    private int _linkStart = -1;
+    private long _frames;
+
     private readonly InputAction navigate = ui.Navigate;
     private readonly InputAction submit = ui.Submit;
     private readonly InputAction cancel = ui.Cancel;
@@ -123,6 +143,8 @@ internal sealed class UiInteractionSystem(
     protected override void OnUpdate()
     {
         events.Clear();
+        _grids.BeginFrame();
+        if (++_frames % 120 == 0) _grids.Prune();
         var dt = (float)App.Time.RealDelta;
         var nodes = frame.Nodes;
 
@@ -147,7 +169,8 @@ internal sealed class UiInteractionSystem(
         else Navigate(nodes, dt);
         if (!focus.IsEditing && keyboard.IsOpen) keyboard.Close(); // it types only while a field is being edited
 
-        capture.PointerHeld = _pressed.IsAlive;
+        capture.PointerHeld = _pressed.IsAlive || _grids.IsDragging && !_grids.DragFromGamepad;
+        if (tooltip != null) UpdateTooltip(nodes, dt);
 
         // Publish states.
         foreach (ref readonly var n in nodes)
@@ -166,10 +189,14 @@ internal sealed class UiInteractionSystem(
         if (capture.BaseMouse)
         {
             _pressed = default;
+            _linkStart = -1;
             return;
         }
         var mouse = devices.Mouse;
         if (mouse.Delta != Vector2.Zero) focus.ShowOutline = false;
+        Links();
+        _grids.Pointer(frame, focus.Hovered, mouse.Position, devices.WasMousePressed(MouseButton.Left), devices.IsMouseDown(MouseButton.Left),
+            devices.WasMouseReleased(MouseButton.Left), devices.WasMousePressed(MouseButton.Right), focus);
 
         if (devices.WasMousePressed(MouseButton.Left) && keyboard.HitTest(mouse.Position, out var row, out var column))
         {
@@ -213,6 +240,27 @@ internal sealed class UiInteractionSystem(
         }
     }
 
+    /// <summary>A link is clicked when the pointer is pressed and released on it.</summary>
+    private void Links()
+    {
+        if (links == null) return;
+        if (devices.WasMousePressed(MouseButton.Left))
+        {
+            _linkStart = -1;
+            if (links.TryGetHovered(out var hit))
+            {
+                _linkEntity = hit.Entity;
+                _linkStart = hit.Start;
+            }
+        }
+        if (devices.WasMouseReleased(MouseButton.Left) && _linkStart >= 0)
+        {
+            if (links.TryGetHovered(out var hit) && hit.Entity == _linkEntity && hit.Start == _linkStart && hit.Source != null)
+                events.AddLinkClicked(hit.Entity, hit.Source.Substring(hit.Start, hit.Length));
+            _linkStart = -1;
+        }
+    }
+
     private void DragSlider(in UiNode node, Vector2 pointer)
     {
         ref var s = ref node.Entity.Get<UiSlider>();
@@ -235,6 +283,7 @@ internal sealed class UiInteractionSystem(
 
     private void Activate(Entity e, bool fromPointer)
     {
+        if (!fromPointer && e.Has<UiSlotGrid>()) _grids.Submit(e);
         if (e.Has<UiButton>()) events.AddClicked(e);
         if (e.Has<UiToggle>())
         {
@@ -310,7 +359,7 @@ internal sealed class UiInteractionSystem(
             focus.ShowOutline = true;
             Activate(focus.Focused, fromPointer: false);
         }
-        if (cancel.WasPressed) events.SetCancel();
+        if (cancel.WasPressed && !_grids.Cancel()) events.SetCancel();
     }
 
     /// <summary>The topmost canvas (in draw order) that has an enabled widget, or -1. Navigation stays inside it.</summary>
@@ -347,6 +396,9 @@ internal sealed class UiInteractionSystem(
             return;
         }
 
+        // A focused grid moves its selected slot until it reaches an edge.
+        if (current.Has<UiSlotGrid>() && _grids.Navigate(current, dir)) return;
+
         // A focused slider consumes navigation along its own axis.
         if (current.Has<UiSlider>())
         {
@@ -367,12 +419,13 @@ internal sealed class UiInteractionSystem(
             if (ti >= 0 && nodes[ti].Selectable)
             {
                 focus.Focused = target;
+                if (target.Has<UiSlotGrid>()) _grids.Enter(target, in nodes[ti], FocusPoint(current, in nodes[fi]));
                 return;
             }
             // A missing, hidden or disabled explicit target falls back to the spatial search.
         }
 
-        var from = nodes[fi].Rect.Center;
+        var from = FocusPoint(current, in nodes[fi]);
         var best = -1;
         var bestScore = float.MaxValue;
         for (var i = 0; i < nodes.Length; i++)
@@ -385,7 +438,77 @@ internal sealed class UiInteractionSystem(
             var score = along + across * 2f;
             if (score < bestScore) { bestScore = score; best = i; }
         }
-        if (best >= 0) focus.Focused = nodes[best].Entity;
+        if (best < 0) return;
+        focus.Focused = nodes[best].Entity;
+        if (focus.Focused.Has<UiSlotGrid>()) _grids.Enter(focus.Focused, in nodes[best], from);
+    }
+
+    /// <summary>Where navigation measures from: a grid's selected slot, else the widget's center.</summary>
+    private Vector2 FocusPoint(Entity e, in UiNode node) => e.Has<UiSlotGrid>() ? _grids.FocusPoint(e, in node) : node.Rect.Center;
+
+    /// <summary>Picks the tooltip to show (hovered slot or widget, else the focused one while navigating) and times its delay.</summary>
+    private void UpdateTooltip(Span<UiNode> nodes, float dt)
+    {
+        var t = tooltip!;
+        string? text = null;
+        Entity owner = default;
+        var slot = -1;
+        var atPointer = true;
+        var anchor = default(Rect);
+        var scale = 1f;
+        if (!capture.BaseMouse && !_grids.IsDragging && _grids.HoveredSlot >= 0 && _grids.TryGetContent(_grids.HoveredGrid, _grids.HoveredSlot, out var hc))
+        {
+            text = hc.Tooltip;
+            owner = _grids.HoveredGrid;
+            slot = _grids.HoveredSlot;
+        }
+        else if (!capture.BaseMouse && focus.Hovered.IsAlive && !focus.Hovered.Has<UiSlotGrid>() && focus.Hovered.TryGet<UiTooltip>(out var ht))
+        {
+            text = ht.Text;
+            owner = focus.Hovered;
+        }
+        else if (focus.ShowOutline && focus.Focused.IsAlive && !focus.IsEditing)
+        {
+            atPointer = false;
+            owner = focus.Focused;
+            var fi = frame.IndexOf(owner);
+            if (fi >= 0)
+            {
+                ref readonly var n = ref nodes[fi];
+                anchor = n.Rect;
+                if (owner.TryGet<UiSlotGrid>(out var g))
+                {
+                    slot = _grids.GetSelected(owner);
+                    if (!_grids.IsDragging && _grids.TryGetContent(owner, slot, out var fc)) text = fc.Tooltip;
+                    var (w, h) = _grids.ItemSize(owner, in g, slot);
+                    anchor = UiSlotGrids.SlotRect(in g, n.Rect, n.Scale, slot, w, h);
+                }
+                else if (owner.TryGet<UiTooltip>(out var ft)) text = ft.Text;
+            }
+        }
+        if (owner.IsAlive)
+        {
+            var oi = frame.IndexOf(owner);
+            if (oi >= 0) scale = nodes[oi].Scale;
+        }
+        if (string.IsNullOrEmpty(text))
+        {
+            t.Clear();
+            return;
+        }
+        if (owner != t.Owner || slot != t.Slot || !ReferenceEquals(text, t.Text))
+        {
+            t.Owner = owner;
+            t.Slot = slot;
+            t.Text = text;
+            t.Timer = 0;
+        }
+        else t.Timer += dt;
+        t.AtPointer = atPointer;
+        t.Anchor = anchor;
+        t.Pointer = devices.Mouse.Position;
+        t.Scale = scale;
+        t.Visible = t.Timer >= (theme?.TooltipDelay ?? 0.4f);
     }
 
     /// <summary>

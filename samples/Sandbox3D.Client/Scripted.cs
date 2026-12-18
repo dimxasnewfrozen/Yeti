@@ -16,6 +16,8 @@ using Yeti.Transforms;
 /// stops and waves (<c>sandbox3d-hero-wave.png</c>).</item>
 /// <item><c>--hero-platform</c>: the hero stands on the moving platform and waves; logs its offset in the platform's
 /// frame, which stays put while the platform moves and turns (<c>sandbox3d-hero-platform.png</c>).</item>
+/// <item><c>--hero-terrain</c> (M18, implies <c>--terrain</c>): the hero walks off the ground box onto the terrain and runs up
+/// the dirt path into the hills; logs its height and ground (<c>sandbox3d-hero-terrain.png</c> on the slope).</item>
 /// <item><c>--click-walk</c>: once the navmesh is baked, sends every walker to one point, as a Ctrl+click near them would
 /// (<c>sandbox3d-click-walk.png</c> while they walk; <c>--nav-debug</c> adds the navmesh and paths).</item>
 /// </list>
@@ -26,6 +28,7 @@ static class Scripted
     {
         Script? script = args.Contains("--hero") ? new HeroRun()
             : args.Contains("--hero-platform") ? new HeroPlatform()
+            : args.Contains("--hero-terrain") ? new HeroTerrain()
             : args.Contains("--click-walk") ? new ClickWalk(orders, app.Resources.Get<NavMesh3D>())
             : null;
         if (script == null) return;
@@ -127,6 +130,20 @@ static class Scripted
             }
             if (tick == 185) Screenshot = "sandbox3d-hero-platform.png";
             if (tick == 300) Done = true;
+        }
+    }
+
+    sealed class HeroTerrain : Script
+    {
+        public override void Step(App app, CharacterView view, long tick)
+        {
+            ref var input = ref view.Hero.Get<HeroInput>();
+            if (tick == 5)
+                view.Hero.Teleport(view.Hero.Get<Transform3D>() with { Position = new Vector3(12f, 0f, 4f), Rotation = Quaternion.CreateFromYawPitchRoll(MathF.PI / 2, 0, 0) });
+            input.Move = tick is >= 20 and < 165 ? new Vector2(1f, 0.15f * MathF.Cos(tick * 0.02f)) : Vector2.Zero;
+            if (tick % 20 == 0) Log(app, view, tick, "terrain");
+            if (tick == 175) Screenshot = "sandbox3d-hero-terrain.png";
+            if (tick == 280) Done = true;
         }
     }
 

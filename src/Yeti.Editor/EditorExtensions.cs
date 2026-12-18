@@ -296,6 +296,51 @@ public sealed class EditorContext
         if (entity.IsAlive && !IsReadOnly(entity)) _undo.Execute(SubtreeCommand.Delete(entity));
     }
 
+    /// <summary>
+    /// The asset file selected in the Assets browser (a path relative to the asset root), or null. Panels that edit an
+    /// asset type (a graph, a table) open it when it is selected.
+    /// </summary>
+    public string? SelectedAsset => State.SelectedAsset;
+
+    /// <summary>
+    /// Records an edit of something outside the scene (an asset an extension edits) as one undoable step: runs
+    /// <paramref name="apply"/> now, <paramref name="revert"/> on undo and <paramref name="apply"/> again on redo. It
+    /// doesn't mark the scene unsaved (track the asset's own unsaved state) and is recorded while playing (Stop keeps
+    /// asset edits). With a <paramref name="mergeKey"/>, consecutive edits with an equal key while a widget is held (a
+    /// drag) merge into one step: the first edit's revert, the last edit's apply.
+    /// </summary>
+    /// <remarks>Make both actions set complete states (snapshots) rather than apply deltas, so merging stays correct.</remarks>
+    public void RecordAssetEdit(Action apply, Action revert, object? mergeKey = null)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        ArgumentNullException.ThrowIfNull(revert);
+        _undo.Execute(new AssetEditCommand(apply, revert, mergeKey));
+    }
+
+    /// <summary>An extension's asset edit (<see cref="RecordAssetEdit"/>).</summary>
+    private sealed class AssetEditCommand(Action apply, Action revert, object? mergeKey) : EditorCommand
+    {
+        private Action _apply = apply;
+
+        public override object? MergeKey => mergeKey;
+        public override bool ChangesScene => false;
+        public override bool RecordWhilePlaying => true;
+
+        public override void Do(UndoStack stack) => _apply();
+
+        public override void Undo(UndoStack stack) => revert();
+
+        public override bool TryMerge(EditorCommand next, UndoStack stack)
+        {
+            if (next is not AssetEditCommand c || !Equals(c.MergeKey, MergeKey)) return false;
+            _apply = c._apply;
+            return true;
+        }
+    }
+
+    /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
+    internal UndoStack UndoStack => _undo;
+
     /// <summary>Undoes the last edit; false if there was none.</summary>
     public bool Undo() => _undo.Undo();
 

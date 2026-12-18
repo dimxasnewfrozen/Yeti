@@ -78,6 +78,28 @@ public struct Camera3D : IComponent
     public CameraShadows Shadows;
 
     /// <summary>
+    /// Per-layer maximum draw distances in meters, indexed by <see cref="DrawOrder.Layer"/> (0..31): a renderable on layer
+    /// <c>i</c> whose bounding sphere is entirely farther than <c>LayerCullDistances[i]</c> from the camera isn't drawn by
+    /// this camera, and doesn't cast shadows in its view. Put small props on their own layer and cull them at 50 m, say.
+    /// Null (the default), a missing entry, or 0 means no limit. Applies to every 3D renderable, on top of any per-kind
+    /// distance (such as an instance set's own); <see cref="Far"/> still clips everything.
+    /// </summary>
+    /// <remarks>
+    /// An array, so copies of the component share it (like <see cref="PostProcess.Effects"/>); assign a new array to give
+    /// one camera its own distances. Saved in scenes.
+    /// </remarks>
+    public float[]? LayerCullDistances;
+
+    /// <summary>
+    /// Whether this camera draws every <see cref="CameraOccluder"/> unfaded. Off by default. A camera always sees the
+    /// fades of its own <see cref="CameraRig"/> (or of <see cref="CameraOccluders.Focus"/> calls naming it as the
+    /// viewer), never another camera's, plus the fades every camera shares (cutaway groups hidden by the game, and
+    /// <see cref="CameraOccluders.Focus"/> calls without a viewer); turn this on for a minimap or a render-target camera
+    /// that should see the world whole.
+    /// </summary>
+    public bool IgnoreOccluderFades;
+
+    /// <summary>
     /// Creates a perspective camera: 60° vertical field of view, near 0.1, far 1000, all layers, full window, and
     /// <see cref="CameraShadows.Auto"/> shadows (on unless it draws into a <see cref="Target"/>).
     /// </summary>
@@ -144,6 +166,25 @@ public struct Material
 
     /// <summary>Extra named values for <see cref="Shader"/>: up to <see cref="MaterialUniforms.Capacity"/> floats, vectors, colors or textures.</summary>
     public MaterialUniforms Uniforms;
+
+    /// <summary>
+    /// Alpha cutout (alpha test): above 0, pixels whose alpha (texture alpha times <see cref="Albedo"/> alpha) is below
+    /// this threshold are not drawn, in the lit pass and in every shadow pass (cascades, spot and point lights). For
+    /// leaves, grass, fences. A cutout surface is opaque: it writes depth, batches and casts shadows even when its
+    /// albedo alpha is below 255. 0 (the default) turns it off. Typical value 0.5.
+    /// </summary>
+    /// <remarks>The built-in shaders honour it. A custom surface shader reads it as <c>uniform float alphaCutoff</c> and
+    /// discards itself; its shadow variant (own <c>.vert</c>) casts without the cutout.</remarks>
+    public float AlphaCutoff;
+
+    /// <summary>
+    /// Draws both faces (no back-face culling, also in shadow passes) and lights the back face with the flipped normal:
+    /// for single-sheet leaves, cloth and paper. Off by default.
+    /// </summary>
+    public bool TwoSided;
+
+    /// <summary>Whether the surface draws in the transparent pass: albedo alpha below 255 and no <see cref="AlphaCutoff"/>.</summary>
+    public readonly bool IsTransparent => Albedo.A < 255 && !(AlphaCutoff > 0);
 
     /// <summary>Creates an opaque white material.</summary>
     public Material() : this(Color.White) { }
@@ -357,6 +398,24 @@ public struct ModelRenderer : IComponent
     /// <summary>Extra named values for <see cref="Shader"/> (see <see cref="MaterialUniforms"/>).</summary>
     public MaterialUniforms Uniforms;
 
+    /// <summary>
+    /// Alpha cutout for every mesh of the model (see <see cref="Material.AlphaCutoff"/>). 0 (the default) uses the
+    /// file's: glTF materials with <c>"alphaMode": "MASK"</c> cut out at their <c>alphaCutoff</c> (0.5 if unset).
+    /// </summary>
+    public float AlphaCutoff;
+
+    /// <summary>
+    /// Draws every mesh two-sided (see <see cref="Material.TwoSided"/>). Off (the default) uses the file's: glTF
+    /// <c>"doubleSided"</c> is honoured on cutout (<c>MASK</c>) materials.
+    /// </summary>
+    public bool TwoSided;
+
+    /// <summary>
+    /// Whether the model draws in the transparent pass: tint alpha below 255 and no <see cref="AlphaCutoff"/>, the same
+    /// rule as <see cref="Material.IsTransparent"/> (a cut-out model fades through its cutout, not by blending).
+    /// </summary>
+    public readonly bool IsTransparent => Tint.A < 255 && !(AlphaCutoff > 0);
+
     /// <summary>Creates a model renderer with no model and a white tint, casting and receiving shadows.</summary>
     public ModelRenderer() : this(default, Color.White) { }
 
@@ -557,7 +616,8 @@ public struct Fog
 /// <c>int receiveShadows</c>, plus the material's <see cref="MaterialUniforms"/>.</item>
 /// <item>Camera: <c>vec3 viewPos</c>, <c>float time</c> (scaled seconds, <see cref="Time.Elapsed"/>), <c>int flipFacing</c>
 /// (1 when drawing off-screen, where Y is flipped and <c>gl_FrontFacing</c> is reversed).</item>
-/// <item>Lights: <c>vec3 ambient</c>; <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
+/// <item>Lights: <c>vec3 ambient</c> (from above), <c>vec3 ambientGround</c> (from below: <see cref="GroundAmbient"/>, or
+/// <c>ambient</c> when unset); <c>int dirCount</c>, <c>vec3 dirDirection[MAX_DIRECTIONAL]</c> (the direction
 /// the light travels), <c>vec3 dirColor[]</c> (color times intensity); <c>int pointCount</c>, <c>vec3 pointPosition[MAX_POINT]</c>,
 /// <c>vec3 pointColor[]</c>, <c>float pointRange[]</c>; <c>int spotCount</c>, <c>vec3 spotPosition[MAX_SPOT]</c>,
 /// <c>vec3 spotDirection[]</c> (the direction it shines), <c>vec3 spotColor[]</c>, <c>float spotRange[]</c>,
@@ -603,6 +663,13 @@ public sealed class Lighting
 
     /// <summary>Ambient light added to every lit surface. Defaults to a dim cool white.</summary>
     public AmbientLight Ambient { get; set; } = new(new Color(200, 210, 230), 0.3f);
+
+    /// <summary>
+    /// The ambient light from below, for hemispheric ambient: surfaces facing up get <see cref="Ambient"/>, surfaces facing
+    /// down get this, and the ones between a blend (by the normal's Y). Null (the default) gives flat ambient. A
+    /// <see cref="Sky"/> with <see cref="Sky.AmbientFromSky"/> and a <see cref="Yeti.Atmosphere.TimeOfDay"/> set it; so can the game.
+    /// </summary>
+    public AmbientLight? GroundAmbient { get; set; }
 
     /// <summary>Optional distance fog. Null (the default) disables it.</summary>
     public Fog? Fog { get; set; }

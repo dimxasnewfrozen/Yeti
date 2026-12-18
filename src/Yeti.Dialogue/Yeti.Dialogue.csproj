@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Dialogue</PackageId>
+    <Description>Yeti dialogue: a branching conversation graph stored as a data asset (lines, choices, branches, events, variables), a small safe expression language, dialogue variables with save/load, and a deterministic runner for several sessions at once. Headless; runs on servers. Opt-in: add DialoguePlugin.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Rule 1: headless. Only Core; the dialogue box lives in Yeti.Dialogue.Client, the editor panel in Yeti.Dialogue.Editor. -->
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Dialogue.Client" />
+    <InternalsVisibleTo Include="Yeti.Dialogue.Editor" />
+    <InternalsVisibleTo Include="Yeti.Dialogue.Tests" />
+  </ItemGroup>
+</Project>

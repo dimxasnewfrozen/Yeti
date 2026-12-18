@@ -13,7 +13,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
-/// <see cref="Lighting"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/> and <see cref="RenderPipeline"/>, and the optional
+/// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
 /// (<see cref="RaylibInputPlugin"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
@@ -43,6 +43,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var draw = app.Resources.Insert(new Draw(fonts, textures));
+        app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup (M18)
         var targets = app.Resources.Insert(new RenderTargets(win, textures));
         var lighting = app.Resources.Insert(new Lighting());
         var shaders = app.Resources.Insert(new Shaders(win, assets, lighting));
@@ -55,6 +56,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var instancing = app.Resources.Insert(new Instancing());
         var renderStats = app.Resources.Insert(new RenderStats());
         var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
+        // M18: level of detail, billboard impostors and scatter (dense instances).
+        app.Resources.Insert(new Lods());
+        var impostors = app.Resources.Insert(new Impostors());
+        impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
         var post = new PostProcessor(shaders, textures, app.Time);
         var shaderLog = app.CreateLogger<Shaders>();
@@ -77,6 +82,21 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var tileMaps = new TileMap2DKind(); // Yeti-native maps (Yeti.Tilemaps, D-046)
         List<RenderableKind> kinds = [tileLayers, tileMaps, new RectKind(), new CircleKind(), new SpriteKind()];
         List<RenderableKind3D> kinds3D = [new MeshRendererKind(), new ModelRendererKind { SkipAnimated = (features & ClientFeatures.Animation) != 0 }];
+        // M18: heightfield terrains (Yeti.Terrains), their own kind and surface shader; settings in the TerrainRendering resource.
+        var terrains = new TerrainKind { Settings = app.Resources.Insert(new TerrainRendering()) };
+        kinds3D.Add(terrains);
+        kinds3D.Add(new LodRendererKind()); // M18
+        kinds3D.Add(new ScatterKind()); // M18
+        // M18 phase B: camera rigs, shake and occluder fades (PostUpdate, right after propagation), and trails.
+        var rigs = app.Resources.Insert(new CameraRigs());
+        var occluders = app.Resources.Insert(new CameraOccluders());
+        app.AddSystem(Phase.PostUpdate, new CameraRigSystem(rigs, occluders), SystemOrder.Engine + 50);
+        app.AddSystem(Phase.PostUpdate, new CameraShakeSystem(), SystemOrder.Engine + 60);
+        app.AddSystem(Phase.PostUpdate, new CameraOccluderSystem(occluders, meshes, models), SystemOrder.Engine + 70);
+        var trails = app.Resources.Insert(new Trails());
+        var trailKind = new TrailKind3D();
+        kinds3D.Add(trailKind);
+        app.AddSystem(Phase.PostUpdate, new TrailSystem(trails), SystemOrder.Late + 10); // after animation posing and IK (Late)
         Particles? particles = null;
         ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
@@ -85,6 +105,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             var particleRenderer = new ParticleRenderer();
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
+            kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced
             // M9 (D-031): particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
         }
@@ -93,6 +114,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if ((features & ClientFeatures.Animation) != 0)
         {
             animators = app.Resources.Insert(new Animators(models));
+            trails.Animators = animators; // Trail.Bone
             var skinLog = app.CreateLogger<Animators>();
             animators.Gpu = new GpuSkinning(lit) // D-056: skinning in the vertex shader, CPU as the fallback
             {
@@ -102,16 +124,37 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
             // IK and skinning after propagation (Engine) and network smoothing (Engine + 1): IK reads RenderMatrix.
             app.AddSystem(Phase.PostUpdate, new AnimatorSkinSystem(animators), SystemOrder.Late);
+            // M18: skeleton poses for headless readers and drivers (ragdolls), root motion moving transforms in fixed
+            // steps, and animation events toggling named hitboxes (when the game adds CombatPlugin).
+            var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
+            poses.Source = animators;
+            animators.Poses = poses;
+            app.AddSystem(Phase.FixedUpdate, new Animation.RootMotionTransformSystem(), SystemOrder.BeforePhysics);
+            app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
+        trailKind.Lights = renderer3D;
+        var renderProfiler = new RenderProfiler(app.Profiler);
+        // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
+        var decals = app.Resources.Insert(new Decals());
+        var sky = new SkyRenderer(textures);
+        var decalRenderer = new DecalRenderer(decals, lighting, lit);
+        renderer3D.Sky = sky;
+        renderer3D.Decals = decalRenderer;
+        renderer3D.DecalReceivers = () => decals.ReceiverLayers;
+        app.AddSystem(Phase.Update, new DecalAgingSystem(decals), SystemOrder.Late);
+        app.AddSystem(Phase.Update, new TimeOfDaySystem(lighting), SystemOrder.Late + 100);
+        app.AddSystem(Phase.Update, new SkyEnvironmentSystem(lighting), SystemOrder.Late + 101);
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations), SystemOrder.Final);
             post.Load(a.Log);
-            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline), SystemOrder.Final);
+            sky.Load(a.Log);
+            decalRenderer.Attach(a, a.Log);
+            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
         // After the startup callback above: UI draws after Draw.Screen, below editor overlays.
@@ -121,7 +164,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // so every GPU asset is freed while the context still exists. AssetServer.Dispose unloads nothing.
         app.OnShutdown(_ =>
         {
+            terrains.Shutdown();
+            renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
+            impostors.Renderer?.Unload(); // M18
+            GlSamplers.Unload(); // terrain and sky sampler objects
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();
             targets.UnloadAll();

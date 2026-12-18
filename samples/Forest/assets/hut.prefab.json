@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Name": { "Value": "Hut" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 0, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#A07650FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Wall back" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [5, 2.8, 0.2], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 1.4, -2.5], "Rotation": [0, 0, 0, 1], "Scale": [5, 2.8, 0.2] }
+      }
+    },
+    {
+      "id": 3,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 0, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#A07650FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Wall left" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [0.2, 2.8, 5], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [-2.5, 1.4, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.2, 2.8, 5] }
+      }
+    },
+    {
+      "id": 4,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 0, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#A07650FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Wall right" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [0.2, 2.8, 5], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [2.5, 1.4, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.2, 2.8, 5] }
+      }
+    },
+    {
+      "id": 5,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 0, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#A07650FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Wall front left" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [1.6, 2.8, 0.2], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [-1.7, 1.4, 2.5], "Rotation": [0, 0, 0, 1], "Scale": [1.6, 2.8, 0.2] }
+      }
+    },
+    {
+      "id": 6,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 0, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#A07650FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Wall front right" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [1.6, 2.8, 0.2], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [1.7, 1.4, 2.5], "Rotation": [0, 0, 0, 1], "Scale": [1.6, 2.8, 0.2] }
+      }
+    },
+    {
+      "id": 7,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": true, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 0, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#A07650FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Lintel" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [1.8, 0.6, 0.2], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 2.5, 2.5], "Rotation": [0, 0, 0, 1], "Scale": [1.8, 0.6, 0.2] }
+      }
+    },
+    {
+      "id": 8,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#6E5238FF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Floor" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [5, 0.06, 5], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0.03, 0], "Rotation": [0, 0, 0, 1], "Scale": [5, 0.06, 5] }
+      }
+    },
+    {
+      "id": 9,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#825F3EFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Table" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [1.2, 0.8, 0.8], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [-1.2, 0.4, -1.2], "Rotation": [0, 0, 0, 1], "Scale": [1.2, 0.8, 0.8] }
+      }
+    },
+    {
+      "id": 10,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": false, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 1, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#783C2DFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Roof" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [5.8, 0.2, 5.8], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 2.8999999, 0], "Rotation": [0, 0, 0, 1], "Scale": [5.8, 0.2, 5.8] }
+      }
+    },
+    {
+      "id": 11,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.CameraOccluder": { "FadeWhenBlocking": false, "BlockingOpacity": 0.3, "FadeTime": 0.25, "Group": 1, "CastShadowsWhenHidden": true, "BoundsSize": [1, 1, 1], "BoundsCenter": [0, 0, 0] },
+        "Yeti.Graphics.MeshRenderer": { "Mesh": "yeti:mesh/cube?size=1", "Material": { "Albedo": "#783C2DFF", "Texture": null, "Emissive": 0, "Unlit": false, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false }, "CastShadows": true, "ReceiveShadows": true },
+        "Yeti.Name": { "Value": "Ridge" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Box", "Size": [5.8, 0.7, 1.2], "Radius": 0.5, "Height": 1, "Mesh": null, "Offset": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 16, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Surfaces.ColliderSurface": { "Material": { "Id": 5 } },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 3.35, 0], "Rotation": [0, 0, 0, 1], "Scale": [5.8, 0.7, 1.2] }
+      }
+    },
+    {
+      "id": 12,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.OccluderVolume": { "Group": 1, "Size": [1, 1, 1], "Center": [0, 0, 0] },
+        "Yeti.Name": { "Value": "Roof cutaway" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 1.4, 0], "Rotation": [0, 0, 0, 1], "Scale": [4.7, 2.8, 4.7] }
+      }
+    },
+    {
+      "id": 13,
+      "parent": 1,
+      "components": {
+        "Yeti.Graphics.PointLight": { "Color": "#FFC88CFF", "Intensity": 0.8, "Range": 5, "CastShadows": false },
+        "Yeti.Name": { "Value": "Lamp" },
+        "Yeti.Transforms.Transform3D": { "Position": [-1.2, 1.6, -1.2], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    },
+    {
+      "id": 14,
+      "parent": 1,
+      "components": {
+        "Yeti.Audio.AmbienceZone": { "Shape": "Box", "Size": [4.7, 2.8, 4.7], "Radius": 10, "BlendDistance": 1.5, "Priority": 1, "Loop": "sounds/room.wav", "Volume": 0.25, "Bus": { "Id": 0 }, "Sprinkles": { "Count": 0, "Sound0": null, "Sound1": null, "Sound2": null, "Sound3": null }, "SprinkleMinInterval": 3, "SprinkleMaxInterval": 9, "SprinkleMinVolume": 0.4, "SprinkleMaxVolume": 0.9, "SprinklePitchVariation": 0.1, "SprinkleSpread": 0.8, "Seed": 0 },
+        "Yeti.Audio.ReverbZone": { "Shape": "Box", "Size": [4.7, 2.8, 4.7], "Radius": 5, "BlendDistance": 1.5, "Settings": { "RoomSize": 0.35, "Damping": 0.6, "Wet": 0.35, "Width": 1 } },
+        "Yeti.Name": { "Value": "Room" },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 1.4, 0], "Rotation": [0, 0, 0, 1], "Scale": [1, 1, 1] }
+      }
+    }
+  ]
+}

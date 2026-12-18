@@ -69,6 +69,8 @@ public sealed class EditorPlugin : IPlugin
         var state = app.Resources.Insert(new EditorState(app, Config));
         var extensions = app.Resources.Insert(new EditorExtensions());
         Tiles.TileEditor.Install(app, extensions, Config.Tiles); // tile map painting, on the public extension API (D-046)
+        TerrainTools.TerrainEditor.Install(app, extensions, Config.Terrain); // M18: sculpt and paint terrains, on the same extension API
+        Scatter.ScatterTools.Install(app, extensions, Config.Scatter); // M18: the scatter brush (and the EditorSurfaces resource)
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {
@@ -406,6 +408,9 @@ public sealed class EditorState
     /// <summary>Marks the scene as saved (not dirty) as of now.</summary>
     internal void MarkSaved() => _savedChange = Undo.ChangeCount;
 
+    /// <summary>Raised when the scene is about to be saved (<see cref="SaveScene"/>), for tools whose edits live in other files.</summary>
+    internal event Action<string>? SceneSaving;
+
     /// <summary>Marks the scene as having unsaved changes (e.g. a reload carried unsaved changes across).</summary>
     internal void MarkDirty() => _savedChange = -1;
 
@@ -711,6 +716,7 @@ public sealed class EditorState
     public void SaveScene(string path)
     {
         if (IsPlaying) throw new InvalidOperationException("Stop before saving: the played world isn't the edited scene.");
+        SceneSaving?.Invoke(path); // M18: tools that edit other files (terrains) save them with the scene
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         var authored = _app.World.Query<Authored>().Count > 0;
         if (!authored && !_warnedNoAuthored)

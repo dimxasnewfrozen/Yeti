@@ -411,6 +411,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
         _jointCount = 0;
         _jointByEntityId.Clear();
         _meshShapes.Clear(); // freed with the pool
+        _terrains.Clear(); // freed with the pool
     }
 
     // ---------------------------------------------------------------- step
@@ -497,6 +498,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
 
         // 1a: character controllers.
         SyncControllers();
+        SyncTerrains(); // M18: terrain chunk colliders (PhysicsWorld3D.Terrain.cs)
 
         // 1b: destroy bodies whose entity is gone or lost a component.
         for (var i = _recordCount - 1; i >= 0; i--)
@@ -607,6 +609,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
             Serial = serial != 0 ? serial : ++_lastSerial,
             Category = col.Category,
             Mask = col.Mask,
+            Group = col.Group,
             Friction = col.Friction,
             Restitution = col.Restitution,
             IsTrigger = col.IsTrigger,

@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- M18: compares AnimationTiming with raylib's own clip loader (pointer API). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
@@ -19,6 +21,8 @@
     <Compile Include="../../samples/Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <!-- The Tiled fixtures, for comparing TileMap2D drawing with Tiled layer drawing. -->
     <None Include="../Yeti.Tiled.Tests/fixtures/**" LinkBase="tiled-fixtures" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the CC0 robot and its event sidecar, for server timing against the client's clip loader. -->
+    <None Include="../../samples/Sandbox3D.Client/assets/robot.glb;../../samples/Sandbox3D.Client/assets/robot.anim.data.json" LinkBase="m18-fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared "cleanest of N windows" allocation check. -->

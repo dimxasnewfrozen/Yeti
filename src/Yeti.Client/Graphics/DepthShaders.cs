@@ -9,7 +9,7 @@ namespace Yeti.Graphics;
 internal sealed unsafe class DepthProgram
 {
     public readonly RlShader Shader;
-    public readonly int Instancing, Time, BoneOffset;
+    public readonly int Instancing, Time, BoneOffset, AlphaCutoff;
     public readonly bool CanInstance, CanInstanceSkinned;
     public int Stamp = -1;
     private int _boneOffset = int.MinValue;
@@ -23,6 +23,7 @@ internal sealed unsafe class DepthProgram
         CanInstance = InstancedDrawer.Supports(shader);
         CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(shader);
         BoneOffset = Raylib.GetShaderLocation(shader, "yetiBoneOffset");
+        AlphaCutoff = Raylib.GetShaderLocation(shader, "alphaCutoff");
         var bones = GpuSkinning.BoneSlot;
         var sampler = Raylib.GetShaderLocation(shader, "yetiBones");
         if (sampler >= 0) Raylib.SetShaderValue(shader, sampler, &bones, ShaderUniformDataType.Int);
@@ -55,7 +56,8 @@ internal sealed unsafe class DepthProgram
 internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Time time)
 {
     private readonly Dictionary<uint, DepthProgram> _programs = [];
-    private DepthProgram? _builtIn, _builtInSkinned;
+    private DepthProgram? _builtIn, _builtInSkinned, _cutout;
+    private RlMaterial _cutoutMaterial;
     private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
     private string _defines = "";
     private ILogger? _log;
@@ -79,7 +81,34 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
         _builtIn = new DepthProgram(shader);
         _material = Raylib.LoadMaterialDefault();
         _material.Shader = shader;
+        var cutout = Raylib.LoadShaderFromMemory(LitShader.Preprocess(LitShader.ReadResource("shadow.vert"), _defines),
+            LitShader.ReadResource("shadow_cutout.frag"));
+        if (cutout.Id == 0 || cutout.Id == Rlgl.GetShaderIdDefault())
+            log.LogWarning("The alpha-cutout shadow shader failed to compile; cutout surfaces cast solid shadows.");
+        else _cutout = new DepthProgram(cutout);
+        _cutoutMaterial = Raylib.LoadMaterialDefault();
         _loaded = true;
+    }
+
+    /// <summary>The alpha-cutout depth program (shadow.vert with shadow_cutout.frag); null if it failed to compile.</summary>
+    public DepthProgram? Cutout => _cutout;
+
+    /// <summary>
+    /// The depth program and material for a surface with <paramref name="cutoff"/> &gt; 0 drawn with the built-in depth
+    /// shader: the cutout program, with the surface's texture and albedo alpha in the material. Falls back to
+    /// <paramref name="program"/> (solid) when the cutout program is missing or the surface has its own shadow variant.
+    /// </summary>
+    public RlMaterial CutoutMaterial(ref DepthProgram program, float cutoff, Raylib_cs.Texture2D texture, byte alpha)
+    {
+        if (!(cutoff > 0) || _cutout == null || (program != _builtIn)) return _material;
+        program = _cutout;
+        var c = cutoff;
+        if (_cutout.AlphaCutoff >= 0) Raylib.SetShaderValue(_cutout.Shader, _cutout.AlphaCutoff, &c, ShaderUniformDataType.Float);
+        _cutoutMaterial.Shader = _cutout.Shader;
+        if (texture.Id == 0) texture = new Raylib_cs.Texture2D { Id = Rlgl.GetTextureIdDefault(), Width = 1, Height = 1, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
+        _cutoutMaterial.Maps[0].Texture = texture;
+        _cutoutMaterial.Maps[0].Color = new Raylib_cs.Color((byte)255, (byte)255, (byte)255, alpha);
+        return _cutoutMaterial;
     }
 
     /// <summary>The built-in depth material (what <see cref="RenderableKind3D.DrawDepth"/> receives).</summary>
@@ -192,6 +221,10 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
         if (!_loaded) return;
         Raylib.MemFree(_material.Maps);
         _material = default;
+        Raylib.MemFree(_cutoutMaterial.Maps);
+        _cutoutMaterial = default;
+        if (_cutout != null) Raylib.UnloadShader(_cutout.Shader);
+        _cutout = null;
         var shader = _builtIn!.Shader;
         if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(shader);
         _builtIn = null;

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Forest slice's gameplay, shared by the client, the server and the Yeti editor (yeti.project.json): headless,
+       no graphics. Every rule of the game lives here: movement, combat, the enemies' behaviours, the quest, saves. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Yeti.Core/Yeti.Core.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <ProjectReference Include="../../../src/Yeti.AI/Yeti.AI.csproj" />
+    <ProjectReference Include="../../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
+    <ProjectReference Include="../../../src/Yeti.Dialogue/Yeti.Dialogue.csproj" />
+  </ItemGroup>
+</Project>

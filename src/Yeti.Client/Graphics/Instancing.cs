@@ -437,7 +437,7 @@ public sealed class MeshInstances : Renderable3D
     {
         if (!Visible || _count == 0 || _meshes == null || !_meshes.TryGet(Mesh.Id, out _, out var bounds)) return;
         var (center, radius) = Bounds(bounds);
-        items.Add(0, center, radius, Layer, Material.Albedo.A < 255, CastShadows && Material.Albedo.A == 255);
+        items.Add(0, center, radius, Layer, Material.IsTransparent, CastShadows && !Material.IsTransparent);
     }
 
     /// <summary>

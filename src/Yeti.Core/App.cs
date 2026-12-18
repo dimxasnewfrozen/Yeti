@@ -29,6 +29,7 @@ public sealed class App
     private readonly ILoggerFactory _loggerFactory;
     private State _state = State.Building;
     private double _accumulator;
+    private readonly Diagnostics.FrameProfiler _profiler = new();
 
     /// <summary>Creates an app. It runs headless unless a plugin replaces <see cref="Runner"/>.</summary>
     public App(AppConfig? config = null)
@@ -61,6 +62,7 @@ public sealed class App
         Resources.Insert(Time);
         Resources.Insert(World);
         Resources.Insert(_loggerFactory);
+        Resources.Insert(_profiler); // off until a tool or the game enables it
 
         // Replacements first: AddPlugin skips a type that is already present, and built-ins that need a resource
         // (Scenes needs an AssetServer) find the replacement's.
@@ -98,6 +100,12 @@ public sealed class App
 
     /// <summary>Creates a logger for a category, e.g. a plugin or system.</summary>
     public ILogger CreateLogger<T>() => _loggerFactory.CreateLogger<T>();
+
+    /// <summary>
+    /// The frame profiler (also in <see cref="Resources"/>): per-phase and per-system timings, off by default. See
+    /// <see cref="Diagnostics.FrameProfiler"/>.
+    /// </summary>
+    public Diagnostics.FrameProfiler Profiler => _profiler;
 
     /// <summary>Drives the main loop. Defaults to <see cref="HeadlessRunner"/>.</summary>
     public IAppRunner Runner { get; set; } = new HeadlessRunner();
@@ -227,6 +235,7 @@ public sealed class App
     public void Update(double realDelta)
     {
         if (_state != State.Running) throw new InvalidOperationException("Call Startup() before Update().");
+        if (_profiler.Enabled) _profiler.FrameBoundary();
 
         var real = double.IsNaN(realDelta) ? 0 : Math.Clamp(realDelta, 0, Config.MaxFrameDelta);
         var paused = Time.Paused;
@@ -324,18 +333,35 @@ public sealed class App
         var outerPhase = _runningPhase;
         var outerIndex = _runningIndex;
         _runningPhase = (int)phase;
+        // Profiling off: one flag test per phase, nothing per system.
+        var profiler = _profiler.Enabled ? _profiler : null;
+        var phaseMarker = profiler?.BeginPhase(phase) ?? -1;
         try
         {
             // Indexed through a field (not foreach) so a system may add systems to its own phase while it runs.
             for (_runningIndex = 0; _runningIndex < systems.Count; _runningIndex++)
             {
                 var system = systems[_runningIndex];
-                if (system.Enabled)
+                if (!system.Enabled) continue;
+                if (profiler == null)
+                {
                     system.Run(delta);
+                    continue;
+                }
+                profiler.BeginSystem(system, phase);
+                try
+                {
+                    system.Run(delta);
+                }
+                finally
+                {
+                    profiler.EndSystem(system);
+                }
             }
         }
         finally
         {
+            if (phaseMarker >= 0) profiler!.End(phaseMarker);
             _runningPhase = outerPhase;
             _runningIndex = outerIndex;
         }

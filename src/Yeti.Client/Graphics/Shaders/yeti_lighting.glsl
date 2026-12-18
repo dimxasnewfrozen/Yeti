@@ -30,7 +30,8 @@
 
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
-uniform vec3 ambient;               // color * intensity
+uniform vec3 ambient;               // color * intensity: the light from above
+uniform vec3 ambientGround;         // the light from below (hemispheric ambient); equal to ambient when Lighting.GroundAmbient is unset
 
 uniform int dirCount;
 uniform vec3 dirDirection[MAX_DIRECTIONAL]; // direction the light travels, normalized
@@ -287,7 +288,7 @@ vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)
         yetiAddLight(n, v, l, spotColor[i] * (falloff * cone), diffuse, specular);
     }
 
-    vec3 color = albedo * (ambient + diffuse) + specular;
+    vec3 color = albedo * (mix(ambientGround, ambient, n.y * 0.5 + 0.5) + diffuse) + specular;
     if (shadowDebug != 0 && shadowLight >= 0)
     {
         const vec3 tints[4] = vec3[4](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.4, 0.5, 1.0), vec3(1.0, 1.0, 0.3));

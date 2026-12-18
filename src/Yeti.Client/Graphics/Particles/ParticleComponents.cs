@@ -446,8 +446,31 @@ public struct ParticleEmitter : IComponent
     /// <summary>How particles blend. Default <see cref="ParticleBlend.Alpha"/>.</summary>
     public ParticleBlend Blend;
 
-    /// <summary>Whether 3D particles are lit and/or fogged. Default <see cref="ParticleLighting.Unlit"/>.</summary>
+    /// <summary>Whether 3D billboard particles are lit and/or fogged. Default <see cref="ParticleLighting.Unlit"/>. Mesh particles are always lit by the lit shader.</summary>
     public ParticleLighting Lighting;
+
+    // ------------------------------------------------------------ mesh particles (M18 phase B)
+
+    /// <summary>
+    /// 3D only: draw each particle as this mesh instead of a billboard (rock debris, leaves, shell casings). Each particle
+    /// is the mesh scaled by its size (so a unit mesh with <see cref="Size"/> 0.2 is 20 cm across), turned by
+    /// <see cref="Rotation"/> and <see cref="AngularVelocity"/> around its own random axis, tinted by
+    /// <see cref="ColorOverLifetime"/>, and lit by the scene's lit shader with shadows received. Drawn instanced, one draw
+    /// call per emitter (D-054). <c>default</c> (the default) draws billboards.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Texture"/>, <see cref="Look"/>, <see cref="Blend"/>, <see cref="Lighting"/> and the sheet settings don't
+    /// apply to mesh particles; their look is <see cref="MeshMaterial"/>. An opaque material draws in the opaque pass
+    /// (alpha over lifetime then has no effect); an albedo alpha below 255 draws them in the transparent pass, faded by
+    /// <see cref="AlphaOverLifetime"/>.
+    /// </remarks>
+    public Mesh Mesh;
+
+    /// <summary>The material of mesh particles: albedo (multiplied per particle by its color), texture, emissive, custom shader. Default opaque white.</summary>
+    public Material MeshMaterial;
+
+    /// <summary>Whether mesh particles cast shadows. Default false (many small casters are costly).</summary>
+    public bool MeshCastShadows;
 
     /// <summary>Creates an emitter with the defaults listed on each field: 10 soft white particles per second, looping.</summary>
     public ParticleEmitter()
@@ -467,5 +490,6 @@ public struct ParticleEmitter : IComponent
         SheetColumns = 1;
         SheetRows = 1;
         Look = ParticleLook.Soft;
+        MeshMaterial = new Material();
     }
 }

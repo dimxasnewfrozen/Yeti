@@ -140,6 +140,11 @@ public sealed class EditorConfig
     /// <summary>The tile map editor's shortcuts and options (painting <c>TileMap2D</c> layers).</summary>
     public TileEditorConfig Tiles { get; init; } = new();
 
+    /// <summary>The terrain tools' shortcuts, brush rates and colours, and the defaults for new terrains (M18).</summary>
+    public TerrainEditorConfig Terrain { get; init; } = new();
+    /// <summary>The scatter brush's shortcuts and options (painting a <c>ScatterRenderer</c>'s instances).</summary>
+    public Scatter.ScatterEditorConfig Scatter { get; init; } = new();
+
     /// <summary>The colours of the editor's viewport drawing (selection, gizmos, grid, background).</summary>
     public EditorColors Colors { get; init; } = new();
 
@@ -299,8 +304,8 @@ public sealed class DebugOverlayConfig
     /// <summary>Shows and hides the stats overlay. Default F1; <see cref="Key.None"/> turns the toggle off.</summary>
     public Key ToggleKey { get; init; } = Key.F1;
 
-    /// <summary>Whether the stats overlay is visible at start. Default true.</summary>
-    public bool StartVisible { get; init; } = true;
+    /// <summary>Whether the stats overlay is visible at start. Default false: press <see cref="ToggleKey"/> to show it, or set this for a game that wants it up from the first frame.</summary>
+    public bool StartVisible { get; init; } = false;
 
     /// <summary>
     /// The size of the overlay's (and the editor's) text and widgets, multiplied by the display's content scale

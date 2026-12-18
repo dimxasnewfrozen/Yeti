@@ -14,11 +14,21 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
     // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
     .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
 #if DEBUG
-    .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
+    // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).
+    .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { Overlay = new Yeti.Editor.DebugOverlayConfig { StartVisible = args.Contains("--profiler") } }))
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
+    // M18 phase C: Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
+    .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? DialogueDemo.AssetPath : null))
 #endif
     // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh") });
+    // --terrain: the terrain around the sandbox (M18); --hero-terrain also runs the hero up a hill on it.
+    // --stream (M18): a ring of streamed cells around the hero.
+    .AddPlugin(new SandboxPlugin
+    {
+        PrebakedNavMesh = args.Contains("--prebaked-navmesh"),
+        Terrain = args.Contains("--terrain") || args.Contains("--hero-terrain"),
+        Stream = args.Contains("--stream"),
+    });
 
 var window = app.Resources.Get<Window>();
 var draw = app.Resources.Get<Draw>();
@@ -91,7 +101,14 @@ CustomRendering.Add(app); // M11: toon surface shader, spot light, custom render
 ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
 Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
 Characters.Add(app, args); // M17: the hero, the walking robots, IK, the follow camera and click-to-walk (Characters.cs)
-app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
+RagdollDemo.Add(app, args); // M18: --ragdoll, F shoots the hero into a ragdoll and gets it up again (Ragdoll.cs)
+Forest.Add(app, args); // M18: --forest, a few thousand scattered trees and rocks with LOD, impostors and cutout leaves (Forest.cs)
+WorldAndSky.Add(app, args); // M18: --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
+UiDemo.Add(app, args); // M18: --ui-demo, nameplates, floating damage numbers, an inventory grid and a locale toggle (UiDemo.cs)
+AiDemo.Add(app, args); // M18 phase C: --ai-demo, guards with a behaviour tree, perception and MoveTo (AiDemo.cs)
+DialogueDemo.Add(app, args); // M18 phase C: --dialogue-demo, talk to a robot (E) for a short quest conversation (DialogueDemo.cs)
+CamFx.Add(app, args); // M18 phase B: --cam-rig (B: top-down), --trails, --ambience, --profiler (CamFx.cs)
+app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>(), hideGround: args.Contains("--terrain") || args.Contains("--hero-terrain")));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.
 // Ctrl+click aims a walk order instead (M17).
@@ -105,7 +122,8 @@ app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
     draw.BoxWire(SandboxPlugin.GoalCenter, SandboxPlugin.GoalSize, new Color(40, 200, 90));
 }));
 app.AddSystem(Phase.Update, new ToggleSystem(devices, app.Resources.Get<Lighting>()));
-app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window, app.Resources.Get<RenderTargets>(), () => minimap));
+// --full-help (hidden, for screenshots): start with every control shown, as H does.
+app.AddSystem(Phase.RenderUI, new HudSystem(app.Resources.Get<GoalCount>(), draw, window, app.Resources.Get<RenderTargets>(), () => minimap) { Full = args.Contains("--full-help") });
 
 // --smoke <seconds>: save sandbox3d-smoke.png and exit (CI / quick checks).
 var smokeAt = Array.IndexOf(args, "--smoke");
@@ -178,8 +196,12 @@ struct OrbitCamera(Vector3 target, float yaw, float pitch, float distance) : ICo
 
 struct HasVisuals : ITag;
 
-/// <summary>Gives every collider entity a mesh once: props in palette colors, a gray ground, a see-through goal zone.</summary>
-sealed class AttachVisualsSystem(Meshes meshes) : GameSystem
+/// <summary>
+/// Gives every collider entity a mesh once: props in palette colors, a gray ground, a see-through goal zone. With
+/// <paramref name="hideGround"/> (the terrain is on), the ground box keeps its collider but isn't drawn: the terrain's
+/// clearing, level with its top, is the ground you see.
+/// </summary>
+sealed class AttachVisualsSystem(Meshes meshes, bool hideGround = false) : GameSystem
 {
     private static readonly Color[] Palette =
         [new(231, 76, 60), new(241, 196, 15), new(52, 152, 219), new(155, 89, 182), new(236, 240, 241)];
@@ -199,6 +221,11 @@ sealed class AttachVisualsSystem(Meshes meshes) : GameSystem
             {
                 var entity = chunk.Entities[i];
                 ref var c = ref chunk.Span2[i];
+                if (hideGround && entity.HasTag<SandboxGround>())
+                {
+                    _commands.AddTag<HasVisuals>(entity.Id);
+                    continue;
+                }
                 var material = entity.TryGet<Prop>(out var prop) ? new Material(Palette[prop.Palette % Palette.Length])
                     : entity.Has<MovingPlatform>() ? new Material(new Color(230, 150, 60))
                     : c.IsTrigger ? new Material(new Color(40, 200, 90, 50)) { Unlit = true }
@@ -339,19 +366,36 @@ sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem
 
 /// <summary>
 /// Goal and body counts top-right, the minimap bottom-right, controls bottom-left, in screen pixels multiplied by the
-/// display scale (Window.ContentScale), so the text keeps its size on high-DPI screens.
+/// display scale (Window.ContentScale), so the text keeps its size on high-DPI screens. The controls bar shows one short
+/// line; H shows every control, wrapped to the window's width.
 /// </summary>
 sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets targets, Func<RenderTarget> minimap) : GameSystem
 {
-    /// <summary>Height of the two-line controls bar at the bottom, in window pixels; the robot label (Effects3D) sits just above it.</summary>
-    public static float HelpBarHeight(Window window) => 90 * window.ContentScale;
-    private const string Help0 = "V: follow the hero (WASD/stick: move, Space: jump, Shift: walk, Q: wave)   Ctrl+click: send nearby robots there   N: navmesh";
-    private const string Help1 = "Right-drag: orbit   Wheel: zoom   WASD/arrows: pan   Left click: shoot";
-    private const string Help2 = "R: reset   F5/F9: save/load   F6: post-fx   F7: shadows   C: chain   F3: field   F4: instancing   F10: cascades   G: crowd   K: skinning";
+    private const float FontSize = 20, LineHeight = 26, Padding = 8;
+    private const string Short = "H: all controls   Right-drag: orbit   Wheel: zoom   WASD: pan   Click: shoot   V: follow the hero";
+    private static readonly string[] All =
+    [
+        "Right-drag: orbit", "Wheel: zoom", "WASD/arrows: pan", "Left click: shoot",
+        "V: follow the hero (WASD/stick: move, Space: jump, Shift: walk, Q: wave)", "Ctrl+click: send nearby robots there",
+        "N: navmesh", "R: reset", "F5/F9: save/load", "F6: post-fx", "F7: shadows", "F10: cascades", "C: chain", "F3: field",
+        "F4: instancing", "G: crowd", "K: skinning", "L: LOD (--forest)", "I: impostors (--forest)", "T: fast time (--sky)", "H: fewer controls",
+    ];
     private static readonly Color Panel = Color.Black.WithAlpha((byte)150);
+    private static readonly List<string> Lines = [];
+    private static float _barHeight = Padding * 2 + FontSize;
     private Query<Prop> _props = null!;
     private int _shownGoal = -1, _shownBodies = -1;
     private string _text = "";
+    private bool _full;
+
+    /// <summary>Whether every control is shown (H toggles it).</summary>
+    public bool Full { get => _full; init => _full = value; }
+    private int _wrappedWidth = -1;
+    private float _wrappedScale;
+    private float _barWidth;
+
+    /// <summary>Height of the controls bar at the bottom, in window pixels (it grows with H); labels (Effects3D, Characters) sit just above it.</summary>
+    public static float HelpBarHeight(Window window) => _barHeight * window.ContentScale;
 
     protected override void OnAttach() => _props = World.Query<Prop>();
 
@@ -362,8 +406,15 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
             (_shownGoal, _shownBodies) = (goal.Value, _props.Count);
             _text = $"In goal {_shownGoal}   Bodies {_shownBodies}";
         }
-        var screen = draw.Screen;
         var k = window.ContentScale;
+        if (App.Resources.Get<InputDevices>().WasKeyPressed(Key.H))
+        {
+            _full = !_full;
+            _wrappedWidth = -1;
+        }
+        if (_wrappedWidth != window.Width || _wrappedScale != k) Wrap(k);
+
+        var screen = draw.Screen;
         var bar = HelpBarHeight(window);
         var width = draw.MeasureText(_text, 28 * k).X;
         screen.Rect(new Vector2(window.Width - width - 36 * k, 12 * k), new Vector2(width + 24 * k, 42 * k), Panel);
@@ -376,10 +427,47 @@ sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets t
             screen.Rect(at - new Vector2(4), size + new Vector2(8), Panel);
             screen.Texture(map, new Rect(at.X, at.Y, size.X, size.Y));
         }
-        var barWidth = MathF.Max(draw.MeasureText(Help0, 20 * k).X, MathF.Max(draw.MeasureText(Help1, 20 * k).X, draw.MeasureText(Help2, 20 * k).X)) + 20 * k;
-        screen.Rect(new Vector2(0, window.Height - bar), new Vector2(barWidth, bar), Panel);
-        screen.Text(Help0, new Vector2(10 * k, window.Height - bar + 8 * k), 20 * k, Color.OffWhite);
-        screen.Text(Help1, new Vector2(10 * k, window.Height - bar + 34 * k), 20 * k, Color.OffWhite);
-        screen.Text(Help2, new Vector2(10 * k, window.Height - bar + 60 * k), 20 * k, Color.OffWhite);
+        screen.Rect(new Vector2(0, window.Height - bar), new Vector2(_barWidth, bar), Panel);
+        for (var i = 0; i < Lines.Count; i++)
+            screen.Text(Lines[i], new Vector2(10 * k, window.Height - bar + (Padding + i * LineHeight) * k), FontSize * k, Color.OffWhite);
+    }
+
+    /// <summary>Lays the controls out in lines no wider than the window (only when the width, scale or mode changes).</summary>
+    private void Wrap(float k)
+    {
+        (_wrappedWidth, _wrappedScale) = (window.Width, k);
+        Lines.Clear();
+        var max = window.Width - 20 * k;
+        if (!_full) Lines.Add(Fit(Short, max, k));
+        else
+        {
+            var line = "";
+            foreach (var item in All)
+            {
+                var candidate = line.Length == 0 ? item : line + "   " + item;
+                if (line.Length > 0 && draw.MeasureText(candidate, FontSize * k).X > max)
+                {
+                    Lines.Add(line);
+                    candidate = Fit(item, max, k);
+                }
+                line = candidate;
+            }
+            if (line.Length > 0) Lines.Add(line);
+        }
+        _barWidth = 0;
+        foreach (var l in Lines) _barWidth = MathF.Max(_barWidth, draw.MeasureText(l, FontSize * k).X);
+        _barWidth = MathF.Min(_barWidth + 20 * k, window.Width);
+        _barHeight = Padding * 2 + Lines.Count * LineHeight - (LineHeight - FontSize);
+    }
+
+    /// <summary>Cuts a line at a word so it fits <paramref name="max"/> pixels (narrow windows).</summary>
+    private string Fit(string text, float max, float k)
+    {
+        while (text.Length > 1 && draw.MeasureText(text, FontSize * k).X > max)
+        {
+            var cut = text.LastIndexOf(' ', text.Length - 2);
+            text = cut > 0 ? text[..cut].TrimEnd() : text[..^1];
+        }
+        return text;
     }
 }

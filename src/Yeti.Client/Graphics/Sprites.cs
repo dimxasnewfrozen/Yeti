@@ -1,3 +1,4 @@
+using Yeti.Animation;
 using System.Numerics;
 
 namespace Yeti.Graphics;

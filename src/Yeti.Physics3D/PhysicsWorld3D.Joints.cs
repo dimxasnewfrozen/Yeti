@@ -617,7 +617,7 @@ public sealed partial class PhysicsWorld3D
     private static Quaternion RelativeRotation(Quaternion reference, in Side @base, in Side moving) =>
         Quaternion.Normalize(Quaternion.Conjugate(@base.Rotation) * Normalized(reference) * moving.Rotation);
 
-    private static Quaternion FromTo(Vector3 from, Vector3 to)
+    internal static Quaternion FromTo(Vector3 from, Vector3 to)
     {
         var d = Vector3.Dot(from, to);
         if (d < -0.999999f)

@@ -215,6 +215,12 @@ public struct Collider3D : IComponent
     /// </summary>
     public uint Mask;
 
+    /// <summary>
+    /// A collision group: solid colliders with the same nonzero group never collide with each other (a ragdoll's limbs,
+    /// a vehicle's parts), whatever their categories. 0 (the default) is no group. Triggers ignore it.
+    /// </summary>
+    public int Group;
+
     /// <summary>Creates a 1 m cube with default material and filtering.</summary>
     public Collider3D()
     {
@@ -266,5 +272,5 @@ public struct Collider3D : IComponent
         Shape == o.Shape && Size == o.Size && Radius.Equals(o.Radius) && Height.Equals(o.Height) && Mesh == o.Mesh
         && Offset == o.Offset && Rotation == o.Rotation
         && Density.Equals(o.Density) && Friction.Equals(o.Friction) && Restitution.Equals(o.Restitution)
-        && IsTrigger == o.IsTrigger && Category == o.Category && Mask == o.Mask;
+        && IsTrigger == o.IsTrigger && Category == o.Category && Mask == o.Mask && Group == o.Group;
 }

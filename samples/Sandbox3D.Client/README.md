@@ -13,13 +13,17 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
 ## Controls
 
+The bar at the bottom shows the main controls; H shows all of them, wrapped to the window (`--full-help` starts that way).
+
 | Input | Action |
 |---|---|
+| H | Show all controls in the help bar, or only the main ones |
 | V | Switch between the free orbit camera and a third-person camera that follows the hero |
 | WASD / arrows / left stick (follow camera) | Move the hero, relative to the camera |
 | Space / A button | Jump (with coyote time and jump buffering) |
 | Shift | Walk instead of run |
 | Q / X button | Wave (an upper-body animation layer) |
+| E / Y button (`--dialogue-demo`) | Talk to the robot in reach; then Enter/Space/A advances and picks, arrows/stick choose |
 | Ctrl + left click | Send the walking robots near the clicked ground there |
 | N | Draw the navmesh, its off-mesh link and the walkers' paths |
 | Right mouse drag | Orbit |
@@ -43,6 +47,10 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 ```sh
 cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
+cd samples/Sandbox3D.Client && dotnet run -- --ui-demo  # M18 UI: nameplates, damage numbers, a 6x4 inventory, F6 switches English/German
+cd samples/Sandbox3D.Client && dotnet run -- --ai-demo  # M18 phase C AI: two guards patrol, chase the hero on sight and search (behaviour tree, perception, MoveTo)
+cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo  # M18 dialogue: press E (gamepad Y) by the robot R-7 for a short quest conversation
+cd samples/Sandbox3D.Client && dotnet run -- --dialogue-demo --editor --dialogue-panel  # ...and its conversation open in Window > Dialogue
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
 
@@ -83,6 +91,26 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 - Measured on the dev machine (Release, 1600x900, `--smoke 3 --field --bench`): 32.5 ms a frame (31 FPS, 15,787 draw
   calls) with `--no-instancing`, 2.9 ms (340 FPS, 144 draw calls) with instancing.
 
+## Forest: LOD, impostors, cutout and scatter (M18)
+
+- `--forest` (`Forest.cs`): rolling hills around the play area with about 4,600 scattered firs and rocks: one
+  `ScatterRenderer` drawing a `.scatter` file (written to `assets/forest.scatter` at startup by `ScatterPlacement`, with
+  the hills' height function as the surface probe). Not entities. The firs have three mesh levels (about 2,700, 80 and
+  18 triangles) of crossed leaf cards with an alpha-cutout, two-sided texture, then a billboard impostor, crossfading
+  over 15% bands; their shadows use one level coarser. The rocks have two levels and fade out with distance. A ring of
+  24 firs around the clearing are `LodGroup` + `MeshRenderer` entities, and six robot statues are `LodGroup` +
+  `ModelRenderer` with an impostor baked from the model.
+- Keys: L turns LOD off and on, I impostors. Flags: `--no-lod`, `--no-impostors`; `--bench` with `--smoke 6` logs the
+  average frame time over seconds 2 to 6; `--lod-level N` (hidden) forces every object to level N, for screenshots;
+  `--select-forest` (hidden, Debug) starts the editor with the forest selected for the scatter brush (Window > Scatter).
+- Measured on the dev machine (Release, 1920x1080, `--forest --smoke 6 --bench --orbit 0.35,0.25,160,0,4,-90`):
+  9.0 ms a frame with LOD and impostors, 8.3 ms with impostors off (the 18-triangle level all the way), 12.2 ms with LOD
+  off (every fir at full detail).
+- With `--terrain` as well, the forest grows on the sandbox's terrain instead of the hills mesh: the probe is
+  `ScatterPlacement.OnTerrain`, so firs, rocks, the ring and the statues stand on the terrain's own triangles (sunk 20 cm,
+  with `TerrainRendering.LodDistance` raised to 4 so far chunks keep enough detail). The terrain is 160 m across, so
+  there are fewer instances (about 900).
+
 ## GPU skinning crowd (M16)
 
 - `Crowd.cs`: G spawns a grid of robots behind the field, on a floor of their own, sharing one model; every 5th uses the
@@ -93,6 +121,26 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 - Measured on the dev machine (Release, 1600x900, `--smoke 3 --bench`): 1.75 ms a frame without the crowd; 300 robots
   3.64 ms with GPU skinning (463 draw calls, 256 of them instanced) vs 172.9 ms with CPU skinning (16,384 draw
   calls); 500 robots 4.74 ms vs 222.0 ms.
+
+## World, sky and atmosphere (M18)
+
+Each behind a flag (`WorldAndSky.cs`), so the default sandbox is unchanged:
+
+- `--sky`: a procedural `Sky` behind the main camera and a `TimeOfDay` driven by `assets/daycycle.data.json` (sun,
+  ambient, fog and sky colours). The clock is the sample's: a game hour per 20 s, hold T for 30 times faster;
+  `--hour H` picks the start (16.5 by default). The time shows top-right.
+- `--ssao`: screen-space ambient occlusion on the main camera (`--ssao-full`, `--ssao-samples N` for measuring).
+- `--decals`: a ball hitting something static leaves a scorch mark (pooled `Decals`, 20 s each); six marks and one
+  placed `Decal` entity (orange) are there from the start, between the pyramid and the goal and behind the pyramid.
+- `--stream`: a ring of 16 m cells around the sandbox (`Sandbox3D.Shared/assets/stream.streaming.data.json`, each a copy
+  of `streamcell.scene.json` placed at its cell) loads and unloads around the hero; the count shows top-right.
+  `Sandbox3D.Server --stream` loads every cell (`LoadAll`). With `--terrain` too, `CellsOnTerrainSystem` (Shared)
+  drops each cell's flat tile and lifts its trees and rocks onto the terrain as the cell loads, on client and server.
+- With `--terrain`, the ground box keeps its collider but isn't drawn: the terrain's clearing is level with its top.
+  `--terrain --forest --sky --ssao --decals` shows every M18 phase-A feature together (add `--stream` for the cells).
+- `--bench-until S` stretches `--bench`'s window from second 1 to second S, for small differences.
+- Measured on the dev machine (Release, 1600x900, `--smoke 10 --bench --bench-until 9.5`): about 3.4 ms a frame; SSAO
+  (half resolution, 16 samples) under 0.3 ms more, within the noise; the decals 0.2–0.4 ms more.
 
 ## Scenes and prefabs
 

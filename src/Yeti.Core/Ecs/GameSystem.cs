@@ -37,6 +37,9 @@ public abstract class GameSystem
     /// <summary>Whether the system runs. Disabled systems are skipped but keep their place in the phase.</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>The system's <see cref="Diagnostics.FrameProfiler"/> marker, registered the first time it runs profiled; -1 before.</summary>
+    internal int ProfilerMarker = -1;
+
     /// <summary>
     /// Seconds covered by the current update, as a float: <see cref="Time.FixedDelta"/> in
     /// <see cref="Phase.FixedUpdate"/>, otherwise the frame's scaled <see cref="Time.Delta"/> (0 while paused).

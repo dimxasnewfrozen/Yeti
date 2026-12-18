@@ -355,6 +355,29 @@ public struct UiText : IComponent
     /// </summary>
     public bool SizeToText;
 
+    /// <summary>
+    /// Parse inline markup in <see cref="Text"/>: colors, bold, italic, sizes, icons and clickable links (see
+    /// <see cref="RichText"/>; links report <see cref="UiEvents.LinkClicked"/>). <c>&lt;size=N&gt;</c> is in layout
+    /// units. Wrapping and <see cref="SizeToText"/> measure the markup as drawn. Off by default: the text draws as written.
+    /// </summary>
+    public bool Markup;
+
+    /// <summary>
+    /// A localization key: when set and the app has a <c>Localizer</c> (<c>LocalizationPlugin</c>), the UI replaces
+    /// <see cref="Text"/> with the key's string every frame, so the text follows locale switches and hot reloads. The
+    /// string is used unformatted; for placeholders or plurals set <see cref="Text"/> from code instead. Null (the
+    /// default) uses <see cref="Text"/> as written.
+    /// </summary>
+    public string? Key;
+
+    /// <summary>
+    /// Draws only the first this many characters of <see cref="Text"/>, laid out (wrapped, aligned, sized) as if all of
+    /// it were shown, so a typewriter reveal never reflows: set the count each frame instead of cutting the string, which
+    /// allocates nothing. With <see cref="Markup"/>, tags count as nothing and an icon as one character; a surrogate
+    /// pair is one character. Null (the default) draws everything; 0 draws nothing.
+    /// </summary>
+    public int? MaxVisibleCharacters;
+
     /// <summary>Creates white, centered text in the default font.</summary>
     public UiText(string text, float size = 24f, TextAlign align = TextAlign.Center)
     {
@@ -513,6 +536,20 @@ public struct UiNavigation : IComponent
 
     /// <summary>Focused on navigate right.</summary>
     public Entity Right;
+}
+
+/// <summary>
+/// A tooltip for a widget (button, toggle, slider, text field or slot grid): shown after
+/// <see cref="UiTheme.TooltipDelay"/> while the pointer hovers it, or while it has focus from keys or a gamepad. The
+/// text may use inline markup (see <see cref="RichText"/>). Slot grids show their slots' own tooltips instead.
+/// </summary>
+public struct UiTooltip : IComponent
+{
+    /// <summary>The tooltip text; null or empty shows nothing.</summary>
+    public string? Text;
+
+    /// <summary>Creates a tooltip.</summary>
+    public UiTooltip(string text) => Text = text;
 }
 
 /// <summary>Hides the element and its children: not laid out, drawn, hit or focusable.</summary>

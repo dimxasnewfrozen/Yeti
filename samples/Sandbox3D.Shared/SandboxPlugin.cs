@@ -6,6 +6,8 @@ using Yeti.Navigation.Physics3D;
 using Yeti.Physics3D;
 using Yeti.Scenes;
 using Yeti.Scripting;
+using Yeti.Streaming;
+using Yeti.Terrains;
 using Yeti.Transforms;
 
 namespace Sandbox3D;
@@ -15,6 +17,9 @@ public struct Prop : IComponent { public int Palette; }
 
 /// <summary>Marks the goal zone (the static trigger box in <c>goal-zone.scene.json</c>).</summary>
 public struct GoalZone : ITag;
+
+/// <summary>Marks the sandbox's flat ground box. With the terrain on, clients don't draw it (the terrain's clearing is the ground).</summary>
+public struct SandboxGround : ITag;
 
 /// <summary>How many bodies are inside the goal zone. A resource kept up to date from trigger events.</summary>
 public sealed class GoalCount { public int Value; }
@@ -47,6 +52,20 @@ public sealed class SandboxPlugin : IPlugin
     /// server's <c>--save-navmesh &lt;file&gt;</c> writes that file.
     /// </summary>
     public bool PrebakedNavMesh { get; init; }
+
+    /// <summary>M18: spawn the terrain around the sandbox (<c>--terrain</c>; see <see cref="SandboxTerrain"/>). Off by default, so the scene stays as it was.</summary>
+    public bool Terrain { get; init; }
+    /// <summary>
+    /// M18 (<c>--stream</c>): a ring of streamed 16 m cells around the sandbox (<see cref="StreamingWorldAsset"/>), loaded
+    /// and unloaded around the hero by the engine's <see cref="WorldStreamer"/>.
+    /// </summary>
+    public bool Stream { get; init; }
+
+    /// <summary>With <see cref="Stream"/>: load every cell regardless of distance (the server does: it simulates them all).</summary>
+    public bool StreamLoadAll { get; init; }
+
+    /// <summary>The streamed world: cells around the sandbox, each a copy of <c>streamcell.scene.json</c> placed at its cell.</summary>
+    public const string StreamingWorldAsset = "stream.streaming.data.json";
     public const float BoxSize = 1f, SphereRadius = 0.5f, CapsuleRadius = 0.3f, CapsuleHeight = 1.4f, KillY = -20f;
     public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
     public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
@@ -77,6 +96,8 @@ public sealed class SandboxPlugin : IPlugin
             NavMesh = new NavMeshSettings { AgentRadius = Walkers.Radius, AgentHeight = Walkers.Height, AgentMaxClimb = 0.3f },
         }));
         app.AddPlugin(new NavigationPhysics3DPlugin()); // its startup adds the collider source before ours bakes
+        if (Stream) app.AddPlugin(new WorldStreamingPlugin()); // M18
+        if (Stream && Terrain) app.AddSystem(Phase.Update, new CellsOnTerrainSystem()); // M18: streamed cells follow the hills
         var physics = app.Resources.Get<PhysicsWorld3D>();
         var navMesh = app.Resources.Get<NavMesh3D>();
         var rng = new Random(Seed);
@@ -94,16 +115,26 @@ public sealed class SandboxPlugin : IPlugin
         app.OnStartup(a =>
         {
             // The ground's top sits 1 cm below y = 0, so a client's grid on the XZ plane doesn't z-fight with it.
-            a.World.CreateEntity(new Transform3D(new Vector3(0, -GroundSize.Y / 2 - 0.01f, 0)), RigidBody3D.Static, Collider3D.Box(GroundSize));
+            a.World.CreateEntity(new Transform3D(new Vector3(0, -GroundSize.Y / 2 - 0.01f, 0)), RigidBody3D.Static, Collider3D.Box(GroundSize)).AddTag<SandboxGround>();
             // The goal zone is a prefab placed as a linked instance; its script keeps GoalCount. The handle stays loaded,
             // like the ball's, since a linked instance follows its source scene.
             var zone = scenes.Spawn(scenes.Load(GoalZonePrefab), a.World, default, SpawnOptions.Linked);
             zone.Get<Transform3D>().Position = GoalCenter;
             SpawnProps(a.World, rng);
             Course.Spawn(a.World);
-            HeroSystem.Spawn(a.World);
+            var hero = HeroSystem.Spawn(a.World);
+            if (Stream)
+            {
+                // M18: the hero keeps the cells around it loaded; the world's layout is a data asset.
+                hero.AddTag<StreamingSource>();
+                var data = a.Resources.Get<Yeti.Assets.DataAssets>();
+                var streamer = a.Resources.Get<WorldStreamer>();
+                streamer.LoadAll = StreamLoadAll;
+                streamer.Use(data.Get(data.LoadNow<StreamingWorld>(StreamingWorldAsset)));
+            }
             Walkers.Spawn(a.World);
             SpawnNavigationExtras(a.World);
+            if (Terrain) SandboxTerrain.Spawn(a.World, a.Resources.Get<Yeti.Assets.AssetServer>()); // before the bake, which includes it
             if (PrebakedNavMesh)
             {
                 // The second path: a navmesh baked earlier and saved (Sandbox3D.Server --save-navmesh), loaded as an asset.
@@ -288,5 +319,49 @@ public sealed class FallRespawnSystem(PhysicsWorld3D physics, Random rng) : Quer
                 physics.SetVelocity(entity, Vector3.Zero);
                 physics.SetAngularVelocity(entity, Vector3.Zero);
             }
+    }
+}
+
+/// <summary>
+/// M18, with <c>--stream</c> and <c>--terrain</c> together: the streamed cells were made for flat ground, so as each one
+/// loads, its flat tile is dropped (the terrain is the ground there) and everything else is lifted onto the terrain
+/// under it (<see cref="TerrainQueries"/>). Runs on clients and servers alike, so both agree.
+/// </summary>
+public sealed class CellsOnTerrainSystem : GameSystem
+{
+    private Query<SceneMember, Transform3D> _members = null!;
+    private CommandBuffer _commands = null!;
+
+    /// <inheritdoc />
+    protected override void OnAttach()
+    {
+        _members = World.Query<SceneMember, Transform3D>();
+        _commands = World.CreateCommandBuffer();
+    }
+
+    /// <inheritdoc />
+    protected override void OnUpdate()
+    {
+        var streamer = App.Resources.Get<WorldStreamer>();
+        var terrains = App.Resources.Get<TerrainQueries>();
+        foreach (ref readonly var e in streamer.Events)
+        {
+            if (e.Kind != StreamingEventKind.Loaded) continue;
+            var instance = e.Instance.Id;
+            foreach (var chunk in _members.Chunks)
+                for (var i = 0; i < chunk.Length; i++)
+                {
+                    if (chunk.Span1[i].Instance != instance) continue;
+                    var entity = chunk.Entities[i];
+                    if (entity.TryGet<Name>(out var name) && name.Value == "Tile")
+                    {
+                        _commands.DeleteEntity(entity.Id);
+                        continue;
+                    }
+                    var t = chunk.Span2[i];
+                    if (terrains.SampleHeight(t.Position, out var ground)) entity.Teleport(t with { Position = t.Position + new Vector3(0, ground, 0) });
+                }
+        }
+        _commands.Playback();
     }
 }

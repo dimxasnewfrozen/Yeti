@@ -88,6 +88,8 @@ var room = manager.Load("room.scene.json", SceneLoadMode.Additive);
 manager.Unload(room);
 ```
 
+To stream a big world in cells of scenes around the player, use the `WorldStreamer` built on these additive loads ([World streaming and scale](world-streaming.md)).
+
 A **Single** load deletes every root entity that isn't tagged `Persistent`. Tag the things that should survive a level change, such as the camera or a music player, with `Persistent`. `SceneManager.Events` reports `Loaded`, `Unloaded` and `Failed`; a failed load keeps the current scene.
 
 Spawning a prefab from code:
@@ -126,7 +128,7 @@ When you drag a prefab from Assets into the view, the editor places it **linked*
 
 A linked instance follows its source:
 
-- **Saving the parent scene** writes only the root (its transform, name and link) and a reference to the source file. The prefab's content isn't copied into your level.
+- **Saving the parent scene** writes only the root (its transform, name, link and any other components on it) and a reference to the source file. The prefab's content isn't copied into your level.
 - **When the source changes**, every instance refreshes in place: from an editor save, a hot reload, or a file you changed outside the editor. The root keeps its position, parent and name, and references to the root stay valid. The content is spawned fresh, so runtime state inside it starts over.
 - **Content is read-only** in the editor. Clicking it in the view selects the root. To change the prefab, right-click the instance and choose **Open Source Scene**, edit it, and save.
 
@@ -169,6 +171,37 @@ When you delete "the coin", delete its root:
 var root = coin.Parent;
 (root.IsAlive && root.Has<SceneLink>() ? root : coin).DeleteTree();
 ```
+
+Character controllers (`CharacterController2D`/`3D`) and navigation agents (`NavAgent`) work inside linked content: they move in world space and write their result back relative to the root, so a placed, turned character prefab needs no unlinking. See [Physics](physics.md#character-controllers).
+
+### Per-instance values
+
+Linked instances have no per-instance overrides. When each instance needs its own value, such as which patrol route an enemy walks, which door a key opens, or a spawner's wave, don't change the prefab's content. Put a small component on the **link root** instead, and have the prefab's code read it from there. The root is saved per instance in the parent scene, with its name and transform, and a refresh of the source keeps it.
+
+```csharp
+// The per-instance value: a plain component, set on each placed instance's root (Inspector or code).
+[SceneName("mygame.patrol-route")]
+public struct PatrolRoute : IComponent { public int Index; }
+
+// The prefab's code finds its instance's root and reads it.
+static Entity InstanceRoot(Entity e)
+{
+    for (var p = e; p.IsAlive; p = p.Parent)
+        if (p.Has<SceneLink>()) return p;
+    return e;
+}
+
+InstanceRoot(enemy).TryGet<PatrolRoute>(out var route);   // default (route 0) when the instance sets none
+```
+
+```json
+"Yeti.Name": { "Value": "Enemy B" },
+"Yeti.Transforms.Transform3D": { "Position": [52, 3.2, -48], "Rotation": [0, 0.84, 0, 0.54], "Scale": [1, 1, 1] },
+"mygame.patrol-route": { "Index": 1 },
+"yeti.scene-link": { "Scene": "enemy.prefab.json" }
+```
+
+Keep these components small and give them a sensible default, because an instance placed without one gets `default`. The Forest sample does this for its enemies' routes (`PatrolRoute` and `Placement.InstanceOf` in `Forest.Shared`). When an instance needs to differ in its *content*, not a value its code reads, use **Make Local**.
 
 ## Safe renames
 

@@ -58,7 +58,7 @@ public struct Spin : IComponent
 }
 ```
 
-Create entities with up to five components at once, then add, read, change and remove them:
+Create entities with up to eight components at once (one structural change, nothing allocated beyond the entity; add more with `Add`), then add, read, change and remove them:
 
 ```csharp
 var world = app.World;

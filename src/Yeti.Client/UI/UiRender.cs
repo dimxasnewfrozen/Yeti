@@ -15,9 +15,13 @@ namespace Yeti.UI;
 /// </summary>
 internal sealed class UiRenderSystem(
     UiFrame frame, UiFocus focus, UiTheme theme, ScreenFade fade, UiCapture capture, InputDevices devices,
-    Textures textures, Fonts fonts, Window window, UiOnScreenKeyboard keyboard) : GameSystem
+    Textures textures, Fonts fonts, Window window, UiOnScreenKeyboard keyboard,
+    RichText? rich = null, UiSlotGrids? grids = null, UiLinkHits? links = null, UiTooltipState? tooltip = null,
+    FloatingTextRenderer? floating = null) : GameSystem
 {
     private Rect _scissor = UiFrame.NoClip;
+    private float _alpha = 1f;
+    private readonly char[] _count = new char[12]; // a slot's count, formatted without a string
     private readonly char[] _oneChar = new char[1]; // a character key's label, without a string per frame
 
     protected override void OnUpdate()
@@ -25,13 +29,28 @@ internal sealed class UiRenderSystem(
         // Hand the capture flags back before the editor overlay assigns its own (see UiCapture).
         capture.Restore(devices);
 
-        foreach (ref readonly var n in frame.Nodes)
+        links?.Clear();
+        var nodes = frame.Nodes;
+        var floatingDrawn = floating == null;
+        for (var i = 0; i < nodes.Length; i++)
         {
+            ref readonly var n = ref nodes[i];
+            if (!floatingDrawn && frame.CanvasOrder(n.Canvas) >= floating!.Text.CanvasOrder)
+            {
+                SetScissor(UiFrame.NoClip);
+                floating.Draw();
+                floatingDrawn = true;
+            }
             if (!n.Entity.IsAlive) continue;
             SetScissor(n.Clip);
+            _alpha = n.Alpha;
+            links?.Begin(n.Entity, i, n.Clip);
             DrawNode(in n);
         }
+        _alpha = 1f;
         SetScissor(UiFrame.NoClip);
+        if (!floatingDrawn) floating!.Draw();
+        DrawDragged();
 
         // Focus outline on top of everything else in the UI.
         if (focus.ShowOutline && !focus.IsEditing && focus.Focused.IsAlive)
@@ -42,9 +61,17 @@ internal sealed class UiRenderSystem(
                 var n = frame.Nodes[i];
                 var t = MathF.Max(2f, 2f * n.Scale);
                 var r = n.Rect;
+                if (grids != null && n.Entity.TryGet<UiSlotGrid>(out var g) && g.SlotCount > 0)
+                {
+                    var slot = Math.Clamp(grids.GetSelected(n.Entity), 0, g.SlotCount - 1);
+                    var (w, h) = grids.IsDragging && grids.DragFromGamepad ? (1, 1) : grids.ItemSize(n.Entity, in g, slot);
+                    r = UiSlotGrids.SlotRect(in g, n.Rect, n.Scale, slot, w, h);
+                }
                 Raylib.DrawRectangleLinesEx(new Rectangle(r.X - t, r.Y - t, r.Width + 2 * t, r.Height + 2 * t), t, theme.FocusOutline.ToRaylib());
             }
         }
+
+        DrawTooltip();
 
         keyboard.Layout(window.Size, window.ContentScale); // also when closed: the pointer hit test reads the area
         if (keyboard.IsOpen && focus.IsEditing) DrawKeyboard();
@@ -83,7 +110,7 @@ internal sealed class UiRenderSystem(
         if (e.TryGet<UiPanel>(out var panel))
             DrawPanel(in panel, r, n.Scale, hasButton ? Multiply(panel.Color, stateColor) : panel.Color);
         else if (hasButton)
-            Raylib.DrawRectangleRec(Rl(r), stateColor.ToRaylib());
+            Raylib.DrawRectangleRec(Rl(r), A(stateColor));
 
         if (e.TryGet<UiImage>(out var image)) DrawImage(in image, r);
 
@@ -93,21 +120,28 @@ internal sealed class UiRenderSystem(
             textRect = DrawToggle(toggle.Value, r, n.Scale, n.Disabled);
         if (e.TryGet<UiSlider>(out var slider))
             DrawSlider(in slider, r, n.Scale, n.Disabled);
+        if (grids != null && e.TryGet<UiSlotGrid>(out var grid)) DrawGrid(e, in grid, in n);
         if (e.TryGet<UiTextField>(out var field))
         {
             DrawTextField(in field, hasText ? text : default, hasText, e, r, n.Scale);
             return; // the field draws its own text
         }
 
-        if (hasText && !string.IsNullOrEmpty(text.Text))
-            DrawText(text.Font, text.Text, text.Size * n.Scale, text.Color, text.Align, text.Wrap, textRect);
+        if (hasText && !string.IsNullOrEmpty(text.Text) && text.MaxVisibleCharacters is not <= 0)
+        {
+            var visible = text.MaxVisibleCharacters ?? int.MaxValue;
+            if (text.Markup && rich != null)
+                DrawMarkup(text.Font, text.Text, text.Size * n.Scale, n.Scale, text.Color, text.Align, text.Wrap, textRect, visible);
+            else
+                DrawText(text.Font, text.Text, text.Size * n.Scale, text.Color, text.Align, text.Wrap, textRect, visible);
+        }
     }
 
     // ---- widgets ----
 
     private void DrawPanel(in UiPanel panel, Rect r, float scale, Color color)
     {
-        var tint = color.ToRaylib();
+        var tint = A(color);
         if (!panel.Texture.IsValid)
         {
             Raylib.DrawRectangleRec(Rl(r), tint);
@@ -152,7 +186,7 @@ internal sealed class UiRenderSystem(
             var size = src.Size * k;
             dst = new Rect(r.X + (r.Width - size.X) * 0.5f, r.Y + (r.Height - size.Y) * 0.5f, size.X, size.Y);
         }
-        Raylib.DrawTexturePro(tex, Rl(src), Rl(dst), Vector2.Zero, 0, image.Tint.ToRaylib());
+        Raylib.DrawTexturePro(tex, Rl(src), Rl(dst), Vector2.Zero, 0, A(image.Tint));
     }
 
     /// <summary>Draws the check box at the left of <paramref name="r"/>; returns the label area right of it.</summary>
@@ -161,7 +195,7 @@ internal sealed class UiRenderSystem(
         var side = MathF.Min(r.Height, r.Width);
         var box = new Rect(r.X, r.Y + (r.Height - side) * 0.5f, side, side);
         var border = MathF.Max(1f, 2f * scale);
-        Raylib.DrawRectangleRec(Rl(box), theme.WidgetBackground.ToRaylib());
+        Raylib.DrawRectangleRec(Rl(box), A(theme.WidgetBackground));
         Raylib.DrawRectangleLinesEx(Rl(box), border, Dim(theme.WidgetBorder, disabled));
         if (on)
         {
@@ -184,7 +218,7 @@ internal sealed class UiRenderSystem(
         if (!vertical)
         {
             var y = r.Y + (r.Height - thick) * 0.5f;
-            Raylib.DrawRectangleRec(new Rectangle(r.X, y, r.Width, thick), theme.WidgetBackground.ToRaylib());
+            Raylib.DrawRectangleRec(new Rectangle(r.X, y, r.Width, thick), A(theme.WidgetBackground));
             Raylib.DrawRectangleRec(new Rectangle(r.X, y, r.Width * t, thick), accent);
             var hx = r.X + r.Width * t - handle * 0.5f;
             Raylib.DrawRectangleRec(new Rectangle(hx, r.Y, handle, r.Height), Dim(theme.Text, disabled));
@@ -192,7 +226,7 @@ internal sealed class UiRenderSystem(
         else
         {
             var x = r.X + (r.Width - thick) * 0.5f;
-            Raylib.DrawRectangleRec(new Rectangle(x, r.Y, thick, r.Height), theme.WidgetBackground.ToRaylib());
+            Raylib.DrawRectangleRec(new Rectangle(x, r.Y, thick, r.Height), A(theme.WidgetBackground));
             Raylib.DrawRectangleRec(new Rectangle(x, r.Y, thick, r.Height * t), accent);
             var hy = r.Y + r.Height * t - handle * 0.5f;
             Raylib.DrawRectangleRec(new Rectangle(r.X, hy, r.Width, handle), Dim(theme.Text, disabled));
@@ -202,8 +236,8 @@ internal sealed class UiRenderSystem(
     private void DrawTextField(in UiTextField field, in UiText style, bool hasStyle, Entity e, Rect r, float scale)
     {
         var editing = focus.IsEditing && focus.Focused == e;
-        Raylib.DrawRectangleRec(Rl(r), theme.WidgetBackground.ToRaylib());
-        Raylib.DrawRectangleLinesEx(Rl(r), MathF.Max(1f, 2f * scale), (editing ? theme.Accent : theme.WidgetBorder).ToRaylib());
+        Raylib.DrawRectangleRec(Rl(r), A(theme.WidgetBackground));
+        Raylib.DrawRectangleLinesEx(Rl(r), MathF.Max(1f, 2f * scale), A(editing ? theme.Accent : theme.WidgetBorder));
 
         var font = hasStyle ? style.Font : default;
         var size = (hasStyle && style.Size > 0 ? style.Size : theme.TextSize) * scale;
@@ -224,19 +258,20 @@ internal sealed class UiRenderSystem(
         var outer = _scissor;
         SetScissor(clip);
         if (text.Length == 0 && !editing && !string.IsNullOrEmpty(field.Placeholder))
-            UiTextDraw.DrawLine(native, field.Placeholder, new Vector2(inner.X, y), size, spacing, theme.Placeholder.ToRaylib(), '\0');
+            UiTextDraw.DrawLine(native, field.Placeholder, new Vector2(inner.X, y), size, spacing, A(theme.Placeholder), '\0');
         else
-            UiTextDraw.DrawLine(native, text, new Vector2(inner.X - shift, y), size, spacing, color.ToRaylib(), mask);
+            UiTextDraw.DrawLine(native, text, new Vector2(inner.X - shift, y), size, spacing, A(color), mask);
         if (editing && (App.Time.RealElapsed % 1.0) < 0.6)
         {
             var cx = inner.X + caretX - shift;
-            Raylib.DrawRectangleRec(new Rectangle(cx, y, MathF.Max(1f, 2f * scale), size), theme.Text.ToRaylib());
+            Raylib.DrawRectangleRec(new Rectangle(cx, y, MathF.Max(1f, 2f * scale), size), A(theme.Text));
         }
         SetScissor(outer);
     }
 
-    private void DrawText(Graphics.Font font, string text, float size, Color color, TextAlign align, bool wrap, Rect r)
+    private void DrawText(Graphics.Font font, string text, float size, Color color, TextAlign align, bool wrap, Rect r, int visible = int.MaxValue)
     {
+        var cut = UiTextDraw.RevealIndex(text, visible); // laid out whole, drawn up to here
         if (size <= 0) return;
         var native = fonts.Native(font);
         var spacing = Fonts.Spacing(font, size);
@@ -251,15 +286,150 @@ internal sealed class UiRenderSystem(
         var y = row switch { 0 => r.Y, 1 => r.Y + (r.Height - h) * 0.5f, _ => r.Bottom - h };
 
         pos = 0;
-        var c = color.ToRaylib();
+        var c = A(color);
         while (UiTextDraw.NextLine(native, text, ref pos, size, spacing, maxWidth, out var start, out var length))
         {
+            if (start >= cut) break;
             var line = text.AsSpan(start, length);
             var w = UiTextDraw.Width(native, line, size, spacing, '\0');
             var x = col switch { 0 => r.X, 1 => r.X + (r.Width - w) * 0.5f, _ => r.Right - w };
+            if (start + length > cut) line = line[..(cut - start)]; // aligned as the whole line, drawn up to the cut
             UiTextDraw.DrawLine(native, line, new Vector2(MathF.Round(x), MathF.Round(y)), size, spacing, c, '\0');
             y += size;
         }
+    }
+
+    /// <summary>Rich text inside <paramref name="r"/>, aligned and wrapped like <see cref="DrawText"/>; links are recorded for clicks.</summary>
+    private void DrawMarkup(Graphics.Font font, string text, float size, float unitScale, Color color, TextAlign align, bool wrap, Rect r,
+        int visible = int.MaxValue)
+    {
+        if (size <= 0) return;
+        var maxWidth = wrap ? r.Width : float.PositiveInfinity;
+        var extent = RichLayout.Measure(rich!, rich!.Metrics(), text, font, size, unitScale, maxWidth);
+        var col = (int)align % 3;
+        var row = (int)align / 3;
+        var y = row switch { 0 => r.Y, 1 => r.Y + (r.Height - extent.Y) * 0.5f, _ => r.Bottom - extent.Y };
+        links?.SetSource(text);
+        rich.Draw(text, font, size, unitScale, color, new Vector2(r.X, MathF.Round(y)), maxWidth, col, r.Width, _alpha, links, visible);
+    }
+
+    // ---- slot grids ----
+
+    private void DrawGrid(Entity e, in UiSlotGrid g, in UiNode n)
+    {
+        var count = g.SlotCount;
+        if (count == 0) return;
+        var cover = grids!.Refresh(e, in g);
+        var scale = n.Scale;
+        var focused = focus.Focused == e && focus.ShowOutline;
+        var selected = grids.GetSelected(e);
+        grids.TryGetDropTarget(focus.Focused, out var targetGrid, out var targetSlot);
+        var (tw, th) = targetGrid == e && grids.IsDragging ? grids.ItemSize(grids.DragGrid, grids.DragGrid.TryGet<UiSlotGrid>(out var dg) ? dg : g, grids.DragSlot) : (1, 1);
+        var canDrop = targetGrid == e && grids.CanDropOn(e, targetSlot);
+
+        // Backgrounds: every cell, highlighted for hover, selection and the drop target.
+        for (var i = 0; i < count; i++)
+        {
+            var r = UiSlotGrids.SlotRect(in g, n.Rect, scale, i);
+            var color = g.SlotColor;
+            var item = cover[i];
+            if (grids.HoveredGrid == e && (grids.HoveredSlot == i || item >= 0 && item == grids.HoveredSlot) && !grids.IsDragging
+                || focused && (i == selected || item >= 0 && item == selected))
+                color = g.HoverColor;
+            if (targetGrid == e && targetSlot >= 0 && InSpan(g, i, targetSlot, tw, th)) color = canDrop ? g.TargetColor : g.InvalidColor;
+            if (g.SlotTexture.IsValid) DrawPanel(new UiPanel(g.SlotTexture, g.NineSlice, color), r, scale, color);
+            else Raylib.DrawRectangleRec(Rl(r), A(color));
+        }
+
+        // Items: drawn once each, over the cells they cover.
+        for (var i = 0; i < count; i++)
+        {
+            if (cover[i] != i || !grids.TryGetContent(e, i, out var c)) continue;
+            var dragged = grids.IsDragging && grids.DragGrid == e && grids.DragSlot == i;
+            var (w, h) = g.MultiCell ? (Math.Max(1, c.Width), Math.Max(1, c.Height)) : (1, 1);
+            var r = UiSlotGrids.SlotRect(in g, n.Rect, scale, i, w, h);
+            var saved = _alpha;
+            if (dragged) _alpha *= 0.35f;
+            DrawSlotContent(in g, in c, r, scale);
+            _alpha = saved;
+        }
+    }
+
+    private static bool InSpan(in UiSlotGrid g, int cell, int origin, int w, int h)
+    {
+        var cols = Math.Max(1, g.Columns);
+        int cx = cell % cols, cy = cell / cols, ox = origin % cols, oy = origin / cols;
+        return cx >= ox && cx < ox + w && cy >= oy && cy < oy + h;
+    }
+
+    private void DrawSlotContent(in UiSlotGrid g, in UiSlotContent c, Rect r, float scale)
+    {
+        var pad = g.IconPadding * scale;
+        var inner = new Rect(r.X + pad, r.Y + pad, MathF.Max(0, r.Width - 2 * pad), MathF.Max(0, r.Height - 2 * pad));
+        if (c.Icon.IsValid)
+        {
+            var image = new UiImage(c.Icon, preserveAspect: true) { Source = c.Source, Tint = c.Tint.A == 0 && c.Tint.R == 0 ? Color.White : c.Tint };
+            DrawImage(in image, inner);
+        }
+        if ((c.Count > 1 || c.ShowCount) && c.Count.TryFormat(_count, out var written))
+        {
+            var size = g.CountSize * scale;
+            if (size <= 0) return;
+            var native = fonts.Native(g.Font);
+            var spacing = Fonts.Spacing(g.Font, size);
+            var digits = _count.AsSpan(0, written);
+            var w = UiTextDraw.Width(native, digits, size, spacing, '\0');
+            var at = new Vector2(MathF.Round(r.Right - pad - w), MathF.Round(r.Bottom - pad - size));
+            UiTextDraw.DrawLine(native, digits, at + new Vector2(1, 1) * MathF.Max(1, scale), size, spacing, A(new Color(0, 0, 0, 200)), '\0');
+            UiTextDraw.DrawLine(native, digits, at, size, spacing, A(g.CountColor), '\0');
+        }
+    }
+
+    /// <summary>The dragged item under the pointer (or over the selected slot for a gamepad carry).</summary>
+    private void DrawDragged()
+    {
+        if (grids is not { IsDragging: true }) return;
+        var source = grids.DragGrid;
+        if (!source.IsAlive || !source.TryGet<UiSlotGrid>(out var g)) return;
+        var si = frame.IndexOf(source);
+        var scale = si >= 0 ? frame.Nodes[si].Scale : 1f;
+        var c = grids.DragContent;
+        var (w, h) = g.MultiCell ? (Math.Max(1, c.Width), Math.Max(1, c.Height)) : (1, 1);
+        var size = new Vector2(w * g.SlotSize.X + (w - 1) * g.Spacing, h * g.SlotSize.Y + (h - 1) * g.Spacing) * scale;
+        Vector2 at;
+        if (grids.DragFromGamepad)
+        {
+            if (!grids.TryGetDropTarget(focus.Focused, out var tg, out var ts)) return;
+            var ti = frame.IndexOf(tg);
+            if (ti < 0 || !tg.TryGet<UiSlotGrid>(out var tgrid)) return;
+            var slot = UiSlotGrids.SlotRect(in tgrid, frame.Nodes[ti].Rect, frame.Nodes[ti].Scale, ts);
+            at = slot.Position - new Vector2(0, slot.Height * 0.35f); // lifted above the target slot
+        }
+        else at = devices.Mouse.Position - new Vector2(g.SlotSize.X, g.SlotSize.Y) * scale * 0.5f;
+        _alpha = grids.DragAlpha;
+        DrawSlotContent(in g, in c, new Rect(at.X, at.Y, size.X, size.Y), scale);
+        _alpha = 1f;
+    }
+
+    private void DrawTooltip()
+    {
+        if (tooltip is not { Visible: true, Text: { Length: > 0 } text } || rich == null) return;
+        var scale = tooltip.Scale > 0 ? tooltip.Scale : 1f;
+        var size = theme.TooltipTextSize * scale;
+        var pad = 8f * scale;
+        var extent = rich.Measure(default, text, size, theme.TooltipMaxWidth * scale);
+        var box = new Vector2(extent.X + 2 * pad, extent.Y + 2 * pad);
+        var at = tooltip.AtPointer
+            ? tooltip.Pointer + new Vector2(16, 20) * scale
+            : new Vector2(tooltip.Anchor.Right + 6 * scale, tooltip.Anchor.Y);
+        var screen = window.Size;
+        if (at.X + box.X > screen.X) at.X = tooltip.AtPointer ? tooltip.Pointer.X - box.X - 4 * scale : tooltip.Anchor.X - box.X - 6 * scale;
+        if (at.Y + box.Y > screen.Y) at.Y = screen.Y - box.Y;
+        at = Vector2.Max(at, Vector2.Zero);
+        var r = new Rect(MathF.Round(at.X), MathF.Round(at.Y), box.X, box.Y);
+        Raylib.DrawRectangleRec(Rl(r), theme.TooltipBackground.ToRaylib());
+        Raylib.DrawRectangleLinesEx(Rl(r), MathF.Max(1f, scale), theme.TooltipBorder.ToRaylib());
+        rich.Draw(text, default, size, scale, theme.TooltipText, new Vector2(r.X + pad, r.Y + pad), theme.TooltipMaxWidth * scale, 0, 0f, 1f, null);
     }
 
     /// <summary>The on-screen keyboard: a panel at the bottom of the window, the selected key in the accent color.</summary>
@@ -299,7 +469,10 @@ internal sealed class UiRenderSystem(
 
     private static Rectangle Rl(Rect r) => new(r.X, r.Y, r.Width, r.Height);
 
-    private static RlColor Dim(Color c, bool disabled) => (disabled ? c.WithAlpha((byte)(c.A / 2)) : c).ToRaylib();
+    private RlColor Dim(Color c, bool disabled) => A(disabled ? c.WithAlpha((byte)(c.A / 2)) : c);
+
+    /// <summary>The color with the current node's fade (world-space anchors) applied.</summary>
+    private RlColor A(Color c) => _alpha >= 1f ? c.ToRaylib() : new RlColor(c.R, c.G, c.B, (byte)(c.A * _alpha));
 
     private static Color Multiply(Color a, Color b) =>
         new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
@@ -311,6 +484,19 @@ internal sealed class UiRenderSystem(
 /// </summary>
 internal static unsafe class UiTextDraw
 {
+    /// <summary>
+    /// The index in <paramref name="text"/> just after its first <paramref name="visible"/> characters (a surrogate pair
+    /// is one), for <see cref="UiText.MaxVisibleCharacters"/> on plain text. Allocation-free.
+    /// </summary>
+    public static int RevealIndex(string text, int visible)
+    {
+        if (visible >= text.Length) return text.Length;
+        var i = 0;
+        for (var n = 0; n < visible && i < text.Length; n++)
+            i += char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]) ? 2 : 1;
+        return i;
+    }
+
     /// <summary>Advance of one code point at <paramref name="size"/>, without spacing.</summary>
     private static float Advance(RlFont font, int codePoint, float size)
     {

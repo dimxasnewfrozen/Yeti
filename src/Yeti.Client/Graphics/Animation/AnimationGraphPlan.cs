@@ -30,6 +30,7 @@ internal sealed class PlanState
     public float Speed = 1f;
     public string? SpeedParameter;
     public bool Loop = true;
+    public bool RootMotion;
     public PlanTransition[] Out = [];
 }
 
@@ -141,10 +142,13 @@ internal sealed class GraphPlan
                 layer.States[s] = new PlanState
                 {
                     Name = name,
-                    Motion = plan.Motion(sd.Clip, sd.Tree, sd.Mirror, $"layer '{layer.Name}' state '{name}'"),
+                    // A state with neither clip nor tree is allowed: it shows the bind pose (an additive layer's "nothing").
+                    Motion = string.IsNullOrEmpty(sd.Clip) && string.IsNullOrEmpty(sd.Tree) ? GraphMotion.None
+                        : plan.Motion(sd.Clip, sd.Tree, sd.Mirror, $"layer '{layer.Name}' state '{name}'"),
                     Speed = float.IsFinite(sd.Speed) ? sd.Speed : 1f,
                     SpeedParameter = string.IsNullOrEmpty(sd.SpeedParameter) ? null : sd.SpeedParameter,
                     Loop = sd.Loop,
+                    RootMotion = sd.RootMotion,
                 };
             }
             if (states.Length == 0) plan.Problems.Add($"layer '{layer.Name}' has no states.");

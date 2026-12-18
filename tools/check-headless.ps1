@@ -32,13 +32,18 @@ $headless = @(
     'src/Yeti.Tiled/Yeti.Tiled.csproj',
     'src/Yeti.Navigation/Yeti.Navigation.csproj',
     'src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj',
+    'src/Yeti.AI/Yeti.AI.csproj',
+    'src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj',
+    'src/Yeti.Dialogue/Yeti.Dialogue.csproj',
     'src/Yeti.Testing/Yeti.Testing.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
     'samples/Bounce.Server/Bounce.Server.csproj',
     'samples/Platformer.Shared/Platformer.Shared.csproj',
     'samples/Platformer.Server/Platformer.Server.csproj',
     'samples/Sandbox3D.Shared/Sandbox3D.Shared.csproj',
-    'samples/Sandbox3D.Server/Sandbox3D.Server.csproj'
+    'samples/Sandbox3D.Server/Sandbox3D.Server.csproj',
+    'samples/Forest/Forest.Shared/Forest.Shared.csproj',
+    'samples/Forest/Forest.Server/Forest.Server.csproj'
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')

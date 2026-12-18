@@ -78,8 +78,9 @@ To run the same gameplay as a dedicated server, leave out `ClientPlugin` (and an
 | `samples/Platformer.*` | **a small complete game**: main menu, two levels with fade transitions, music and sound effects, pause and settings menus, save/continue, **editor-authored levels** (tile maps, linked prefabs, scripts), 2D physics, sprites, particles, tweens and coroutines |
 | `samples/LoginService` | sample login service that issues connect tokens for secured servers (`Bounce.Server --key`, `Bounce.Client --login`) |
 | `samples/Sandbox3D.*` | 3D rendering, lighting with cascaded, spot and point shadows (F7, F10 tints the cascades), bloom and tone mapping (F6), a render-target-asset minimap, lit particles, an animated glTF robot with footstep events (F8), a field of 5,000 instanced blocks (F3/F4), a GPU-skinned robot crowd (G, K switches CPU/GPU), BepuPhysics, orbit camera, shooting, scene save (F5) / load (F9); **a controllable hero** on a character controller (ramp, steps, a moving platform) with an animation graph, an upper-body wave layer, look-at and foot IK and a follow camera (V); **click-to-walk robots** (Ctrl+click) on a navmesh baked at startup |
+| `samples/Forest/` | **the M18 vertical slice**: a third-person/top-down action RPG in a 512 m forest. A sculpted, painted terrain with surface materials; a scattered fir forest with LOD, impostors and cutout leaves; a procedural sky with a day cycle, fog and SSAO; a hut whose roof cuts away and a campfire that lights the night; ambience zones, reverb and footsteps by surface; the robot player with an animation graph, foot IK, look-at, a camera rig, punches with hitboxes, trails, hit-stop and damage numbers; a quest-giving NPC (`Yeti.Dialogue`, English and German); enemies with behaviour trees, perception and ragdolls (`Yeti.AI`); HUD, inventory, pause menu and save/continue. `--smoke-flow` plays it end to end. See [its README](samples/Forest/README.md) |
 
-Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server`.
+Each sample has a `.Shared` gameplay project, a `.Client` and a headless `.Server` (Forest keeps them, with its `assets/`, in a folder of its own, like a game made from a template).
 
 ## Make a game
 
@@ -100,6 +101,7 @@ dotnet test
 dotnet run --project samples/Platformer.Client           # windowed; F1 stats overlay, F2 editor (or --editor)
 dotnet run --project samples/Platformer.Server           # same game, headless; Ctrl+C to stop
 dotnet run --project samples/Sandbox3D.Client
+dotnet run --project samples/Forest/Forest.Client           # the vertical slice; --smoke-flow plays it through
 dotnet run --project samples/Bounce.Server               # then, in two terminals:
 dotnet run --project samples/Bounce.Client -- --connect localhost
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg

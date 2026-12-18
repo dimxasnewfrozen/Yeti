@@ -5,6 +5,13 @@
   <ItemGroup>
     <ProjectReference Include="../Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M18 phase C: the ai-demo flag's guards (behaviour tree, perception, MoveTo on their NavAgents). -->
+    <ProjectReference Include="../../src/Yeti.AI/Yeti.AI.csproj" />
+    <ProjectReference Include="../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
+    <ProjectReference Include="../../src/Yeti.AI.Editor/Yeti.AI.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
+    <!-- M18 phase C: dialogue (the runtime comes with the client helpers); the Dialogue panel in Debug, with the editor. -->
+    <ProjectReference Include="../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
+    <ProjectReference Include="../../src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- Editor self-checks (the editor test flags), a dev tool from tools/Yeti.Editor.Checks: Debug only. -->
@@ -21,6 +28,14 @@
     <None Include="assets/robot.animgraph.data.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/grass.frag;assets/grass.vert" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/bob.frag;assets/bob.vert" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the terrain layers (generated noise textures, CC0). -->
+    <None Include="assets/terrain_*.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the day cycle the sky flag shows. -->
+    <None Include="assets/daycycle.data.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18 phase C: the guards' behaviour tree (the editor lays it out on first open). -->
+    <None Include="assets/guard.bt.data.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18 phase C: the dialogue demo's conversation. -->
+    <None Include="assets/robot.dialogue.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

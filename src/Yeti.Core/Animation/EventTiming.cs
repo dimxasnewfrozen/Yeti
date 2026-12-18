@@ -1,8 +1,8 @@
-namespace Yeti.Graphics;
+namespace Yeti.Animation;
 
 /// <summary>
-/// Which timed events a playhead crosses in one step: the arithmetic behind <see cref="Animators.Events"/> and
-/// <see cref="SpriteAnimations.Events"/>, kept pure (no ECS, no raylib) so it can be tested headless.
+/// Which timed events a playhead crosses in one step: the arithmetic behind <c>Animators.Events</c> (Yeti.Client),
+/// <c>SpriteAnimations.Events</c> and the headless <see cref="AnimationTiming"/>, kept pure (no ECS, no raylib) so it can be tested headless.
 /// </summary>
 /// <remarks>
 /// <para><b>Crossing rule.</b> A step moves the playhead from the stored time <c>start</c> to the stored time

@@ -50,7 +50,7 @@ app.OnStartup(a =>
 
 The limits are compiled into the shaders, so set them **while building the app**, before it starts. Setting one later throws. **Window > Lighting** in the editor shows them, how much of the uniform budget they use, the ambient light and the default light.
 
-Ambient light and fog are on `Lighting` too (`Ambient`, `Fog`), and a scene can override them through its `SceneSettings` ([Scenes and prefabs](scenes-and-prefabs.md#scene-settings)). With no light entities at all, `Lighting.UseDefaultLight` lights the scene from `DefaultLightDirection`, so meshes are never black by accident.
+Ambient light and fog are on `Lighting` too (`Ambient`, `Fog`), and a scene can override them through its `SceneSettings` ([Scenes and prefabs](scenes-and-prefabs.md#scene-settings)). `Lighting.GroundAmbient` makes the ambient light hemispheric: `Ambient` from above, `GroundAmbient` from below. A `Sky` can set both, and a time of day drives them ([Sky and atmosphere](sky-and-atmosphere.md)). With no light entities at all, `Lighting.UseDefaultLight` lights the scene from `DefaultLightDirection`, so meshes are never black by accident.
 
 ## Shadows
 
@@ -112,7 +112,7 @@ Shadows cost GPU time and a few fixed resources. The numbers, so you can plan:
 - **Depth passes.** Each cascade, each shadowed spot light and each point-light face is one pass over the casters it can see. A shadowed point light is six passes. `RenderStats.ShadowPasses` counts them, and the F1 overlay shows them as "shadow tiles".
 - **Atlases.** The directional cascades share one atlas (texture unit 14). All spot and point shadows share a second atlas (unit 15) of `LocalResolution` tiles: `MaxShadowedSpotLights + 6 × MaxShadowedPointLights` of them. An atlas that would pass 8192 pixels a side shrinks its tiles, and the renderer clamps to what the GPU supports.
 - **Uniform slots.** OpenGL 3.3 guarantees 256 `vec4` uniform slots per shader. The light arrays may take 160 (`Lighting.LightUniformBudget`): 2 per directional light, 3 per point, 5 per spot, 5 more per shadowed spot and 1 more per shadowed point light. The cascades take a fixed 25 on top. The defaults take 63. Raising a limit past the budget throws, so lower another one first.
-- **Texture units.** OpenGL 3.3 guarantees 16. Materials use 0 (the texture) and 1..4 (`MaterialUniforms` textures). **13** is the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables.
+- **Texture units.** OpenGL 3.3 guarantees 16. Materials use 0 (the texture) and 1..4 (`MaterialUniforms` textures). **13** is the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables. (The sky borrows 5..10 while it draws, before the scene, and decals bind 0..2 for their own draws.)
 
 ## Instancing
 
@@ -233,7 +233,7 @@ Shaders hot-reload: save the file while the game runs and it recompiles. A shade
 
 ## 3D debug drawing and layers
 
-The `Draw` resource has 3D debug commands: `Line3D`, `Box`, `BoxWire`, `Sphere`, `SphereWire`, `Grid` and `Ray`. Each takes an optional `layer` (0..31, default 0), tested against each camera's `Camera3D.LayerMask` like a renderable's `DrawOrder.Layer`. So a gizmo drawn on layer 5 shows in the main view and not in a minimap camera whose mask leaves out bit 5. A layer outside 0..31 throws.
+The `Draw` resource has 3D debug commands: `Line3D`, `Box`, `BoxWire`, `Sphere`, `SphereWire`, `Grid` and `Ray`. Each takes an optional `layer` (0..31, default 0), tested against each camera's `Camera3D.LayerMask` like a renderable's `DrawOrder.Layer`. So a gizmo drawn on layer 5 shows in the main view and not in a minimap camera whose mask leaves out bit 5. A layer outside 0..31 throws. Renderables' layers also carry per-camera draw distances, `Camera3D.LayerCullDistances` ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).
 
 ```csharp
 draw.Line3D(Vector3.Zero, new Vector3(0, 5, 0), Color.Red, layer: 5);
@@ -278,6 +278,7 @@ Add a `PostProcess` component to a camera entity (2D or 3D). The camera then ren
 - `Bloom`: glow around bright pixels (`Threshold`, `Intensity`, `Radius`, `SoftKnee`).
 - `ToneMapping`: `None`, `Reinhard` or `Aces`, with an `Exposure`.
 - `ColorGrading`: contrast, saturation, brightness, tint and vignette.
+- `Ssao`: screen-space ambient occlusion for 3D cameras ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
 - `Effects`: your own screen shaders, in order, after the built-in ones.
 
 Each part has an `Enabled` flag, and with nothing enabled it costs nothing. Everything, effects included, is saved in scenes and edited in the Inspector.
@@ -337,17 +338,88 @@ new ParticleEmitter
 
 The lighting is computed on the CPU and baked into the particle colour. So lit particles have no shadows, are clamped to full brightness, and don't trigger bloom. 2D particles ignore the setting.
 
+## Mesh particles
+
+Set `ParticleEmitter.Mesh` and each particle becomes a copy of that mesh: rock debris, leaves, shell casings.
+
+```csharp
+var debris = new ParticleEmitter
+{
+    Rate = 0,
+    Loop = false,
+    Bursts = ParticleBursts.One(new ParticleBurst(0f, 24)),
+    Shape = ParticleShape.Sphere,
+    Radius = 0.3f,
+    Speed = new ParticleRange(3f, 7f),
+    Gravity = new Vector3(0, -9.8f, 0),
+    Size = new ParticleRange(0.08f, 0.2f),
+    AngularVelocity = new ParticleRange(-360f, 360f),
+    Mesh = rock,
+    MeshMaterial = stone,
+    MeshCastShadows = true,
+};
+```
+
+- **Scale and spin.** Each particle is the mesh scaled by its size and spun by `Rotation` and `AngularVelocity` around its own random axis.
+- **Colour.** It's tinted by `MeshMaterial.Albedo` × `Tint` × `ColorOverLifetime`.
+- **Lighting.** It's lit by the lit shader like any surface, and receives shadows. It casts them if you set `MeshCastShadows` (off by default, because many small casters cost shadow-map time).
+- **Drawing.** Each emitter is one instanced draw call ([Instancing](#instancing)). An opaque material draws in the opaque pass; an albedo alpha below 255 puts the particles in the transparent pass, faded by `AlphaOverLifetime`.
+- **Ignored settings.** The billboard settings (`Texture`, `Look`, `Blend`, `Lighting`, sprite sheets) don't apply.
+
+## Trails
+
+A `Trail` draws a ribbon behind a moving point: a sword swing, a projectile streak, a magic wisp. It samples the point as it moves, keeps each sample for `Lifetime` seconds (0.4 by default), and adds a new one once the point has moved `MinVertexDistance` (0.05 m). The newest end is always drawn at the current position, so the ribbon never lags behind.
+
+```csharp
+world.CreateEntity(new Transform3D(), new Trail
+{
+    Width = 0.15f,
+    Lifetime = 0.3f,
+    WidthOverLength = ParticleCurve.Linear(1f, 0f),
+    Texture = default,
+    TextureMode = TrailTextureMode.Tile,
+    TileLength = 0.5f,
+});
+```
+
+- **What it follows.** By default, its own entity. Set `Source` to follow another entity, and `Bone` to follow a bone of that entity's `Animator`. Bones are sampled after animation and IK, where they're drawn. `Offset` is the point in that space.
+- **Sword trails.** `Alignment = TrailAlignment.Local` spans the ribbon from the point to `Offset + Edge`, so it sweeps a blade's surface. `Trail.Blade` sets that up:
+
+```csharp
+world.CreateEntity(Trail.Blade(hero, "Hand.R", hilt: new Vector3(0, 0.1f, 0), blade: new Vector3(0, 0.9f, 0)) with
+{
+    ColorOverLength = ColorGradient.Linear(new Color(200, 230, 255, 220), new Color(80, 140, 255, 0)),
+});
+```
+
+  The offsets are in the bone's own space, which carries the model's import scale.
+- **Looks.** `Width` × `WidthOverLength` and `Tint` × `ColorOverLength` run from the head (0) to the tail (1), by each point's age, so the tail thins and fades as it dies. The texture's u runs along the trail (`Stretch` once, or `Tile` every `TileLength` meters) and v across it.
+- **Blending and lighting.** `Blend` is `Additive` by default (glows; on a bright background prefer `Alpha`). `Lighting` takes the particles' `Lit` and `Fog` flags, with the same CPU shading and no shadows.
+- **Control.** `Emitting = false` lets the trail die out (a sword between swings). `Trails.Clear(entity)` empties it at once (a teleport).
+- **Memory.** Point buffers are pooled per entity and reused when a trail goes away. Sampling and drawing allocate nothing once a buffer has reached `MaxPoints` (64).
+
+## Camera occluder fade
+
+Objects with a `CameraOccluder` dither out when they come between a camera rig and its target, or are cut away while the target is inside an `OccluderVolume`. [Cameras](cameras.md#occluders-fade-and-cutaway) covers the setup. The renderer side:
+
+- The built-in lit shader has a `uniform float occluderFade` (the fraction of pixels dropped, 0 for none) and discards with a dither (interleaved gradient noise, sampled apart from the LOD crossfade's so the two don't line up). There's no transparency pass and no sorting, and depth stays correct.
+- Instanced mesh renderers: a faded renderer carries its fade in its batch key, so it draws in its own batch with the uniform set. The others keep batching.
+- LOD renderers: the fade folds into the per-instance crossfade code, so they keep their single instanced draw.
+- Model renderers (not skinned) set the uniform per mesh. Fades show only in the cameras whose focus caused them (see [Cameras](cameras.md#occluders-fade-and-cutaway)). Scatter instances fade with `ScatterPrototype.FadeAsOccluder`, through the crossfade code. Skinned models, terrains and custom surface shaders that don't declare `occluderFade` draw unfaded.
+- Shadow passes ignore the fade (unless `CastShadowsWhenHidden` is off and the object is fully hidden).
+
 ## What's not there yet
 
-- No lightmaps, global illumination, reflection probes or screen-space effects (SSAO, SSR).
-- No terrain system or level-of-detail.
+- No lightmaps, global illumination, reflection probes or screen-space reflections. SSAO is there ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
+- No occlusion culling: frustum culling and per-layer draw distances only ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).
+- Terrains have their own level of detail ([Terrain](terrain.md)). Mesh LOD, impostors, alpha cutout and scatter sets are in [Large scenes](large-scenes.md).
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
-- Particles don't cast or receive shadows, and lit particles can't bloom.
+- Billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
 - The renderer targets OpenGL 3.3 through raylib. There's no Vulkan, Direct3D or Metal backend.
 
 ## See also
 
-- [Your first 3D scene](first-3d-scene.md) and [Animation](animation.md).
+- [Your first 3D scene](first-3d-scene.md), [Animation](animation.md) and [Cameras](cameras.md).
 - [Extending Yeti](extending-yeti.md#custom-rendering): your own renderables and render passes.
 - API: [Lighting](xref:Yeti.Graphics.Lighting), [ShadowSettings](xref:Yeti.Graphics.ShadowSettings), [Instancing](xref:Yeti.Graphics.Instancing), [MeshInstances](xref:Yeti.Graphics.MeshInstances), [RenderStats](xref:Yeti.Graphics.RenderStats), [Shaders](xref:Yeti.Graphics.Shaders), [RenderTargets](xref:Yeti.Graphics.RenderTargets), [PostEffect](xref:Yeti.Graphics.PostEffect).

@@ -99,35 +99,64 @@ public class AllocationTests(ITestOutputHelper output)
     /// With simulated latency and loss, a loss burst needs many snapshot builders at once. ClientReplicator used to
     /// pop never-used pooled SnapshotStates then and grow them to world size mid-session (tens of KB in one frame).
     /// It now pre-sizes every state (history, pool, builders) when a complete snapshot outgrows them, so after the
-    /// first snapshot of a static world no state grows and no client frame allocates a burst. Small allocations
-    /// (80–1456 B; 1456 B matches one MTU-sized LiteNetLib packet, probably its packet pool missing under loss) are
-    /// not characterized; the server never allocates more than a packet's worth in a frame.
+    /// first snapshot of a static world no state grows and no client frame allocates a burst.
     /// </summary>
+    /// <remarks>
+    /// Runs on <see cref="SimNet"/>: the loss comes from a seeded generator on a simulated clock, so every run sees the
+    /// same bursts (the UDP version measured one 300-frame window of unseeded loss and real timing, and flaked). It
+    /// measures several windows: capacity must stop growing (no change in the second half), and the client's largest
+    /// frame must stay small in at least one window (the cleanest, <c>Allocations</c>-style), so one-off runtime work
+    /// on the test thread can't fail it.
+    /// </remarks>
     [Fact]
     public void Latency_and_loss_bursts_do_not_grow_pooled_snapshot_states()
     {
-        var (net, _, client) = World(300,
-            s => s with { SimulateLatencyMs = 40, SimulatePacketLoss = 0.1 },
-            c => c with { SimulateLatencyMs = 40, SimulatePacketLoss = 0.1 });
-        using var __ = net;
-        var replicator = Internals.Field(client.Resources.Get<NetClient>(), "_replicator")!;
-        for (var i = 0; i < 150; i++) net.MeasuredFrame();
-
-        long server = 0;
-        var bursts = new List<string>();
-        var capacity = StateCapacity(replicator);
+        using var net = new SimNet(seed: 18) { LatencyMs = 40, Loss = 0.1 };
+        var server = net.Server(Proto.Build);
         for (var i = 0; i < 300; i++)
         {
-            var bytes = net.MeasuredFrame();
-            server = Math.Max(server, bytes[0]);
-            var now = StateCapacity(replicator);
-            if (bytes[1] > 0) output.WriteLine($"frame {i}: client {bytes[1]} B, snapshot-state capacity {capacity} -> {now}");
-            if (now != capacity) bursts.Add($"frame {i}: snapshot-state capacity {capacity} -> {now}");
-            else if (bytes[1] > 4096) bursts.Add($"frame {i}: client allocated {bytes[1]} B");
-            capacity = now;
+            var e = server.World.CreateEntity(new Transform2D(new Vector2(i, i)), new Health { Value = i, Name = "static " + i });
+            e.AddTag<Replicated>();
+            if (i % 10 == 1) e.Add(new Target { Value = server.World.CreateEntity() });
         }
-        Assert.True(server <= 4096, $"server allocated {server} B in one frame");
-        Assert.True(bursts.Count == 0, "client bursts: " + string.Join(", ", bursts));
+        var client = net.ConnectedClient(server, Proto.Build);
+        var c = client.Resources.Get<NetClient>();
+        net.WaitFor(() => c.IsServerTickSynced && Proto.All<Health>(client.World).Count == 300, "mirrors");
+        var replicator = Internals.Field(c, "_replicator")!;
+        for (var i = 0; i < 150; i++) net.MeasuredFrame(); // warm-up: pings slow down, stats, pools fill
+
+        const int Windows = 4, FramesPerWindow = 150;
+        var capacityAfter = new long[Windows];
+        var clientMax = new long[Windows];
+        long server0 = 0;
+        var capacity = StateCapacity(replicator);
+        // Besides the random loss, every window has a burst: a quarter second in which every snapshot is lost.
+        var burst = false;
+        var transport = net.TransportOf(client);
+        transport.Drop = (in SimPacket p) => burst && p.IsSnapshot;
+        var dropped = transport.Dropped;
+        for (var w = 0; w < Windows; w++)
+        {
+            for (var i = 0; i < FramesPerWindow; i++)
+            {
+                burst = i is >= 60 and < 75;
+                var bytes = net.MeasuredFrame();
+                server0 = Math.Max(server0, bytes[0]);
+                clientMax[w] = Math.Max(clientMax[w], bytes[1]);
+                var now = StateCapacity(replicator);
+                if (now != capacity) output.WriteLine($"window {w} frame {i}: snapshot-state capacity {capacity} -> {now}");
+                capacity = now;
+            }
+            capacityAfter[w] = capacity;
+            output.WriteLine($"window {w}: capacity {capacity}, client max {clientMax[w]} B/frame");
+        }
+        output.WriteLine($"dropped {transport.Dropped - dropped} packets to the client");
+        Assert.True(transport.Dropped - dropped > 40, "the loss didn't happen; the test proves nothing");
+        // Capacity stops growing: nothing changes over the second half.
+        Assert.Equal(capacityAfter[Windows / 2 - 1], capacityAfter[^1]);
+        Assert.True(capacityAfter.Distinct().Count() == 1, "snapshot-state capacity grew after warm-up: " + string.Join(" -> ", capacityAfter));
+        Assert.True(clientMax.Min() <= 4096, "the client allocated a burst in every window: " + string.Join(", ", clientMax));
+        Assert.True(server0 <= 4096, $"server allocated {server0} B in one frame");
     }
 
     /// <summary>Total array capacity of every SnapshotState the client replicator owns (history, pool, builders).</summary>

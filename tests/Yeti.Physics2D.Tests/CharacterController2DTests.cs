@@ -435,6 +435,62 @@ public class CharacterController2DTests
     }
 
     [Fact]
+    public void A_controller_under_a_link_root_moves_in_world_space_and_keeps_its_local_transform()
+    {
+        var app = NewApp();
+        Floor(app);
+        StaticBox(app, new Vector2(416, -100), new Vector2(32, 200)); // a wall whose left face is at x = 400
+        var root = app.World.CreateEntity(new Transform2D(new Vector2(100, -200)) { Scale = new Vector2(2) });
+        var player = app.World.CreateEntity(new Transform2D(new Vector2(0, 0)), new CharacterController2D());
+        root.AddChild(player);
+        app.Step();
+        var d = new Driver(app, player);
+        d.Run(Vector2.Zero, 90);
+        Assert.True(d.State.IsGrounded);
+        var world = player.WorldPosition2D();
+        Assert.InRange(world.Y, Stand - 0.5f, Stand + 0.5f);
+        Assert.Equal((world.Y + 200) / 2, player.Pos().Y, 3); // relative to the root, through its scale
+
+        d.Run(new Vector2(300, 0), 120);
+        world = player.WorldPosition2D();
+        Assert.InRange(world.X, 380f, 384.01f); // against the wall (the capsule's radius is 16)
+        Assert.Equal((world.X - 100) / 2, player.Pos().X, 2);
+        app.Shutdown();
+    }
+
+    [Fact]
+    public void Prediction_replay_of_a_child_controller_reproduces_its_moves()
+    {
+        var (app, other, _) = Course();
+        other.Delete(); // the course's own (root) player
+        var root = app.World.CreateEntity(new Transform2D(new Vector2(-30, -50)));
+        var player = app.World.CreateEntity(new Transform2D(new Vector2(0, -60)), new CharacterController2D());
+        root.AddChild(player);
+        app.Step();
+        var d = new Driver(app, player);
+        for (var i = 0; i < 60; i++) d.Tick(Input(i));
+        var savedTransform = player.Get<Transform2D>();
+        var savedState = player.Get<CharacterControllerState2D>();
+        var savedVelocity = d.Velocity;
+        var expected = new List<(Vector2, CharacterControllerState2D)>();
+        for (var i = 60; i < 120; i++)
+        {
+            d.MoveOnly(Input(i));
+            expected.Add((player.Pos(), player.Get<CharacterControllerState2D>()));
+        }
+        player.Get<Transform2D>() = savedTransform;
+        player.Get<CharacterControllerState2D>() = savedState;
+        d.Velocity = savedVelocity;
+        for (var i = 60; i < 120; i++)
+        {
+            d.MoveOnly(Input(i), sideEffects: false);
+            Assert.Equal(expected[i - 60].Item1, player.Pos());
+            Assert.Equal(expected[i - 60].Item2, player.Get<CharacterControllerState2D>());
+        }
+        app.Shutdown();
+    }
+
+    [Fact]
     public void Moves_allocate_nothing_in_steady_state()
     {
         var (app, player, d) = Scene(new Vector2(0, Stand));

@@ -1,0 +1,19 @@
+{
+  "type": "yeti.day-cycle",
+  "version": 1,
+  "data": {
+    "SunriseHour": 6,
+    "SunsetHour": 18.5,
+    "SunriseAzimuth": -30,
+    "NoonElevation": 55,
+    "SunColor": {"Keys": [{"Hour": 5, "Color": "#FF783CFF"}, {"Hour": 7, "Color": "#FFC896FF"}, {"Hour": 12, "Color": "#FFF6E6FF"}, {"Hour": 17, "Color": "#FFC896FF"}, {"Hour": 19, "Color": "#FF6E3CFF"}]},
+    "SunIntensity": {"Keys": [{"Hour": 5.5, "Value": 0}, {"Hour": 7, "Value": 0.7}, {"Hour": 12, "Value": 1.05}, {"Hour": 17, "Value": 0.75}, {"Hour": 18.8, "Value": 0}]},
+    "SkyZenith": {"Keys": [{"Hour": 0, "Color": "#080C1CFF"}, {"Hour": 5, "Color": "#141E3CFF"}, {"Hour": 7, "Color": "#5A8CC8FF"}, {"Hour": 12, "Color": "#4682DCFF"}, {"Hour": 17, "Color": "#5A82C8FF"}, {"Hour": 19, "Color": "#282850FF"}, {"Hour": 21, "Color": "#0A0E20FF"}]},
+    "SkyHorizon": {"Keys": [{"Hour": 0, "Color": "#101628FF"}, {"Hour": 5, "Color": "#3C3246FF"}, {"Hour": 6, "Color": "#FA965AFF"}, {"Hour": 8, "Color": "#C8D7E6FF"}, {"Hour": 12, "Color": "#B9D2EBFF"}, {"Hour": 17, "Color": "#D7C8B9FF"}, {"Hour": 18.5, "Color": "#FA8246FF"}, {"Hour": 19.5, "Color": "#3C2846FF"}, {"Hour": 21, "Color": "#12182CFF"}]},
+    "SkyGround": {"Keys": [{"Hour": 0, "Color": "#0A0A0EFF"}, {"Hour": 7, "Color": "#46423CFF"}, {"Hour": 12, "Color": "#605C54FF"}, {"Hour": 18, "Color": "#463C36FF"}, {"Hour": 20, "Color": "#0C0C10FF"}]},
+    "AmbientSky": {"Keys": [{"Hour": 0, "Color": "#28325AFF"}, {"Hour": 6, "Color": "#C8A096FF"}, {"Hour": 9, "Color": "#BED2F0FF"}, {"Hour": 16, "Color": "#BED2F0FF"}, {"Hour": 18.5, "Color": "#DC9682FF"}, {"Hour": 20, "Color": "#28325AFF"}]},
+    "AmbientGround": {"Keys": [{"Hour": 0, "Color": "#14141EFF"}, {"Hour": 8, "Color": "#6E645AFF"}, {"Hour": 17, "Color": "#6E645AFF"}, {"Hour": 20, "Color": "#14141EFF"}]},
+    "AmbientIntensity": {"Keys": [{"Hour": 0, "Value": 0.18}, {"Hour": 6, "Value": 0.3}, {"Hour": 12, "Value": 0.45}, {"Hour": 18, "Value": 0.3}, {"Hour": 21, "Value": 0.18}]},
+    "FogFromHorizon": true
+  }
+}

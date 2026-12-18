@@ -792,3 +792,105 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - `tests/Yeti.Stress.Tests` runs 12 Apps in parallel, both in-process and in fresh host processes. With the `SceneSchema` fix reverted, it caught that race 3 times out of 3.
 - **Allocation tests** measure several windows (`tests/Shared/Allocations.cs`), so one-off JIT tiering work doesn't make them flaky.
 - **Test runs:** one full run takes about 75 s. Normal changes get 1 run locally, concurrency fixes get 3–5, and CI runs the suite twice on `main`.
+
+**D-063: Heightfield terrain** (2026-12-18, M18 phase A; implements D-061)
+- **Data:** `TerrainData` is headless plain data in Core (`Yeti.Terrains`): heights, up to 8 splat layers and the chunking that rendering, collision and editing share. Saved as a versioned binary `.terrain` asset; the `Terrain` component's entity position is its corner (rotation and scale are ignored).
+- **One set of triangles:** sampling, raycasts (`TerrainQueries`), Bepu collision (a static mesh per chunk, rebuilt only where edited) and navmesh bakes (`TerrainNavGeometrySource`, no physics needed) all use the same two triangles per cell, so what stands, walks and is drawn agree.
+- **Rendering:** its own `TerrainKind`, one renderer item per chunk; heights in a float texture read by the vertex shader; distance LOD with stitched seams (`TerrainRendering.LodDistance`, `MaxLod`); the surface shader includes the engine's lighting, so terrains get every light, shadow, fog and the hemispheric ambient. Replaceable through `TerrainRendering.Shader`.
+- **Integration:** a chunk is an ordinary item, so layer masks, `Camera3D.LayerCullDistances` and decal receiving (`RenderLayer` 0, in `Decals.ReceiverLayers` by default) apply per chunk. `EditorSurfaces` includes terrains (`IncludeTerrains`, on by default) and `ScatterPlacement.OnTerrain` places scatter on them.
+- **Editor:** sculpt (raise, lower, smooth, flatten, set height) and paint brushes in a Terrain panel, one undo step per stroke; `TerrainBrushes` gives games the same operations.
+- **Not done:** no caves or overhangs, no terrain streaming (several terrain entities side by side instead), no geomorphing between LOD levels.
+
+**D-064: Dense instances and scatter** (2026-12-18, M18 phase A; implements D-061's "foliage")
+- **LOD:** a `LodGroup` (up to four mesh or model levels) next to a `MeshRenderer` or `ModelRenderer`; each camera picks a level by screen size (or distance), with hysteresis or a crossfade band, in the lit and shadow passes. `Lods` holds global switches (enable, bias, force a level).
+- **Impostors:** an optional last level, a billboard card baked at runtime into an atlas (`Impostors`), never culled by size; impostor shadows are configurable.
+- **Alpha cutout and two-sided:** `Material.AlphaCutoff` and `TwoSided`, cut out in the shadow pass too.
+- **Scatter:** `ScatterData` (Core, `Yeti.Scatter`) holds instances (position, rotation, scale, prototype) in square chunks, in a versioned binary `.scatter` file, not one entity each. `ScatterRenderer` culls per chunk, then per instance (frustum, prototype `DrawDistance`, the camera's per-layer distance), picks LOD per instance and draws instanced.
+- **Placement:** `ScatterPlacement.Place` is the brush's deterministic rule set (density, spacing, yaw, scale, slope, height, offset) with a surface probe; `OnTerrain` probes terrains. The editor's scatter brush paints and erases onto `EditorSurfaces` (meshes, models, terrains, game hooks).
+- **Collision and navigation:** `ScatterColliders` (Physics3D) streams static colliders near `ScatterFocus` entities; `ScatterNavGeometrySource` bakes every instance's collider, streamed in or not.
+- **Not done:** octahedral impostors, alpha-to-coverage, GPU culling, per-instance animation or tint.
+
+**D-065: World streaming, sky and atmosphere** (2026-12-18, M18 phase A; revises D-043 as D-061 planned)
+- **Streaming:** `WorldStreamer` (Core, headless) loads and unloads the cell scenes of a `StreamingWorld` data asset by distance to `StreamingSource`s, through additive `SceneManager` loads, with hysteresis and per-frame budgets; `Events` reports loads, unloads and failures. Servers can `LoadAll`. Cells remember nothing: per-cell state is game policy.
+- **Scale:** `Camera3D.LayerCullDistances` limits draw (and shadow-casting) distance per render layer, for every kind of renderable. No occlusion culling and no origin shift: the guide recommends staying within about 8 km of the origin.
+- **Sky:** a `Sky` component on a camera draws a procedural, panorama or cubemap background first in `DrawView`, its sun from the shadow-casting light; it can drive fog and the new hemispheric ambient (`Lighting.GroundAmbient`, uniform `ambientGround` in `yeti_lighting.glsl`).
+- **Time of day:** `TimeOfDay` (Core, one `Hours` value) plus a `DayCycleProfile` data asset drive the sun, ambient, fog and sky colours; how time advances is the game's choice.
+- **SSAO:** a `PostProcess.Ssao` pass on the scene's depth texture (the post buffer now has a sampleable depth), half resolution and bilateral blur by default.
+- **Decals:** forward depth-reconstruction box decals, as `Decal` components or a pooled, allocation-free `Decals.Spawn`. The opaque pass splits into receivers (`Decals.ReceiverLayers`), then decals, then non-receivers; while any decal exists, window cameras render through the post buffer for a depth texture.
+
+**D-066: Animation and combat building blocks** (2026-12-18, M18 phase B)
+- **Root motion:** extracted on the client into Core's `RootMotion` component, then consumed once per fixed step, so total distance doesn't depend on frame rate.
+  - Modes: expose only, move the transform, or move a `CharacterController3D`.
+  - Servers extract none, so authoritative movement comes from gameplay code.
+- **Retargeting:** rotation-based through `HumanoidRig` maps, with rest-pose correction and hip-height scaling. Plans are cached per clip set and rig pair.
+- **Ragdolls:** built in Physics3D from the skeleton and an optional `RagdollProfile`.
+  - The bodies drive the pose through Core's `SkeletonPoses`.
+  - `Collider3D.Group` keeps a ragdoll's own limbs from colliding.
+  - Get-up is game policy; `TryGetInfo` gives the hook to match a get-up animation.
+- **Hit reactions:** `PlayOneShot` with an envelope on an additive layer.
+- **Combat and interaction:** plain math in Core (`Yeti.Combat`, `Yeti.Interaction`), with no physics bodies.
+  - Each victim gets one hit per hitbox window, delivered to systems and scripts.
+  - Animation events such as `hitbox_on:x` and `hitbox_off:x` toggle hitboxes.
+  - Servers use `AnimationTiming` and `ClipPlayhead`, which apply the client's event rule. `EventTiming` moved to Core for this.
+  - Damage, line-of-sight policy and prompts are game code.
+
+**D-067: UI building blocks** (2026-12-18, M18 phase B)
+- **World-space UI:** a `UiWorldAnchor` component on ordinary UI elements, projected at the end of PostUpdate through the main camera.
+  - Occlusion is a hook the game wires to a raycast.
+  - `FloatingText` is a pooled resource for floating damage numbers.
+- **Rich text:** opt-in, parsed without allocation straight from the string. The tags are `<b> <i> <color> <size> <icon> <link>`, and `<<` escapes a literal `<`. Bold and italic are faked when no font variant is registered.
+- **Slot grids:** `UiSlotGrid` only provides the mechanism. It pulls contents from `IUiSlotSource` and raises events; the game decides what moves.
+- **Localization:** headless, in Core. There is one `.strings.json` table per locale, read through the `Localizer` resource, with a documented subset of CLDR plural rules. Right-to-left text and shaping are out of scope.
+
+**D-068: Cameras, effects, audio zones and the profiler** (2026-12-18, M18 phase B)
+- **Camera rig:** `CameraRig` runs in PostUpdate after transform propagation and writes the camera's final matrices before UI anchors read them. Collision uses a cast hook the game supplies.
+  - **Occluder fade:** objects between camera and target fade out through a dither in the lit shader. Cutaway groups use `OccluderVolume`. Shadows are kept.
+- **Effects:** trails are CPU-built ribbons on the client. Mesh particles are drawn instanced.
+- **Reverb:** raylib exposes no per-bus effect send, so reverb is Yeti's own DSP on the final mix and applies to everything, music included.
+- **Surface materials:** headless `ushort` ids on colliders and terrain layers. The `.terrain` format is now version 2.
+- **Profiler:** `FrameProfiler` lives in Core so servers can profile too. It times each system and costs nothing when off. GPU timer queries go through `rlGetProcAddress`. It exports Chrome trace files.
+
+**D-069: AI runtime package** (2026-12-18, M18 phase C)
+- **Package shape:** `Yeti.AI` is opt-in, headless, and depends only on Core.
+- **Behaviour code belongs to the game:** behaviours are game classes, registered by name or type name. Their parameters are typed public fields, filled from the asset.
+- **Assets:** behaviour trees (`.bt.data.json`) and utility brains (`.utility.data.json`) are hot-reloaded data assets.
+  - Each is compiled once per asset object and shared between agents. Each agent's state lives in `AIAgents`, and ticking allocates nothing once warm.
+- **Aborts:** conditional aborts follow Unreal's model. Blackboard conditions re-check only when their key's version changes.
+- **Perception:** sight cone, hearing and memory, over a spatial grid with a per-step budget. Line of sight is a game hook with the same delegate as `InteractionFinder`.
+- **Movement:** goes through an `IMover` interface. The `Yeti.AI.Navigation` bridge provides `NavAgentMover`, following the same direction as D-060.
+- **Determinism:** a seeded `AIRandom` per agent, and an AI clock that sums fixed steps.
+- **Editor:** `Yeti.AI.Editor` adds a Behaviour Tree panel and a perception gizmo through `EditorExtensions`.
+
+**D-070: Dialogue package** (2026-12-18, M18 phase C)
+- **Package shape:** `Yeti.Dialogue` is opt-in, headless and Core-only. Presentation (`Yeti.Dialogue.Client`: `DialogueBox` and `SpeechBubbles`) and the editor panel (`Yeti.Dialogue.Editor`) are optional, so games can replace the presentation.
+- **Format:** a data asset with seven node kinds. The runtime compiles it per asset instance, and a hot reload continues by node id.
+- **Expressions:** a hand-written, bounded language that can reach only dialogue variables and registered functions. It never runs arbitrary code.
+- **Variables:** three scopes (conversation, speaker and global), saved as plain JSON through `SaveGames`. Quests stay in game code, reacting to Event nodes and flags.
+- **Sessions:** deterministic (`random()` is seeded and nothing reads the clock). Several can run at once.
+- **Events:** dialogue events go to `runner.Events` and to participants' scripts.
+- **On servers:** the server owns the session, and the client mirrors it with `Resume`/`Apply`.
+- **Editor:** the panel saves a diff-friendly layout with one node per line. Undoable edits from editor extensions go through `EditorContext.RecordAssetEdit`, now the single API for this (the AI and Dialogue packages were merged onto it).
+
+**D-071: M18 review fixes** (2026-12-18)
+- **Rendering:**
+  - Terrain GPU data is shared per `TerrainData`, while placement and settings are kept per entity.
+  - Terrain and sky textures are sampled through GL sampler objects, so shared textures are never modified. Before GL 3.3, the old mutation is kept as a documented fallback.
+  - Impostors are rebaked when the source asset's revision changes, and freed when it unloads. At most `Impostors.MaxBakesPerFrame` (default 2) are baked per frame; until then the last mesh LOD draws.
+- **Occluder fades:**
+  - They are per camera (each focus has a viewer bit). A camera can opt out with `Camera3D.IgnoreOccluderFades`.
+  - `CutawayDistance` cuts away objects close to the lens instead of dithering them.
+  - Scatter instances can fade too (`FadeAsOccluder`).
+  - The dither uses interleaved gradient noise, decorrelated from the LOD crossfade's. The crossfade codes are exact complements, so no pixel is drawn twice.
+- **Transparency rule:** an object is transparent when its alpha is below 255 and it has no alpha cutoff. Meshes, models, LOD and animated kinds all use the same rule.
+- **Dialogue events:** read with a `DialogueEventCursor` through `ReadEvents`. Last frame's events stay readable, so each reader sees every event exactly once, whatever its phase.
+- **Untrusted data:** the `.terrain` payload size is checked before any allocation (`AssetConfig.MaxTerrainSamples`, default 4097). Behaviour trees are capped at `MaxTreeDepth`, default 128. Localization format widths are capped too.
+- **Streaming:** a frame with no streaming source changes nothing.
+- **Controllers and nav agents:** they may be children, including inside linked prefabs. They work in world space and write back local transforms. If the parent moves, the child goes with it as an unswept teleport.
+- **Scatter colliders:** they use hysteresis (`UnloadRadius`), a spawn budget per step, and follow when their field moves.
+- **AI:** separate seeded random streams for each tree and brain.
+- **Renames:** `DayCycleGradient` and `DayCycleCurve` (was `ColorGradient`/`FloatCurve`), and `CreateEntity` now takes up to 8 components.
+- **Defaults changed:** the F1 overlay starts hidden. The reverb hook is reference-counted across Apps.
+- **Per-instance values on linked prefabs:** these come from a component on the link root, not from overrides (D-043 stays).
+- **Known follow-ups:**
+  - Forest still logs one "simulation fell behind" at startup, caused by world setup and the physics build on the second frame. The engine's first-frame exemption doesn't cover the first fixed steps.
+  - With decals present, window cameras still go through the post buffer (documented, can be overridden).

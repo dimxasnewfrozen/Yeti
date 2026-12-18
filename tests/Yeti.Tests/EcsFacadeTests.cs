@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Systems;
+using Yeti.Testing;
 
 namespace Yeti.Tests;
 
@@ -10,6 +11,9 @@ public class EcsFacadeTests
     private struct Hp : IComponent { public int Value; }
     private struct Mass : IComponent { public float Value; }
     private struct Spin : IComponent { public float Value; }
+    private struct Armor : IComponent { public int Value; }
+    private struct Speed : IComponent { public float Value; }
+    private struct Team : IComponent { public byte Value; }
     private struct Enemy : ITag { }
     private struct Frozen : ITag { }
 
@@ -41,6 +45,31 @@ public class EcsFacadeTests
         Assert.Equal(3, e.Get<Hp>().Value);
         Assert.Equal(2f, e.Get<Mass>().Value);
         Assert.Equal(Vector2.UnitX, e.Get<Vel>().Value);
+    }
+
+    [Fact]
+    public void Overloads_up_to_eight_components_set_every_component_without_allocating()
+    {
+        var world = new World();
+        var six = world.CreateEntity(new Pos(), new Vel(), new Hp { Value = 6 }, new Mass(), new Spin(), new Armor { Value = 1 });
+        var seven = world.CreateEntity(new Pos(), new Vel(), new Hp(), new Mass(), new Spin(), new Armor(), new Speed { Value = 7 });
+        var e = world.CreateEntity(new Pos { Value = Vector2.One }, new Vel { Value = Vector2.UnitX }, new Hp { Value = 3 },
+            new Mass { Value = 2 }, new Spin { Value = 9 }, new Armor { Value = 4 }, new Speed { Value = 5 }, new Team { Value = 8 });
+        Assert.Equal((6, 1), (six.Get<Hp>().Value, six.Get<Armor>().Value));
+        Assert.Equal(7f, seven.Get<Speed>().Value);
+        Assert.False(seven.Has<Team>());
+        Assert.Equal((Vector2.One, Vector2.UnitX, 3, 2f, 9f, 4, 5f, (byte)8),
+            (e.Get<Pos>().Value, e.Get<Vel>().Value, e.Get<Hp>().Value, e.Get<Mass>().Value, e.Get<Spin>().Value,
+             e.Get<Armor>().Value, e.Get<Speed>().Value, e.Get<Team>().Value));
+
+        // Once the archetype exists, creating more allocates nothing beyond the entity's own storage.
+        for (var i = 0; i < 2000; i++) world.CreateEntity(new Pos(), new Vel(), new Hp(), new Mass(), new Spin(), new Armor(), new Speed(), new Team()).Delete();
+        Action create = () =>
+        {
+            for (var i = 0; i < 100; i++)
+                world.CreateEntity(new Pos(), new Vel(), new Hp(), new Mass(), new Spin(), new Armor(), new Speed(), new Team()).Delete();
+        };
+        Allocations.AssertNone(create);
     }
 
     [Fact]

@@ -236,7 +236,7 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
         ClearPayload();
         foreach (var pool in _particles.Pools)
         {
-            if (!pool.Is3D || pool.Count == 0) continue;
+            if (!pool.Is3D || pool.Count == 0 || pool.Config.Mesh.IsValid) continue; // mesh particles: MeshParticleKind3D
             var center = (pool.Min + pool.Max) * 0.5f;
             var radius = (pool.Max - pool.Min).Length() * 0.5f;
             if (pool.Config.Space == ParticleSpace.Local)
@@ -295,8 +295,20 @@ internal sealed class ParticleLights(Lighting lighting)
     /// <summary>Gets ready to shade <paramref name="pool"/>; false when it needs nothing (no fog to apply, say).</summary>
     public bool Prepare(ParticlePool pool, Renderer3D? source, int maxLights)
     {
+        var center = (pool.Min + pool.Max) * 0.5f;
+        var radius = (pool.Max - pool.Min).Length() * 0.5f;
+        if (pool.Config.Space == ParticleSpace.Local)
+        {
+            radius *= RenderQueue3D.MaxScale(pool.Matrix);
+            center = Vector3.Transform(center, pool.Matrix);
+        }
+        return Prepare(pool.Config.Lighting, center, radius, source, maxLights);
+    }
+
+    /// <summary>Gets ready to shade something lit by <paramref name="mode"/> within the sphere <paramref name="center"/>, <paramref name="radius"/> (trails share this).</summary>
+    public bool Prepare(ParticleLighting mode, Vector3 center, float radius, Renderer3D? source, int maxLights)
+    {
         _source = source;
-        var mode = pool.Config.Lighting;
         _lit = (mode & ParticleLighting.Lit) != 0;
         _fogged = (mode & ParticleLighting.Fog) != 0 && lighting.Fog.HasValue;
         if (_fogged)
@@ -318,13 +330,6 @@ internal sealed class ParticleLights(Lighting lighting)
             }
             if (source != null && maxLights > 0)
             {
-                var center = (pool.Min + pool.Max) * 0.5f;
-                var radius = (pool.Max - pool.Min).Length() * 0.5f;
-                if (pool.Config.Space == ParticleSpace.Local)
-                {
-                    radius *= RenderQueue3D.MaxScale(pool.Matrix);
-                    center = Vector3.Transform(center, pool.Matrix);
-                }
                 _pointCount = ParticleShading.Select(source.GatheredPointLights, center, radius, _points.AsSpan(0, maxLights), _scores);
                 _spotCount = ParticleShading.Select(source.GatheredSpotLights, center, radius, _spots.AsSpan(0, maxLights), _scores);
             }

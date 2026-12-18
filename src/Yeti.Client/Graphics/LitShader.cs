@@ -18,13 +18,13 @@ internal sealed unsafe class LitProgram
     public int Stamp = -1;
     public float Emissive = float.NaN;
     public int Unlit = -1, Receive = -1;
-    public readonly int ViewPos, Ambient, Time, DirCount, DirDirection, DirColor, PointCount, PointPosition, PointColor,
+    public readonly int ViewPos, Ambient, AmbientGround, Time, DirCount, DirDirection, DirColor, PointCount, PointPosition, PointColor,
         PointRange, SpotCount, SpotPosition, SpotDirection, SpotColor, SpotRange, SpotCone, LocEmissive, LocUnlit,
         FogEnabled, FogColor, FogStart, FogEnd, FlipFacing, ShadowLight, ReceiveShadows, ShadowMap, LightVP, ShadowTexel,
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
         ViewDir, ShadowCascades, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowMap, LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowParams,
-        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset;
+        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade;
 
     /// <summary>Locations of <c>cascadeVP[i]</c> and <c>spotShadowVP[i]</c> (matrix array elements are set one by one).</summary>
     public readonly int[] CascadeVP, SpotShadowVP;
@@ -44,6 +44,7 @@ internal sealed unsafe class LitProgram
         Shader = shader;
         ViewPos = Location("viewPos");
         Ambient = Location("ambient");
+        AmbientGround = Location("ambientGround"); // M18: hemispheric ambient
         Time = Location("time");
         DirCount = Location("dirCount");
         DirDirection = Location("dirDirection");
@@ -93,6 +94,9 @@ internal sealed unsafe class LitProgram
         PointShadowParams = Location("pointShadowParams");
         PointShadowScale = Location("pointShadowScale");
         Instancing = Location("instancing");
+        AlphaCutoff = Location("alphaCutoff");
+        LodFade = Location("lodFade");
+        OccluderFade = Location("occluderFade"); // M18 phase B: camera occluder dither (lit.frag)
         CascadeVP = new int[ShadowSettings.MaxCascades];
         for (var i = 0; i < CascadeVP.Length; i++) CascadeVP[i] = Location($"cascadeVP[{i}]");
         SpotShadowVP = new int[Math.Max(1, spotShadowSlots)];
@@ -139,9 +143,47 @@ internal sealed unsafe class LitProgram
         Set(BoneOffset, &offset, ShaderUniformDataType.Int);
     }
 
-    /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
-    public void SetSurface(float emissive, bool unlit, bool receiveShadows)
+    private float _cutoff;
+    private int _fade;
+    private float _occluder;
+
+    /// <summary>
+    /// Sets the camera-occluder dither (lit.frag's <c>occluderFade</c>: the fraction of pixels removed, 0 none), skipping
+    /// unchanged values. Draw paths that set it to a non-zero value set it back to 0 after the draw, so the program never
+    /// keeps an occluder's fade for the next surface.
+    /// </summary>
+    public void SetOccluderFade(float fade)
     {
+        if (!(fade > 0)) fade = 0;
+        if (fade == _occluder) return;
+        _occluder = fade;
+        Set(OccluderFade, &fade, ShaderUniformDataType.Float);
+    }
+
+    /// <summary>
+    /// Sets the alpha cutout threshold (0 off) and whether the instance alpha is a LOD crossfade code (lit.frag),
+    /// skipping unchanged values. Every draw path sets both, so a program never keeps another surface's.
+    /// </summary>
+    public void SetCutout(float cutoff, bool fade)
+    {
+        if (!(cutoff > 0)) cutoff = 0;
+        if (cutoff != _cutoff)
+        {
+            _cutoff = cutoff;
+            Set(AlphaCutoff, &cutoff, ShaderUniformDataType.Float);
+        }
+        var f = fade ? 1 : 0;
+        if (f != _fade)
+        {
+            _fade = f;
+            Set(LodFade, &f, ShaderUniformDataType.Int);
+        }
+    }
+
+    /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
+    public void SetSurface(float emissive, bool unlit, bool receiveShadows, float cutoff = 0f, bool fade = false)
+    {
+        SetCutout(cutoff, fade);
         var r = receiveShadows ? 1 : 0;
         if (r != Receive)
         {
@@ -192,7 +234,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private int _stamp;
 
     // The current camera pass's data, uploaded lazily per program.
-    private Vector3 _viewPos, _viewDir, _ambient;
+    private Vector3 _viewPos, _viewDir, _ambient, _ambientGround;
     private Vector3[] _dirDirection = [], _dirColor = [];
     private int _dirCount;
     private Vector3[] _pointPosition = [], _pointColor = [];
@@ -508,6 +550,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         _viewPos = viewPos;
         _viewDir = viewDir;
         _ambient = ambient;
+        _ambientGround = lighting.GroundAmbient is { } ground ? ToVector(ground.Color, ground.Intensity) : ambient; // M18
         (_dirDirection, _dirColor, _dirCount) = (dirDirection, dirColor, dirCount);
         (_pointPosition, _pointColor, _pointRange, _pointCount) = (pointPosition, pointColor, pointRange, pointCount);
         (_spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, _spotCount) = (spotPosition, spotDirection, spotColor, spotRange, spotCone, spotCount);
@@ -567,6 +610,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         p.Set(p.ViewPos, &viewPos, ShaderUniformDataType.Vec3);
         p.Set(p.ViewDir, &viewDir, ShaderUniformDataType.Vec3);
         p.Set(p.Ambient, &ambient, ShaderUniformDataType.Vec3);
+        var ambientGround = _ambientGround;
+        p.Set(p.AmbientGround, &ambientGround, ShaderUniformDataType.Vec3);
         p.Set(p.Time, &t, ShaderUniformDataType.Float);
 
         var dirCount = _dirCount;

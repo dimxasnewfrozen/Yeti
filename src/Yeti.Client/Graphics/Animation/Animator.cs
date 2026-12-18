@@ -1,3 +1,4 @@
+using Yeti.Animation;
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
@@ -113,6 +114,18 @@ internal sealed unsafe class SkinInstance
     /// <summary>The pose as sampled, before IK, saved when IK first changes it after a sample.</summary>
     public BonePose[] Base = [];
 
+    /// <summary>Retargeting and root motion, while the entity has <see cref="AnimationRetarget"/> or <see cref="RootMotion"/>.</summary>
+    public PoseSetup? Setup;
+
+    /// <summary>The skeleton as headless data (<see cref="ISkeletonPoseSource"/>), built on first request.</summary>
+    public SkeletonDefinition? Definition;
+
+    /// <summary>Body drives (<see cref="SkeletonPoses"/>): the drive seen last, its weight, and each driven bone's last world matrix.</summary>
+    public int DriveVersion;
+    public float DriveWeight;
+    public Matrix4x4[] DrivenWorld = [];
+    public bool[] DrivenSet = [];
+
     private Dictionary<string, int>? _bones;
 
     public AnimationClipsAsset? Clips;
@@ -195,6 +208,10 @@ internal sealed unsafe class SkinInstance
         _bones = null;
         Dirty = Repose = false;
         IKFrame = 0;
+        Setup = null;
+        Definition = null;
+        DrivenWorld = [];
+        DrivenSet = [];
     }
 
     /// <summary>A bone's index by name (exact, then ignoring case), cached; -1 if missing.</summary>
@@ -295,7 +312,7 @@ internal sealed unsafe class SkinInstance
 /// <c>"normalizedTime"</c>). Each step of the clip's playhead fires the events it crosses, exactly once per crossing
 /// (see <see cref="Events"/> for the rules), into <see cref="Events"/> and to scripts.</para>
 /// </remarks>
-public sealed partial class Animators
+public sealed partial class Animators : ISkeletonPoseSource
 {
     private readonly Models _models;
     private readonly Dictionary<int, SkinInstance> _byEntity = new();
@@ -305,6 +322,7 @@ public sealed partial class Animators
     private AnimationEvent[] _events = new AnimationEvent[16];
     private int _eventCount, _eventsVersion, _maxEvents = 64, _maxGpuBones = SkinningPolicy.MaxBones;
     private long _frame;
+    private float _frameDelta;
 
     internal Animators(Models models) => _models = models;
 
@@ -530,6 +548,7 @@ public sealed partial class Animators
     /// </summary>
     internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt)
     {
+        _frameDelta = dt;
         BeginFrame();
         BeginEvents();
         foreach (var chunk in query.Chunks)
@@ -577,6 +596,7 @@ public sealed partial class Animators
     internal unsafe void Finish(Query<TwoBoneIK>? twoBone = null, Query<LookAtIK>? lookAt = null)
     {
         Gpu?.Begin();
+        if (Poses is { DrivenCount: > 0 } poses) ApplyDrives(poses);
         ApplyIK(twoBone, lookAt);
 
         // Skin what changed; every GPU-skinned entity takes its place in this frame's bone texture.
@@ -605,13 +625,19 @@ public sealed partial class Animators
     }
 
     /// <summary>Starts a frame: instances not posed by <see cref="PoseInstance"/> after this are swept at the end of it.</summary>
-    internal void BeginFrame() => _frame++;
+    internal void BeginFrame(float dt = 0f)
+    {
+        _frame++;
+        if (dt > 0) _frameDelta = dt;
+    }
 
     /// <summary>Stamps <paramref name="instance"/> as live this frame and animates it (samples its pose if it changed).</summary>
     internal void PoseInstance(SkinInstance instance, Entity entity, ref Animator animator, float dt)
     {
         instance.Stamp = _frame;
+        RefreshSetup(instance, entity, entity.Has<ModelRenderer>() ? entity.Get<ModelRenderer>().Model.Id : 0, animator.Animations.Id);
         Animate(instance, entity, ref animator, dt);
+        PublishRootMotion(instance, entity);
     }
 
     /// <summary>Tracks an instance built outside <see cref="Update"/> (tests).</summary>
@@ -689,9 +715,12 @@ public sealed partial class Animators
         if (!instance.Repose && current == instance.LastIndex && frame == instance.LastFrame && previous == instance.LastPreviousIndex
             && (previous < 0 || previousFrame == instance.LastPreviousFrame && blend == instance.LastBlend))
             return;
-        if (!clips.SampleFrame(current, frame, instance.Pose)) instance.Bind.AsSpan().CopyTo(instance.Pose);
-        if (previous >= 0 && clips.SampleFrame(previous, previousFrame, instance.Scratch))
+        var setup = instance.Setup;
+        if (!ClipSampling.Sample(clips, current, frame / AnimationClipsAsset.FramesPerSecond, instance.Pose, setup)) instance.Bind.AsSpan().CopyTo(instance.Pose);
+        else if (setup is { RootBone: >= 0 }) ClipSampling.Strip(instance.Pose, clips, current, setup);
+        if (previous >= 0 && ClipSampling.Sample(clips, previous, previousFrame / AnimationClipsAsset.FramesPerSecond, instance.Scratch, setup))
         {
+            if (setup is { RootBone: >= 0 }) ClipSampling.Strip(instance.Scratch, clips, previous, setup);
             PoseMath.BlendParentRelative(instance.Scratch, instance.Pose, blend, instance.Parents, _runner.PoolFor(instance.Pose.Length));
             (instance.Pose, instance.Scratch) = (instance.Scratch, instance.Pose);
         }
@@ -721,7 +750,7 @@ public sealed partial class Animators
         if (!ReferenceEquals(clips, instance.Clips) || !string.Equals(animator.Clip, instance.ClipName, StringComparison.Ordinal))
         {
             var index = clips.Find(animator.Clip);
-            var bones = instance.BoneNames.Length;
+            var bones = instance.Setup?.Retarget?.SourceBones ?? instance.BoneNames.Length;
             if (index >= 0 && clips.BoneCounts[index] != bones)
             {
                 if (!instance.WarnedSkeleton)
@@ -748,6 +777,7 @@ public sealed partial class Animators
             instance.ClipIndex = index;
         }
         current = instance.ClipIndex;
+        if (instance.Setup is { } rootSetup) rootSetup.HasDelta = false;
         if (current < 0 || current >= clips.Count) return false;
 
         // Advance, collecting the events the playhead crosses (only the target clip's: see Events).
@@ -759,10 +789,20 @@ public sealed partial class Animators
         if (delta != 0) CollectEvents(instance, entity, animator.Animations.Id, clips, current, start, animator.Time, delta, duration, animator.Loop);
 
         previous = instance.PreviousIndex;
+        var root = instance.Setup is { RootBone: >= 0 } s ? s : null;
+        var currentDelta = root != null && delta != 0
+            ? ClipSampling.Delta(clips, current, start, Unwrap(start, animator.Time, delta, duration, animator.Loop), animator.Loop, root)
+            : RootDelta.Zero;
+        var previousDelta = RootDelta.Zero;
         if (previous >= 0 && previous < clips.Count)
         {
+            var previousStart = instance.PreviousTime;
+            var previousDuration = clips.Duration(previous);
             blend = AnimatorTiming.AdvanceCrossFade(ref instance.FadeElapsed, instance.FadeDuration, ref instance.PreviousTime,
-                clips.Duration(previous), dt, animator.Speed);
+                previousDuration, dt, animator.Speed);
+            if (root != null && dt * animator.Speed != 0)
+                previousDelta = ClipSampling.Delta(clips, previous, previousStart,
+                    Unwrap(previousStart, instance.PreviousTime, dt * animator.Speed, previousDuration, true), true, root);
             previousFrame = instance.PreviousTime * AnimationClipsAsset.FramesPerSecond;
             if (blend >= 1f) instance.PreviousIndex = previous = -1;
         }
@@ -770,8 +810,21 @@ public sealed partial class Animators
         {
             previous = instance.PreviousIndex = -1;
         }
+        if (root != null)
+        {
+            // Across a crossfade the motion blends like the pose: the outgoing clip's by (1 - blend), the new one's by blend.
+            root.Delta = previousDelta * (1f - blend) + currentDelta * blend;
+            root.HasDelta = true;
+        }
         return true;
     }
+
+    /// <summary>
+    /// The stored end time <paramref name="end"/> of a step from <paramref name="start"/> by <paramref name="delta"/>,
+    /// unwrapped by whole passes on a loop (as the event rules do), so a step across the loop point measures forward.
+    /// </summary>
+    internal static double Unwrap(double start, double end, double delta, double duration, bool loop) =>
+        loop && duration > 0 ? end + Math.Round((start + delta - end) / duration) * duration : end;
 
     private void CollectEvents(SkinInstance instance, Entity entity, int animationsId, AnimationClipsAsset clips, int clip, float start,
         float end, float delta, float duration, bool loop)
@@ -864,6 +917,25 @@ internal sealed class AnimatorSystem(Animators animators) : QuerySystem<Animator
     }
 
     protected override void OnUpdate() => animators.Update(Query, Delta);
+}
+
+/// <summary>
+/// Hands this frame's animation events to <see cref="Combat.Hitboxes.HandleAnimationEvent"/> (<c>hitbox_on:sword</c>
+/// activates the character's hitbox named <c>sword</c>), when the app has <see cref="Combat.CombatPlugin"/>. Update, just
+/// after the animators fired the events.
+/// </summary>
+internal sealed class AnimationHitboxSystem(Animators animators, Resources resources) : GameSystem
+{
+    private Combat.Hitboxes? _hitboxes;
+
+    protected override void OnUpdate()
+    {
+        var events = animators.Events;
+        if (events.IsEmpty) return;
+        if (_hitboxes == null && !resources.TryGet(out _hitboxes)) return;
+        foreach (ref readonly var e in events)
+            if (e.Entity.IsAlive) _hitboxes!.HandleAnimationEvent(e.Entity, e.Name);
+    }
 }
 
 /// <summary>
@@ -962,7 +1034,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         // GPU-skinned entities of one model and shader sort next to each other, so they batch.
         var batch = ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((offset >= 0 ? 0UL : 1UL) << 55)
                     | ((ulong)((uint)r.Shader.Id & 0x7F) << 48) | ((ulong)((uint)id & 0xFFFFF) << 16);
-        queue.Add(Id, payload, layer, batch, r.Tint.A < 255,
+        queue.Add(Id, payload, layer, batch, r.IsTransparent,
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 

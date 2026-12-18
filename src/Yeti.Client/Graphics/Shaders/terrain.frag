@@ -1,0 +1,131 @@
+#version 330
+
+// Yeti built-in terrain shader (fragment): up to 8 splat-blended layers, each tiled in world space and tinted, with an
+// optional height blend (each texture's brightness sharpens the transitions), triplanar mapping per layer for cliffs,
+// and normal maps while the terrain has at most 4 layers. Per-pixel normals come from the height texture. Lit, shadowed
+// and fogged by yeti_lighting.glsl.
+#include "yeti_lighting.glsl"
+
+in vec3 fragPosition;
+in vec2 fragSample;
+
+uniform sampler2D terrainHeight;
+uniform sampler2D terrainSplat0;   // weights of layers 0..3
+uniform sampler2D terrainSplat1;   // weights of layers 4..7
+uniform sampler2D layerAlbedo0;
+uniform sampler2D layerAlbedo1;
+uniform sampler2D layerAlbedo2;
+uniform sampler2D layerAlbedo3;
+uniform sampler2D layerAlbedo4;
+uniform sampler2D layerAlbedo5;
+uniform sampler2D layerAlbedo6;
+uniform sampler2D layerAlbedo7;
+uniform sampler2D layerNormal0;    // normal maps, used only while useNormals is set (at most 4 layers)
+uniform sampler2D layerNormal1;
+uniform sampler2D layerNormal2;
+uniform sampler2D layerNormal3;
+uniform vec4 layerTint[8];
+uniform vec4 layerParams[8];       // x: 1 / tiling, y: triplanar, z: has a normal map
+uniform int layerCount;
+uniform int useNormals;
+uniform float terrainBlend;        // height-blend sharpness, 0 for linear blending
+uniform vec2 terrainCell;
+uniform vec2 terrainSamples;
+uniform vec2 terrainSplatScale;    // splat texels per sample, minus the end
+uniform vec2 terrainSplatSize;
+uniform vec3 terrainBaseColor;     // the color with no layers
+
+out vec4 finalColor;
+
+float heightAt(vec2 s)
+{
+    return texture(terrainHeight, (s + 0.5) / terrainSamples).r;
+}
+
+vec3 sampleLayer(sampler2D tex, int i, vec3 p, vec3 n)
+{
+    vec4 prm = layerParams[i];
+    if (prm.y > 0.5)
+    {
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= (w.x + w.y + w.z);
+        return texture(tex, p.zy * prm.x).rgb * w.x + texture(tex, p.xz * prm.x).rgb * w.y + texture(tex, p.xy * prm.x).rgb * w.z;
+    }
+    return texture(tex, p.xz * prm.x).rgb;
+}
+
+vec3 sampleNormal(sampler2D tex, int i, vec3 p)
+{
+    if (layerParams[i].z < 0.5) return vec3(0.0, 0.0, 1.0);
+    return texture(tex, p.xz * layerParams[i].x).xyz * 2.0 - 1.0;
+}
+
+void main()
+{
+    float hl = heightAt(fragSample - vec2(1.0, 0.0));
+    float hr = heightAt(fragSample + vec2(1.0, 0.0));
+    float hd = heightAt(fragSample - vec2(0.0, 1.0));
+    float hu = heightAt(fragSample + vec2(0.0, 1.0));
+    vec3 n = normalize(vec3((hl - hr) / (2.0 * terrainCell.x), 1.0, (hd - hu) / (2.0 * terrainCell.y)));
+
+    vec3 albedo = terrainBaseColor;
+    if (layerCount > 0)
+    {
+        vec2 splatUv = (fragSample * terrainSplatScale + 0.5) / terrainSplatSize;
+        vec4 w0 = texture(terrainSplat0, splatUv);
+        vec4 w1 = layerCount > 4 ? texture(terrainSplat1, splatUv) : vec4(0.0);
+        float w[8] = float[8](w0.x, w0.y, w0.z, w0.w, w1.x, w1.y, w1.z, w1.w);
+        vec3 c[8];
+        c[0] = sampleLayer(layerAlbedo0, 0, fragPosition, n);
+        c[1] = layerCount > 1 ? sampleLayer(layerAlbedo1, 1, fragPosition, n) : vec3(0.0);
+        c[2] = layerCount > 2 ? sampleLayer(layerAlbedo2, 2, fragPosition, n) : vec3(0.0);
+        c[3] = layerCount > 3 ? sampleLayer(layerAlbedo3, 3, fragPosition, n) : vec3(0.0);
+        c[4] = layerCount > 4 ? sampleLayer(layerAlbedo4, 4, fragPosition, n) : vec3(0.0);
+        c[5] = layerCount > 5 ? sampleLayer(layerAlbedo5, 5, fragPosition, n) : vec3(0.0);
+        c[6] = layerCount > 6 ? sampleLayer(layerAlbedo6, 6, fragPosition, n) : vec3(0.0);
+        c[7] = layerCount > 7 ? sampleLayer(layerAlbedo7, 7, fragPosition, n) : vec3(0.0);
+
+        float total = 0.0;
+        for (int i = 0; i < 8; i++)
+        {
+            if (i >= layerCount) w[i] = 0.0;
+            total += w[i];
+        }
+        if (total <= 0.0) { w[0] = 1.0; total = 1.0; }
+        if (terrainBlend > 0.0)
+        {
+            // Height blend: each layer's brightness raises it, and only the layers near the top show.
+            float top = 0.0;
+            float score[8];
+            for (int i = 0; i < 8; i++)
+            {
+                score[i] = w[i] > 0.0 ? w[i] / total + dot(c[i], vec3(0.299, 0.587, 0.114)) * terrainBlend : -1.0;
+                top = max(top, score[i]);
+            }
+            total = 0.0;
+            for (int i = 0; i < 8; i++)
+            {
+                w[i] = max(score[i] - top + terrainBlend, 0.0);
+                total += w[i];
+            }
+            total = max(total, 1e-5);
+        }
+        albedo = vec3(0.0);
+        for (int i = 0; i < 8; i++) albedo += c[i] * layerTint[i].rgb * (w[i] / total);
+
+        if (useNormals != 0)
+        {
+            vec3 t = sampleNormal(layerNormal0, 0, fragPosition) * w[0]
+                   + (layerCount > 1 ? sampleNormal(layerNormal1, 1, fragPosition) * w[1] : vec3(0.0))
+                   + (layerCount > 2 ? sampleNormal(layerNormal2, 2, fragPosition) * w[2] : vec3(0.0))
+                   + (layerCount > 3 ? sampleNormal(layerNormal3, 3, fragPosition) * w[3] : vec3(0.0));
+            t = normalize(t / total + vec3(0.0, 0.0, 1e-4));
+            vec3 tangent = normalize(vec3(1.0, 0.0, 0.0) - n * n.x);
+            vec3 bitangent = normalize(vec3(0.0, 0.0, 1.0) - n * n.z);
+            n = normalize(tangent * t.x + bitangent * t.y + n * t.z);
+        }
+    }
+
+    vec3 color = yetiLight(albedo, fragPosition, yetiFacingNormal(n));
+    finalColor = vec4(yetiFog(color, fragPosition), 1.0);
+}

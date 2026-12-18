@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entities": [
+    {
+      "id": 1,
+      "parent": 0,
+      "components": {
+        "Yeti.Graphics.Animator": { "Animations": "robot.glb", "Clip": null, "Time": 0, "Speed": 1, "Loop": true, "Playing": true, "Finished": false, "CrossFade": 0.2 },
+        "Yeti.Graphics.ModelRenderer": { "Model": "robot.glb", "Tint": "#96CDFFFF", "CastShadows": true, "ReceiveShadows": true, "Shader": null, "Uniforms": { "Uniform0": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform1": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform2": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null }, "Uniform3": { "Name": null, "Kind": "None", "Value": [0, 0, 0, 0], "Texture": null } }, "AlphaCutoff": 0, "TwoSided": false },
+        "Yeti.Name": { "Value": "R-7" },
+        "Yeti.Physics3D.Collider3D": { "Shape": "Capsule", "Size": [0.7, 1.8, 0.7], "Radius": 0.35, "Height": 1.8, "Mesh": null, "Offset": [0, 0.9, 0], "Rotation": [0, 0, 0, 1], "Density": 1, "Friction": 0.6, "Restitution": 0, "IsTrigger": false, "Category": 2, "Mask": 4294967295, "Group": 0 },
+        "Yeti.Physics3D.RigidBody3D": { "Type": "Static", "GravityScale": 1, "LockRotation": "None", "LinearDamping": 0, "AngularDamping": 0, "Bullet": false },
+        "Yeti.Transforms.Transform3D": { "Position": [0, 0, 0], "Rotation": [0, 0, 0, 1], "Scale": [0.5, 0.5, 0.5] },
+        "forest.npc": { "Dialogue": "npc.dialogue.data.json" },
+        "yeti.animation-graph-player": { "Graph": "robot.animgraph.data.json" },
+        "yeti.animation-parameters": {},
+        "yeti.interactable": { "Prompt": "prompt.talk", "Radius": 2.8, "Priority": 1, "Enabled": true, "Offset": [0, 2.6, 0] }
+      }
+    }
+  ]
+}

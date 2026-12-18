@@ -31,6 +31,12 @@ public struct Text2D : IComponent
     /// </summary>
     public Vector2 Pivot;
 
+    /// <summary>
+    /// Parse inline markup in <see cref="Text"/> (colors, bold, italic, sizes, icons; see <see cref="RichText"/>).
+    /// Off by default: the text draws as written. <c>&lt;size=N&gt;</c> is in world units, like <see cref="Size"/>.
+    /// </summary>
+    public bool Markup;
+
     /// <summary>Creates white, top-left anchored text in the default font.</summary>
     public Text2D(string text, float size = 20f)
     {
@@ -169,15 +175,21 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
         public float Size;
         public float Spacing;
         public RlColor Color;
+        public bool Markup;
+        public Font Handle;
+        public Color BaseColor;
+        public float UnitScale;
     }
 
     private Fonts _fonts = null!;
+    private RichText _rich = null!;
     private Query<RenderMatrix, Text2D> _plain = null!;
     private Query<RenderMatrix, Text2D, DrawOrder> _ordered = null!;
 
     public override void Attach(App app)
     {
         _fonts = app.Resources.Get<Fonts>();
+        _rich = app.Resources.TryGet<RichText>(out var rich) ? rich : new RichText(_fonts, app.Resources.Get<Textures>());
         _plain = app.World.Query<RenderMatrix, Text2D>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, Text2D, DrawOrder>();
     }
@@ -207,8 +219,10 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
         if (!(size > 0)) return;
         var font = _fonts.Native(text.Font);
         var spacing = Fonts.Spacing(text.Font, size);
-        var extent = Raylib.MeasureTextEx(font, text.Text, size, spacing);
         var scale = size / text.Size;
+        var extent = text.Markup
+            ? RichLayout.Measure(_rich, _rich.Metrics(), text.Text, text.Font, size, scale, float.PositiveInfinity)
+            : Raylib.MeasureTextEx(font, text.Text, size, spacing);
         RenderMath.Bounds(m, extent / scale, text.Pivot, out var min, out var max);
 
         var payload = AddPayload(new Item
@@ -221,6 +235,10 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
             Size = size,
             Spacing = spacing,
             Color = text.Color.ToRaylib(),
+            Markup = text.Markup,
+            Handle = text.Font,
+            BaseColor = text.Color,
+            UnitScale = scale,
         });
         queue.Add(Id, payload, order, (uint)text.Font.Id, min, max);
     }
@@ -230,7 +248,16 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
         foreach (ref readonly var item in run)
         {
             ref readonly var t = ref Payload(item.Payload);
-            Raylib.DrawTextPro(t.Font, t.Text, t.Position, t.Origin, t.RotationDegrees, t.Size, t.Spacing, t.Color);
+            if (!t.Markup)
+            {
+                Raylib.DrawTextPro(t.Font, t.Text, t.Position, t.Origin, t.RotationDegrees, t.Size, t.Spacing, t.Color);
+                continue;
+            }
+            Rlgl.PushMatrix(); // as DrawTextPro does: translate, rotate, then draw at -origin
+            Rlgl.Translatef(t.Position.X, t.Position.Y, 0);
+            Rlgl.Rotatef(t.RotationDegrees, 0, 0, 1);
+            _rich.Draw(t.Text, t.Handle, t.Size, t.UnitScale, t.BaseColor, -t.Origin, float.PositiveInfinity, 0, 0f, 1f, null);
+            Rlgl.PopMatrix();
         }
     }
 }

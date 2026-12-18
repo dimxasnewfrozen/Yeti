@@ -18,16 +18,26 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [ECS basics](ecs-basics.md) | World, entities, components, systems, queries, phases, the fixed timestep, resources and plugins |
 | [Scripts and data assets](scripts-and-data-assets.md) | Per-entity C# scripts and typed data files, and when to use them |
 | [Scenes and prefabs](scenes-and-prefabs.md) | Scene files, authored vs runtime entities, linked scenes, Make Local, safe renames |
-| [The editor](editor.md) | Shortcuts, Play/Stop, keeping play-mode changes, Ctrl+R reload (with undo and selection), close prompts, extending the editor |
+| [The editor](editor.md) | Shortcuts, Play/Stop, keeping play-mode changes, Ctrl+R reload (with undo and selection), close prompts, the profiler, extending the editor |
 
 ## Features
 
 | Guide | What you'll learn |
 |---|---|
-| [Rendering and shadows](rendering-and-shadows.md) | Lights, the four kinds of shadow, cascades and their debug view, budgets and limits, instancing, custom surface shaders and the includes, render targets, post-processing, lit particles |
+| [Rendering and shadows](rendering-and-shadows.md) | Lights, the four kinds of shadow, cascades and their debug view, budgets and limits, instancing, custom surface shaders and the includes, render targets, post-processing, lit particles, mesh particles, trails, the camera-occluder fade |
+| [Large scenes](large-scenes.md) | Level of detail with crossfades, billboard impostors, alpha-cutout materials, scatter sets of thousands of instances, the scatter brush, streamed scatter colliders and navigation |
 | [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, animation graphs (state machines, blend trees, layers), parameters from shared code, IK and foot placement, sprite animation and frame events |
+| [Cameras](cameras.md) | Camera rigs (third person and top-down presets, springs, look-ahead, dead zone), collision through a physics sphere cast, occluders that fade or get cut away, trauma camera shake |
+| [Audio](audio.md) | Ambience zones with priorities, crossfades and seeded one-shot sprinkles, reverb areas, surface materials on colliders and terrain layers for footsteps |
 | [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs, character controllers (slopes, steps, platforms, jump assist, prediction) |
 | [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
+| [AI](ai.md) | Behaviour trees and utility brains as hot-reloaded data assets, typed blackboards, perception (sight, hearing, memory), MoveTo through navigation, writing your own actions, the Behaviour Tree editor and live debugging |
+| [Terrain](terrain.md) | Heightfield terrains: the data asset, height and raycast queries, splat layers, chunked LOD rendering with shadows, collision, navmesh bakes, brushes in code and the editor's sculpt and paint tools |
+| [Sky and atmosphere](sky-and-atmosphere.md) | Procedural, panorama and cubemap skies, fog and hemispheric ambient from the sky, time of day driven by a data asset, SSAO, projected decals |
+| [World streaming and scale](world-streaming.md) | Streaming grid cells of scenes around the player (budgets, events, servers), per-layer cull distances, float precision and why there's no origin shift |
+| [Game UI](ui.md) | Canvases, layout and widgets; world-space nameplates and health bars, floating damage numbers, rich text with icons and links, inventory slot grids with mouse and gamepad drag and drop, tooltips |
+| [Localization](localization.md) | String tables per locale, fallbacks, placeholders and plurals, hot reload, UI text that follows the locale, fonts with exactly the glyphs a language needs, what's out of scope (right-to-left) |
+| [Dialogue](dialogue.md) | Branching conversations as data assets: lines, choices, branches and events; a safe expression language; variables saved with the game; the runner and its events; the dialogue box and speech bubbles; localized lines; the Dialogue panel with validation and preview; running dialogue on a server |
 
 ## Going further
 

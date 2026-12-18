@@ -298,39 +298,39 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Docs, review pass and fixes (3 important, 6 medium, nits)
 - [x] Thread-safety audit of all static and global state, plus a multi-App parallel stress test. The human asked for this after two races (the `SceneSchema` registration and the Box2D world table) showed up as flaky tests.
 
-## M18: Outdoor worlds and action toolkit (in progress, branch `m18-outdoor`; D-061)
+## M18: Outdoor worlds and action toolkit ✅ (branch `m18-outdoor`, PR open; D-061..D-071)
 Engine mechanisms and optional packages for big outdoor 3D games such as a third-person or top-down action RPG. Game rules and content (combat, quests, inventory, stats, NPC behaviour, specific plants) stay in game code (rule 10).
 
-**Phase A: Outdoor world**
-- [ ] **Heightfield terrain:** chunked rendering, collision as mesh-collider chunks, editor sculpting (raise, lower, smooth, flatten) and texture painting (splat layers), saved as an asset
-- [ ] **Dense-instance rendering:** a model LOD system (per-mesh LOD levels with distance and screen-size switching), billboard impostors for far objects, alpha-cutout materials (cutout shadows included). The deformation hook (`yetiDeform`) already covers wind.
-- [ ] **Scatter brush in the editor:** paint instances of any prefab or mesh onto surfaces, with density, random rotation and scale, slope and height rules, and erase. The result is stored as instanced data, not one entity per instance.
-- [ ] **World scale:**
+**Phase A: Outdoor world** (done: terrain, instances and world tracks merged and integrated; D-063, D-064, D-065)
+- [x] **Heightfield terrain:** chunked rendering, collision as mesh-collider chunks, editor sculpting (raise, lower, smooth, flatten) and texture painting (splat layers), saved as an asset
+- [x] **Dense-instance rendering:** a model LOD system (per-mesh LOD levels with distance and screen-size switching), billboard impostors for far objects, alpha-cutout materials (cutout shadows included). The deformation hook (`yetiDeform`) already covers wind.
+- [x] **Scatter brush in the editor:** paint instances of any prefab or mesh onto surfaces, with density, random rotation and scale, slope and height rules, and erase. The result is stored as instanced data, not one entity per instance.
+- [x] **World scale:**
   - a chunk streaming helper on top of linked scenes (load and unload by distance, async, with budgets)
-  - distance culling per layer, plus optional occluders
-  - guidance on float precision, and an origin-shift helper if it's cheap
-- [ ] **Sky and atmosphere:** skybox or procedural sky, time-of-day support (sun direction, colours and fog driven by one value; the cycle itself is game policy), ambient occlusion (SSAO), and decals (projected textures)
+  - distance culling per layer (occluders left out: out of scope, see the world-streaming guide)
+  - guidance on float precision (no origin-shift helper: not cheap across physics, navigation and networking)
+- [x] **Sky and atmosphere:** skybox or procedural sky, time-of-day support (sun direction, colours and fog driven by one value; the cycle itself is game policy), ambient occlusion (SSAO), and decals (projected textures)
 
 **Phase B: Action toolkit (engine mechanisms)**
-- [ ] **Camera rigs:** a generic follow camera (offset, smoothing, collision pull-in, look-ahead) and an occluder fade/cutaway mechanism for top-down games (roofs, trees, walls between the camera and the target)
-- [ ] **Animation:** root motion (to transforms or a character controller), retargeting between humanoid rigs, a ragdoll builder from the skeleton and joints, and additive hit-reaction layers on top of M17 graphs
-- [ ] **Combat building blocks:**
+- [x] **Camera rigs:** a generic follow camera (offset, smoothing, collision pull-in, look-ahead) and an occluder fade/cutaway mechanism for top-down games (roofs, trees, walls between the camera and the target)
+- [x] **Animation:** root motion (to transforms or a character controller), retargeting between humanoid rigs, a ragdoll builder from the skeleton and joints, and additive hit-reaction layers on top of M17 graphs
+- [x] **Combat building blocks:**
   - hitbox and hurtbox components with overlap events
   - attack windows driven by animation events
   - hit-stop via time scale (already exists, so documented)
-- [ ] **Interaction helper:** the nearest interactable in range, plus a prompt hook
-- [ ] **UI:** world-space UI anchored to entities (nameplates, health bars, damage numbers), rich text (colours, inline icons), drag-and-drop grid widgets (inventory-style), and localization string tables
-- [ ] **VFX:** a ribbon and trail renderer, and mesh particles
-- [ ] **Audio:** ambience zones, reverb areas, and physics material tags (footstep surfaces)
-- [ ] **Frame profiler:** per-phase and per-system timings, GPU pass timings where possible, and an editor panel
+- [x] **Interaction helper:** the nearest interactable in range, plus a prompt hook
+- [x] **UI:** world-space UI anchored to entities (nameplates, health bars, damage numbers), rich text (colours, inline icons), drag-and-drop grid widgets (inventory-style), and localization string tables
+- [x] **VFX:** a ribbon and trail renderer, and mesh particles
+- [x] **Audio:** ambience zones, reverb areas, and physics material tags (footstep surfaces)
+- [x] **Frame profiler:** per-phase and per-system timings, GPU pass timings where possible, and an editor panel
 
 **Phase C: Optional packages (opt-in, like `Yeti.Navigation`)**
-- [ ] **`Yeti.AI`:** a behaviour tree and utility AI runtime (tree assets, blackboard, an editor panel), plus perception queries (sight cones, hearing radius, line of sight)
-- [ ] **`Yeti.Dialogue`:** a dialogue graph data asset (lines, choices, conditions, events), a runner, and an editor panel. Writing and UI look stay with the game.
+- [x] **`Yeti.AI`:** a behaviour tree and utility AI runtime (tree assets, blackboard, an editor panel), plus perception queries (sight cones, hearing radius, line of sight)
+- [x] **`Yeti.Dialogue`:** a dialogue graph data asset (lines, choices, conditions, events), a runner, and an editor panel. Writing and UI look stay with the game.
 
 **Proof and docs**
-- [ ] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
-- [ ] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
+- [x] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
+- [x] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.

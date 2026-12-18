@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Dialogue.Client</PackageId>
+    <Description>Yeti dialogue presentation helpers for clients: a default dialogue box (speaker, rich text with a typewriter effect, choices as buttons, mouse, keys and gamepad) and world-space speech bubbles for barks, on Yeti's game UI. Optional and replaceable.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Dialogue/Yeti.Dialogue.csproj" />
+    <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Dialogue.Tests" />
+  </ItemGroup>
+</Project>

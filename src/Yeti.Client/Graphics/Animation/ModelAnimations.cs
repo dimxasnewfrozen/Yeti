@@ -1,3 +1,4 @@
+using Yeti.Animation;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using Yeti.Assets;
@@ -107,6 +108,28 @@ internal sealed unsafe class AnimationClipsAsset
         if (Managed == null || clip >= Managed.Length || Managed[clip] is not { Length: > 0 } frames) return false;
         SkinningMath.Keyframes(frame, frames.Length, out var a, out var b, out var w);
         SkinningMath.Lerp(frames[a], frames[b], w, pose);
+        return true;
+    }
+
+    /// <summary>
+    /// One bone of clip <paramref name="clip"/> at <paramref name="seconds"/> (model space), for a skeleton of
+    /// <paramref name="bones"/> bones; false when the clip doesn't fit it.
+    /// </summary>
+    public bool SampleBone(int clip, int bone, float seconds, int bones, out BonePose pose)
+    {
+        pose = default;
+        if ((uint)clip >= (uint)Count || clip >= BoneCounts.Length || BoneCounts[clip] != bones || (uint)bone >= (uint)bones) return false;
+        if (Clips != null)
+        {
+            ref readonly var native = ref Clips[clip];
+            if (native.KeyFrameCount <= 0 || native.KeyframePoses == null) return false;
+            SkinningMath.Keyframes(seconds * FramesPerSecond, native.KeyFrameCount, out var first, out var second, out var t);
+            pose = SkinningMath.Lerp(((BonePose*)native.KeyframePoses[first])[bone], ((BonePose*)native.KeyframePoses[second])[bone], t);
+            return true;
+        }
+        if (Managed == null || clip >= Managed.Length || Managed[clip] is not { Length: > 0 } frames) return false;
+        SkinningMath.Keyframes(seconds * FramesPerSecond, frames.Length, out var a, out var b, out var w);
+        pose = SkinningMath.Lerp(frames[a][bone], frames[b][bone], w);
         return true;
     }
 

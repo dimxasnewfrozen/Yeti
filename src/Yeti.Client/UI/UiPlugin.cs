@@ -9,7 +9,8 @@ namespace Yeti.UI;
 /// </summary>
 /// <remarks>
 /// <para>Adds the resources <see cref="UiEvents"/>, <see cref="UiFocus"/>, <see cref="UiTheme"/>,
-/// <see cref="UiOnScreenKeyboard"/> and <see cref="ScreenFade"/>, and the input actions <see cref="Navigate"/> (Vector2: arrows, WASD, left stick; the d-pad
+/// <see cref="UiOnScreenKeyboard"/>, <see cref="ScreenFade"/>, <see cref="UiWorldSpace"/>, <see cref="UiSlotGrids"/> and
+/// <see cref="FloatingText"/>, and the input actions <see cref="Navigate"/> (Vector2: arrows, WASD, left stick; the d-pad
 /// is read directly), <see cref="Submit"/> (Enter, Space, gamepad A) and <see cref="Cancel"/> (Escape, gamepad B),
 /// and for the <see cref="UiOnScreenKeyboard"/> <see cref="KeyboardDelete"/> (gamepad X), <see cref="KeyboardShift"/>
 /// (gamepad Y) and <see cref="KeyboardDone"/> (gamepad Start), unless the game defined actions with those names first.
@@ -23,8 +24,11 @@ namespace Yeti.UI;
 /// <c>InputDevices.MouseCapturedByUI</c> while the pointer is over a blocking element (or drags a widget) and
 /// <c>KeyboardCapturedByUI</c> while a text field is being edited, before actions are evaluated.</item>
 /// <item><see cref="Phase.PreUpdate"/>: clicks, drags, navigation and text editing fill <see cref="UiEvents"/>.</item>
-/// <item><see cref="Phase.PostUpdate"/> (last): layout writes <see cref="UiComputedRect"/>.</item>
-/// <item><see cref="Phase.RenderUI"/>: canvases draw after <c>Draw.Screen</c>'s replay, sorted by
+/// <item><see cref="Phase.PostUpdate"/>: <see cref="FloatingText"/> entries age (late); then, last, the layout resolves
+/// <see cref="UiText.Key"/>s through the <c>Localizer</c> (when <c>LocalizationPlugin</c> is added), projects
+/// <see cref="UiWorldAnchor"/>s and writes <see cref="UiComputedRect"/>.</item>
+/// <item><see cref="Phase.RenderUI"/>: canvases (with <see cref="FloatingText"/> among them, at its
+/// <see cref="FloatingText.CanvasOrder"/>) draw after <c>Draw.Screen</c>'s replay, sorted by
 /// <see cref="UiCanvas.SortOrder"/> then hierarchy order (parents before children), then the focus outline, then the
 /// <see cref="ScreenFade"/>. Editor overlays draw above all of it.</item>
 /// </list>
@@ -61,6 +65,11 @@ public sealed class UiPlugin : IPlugin
         var theme = app.Resources.Insert(new UiTheme());
         var fade = app.Resources.Insert(new ScreenFade());
         var keyboard = app.Resources.Insert(new UiOnScreenKeyboard());
+        var worldSpace = app.Resources.Insert(new UiWorldSpace());
+        var grids = app.Resources.Insert(new UiSlotGrids());
+        var floating = app.Resources.Insert(new FloatingText());
+        var links = new UiLinkHits();
+        var tooltip = new UiTooltipState();
         const string fix = "They come from Core's InputPlugin: keep DefaultPlugins.Input in AppConfig.DefaultPlugins (or add your own "
             + "InputPlugin through AppConfig.EarlyPlugins), or leave game UI out by clearing ClientFeatures.UI in WindowConfig.Features.";
         var devices = app.Resources.Require<InputDevices>("UiPlugin (ClientFeatures.UI)", fix);
@@ -84,18 +93,24 @@ public sealed class UiPlugin : IPlugin
             done = actions.Button(KeyboardDone).Bind(GamepadButton.MiddleRight);
         var ui = new UiActions(navigate, submit, cancel, delete, shift, done);
 
-        app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices, keyboard, ui), SystemOrder.Late); // after the backend's poll
-        app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, ui, keyboard));
+        app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices, keyboard, ui, links), SystemOrder.Late); // after the backend's poll
+        app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, ui, keyboard, grids, links, tooltip, theme));
         // D-027: the scene manager's transition fade drives the screen fade (drawn above game UI, below the editor).
         if (app.Resources.TryGet<Yeti.Scenes.SceneManager>(out var scenes))
             app.AddSystem(Phase.PostUpdate, new SceneFadeSystem(scenes, fade), SystemOrder.Late);
+        app.AddSystem(Phase.PostUpdate, new FloatingTextUpdateSystem(floating), SystemOrder.Late);
         app.OnStartup(a =>
         {
             var window = a.Resources.Get<Window>();
             var fonts = a.Resources.Get<Fonts>();
-            a.AddSystem(Phase.PostUpdate, new UiLayoutSystem(frame, window, new FontTextMeasure(fonts)), SystemOrder.Final);
+            var textures = a.Resources.Get<Textures>();
+            var rich = a.Resources.TryGet<RichText>(out var r) ? r : new RichText(fonts, textures);
+            a.Resources.TryGet<Cameras>(out var cameras);
+            a.Resources.TryGet<Yeti.Localization.Localizer>(out var localizer); // optional: LocalizationPlugin
+            a.AddSystem(Phase.PostUpdate, new UiLayoutSystem(frame, window, new FontTextMeasure(fonts, rich), cameras, worldSpace, localizer), SystemOrder.Final);
+            var floatingRenderer = cameras != null ? new FloatingTextRenderer(floating, cameras, fonts, rich, window) : null;
             a.AddSystem(Phase.RenderUI, new UiRenderSystem(frame, focus, theme, fade, capture, devices,
-                a.Resources.Get<Textures>(), fonts, window, keyboard), SystemOrder.Final);
+                textures, fonts, window, keyboard, rich, grids, links, tooltip, floatingRenderer), SystemOrder.Final);
         });
     }
 }

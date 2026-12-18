@@ -10,6 +10,8 @@ internal struct Particle
     public float Age, Life, Size, Rotation, Spin;
     /// <summary>The sprite-sheet frame it started on.</summary>
     public int Frame;
+    /// <summary>Mesh particles: the unit axis it spins around.</summary>
+    public Vector3 Axis;
 }
 
 /// <summary>
@@ -488,6 +490,8 @@ public sealed class Particles
         }
 
         var frames = Math.Max(1, config.SheetColumns) * Math.Max(1, config.SheetRows);
+        // Mesh particles spin around their own random axis (drawn after the shared draws, so billboards keep their sequence).
+        var meshAxis = is3D && config.Mesh.IsValid;
         pool.Items[pool.Count++] = new Particle
         {
             Position = position,
@@ -497,6 +501,7 @@ public sealed class Particles
             Rotation = pool.Range(config.Rotation) * (MathF.PI / 180f),
             Spin = pool.Range(config.AngularVelocity) * (MathF.PI / 180f),
             Frame = config.RandomFrame ? Math.Min((int)(pool.Next() * frames), frames - 1) : 0,
+            Axis = meshAxis ? RandomDirection(pool, true) : Vector3.UnitY,
         };
     }
 

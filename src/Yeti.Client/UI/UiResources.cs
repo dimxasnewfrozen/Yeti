@@ -13,6 +13,9 @@ public readonly record struct UiValueChanged(Entity Entity, float Value)
 /// <summary>Enter was pressed in a text field; <see cref="Text"/> is its text at that moment.</summary>
 public readonly record struct UiSubmitted(Entity Entity, string Text);
 
+/// <summary>A link in UI text with <see cref="UiText.Markup"/> was clicked; <see cref="Id"/> is its <c>&lt;link=id&gt;</c>.</summary>
+public readonly record struct UiLinkClicked(Entity Entity, string Id);
+
 /// <summary>
 /// What the game UI reported this frame. A resource added by <see cref="UiPlugin"/>, filled in
 /// <see cref="Phase.PreUpdate"/> and valid until the next frame's, so read it in <see cref="Phase.Update"/>.
@@ -23,7 +26,8 @@ public sealed class UiEvents
     private UiClicked[] _clicked = new UiClicked[8];
     private UiValueChanged[] _changed = new UiValueChanged[8];
     private UiSubmitted[] _submitted = new UiSubmitted[4];
-    private int _clickedCount, _changedCount, _submittedCount;
+    private UiLinkClicked[] _links = new UiLinkClicked[2];
+    private int _clickedCount, _changedCount, _submittedCount, _linkCount;
 
     /// <summary>Buttons clicked this frame.</summary>
     public ReadOnlySpan<UiClicked> Clicked => _clicked.AsSpan(0, _clickedCount);
@@ -33,6 +37,17 @@ public sealed class UiEvents
 
     /// <summary>Text fields submitted with Enter this frame.</summary>
     public ReadOnlySpan<UiSubmitted> Submitted => _submitted.AsSpan(0, _submittedCount);
+
+    /// <summary>Links clicked this frame (in <see cref="UiText"/> with <see cref="UiText.Markup"/>).</summary>
+    public ReadOnlySpan<UiLinkClicked> LinkClicked => _links.AsSpan(0, _linkCount);
+
+    /// <summary>Whether a link with <paramref name="id"/> was clicked this frame.</summary>
+    public bool WasLinkClicked(string id)
+    {
+        foreach (var e in LinkClicked)
+            if (e.Id == id) return true;
+        return false;
+    }
 
     /// <summary>Whether <c>ui.cancel</c> (Escape, gamepad B) was pressed this frame while no text field was being edited.</summary>
     public bool Cancel { get; private set; }
@@ -68,12 +83,15 @@ public sealed class UiEvents
         _clickedCount = _changedCount = 0;
         Array.Clear(_submitted, 0, _submittedCount); // drop string references
         _submittedCount = 0;
+        Array.Clear(_links, 0, _linkCount);
+        _linkCount = 0;
         Cancel = false;
     }
 
     internal void AddClicked(Entity e) => Push(ref _clicked, ref _clickedCount, new UiClicked(e));
     internal void AddChanged(Entity e, float v) => Push(ref _changed, ref _changedCount, new UiValueChanged(e, v));
     internal void AddSubmitted(Entity e, string text) => Push(ref _submitted, ref _submittedCount, new UiSubmitted(e, text));
+    internal void AddLinkClicked(Entity e, string id) => Push(ref _links, ref _linkCount, new UiLinkClicked(e, id));
     internal void SetCancel() => Cancel = true;
 
     private static void Push<T>(ref T[] items, ref int count, T item)
@@ -171,6 +189,24 @@ public sealed class UiTheme
 
     /// <summary>Text size in layout units for text fields without a <see cref="UiText"/>.</summary>
     public float TextSize { get; set; } = 22f;
+
+    /// <summary>Tooltip background.</summary>
+    public Color TooltipBackground { get; set; } = new(20, 22, 28, 240);
+
+    /// <summary>Tooltip border.</summary>
+    public Color TooltipBorder { get; set; } = new(110, 118, 135);
+
+    /// <summary>Tooltip text color.</summary>
+    public Color TooltipText { get; set; } = Color.OffWhite;
+
+    /// <summary>Tooltip text size, in the hovered element's layout units. Defaults to 18.</summary>
+    public float TooltipTextSize { get; set; } = 18f;
+
+    /// <summary>Tooltips wrap at this width, in layout units. Defaults to 320.</summary>
+    public float TooltipMaxWidth { get; set; } = 320f;
+
+    /// <summary>Seconds of hover (or focus) before a tooltip shows. Defaults to 0.4.</summary>
+    public float TooltipDelay { get; set; } = 0.4f;
 }
 
 /// <summary>

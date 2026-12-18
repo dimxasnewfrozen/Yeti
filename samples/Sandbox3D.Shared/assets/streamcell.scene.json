@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entities": [
+    {"id": 1, "parent": 0, "components": {"Yeti.Name": {"Value": "Tile"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cube?size=1", "Material": {"Albedo": "#5E7A4CFF"}}, "Yeti.Physics3D.Collider3D": {"Shape": "Box", "Size": [15.8, 1, 15.8]}, "Yeti.Physics3D.RigidBody3D": {"Type": "Static"}, "Yeti.Transforms.Transform3D": {"Position": [8, -0.51, 8], "Scale": [15.8, 1, 15.8]}}, "tags": ["HasVisuals"]},
+    {"id": 2, "parent": 0, "components": {"Yeti.Name": {"Value": "Trunk"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cube?size=1", "Material": {"Albedo": "#6B4A2EFF"}}, "Yeti.Physics3D.Collider3D": {"Shape": "Box", "Size": [0.5, 3.2, 0.5]}, "Yeti.Physics3D.RigidBody3D": {"Type": "Static"}, "Yeti.Transforms.Transform3D": {"Position": [3.5, 1.6, 4], "Scale": [0.5, 3.2, 0.5]}}, "tags": ["HasVisuals"]},
+    {"id": 3, "parent": 0, "components": {"Yeti.Name": {"Value": "Canopy"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=1.3&rings=12&slices=12", "Material": {"Albedo": "#3F7F3AFF"}}, "Yeti.Transforms.Transform3D": {"Position": [3.5, 3.8000000000000003, 4]}}, "tags": ["HasVisuals"]},
+    {"id": 4, "parent": 0, "components": {"Yeti.Name": {"Value": "Trunk"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cube?size=1", "Material": {"Albedo": "#6B4A2EFF"}}, "Yeti.Physics3D.Collider3D": {"Shape": "Box", "Size": [0.5, 4.0, 0.5]}, "Yeti.Physics3D.RigidBody3D": {"Type": "Static"}, "Yeti.Transforms.Transform3D": {"Position": [11, 2.0, 6.5], "Scale": [0.5, 4.0, 0.5]}}, "tags": ["HasVisuals"]},
+    {"id": 5, "parent": 0, "components": {"Yeti.Name": {"Value": "Canopy"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=1.3&rings=12&slices=12", "Material": {"Albedo": "#3F7F3AFF"}}, "Yeti.Transforms.Transform3D": {"Position": [11, 4.6, 6.5]}}, "tags": ["HasVisuals"]},
+    {"id": 6, "parent": 0, "components": {"Yeti.Name": {"Value": "Trunk"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/cube?size=1", "Material": {"Albedo": "#6B4A2EFF"}}, "Yeti.Physics3D.Collider3D": {"Shape": "Box", "Size": [0.5, 2.6, 0.5]}, "Yeti.Physics3D.RigidBody3D": {"Type": "Static"}, "Yeti.Transforms.Transform3D": {"Position": [6.5, 1.3, 12], "Scale": [0.5, 2.6, 0.5]}}, "tags": ["HasVisuals"]},
+    {"id": 7, "parent": 0, "components": {"Yeti.Name": {"Value": "Canopy"}, "Yeti.Graphics.MeshRenderer": {"Mesh": "yeti:mesh/sphere?radius=1.3&rings=12&slices=12", "Material": {"Albedo": "#3F7F3AFF"}}, "Yeti.Transforms.Transform3D": {"Position": [6.5, 3.2, 12]}}, "tags": ["HasVisuals"]}
+  ]
+}

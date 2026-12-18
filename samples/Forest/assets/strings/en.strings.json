@@ -1,0 +1,49 @@
+{
+  "locale": "en",
+  "strings": {
+    "speaker": { "npc": "R-7", "player": "You" },
+    "npc": {
+      "hello": "Beep! A visitor. I'm <b>R-7</b>, keeper of this clearing.",
+      "problem": "I lost my <color=gold>golden gear</color> <icon=gear> in the forest, past the dirt path to the north-east. Could you find it?",
+      "ask": { "accept": "Sure, I'll look for it.", "danger": "Is it dangerous out there?", "later": "Not now." },
+      "danger": "Rusty robots patrol the woods. They <i>hear</i> you run. Punch with the left mouse button.",
+      "thanks": "Wonderful! Follow the path. Come back when you have it.",
+      "bye": "Suit yourself. Beep.",
+      "again": "Any luck with my gear? It's <i>very</i> shiny.",
+      "turn_in": "Is that... my <color=gold>golden gear</color>?",
+      "give": { "yes": "Here you go." },
+      "reward": "Thank you, friend! Take these shiny bolts.",
+      "after": "My gears have never turned so smoothly. Beep!"
+    },
+    "prompt": { "talk": "<b>E</b>  Talk", "pickup": "<b>E</b>  Pick up" },
+    "enemy": { "name": "Rusty robot" },
+    "hud": {
+      "health": "Health",
+      "quest": {
+        "none": "Talk to <b>R-7</b> by the hut",
+        "find": "Find the <color=gold>golden gear</color> in the forest (north-east)",
+        "return": "Bring the <color=gold>golden gear</color> back to <b>R-7</b>",
+        "done": "Quest complete: R-7 is happy"
+      },
+      "time": "{0:00}:{1:00}",
+      "help": "WASD move  Shift walk  Space jump  LMB punch  E interact  C camera  I inventory  T fast time  Esc menu  L language"
+    },
+    "inventory": { "title": "<b>Inventory</b>", "empty": "Empty" },
+    "item": {
+      "golden_gear": "<b>Golden gear</b>\nR-7's lost gear. <i>Very</i> shiny.",
+      "bolts": "<b>Shiny bolts</b>\nA reward from R-7."
+    },
+    "menu": {
+      "title": "Paused",
+      "resume": "Resume",
+      "save": "Save",
+      "load": "Load",
+      "language": "Deutsch",
+      "quit": "Quit",
+      "saved": "Saved.",
+      "loaded": "Loaded.",
+      "nosave": "No save yet."
+    },
+    "toast": { "picked": "Picked up the <color=gold>golden gear</color>", "defeated": "Enemy defeated" }
+  }
+}

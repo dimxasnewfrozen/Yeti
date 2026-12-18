@@ -14,7 +14,7 @@ Both are pure C#, so they run on servers and in tests. Add the plugin in your sh
 An entity gets a body when it has a transform, a `RigidBody2D`/`RigidBody3D` and a `Collider2D`/`Collider3D`. The body is created on the next fixed step and removed when any of the three goes.
 
 - **`Type`:** `Static` (never moves), `Kinematic` (moved by your code, pushes others) or `Dynamic` (moved by physics).
-- **Colliders:** 2D has `Box`, `Circle` and `Capsule`; 3D has `Box`, `Sphere`, `Capsule`, `ConvexHull` and `Mesh`. Each has friction, restitution, density, `IsTrigger`, and a `Category`/`Mask` pair for filtering.
+- **Colliders:** 2D has `Box`, `Circle` and `Capsule`; 3D has `Box`, `Sphere`, `Capsule`, `ConvexHull` and `Mesh`. Each has friction, restitution, density, `IsTrigger`, and a `Category`/`Mask` pair for filtering. In 3D, solid colliders with the same nonzero `Group` never collide with each other (a ragdoll's limbs, a vehicle's parts).
 - **Scale is ignored.** Size the collider to match the visual.
 
 The physics step runs in `FixedUpdate` at `SystemOrder.Physics`. Systems at `BeforePhysics` run before it (apply input there); systems at the default order run after it and see that step's contacts.
@@ -81,6 +81,14 @@ if (physics.Raycast(origin, direction, 50f, uint.MaxValue, includeTriggers: true
 
 `PhysicsWorld2D.Raycast` has the same overload. A ray that starts inside a collider doesn't hit that collider.
 
+**Sphere casts (3D).** `PhysicsWorld3D.SphereCast(origin, direction, distance, radius, mask, out hit)` sweeps a sphere: a thick ray, for camera collision ([Cameras](cameras.md#collision)), projectiles with a size, or a line of sight that a crack can't sneak through.
+
+- `hit.Distance` is how far the center travelled before touching, so the sphere fits at `origin + direction * hit.Distance`.
+- `hit.Point` is the contact point.
+- Triggers are ignored, and so is anything the sphere overlaps at the start.
+
+**Surface materials (3D).** Tag colliders with a `ColliderSurface` and terrain layers with `TerrainLayer.Surface`. Then `SurfaceAt(point)` and `SurfaceOf(hit)` tell you what's underfoot: grass, rock, wood. See [Audio](audio.md#surface-materials).
+
 ## Events
 
 Contacts and triggers reach your code two ways:
@@ -130,7 +138,7 @@ Speeds, gravity and jumping stay in your code, so the feel is yours.
 
 ### Moving
 
-Put the controller on a **root** entity with a transform, without a `RigidBody` or `Collider`. The entity gets a kinematic body of the controller's shape, so raycasts, triggers, other controllers and dynamic bodies all see it. Then call `Move` once per fixed step with the motion for that step:
+Put the controller on an entity with a transform, without a `RigidBody` or `Collider`. The entity gets a kinematic body of the controller's shape, so raycasts, triggers, other controllers and dynamic bodies all see it. Then call `Move` once per fixed step with the motion for that step:
 
 ```csharp
 using System.Numerics;
@@ -171,6 +179,7 @@ app.World.CreateEntity(new Transform3D(spawn),
 app.AddSystem(Phase.FixedUpdate, new PlayerMoveSystem(app.Resources.Get<PhysicsWorld3D>(), move, jump));
 ```
 
+- **Under a parent** (a character prefab placed as a [linked instance](scenes-and-prefabs.md#linked-scenes)), the controller still moves in world space: `Move` places it through the parent chain's current transforms and writes the result back relative to the parent, and `CharacterControllerState` stays in world space. The parent's own motion isn't swept: the character just goes where the parent puts it, like a teleport, and the next move pushes it out of anything it then overlaps. So parent controllers to placement roots that don't move every step. To ride something that moves, stand on it (`RidePlatforms`). Prediction replays work the same as for a root.
 - **Call `Move` every step, even with zero motion.** That's when the controller rides its platform and refreshes its ground state.
 - **Run the system after the physics step** (the default order): platforms have already moved, so the rider keeps up with them.
 - **`Move` returns `CollisionFlags3D`**: `Sides` for a wall or a too-steep slope, `Above` for a ceiling (stop rising), `Below` for walkable ground.
@@ -254,16 +263,21 @@ Changes apply on the next move.
 
 The hero in `samples/Sandbox3D.Shared/Hero.cs` runs up a ramp and steps, jumps with `JumpAssist3D`, rides a swinging, turning platform and leaves it with its speed. It also sets its animation parameters from the controller's state. `Sandbox3D.Client --hero-platform` logs the hero's offset in the platform's frame while it rides, and the offset stays constant.
 
+## Ragdolls
+
+`Ragdolls` turns an animated character into dynamic bodies joined by swing-twist and hinge joints, and back. The bodies are ordinary headless physics, so servers can simulate them; on clients the skinned model follows them. See [Animation](animation.md#ragdolls).
+
 ## Settings
 
 `Physics2DConfig` and `Physics3DConfig`, passed to the plugin, hold gravity, the solver settings, the 2D pixels-per-meter and tile collision, and the 3D mesh limits. A `ContactFilter` callback per world decides which pairs collide, and friction and restitution combine modes are settings too.
 
 ## What's not there yet
 
-- No 2D polygon or chain colliders, and no 3D heightfields. Tile maps get 2D collision automatically.
-- No cloth, ragdoll helpers, soft bodies or vehicles.
+- No 2D polygon or chain colliders. Tile maps get 2D collision automatically, and terrains get 3D collision automatically ([Terrain](terrain.md#collision)).
+- No cloth, soft bodies or vehicles.
 
 ## See also
 
 - [Navigation](navigation.md): navmesh agents, moved through character controllers.
-- API: [PhysicsWorld2D](xref:Yeti.Physics2D.PhysicsWorld2D), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D), [CharacterController3D](xref:Yeti.Physics3D.CharacterController3D), [CharacterControllerState3D](xref:Yeti.Physics3D.CharacterControllerState3D), [JumpAssist3D](xref:Yeti.Physics3D.JumpAssist3D), [CharacterController2D](xref:Yeti.Physics2D.CharacterController2D), [Collider3D](xref:Yeti.Physics3D.Collider3D), [CollisionMesh](xref:Yeti.Physics3D.CollisionMesh), [Joint3D](xref:Yeti.Physics3D.Joint3D).
+- [Combat and interaction](combat-and-interaction.md): hitboxes and interaction, without physics bodies.
+- API: [PhysicsWorld2D](xref:Yeti.Physics2D.PhysicsWorld2D), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D), [CharacterController3D](xref:Yeti.Physics3D.CharacterController3D), [CharacterControllerState3D](xref:Yeti.Physics3D.CharacterControllerState3D), [JumpAssist3D](xref:Yeti.Physics3D.JumpAssist3D), [CharacterController2D](xref:Yeti.Physics2D.CharacterController2D), [Collider3D](xref:Yeti.Physics3D.Collider3D), [CollisionMesh](xref:Yeti.Physics3D.CollisionMesh), [Joint3D](xref:Yeti.Physics3D.Joint3D), [Ragdolls](xref:Yeti.Physics3D.Ragdolls).

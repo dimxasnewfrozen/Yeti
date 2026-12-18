@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Headless tests of the Forest slice's gameplay (samples/Forest/Forest.Shared) on its real level. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <ProjectReference Include="../../samples/Forest/Forest.Shared/Forest.Shared.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The level, prefabs, terrain, scatter set, tree, dialogue and the robot's clip timing (as the server gets them). -->
+    <None Include="../../samples/Forest/assets/**/*" Exclude="../../samples/Forest/assets/**/*.png;../../samples/Forest/assets/**/*.wav" LinkBase="forest-assets" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
