@@ -15,6 +15,7 @@ public sealed class AssetsPlugin : IPlugin
         // M18: heightfield terrains (.terrain files and yeti:terrain/flat paths), headless; a loader the game registered first is kept.
         if (!server.HasLoader<Terrains.TerrainData>()) server.Register(new Terrains.TerrainLoader());
         app.Resources.GetOrInsert(() => new Terrains.TerrainQueries(app.World, server));
+        if (!server.TryGetLoader<Scatter.ScatterData>(out _)) server.Register(new Scatter.ScatterDataLoader()); // M18: .scatter files (headless)
         app.AddSystem(Phase.First, new AssetUpdateSystem(server), SystemOrder.Engine);
         app.OnShutdown(_ => server.Dispose());
     }

@@ -180,6 +180,12 @@ internal abstract class RenderableKind3D
 
     public abstract void Gather(RenderQueue3D queue);
 
+    /// <summary>
+    /// Called at the start of each 3D camera's shadow passes and again before its lit pass: kinds that decide per camera
+    /// (LOD) read the camera here. The default does nothing.
+    /// </summary>
+    public virtual void BeginView(in CameraView view) { }
+
     /// <summary>Draws a run of items inside the camera's 3D mode, with the lit shader's view uniforms set.</summary>
     public abstract void Draw(ReadOnlySpan<RenderItem3D> run);
 
@@ -233,8 +239,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         _meshes = app.Resources.Get<Meshes>();
         _textures = app.Resources.Get<Textures>();
         _shader = shader;
-        _plain = app.World.Query<RenderMatrix, MeshRenderer>().Without<DrawOrder>();
-        _ordered = app.World.Query<RenderMatrix, MeshRenderer, DrawOrder>();
+        _plain = app.World.Query<RenderMatrix, MeshRenderer>().Without<DrawOrder>().Without<LodGroup>(); // LodGroup: LodRendererKind
+        _ordered = app.World.Query<RenderMatrix, MeshRenderer, DrawOrder>().Without<LodGroup>();
     }
 
     public override void Gather(RenderQueue3D queue)
@@ -261,7 +267,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
                     | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
                     | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16);
-        queue.Add(Id, payload, layer, batch, r.Material.Albedo.A < 255,
+        queue.Add(Id, payload, layer, batch, r.Material.IsTransparent,
             Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 
@@ -281,7 +287,9 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             }
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
-            program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows);
+            program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows, p.Material.AlphaCutoff);
+            var twoSided = p.Material.TwoSided;
+            if (twoSided) Renderer3D.SetTwoSided(true);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
                 // One draw for the batch: the albedo of each renderer becomes its instance tint.
@@ -302,6 +310,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 }
                 stats.MeshDraws += end - i;
             }
+            if (twoSided) Renderer3D.SetTwoSided(false);
             i = end;
         }
     }
@@ -321,6 +330,13 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             }
             var program = _shader.Depth.Resolve(p.Material.Shader);
             var material = _shader.Depth.Material(program, p.Material.Uniforms);
+            if (p.Material.AlphaCutoff > 0)
+            {
+                var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
+                material = _shader.Depth.CutoutMaterial(ref program, p.Material.AlphaCutoff, texture, p.Material.Albedo.A);
+            }
+            var twoSided = p.Material.TwoSided;
+            if (twoSided) Renderer3D.SetTwoSided(true);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
                 DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, false);
@@ -330,6 +346,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 for (var k = i; k < end; k++) Raylib.DrawMesh(mesh, material, payloads[run[k].Payload].Transform);
                 _shader.Stats.MeshDraws += end - i;
             }
+            if (twoSided) Renderer3D.SetTwoSided(false);
             i = end;
         }
     }
@@ -373,8 +390,11 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// </summary>
     internal static bool SameBatch(in Item a, in Item b, bool depth)
     {
-        if (a.Mesh != b.Mesh || a.Material.Shader.Id != b.Material.Shader.Id || !InstanceMath.SameUniforms(a.Material.Uniforms, b.Material.Uniforms))
+        if (a.Mesh != b.Mesh || a.Material.Shader.Id != b.Material.Shader.Id || !InstanceMath.SameUniforms(a.Material.Uniforms, b.Material.Uniforms)
+            || a.Material.AlphaCutoff != b.Material.AlphaCutoff || a.Material.TwoSided != b.Material.TwoSided)
             return false;
+        if (a.Material.AlphaCutoff > 0 && (a.Material.Texture.Id != b.Material.Texture.Id || a.Material.Albedo.A != b.Material.Albedo.A))
+            return false; // the cutout depth pass reads the texture and the albedo alpha
         return depth || (a.Material.Texture.Id == b.Material.Texture.Id && a.Material.Emissive.Equals(b.Material.Emissive)
                          && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows);
     }
@@ -392,6 +412,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         public bool ReceiveShadows;
         public Shader Shader;
         public MaterialUniforms Uniforms;
+        public float Cutoff;
+        public bool TwoSided;
     }
 
     private Models _models = null!;
@@ -406,8 +428,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     {
         _models = app.Resources.Get<Models>();
         _shader = shader;
-        _plain = app.World.Query<RenderMatrix, ModelRenderer>().Without<DrawOrder>();
-        _ordered = app.World.Query<RenderMatrix, ModelRenderer, DrawOrder>();
+        _plain = app.World.Query<RenderMatrix, ModelRenderer>().Without<DrawOrder>().Without<LodGroup>(); // LodGroup: LodRendererKind
+        _ordered = app.World.Query<RenderMatrix, ModelRenderer, DrawOrder>().Without<LodGroup>();
         if (!SkipAnimated) return;
         _plain = _plain.Without<Animator>(); // animated: AnimatedModelKind
         _ordered = _ordered.Without<Animator>();
@@ -438,7 +460,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
-            Shader = r.Shader, Uniforms = r.Uniforms,
+            Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)id & 0xFFFFF) << 16), r.Tint.A < 255,
@@ -451,7 +473,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
-            DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
+            DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
+                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
         }
     }
 
@@ -465,14 +488,20 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// variant of that shader, reading their bones from the bone texture at that offset (GPU skinning, D-056).
     /// </remarks>
     internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
-        Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1)
+        Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0)
     {
         for (var i = 0; i < model.MeshCount; i++)
         {
+            if (info != null && !info.InLod(i, lod)) continue;
             var material = MeshMaterial(model, i);
             var program = LitProgramFor(shader, material, custom, Skinned(skin, boneOffset, i));
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
-            program.SetSurface(0f, false, receiveShadows);
+            var index = MaterialIndex(model, i);
+            var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
+            var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
+            program.SetSurface(0f, false, receiveShadows, meshCutoff);
+            if (meshTwoSided) Renderer3D.SetTwoSided(true);
             material.Shader = program.Shader;
             ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
             var original = map.Color;
@@ -485,6 +514,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var bound = hasUniforms && shader.ApplyUniforms(program, uniforms, ref material);
             Raylib.DrawMesh(meshes[i], material, transform);
             shader.Stats.MeshDraws++;
+            if (meshTwoSided) Renderer3D.SetTwoSided(false);
             if (bound)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             map.Color = original;
@@ -492,11 +522,13 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     }
 
     /// <summary>The material of mesh <paramref name="mesh"/> (a copy of the struct; its maps are the model's).</summary>
-    internal static unsafe RlMaterial MeshMaterial(in RlModel model, int mesh)
+    internal static unsafe RlMaterial MeshMaterial(in RlModel model, int mesh) => model.Materials[MaterialIndex(model, mesh)];
+
+    /// <summary>The raylib material index of mesh <paramref name="mesh"/> (0 when out of range).</summary>
+    internal static unsafe int MaterialIndex(in RlModel model, int mesh)
     {
         var index = model.MeshMaterial != null ? model.MeshMaterial[mesh] : 0;
-        if ((uint)index >= (uint)model.MaterialCount) index = 0;
-        return model.Materials[index];
+        return (uint)index < (uint)model.MaterialCount ? index : 0;
     }
 
     /// <summary>Whether mesh <paramref name="mesh"/> draws GPU-skinned: the entity has bones in the texture and the mesh has bone attributes.</summary>
@@ -540,7 +572,8 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
-            DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms);
+            DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms,
+                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
         }
     }
 
@@ -550,16 +583,30 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// own shader, else <see cref="Lighting.Shader"/>'s variant or the built-in.
     /// </summary>
     internal static unsafe void DrawModelDepth(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
-        Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1)
+        Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0)
     {
         var depth = shader.Depth;
         for (var i = 0; i < model.MeshCount; i++)
         {
-            var program = DepthProgramFor(shader, MeshMaterial(model, i), custom, Skinned(skin, boneOffset, i));
+            if (info != null && !info.InLod(i, lod)) continue;
+            var meshMaterial = MeshMaterial(model, i);
+            var program = DepthProgramFor(shader, meshMaterial, custom, Skinned(skin, boneOffset, i));
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
-            Raylib.DrawMesh(meshes[i], depth.Material(program, uniforms), transform);
+            var material = depth.Material(program, uniforms);
+            var index = MaterialIndex(model, i);
+            var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
+            var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
+            if (meshCutoff > 0)
+            {
+                ref readonly var albedo = ref meshMaterial.Maps[(int)MaterialMapIndex.Albedo];
+                material = depth.CutoutMaterial(ref program, meshCutoff, albedo.Texture, albedo.Color.A);
+            }
+            if (meshTwoSided) Renderer3D.SetTwoSided(true);
+            Raylib.DrawMesh(meshes[i], material, transform);
+            if (meshTwoSided) Renderer3D.SetTwoSided(false);
+            shader.Stats.MeshDraws++;
         }
-        shader.Stats.MeshDraws += model.MeshCount;
     }
 
     internal static RlColor Multiply(RlColor a, Color b) => new(
@@ -770,6 +817,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _shadows.Active = false;
         _local.SpotCount = _local.PointCount = 0;
+        foreach (var kind in _kinds) kind.BeginView(view);
         var settings = lighting.Shadows;
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
@@ -953,6 +1001,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         try
         {
             pipeline.RunPasses(RenderStage.BeforeScene, pass); // logs a throwing hook and goes on
+            foreach (var kind in _kinds) kind.BeginView(view);
             DrawItems(view, frustum);
             draw.Execute3D(view.LayerMask);
             pass.Stage = RenderStage.AfterScene;
@@ -974,6 +1023,18 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             surface.ResetViewport();
             if (!view.FullWindow) RenderSurface.EndScissor();
         }
+    }
+
+    /// <summary>
+    /// Turns back-face culling off for a two-sided surface (true) or back on after it (false). Every 3D pass draws with
+    /// culling on (window views cull back faces, off-screen views front faces, see <see cref="DrawView"/>), so turning it
+    /// back on restores the pass's own mode. Flushes raylib's batch first.
+    /// </summary>
+    internal static void SetTwoSided(bool twoSided)
+    {
+        Rlgl.DrawRenderBatchActive();
+        if (twoSided) Rlgl.DisableBackfaceCulling();
+        else Rlgl.EnableBackfaceCulling();
     }
 
     private static void BindShadowTexture(int unit, uint id)

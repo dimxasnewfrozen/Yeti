@@ -1,3 +1,4 @@
+using Yeti.Assets;
 namespace Yeti.Physics3D;
 
 /// <summary>
@@ -93,6 +94,8 @@ public sealed class Physics3DPlugin : IPlugin
             physics.ConfigureAssets(assets);
         }
         app.AddSystem(Phase.FixedUpdate, new Physics3DSystem(physics, events, app.Resources), SystemOrder.Physics);
+        if (app.Resources.TryGet<AssetServer>(out var scatterAssets)) // M18: colliders for scattered instances near a ScatterFocus
+            app.AddSystem(Phase.FixedUpdate, new ScatterColliderSystem(scatterAssets), SystemOrder.BeforePhysics);
         app.WorldRestored += _ =>
         {
             physics.SyncBodies(); // bodies match a restored world before the next step

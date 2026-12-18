@@ -24,7 +24,7 @@ internal sealed unsafe class LitProgram
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
         ViewDir, ShadowCascades, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowMap, LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowParams,
-        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset;
+        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade;
 
     /// <summary>Locations of <c>cascadeVP[i]</c> and <c>spotShadowVP[i]</c> (matrix array elements are set one by one).</summary>
     public readonly int[] CascadeVP, SpotShadowVP;
@@ -93,6 +93,8 @@ internal sealed unsafe class LitProgram
         PointShadowParams = Location("pointShadowParams");
         PointShadowScale = Location("pointShadowScale");
         Instancing = Location("instancing");
+        AlphaCutoff = Location("alphaCutoff");
+        LodFade = Location("lodFade");
         CascadeVP = new int[ShadowSettings.MaxCascades];
         for (var i = 0; i < CascadeVP.Length; i++) CascadeVP[i] = Location($"cascadeVP[{i}]");
         SpotShadowVP = new int[Math.Max(1, spotShadowSlots)];
@@ -139,9 +141,33 @@ internal sealed unsafe class LitProgram
         Set(BoneOffset, &offset, ShaderUniformDataType.Int);
     }
 
-    /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
-    public void SetSurface(float emissive, bool unlit, bool receiveShadows)
+    private float _cutoff;
+    private int _fade;
+
+    /// <summary>
+    /// Sets the alpha cutout threshold (0 off) and whether the instance alpha is a LOD crossfade code (lit.frag),
+    /// skipping unchanged values. Every draw path sets both, so a program never keeps another surface's.
+    /// </summary>
+    public void SetCutout(float cutoff, bool fade)
     {
+        if (!(cutoff > 0)) cutoff = 0;
+        if (cutoff != _cutoff)
+        {
+            _cutoff = cutoff;
+            Set(AlphaCutoff, &cutoff, ShaderUniformDataType.Float);
+        }
+        var f = fade ? 1 : 0;
+        if (f != _fade)
+        {
+            _fade = f;
+            Set(LodFade, &f, ShaderUniformDataType.Int);
+        }
+    }
+
+    /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
+    public void SetSurface(float emissive, bool unlit, bool receiveShadows, float cutoff = 0f, bool fade = false)
+    {
+        SetCutout(cutoff, fade);
         var r = receiveShadows ? 1 : 0;
         if (r != Receive)
         {

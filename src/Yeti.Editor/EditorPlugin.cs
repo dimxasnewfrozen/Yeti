@@ -70,6 +70,7 @@ public sealed class EditorPlugin : IPlugin
         var extensions = app.Resources.Insert(new EditorExtensions());
         Tiles.TileEditor.Install(app, extensions, Config.Tiles); // tile map painting, on the public extension API (D-046)
         TerrainTools.TerrainEditor.Install(app, extensions, Config.Terrain); // M18: sculpt and paint terrains, on the same extension API
+        Scatter.ScatterTools.Install(app, extensions, Config.Scatter); // M18: the scatter brush (and the EditorSurfaces resource)
         var layers = app.Resources.Get<ImGuiLayers>();
         app.OnStartup(a =>
         {

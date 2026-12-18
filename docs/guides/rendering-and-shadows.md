@@ -340,7 +340,7 @@ The lighting is computed on the CPU and baked into the particle colour. So lit p
 ## What's not there yet
 
 - No lightmaps, global illumination, reflection probes or screen-space effects (SSAO, SSR).
-- No level of detail for meshes (terrains have their own: see [Terrain](terrain.md)).
+- Terrains have their own level of detail ([Terrain](terrain.md)). Mesh LOD, impostors, alpha cutout and scatter sets are in [Large scenes](large-scenes.md).
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
 - Particles don't cast or receive shadows, and lit particles can't bloom.

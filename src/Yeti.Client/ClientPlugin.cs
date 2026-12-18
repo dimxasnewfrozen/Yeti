@@ -55,6 +55,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var instancing = app.Resources.Insert(new Instancing());
         var renderStats = app.Resources.Insert(new RenderStats());
         var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
+        // M18: level of detail, billboard impostors and scatter (dense instances).
+        app.Resources.Insert(new Lods());
+        var impostors = app.Resources.Insert(new Impostors());
+        impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>());
         pass.SetLit(lit);
         var post = new PostProcessor(shaders, textures, app.Time);
         var shaderLog = app.CreateLogger<Shaders>();
@@ -80,6 +84,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // M18: heightfield terrains (Yeti.Terrains), their own kind and surface shader; settings in the TerrainRendering resource.
         var terrains = new TerrainKind { Settings = app.Resources.Insert(new TerrainRendering()) };
         kinds3D.Add(terrains);
+        kinds3D.Add(new LodRendererKind()); // M18
+        kinds3D.Add(new ScatterKind()); // M18
         Particles? particles = null;
         ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
@@ -126,6 +132,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         {
             terrains.Shutdown();
             renderer3D.Unload();
+            impostors.Renderer?.Unload(); // M18
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();
             targets.UnloadAll();
