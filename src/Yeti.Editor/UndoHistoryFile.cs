@@ -29,10 +29,12 @@ internal static class UndoHistoryFile
     /// Writes the selection and the newest carriable part of the history to <paramref name="path"/>. Call after the
     /// world's authored ids are final (the session save assigns missing ones).
     /// </summary>
-    public static Result Save(EditorState state, World world, Scenes.Scenes scenes, string path)
+    /// <remarks><paramref name="sessionId"/> is the id of the session world written with it (<see cref="EditorState.SaveSession"/>);
+    /// <see cref="Restore"/> refuses the file for any other world.</remarks>
+    public static Result Save(EditorState state, World world, Scenes.Scenes scenes, string path, string sessionId)
     {
         var writer = new Writer(state.Undo, Authoring.ById(world));
-        var data = new HistoryData();
+        var data = new HistoryData { Session = sessionId };
 
         foreach (var e in state.Selection)
             if (writer.TryId(e, out var id)) data.Selection.Add(id);
@@ -66,13 +68,20 @@ internal static class UndoHistoryFile
     /// history (replacing it), without changing the world. Commands whose entities are gone are dropped with everything
     /// older (or, for redo, newer). Returns how much came back.
     /// </summary>
-    /// <exception cref="InvalidDataException">The file isn't a history this editor wrote.</exception>
-    public static Result Restore(EditorState state, World world, Scenes.Scenes scenes, string path)
+    /// <remarks><paramref name="sessionId"/> is the id of the session world that came back; the file must have been written with it.</remarks>
+    /// <exception cref="InvalidDataException">The file isn't a history this editor wrote, or was written for another
+    /// session world.</exception>
+    public static Result Restore(EditorState state, World world, Scenes.Scenes scenes, string path, string? sessionId)
     {
         HistoryData data;
         try { data = JsonSerializer.Deserialize<HistoryData>(File.ReadAllText(path)) ?? throw new InvalidDataException("empty"); }
         catch (JsonException e) { throw new InvalidDataException($"{path} isn't an undo history: {e.Message}", e); }
         if (data.Version != Version) throw new InvalidDataException($"{path} has undo history version {data.Version}; this editor reads {Version}.");
+        if (string.IsNullOrEmpty(sessionId) || data.Session != sessionId)
+            throw new InvalidDataException($"{path} was written with another session world than the one restored; its entity ids may not match.");
+        data.Selection ??= [];
+        data.Done ??= [];
+        data.Undone ??= [];
 
         var reader = new Reader(Authoring.ById(world));
         state.Selected = default;
@@ -114,6 +123,8 @@ internal static class UndoHistoryFile
     internal sealed class HistoryData
     {
         public int Version { get; set; } = UndoHistoryFile.Version;
+        /// <summary>The session world this history belongs to (see <see cref="EditorState.SessionId"/>).</summary>
+        public string? Session { get; set; }
         public List<int> Selection { get; set; } = [];
         public int Active { get; set; }
         public List<CommandData> Done { get; set; } = [];

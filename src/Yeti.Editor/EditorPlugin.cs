@@ -865,7 +865,9 @@ public sealed class EditorState
 
     /// <summary>
     /// Replaces the world with a scene file to edit: deletes every root entity except the game's
-    /// <see cref="Persistent"/> roots (its camera, its UI), spawns the scene's top-level entities as roots, marked authored (<see cref="SpawnOptions.Authored"/>), and pauses. Ends play mode without restoring. The
+    /// <see cref="Persistent"/> roots (its camera, its UI; not persistent roots that came from a scene file, which are
+    /// <see cref="Authored"/>), spawns the scene's top-level entities as roots, marked authored (<see cref="SpawnOptions.Authored"/>), and pauses.
+    /// While playing, it first restores the edited world (as <see cref="Stop"/>), so nothing spawned in play is kept. The
     /// scene stays loaded until the next open (D-022). Doesn't ask about unsaved changes; wrap it in
     /// <see cref="ConfirmUnsaved"/> for that.
     /// </summary>
@@ -880,7 +882,24 @@ public sealed class EditorState
     internal void RestoreSession(string sessionScene, bool dirty)
     {
         Open(sessionScene, SpawnOptions.None, keepPersistent: false); // the session holds the persistent roots too
+        SessionId = ReadSessionId(sessionScene);
         if (dirty) MarkDirty();
+    }
+
+    /// <summary>
+    /// The id of the session world last restored (<see cref="RestoreSession"/>), or null: a new one is written beside
+    /// each session snapshot and into its history file, so a history only ever comes back onto the world it was
+    /// written with.
+    /// </summary>
+    internal string? SessionId { get; private set; }
+
+    /// <summary>The side file holding a session snapshot's id.</summary>
+    internal static string SessionIdPath(string sessionScene) => sessionScene + ".id";
+
+    private static string? ReadSessionId(string sessionScene)
+    {
+        try { return File.Exists(SessionIdPath(sessionScene)) ? File.ReadAllText(SessionIdPath(sessionScene)).Trim() : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>
@@ -892,11 +911,15 @@ public sealed class EditorState
     {
         Authoring.AssignMissingIds(_app.World);
         var scenes = _app.Resources.Get<Scenes.Scenes>();
+        var idPath = SessionIdPath(path);
+        if (File.Exists(idPath)) File.Delete(idPath); // a failed save leaves no id, so no older history can match
         scenes.Save(_app.World, path, SceneSaveOptions.Session);
+        var id = Guid.NewGuid().ToString("N");
+        File.WriteAllText(idPath, id);
         if (historyPath == null) return null;
         try
         {
-            return UndoHistoryFile.Save(this, _app.World, scenes, historyPath);
+            return UndoHistoryFile.Save(this, _app.World, scenes, historyPath, id);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {
@@ -905,18 +928,30 @@ public sealed class EditorState
         }
     }
 
-    /// <summary>Puts back the selection and undo history written by <see cref="SaveSession"/>, after <see cref="RestoreSession"/>.</summary>
+    /// <summary>
+    /// Puts back the selection and undo history written by <see cref="SaveSession"/>, after <see cref="RestoreSession"/>,
+    /// then deletes the file (it belongs to that one restore). Only a file written with the restored session world
+    /// (<see cref="SessionId"/>) is read. Any failure keeps the restored world, drops the history and the selection, and
+    /// logs a warning.
+    /// </summary>
     internal UndoHistoryFile.Result? RestoreHistory(string historyPath)
     {
         if (!File.Exists(historyPath)) return null;
         try
         {
-            return UndoHistoryFile.Restore(this, _app.World, _app.Resources.Get<Scenes.Scenes>(), historyPath);
+            return UndoHistoryFile.Restore(this, _app.World, _app.Resources.Get<Scenes.Scenes>(), historyPath, SessionId);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
+        catch (Exception e) when (e is not OutOfMemoryException and not StackOverflowException)
         {
-            _log.LogWarning("Editor: the undo history from before the reload couldn't be read: {Message}", e.Message);
+            Undo.Clear();
+            Selected = default;
+            _log.LogWarning("Editor: the undo history from before the reload couldn't be restored and was dropped: {Message}", e.Message);
             return null;
+        }
+        finally
+        {
+            try { File.Delete(historyPath); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log.LogWarning("Editor: couldn't delete {Path}: {Message}", historyPath, e.Message); }
         }
     }
 
@@ -926,6 +961,9 @@ public sealed class EditorState
         // Fresh: a cached copy may predate the file (a save, a rename's rewrite, an outside edit). Throws before anything
         // is deleted if the file is bad.
         var handle = scenes.Load(path, fresh: true);
+        // Playing: end play properly first, so the world is the edited one again. Otherwise the played world's
+        // persistent roots (spawned or changed during play) would survive into the opened scene.
+        Stop();
         ResetForOpen(scenes, keepPersistent);
         _openScene = handle;
         var roots = new Entity[scenes.Get(handle).RootCount];
@@ -935,7 +973,7 @@ public sealed class EditorState
     }
 
     /// <summary>
-    /// What opening a scene (or starting a new one) does before the new content: ends play mode without restoring,
+    /// What opening a scene (or starting a new one) does before the new content (play mode has already ended):
     /// clears the undo history and the selection, deletes every entity (but the <see cref="Persistent"/> roots, with
     /// <paramref name="keepPersistent"/>), releases the previously open scene, and pauses.
     /// </summary>
@@ -971,12 +1009,19 @@ public sealed class EditorState
         return roots;
     }
 
-    /// <summary>Deletes every root entity with its subtree; with <paramref name="keepPersistent"/>, not the <see cref="Persistent"/> ones.</summary>
+    /// <summary>
+    /// Deletes every root entity with its subtree; with <paramref name="keepPersistent"/>, not the game's own
+    /// <see cref="Persistent"/> roots: those that aren't <see cref="Authored"/>. An authored persistent root came from a
+    /// scene file, so the next open (or the session) brings its own copy; keeping it would duplicate it.
+    /// </summary>
     internal static void DeleteAll(World world, bool keepPersistent = false)
     {
         foreach (var root in CollectRoots(world))
-            if (root.IsAlive && !(keepPersistent && root.HasTag<Persistent>())) root.DeleteTree();
+            if (root.IsAlive && !(keepPersistent && IsGamePersistent(root))) root.DeleteTree();
     }
+
+    /// <summary>A root the game spawned to outlive scene changes: <see cref="Persistent"/>, and not from a scene file.</summary>
+    internal static bool IsGamePersistent(Entity root) => root.HasTag<Persistent>() && !root.Has<Authored>();
 }
 
 /// <summary>An answer to the editor's unsaved-changes prompt.</summary>

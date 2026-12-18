@@ -148,6 +148,58 @@ public sealed class EditorLogicTests : IDisposable
         Assert.Equal(1, world.Query<Name>().WithTag<Persistent>().Count);
     }
 
+    [Fact]
+    public void Open_does_not_keep_or_duplicate_a_persistent_root_that_came_from_a_scene_file()
+    {
+        var state = NewEditor(out var app);
+        var world = app.World;
+        var scenes = app.Resources.Get<Scenes.Scenes>();
+        var hud = Authored(world, 1, "hud");
+        hud.AddTag<Persistent>();
+        scenes.Save(world, "level.scene.json", [hud], SceneSaveOptions.Editor);
+        hud.DeleteTree();
+        var camera = world.CreateEntity(new Name("camera")); // the game's own: not authored
+        camera.AddTag<Persistent>();
+
+        state.OpenScene("level.scene.json");
+        state.OpenScene("level.scene.json");
+
+        Assert.True(camera.IsAlive);
+        Assert.Equal(1, world.Query<Authored>().Count); // one hud, from the file, not two
+        Assert.Equal(2, world.Query<Name>().WithTag<Persistent>().Count);
+        Assert.False(EditorState.IsGamePersistent(EditorState.CollectRoots(world).Single(e => e.Has<Authored>())));
+    }
+
+    [Fact]
+    public void Open_during_play_restores_the_edited_world_first_and_leaks_nothing_spawned_in_play()
+    {
+        var state = NewEditor(out var app);
+        var world = app.World;
+        var scenes = app.Resources.Get<Scenes.Scenes>();
+        var level = Authored(world, 1, "level");
+        scenes.Save(world, "level.scene.json", [level], SceneSaveOptions.Editor);
+        level.DeleteTree();
+        var camera = world.CreateEntity(new Name("camera"));
+        camera.AddTag<Persistent>();
+        state.OpenScene("level.scene.json");
+
+        state.Play();
+        Assert.True(state.IsPlaying);
+        var spawnedInPlay = world.CreateEntity(new Name("play camera")); // a persistent root the game spawned in play
+        spawnedInPlay.AddTag<Persistent>();
+        var runtime = world.CreateEntity(new Name("bullet"));
+
+        state.OpenScene("level.scene.json");
+
+        Assert.False(state.IsPlaying);
+        Assert.False(spawnedInPlay.IsAlive);
+        Assert.False(runtime.IsAlive);
+        var roots = EditorState.CollectRoots(world);
+        Assert.Equal(["camera"], roots.Where(e => e.HasTag<Persistent>()).Select(NameOf));
+        Assert.Equal(["level"], roots.Where(e => e.Has<Authored>()).Select(NameOf));
+        Assert.Equal(2, world.Count);
+    }
+
     // ---------------------------------------------------------------- undo history across a reload
 
     [Fact]
@@ -229,6 +281,70 @@ public sealed class EditorLogicTests : IDisposable
         state.Undo.Undo();
         // The move after the delete; the redo is the entity-reference edit, so it's dropped.
         Assert.Equal(new UndoHistoryFile.Result(1, 0, 2, 1, 0), state.SaveSession(session, history));
+    }
+
+    [Fact]
+    public void A_history_file_is_deleted_after_its_restore_so_it_never_comes_back_twice()
+    {
+        var (session, history, _) = SavedSessionWithHistory();
+        var reloaded = NewEditor(out _);
+        reloaded.RestoreSession(session, dirty: false);
+        Assert.NotNull(reloaded.RestoreHistory(history));
+        Assert.False(File.Exists(history));
+    }
+
+    [Fact]
+    public void A_history_written_for_another_session_world_is_refused_and_the_restored_world_kept()
+    {
+        var (session, history, _) = SavedSessionWithHistory();
+        var stale = File.ReadAllText(history);
+        var state = NewEditor(out var app);
+        state.RestoreSession(session, dirty: false);
+        state.SaveSession(session); // a newer session world: new id; the old history no longer matches it
+        File.WriteAllText(history, stale);
+
+        var reloaded = NewEditor(out var app2);
+        reloaded.RestoreSession(session, dirty: false);
+        Assert.Null(reloaded.RestoreHistory(history));
+        Assert.False(reloaded.Undo.CanUndo);
+        Assert.Empty(reloaded.Selection);
+        Assert.Equal(2, app2.World.Query<Authored>().Count); // the world stays
+        Assert.False(File.Exists(history));
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("""{"Version":1,"Session":"SESSION","Selection":null,"Done":null,"Undone":null}""")]
+    [InlineData("""{"Version":1,"Session":"SESSION","Done":[{"Kind":"composite","Children":null},{"Kind":null},{"Kind":"multi","Component":"Transform2D","Items":null}]}""")]
+    [InlineData("""{"Version":1,"Session":"SESSION","Values":"{ broken scene","Done":[{"Kind":"set"}]}""")]
+    [InlineData("""{"Version":1,"Session":"SESSION","Selection":[1,2,99],"Active":-5,"Values":"","Done":[{"Kind":"set","Component":"NoSuch","Entity":1}]}""")]
+    public void A_malformed_history_file_drops_the_history_but_keeps_the_restored_world(string json)
+    {
+        var (session, history, _) = SavedSessionWithHistory();
+        var reloaded = NewEditor(out var app);
+        reloaded.RestoreSession(session, dirty: false);
+        File.WriteAllText(history, json.Replace("SESSION", reloaded.SessionId));
+
+        var result = reloaded.RestoreHistory(history); // never throws
+        if (result is { } r) Assert.Equal(0, r.Undo + r.Redo);
+        Assert.False(reloaded.Undo.CanUndo);
+        Assert.Equal(2, app.World.Query<Authored>().Count);
+        Assert.False(File.Exists(history));
+    }
+
+    /// <summary>A session world of two authored entities with one carried move and a selection.</summary>
+    private (string Session, string History, EditorState State) SavedSessionWithHistory()
+    {
+        var session = Path.Combine(_dir.Path, "session.scene.json");
+        var history = Path.Combine(_dir.Path, "session.history.json");
+        var state = NewEditor(out var app);
+        var a = Authored(app.World, 1, "a");
+        Authored(app.World, 2, "b");
+        Move(state, ComponentInfo.For(typeof(Transform2D))!, a, new Vector2(5, 5));
+        state.Selected = a;
+        Assert.Equal(new UndoHistoryFile.Result(1, 0, 0, 0, 1), state.SaveSession(session, history));
+        return (session, history, state);
     }
 
     private static Vector2 Pos(Entity e) => e.Get<Transform2D>().Position;
