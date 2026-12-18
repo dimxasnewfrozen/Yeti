@@ -460,20 +460,18 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// shader is the renderer's <paramref name="custom"/> one if set and loaded, else the material's own if the model
     /// file brought one (raylib's default shader doesn't count), else the default lit shader.
     /// </summary>
+    /// <remarks>
+    /// With <paramref name="boneOffset"/> ≥ 0 the meshes <paramref name="skin"/> marks as skinned draw with the skinned
+    /// variant of that shader, reading their bones from the bone texture at that offset (GPU skinning, D-056).
+    /// </remarks>
     internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
-        Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms)
+        Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1)
     {
-        var defaultShader = Rlgl.GetShaderIdDefault();
         for (var i = 0; i < model.MeshCount; i++)
         {
-            var index = model.MeshMaterial != null ? model.MeshMaterial[i] : 0;
-            if ((uint)index >= (uint)model.MaterialCount) index = 0;
-            var material = model.Materials[index];
-            LitProgram program;
-            if (!shader.TryUse(custom, out program))
-                program = material.Shader.Id != 0 && material.Shader.Id != defaultShader
-                    ? shader.Use(material.Shader) // the model's own (never overwritten)
-                    : shader.Resolve(default); // Lighting.Shader or the built-in
+            var material = MeshMaterial(model, i);
+            var program = LitProgramFor(shader, material, custom, Skinned(skin, boneOffset, i));
+            if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             program.SetSurface(0f, false, receiveShadows);
             material.Shader = program.Shader;
             ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
@@ -493,8 +491,45 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         }
     }
 
+    /// <summary>The material of mesh <paramref name="mesh"/> (a copy of the struct; its maps are the model's).</summary>
+    internal static unsafe RlMaterial MeshMaterial(in RlModel model, int mesh)
+    {
+        var index = model.MeshMaterial != null ? model.MeshMaterial[mesh] : 0;
+        if ((uint)index >= (uint)model.MaterialCount) index = 0;
+        return model.Materials[index];
+    }
+
+    /// <summary>Whether mesh <paramref name="mesh"/> draws GPU-skinned: the entity has bones in the texture and the mesh has bone attributes.</summary>
+    internal static bool Skinned(BoneBuffers? skin, int boneOffset, int mesh) =>
+        boneOffset >= 0 && skin != null && (uint)mesh < (uint)skin.Skinned.Length && skin.Skinned[mesh];
+
+    /// <summary>
+    /// The lit program of a model mesh: the <paramref name="custom"/> shader if loaded, else the material's own if the
+    /// model file brought one (raylib's default shader doesn't count), else the default; the skinned variant when
+    /// <paramref name="skinned"/> and it has one.
+    /// </summary>
+    internal static LitProgram LitProgramFor(LitShader shader, in RlMaterial material, Shader custom, bool skinned)
+    {
+        if (skinned && shader.ResolveSkinned(custom) is { } program) return program;
+        if (shader.TryUse(custom, out program)) return program;
+        var own = material.Shader.Id;
+        return own != 0 && own != Rlgl.GetShaderIdDefault()
+            ? shader.Use(material.Shader) // the model's own (never overwritten)
+            : shader.Resolve(default); // Lighting.Shader or the built-in
+    }
+
+    /// <summary>The depth program of a model mesh, matching <see cref="LitProgramFor"/>.</summary>
+    internal static DepthProgram DepthProgramFor(LitShader shader, in RlMaterial material, Shader custom, bool skinned)
+    {
+        var depth = shader.Depth;
+        if (skinned && depth.ResolveSkinned(custom) is { } program) return program;
+        if (custom.IsValid) return depth.Resolve(custom);
+        var own = material.Shader.Id;
+        return own != 0 && own != Rlgl.GetShaderIdDefault() ? depth.BuiltIn : depth.Resolve(default);
+    }
+
     [System.Runtime.CompilerServices.InlineArray(MaterialUniforms.Capacity)]
-    private struct SavedMaps
+    internal struct SavedMaps
     {
         private RlTexture _element;
     }
@@ -515,21 +550,13 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// own shader, else <see cref="Lighting.Shader"/>'s variant or the built-in.
     /// </summary>
     internal static unsafe void DrawModelDepth(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
-        Shader custom, in MaterialUniforms uniforms)
+        Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1)
     {
-        var defaultShader = Rlgl.GetShaderIdDefault();
         var depth = shader.Depth;
         for (var i = 0; i < model.MeshCount; i++)
         {
-            DepthProgram program;
-            if (custom.IsValid) program = depth.Resolve(custom);
-            else
-            {
-                var index = model.MeshMaterial != null ? model.MeshMaterial[i] : 0;
-                if ((uint)index >= (uint)model.MaterialCount) index = 0;
-                var own = model.Materials[index].Shader.Id;
-                program = own != 0 && own != defaultShader ? depth.BuiltIn : depth.Resolve(default);
-            }
+            var program = DepthProgramFor(shader, MeshMaterial(model, i), custom, Skinned(skin, boneOffset, i));
+            if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             Raylib.DrawMesh(meshes[i], depth.Material(program, uniforms), transform);
         }
         shader.Stats.MeshDraws += model.MeshCount;

@@ -45,7 +45,7 @@ public sealed class Instancing
 
     /// <summary>
     /// The most instances in one draw call, 64..1,048,576; bigger batches are split. It also caps the per-instance buffer
-    /// (68 bytes an instance). Defaults to 16,384.
+    /// (72 bytes an instance). Defaults to 16,384.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Outside 64..1,048,576.</exception>
     public int MaxInstancesPerDraw
@@ -92,13 +92,15 @@ public sealed class RenderStats
 
 /// <summary>
 /// One instance in the per-instance buffer: the model matrix in System.Numerics (row-vector) order, which is GLSL's
-/// column-major layout of the column-vector matrix, so it is uploaded as it is; then an RGBA8 tint. 68 bytes.
+/// column-major layout of the column-vector matrix, so it is uploaded as it is; then an RGBA8 tint; then the first bone
+/// in the GPU-skinning bone texture (0 for static meshes; a float, exact for every offset the texture holds). 72 bytes.
 /// </summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 internal struct InstanceData
 {
     public Matrix4x4 World;
     public uint Color;
+    public float BoneOffset;
 
     public static uint Pack(Color c) => c.R | ((uint)c.G << 8) | ((uint)c.B << 16) | ((uint)c.A << 24);
 
@@ -176,7 +178,7 @@ internal static class InstanceMath
 /// </summary>
 internal sealed unsafe class InstancedDrawer
 {
-    public const uint TransformLocation = 10, ColorLocation = 14;
+    public const uint TransformLocation = 10, ColorLocation = 14, BoneOffsetLocation = 15;
     private static readonly int Stride = sizeof(InstanceData);
 
     // raylib's shader location indices (SHADER_LOC_*), stable since raylib 3.
@@ -193,6 +195,10 @@ internal sealed unsafe class InstancedDrawer
     public static bool Supports(RlShader shader) =>
         shader.Id != 0 && Raylib.GetShaderLocationAttrib(shader, "instanceTransform") == TransformLocation
                        && Raylib.GetShaderLocation(shader, "instancing") >= 0;
+
+    /// <summary>Whether a skinned variant also reads the per-instance bone offset where <see cref="InstancedDrawer"/> puts it.</summary>
+    public static bool SupportsSkinned(RlShader shader) =>
+        shader.Id != 0 && Raylib.GetShaderLocationAttrib(shader, "instanceBoneOffset") == BoneOffsetLocation;
 
     /// <summary>
     /// Draws <paramref name="mesh"/> once per instance with <paramref name="material"/> (its shader, albedo color and
@@ -241,12 +247,15 @@ internal sealed unsafe class InstancedDrawer
         Rlgl.SetVertexAttribute(ColorLocation, 4, GlUnsignedByte, true, Stride, offset + 64);
         Rlgl.EnableVertexAttribute(ColorLocation);
         Rlgl.SetVertexAttributeDivisor(ColorLocation, 1);
+        Rlgl.SetVertexAttribute(BoneOffsetLocation, 1, GlFloat, false, Stride, offset + 68);
+        Rlgl.EnableVertexAttribute(BoneOffsetLocation);
+        Rlgl.SetVertexAttributeDivisor(BoneOffsetLocation, 1);
 
         if (mesh.Indices != null) Rlgl.DrawVertexArrayElementsInstanced(0, mesh.TriangleCount * 3, null, instances.Length);
         else Rlgl.DrawVertexArrayInstanced(0, mesh.VertexCount, instances.Length);
 
         // Leave the mesh's vertex array object as raylib set it up.
-        for (uint c = 0; c <= 4; c++)
+        for (uint c = 0; c <= 5; c++) // 10..15
         {
             Rlgl.SetVertexAttributeDivisor(TransformLocation + c, 0);
             Rlgl.DisableVertexAttribute(TransformLocation + c);

@@ -9,9 +9,10 @@ namespace Yeti.Graphics;
 internal sealed unsafe class DepthProgram
 {
     public readonly RlShader Shader;
-    public readonly int Instancing, Time;
-    public readonly bool CanInstance;
+    public readonly int Instancing, Time, BoneOffset;
+    public readonly bool CanInstance, CanInstanceSkinned;
     public int Stamp = -1;
+    private int _boneOffset = int.MinValue;
     private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal);
 
     public DepthProgram(RlShader shader)
@@ -20,6 +21,19 @@ internal sealed unsafe class DepthProgram
         Instancing = Raylib.GetShaderLocation(shader, "instancing");
         Time = Raylib.GetShaderLocation(shader, "time");
         CanInstance = InstancedDrawer.Supports(shader);
+        CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(shader);
+        BoneOffset = Raylib.GetShaderLocation(shader, "yetiBoneOffset");
+        var bones = GpuSkinning.BoneSlot;
+        var sampler = Raylib.GetShaderLocation(shader, "yetiBones");
+        if (sampler >= 0) Raylib.SetShaderValue(shader, sampler, &bones, ShaderUniformDataType.Int);
+    }
+
+    /// <summary>Sets a skinned variant's first bone in the bone texture (non-instanced draws), skipping unchanged values.</summary>
+    public void SetBoneOffset(int offset)
+    {
+        if (offset == _boneOffset || BoneOffset < 0) return;
+        _boneOffset = offset;
+        Raylib.SetShaderValue(Shader, BoneOffset, &offset, ShaderUniformDataType.Int);
     }
 
     public int Named(string name)
@@ -41,7 +55,10 @@ internal sealed unsafe class DepthProgram
 internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Time time)
 {
     private readonly Dictionary<uint, DepthProgram> _programs = [];
-    private DepthProgram? _builtIn;
+    private DepthProgram? _builtIn, _builtInSkinned;
+    private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
+    private string _defines = "";
+    private ILogger? _log;
     private RlMaterial _material;
     private bool _loaded;
     private int _stamp;
@@ -53,7 +70,9 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
 
     public void Load(ILogger log)
     {
-        var shader = Raylib.LoadShaderFromMemory(LitShader.Preprocess(LitShader.ReadResource("shadow.vert"), lighting.FreezeDefines()),
+        _defines = lighting.FreezeDefines();
+        _log = log;
+        var shader = Raylib.LoadShaderFromMemory(LitShader.Preprocess(LitShader.ReadResource("shadow.vert"), _defines),
             LitShader.ReadResource("shadow.frag"));
         Ok = shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault();
         if (!Ok) log.LogWarning("The built-in shadow depth shader failed to compile; shadows are off.");
@@ -89,6 +108,39 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
         return _builtIn!;
     }
 
+    /// <summary>The built-in depth shader's skinned variant, compiled on first use; null if it failed.</summary>
+    public DepthProgram? BuiltInSkinned()
+    {
+        if (_skinnedState == 0 && _loaded)
+        {
+            var shader = Raylib.LoadShaderFromMemory(LitShader.Preprocess(LitShader.ReadResource("shadow.vert"), _defines + LitShader.SkinningDefine),
+                LitShader.ReadResource("shadow.frag"));
+            if (shader.Id == 0 || shader.Id == Rlgl.GetShaderIdDefault())
+            {
+                _skinnedState = -1;
+                _log?.LogWarning("The built-in skinned shadow shader failed to compile; animated models skin on the CPU.");
+            }
+            else
+            {
+                _skinnedState = 1;
+                _builtInSkinned = new DepthProgram(shader);
+            }
+        }
+        return _builtInSkinned;
+    }
+
+    /// <summary>
+    /// The skinned depth program for a surface: <paramref name="shader"/>'s skinned shadow variant (its own .vert), else
+    /// <see cref="Lighting.Shader"/>'s, else the built-in skinned one. Null only if the built-in one failed.
+    /// </summary>
+    public DepthProgram? ResolveSkinned(Shader shader)
+    {
+        if (shader.IsValid && shaders.TryGetNative(shader.Id, out _))
+            return shaders.TryGetSkinnedShadow(shader.Id, out var own) ? Use(own) : BuiltInSkinned();
+        if (lighting.Shader.IsValid && shaders.TryGetSkinnedShadow(lighting.Shader.Id, out var swapped)) return Use(swapped);
+        return BuiltInSkinned();
+    }
+
     private DepthProgram Use(RlShader native)
     {
         if (!_programs.TryGetValue(native.Id, out var program) || program.Shader.Locs != native.Locs)
@@ -109,7 +161,7 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
     public RlMaterial Material(DepthProgram program, in MaterialUniforms uniforms)
     {
         _material.Shader = program.Shader;
-        if (program == _builtIn || uniforms.IsEmpty) return _material;
+        if (program == _builtIn || program == _builtInSkinned || uniforms.IsEmpty) return _material;
         for (var i = 0; i < MaterialUniforms.Capacity; i++)
         {
             var u = uniforms[i];
@@ -143,6 +195,9 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
         var shader = _builtIn!.Shader;
         if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(shader);
         _builtIn = null;
+        if (_builtInSkinned != null) Raylib.UnloadShader(_builtInSkinned.Shader);
+        _builtInSkinned = null;
+        _skinnedState = 0;
         _programs.Clear();
         _loaded = false;
     }

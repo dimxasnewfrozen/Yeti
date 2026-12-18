@@ -437,9 +437,11 @@ public class ShadowsInstancingTests
     }
 
     [Fact]
-    public void Instance_data_is_68_bytes_with_the_tint_last()
+    public void Instance_data_is_72_bytes_with_the_tint_then_the_bone_offset()
     {
-        Assert.Equal(68, System.Runtime.CompilerServices.Unsafe.SizeOf<InstanceData>());
+        Assert.Equal(72, System.Runtime.CompilerServices.Unsafe.SizeOf<InstanceData>());
+        Assert.Equal(64, (int)System.Runtime.InteropServices.Marshal.OffsetOf<InstanceData>(nameof(InstanceData.Color)));
+        Assert.Equal(68, (int)System.Runtime.InteropServices.Marshal.OffsetOf<InstanceData>(nameof(InstanceData.BoneOffset)));
         Assert.Equal(0x04030201u, InstanceData.Pack(new Color(1, 2, 3, 4))); // RGBA bytes in memory order
     }
 

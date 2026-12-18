@@ -12,7 +12,8 @@
 #define YETI_VERTEX_GLSL
 
 // Per-instance data of instanced draws, at fixed attribute locations above raylib's (0..9): the model matrix
-// (System.Numerics order, uploaded as it is, which is GLSL's column-major) and an RGBA tint.
+// (System.Numerics order, uploaded as it is, which is GLSL's column-major) and an RGBA tint (and, in skinned variants,
+// the first bone at location 15, below).
 layout(location = 10) in mat4 instanceTransform; // 10..13
 layout(location = 14) in vec4 instanceColor;
 
@@ -38,11 +39,50 @@ vec4 yetiInstanceColor()
     return instancing != 0 ? instanceColor : vec4(1.0);
 }
 
-// Skinning hook: deforms the object-space position and normal before the model transform. Empty for now; GPU
-// skinning fills it in (bone attributes and matrices) for both the lit and the shadow pass.
+// Skinning hook: deforms the object-space position and normal before the model transform. Empty (free) unless the
+// engine compiles the shader's skinned variant (YETI_SKINNING defined), which it does on demand for animated models.
+// Then it blends up to 4 bones per vertex: indices and weights come from raylib's attributes at locations 6 and 7, the
+// skin matrices from the bone texture (RGBA32F on unit 13, 3 texels per bone: the matrix's top three rows, 256 bones
+// per texel row), starting at the draw's bone offset (the yetiBoneOffset uniform, or per instance in instanced draws).
+// Cost: 12 texelFetch and ~40 ALU per vertex; one vertex-stage uniform, no fragment-stage uniforms.
+#ifdef YETI_SKINNING
+layout(location = 6) in vec4 vertexBoneIndices;
+layout(location = 7) in vec4 vertexBoneWeights;
+layout(location = 15) in float instanceBoneOffset;
+uniform sampler2D yetiBones;
+uniform int yetiBoneOffset;
+
+void yetiDeform(inout vec3 position, inout vec3 normal)
+{
+    int base = instancing != 0 ? int(instanceBoneOffset + 0.5) : yetiBoneOffset;
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    float total = 0.0;
+    for (int k = 0; k < 4; k++)
+    {
+        float w = vertexBoneWeights[k];
+        if (w <= 0.0) continue;
+        int bone = base + int(vertexBoneIndices[k] + 0.5);
+        ivec2 at = ivec2((bone & 255) * 3, bone >> 8);
+        r0 += w * texelFetch(yetiBones, at, 0);
+        r1 += w * texelFetch(yetiBones, at + ivec2(1, 0), 0);
+        r2 += w * texelFetch(yetiBones, at + ivec2(2, 0), 0);
+        total += w;
+    }
+    if (total <= 0.0) return; // a vertex no bone moves
+    r0 /= total;
+    r1 /= total;
+    r2 /= total;
+    vec4 p = vec4(position, 1.0);
+    position = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
+    normal = vec3(dot(r0.xyz, normal), dot(r1.xyz, normal), dot(r2.xyz, normal));
+}
+#else
 void yetiDeform(inout vec3 position, inout vec3 normal)
 {
 }
+#endif
 
 // Clip-space position. Non-instanced draws keep raylib's mvp (bit-identical to raylib's own draws); instanced ones
 // go through the world position.

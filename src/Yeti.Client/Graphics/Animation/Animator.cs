@@ -15,9 +15,9 @@ namespace Yeti.Graphics;
 /// <para>Create it with a constructor or <c>new Animator { ... }</c>, which set the defaults; <c>default(Animator)</c>
 /// has speed 0 and doesn't move.</para>
 /// <para>Changing <see cref="Clip"/> (directly, in the editor or with <see cref="Animators.Play"/>) blends from the old
-/// clip over <see cref="CrossFade"/> seconds. The pose is skinned on the CPU once per frame in <see cref="Phase.Update"/>
-/// (at <see cref="SystemOrder.Late"/>), into a copy of the model's vertex buffers that belongs to this entity, so any
-/// number of entities can share one <see cref="Model"/>. Read bones with <see cref="Animators.TryGetBoneMatrix(Entity, string, out Matrix4x4)"/>.</para>
+/// clip over <see cref="CrossFade"/> seconds. The pose is computed once per frame in <see cref="Phase.Update"/>
+/// (at <see cref="SystemOrder.Late"/>) and skinned in the vertex shader (or on the CPU: <see cref="Animators.Skinning"/>),
+/// so any number of entities can share one <see cref="Model"/>. Read bones with <see cref="Animators.TryGetBoneMatrix(Entity, string, out Matrix4x4)"/>.</para>
 /// <para>Clips can carry named events (<see cref="AnimationEvent"/>, e.g. footsteps): see <see cref="Animators.Events"/>.</para>
 /// </remarks>
 public struct Animator : IComponent
@@ -65,9 +65,10 @@ public struct Animator : IComponent
 }
 
 /// <summary>
-/// The animated copy of a model for one entity: its own mesh structs whose skinned meshes have their own position and
-/// normal arrays and GPU buffers, plus its own pose and bone matrices; everything else (static vertex data, materials,
-/// skeleton) is shared with the source model.
+/// One animated entity's skinning state. With GPU skinning (<see cref="SkinningMode.Gpu"/>) it holds only the pose and
+/// the packed skin matrices; the entity draws the shared model. With CPU skinning it is an animated copy of the model:
+/// its own mesh structs whose skinned meshes have their own position and normal arrays and GPU buffers, plus its own
+/// pose and bone matrices; everything else (static vertex data, materials, skeleton) is shared with the source model.
 /// </summary>
 internal sealed unsafe class SkinInstance
 {
@@ -75,9 +76,16 @@ internal sealed unsafe class SkinInstance
     public Entity Owner;
     public long Stamp;
     public ModelAsset? Source;
+    public SkinningMode Mode;
     public RlModel Model;
     public bool[] Owned = [];
     public string[] BoneNames = [];
+
+    // GPU skinning: the bind pose, the current pose (and a scratch pose for crossfades), the skin matrices as bone
+    // texture rows, and where they are in this frame's bone texture (-1: not there, draw the bind pose).
+    public BonePose[] Bind = [], Pose = [], Scratch = [];
+    public Vector4[] Rows = [];
+    public int BoneOffset = -1;
 
     public AnimationClipsAsset? Clips;
     public string? ClipName;
@@ -97,12 +105,14 @@ internal sealed unsafe class SkinInstance
     public int LastIndex = -1, LastPreviousIndex = -1;
     public bool WarnedSkeleton;
 
-    public bool IsValid => Source != null && Model.Meshes != null;
+    public bool IsValid => Source != null && (Mode == SkinningMode.Gpu ? Pose.Length > 0 : Model.Meshes != null);
 
+    /// <summary>Sets up CPU skinning: copies the skinned meshes' positions and normals and gives them their own buffers.</summary>
     public void Build(ModelAsset source)
     {
         var src = source.Native;
         Source = source;
+        Mode = SkinningMode.Cpu;
         Model = src;
         var boneCount = src.Skeleton.BoneCount;
         Model.Meshes = (RlMesh*)Raylib.MemAlloc((uint)(sizeof(RlMesh) * src.MeshCount));
@@ -136,12 +146,37 @@ internal sealed unsafe class SkinInstance
             Model.BoneMatrices[b] = Matrix4x4.Identity;
             BoneNames[b] = src.Skeleton.Bones[b].NameToString();
         }
+        ResetClips();
+    }
+
+    /// <summary>Sets up GPU skinning: only the pose arrays; the entity draws the shared model's buffers.</summary>
+    public void BuildGpu(ModelAsset source)
+    {
+        var src = source.Native;
+        Source = source;
+        Mode = SkinningMode.Gpu;
+        Model = default;
+        var boneCount = src.Skeleton.BoneCount;
+        Bind = new BonePose[boneCount];
+        new ReadOnlySpan<BonePose>(src.Skeleton.BindPose, boneCount).CopyTo(Bind);
+        Pose = (BonePose[])Bind.Clone();
+        Scratch = new BonePose[boneCount];
+        Rows = new Vector4[boneCount * SkinningMath.RowsPerBone];
+        SkinningMath.IdentityRows(Rows);
+        BoneOffset = -1;
+        BoneNames = new string[boneCount];
+        for (var b = 0; b < boneCount; b++) BoneNames[b] = src.Skeleton.Bones[b].NameToString();
+        ResetClips();
+    }
+
+    private void ResetClips()
+    {
         ClipName = null;
         ClipIndex = PreviousIndex = LastIndex = LastPreviousIndex = -1;
         LastFrame = LastPreviousFrame = LastBlend = float.NaN;
     }
 
-    /// <summary>Frees what this instance owns (never the shared model data). Needs the GL context.</summary>
+    /// <summary>Frees what this instance owns (never the shared model data). Needs the GL context for CPU skinning.</summary>
     public void Free()
     {
         if (Model.Meshes != null)
@@ -166,6 +201,9 @@ internal sealed unsafe class SkinInstance
         }
         Model = default;
         Owned = [];
+        Bind = Pose = Scratch = [];
+        Rows = [];
+        BoneOffset = -1;
         Source = null;
         Clips = null;
     }
@@ -173,10 +211,8 @@ internal sealed unsafe class SkinInstance
     /// <summary>Bone <paramref name="bone"/>'s current pose in model space, including the model's root transform.</summary>
     public Matrix4x4 BoneLocal(int bone)
     {
-        var pose = Model.CurrentPose[bone];
-        var m = Matrix4x4.CreateScale(pose.Scale) * Matrix4x4.CreateFromQuaternion(pose.Rotation);
-        m.Translation = pose.Translation;
-        return m * Source!.Transform;
+        var pose = Mode == SkinningMode.Gpu ? Pose[bone] : *(BonePose*)&Model.CurrentPose[bone];
+        return pose.ToMatrix() * Source!.Transform;
     }
 }
 
@@ -187,9 +223,18 @@ internal sealed unsafe class SkinInstance
 /// <remarks>
 /// <para>Bone matrices reflect the pose skinned this frame, which happens in <see cref="Phase.Update"/> at
 /// <see cref="SystemOrder.Late"/>: read them after that (later in Update, or in PostUpdate) to attach things to bones.</para>
-/// <para>Cost: each animated entity keeps its own copy of the skinned meshes' vertex buffers (all attributes, on the
-/// GPU) plus CPU position and normal arrays, and pays a CPU skinning pass and a buffer upload per frame while its pose
-/// changes. Fine for dozens of characters, not thousands; GPU skinning is a follow-up.</para>
+/// <para><b>Skinning</b> (<see cref="Skinning"/>). By default (<see cref="SkinningMode.Gpu"/>) the vertex shader skins:
+/// animated entities share their model's GPU buffers (bone indices and weights are added to them once per model), and
+/// each keeps only its pose, sampled and crossfaded on the CPU, and its skin matrices: 48 bytes per bone, written into
+/// one bone texture uploaded once per frame (up to 262,144 bones a frame). Entities sharing a model, shader, material
+/// uniforms and shadow receiving draw with one instanced call per mesh (see <see cref="Instancing"/>), in the lit pass and
+/// every shadow pass. Up to <see cref="MaxGpuBones"/> bones (at most 256: raylib stores bone indices as bytes).</para>
+/// <para>An entity falls back to CPU skinning (each keeps a skinned copy of the meshes, re-skinned and uploaded every
+/// frame its pose changes: fine for dozens of characters, not thousands) when <see cref="Skinning"/> is
+/// <see cref="SkinningMode.Cpu"/>, its skeleton has more than <see cref="MaxGpuBones"/> bones, the model file brought
+/// its own shader, or its surface shader's own <c>.vert</c> doesn't call <c>yetiDeform</c> from
+/// <c>yeti_vertex.glsl</c> (see <see cref="Lighting"/>). <see cref="GpuSkinnedCount"/> and <see cref="CpuSkinnedCount"/>
+/// say how many took each path.</para>
 /// <para><b>Events.</b> A clip can carry named events at a time in seconds or a normalized time (0..1 of its length).
 /// They come from three sources, which all fire: <see cref="AddEvent"/> in code, the model's
 /// <see cref="AnimationEventTable"/> file (<c>robot.anim.data.json</c> beside <c>robot.glb</c>, authored in the
@@ -205,10 +250,42 @@ public sealed class Animators
     private readonly Dictionary<int, List<(string Clip, ClipEventDef Event)>> _codeEvents = new();
     private readonly List<int> _hits = [];
     private AnimationEvent[] _events = new AnimationEvent[16];
-    private int _eventCount, _eventsVersion, _maxEvents = 64;
+    private int _eventCount, _eventsVersion, _maxEvents = 64, _maxGpuBones = SkinningPolicy.MaxBones;
     private long _frame;
 
     internal Animators(Models models) => _models = models;
+
+    /// <summary>The GPU skinning backend; null (tests, or no 3D renderer) skins on the CPU.</summary>
+    internal GpuSkinning? Gpu { get; set; }
+
+    /// <summary>
+    /// How animated models are skinned: <see cref="SkinningMode.Gpu"/> (the default) in the vertex shader, or
+    /// <see cref="SkinningMode.Cpu"/> on the CPU for every entity. Entities GPU skinning can't handle use the CPU anyway
+    /// (see the remarks). Can change at any time; switching rebuilds each entity's skinning state on its next frame.
+    /// </summary>
+    public SkinningMode Skinning { get; set; } = SkinningMode.Gpu;
+
+    /// <summary>
+    /// The most bones a skeleton may have for GPU skinning, 1..256 (raylib's bone indices are bytes). Bigger skeletons
+    /// skin on the CPU. Defaults to 256.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 1..256.</exception>
+    public int MaxGpuBones
+    {
+        get => _maxGpuBones;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, SkinningPolicy.MaxBones);
+            _maxGpuBones = value;
+        }
+    }
+
+    /// <summary>How many animated entities the last update skinned on the GPU.</summary>
+    public int GpuSkinnedCount { get; private set; }
+
+    /// <summary>How many animated entities the last update skinned on the CPU.</summary>
+    public int CpuSkinnedCount { get; private set; }
 
     internal ILogger? Log { get; set; }
 
@@ -366,12 +443,28 @@ public sealed class Animators
     internal SkinInstance? Find(int entityId, ModelAsset source) =>
         _byEntity.TryGetValue(entityId, out var instance) && instance.IsValid && ReferenceEquals(instance.Source, source) ? instance : null;
 
+    /// <summary>The instance's first bone in the current bone texture, or -1 (not GPU skinned, or no room: bind pose).</summary>
+    internal int GpuOffset(SkinInstance instance) =>
+        instance.Mode == SkinningMode.Gpu && instance.Stamp == _frame && Gpu != null && Gpu.Frame == _frame ? instance.BoneOffset : -1;
+
+    /// <summary>Which path an entity drawing <paramref name="model"/> with <paramref name="shader"/> takes this frame.</summary>
+    private SkinningMode ChooseMode(ModelAsset model, Shader shader)
+    {
+        if (Skinning == SkinningMode.Cpu || Gpu == null) return SkinningMode.Cpu;
+        GpuSkinning.EnsureBoneAttributes(model); // once per model
+        var bones = model.Native.Skeleton.BoneCount;
+        if (bones > _maxGpuBones || !model.Bones.Any || model.Bones.OwnShaders) return SkinningMode.Cpu;
+        return SkinningPolicy.Choose(Skinning, bones, _maxGpuBones, model.Bones.Any, Gpu.Lit.CanSkin(shader));
+    }
+
     // ---------------------------------------------------------------- per frame
 
     internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt)
     {
         _frame++;
         BeginEvents();
+        Gpu?.Begin();
+        int gpu = 0, cpu = 0;
         foreach (var chunk in query.Chunks)
         {
             var animators = chunk.Span1;
@@ -398,14 +491,28 @@ public sealed class Animators
                     _instances.Add(instance);
                 }
                 instance.Stamp = _frame;
-                if (!ReferenceEquals(instance.Source, model))
+                var mode = ChooseMode(model, renderers[i].Shader);
+                if (!ReferenceEquals(instance.Source, model) || instance.Mode != mode)
                 {
-                    instance.Free(); // the model was hot-reloaded (or first use): rebuild from the new data
-                    instance.Build(model);
+                    instance.Free(); // the model was hot-reloaded, the skinning path changed (or first use): rebuild
+                    if (mode == SkinningMode.Gpu) instance.BuildGpu(model);
+                    else instance.Build(model);
                 }
                 Animate(instance, entity, ref animators[i], dt);
+                if (mode == SkinningMode.Gpu)
+                {
+                    instance.BoneOffset = Gpu!.Add(instance.Rows);
+                    gpu++;
+                }
+                else
+                {
+                    cpu++;
+                }
             }
         }
+        Gpu?.Upload(_frame);
+        GpuSkinnedCount = gpu;
+        CpuSkinnedCount = cpu;
         RaiseEvents();
 
         for (var i = _instances.Count - 1; i >= 0; i--)
@@ -429,13 +536,35 @@ public sealed class Animators
         if (current == instance.LastIndex && frame == instance.LastFrame && previous == instance.LastPreviousIndex
             && (previous < 0 || previousFrame == instance.LastPreviousFrame && blend == instance.LastBlend))
             return;
-        if (previous >= 0) Raylib.UpdateModelAnimationEx(instance.Model, clips[previous], previousFrame, clips[current], frame, blend);
+        if (instance.Mode == SkinningMode.Gpu)
+        {
+            // The pose on the CPU, the vertices in the shader: sample, crossfade, pack the skin matrices.
+            Sample(clips[current], frame, instance.Pose);
+            if (previous >= 0)
+            {
+                Sample(clips[previous], previousFrame, instance.Scratch);
+                SkinningMath.Blend(instance.Scratch, instance.Pose, blend);
+                (instance.Pose, instance.Scratch) = (instance.Scratch, instance.Pose);
+            }
+            SkinningMath.SkinRows(instance.Bind, instance.Pose, instance.Rows);
+        }
+        else if (previous >= 0) Raylib.UpdateModelAnimationEx(instance.Model, clips[previous], previousFrame, clips[current], frame, blend);
         else Raylib.UpdateModelAnimation(instance.Model, clips[current], frame);
         instance.LastIndex = current;
         instance.LastFrame = frame;
         instance.LastPreviousIndex = previous;
         instance.LastPreviousFrame = previousFrame;
         instance.LastBlend = blend;
+    }
+
+    /// <summary>A clip's pose at a (fractional) keyframe, interpolated between the two keyframes around it.</summary>
+    private static unsafe void Sample(in Raylib_cs.ModelAnimation clip, float frame, Span<BonePose> pose)
+    {
+        if (clip.KeyFrameCount <= 0 || clip.KeyframePoses == null) return;
+        SkinningMath.Keyframes(frame, clip.KeyFrameCount, out var first, out var second, out var t);
+        var bones = Math.Min(clip.BoneCount, pose.Length);
+        SkinningMath.Lerp(new ReadOnlySpan<BonePose>(clip.KeyframePoses[first], bones),
+            new ReadOnlySpan<BonePose>(clip.KeyframePoses[second], bones), t, pose);
     }
 
     /// <summary>
@@ -569,6 +698,7 @@ public sealed class Animators
         foreach (var instance in _instances) instance.Free();
         _instances.Clear();
         _byEntity.Clear();
+        Gpu?.Unload();
     }
 }
 
@@ -585,8 +715,10 @@ internal sealed class AnimatorSystem(Animators animators) : QuerySystem<Animator
 }
 
 /// <summary>
-/// Gathers and draws <see cref="ModelRenderer"/>s that have an <see cref="Animator"/>: each with its own posed meshes
-/// (or the shared model in its bind pose until the first pose exists). <see cref="ModelRendererKind"/> skips them.
+/// Gathers and draws <see cref="ModelRenderer"/>s that have an <see cref="Animator"/>. GPU-skinned entities draw the
+/// shared model with the skinned shader variants, batched into one instanced draw per mesh when they share a model,
+/// shader, uniforms and shadow receiving; CPU-skinned ones draw their own posed meshes; either draws the shared model in
+/// its bind pose until its first pose exists. <see cref="ModelRendererKind"/> skips them.
 /// </summary>
 internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Item>
 {
@@ -597,24 +729,32 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
     {
         public Matrix4x4 Transform;
         public int Model;
-        public int Entity;
         public Color Tint;
         public bool ReceiveShadows;
         public Shader Shader;
         public MaterialUniforms Uniforms;
+
+        /// <summary>The entity's first bone in this frame's bone texture (GPU skinned), else -1.</summary>
+        public int BoneOffset;
+
+        /// <summary>The CPU-skinned copy to draw, if any.</summary>
+        public SkinInstance? Cpu;
     }
 
     private Models _models = null!;
     private Animators _animators = null!;
     private LitShader _shader = null!;
+    private GpuSkinning? _gpu;
     private Query<RenderMatrix, ModelRenderer, Animator> _plain = null!;
     private Query<RenderMatrix, ModelRenderer, Animator, DrawOrder> _ordered = null!;
+    private InstanceData[] _instances = new InstanceData[256];
 
     public override void Attach(App app, LitShader shader)
     {
         _models = app.Resources.Get<Models>();
         _animators = app.Resources.Get<Animators>();
         _shader = shader;
+        _gpu = _animators.Gpu;
         _plain = app.World.Query<RenderMatrix, ModelRenderer, Animator>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, ModelRenderer, Animator, DrawOrder>();
     }
@@ -641,38 +781,166 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var id = r.Model.Id;
         if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;
         var bounds = model.Bounds;
+        var instance = _animators.Find(entity, model);
+        var offset = instance != null ? _animators.GpuOffset(instance) : -1;
         var payload = AddPayload(new Item
         {
-            Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Entity = entity, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
-            Shader = r.Shader, Uniforms = r.Uniforms,
+            Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
+            Shader = r.Shader, Uniforms = r.Uniforms, BoneOffset = offset,
+            Cpu = instance is { Mode: SkinningMode.Cpu } ? instance : null,
         });
-        queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)id & 0xFFFFF) << 36), r.Tint.A < 255,
+        // GPU-skinned entities of one model and shader sort next to each other, so they batch.
+        var batch = ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((offset >= 0 ? 0UL : 1UL) << 55)
+                    | ((ulong)((uint)r.Shader.Id & 0x7F) << 48) | ((ulong)((uint)id & 0xFFFFF) << 16);
+        queue.Add(Id, payload, layer, batch, r.Tint.A < 255,
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 
-    public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
+    public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
+
+    /// <summary>The shadow passes: GPU-skinned entities with the skinned depth variants, CPU-skinned ones with their posed meshes.</summary>
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) => DrawRun(run, true);
+
+    private unsafe void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
     {
-        foreach (ref readonly var item in run)
+        var payloads = Payloads;
+        var instancing = _shader.Instancing;
+        var bound = false;
+        for (var i = 0; i < run.Length;)
         {
-            ref readonly var p = ref Payload(item.Payload);
-            if (!_models.TryGet(p.Model, out var asset)) continue;
-            var instance = _animators.Find(p.Entity, asset);
-            var meshes = instance != null ? instance.Model.Meshes : asset.Native.Meshes;
-            ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
+            ref readonly var p = ref payloads[run[i].Payload];
+            if (!_models.TryGet(p.Model, out var asset))
+            {
+                i++;
+                continue;
+            }
+            if (p.BoneOffset < 0)
+            {
+                var meshes = p.Cpu is { IsValid: true } cpu && ReferenceEquals(cpu.Source, asset) ? cpu.Model.Meshes : asset.Native.Meshes;
+                if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, meshes, p.Transform, p.Shader, p.Uniforms);
+                else ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
+                i++;
+                continue;
+            }
+            if (!bound && _gpu != null)
+            {
+                _gpu.Bind(true);
+                bound = true;
+            }
+            var end = instancing.Enabled ? BatchEnd(run, payloads, i, depth) : i + 1;
+            if (end - i >= instancing.MinBatchSize) DrawInstanced(asset, run[i..end], payloads, depth);
+            else
+                for (var k = i; k < end; k++)
+                {
+                    ref readonly var q = ref payloads[run[k].Payload];
+                    if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset);
+                    else ModelRendererKind.DrawModel(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Tint, q.ReceiveShadows, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset);
+                }
+            i = end;
         }
+        if (bound) _gpu!.Bind(false);
     }
 
-    /// <summary>The shadow pass: each entity's posed meshes with the depth material.</summary>
-    public override unsafe void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth)
+    /// <summary>
+    /// Where the GPU-skinned batch starting at <paramref name="start"/> ends: the following opaque, GPU-skinned items with
+    /// the same model, shader and uniforms (and, for the lit pass, shadow receiving). Their tints may differ.
+    /// </summary>
+    internal static int BatchEnd(ReadOnlySpan<RenderItem3D> run, ReadOnlySpan<Item> payloads, int start, bool depth)
     {
-        foreach (ref readonly var item in run)
+        var end = start + 1;
+        if (run[start].Transparent) return end;
+        ref readonly var first = ref payloads[run[start].Payload];
+        while (end < run.Length && !run[end].Transparent && SameBatch(first, payloads[run[end].Payload], depth)) end++;
+        return end;
+    }
+
+    internal static bool SameBatch(in Item a, in Item b, bool depth) =>
+        a.BoneOffset >= 0 && b.BoneOffset >= 0 && a.Model == b.Model && a.Shader.Id == b.Shader.Id
+        && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms) && (depth || a.ReceiveShadows == b.ReceiveShadows);
+
+    /// <summary>One instanced draw per mesh of the model for the whole batch, each instance with its own bones and tint.</summary>
+    private unsafe void DrawInstanced(ModelAsset asset, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads, bool depth)
+    {
+        var model = asset.Native;
+        ref readonly var first = ref payloads[batch[0].Payload];
+        var max = _shader.Instancing.MaxInstancesPerDraw;
+        if (_instances.Length < Math.Min(batch.Length, max)) _instances = new InstanceData[Math.Min(Math.Max(batch.Length, _instances.Length * 2), max)];
+        var stats = _shader.Stats;
+        for (var m = 0; m < model.MeshCount; m++)
         {
-            ref readonly var p = ref Payload(item.Payload);
-            if (!_models.TryGet(p.Model, out var asset)) continue;
-            var instance = _animators.Find(p.Entity, asset);
-            var meshes = instance != null ? instance.Model.Meshes : asset.Native.Meshes;
-            for (var i = 0; i < asset.Native.MeshCount; i++)
-                Raylib.DrawMesh(meshes[i], depth, p.Transform);
+            var material = ModelRendererKind.MeshMaterial(model, m);
+            var skinned = ModelRendererKind.Skinned(asset.Bones, first.BoneOffset, m);
+            int instancingLocation;
+            bool canInstance;
+            Raylib_cs.Material drawMaterial;
+            var saved = default(ModelRendererKind.SavedMaps);
+            var restore = false;
+            Raylib_cs.Color original = default;
+            if (depth)
+            {
+                var program = ModelRendererKind.DepthProgramFor(_shader, material, first.Shader, skinned);
+                canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
+                instancingLocation = program.Instancing;
+                drawMaterial = _shader.Depth.Material(program, first.Uniforms);
+                if (!canInstance)
+                {
+                    foreach (ref readonly var item in batch)
+                    {
+                        ref readonly var q = ref payloads[item.Payload];
+                        program.SetBoneOffset(q.BoneOffset);
+                        Raylib.DrawMesh(model.Meshes[m], drawMaterial, q.Transform);
+                    }
+                    stats.MeshDraws += batch.Length;
+                    continue;
+                }
+            }
+            else
+            {
+                var program = ModelRendererKind.LitProgramFor(_shader, material, first.Shader, skinned);
+                canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
+                instancingLocation = program.Instancing;
+                program.SetSurface(0f, false, first.ReceiveShadows);
+                material.Shader = program.Shader;
+                if (!first.Uniforms.IsEmpty)
+                {
+                    for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
+                    restore = _shader.ApplyUniforms(program, first.Uniforms, ref material);
+                }
+                drawMaterial = material;
+                if (!canInstance)
+                {
+                    ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
+                    original = map.Color;
+                    foreach (ref readonly var item in batch)
+                    {
+                        ref readonly var q = ref payloads[item.Payload];
+                        program.SetBoneOffset(q.BoneOffset);
+                        map.Color = ModelRendererKind.Multiply(original, q.Tint);
+                        Raylib.DrawMesh(model.Meshes[m], material, q.Transform);
+                    }
+                    map.Color = original;
+                    stats.MeshDraws += batch.Length;
+                    if (restore)
+                        for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
+                    continue;
+                }
+            }
+            for (var start = 0; start < batch.Length; start += max)
+            {
+                var n = Math.Min(max, batch.Length - start);
+                for (var k = 0; k < n; k++)
+                {
+                    ref readonly var q = ref payloads[batch[start + k].Payload];
+                    _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
+                    _instances[k].Color = depth ? uint.MaxValue : InstanceData.Pack(q.Tint);
+                    _instances[k].BoneOffset = q.BoneOffset;
+                }
+                _shader.Instancer.Draw(model.Meshes[m], drawMaterial, instancingLocation, _instances.AsSpan(0, n));
+                stats.InstancedDraws++;
+                stats.Instances += n;
+            }
+            if (restore)
+                for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
         }
     }
 }

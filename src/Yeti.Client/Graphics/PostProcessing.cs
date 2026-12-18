@@ -64,6 +64,12 @@ internal sealed class ShaderAsset
 
     /// <summary>A surface shader with its own vertex shader: that vertex shader with <c>SHADOW_PASS</c> and the depth-only fragment shader.</summary>
     public RlShader ShadowNative;
+
+    /// <summary>GPU skinning's variants (<c>YETI_SKINNING</c>), compiled on first use by an animated model: lit and shadow.</summary>
+    public RlShader SkinnedNative, SkinnedShadowNative;
+
+    /// <summary>0 before the skinned variants were tried, 1 compiled, -1 failed or unsupported (CPU skinning then).</summary>
+    public int SkinState;
 }
 
 /// <summary>
@@ -145,6 +151,54 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
             Raylib.UnloadShader(asset.ShadowNative);
         }
         asset.ShadowNative = default;
+        Free(ref asset.SkinnedNative);
+        Free(ref asset.SkinnedShadowNative);
+        asset.SkinState = 0;
+    }
+
+    private void Free(ref RlShader shader)
+    {
+        if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault())
+        {
+            unloaded(shader.Id);
+            Raylib.UnloadShader(shader);
+        }
+        shader = default;
+    }
+
+    /// <summary>
+    /// Compiles a surface shader's GPU-skinning variants once: its vertex shader (own <c>.vert</c>, which must call
+    /// <c>yetiDeform</c> from yeti_vertex.glsl, or the built-in) with <c>YETI_SKINNING</c>, and with an own <c>.vert</c>
+    /// also the skinned shadow variant. A failure is logged once and leaves the shader to CPU skinning.
+    /// </summary>
+    public void CompileSkinned(ShaderAsset asset, string path)
+    {
+        if (asset.SkinState != 0 || !asset.Surface || asset.Native.Id == 0) return;
+        asset.SkinState = -1;
+        if (!SkinningPolicy.VertexShaderSkins(asset.VertexSource))
+        {
+            warn($"'{path}' has its own .vert without the yetiDeform hook (#include \"yeti_vertex.glsl\"); models drawn with it skin on the CPU.");
+            return;
+        }
+        var defines = lighting.FreezeDefines();
+        var native = Raylib.LoadShaderFromMemory(
+            LitShader.Preprocess(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines + LitShader.SkinningDefine),
+            LitShader.Preprocess(asset.Source, defines));
+        if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
+        {
+            warn($"The skinned variant of '{path}' (YETI_SKINNING) failed to compile; models drawn with it skin on the CPU.");
+            return;
+        }
+        asset.SkinnedNative = native;
+        asset.SkinState = 1;
+        if (asset.VertexSource == null) return; // its casters use the built-in skinned depth shader
+        var shadow = Raylib.LoadShaderFromMemory(
+            LitShader.Preprocess(asset.VertexSource, defines + "#define SHADOW_PASS 1\n" + LitShader.SkinningDefine),
+            LitShader.ReadResource("shadow.frag"));
+        if (shadow.Id == 0 || shadow.Id == Rlgl.GetShaderIdDefault())
+            warn($"The skinned shadow variant of '{path}' failed to compile; its animated casters use the built-in skinned depth shader.");
+        else
+            asset.SkinnedShadowNative = shadow;
     }
 }
 
@@ -178,12 +232,14 @@ public sealed class Shaders
 {
     private readonly Window _window;
     private readonly AssetServer _assets;
+    private readonly ShaderLoader _loader;
 
     internal Shaders(Window window, AssetServer assets, Lighting lighting)
     {
         _window = window;
         _assets = assets;
-        assets.Register(new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id), message => Warning?.Invoke(message)));
+        _loader = new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id), message => Warning?.Invoke(message));
+        assets.Register(_loader);
     }
 
     /// <summary>Called with a warning to log (a surface shader's shadow variant didn't compile).</summary>
@@ -268,6 +324,25 @@ public sealed class Shaders
         }
         native = default;
         return false;
+    }
+
+    /// <summary>A loaded surface shader's GPU-skinning lit variant, compiled on first request; false if it has none.</summary>
+    internal bool TryGetSkinned(int id, out RlShader native)
+    {
+        native = default;
+        if (id <= 0 || !_assets.TryGet<ShaderAsset>(id, out var asset)) return false;
+        if (asset.SkinState == 0) _loader.CompileSkinned(asset, _assets.GetPath(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        native = asset.SkinnedNative;
+        return asset.SkinState == 1;
+    }
+
+    /// <summary>A loaded surface shader's skinned shadow variant (it has its own .vert and the variant compiled).</summary>
+    internal bool TryGetSkinnedShadow(int id, out RlShader native)
+    {
+        native = default;
+        if (!TryGetSkinned(id, out _) || !_assets.TryGet<ShaderAsset>(id, out var asset) || asset.SkinnedShadowNative.Id == 0) return false;
+        native = asset.SkinnedShadowNative;
+        return true;
     }
 
     /// <summary>Frees every shader. Called at shutdown, before the window closes.</summary>

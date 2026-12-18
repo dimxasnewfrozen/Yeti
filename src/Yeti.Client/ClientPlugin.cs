@@ -93,6 +93,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         if ((features & ClientFeatures.Animation) != 0)
         {
             animators = app.Resources.Insert(new Animators(models));
+            var skinLog = app.CreateLogger<Animators>();
+            animators.Gpu = new GpuSkinning(lit) // D-056: skinning in the vertex shader, CPU as the fallback
+            {
+                Full = capacity => skinLog.LogWarning("The GPU skinning bone texture is full ({Capacity} bones this frame); further animated entities draw in their bind pose.", capacity),
+            };
             kinds3D.Insert(2, new AnimatedModelKind());
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
         }

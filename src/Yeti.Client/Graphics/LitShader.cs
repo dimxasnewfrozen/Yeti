@@ -24,13 +24,18 @@ internal sealed unsafe class LitProgram
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
         ViewDir, ShadowCascades, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowMap, LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowParams,
-        PointShadowCount, PointShadowParams, PointShadowScale, Instancing;
+        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset;
 
     /// <summary>Locations of <c>cascadeVP[i]</c> and <c>spotShadowVP[i]</c> (matrix array elements are set one by one).</summary>
     public readonly int[] CascadeVP, SpotShadowVP;
 
     /// <summary>Whether the program's vertex shader takes the instancing attributes (yeti_vertex.glsl).</summary>
     public readonly bool CanInstance;
+
+    /// <summary>Whether this is a skinned variant that also reads the per-instance bone offset (location 15).</summary>
+    public readonly bool CanInstanceSkinned;
+
+    private int _boneOffset = int.MinValue;
 
     private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal);
 
@@ -93,6 +98,10 @@ internal sealed unsafe class LitProgram
         SpotShadowVP = new int[Math.Max(1, spotShadowSlots)];
         for (var i = 0; i < SpotShadowVP.Length; i++) SpotShadowVP[i] = Location($"spotShadowVP[{i}]");
         CanInstance = InstancedDrawer.Supports(shader);
+        BoneOffset = Location("yetiBoneOffset");
+        CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(shader);
+        var bones = GpuSkinning.BoneSlot;
+        Set(Location("yetiBones"), &bones, ShaderUniformDataType.Int);
         var slot = LitShader.ShadowSlot;
         Set(ShadowMap, &slot, ShaderUniformDataType.Int);
         var local = LitShader.LocalShadowSlot;
@@ -120,6 +129,14 @@ internal sealed unsafe class LitProgram
     public void SetArray(int location, void* value, ShaderUniformDataType type, int count)
     {
         if (location >= 0 && count > 0) Raylib.SetShaderValueV(Shader, location, value, type, count);
+    }
+
+    /// <summary>Sets a skinned variant's first bone in the bone texture (non-instanced draws), skipping unchanged values.</summary>
+    public void SetBoneOffset(int offset)
+    {
+        if (offset == _boneOffset) return;
+        _boneOffset = offset;
+        Set(BoneOffset, &offset, ShaderUniformDataType.Int);
     }
 
     /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
@@ -166,7 +183,10 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl"];
 
     private readonly Dictionary<uint, LitProgram> _programs = [];
-    private LitProgram? _builtIn;
+    private LitProgram? _builtIn, _builtInSkinned;
+    private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
+    private string _defines = "";
+    private ILogger? _log;
     private RlMaterial _material;
     private RlTexture _white;
     private int _stamp;
@@ -214,6 +234,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     public void Load(ILogger log)
     {
         var defines = lighting.FreezeDefines();
+        _defines = defines;
+        _log = log;
         _spotShadowSlots = Math.Max(1, lighting.MaxShadowedSpotLights);
         _spotShadowVP = new Matrix4x4[lighting.MaxShadowedSpotLights];
         _spotShadowParams = new Vector4[lighting.MaxShadowedSpotLights];
@@ -283,6 +305,50 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         return Use(_builtIn!.Shader);
     }
 
+    /// <summary>The <c>#define</c> that selects a shader's skinned variant (see yeti_vertex.glsl).</summary>
+    public const string SkinningDefine = "#define YETI_SKINNING 1\n";
+
+    /// <summary>The built-in lit shader's skinned variant, compiled on first use; null if it failed.</summary>
+    private LitProgram? BuiltInSkinned()
+    {
+        if (_skinnedState == 0 && Loaded)
+        {
+            var shader = Raylib.LoadShaderFromMemory(Preprocess(ReadResource("lit.vert"), _defines + SkinningDefine), Preprocess(ReadResource("lit.frag"), _defines));
+            if (shader.Id == 0 || shader.Id == Rlgl.GetShaderIdDefault())
+            {
+                _skinnedState = -1;
+                _log?.LogWarning("The built-in skinned lit shader failed to compile; animated models skin on the CPU.");
+            }
+            else
+            {
+                _skinnedState = 1;
+                _builtInSkinned = new LitProgram(shader, _spotShadowSlots);
+            }
+        }
+        return _builtInSkinned;
+    }
+
+    /// <summary>
+    /// Whether a model drawn with <paramref name="custom"/> (or the default shader) can skin on the GPU: the skinned
+    /// variants of its lit shader compile (compiling them now if needed). Doesn't touch per-view state.
+    /// </summary>
+    public bool CanSkin(Shader custom)
+    {
+        if (custom.IsValid && shaders.TryGetNative(custom.Id, out _)) return shaders.TryGetSkinned(custom.Id, out _);
+        if (lighting.Shader.IsValid && shaders.TryGetNative(lighting.Shader.Id, out _)) return shaders.TryGetSkinned(lighting.Shader.Id, out _);
+        return BuiltInSkinned() != null && Depth.BuiltInSkinned() != null;
+    }
+
+    /// <summary>The skinned variant of the program <see cref="Resolve"/> picks for <paramref name="custom"/>; null if it has none.</summary>
+    public LitProgram? ResolveSkinned(Shader custom)
+    {
+        if (custom.IsValid && shaders.TryGetNative(custom.Id, out _))
+            return shaders.TryGetSkinned(custom.Id, out var own) ? Use(own) : null;
+        if (lighting.Shader.IsValid && shaders.TryGetNative(lighting.Shader.Id, out _))
+            return shaders.TryGetSkinned(lighting.Shader.Id, out var swapped) ? Use(swapped) : null;
+        return BuiltInSkinned() is { } builtIn ? Fresh(builtIn) : null;
+    }
+
     /// <summary>The program for <paramref name="shader"/> if it is valid and loaded.</summary>
     public bool TryUse(Shader shader, out LitProgram program)
     {
@@ -299,6 +365,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     public LitProgram Use(RlShader native)
     {
         if (_builtIn != null && native.Id == _builtIn.Shader.Id) return Fresh(_builtIn);
+        if (_builtInSkinned != null && native.Id == _builtInSkinned.Shader.Id) return Fresh(_builtInSkinned);
         if (!_programs.TryGetValue(native.Id, out var program) || program.Shader.Locs != native.Locs)
         {
             program = new LitProgram(native, _spotShadowSlots); // first use, or a hot reload recompiled the shader under a reused GL id
@@ -550,6 +617,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         var shader = _builtIn!.Shader;
         if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(shader);
         _builtIn = null;
+        if (_builtInSkinned != null) Raylib.UnloadShader(_builtInSkinned.Shader);
+        _builtInSkinned = null;
+        _skinnedState = 0;
         _programs.Clear();
         Depth.Unload();
         Instancer.Unload();

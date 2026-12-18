@@ -64,6 +64,9 @@ internal sealed class ModelAsset
     /// its file callbacks), so they must exist on disk. Deleted once the model is loaded.
     /// </summary>
     public string? StagedDirectory, StagedPath;
+
+    /// <summary>The bone index/weight buffers GPU skinning added to the meshes (<see cref="GpuSkinning.EnsureBoneAttributes"/>).</summary>
+    public readonly BoneBuffers Bones = new();
 }
 
 /// <summary>
@@ -195,6 +198,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
     public void Unload(ModelAsset asset)
     {
         Unstage(asset);
+        asset.Bones.Release(Rlgl.UnloadVertexBuffer); // GPU skinning's buffers; raylib only frees the ones it made
         if (asset.Native.MeshCount != 0) Free(asset.Native);
         asset.Native = default;
     }

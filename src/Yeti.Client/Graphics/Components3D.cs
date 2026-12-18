@@ -541,7 +541,8 @@ public struct Fog
 /// <para><b>Texture units.</b> OpenGL 3.3 guarantees 16 fragment texture units. Materials use 0 (the albedo
 /// texture) and 1..4 (<see cref="MaterialUniforms"/> textures). The directional shadow atlas is on unit 14 and the
 /// spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every shadow-casting light is a tile in one
-/// of the two atlases. Units 5..13 are free for a custom renderable's own textures.</para>
+/// of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while animated models draw). Units 5..12
+/// are free for a custom renderable's own textures.</para>
 /// <para><b>Custom lit shaders.</b> <see cref="Shader"/> replaces the built-in lit shader for every surface without its
 /// own (<see cref="Material.Shader"/>, <see cref="ModelRenderer.Shader"/>). Load it with <see cref="Shaders.LoadSurface"/>:
 /// a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in <c>.vert</c> (otherwise the
@@ -576,12 +577,18 @@ public struct Fog
 /// localShadowTexel</c>, <c>vec4 localShadowBias</c>, <c>float pointShadowScale</c>.</item>
 /// <item>Instancing (vertex): <c>int instancing</c>, attributes <c>mat4 instanceTransform</c> (location 10) and
 /// <c>vec4 instanceColor</c> (location 14).</item>
+/// <item>GPU skinning (vertex, only in a skinned variant, compiled with <c>#define YETI_SKINNING 1</c> when an animated
+/// model first uses the shader): attributes <c>vertexBoneIndices</c> (location 6) and <c>vertexBoneWeights</c>
+/// (location 7), <c>float instanceBoneOffset</c> (location 15), <c>sampler2D yetiBones</c> (unit 13) and <c>int
+/// yetiBoneOffset</c>. <c>yeti_vertex.glsl</c>'s <c>yetiDeform</c> uses them; a <c>.vert</c> that calls it skins on the
+/// GPU, one that doesn't makes its animated models skin on the CPU (see <see cref="Animators"/>).</item>
 /// <item><c>#define YETI_SURFACE 1</c> and the light limits.</item>
 /// </list>
 /// <para><b>Includes.</b> Instead of declaring all that, a surface shader can <c>#include "yeti_lighting.glsl"</c> (the
 /// uniforms above plus <c>yetiLight</c>, <c>yetiFog</c> and <c>yetiFacingNormal</c>), and its <c>.vert</c> can
-/// <c>#include "yeti_vertex.glsl"</c> (instancing, the model and normal matrices and the skinning hook). A <c>.vert</c>
-/// without <c>instanceTransform</c> still works: its draws just aren't instanced. The shadow passes compile a surface
+/// <c>#include "yeti_vertex.glsl"</c> (instancing, the model and normal matrices and the skinning hook, which must be
+/// called on the object-space position and normal before the model matrix). A <c>.vert</c> without
+/// <c>instanceTransform</c> still works: its draws just aren't instanced. The shadow passes compile a surface
 /// shader's <c>.vert</c> a second time with <c>#define SHADOW_PASS 1</c> and a depth-only fragment shader, so vertex
 /// animation (wind, waves) casts matching shadows.</para>
 /// <para>The built-in <c>lit.frag</c>, <c>lit.vert</c> and the two includes (embedded in Yeti.Client,
