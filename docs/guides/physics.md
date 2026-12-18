@@ -115,16 +115,154 @@ The placement is taken when the joint is built, and again whenever something oth
 
 In the editor, **View > Physics > Joints** draws every acting joint: anchors, axes, limits and lengths. In code, `PhysicsWorld2D.GetJointDebugShapes` and `PhysicsWorld3D.GetJointDebugShapes` fill a list with the same geometry as Yeti types, for your own debug drawing.
 
+## Character controllers
+
+A **character controller** moves a player or an NPC the way players expect, not the way physics would: it doesn't tip over, bounce or get shoved around. `CharacterController2D` and `CharacterController3D` are kinematic capsules (or boxes) moved by shape casts. On each move it:
+
+- slides along walls;
+- walks up slopes up to `SlopeLimit`, and slides down steeper ones;
+- climbs steps up to `StepHeight`;
+- sticks to the ground over small drops;
+- rides moving and turning platforms;
+- pushes the dynamic bodies it walks into.
+
+Speeds, gravity and jumping stay in your code, so the feel is yours.
+
+### Moving
+
+Put the controller on a **root** entity with a transform, without a `RigidBody` or `Collider`. The entity gets a kinematic body of the controller's shape, so raycasts, triggers, other controllers and dynamic bodies all see it. Then call `Move` once per fixed step with the motion for that step:
+
+```csharp
+using System.Numerics;
+using Yeti;
+using Yeti.Input;
+using Yeti.Physics3D;
+using Yeti.Transforms;
+
+/// <summary>Your game's own motion state.</summary>
+public struct Mover : IComponent { public Vector3 Velocity; }
+
+public sealed class PlayerMoveSystem(PhysicsWorld3D physics, InputAction move, InputAction jump) : QuerySystem<Mover, JumpAssist3D>
+{
+    protected override void OnUpdate()
+    {
+        foreach (var chunk in Query.Chunks)
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var entity = chunk.Entities[i];
+                ref var v = ref chunk.Span1[i].Velocity;
+                entity.TryGet<CharacterControllerState3D>(out var state);   // the last move's result
+                var input = move.Vector;                                      // y-down: W gives -1
+                (v.X, v.Z) = (input.X * 5f, input.Y * 5f);
+                if (chunk.Span2[i].Update(state.IsGrounded, jump.WasPressedFixed, Delta))
+                    v.Y = 7f + state.PlatformVelocity.Y;                     // jump
+                else if (state.IsGrounded) v.Y = 0f;
+                else v.Y -= 20f * Delta;                                      // gravity is yours
+                physics.Move(entity, v * Delta);
+            }
+    }
+}
+
+// The entity's origin at its feet: the capsule sits half its height above it.
+app.World.CreateEntity(new Transform3D(spawn),
+    CharacterController3D.Capsule(0.4f, 1.8f) with { Offset = new Vector3(0, 0.9f, 0) },
+    new Mover(), new JumpAssist3D());
+// After the physics step, so a platform has already moved this step and riding it has no lag.
+app.AddSystem(Phase.FixedUpdate, new PlayerMoveSystem(app.Resources.Get<PhysicsWorld3D>(), move, jump));
+```
+
+- **Call `Move` every step, even with zero motion.** That's when the controller rides its platform and refreshes its ground state.
+- **Run the system after the physics step** (the default order): platforms have already moved, so the rider keeps up with them.
+- **`Move` returns `CollisionFlags3D`**: `Sides` for a wall or a too-steep slope, `Above` for a ceiling (stop rising), `Below` for walkable ground.
+- **The transform is the source of truth.** Write its position to teleport.
+- **The shape never rotates with the entity,** so `Transform3D.Rotation` is free for facing.
+- **It can't tunnel.** Each move is a series of shape casts, so even a fast move stops at the first surface.
+
+2D is the same in pixels with +Y down: `PhysicsWorld2D.Move(entity, Vector2)`, `CharacterController2D.Capsule(new Vector2(16, 32))` or `.Box(...)`.
+
+### State and hits
+
+After each move, `CharacterControllerState3D` (or `2D`) says what happened. The physics step adds it to every controller entity that doesn't have it yet.
+
+| Field | What |
+|---|---|
+| `IsGrounded` | Standing on walkable ground. |
+| `GroundNormal`, `GroundPoint`, `GroundEntity` | What it stands on. |
+| `Velocity` | The actual velocity over the move, platform motion included. |
+| `PlatformVelocity` | What the platform added. Subtract it for "how fast am I walking"; add it to a jump to leave a moving platform with its speed. |
+| `CollisionFlags` | Which sides touched something. |
+| `JustLanded`, `JustLeftGround` | True for the one move where that happened, for landing sounds and coyote time. |
+
+Every entity the move touched is listed in `PhysicsWorld3D.ControllerHits` until the next move. It is also raised as a `ControllerHit3D` event on the scripts of both entities, once per pair per move, inside the `Move` call. The event carries `Point`, `Normal`, `MoveDirection` and `SelfIsController`.
+
+### Jump assist
+
+`JumpAssist3D` and `JumpAssist2D` are optional components for the two tricks that make jumping feel fair:
+
+- **Coyote time:** a jump still works for `CoyoteTime` (0.1 s) after walking off a ledge.
+- **Jump buffering:** a press up to `BufferTime` (0.1 s) before landing jumps on landing.
+
+Call `Update(grounded, pressed, Delta)` once per step with the fixed-step press (`WasPressedFixed`). It returns true when the character should jump now. Nothing in the engine reads it; it's plain data, so it saves in scenes and replicates with a predicted player.
+
+### Platforms and pushing
+
+- **Riding:** standing on any moving body, kinematic or dynamic, carries the controller with it (`RidePlatforms`). A platform turning about `Up` also turns the entity's rotation (`RotateWithPlatform`). Move a kinematic platform by its velocity (`SetVelocity`, `SetAngularVelocity`) so the step carries it smoothly.
+- **Pushing:** walking into a dynamic body pushes it (`PushDynamicBodies`), as hard as a body of `PushStrength` kilograms (1 by default) moving at the controller's speed would. Bodies the controller stands on aren't pushed.
+- **Other controllers** block each other like walls.
+
+### Prediction and replay
+
+A predicted player ([Multiplayer](multiplayer.md#predicted-character-controllers)) re-runs its moves after a correction. The controller replays from two things: the `Transform3D` position and the `CharacterControllerState3D`. Replicate both, since nothing else carries over between moves. During a replay, pass `sideEffects: false`:
+
+```csharp
+physics.Move(entity, v * Delta, sideEffects: !net.IsReplaying);
+```
+
+The move and its state come out exactly the same, but dynamic bodies aren't pushed twice and script events aren't raised twice. Platforms aren't rewound: a replay rides them where they are now.
+
+### Settings and defaults
+
+`new CharacterController3D()` has these defaults. `default(CharacterController3D)` has zero sizes and a zero mask, and collides with nothing.
+
+| Field | 3D default | 2D default | What |
+|---|---|---|---|
+| `Shape` | `Capsule` | `Capsule` | Or `Box`. |
+| size | `Radius` 0.5, `Height` 2 (`Size` 1×2×1 for a box) | `Size` 32×64 px | The shape. |
+| `Offset` | 0 | 0 | The shape's center from the entity's position (half the height for an origin at the feet). |
+| `Up` | +Y | (0, -1) | Which way is up. |
+| `SlopeLimit` | 45° | 45° | The steepest walkable slope. |
+| `StepHeight` | 0.3 m | 8 px | The highest ledge it climbs while grounded; 0 turns stepping off. |
+| `SnapToGround` | 0.3 m | 8 px | How far down it sticks to the ground over drops; 0 turns snapping off. |
+| `SkinWidth` | 0.01 m | 0.5 px | The gap kept from surfaces. |
+| `MaxIterations` | 5 | 5 | Casts per move phase: how many surfaces one move can slide along. |
+| `Category`, `Mask` | 1, all | 1, all | Collision filtering, as for colliders. |
+| `PushDynamicBodies`, `PushStrength` | true, 1 | true, 1 | Pushing. |
+| `RidePlatforms`, `RotateWithPlatform` | true, true | true | Riding. |
+
+Changes apply on the next move.
+
+### Limits
+
+- No one-way platforms in the controller itself: decide them in game code (masks, or a `ContactFilter`).
+- Platforms are followed by their pose between moves, so a teleported platform carries its rider along.
+- Controllers move one at a time, in the order your system calls `Move`: two controllers walking into each other each see where the other stood.
+- No crouching (change `Height`, after checking there's room with a cast of your own), ladders or swimming built in. Those are game states that change how you call `Move`.
+- In 3D the controller's shape stays upright along `Up`. Wall walking and planet gravity need `Up` changed by your code.
+
+### In the Sandbox3D sample
+
+The hero in `samples/Sandbox3D.Shared/Hero.cs` runs up a ramp and steps, jumps with `JumpAssist3D`, rides a swinging, turning platform and leaves it with its speed. It also sets its animation parameters from the controller's state. `Sandbox3D.Client --hero-platform` logs the hero's offset in the platform's frame while it rides, and the offset stays constant.
+
 ## Settings
 
 `Physics2DConfig` and `Physics3DConfig`, passed to the plugin, hold gravity, the solver settings, the 2D pixels-per-meter and tile collision, and the 3D mesh limits. A `ContactFilter` callback per world decides which pairs collide, and friction and restitution combine modes are settings too.
 
 ## What's not there yet
 
-- No character controller: move a kinematic or dynamic body yourself.
 - No 2D polygon or chain colliders, and no 3D heightfields. Tile maps get 2D collision automatically.
 - No cloth, ragdoll helpers, soft bodies or vehicles.
 
 ## See also
 
-- API: [PhysicsWorld2D](xref:Yeti.Physics2D.PhysicsWorld2D), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D), [Collider3D](xref:Yeti.Physics3D.Collider3D), [CollisionMesh](xref:Yeti.Physics3D.CollisionMesh), [Joint3D](xref:Yeti.Physics3D.Joint3D).
+- [Navigation](navigation.md): navmesh agents, moved through character controllers.
+- API: [PhysicsWorld2D](xref:Yeti.Physics2D.PhysicsWorld2D), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D), [CharacterController3D](xref:Yeti.Physics3D.CharacterController3D), [CharacterControllerState3D](xref:Yeti.Physics3D.CharacterControllerState3D), [JumpAssist3D](xref:Yeti.Physics3D.JumpAssist3D), [CharacterController2D](xref:Yeti.Physics2D.CharacterController2D), [Collider3D](xref:Yeti.Physics3D.Collider3D), [CollisionMesh](xref:Yeti.Physics3D.CollisionMesh), [Joint3D](xref:Yeti.Physics3D.Joint3D).

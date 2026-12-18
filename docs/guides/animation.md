@@ -319,7 +319,7 @@ The file hot-reloads, and each layer keeps its current state by name across a re
 | `ExitTime` | none | The leaving state's normalized time (1 is one pass). Below 1 on a looping state, it opens once per loop as the time crosses it; otherwise it opens once reached and stays open. |
 | `Duration` | 0.2 | The crossfade in seconds; 0 switches at once. |
 | `Offset` | 0 | The normalized time the new state starts at. |
-| `Interruption` | `None` | What may cut into this transition while it runs: `Current`, `Next`, `CurrentThenNext` or `NextThenCurrent` (transitions from those states), plus any-state transitions. An interrupted transition fades from the pose it had reached, so nothing pops. |
+| `Interruption` | `None` | What may cut into this transition while it runs. `None` lets nothing in, not even any-state transitions. `Current`, `Next`, `CurrentThenNext` and `NextThenCurrent` allow transitions from those states, plus any-state transitions. An interrupted transition fades from the pose it had reached, so nothing pops. |
 | `CanTransitionToSelf` | false | Lets an any-state transition restart the state it enters while that state plays. |
 
 Each frame, a layer advances its clocks, finishes a crossfade that is done, and then takes at most one transition. Any-state transitions are checked first, then the current state's, each list in file order. A trigger condition consumes the trigger when its transition is taken.
@@ -336,7 +336,7 @@ The weights always sum to 1. The children play **in sync**: they share one norma
 
 ### Layers and masks
 
-The first layer is the base: it always has full weight. Each later layer is `Override` (the default) or `Additive`, with:
+The first layer is the base: it always has full weight. Each later layer's `Blend` is `Override` (the default) or `Additive`, and it has:
 
 - a `Weight` (default 1);
 - optionally a `WeightParameter` multiplied into the weight, so gameplay can fade the layer;
@@ -380,14 +380,16 @@ So a walk/run blend with footsteps on both clips fires each footstep once. Each 
 IK runs after every animator has posed and before skinning, on both skinning paths. An IK goal is its own entity that names the character, so one character can have any number of goals (two feet, two hands, a head):
 
 ```csharp
-// Reach for a door handle with the right hand, elbow pointing down and out.
-a.World.CreateEntity(new TwoBoneIK(robot, "Hand.R") { TargetEntity = handle, Pole = new Vector3(2, 0, 0), Weight = 1f });
+// Reach for a door handle with the right hand (the robot's palm), elbow pointing down and out.
+a.World.CreateEntity(new TwoBoneIK(robot, "Palm2.R") { TargetEntity = handle, Pole = new Vector3(2, 0, 0), Weight = 1f });
 
 // Look at the player, turning the head and neck together, up to 60 degrees.
 a.World.CreateEntity(new LookAtIK(robot, "Head") { TargetEntity = player, ChainLength = 2, MaxAngle = 60f });
 ```
 
 **`TwoBoneIK`** bends the named end bone's parent and grandparent (a thigh and shin, an upper and lower arm) so the end reaches the target:
+
+- Some rigs hang the foot or hand off the root instead of off the limb (an "IK target" bone). The Sandbox3D robot is one: its `Foot.L` is a child of the root bone. For these, name the limb with `MidBone` and `RootBone`. The end bone then rides on the end of the lower bone, keeping its animated orientation.
 
 - The target is `TargetEntity`'s world position if it is set, otherwise `Target` in world space.
 - The middle joint bends towards `Pole` or `PoleEntity`; without a pole, it keeps the plane the animation bends it in.
@@ -411,10 +413,26 @@ animators.Raycast = (Vector3 origin, Vector3 direction, float distance, out Vect
     point = info.Point;
     return hit;
 };
-a.World.CreateEntity(new TwoBoneIK(robot, "Foot.L") { PlaceOnGround = true, Pole = new Vector3(0, 0, 5), KeepEndRotation = true });
+// The robot's legs, named explicitly because its feet hang off the root bone (see above).
+a.World.CreateEntity(new TwoBoneIK(robot, "Foot.L") { MidBone = "LowerLeg.L", RootBone = "UpperLeg.L", PlaceOnGround = true, KeepEndRotation = true });
+a.World.CreateEntity(new TwoBoneIK(robot, "Foot.R") { MidBone = "LowerLeg.R", RootBone = "UpperLeg.R", PlaceOnGround = true, KeepEndRotation = true });
 ```
 
+Turn foot placement off in the air: lower the goals' `Weight` to 0 while the character isn't grounded. Otherwise a jump pulls the feet down to the ground below. Your character's rays should skip its own collider, for example with a collision mask that leaves out the characters' category.
+
 IK targets are read from the simulation state (world transforms) during `Update`, while the character is drawn at its interpolated render position. A fast-moving character's planted foot can therefore be off by up to one fixed step's motion.
+
+## In the Sandbox3D sample
+
+The hero and the walking robots in `samples/Sandbox3D.*` put this together:
+
+- **Parameters from shared code.** `HeroSystem` (in `Sandbox3D.Shared/Hero.cs`) runs in `FixedUpdate` on client and server alike. It sets `speed` from the character controller's velocity (minus what a platform adds), `grounded`, a `jump` trigger, a `wave` trigger and a `waveWeight` float it fades in and out. The walkers set `speed` from their navigation agent's `DesiredVelocity`.
+- **The graph** (`Sandbox3D.Client/assets/robot.animgraph.data.json`) has two layers:
+  - **Base:** `Locomotion`, a `Simple1D` tree of idle (0), walk (1.6) and run (4.5) on `speed`. `Jump` is entered on the trigger. `Fall` is the jump clip held mid-air (`Speed` 0, entered with an `Offset`): it's entered when `grounded` goes false or the jump runs out. Both go back to `Locomotion` when `grounded` is true again.
+  - **Upper:** an `Override` layer masked to `Torso` (arms, neck and head) that plays `Robot_Wave`. Its weight is `waveWeight`, and `"*" → Wave` on the `wave` trigger with `CanTransitionToSelf` restarts it on each press.
+- **IK** (`Sandbox3D.Client/Characters.cs`): a `LookAtIK` on `Head` with `ChainLength` 2 follows the nearest ball, eased so the head doesn't snap. Two foot goals use `MidBone`/`RootBone` and `PlaceOnGround`, with `Animators.Raycast` calling `PhysicsWorld3D.Raycast`. Their weight drops to 0 in the air.
+- **Footsteps** still fire through the graph: the walk and run clips' events come from the blend tree's heaviest clip, and each one kicks up dust.
+- `Sandbox3D.Client --hero` runs a scripted course and logs each layer's state, the parameters and the foot heights.
 
 ## What's not there yet
 
