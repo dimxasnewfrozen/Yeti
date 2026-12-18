@@ -292,13 +292,17 @@ public sealed class TestApp : IDisposable
 
     // ---------------------------------------------------------------- scenes
 
-    /// <summary>Writes scene JSON to the in-memory file <paramref name="path"/> and loads it now (fresh, if it was cached).</summary>
+    /// <summary>
+    /// Writes scene JSON to the in-memory file <paramref name="path"/> and loads it now (fresh, if it was cached, so
+    /// linked instances of it refresh at once).
+    /// </summary>
     /// <param name="path">The scene's path, relative to the asset root.</param>
     /// <param name="json">The scene JSON.</param>
     /// <returns>The loaded scene (one reference).</returns>
     public SceneHandle LoadScene(string path, string json)
     {
-        Files.Write(path, json);
+        // Not through the watcher: the fresh load below reads it now, and a pending change would reload it again later.
+        Files.Write(path, Encoding.UTF8.GetBytes(json), notify: false);
         return Scenes.Load(path, fresh: true);
     }
 
@@ -312,6 +316,17 @@ public sealed class TestApp : IDisposable
 
     /// <summary>Spawns a loaded scene into the world and returns its root.</summary>
     public Entity Spawn(SceneHandle scene, SpawnOptions options = SpawnOptions.None) => Scenes.Spawn(scene, World, default, options);
+
+    /// <summary>
+    /// Spawns a loaded scene's top-level entities without a wrapping root (<see cref="Scenes.Scenes.SpawnAll(SceneHandle, World, Span{Entity}, Entity, SpawnOptions)"/>),
+    /// as a level is opened, and returns them in file order.
+    /// </summary>
+    public Entity[] SpawnAll(SceneHandle scene, SpawnOptions options = SpawnOptions.None)
+    {
+        var roots = new Entity[Scenes.Get(scene).RootCount];
+        Scenes.SpawnAll(scene, World, roots, default, options);
+        return roots;
+    }
 
     /// <summary>Loads scene JSON (as <paramref name="path"/>) and spawns it; returns the root.</summary>
     public Entity SpawnScene(string json, string path = "test.scene.json", SpawnOptions options = SpawnOptions.None) =>

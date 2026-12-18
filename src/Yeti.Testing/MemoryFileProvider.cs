@@ -49,11 +49,21 @@ public sealed class MemoryFileProvider : IFileProvider
     /// <param name="path">Relative to <see cref="Root"/>, or absolute.</param>
     /// <param name="content">The file's bytes (copied).</param>
     /// <returns>This provider, for chaining.</returns>
-    public MemoryFileProvider Write(string path, ReadOnlySpan<byte> content)
+    public MemoryFileProvider Write(string path, ReadOnlySpan<byte> content) => Write(path, content, notify: true);
+
+    /// <summary>
+    /// Adds or replaces a file, notifying watchers only when <paramref name="notify"/> is true. Pass false when the
+    /// caller reloads the file itself, so hot reload doesn't reload it a second time.
+    /// </summary>
+    /// <param name="path">Relative to <see cref="Root"/>, or absolute.</param>
+    /// <param name="content">The file's bytes (copied).</param>
+    /// <param name="notify">Whether watchers hear about it.</param>
+    /// <returns>This provider, for chaining.</returns>
+    public MemoryFileProvider Write(string path, ReadOnlySpan<byte> content, bool notify)
     {
         var key = Key(path);
         lock (_lock) _files[key] = content.ToArray();
-        Notify(key);
+        if (notify) Notify(key);
         return this;
     }
 
