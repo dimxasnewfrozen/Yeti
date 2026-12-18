@@ -32,6 +32,8 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Terrain](terrain.md) | Heightfield terrains: the data asset, height and raycast queries, splat layers, chunked LOD rendering with shadows, collision, navmesh bakes, brushes in code and the editor's sculpt and paint tools |
 | [Sky and atmosphere](sky-and-atmosphere.md) | Procedural, panorama and cubemap skies, fog and hemispheric ambient from the sky, time of day driven by a data asset, SSAO, projected decals |
 | [World streaming and scale](world-streaming.md) | Streaming grid cells of scenes around the player (budgets, events, servers), per-layer cull distances, float precision and why there's no origin shift |
+| [Game UI](ui.md) | Canvases, layout and widgets; world-space nameplates and health bars, floating damage numbers, rich text with icons and links, inventory slot grids with mouse and gamepad drag and drop, tooltips |
+| [Localization](localization.md) | String tables per locale, fallbacks, placeholders and plurals, hot reload, UI text that follows the locale, fonts with exactly the glyphs a language needs, what's out of scope (right-to-left) |
 
 ## Going further
 

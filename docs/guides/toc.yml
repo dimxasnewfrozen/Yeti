@@ -38,6 +38,10 @@
     href: sky-and-atmosphere.md
   - name: World streaming and scale
     href: world-streaming.md
+  - name: Game UI
+    href: ui.md
+  - name: Localization
+    href: localization.md
 - name: Going further
   items:
   - name: Multiplayer

@@ -43,6 +43,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var draw = app.Resources.Insert(new Draw(fonts, textures));
+        app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup (M18)
         var targets = app.Resources.Insert(new RenderTargets(win, textures));
         var lighting = app.Resources.Insert(new Lighting());
         var shaders = app.Resources.Insert(new Shaders(win, assets, lighting));

@@ -168,6 +168,23 @@ public sealed class Cameras
         return found ? best : CameraView.Screen(_window.Width, _window.Height);
     }
 
+    /// <summary>
+    /// The camera world-space UI projects through by default: the main 3D camera when a 3D camera exists, else the main
+    /// 2D camera (or the screen mapping).
+    /// </summary>
+    internal CameraView MainViewForUi() => Has3D ? MainView3D() : MainView();
+
+    /// <summary>The view of a specific 2D or 3D camera entity; false if it isn't one (or has no matrix yet).</summary>
+    internal bool TryViewOf(Entity camera, out CameraView view)
+    {
+        view = default;
+        if (!camera.IsAlive || !camera.Has<RenderMatrix>()) return false;
+        if (camera.Has<Camera3D>()) view = ViewOf3D(camera);
+        else if (camera.Has<Camera2D>()) view = ViewOf(camera);
+        else return false;
+        return true;
+    }
+
     /// <summary>Main-camera preference: window cameras before target cameras, then lower order, then lower id.</summary>
     private static bool Better(bool hasTarget, int order, int id, in CameraView best)
     {

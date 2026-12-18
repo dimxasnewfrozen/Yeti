@@ -78,6 +78,24 @@ public static class UnicodeRanges
         return ranges.ToArray();
     }
 
+    /// <summary>
+    /// Exactly the codepoints a set of localization string tables needs: every string and plural form, with inline
+    /// markup tags removed (when <paramref name="markup"/> is true), plus <see cref="Ascii"/> for numbers, placeholders
+    /// and the game's own text. Use it per locale to keep a CJK font's atlas small:
+    /// <c>fonts.Load("fonts/cjk.ttf", new FontOptions { Glyphs = UnicodeRanges.FromStringTables([jaTable]) })</c>.
+    /// </summary>
+    public static CodepointRange[] FromStringTables(IEnumerable<Localization.StringTable> tables, bool markup = true)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        var sb = new StringBuilder();
+        for (var c = (char)Ascii.First; c <= Ascii.Last; c++) sb.Append(c);
+        var rich = markup ? RichText.Headless() : null;
+        foreach (var table in tables)
+            foreach (var text in table.AllText())
+                sb.Append(rich != null ? rich.Strip(text) : text).Append(' ');
+        return FromText(sb.ToString());
+    }
+
     /// <summary>The names used in font asset paths (<c>glyphs=ascii,latin1</c>), in key order.</summary>
     internal static readonly (string Name, CodepointRange Range)[] Named =
     [

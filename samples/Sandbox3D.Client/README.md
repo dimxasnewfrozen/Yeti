@@ -46,6 +46,7 @@ The bar at the bottom shows the main controls; H shows all of them, wrapped to t
 ```sh
 cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
+cd samples/Sandbox3D.Client && dotnet run -- --ui-demo  # M18 UI: nameplates, damage numbers, a 6x4 inventory, F6 switches English/German
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
 

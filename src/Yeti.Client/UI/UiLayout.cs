@@ -4,7 +4,7 @@ using Yeti.Graphics;
 namespace Yeti.UI;
 
 /// <summary>The interactive kind of a UI node.</summary>
-internal enum UiWidget : byte { None, Button, Toggle, Slider, TextField }
+internal enum UiWidget : byte { None, Button, Toggle, Slider, TextField, Grid }
 
 /// <summary>One laid-out UI element, in draw order. Rebuilt by <see cref="UiLayoutSystem"/> every frame.</summary>
 internal struct UiNode
@@ -17,6 +17,7 @@ internal struct UiNode
     public bool Blocks;
     public bool Disabled; // own UiDisabled/Interactable, or inherited from a UiDisabled ancestor
     public int Canvas;    // index of the root canvas, in draw order (higher is on top)
+    public float Alpha;   // fade from world-space anchors (1: opaque)
 
     public readonly bool HasClip => Clip.Width >= 0;
 
@@ -29,8 +30,18 @@ internal struct UiNode
 internal sealed class UiFrame
 {
     private UiNode[] _nodes = new UiNode[128];
+    private int[] _canvasOrders = new int[8];
 
     public int Count { get; private set; }
+
+    /// <summary>The <see cref="UiCanvas.SortOrder"/> of root canvas <paramref name="canvas"/> (a <see cref="UiNode.Canvas"/> index).</summary>
+    public int CanvasOrder(int canvas) => (uint)canvas < (uint)_canvasOrders.Length ? _canvasOrders[canvas] : 0;
+
+    public void SetCanvasOrder(int canvas, int order)
+    {
+        if (canvas >= _canvasOrders.Length) Array.Resize(ref _canvasOrders, Math.Max(canvas + 1, _canvasOrders.Length * 2));
+        _canvasOrders[canvas] = order;
+    }
 
     public Span<UiNode> Nodes => _nodes.AsSpan(0, Count);
 
@@ -64,18 +75,53 @@ internal sealed class UiFrame
 /// <see cref="UiFrame"/>. Allocation-free in steady state; it adds <see cref="UiComputedRect"/> and
 /// <see cref="UiInteractable"/> to new elements (a structural change only the first frame they exist).
 /// </summary>
-internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasure? measure = null) : GameSystem
+internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasure? measure = null, Cameras? cameras = null,
+    UiWorldSpace? worldSpace = null, Yeti.Localization.Localizer? localizer = null) : GameSystem
 {
+    /// <summary>An anchored child waiting to be placed, with its projection.</summary>
+    private struct Anchored
+    {
+        public Entity Entity;
+        public UiWorldAnchor Anchor;
+        public UiWorldAnchorState State;
+    }
+
     private Query<UiCanvas> _canvases = null!;
+    private Query<UiText> _texts = null!;
     private Entity[] _roots = new Entity[8];
     private int[] _rootOrder = new int[8];
     private int _canvas; // root canvas being laid out
+    private float _alpha = 1f; // fade of the anchored subtree being laid out
+    private int _clamped = -1; // -1 outside anchors, else whether the nearest anchor is clamped
+    private float _canvasScale = 1f;
+    private Anchored[] _anchored = new Anchored[64];
+    private int _anchoredCount;
+    private bool _haveMain;
+    private CameraView _main;
+    private Entity _lastCamera;
+    private CameraView _lastView;
+    private bool _lastValid;
+    private long _frame;
 
-    protected override void OnAttach() => _canvases = World.Query<UiCanvas>();
+    private static readonly Comparison<Anchored> FarFirst = static (a, b) =>
+    {
+        var c = b.State.Distance.CompareTo(a.State.Distance);
+        return c != 0 ? c : a.Entity.Id.CompareTo(b.Entity.Id);
+    };
+
+    protected override void OnAttach()
+    {
+        _canvases = World.Query<UiCanvas>();
+        _texts = World.Query<UiText>();
+    }
 
     protected override void OnUpdate()
     {
         frame.Clear();
+        _haveMain = false;
+        _lastCamera = default;
+        _frame++;
+        if (localizer != null) Localize();
 
         // Collect root canvases, sorted by SortOrder then id (insertion sort: there are few).
         var count = 0;
@@ -112,9 +158,13 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
         {
             var root = _roots[r];
             _canvas = r;
+            frame.SetCanvasOrder(r, _rootOrder[r]);
             var scale = CanvasScale(root.Get<UiCanvas>(), screen);
             var units = new Rect(0, 0, screen.X / scale, screen.Y / scale);
             var disabled = root.HasTag<UiDisabled>();
+            _alpha = 1f;
+            _clamped = -1;
+            _canvasScale = scale;
             Emit(root, units, scale, UiFrame.NoClip, disabled);
             LayoutChildren(root, units, scale, root.Has<UiMask>() ? new Rect(0, 0, screen.X, screen.Y) : UiFrame.NoClip, disabled);
         }
@@ -141,8 +191,32 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
         return new Rect(min.X, min.Y, MathF.Max(0, max.X - min.X), MathF.Max(0, max.Y - min.Y));
     }
 
-    /// <summary>A laid-out child: it has a <see cref="UiRect"/>, or is a nested <see cref="UiCanvas"/> (stretch-full without one).</summary>
-    private static bool Visible(Entity e) => (e.Has<UiRect>() || e.Has<UiCanvas>()) && !e.HasTag<UiHidden>();
+    /// <summary>
+    /// A laid-out child: it has a <see cref="UiRect"/>, or is a nested <see cref="UiCanvas"/> (stretch-full without one),
+    /// and its <see cref="UiAnchorPart"/> (if any) matches the nearest anchor's state.
+    /// </summary>
+    private bool Visible(Entity e)
+    {
+        if (!(e.Has<UiRect>() || e.Has<UiCanvas>()) || e.HasTag<UiHidden>()) return false;
+        if (!e.TryGet<UiAnchorPart>(out var part)) return true;
+        return part.Show == UiAnchorShow.OffScreen ? _clamped == 1 : _clamped != 1;
+    }
+
+    /// <summary>Replaces each keyed <see cref="UiText.Text"/> with the localizer's string (no allocation: the strings are cached).</summary>
+    private void Localize()
+    {
+        foreach (var chunk in _texts.Chunks)
+        {
+            var texts = chunk.Span1;
+            for (var i = 0; i < texts.Length; i++)
+            {
+                ref var t = ref texts[i];
+                if (t.Key == null) continue;
+                var value = localizer!.Get(t.Key);
+                if (!ReferenceEquals(value, t.Text)) t.Text = value;
+            }
+        }
+    }
 
     /// <summary>The element's rect; a nested canvas without a <see cref="UiRect"/> fills its parent.</summary>
     private static UiRect RectOf(Entity e) => e.TryGet<UiRect>(out var r) ? r : UiRect.Stretch();
@@ -155,11 +229,98 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
             LayoutStack(parent, in stack, parentUnits, scale, clip, disabled);
             return;
         }
+        var first = _anchoredCount;
+        var anchors = worldSpace is not { Enabled: false };
         foreach (var child in parent.Children)
         {
             if (!Visible(child)) continue;
+            if (anchors && child.TryGet<UiWorldAnchor>(out var anchor))
+            {
+                Collect(child, in anchor);
+                continue;
+            }
             Place(child, SizeToText(child, Resolve(RectOf(child), parentUnits), scale), scale, clip, disabled);
         }
+        var end = _anchoredCount;
+        if (end == first) return;
+        _anchored.AsSpan(first, end - first).Sort(FarFirst); // far to near: nearer elements draw on top
+        for (var i = first; i < end; i++)
+        {
+            var item = _anchored[i];
+            _anchored[i] = default;
+            PlaceAnchored(in item, clip, disabled);
+        }
+        _anchoredCount = first;
+    }
+
+    /// <summary>Projects an anchored child; visible ones wait in <see cref="_anchored"/> to be sorted and placed.</summary>
+    private void Collect(Entity e, in UiWorldAnchor anchor)
+    {
+        var state = default(UiWorldAnchorState);
+        var view = default(CameraView);
+        var world = default(Vector3);
+        var shown = UiWorldProjection.WorldPosition(in anchor, out world) && TryView(anchor.Camera, out view)
+            && UiWorldProjection.Project(in view, world, in anchor, worldSpace?.CullMargin ?? 128f, out state);
+        if (shown && anchor.TestOcclusion && worldSpace?.Occlusion is { } test && view.Is3D)
+        {
+            var interval = Math.Max(1, worldSpace.OcclusionInterval);
+            var previous = e.TryGet<UiWorldAnchorState>(out var old) && old.Occluded;
+            state.Occluded = (_frame + (uint)e.Id) % interval == 0 ? test(view.Position, world, anchor.Target) : previous;
+            if (state.Occluded)
+            {
+                state.Alpha *= worldSpace.OccludedAlpha;
+                if (!(state.Alpha > 0)) shown = false;
+            }
+        }
+        state.Visible = shown;
+        if (e.Has<UiWorldAnchorState>()) e.Get<UiWorldAnchorState>() = state;
+        else e.Add(state);
+        if (!shown) return;
+        if (_anchoredCount == _anchored.Length) Array.Resize(ref _anchored, _anchored.Length * 2);
+        _anchored[_anchoredCount++] = new Anchored { Entity = e, Anchor = anchor, State = state };
+    }
+
+    /// <summary>The view for an anchor's camera (the main one for the null entity), cached for the frame.</summary>
+    private bool TryView(Entity camera, out CameraView view)
+    {
+        if (cameras == null)
+        {
+            view = default;
+            return false;
+        }
+        if (camera == default)
+        {
+            if (!_haveMain)
+            {
+                _main = cameras.MainViewForUi();
+                _haveMain = true;
+            }
+            view = _main;
+            return true;
+        }
+        if (camera != _lastCamera)
+        {
+            _lastCamera = camera;
+            _lastValid = cameras.TryViewOf(camera, out _lastView);
+        }
+        view = _lastView;
+        return _lastValid;
+    }
+
+    private void PlaceAnchored(in Anchored item, Rect clip, bool disabled)
+    {
+        var e = item.Entity;
+        if (!e.IsAlive) return;
+        var scale = _canvasScale * (item.State.Scale > 0 ? item.State.Scale : 1f);
+        var point = item.State.ScreenPosition + item.Anchor.ScreenOffset * _canvasScale;
+        var parentUnits = new Rect(point.X / scale, point.Y / scale, 0, 0);
+        var alpha = _alpha;
+        var clamped = _clamped;
+        _alpha *= item.State.Alpha;
+        _clamped = item.State.Clamped ? 1 : 0;
+        Place(e, SizeToText(e, Resolve(RectOf(e), parentUnits), scale), scale, clip, disabled);
+        _alpha = alpha;
+        _clamped = clamped;
     }
 
     private void Place(Entity e, Rect units, float scale, Rect clip, bool disabled)
@@ -245,7 +406,8 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
     private Rect SizeToText(Entity e, Rect units, float scale)
     {
         if (measure == null || !e.TryGet<UiText>(out var text) || !text.SizeToText || !(text.Size > 0) || scale <= 0) return units;
-        var size = text.Text is { Length: > 0 } s ? measure.Measure(text.Font, s, text.Size * scale) / scale : Vector2.Zero;
+        var size = text.Text is not { Length: > 0 } s ? Vector2.Zero
+            : (text.Markup ? measure.MeasureMarkup(text.Font, s, text.Size * scale, scale) : measure.Measure(text.Font, s, text.Size * scale)) / scale;
         return FitToSize(units, RectOf(e).Pivot, size);
     }
 
@@ -268,6 +430,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
             : e.Has<UiToggle>() ? UiWidget.Toggle
             : e.Has<UiSlider>() ? UiWidget.Slider
             : e.Has<UiTextField>() ? UiWidget.TextField
+            : e.Has<UiSlotGrid>() ? UiWidget.Grid
             : UiWidget.None;
         var disabled = inheritedDisabled || e.HasTag<UiDisabled>() || e.TryGet<UiButton>(out var button) && !button.Interactable;
         if (widget != UiWidget.None && !e.Has<UiInteractable>()) e.Add(new UiInteractable());
@@ -283,6 +446,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasur
             Blocks = blocks,
             Disabled = disabled,
             Canvas = _canvas,
+            Alpha = _alpha,
         });
         return px;
     }
@@ -303,11 +467,17 @@ internal interface IUiTextMeasure
 {
     /// <summary>The size in window pixels of <paramref name="text"/> drawn at line height <paramref name="size"/> pixels: its widest line by its line count.</summary>
     Vector2 Measure(Font font, string text, float size);
+
+    /// <summary>The size of <paramref name="text"/> with inline markup (<paramref name="unitScale"/>: pixels per layout unit, for <c>&lt;size=N&gt;</c>).</summary>
+    Vector2 MeasureMarkup(Font font, string text, float size, float unitScale) => Measure(font, text, size);
 }
 
 /// <summary>Measures with the loaded fonts, exactly as <see cref="UiRenderSystem"/> lays text out (no wrapping). Allocation-free.</summary>
-internal sealed class FontTextMeasure(Fonts fonts) : IUiTextMeasure
+internal sealed class FontTextMeasure(Fonts fonts, RichText? rich = null) : IUiTextMeasure
 {
+    public Vector2 MeasureMarkup(Font font, string text, float size, float unitScale) =>
+        rich == null ? Measure(font, text, size) : RichLayout.Measure(rich, rich.Metrics(), text, font, size, unitScale, float.PositiveInfinity);
+
     public Vector2 Measure(Font font, string text, float size)
     {
         if (size <= 0 || text.Length == 0) return Vector2.Zero;
