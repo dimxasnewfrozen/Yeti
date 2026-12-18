@@ -283,18 +283,66 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// </summary>
     internal static string Preprocess(string source, string defines) => ExpandIncludes(InjectDefines(source, defines), ReadResource);
 
-    /// <summary>Replaces the engine's <c>#include "name"</c> lines with <paramref name="read"/>(name).</summary>
+    /// <summary>
+    /// Replaces the engine's <c>#include "name"</c> lines with <paramref name="read"/>(name), the first of each only
+    /// (repeats become empty lines). Only real directive lines count: the trimmed line starts with <c>#include</c>, and
+    /// it is outside a <c>/* */</c> block comment. An include in a comment is left as written.
+    /// </summary>
     internal static string ExpandIncludes(string source, Func<string, string> read)
     {
         if (!source.Contains("#include", StringComparison.Ordinal)) return source;
-        foreach (var include in Includes)
+        var output = new System.Text.StringBuilder(source.Length);
+        Span<bool> done = stackalloc bool[Includes.Length];
+        var inBlock = false;
+        var pos = 0;
+        while (pos < source.Length)
         {
-            var line = $"#include \"{include}\"";
-            var at = source.IndexOf(line, StringComparison.Ordinal);
-            if (at < 0) continue;
-            source = source[..at] + read(include) + "\n" + source[(at + line.Length)..].Replace(line, "", StringComparison.Ordinal);
+            var newline = source.IndexOf('\n', pos);
+            var end = newline < 0 ? source.Length : newline;
+            var line = source.AsSpan(pos, end - pos);
+            var directive = inBlock ? -1 : IncludeOn(line);
+            if (directive < 0) output.Append(line);
+            else if (!done[directive])
+            {
+                done[directive] = true;
+                output.Append(read(Includes[directive])).Append('\n');
+            }
+            inBlock = EndsInBlockComment(line, inBlock);
+            if (newline >= 0) output.Append('\n');
+            pos = end + 1;
         }
-        return source;
+        return output.ToString();
+    }
+
+    /// <summary>Which of <see cref="Includes"/> the directive line <paramref name="line"/> includes, or -1.</summary>
+    private static int IncludeOn(ReadOnlySpan<char> line)
+    {
+        var t = line.Trim();
+        if (!t.StartsWith("#include", StringComparison.Ordinal)) return -1;
+        t = t["#include".Length..].TrimStart();
+        for (var i = 0; i < Includes.Length; i++)
+        {
+            var quoted = $"\"{Includes[i]}\"";
+            if (!t.StartsWith(quoted, StringComparison.Ordinal)) continue;
+            var rest = t[quoted.Length..].Trim();
+            if (rest.IsEmpty || rest.StartsWith("//", StringComparison.Ordinal)) return i;
+        }
+        return -1;
+    }
+
+    /// <summary>Whether a <c>/* */</c> comment is still open after <paramref name="line"/>, given whether one was open before it.</summary>
+    private static bool EndsInBlockComment(ReadOnlySpan<char> line, bool inBlock)
+    {
+        for (var i = 0; i < line.Length - 1; i++)
+        {
+            if (inBlock)
+            {
+                if (line[i] == '*' && line[i + 1] == '/') { inBlock = false; i++; }
+            }
+            else if (line[i] == '/' && line[i + 1] == '/') return false; // the rest is a line comment
+            else if (line[i] == '/' && line[i + 1] == '*') { inBlock = true; i++; }
+        }
+        return inBlock;
     }
 
     /// <summary>The program for a surface: its own shader if loaded, else <see cref="Lighting.Shader"/> if loaded, else the built-in.</summary>

@@ -498,6 +498,36 @@ public class ShadowsInstancingTests
     }
 
     [Fact]
+    public void Includes_inside_comments_are_left_alone_and_the_real_one_expands()
+    {
+        var source = string.Join("\n",
+            "#version 330",
+            "// #include \"yeti_vertex.glsl\"",
+            "/* old:",
+            "#include \"yeti_vertex.glsl\"",
+            "   #include \"yeti_lighting.glsl\"",
+            "*/",
+            "/* one-liner */ #include \"yeti_lighting.glsl\"",
+            "  #include \"yeti_vertex.glsl\"  // the real one",
+            "x /* opens", "#include \"yeti_lighting.glsl\" */",
+            "\t#include  \"yeti_lighting.glsl\"\r",
+            "void main() {}");
+        var expanded = LitShader.ExpandIncludes(source, name => $"<{name}>");
+        Assert.Equal(string.Join("\n",
+            "#version 330",
+            "// #include \"yeti_vertex.glsl\"",
+            "/* old:",
+            "#include \"yeti_vertex.glsl\"",
+            "   #include \"yeti_lighting.glsl\"",
+            "*/",
+            "/* one-liner */ #include \"yeti_lighting.glsl\"", // not a directive line: it does not start with #include
+            "<yeti_vertex.glsl>\n",
+            "x /* opens", "#include \"yeti_lighting.glsl\" */",
+            "<yeti_lighting.glsl>\n", // CRLF and extra spaces still count
+            "void main() {}"), expanded);
+    }
+
+    [Fact]
     public void Built_in_shaders_preprocess_into_glsl_330_with_the_hooks()
     {
         var defines = new Lighting().FreezeDefines();
