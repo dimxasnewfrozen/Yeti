@@ -13,8 +13,10 @@ var maxTicks = ticksAt >= 0 && ticksAt + 1 < args.Length ? long.Parse(args[ticks
 var saveAt = Array.IndexOf(args, "--save-navmesh");
 var savePath = saveAt >= 0 && saveAt + 1 < args.Length ? args[saveAt + 1] : null;
 
+// M18: --stream streams the ring of cells too; a server simulates them all, so it loads every one (LoadAll).
+var stream = args.Contains("--stream");
 var app = new App(new AppConfig { Name = "Sandbox3D.Server", FixedHz = 60, HeadlessTickHz = 60 })
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh") });
+    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Stream = stream, StreamLoadAll = stream });
 
 var goal = app.Resources.Get<GoalCount>();
 var physics = app.Resources.Get<PhysicsWorld3D>();
@@ -37,6 +39,8 @@ app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
         nextReport += 1.0;
         app.Log.LogInformation("tick {Tick}, bodies {Bodies}, awake {Awake}, in goal {Goal}", app.Time.FixedTick, props.Count,
             physics.AwakeBodyCount, goal.Value);
+        if (stream && app.Resources.TryGet<Yeti.Streaming.WorldStreamer>(out var streamer))
+            app.Log.LogInformation("streamed cells: {Loaded}/{Cells} loaded, {Pending} loading", streamer.LoadedCount, streamer.CellCount, streamer.PendingCount);
         // Headless M17: the controller, the navigation agents and the animation parameters all run here, without a graph.
         var walking = 0;
         foreach (var chunk in walkers.Chunks)

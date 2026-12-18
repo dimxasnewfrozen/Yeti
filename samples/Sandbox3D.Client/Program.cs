@@ -18,7 +18,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
 #endif
     // --prebaked-navmesh: load assets/sandbox.navmesh instead of baking at startup (M17).
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh") });
+    // --stream (M18): a ring of streamed cells around the hero.
+    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Stream = args.Contains("--stream") });
 
 var window = app.Resources.Get<Window>();
 var draw = app.Resources.Get<Draw>();
@@ -91,6 +92,7 @@ CustomRendering.Add(app); // M11: toon surface shader, spot light, custom render
 ShadowsAndInstancing.Add(app, args); // M16: cascades, spot/point shadows, 5,000 instanced field blocks (ShadowsAndInstancing.cs)
 Crowd.Add(app, args); // M16: a crowd of GPU-skinned robots, G toggles it, K switches GPU/CPU skinning (Crowd.cs)
 Characters.Add(app, args); // M17: the hero, the walking robots, IK, the follow camera and click-to-walk (Characters.cs)
+WorldAndSky.Add(app, args); // M18: --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.

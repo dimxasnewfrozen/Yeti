@@ -21,6 +21,8 @@
     <None Include="assets/robot.animgraph.data.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/grass.frag;assets/grass.vert" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/bob.frag;assets/bob.vert" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the day cycle the sky flag shows. -->
+    <None Include="assets/daycycle.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

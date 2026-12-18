@@ -29,6 +29,9 @@ static class ShadowsAndInstancing
             Visible = args.Contains("--field"),
             Bench = args.Contains("--bench"),
         };
+        // --bench-until S (M18): measure from second 1 to second S instead of 2.9, for small differences (SSAO's cost).
+        var untilAt = Array.IndexOf(args, "--bench-until");
+        if (untilAt >= 0 && untilAt + 1 < args.Length) state.BenchUntil = double.Parse(args[untilAt + 1], CultureInfo.InvariantCulture);
         if (args.Contains("--no-instancing")) app.Resources.Get<Instancing>().Enabled = false;
         if (args.Contains("--cascade-debug"))
             app.OnStartup(a =>
@@ -89,6 +92,7 @@ static class ShadowsAndInstancing
     internal sealed class FieldState
     {
         public bool Visible, Bench;
+        public double BenchUntil = 2.9;
 
         /// <summary>Shows or hides the field by the main (window) camera's layer mask; the minimap never shows it.</summary>
         public void ApplyVisibility(World world)
@@ -133,7 +137,7 @@ static class ShadowsAndInstancing
             if (t < 1.0) return;
             _sum += a.Time.RealDelta;
             _frames++;
-            if (t < 2.9) return;
+            if (t < state.BenchUntil) return;
             _logged = true;
             var stats = a.Resources.Get<RenderStats>();
             var animators = a.Resources.Get<Animators>();

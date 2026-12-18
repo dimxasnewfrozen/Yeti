@@ -50,7 +50,7 @@ app.OnStartup(a =>
 
 The limits are compiled into the shaders, so set them **while building the app**, before it starts. Setting one later throws. **Window > Lighting** in the editor shows them, how much of the uniform budget they use, the ambient light and the default light.
 
-Ambient light and fog are on `Lighting` too (`Ambient`, `Fog`), and a scene can override them through its `SceneSettings` ([Scenes and prefabs](scenes-and-prefabs.md#scene-settings)). With no light entities at all, `Lighting.UseDefaultLight` lights the scene from `DefaultLightDirection`, so meshes are never black by accident.
+Ambient light and fog are on `Lighting` too (`Ambient`, `Fog`), and a scene can override them through its `SceneSettings` ([Scenes and prefabs](scenes-and-prefabs.md#scene-settings)). `Lighting.GroundAmbient` makes the ambient light hemispheric: `Ambient` from above, `GroundAmbient` from below. A `Sky` can set both, and a time of day drives them ([Sky and atmosphere](sky-and-atmosphere.md)). With no light entities at all, `Lighting.UseDefaultLight` lights the scene from `DefaultLightDirection`, so meshes are never black by accident.
 
 ## Shadows
 
@@ -112,7 +112,7 @@ Shadows cost GPU time and a few fixed resources. The numbers, so you can plan:
 - **Depth passes.** Each cascade, each shadowed spot light and each point-light face is one pass over the casters it can see. A shadowed point light is six passes. `RenderStats.ShadowPasses` counts them, and the F1 overlay shows them as "shadow tiles".
 - **Atlases.** The directional cascades share one atlas (texture unit 14). All spot and point shadows share a second atlas (unit 15) of `LocalResolution` tiles: `MaxShadowedSpotLights + 6 × MaxShadowedPointLights` of them. An atlas that would pass 8192 pixels a side shrinks its tiles, and the renderer clamps to what the GPU supports.
 - **Uniform slots.** OpenGL 3.3 guarantees 256 `vec4` uniform slots per shader. The light arrays may take 160 (`Lighting.LightUniformBudget`): 2 per directional light, 3 per point, 5 per spot, 5 more per shadowed spot and 1 more per shadowed point light. The cascades take a fixed 25 on top. The defaults take 63. Raising a limit past the budget throws, so lower another one first.
-- **Texture units.** OpenGL 3.3 guarantees 16. Materials use 0 (the texture) and 1..4 (`MaterialUniforms` textures). **13** is the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables.
+- **Texture units.** OpenGL 3.3 guarantees 16. Materials use 0 (the texture) and 1..4 (`MaterialUniforms` textures). **13** is the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables. (The sky borrows 5..10 while it draws, before the scene, and decals bind 0..2 for their own draws.)
 
 ## Instancing
 
@@ -233,7 +233,7 @@ Shaders hot-reload: save the file while the game runs and it recompiles. A shade
 
 ## 3D debug drawing and layers
 
-The `Draw` resource has 3D debug commands: `Line3D`, `Box`, `BoxWire`, `Sphere`, `SphereWire`, `Grid` and `Ray`. Each takes an optional `layer` (0..31, default 0), tested against each camera's `Camera3D.LayerMask` like a renderable's `DrawOrder.Layer`. So a gizmo drawn on layer 5 shows in the main view and not in a minimap camera whose mask leaves out bit 5. A layer outside 0..31 throws.
+The `Draw` resource has 3D debug commands: `Line3D`, `Box`, `BoxWire`, `Sphere`, `SphereWire`, `Grid` and `Ray`. Each takes an optional `layer` (0..31, default 0), tested against each camera's `Camera3D.LayerMask` like a renderable's `DrawOrder.Layer`. So a gizmo drawn on layer 5 shows in the main view and not in a minimap camera whose mask leaves out bit 5. A layer outside 0..31 throws. Renderables' layers also carry per-camera draw distances, `Camera3D.LayerCullDistances` ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).
 
 ```csharp
 draw.Line3D(Vector3.Zero, new Vector3(0, 5, 0), Color.Red, layer: 5);
@@ -278,6 +278,7 @@ Add a `PostProcess` component to a camera entity (2D or 3D). The camera then ren
 - `Bloom`: glow around bright pixels (`Threshold`, `Intensity`, `Radius`, `SoftKnee`).
 - `ToneMapping`: `None`, `Reinhard` or `Aces`, with an `Exposure`.
 - `ColorGrading`: contrast, saturation, brightness, tint and vignette.
+- `Ssao`: screen-space ambient occlusion for 3D cameras ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
 - `Effects`: your own screen shaders, in order, after the built-in ones.
 
 Each part has an `Enabled` flag, and with nothing enabled it costs nothing. Everything, effects included, is saved in scenes and edited in the Inspector.
@@ -339,7 +340,8 @@ The lighting is computed on the CPU and baked into the particle colour. So lit p
 
 ## What's not there yet
 
-- No lightmaps, global illumination, reflection probes or screen-space effects (SSAO, SSR).
+- No lightmaps, global illumination, reflection probes or screen-space reflections. SSAO is there ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
+- No occlusion culling: frustum culling and per-layer draw distances only ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).
 - No terrain system or level-of-detail.
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.

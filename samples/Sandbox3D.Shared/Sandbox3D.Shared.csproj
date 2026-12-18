@@ -12,5 +12,7 @@
     <None Include="assets/*.scene.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- M17: the pre-baked navmesh for the prebaked-navmesh flag, written by the server's save-navmesh flag. -->
     <None Include="assets/*.navmesh" CopyToOutputDirectory="PreserveNewest" />
+    <!-- M18: the streamed world's layout (its cells are streamcell.scene.json). -->
+    <None Include="assets/*.streaming.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

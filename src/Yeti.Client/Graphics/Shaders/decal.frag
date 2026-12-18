@@ -1,0 +1,52 @@
+#version 330
+
+// Yeti projected decal (fragment): reconstructs the world position under each pixel from a copy of the scene depth,
+// projects it into the decal's box, and lights the decal's image there with the scene's lights (yeti_lighting.glsl).
+// The surface normal comes from the depth's slope, bent by an optional normal map.
+#include "yeti_lighting.glsl"
+
+uniform sampler2D texture0;   // the image (unit 0)
+uniform sampler2D normalMap;  // unit 1
+uniform sampler2D depthCopy;  // unit 2: the scene depth, copied to its lower-left corner
+uniform vec2 depthTexel;      // 1 / the copy's size
+uniform vec4 colDiffuse;      // tint, alpha = opacity
+uniform int hasNormalMap;
+uniform mat4 decalInverse;    // world -> the box's local space (a unit cube)
+uniform vec3 decalX;          // the box's axes in world space, normalized: X (image u), Y (projection, up), Z (image v)
+uniform vec3 decalY;
+uniform vec2 angleFade;       // cosines where the angle fade starts and ends
+uniform mat4 invViewProj;     // inverse of the camera's view-projection, as drawn
+uniform vec4 viewportPx;      // the camera's GL viewport in framebuffer pixels: x, y, width, height
+
+out vec4 finalColor;
+
+void main()
+{
+    float depth = texture(depthCopy, gl_FragCoord.xy * depthTexel).r;
+    vec2 ndc = (gl_FragCoord.xy - viewportPx.xy) / viewportPx.zw * 2.0 - 1.0;
+    vec4 w = invViewProj * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    vec3 world = w.xyz / w.w;
+    // The surface normal from the depth's slope (before any discard, so the derivatives are defined), facing the camera.
+    vec3 n = normalize(cross(dFdx(world), dFdy(world)));
+    if (dot(n, viewPos - world) < 0.0) n = -n;
+
+    if (depth >= 1.0) discard; // the sky
+    vec3 local = (decalInverse * vec4(world, 1.0)).xyz;
+    if (any(greaterThan(abs(local), vec3(0.5)))) discard;
+
+    float fade = smoothstep(angleFade.y, angleFade.x, dot(n, decalY));
+    vec2 uv = local.xz + 0.5;
+    vec4 albedo = texture(texture0, uv) * colDiffuse;
+    albedo.a *= fade;
+    if (albedo.a <= 0.002) discard;
+
+    if (hasNormalMap != 0)
+    {
+        vec3 t = texture(normalMap, uv).xyz * 2.0 - 1.0;
+        vec3 tangent = normalize(decalX - n * dot(decalX, n));
+        vec3 bitangent = cross(n, tangent);
+        n = normalize(tangent * t.x + bitangent * t.y + n * t.z);
+    }
+    vec3 color = yetiLight(albedo.rgb, world, n);
+    finalColor = vec4(yetiFog(color, world), albedo.a);
+}

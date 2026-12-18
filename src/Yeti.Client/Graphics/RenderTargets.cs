@@ -471,6 +471,13 @@ internal readonly struct RenderSurface
         return p;
     }
 
+    /// <summary>A logical rectangle as the GL viewport <see cref="SetViewport"/> sets: x, y, width, height in framebuffer pixels.</summary>
+    public Vector4 GlViewport(int x, int y, int width, int height)
+    {
+        Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
+        return new Vector4(px, py, pw, ph);
+    }
+
     /// <summary>A logical rectangle (top-left origin) in GL framebuffer pixels (bottom-left origin, or top-left off-screen).</summary>
     private void Pixels(int x, int y, int width, int height, out int px, out int py, out int pw, out int ph)
     {
@@ -481,8 +488,11 @@ internal readonly struct RenderSurface
         py = Offscreen ? (int)(y * s) : PixelHeight - (int)((y + height) * s);
     }
 
-    /// <summary>Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional depth renderbuffer.</summary>
-    public static unsafe RlRenderTexture CreateBuffer(int width, int height, bool hdr, bool depth)
+    /// <summary>
+    /// Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional
+    /// depth: a renderbuffer, or with <paramref name="depthTexture"/> a texture that shaders can sample (SSAO, decals).
+    /// </summary>
+    public static unsafe RlRenderTexture CreateBuffer(int width, int height, bool hdr, bool depth, bool depthTexture = false)
     {
         var fbo = Rlgl.LoadFramebuffer();
         if (fbo == 0) return default;
@@ -503,8 +513,8 @@ internal readonly struct RenderSurface
         uint depthId = 0;
         if (depth)
         {
-            depthId = Rlgl.LoadTextureDepth(width, height, true);
-            Rlgl.FramebufferAttach(fbo, depthId, depthAttachment, renderBuffer, 0);
+            depthId = Rlgl.LoadTextureDepth(width, height, !depthTexture);
+            Rlgl.FramebufferAttach(fbo, depthId, depthAttachment, depthTexture ? texture2D : renderBuffer, 0);
         }
         var target = new RlRenderTexture
         {

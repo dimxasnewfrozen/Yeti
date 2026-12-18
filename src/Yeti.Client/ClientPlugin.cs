@@ -13,7 +13,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// <para>Adds the resources <see cref="WindowConfig"/>, <see cref="Window"/>, <see cref="Cameras"/>, <see cref="Draw"/>,
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
-/// <see cref="Lighting"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/> and <see cref="RenderPipeline"/>, and the optional
+/// <see cref="Lighting"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
 /// (<see cref="RaylibInputPlugin"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
@@ -105,12 +105,24 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
+        // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
+        var decals = app.Resources.Insert(new Decals());
+        var sky = new SkyRenderer(textures);
+        var decalRenderer = new DecalRenderer(decals, lighting, lit);
+        renderer3D.Sky = sky;
+        renderer3D.Decals = decalRenderer;
+        renderer3D.DecalReceivers = () => decals.ReceiverLayers;
+        app.AddSystem(Phase.Update, new DecalAgingSystem(decals), SystemOrder.Late);
+        app.AddSystem(Phase.Update, new TimeOfDaySystem(lighting), SystemOrder.Late + 100);
+        app.AddSystem(Phase.Update, new SkyEnvironmentSystem(lighting), SystemOrder.Late + 101);
         // D-014/D-017: the engine's output passes run last in their phases. They use SystemOrder.Final and are
         // still added at startup, so they also come after any game or plugin system added at Final while building.
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations), SystemOrder.Final);
             post.Load(a.Log);
+            sky.Load(a.Log);
+            decalRenderer.Attach(a, a.Log);
             a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });

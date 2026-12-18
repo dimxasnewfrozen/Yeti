@@ -611,6 +611,19 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The shared lit shaders, for kinds and render passes.</summary>
     public LitShader Shader => shader;
 
+    // M18 (sky, decals): optional stages around the scene, set by ClientPlugin. Additive only.
+    /// <summary>Draws a camera's <see cref="Graphics.Sky"/> right after it clears; null for none.</summary>
+    internal SkyRenderer? Sky { get; set; }
+
+    /// <summary>Draws decals between the opaque geometry that receives them and the rest; null for none.</summary>
+    internal DecalRenderer? Decals { get; set; }
+
+    /// <summary>The layers whose renderables receive decals (<see cref="Graphics.Decals.ReceiverLayers"/>).</summary>
+    internal Func<uint> DecalReceivers { get; set; } = static () => uint.MaxValue;
+
+    /// <summary>Whether a 3D camera must draw into a framebuffer whose depth is a texture this frame (decals exist).</summary>
+    internal bool NeedsSceneDepth => Decals is { HasAny: true };
+
     // M16 (client, lit particles): read-only views of the lights gathered this frame, valid after Gather. Additive only.
     /// <summary>The directional lights used this frame (direction of travel), including the default light.</summary>
     internal ReadOnlySpan<Vector3> DirectionalDirections => _dirDirection.AsSpan(0, _dirCount);
@@ -674,6 +687,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     public void Unload()
     {
+        Sky?.Unload();
+        Decals?.Unload();
         _shadows.Unload();
         _local.Unload();
         shader.Unload();
@@ -778,7 +793,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (_casters.Length < items.Length) _casters = new RenderItem3D[Math.Max(items.Length, _casters.Length * 2)];
         _casterCount = 0;
         foreach (ref readonly var item in items)
-            if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0) _casters[_casterCount++] = item;
+            if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0
+                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius)) // M18
+                _casters[_casterCount++] = item;
         _casters.AsSpan(0, _casterCount).Sort(new OpaqueComparer());
 
         if (_shadowLight >= 0 && _shadows.Fit(view, _dirDirection[_shadowLight], settings, items))
@@ -942,6 +959,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             Rlgl.SetCullFace(0); // RL_CULL_FACE_FRONT
         }
 
+        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
+
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
@@ -953,7 +972,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         try
         {
             pipeline.RunPasses(RenderStage.BeforeScene, pass); // logs a throwing hook and goes on
-            DrawItems(view, frustum);
+            DrawItems(view, frustum, surface, viewMatrix * projection);
             draw.Execute3D(view.LayerMask);
             pass.Stage = RenderStage.AfterScene;
             pipeline.RunPasses(RenderStage.AfterScene, pass);
@@ -974,6 +993,14 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             surface.ResetViewport();
             if (!view.FullWindow) RenderSurface.EndScissor();
         }
+    }
+
+    /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
+    private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)
+    {
+        if (Sky == null || !view.Entity.IsAlive || !view.Entity.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
+        var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
+        Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default);
     }
 
     private static void BindShadowTexture(int unit, uint id)
@@ -1028,7 +1055,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             lighting.Fog, _shadowLight, _shadows.Active ? _shadows : null, localShadowed ? _local : null, offscreen);
     }
 
-    private void DrawItems(in CameraView view, in Frustum frustum)
+    private void DrawItems(in CameraView view, in Frustum frustum, in RenderSurface surface, in Matrix4x4 viewProjection)
     {
         var items = _queue.Items;
         if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
@@ -1036,6 +1063,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         foreach (ref readonly var item in items)
         {
             if ((item.LayerBit & view.LayerMask) == 0 || !frustum.Intersects(item.Center, item.Radius)) continue;
+            if (!DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius)) continue; // M18
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;
@@ -1047,11 +1075,37 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
 
         var opaqueSpan = _opaque.AsSpan(0, opaque);
-        opaqueSpan.Sort(new OpaqueComparer());
-        DrawRuns(opaqueSpan);
+        if (Decals != null && Decals.Prepare(view, frustum) > 0)
+        {
+            // M18: receivers, then the decals over them, then the opaque geometry that doesn't receive them.
+            var split = PartitionByLayer(opaqueSpan, DecalReceivers());
+            opaqueSpan[..split].Sort(new OpaqueComparer());
+            opaqueSpan[split..].Sort(new OpaqueComparer());
+            DrawRuns(opaqueSpan[..split]);
+            Decals.Draw(view, surface, viewProjection);
+            DrawRuns(opaqueSpan[split..]);
+        }
+        else
+        {
+            opaqueSpan.Sort(new OpaqueComparer());
+            DrawRuns(opaqueSpan);
+        }
         var transparentSpan = _transparent.AsSpan(0, transparent);
         transparentSpan.Sort(new TransparentComparer());
         DrawRuns(transparentSpan);
+    }
+
+    /// <summary>Moves the items on <paramref name="layers"/> to the front; returns how many there are. Order isn't kept (sort after).</summary>
+    internal static int PartitionByLayer(Span<RenderItem3D> items, uint layers)
+    {
+        var front = 0;
+        for (var i = 0; i < items.Length; i++)
+        {
+            if ((items[i].LayerBit & layers) == 0) continue;
+            if (i != front) (items[front], items[i]) = (items[i], items[front]);
+            front++;
+        }
+        return front;
     }
 
     private void DrawRuns(ReadOnlySpan<RenderItem3D> items)

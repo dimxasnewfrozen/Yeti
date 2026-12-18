@@ -88,6 +88,8 @@ var room = manager.Load("room.scene.json", SceneLoadMode.Additive);
 manager.Unload(room);
 ```
 
+To stream a big world in cells of scenes around the player, use the `WorldStreamer` built on these additive loads ([World streaming and scale](world-streaming.md)).
+
 A **Single** load deletes every root entity that isn't tagged `Persistent`. Tag the things that should survive a level change, such as the camera or a music player, with `Persistent`. `SceneManager.Events` reports `Loaded`, `Unloaded` and `Failed`; a failed load keeps the current scene.
 
 Spawning a prefab from code:
