@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="Yeti.Physics3D" />
     <InternalsVisibleTo Include="Yeti.Net" />
     <InternalsVisibleTo Include="Yeti.Tiled" />
+    <InternalsVisibleTo Include="Yeti.AI" />
     <InternalsVisibleTo Include="Yeti.Tests" />
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Benchmarks" />

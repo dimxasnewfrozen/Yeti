@@ -135,7 +135,7 @@ sealed class AttachRobotsSystem(CharacterView view) : GameSystem
             for (var i = 0; i < chunk.Length; i++)
             {
                 var entity = chunk.Entities[i];
-                if (!entity.Has<Hero>() && !entity.Has<Walker>()) continue;
+                if (!entity.Has<Hero>() && !entity.Has<Walker>() && !entity.Has<Guard>()) continue; // Guard: the --ai-demo robots (AiDemo.cs)
                 _commands.Add(entity.Id, new ModelRenderer(_model));
                 _commands.Add(entity.Id, new Animator(_clips) { CrossFade = 0.2f });
                 _commands.Add(entity.Id, new AnimationGraphPlayer(_graph));

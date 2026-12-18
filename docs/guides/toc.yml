@@ -38,6 +38,8 @@
     href: combat-and-interaction.md
   - name: Navigation
     href: navigation.md
+  - name: AI (behaviour trees, utility, perception)
+    href: ai.md
   - name: Terrain
     href: terrain.md
   - name: Sky and atmosphere

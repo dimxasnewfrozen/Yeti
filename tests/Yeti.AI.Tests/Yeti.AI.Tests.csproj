@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.AI/Yeti.AI.csproj" />
+    <ProjectReference Include="../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
+    <!-- The editor panel's pure editing commands (no UI is opened). -->
+    <ProjectReference Include="../../src/Yeti.AI.Editor/Yeti.AI.Editor.csproj" />
+    <!-- The guide's line-of-sight example uses a physics raycast. -->
+    <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
+</Project>

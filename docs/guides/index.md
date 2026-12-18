@@ -31,6 +31,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Audio](audio.md) | Ambience zones with priorities, crossfades and seeded one-shot sprinkles, reverb areas, surface materials on colliders and terrain layers for footsteps |
 | [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs, character controllers (slopes, steps, platforms, jump assist, prediction) |
 | [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
+| [AI](ai.md) | Behaviour trees and utility brains as hot-reloaded data assets, typed blackboards, perception (sight, hearing, memory), MoveTo through navigation, writing your own actions, the Behaviour Tree editor and live debugging |
 | [Terrain](terrain.md) | Heightfield terrains: the data asset, height and raycast queries, splat layers, chunked LOD rendering with shadows, collision, navmesh bakes, brushes in code and the editor's sculpt and paint tools |
 | [Sky and atmosphere](sky-and-atmosphere.md) | Procedural, panorama and cubemap skies, fog and hemispheric ambient from the sky, time of day driven by a data asset, SSAO, projected decals |
 | [World streaming and scale](world-streaming.md) | Streaming grid cells of scenes around the player (budgets, events, servers), per-layer cull distances, float precision and why there's no origin shift |

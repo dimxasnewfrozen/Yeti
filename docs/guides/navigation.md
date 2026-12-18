@@ -282,6 +282,7 @@ Steering is deterministic for the same inputs on one platform and doesn't alloca
 
 ## See also
 
+- [AI](ai.md): behaviour trees, utility brains and perception that decide where to go, with `MoveTo` driving agents through the `Yeti.AI.Navigation` bridge.
 - [Physics](physics.md#character-controllers): character controllers, the usual mover.
 - [Animation](animation.md#animation-graphs): driving locomotion from `speed`.
 - API: [NavMesh3D](xref:Yeti.Navigation.NavMesh3D), [NavAgent](xref:Yeti.Navigation.NavAgent), [NavAgents](xref:Yeti.Navigation.NavAgents), [NavGrid2D](xref:Yeti.Navigation.NavGrid2D), [NavMeshData](xref:Yeti.Navigation.NavMeshData), [NavObstacle](xref:Yeti.Navigation.NavObstacle), [NavOffMeshLink](xref:Yeti.Navigation.NavOffMeshLink), [NavQueryFilter](xref:Yeti.Navigation.NavQueryFilter), [PhysicsNavGeometrySource](xref:Yeti.Navigation.Physics3D.PhysicsNavGeometrySource).

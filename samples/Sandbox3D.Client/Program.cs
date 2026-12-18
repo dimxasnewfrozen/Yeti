@@ -102,6 +102,7 @@ RagdollDemo.Add(app, args); // M18: --ragdoll, F shoots the hero into a ragdoll 
 Forest.Add(app, args); // M18: --forest, a few thousand scattered trees and rocks with LOD, impostors and cutout leaves (Forest.cs)
 WorldAndSky.Add(app, args); // M18: --sky (and the day cycle), --ssao, --decals, --stream (WorldAndSky.cs)
 UiDemo.Add(app, args); // M18: --ui-demo, nameplates, floating damage numbers, an inventory grid and a locale toggle (UiDemo.cs)
+AiDemo.Add(app, args); // M18 phase C: --ai-demo, guards with a behaviour tree, perception and MoveTo (AiDemo.cs)
 CamFx.Add(app, args); // M18 phase B: --cam-rig (B: top-down), --trails, --ambience, --profiler (CamFx.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>(), hideGround: args.Contains("--terrain") || args.Contains("--hero-terrain")));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);

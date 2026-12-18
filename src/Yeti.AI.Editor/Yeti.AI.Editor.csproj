@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.AI.Editor</PackageId>
+    <Description>Editor tools for Yeti.AI, through the editor's extension API: a Behaviour Tree panel (node canvas, parameters, blackboard keys, live debugging) and a perception gizmo. Development builds only; add AIEditorPlugin after EditorPlugin.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Built only on the public extension API (EditorExtensions, EditorGui), like a game's editor plugin. -->
+    <ProjectReference Include="../Yeti.Editor/Yeti.Editor.csproj" />
+    <ProjectReference Include="../Yeti.AI/Yeti.AI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.AI.Tests" />
+  </ItemGroup>
+</Project>

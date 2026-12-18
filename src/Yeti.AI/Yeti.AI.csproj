@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.AI</PackageId>
+    <Description>Yeti AI runtime: behaviour trees and utility brains as hot-reloaded data assets, typed blackboards, headless perception (sight, hearing, memory) and a MoveTo action over a mover abstraction. Behaviours themselves are game code. Headless; runs on servers.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Rule 1: headless. Only Core; navigation comes in through IMover (the optional Yeti.AI.Navigation bridge). -->
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.AI.Tests" />
+  </ItemGroup>
+</Project>

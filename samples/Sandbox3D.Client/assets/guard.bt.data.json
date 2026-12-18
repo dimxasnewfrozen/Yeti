@@ -1,0 +1,32 @@
+{
+  "type": "yeti.behaviour-tree",
+  "version": 1,
+  "data": {
+    "Root": "root",
+    "Keys": [
+      { "Name": "target", "Type": "Entity" },
+      { "Name": "targetVisible", "Type": "Bool" },
+      { "Name": "targetPosition", "Type": "Vector3" },
+      { "Name": "patrolPoint", "Type": "Vector3" },
+      { "Name": "mode", "Type": "String", "Default": "patrol" }
+    ],
+    "Nodes": [
+      { "Id": "root", "Kind": "Selector", "Children": [ "seesHero", "remembers", "patrol" ] },
+      { "Id": "seesHero", "Kind": "BlackboardCondition", "Key": "targetVisible", "Abort": "Both", "Children": [ "chase" ], "Comment": "In sight: chase, and drop whatever else was running." },
+      { "Id": "chase", "Kind": "Sequence", "Children": [ "modeChase", "runAt" ] },
+      { "Id": "modeChase", "Kind": "SetBlackboard", "Key": "mode", "Value": "chase" },
+      { "Id": "runAt", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "target" }, { "Name": "Speed", "Value": "3.2" }, { "Name": "AcceptanceRadius", "Value": "1.3" }, { "Name": "RepathDistance", "Value": "0.4" } ] },
+      { "Id": "remembers", "Kind": "BlackboardCondition", "Key": "targetPosition", "Abort": "LowerPriority", "Children": [ "search" ], "Comment": "Lost sight, still remembered: search where it was last seen." },
+      { "Id": "search", "Kind": "Sequence", "Children": [ "modeSearch", "goLook", "lookAround" ] },
+      { "Id": "modeSearch", "Kind": "SetBlackboard", "Key": "mode", "Value": "search" },
+      { "Id": "goLook", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "targetPosition" }, { "Name": "Speed", "Value": "2.4" }, { "Name": "AcceptanceRadius", "Value": "0.8" } ] },
+      { "Id": "lookAround", "Kind": "Wait", "Seconds": 1.5, "RandomDeviation": 0.5 },
+      { "Id": "patrol", "Kind": "Sequence", "Children": [ "modePatrol", "pick", "walk", "rest" ] },
+      { "Id": "modePatrol", "Kind": "SetBlackboard", "Key": "mode", "Value": "patrol" },
+      { "Id": "pick", "Kind": "Action", "Name": "PickPatrolPoint", "Params": [ { "Name": "Key", "Value": "patrolPoint" } ] },
+      { "Id": "walk", "Kind": "TimeLimit", "Seconds": 20, "Children": [ "walkTo" ] },
+      { "Id": "walkTo", "Kind": "Action", "Name": "MoveTo", "Params": [ { "Name": "Target", "Value": "patrolPoint" }, { "Name": "Speed", "Value": "1.5" } ] },
+      { "Id": "rest", "Kind": "Wait", "Seconds": 1.5, "RandomDeviation": 1 }
+    ]
+  }
+}
