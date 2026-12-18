@@ -228,8 +228,19 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     internal static void DrawTile(Texture2D texture, Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
         Vector2 position, Vector2 scale, RlColor tint, int x, int y, Vector2 cell)
     {
+        var p = Place(source, flipH, flipV, flipD, tileOffset, position, scale, x, y, cell);
+        Raylib.DrawTexturePro(texture, p.Source, p.Dest, p.Origin, p.Rotation, tint);
+    }
+
+    /// <summary>
+    /// Where DrawTile draws a tile: the (mirrored) source rectangle and the destination, origin and rotation
+    /// passed to raylib's DrawTexturePro. Pure, so placement can be tested without a window.
+    /// </summary>
+    internal static TilePlacement Place(Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+        Vector2 position, Vector2 scale, int x, int y, Vector2 cell)
+    {
         var tile = (FlipH: flipH, FlipV: flipV, FlipD: flipD);
-        var item = (Position: position, Scale: scale, Tint: tint);
+        var item = (Position: position, Scale: scale);
         // Layer-local placement, as Tiled does it: the drawn footprint's bottom-left on the bottom-left of the cell,
         // plus the tileset offset. A diagonal flip transposes the image, so its footprint is h x w, not w x h.
         var w = source.Width;
@@ -268,7 +279,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
 
         var src = new Rectangle(source.X, source.Y, flipX ? -w : w, flipY ? -h : h);
         var dest = new Rectangle(world.X, world.Y, size.X, size.Y);
-        Raylib.DrawTexturePro(texture, src, dest, size * 0.5f, rotation, item.Tint);
+        return new TilePlacement(src, dest, size * 0.5f, rotation);
     }
 
     /// <summary>Gets (resolving and caching on first use) how to draw tile <paramref name="localId"/>.</summary>
@@ -350,3 +361,6 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         return info;
     }
 }
+
+/// <summary>The arguments of one tile's DrawTexturePro call (see <see cref="TileLayerKind.Place"/>).</summary>
+internal readonly record struct TilePlacement(Rectangle Source, Rectangle Dest, Vector2 Origin, float Rotation);

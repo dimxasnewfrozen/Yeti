@@ -105,7 +105,13 @@ public sealed class RenderTargets
     {
         _window = window;
         _textures = textures;
+        IsWindowOpen = () => _window.IsOpen;
     }
+
+    // The GPU side, replaceable so the bookkeeping can be tested without a window.
+    internal Func<int, int, TextureFilter, RlRenderTexture> AllocateNative = Allocate;
+    internal Action<RlRenderTexture> FreeNative = Raylib.UnloadRenderTexture;
+    internal Func<bool> IsWindowOpen;
 
     /// <summary>The number of live targets.</summary>
     public int Count => _count;
@@ -120,9 +126,9 @@ public sealed class RenderTargets
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        if (!_window.IsOpen)
+        if (!IsWindowOpen())
             throw new InvalidOperationException("Render targets need the window: create them in app.OnStartup or in a system, not while building the app.");
-        var native = Allocate(width, height, filter);
+        var native = AllocateNative(width, height, filter);
         var textureId = _textures.AddExternal(native.Texture);
         _entries.Add(new Entry { Native = native, TextureId = textureId, Filter = filter });
         _count++;
@@ -141,8 +147,8 @@ public sealed class RenderTargets
         if (!TryGetEntry(target.Id, out var index)) return;
         var entry = _entries[index];
         if (entry.Native.Texture.Width == width && entry.Native.Texture.Height == height) return;
-        Raylib.UnloadRenderTexture(entry.Native);
-        entry.Native = Allocate(width, height, entry.Filter);
+        FreeNative(entry.Native);
+        entry.Native = AllocateNative(width, height, entry.Filter);
         _entries[index] = entry;
         _textures.SetExternal(entry.TextureId, entry.Native.Texture);
     }
@@ -152,7 +158,7 @@ public sealed class RenderTargets
     {
         if (!TryGetEntry(target.Id, out var index)) return;
         var entry = _entries[index];
-        Raylib.UnloadRenderTexture(entry.Native);
+        FreeNative(entry.Native);
         _textures.SetExternal(entry.TextureId, default);
         _entries[index] = default;
         _count--;
@@ -226,7 +232,7 @@ public sealed class RenderTargets
         for (var i = 1; i < _entries.Count; i++)
         {
             if (_entries[i].Native.Id == 0) continue;
-            Raylib.UnloadRenderTexture(_entries[i].Native);
+            FreeNative(_entries[i].Native);
             _textures.SetExternal(_entries[i].TextureId, default);
         }
         _entries.Clear();

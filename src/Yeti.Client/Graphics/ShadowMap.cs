@@ -72,6 +72,26 @@ internal sealed class ShadowMap
         var resolution = Math.Clamp(settings.Resolution > 0 ? settings.Resolution : 2048, 256, 8192);
         if (!Ensure(resolution)) return false;
 
+        if (!TryFit(view, lightDirection, settings, resolution, items, out var fit)) return false;
+        View = fit.View;
+        Projection = fit.Projection;
+        LightViewProjection = fit.LightViewProjection;
+        DepthBias = fit.DepthBias;
+        NormalBias = fit.NormalBias;
+        Strength = fit.Strength;
+        Distance = fit.Distance;
+        Kernel = fit.Kernel;
+        return true;
+    }
+
+    /// <summary>
+    /// The light camera fitted to <paramref name="view"/> for a <paramref name="resolution"/>-texel map: the GL-free part
+    /// of <see cref="Fit"/>, split out so it can be tested headless. False for a degenerate view.
+    /// </summary>
+    internal static bool TryFit(in CameraView view, Vector3 lightDirection, in ShadowSettings settings, int resolution,
+        ReadOnlySpan<RenderItem3D> items, out ShadowFit fit)
+    {
+        fit = default;
         // The slice of the view frustum that receives shadows, as a bounding sphere: its size doesn't change as the
         // camera turns, so the shadows don't swim.
         var distance = settings.Distance > 0 && float.IsFinite(settings.Distance) ? MathF.Min(settings.Distance, view.Far) : view.Far;
@@ -122,14 +142,17 @@ internal sealed class ShadowMap
         back = MathF.Min(back, radius + 1000f);
         var depthRange = back + radius;
 
-        View = Matrix4x4.CreateLookAt(center - lightDirection * back, center, up);
-        Projection = CameraView.GlOrthographic(radius, radius, 0f, depthRange);
-        LightViewProjection = View * Projection;
-        DepthBias = MathF.Max(0f, settings.DepthBias) * texel / depthRange; // 0..1 depth units: the ortho depth spans depthRange
-        NormalBias = MathF.Max(0f, settings.NormalBias) * texel;
-        Strength = Math.Clamp(settings.Strength, 0f, 1f);
-        Distance = distance;
-        Kernel = Math.Clamp(settings.Softness, 0, 2);
+        fit.Center = center;
+        fit.Radius = radius;
+        fit.Texel = texel;
+        fit.View = Matrix4x4.CreateLookAt(center - lightDirection * back, center, up);
+        fit.Projection = CameraView.GlOrthographic(radius, radius, 0f, depthRange);
+        fit.LightViewProjection = fit.View * fit.Projection;
+        fit.DepthBias = MathF.Max(0f, settings.DepthBias) * texel / depthRange; // 0..1 depth units: the ortho depth spans depthRange
+        fit.NormalBias = MathF.Max(0f, settings.NormalBias) * texel;
+        fit.Strength = Math.Clamp(settings.Strength, 0f, 1f);
+        fit.Distance = distance;
+        fit.Kernel = Math.Clamp(settings.Softness, 0, 2);
         return true;
     }
 
@@ -184,4 +207,20 @@ internal sealed class ShadowMap
         Rlgl.UnloadFramebuffer(Target.Id); // also deletes the attached depth texture
         Target = default;
     }
+}
+
+/// <summary>The result of <see cref="ShadowMap.TryFit"/>: the light camera and the shader parameters for one view.</summary>
+internal struct ShadowFit
+{
+    /// <summary>Light view and orthographic projection, and their product, in System.Numerics row-vector order.</summary>
+    public Matrix4x4 View, Projection, LightViewProjection;
+
+    /// <summary>The texel-snapped center and the radius (m) of the bounding sphere the map covers, and one texel's size (m).</summary>
+    public Vector3 Center;
+    public float Radius, Texel;
+
+    /// <summary>Shader parameters: depth bias in light depth units, normal bias in meters.</summary>
+    public float DepthBias, NormalBias, Strength, Distance;
+
+    public int Kernel;
 }
