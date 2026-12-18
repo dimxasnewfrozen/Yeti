@@ -205,6 +205,9 @@ internal sealed class SimTransport(SimNet sim, INetTransport inner) : INetTransp
     /// <summary>Overrides the remote address of connect requests (to test per-address limits).</summary>
     public Func<string, string>? RemoteAddress { get; set; }
 
+    /// <summary>Overrides the peer id of connect requests (a transport that reuses ids).</summary>
+    public Func<TransportPeer, TransportPeer>? RequestPeer { get; set; }
+
     public int Dropped { get; private set; }
 
     public INetTransport Inner => inner;
@@ -261,7 +264,8 @@ internal sealed class SimTransport(SimNet sim, INetTransport inner) : INetTransp
     // ---- INetTransportListener (the inner transport's events, from inside its Poll) ----
 
     public NetConnectResponse OnConnectRequest(NetConnectRequest request) =>
-        _listener!.OnConnectRequest(RemoteAddress == null ? request : new NetConnectRequest(request.Peer, RemoteAddress(request.RemoteAddress), request.Data));
+        _listener!.OnConnectRequest(RemoteAddress == null && RequestPeer == null ? request
+            : new NetConnectRequest(RequestPeer?.Invoke(request.Peer) ?? request.Peer, RemoteAddress?.Invoke(request.RemoteAddress) ?? request.RemoteAddress, request.Data));
 
     public void OnConnected(TransportPeer peer) => Enqueue(new Item { Kind = Kind.Connected, Peer = peer }, ordered: true);
 
