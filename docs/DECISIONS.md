@@ -870,3 +870,27 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Events:** dialogue events go to `runner.Events` and to participants' scripts.
 - **On servers:** the server owns the session, and the client mirrors it with `Resume`/`Apply`.
 - **Editor:** the panel saves a diff-friendly layout with one node per line. Undoable edits from editor extensions go through `EditorContext.RecordAssetEdit`, now the single API for this (the AI and Dialogue packages were merged onto it).
+
+**D-071: M18 review fixes** (2026-12-18)
+- **Rendering:**
+  - Terrain GPU data is shared per `TerrainData`, while placement and settings are kept per entity.
+  - Terrain and sky textures are sampled through GL sampler objects, so shared textures are never modified. Before GL 3.3, the old mutation is kept as a documented fallback.
+  - Impostors are rebaked when the source asset's revision changes, and freed when it unloads. At most `Impostors.MaxBakesPerFrame` (default 2) are baked per frame; until then the last mesh LOD draws.
+- **Occluder fades:**
+  - They are per camera (each focus has a viewer bit). A camera can opt out with `Camera3D.IgnoreOccluderFades`.
+  - `CutawayDistance` cuts away objects close to the lens instead of dithering them.
+  - Scatter instances can fade too (`FadeAsOccluder`).
+  - The dither uses interleaved gradient noise, decorrelated from the LOD crossfade's. The crossfade codes are exact complements, so no pixel is drawn twice.
+- **Transparency rule:** an object is transparent when its alpha is below 255 and it has no alpha cutoff. Meshes, models, LOD and animated kinds all use the same rule.
+- **Dialogue events:** read with a `DialogueEventCursor` through `ReadEvents`. Last frame's events stay readable, so each reader sees every event exactly once, whatever its phase.
+- **Untrusted data:** the `.terrain` payload size is checked before any allocation (`AssetConfig.MaxTerrainSamples`, default 4097). Behaviour trees are capped at `MaxTreeDepth`, default 128. Localization format widths are capped too.
+- **Streaming:** a frame with no streaming source changes nothing.
+- **Controllers and nav agents:** they may be children, including inside linked prefabs. They work in world space and write back local transforms. If the parent moves, the child goes with it as an unswept teleport.
+- **Scatter colliders:** they use hysteresis (`UnloadRadius`), a spawn budget per step, and follow when their field moves.
+- **AI:** separate seeded random streams for each tree and brain.
+- **Renames:** `DayCycleGradient` and `DayCycleCurve` (was `ColorGradient`/`FloatCurve`), and `CreateEntity` now takes up to 8 components.
+- **Defaults changed:** the F1 overlay starts hidden. The reverb hook is reference-counted across Apps.
+- **Per-instance values on linked prefabs:** these come from a component on the link root, not from overrides (D-043 stays).
+- **Known follow-ups:**
+  - Forest still logs one "simulation fell behind" at startup, caused by world setup and the physics build on the second frame. The engine's first-frame exemption doesn't cover the first fixed steps.
+  - With decals present, window cameras still go through the post buffer (documented, can be overridden).

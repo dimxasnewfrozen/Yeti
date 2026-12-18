@@ -298,7 +298,7 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Docs, review pass and fixes (3 important, 6 medium, nits)
 - [x] Thread-safety audit of all static and global state, plus a multi-App parallel stress test. The human asked for this after two races (the `SceneSchema` registration and the Box2D world table) showed up as flaky tests.
 
-## M18: Outdoor worlds and action toolkit (in progress, branch `m18-outdoor`; D-061)
+## M18: Outdoor worlds and action toolkit ✅ (branch `m18-outdoor`, PR open; D-061..D-071)
 Engine mechanisms and optional packages for big outdoor 3D games such as a third-person or top-down action RPG. Game rules and content (combat, quests, inventory, stats, NPC behaviour, specific plants) stay in game code (rule 10).
 
 **Phase A: Outdoor world** (done: terrain, instances and world tracks merged and integrated; D-063, D-064, D-065)
@@ -325,12 +325,12 @@ Engine mechanisms and optional packages for big outdoor 3D games such as a third
 - [x] **Frame profiler:** per-phase and per-system timings, GPU pass timings where possible, and an editor panel
 
 **Phase C: Optional packages (opt-in, like `Yeti.Navigation`)**
-- [ ] **`Yeti.AI`:** a behaviour tree and utility AI runtime (tree assets, blackboard, an editor panel), plus perception queries (sight cones, hearing radius, line of sight)
-- [ ] **`Yeti.Dialogue`:** a dialogue graph data asset (lines, choices, conditions, events), a runner, and an editor panel. Writing and UI look stay with the game.
+- [x] **`Yeti.AI`:** a behaviour tree and utility AI runtime (tree assets, blackboard, an editor panel), plus perception queries (sight cones, hearing radius, line of sight)
+- [x] **`Yeti.Dialogue`:** a dialogue graph data asset (lines, choices, conditions, events), a runner, and an editor panel. Writing and UI look stay with the game.
 
 **Proof and docs**
-- [ ] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
-- [ ] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
+- [x] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
+- [x] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
