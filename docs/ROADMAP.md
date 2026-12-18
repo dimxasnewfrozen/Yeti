@@ -202,7 +202,7 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [ ] Editor Open clears the game's persistent roots (camera, UI)
 - [ ] Undo history and selection across Ctrl+R
 
-## M13: Shipping ✅ (branch `m13-shipping`, awaiting merge approval; D-048..D-050)
+## M13: Shipping ✅ (merged; D-048..D-050)
 - [x] One-command publish of client and server builds per OS (`Yeti.Build`, `publish.ps1/.sh`, YetiEditor Game → Publish…), optional zip asset packs, a Docker server image (D-049)
 - [x] DocFX site with the API reference and 10 guides (getting started, first 2D game, first 3D scene, ECS, scripts and data, scenes and prefabs, editor, multiplayer, extending, coming from Unity/Godot/Unreal) (D-048)
 - [x] NuGet packages built as CI artifacts; publishing to a feed is deferred by the human (D-048)
@@ -215,7 +215,7 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [ ] Save as Prefab doesn't retarget outside references or keep sibling order
 - [ ] macOS: signing, `.app` bundle, untested
 
-## M14: Testing
+## M14: Testing (in progress, branch `m14-testing`)
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
 - Public headless test helpers for games (create an App, step frames, assert), used by the engine's own tests
 - **M13 priorities:**
