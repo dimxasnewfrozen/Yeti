@@ -7,8 +7,8 @@ namespace Yeti.Client.Tests;
 
 /// <summary>
 /// Window-free logic of the 3D renderer: camera views and picking, projection matrices, frustum culling, render
-/// sorting and mesh normals. (Point-light selection lives in Renderer3D.UploadLights next to the shader upload and
-/// mesh generation uploads to the GPU, so neither is testable without a window.)
+/// sorting and mesh normals. (Mesh generation uploads to the GPU, so it isn't testable without a window; light
+/// selection is in RenderPolishTests.)
 /// </summary>
 public class Graphics3DLogicTests
 {

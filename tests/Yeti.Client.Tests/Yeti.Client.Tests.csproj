@@ -6,6 +6,8 @@
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <!-- For the editor SDK-boundary check. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
+    <!-- Simulated input for the UI interaction tests. -->
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
     <PackageReference Include="xunit.v3" />
     <!-- Yeti.Client hides raylib from its consumers; the enum-parity tests need it directly. -->
     <PackageReference Include="Raylib-cs" />
@@ -13,6 +15,8 @@
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <!-- The samples' window-size flag. -->
+    <Compile Include="../../samples/Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <!-- The Tiled fixtures, for comparing TileMap2D drawing with Tiled layer drawing. -->
     <None Include="../Yeti.Tiled.Tests/fixtures/**" LinkBase="tiled-fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

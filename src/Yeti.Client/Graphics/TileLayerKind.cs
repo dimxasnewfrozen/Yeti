@@ -16,8 +16,9 @@ namespace Yeti.Graphics;
 /// <para>Each layer is one render item (one sort key), so a layer draws as a whole: with the same
 /// <see cref="DrawOrder"/>, a map's layers keep their Tiled order (the batch key holds map and layer index) and draw
 /// beneath other kinds. Only the cells inside the camera's view are drawn.</para>
-/// <para>The layer entity's <c>RenderMatrix</c> gives the position (which already includes the layer offset) and
-/// scale. <b>Rotation is not supported:</b> it is ignored when drawing, and view culling assumes an unrotated layer. Tiles larger than the grid are bottom-aligned to their cell, as in Tiled, and the
+/// <para>The layer entity's <c>RenderMatrix</c> gives the position (which already includes the layer offset), scale
+/// and rotation. An unrotated layer takes a fast path (no trigonometry per tile); a rotated one turns each tile about
+/// the layer's position and culls against the view rotated into the layer. Tiles larger than the grid are bottom-aligned to their cell, as in Tiled, and the
 /// tileset's tile offset is applied. Flips (including diagonal), layer opacity and visibility, and tile animations
 /// (on scaled time) are supported.</para>
 /// </remarks>
@@ -27,8 +28,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     {
         public MapCache Map;
         public TileLayer Layer;
-        public Vector2 Position;
-        public Vector2 Scale;
+        public TileLayerTransform Transform;
         public RlColor Tint;
     }
 
@@ -139,21 +139,17 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
             _cache[layerRef.Map.Id] = cache = new MapCache(map, layerRef.Map.Id);
         }
 
-        // Position and scale only: tile layers don't support rotation (see the class remarks).
-        var position = new Vector2(m.M41, m.M42);
-        var scale = RenderMath.Scale(m);
+        var transform = TileLayerTransform.From(m);
         var cell = new Vector2(map.TileWidth, map.TileHeight);
         // Bottom-aligned oversized tiles reach up and right of their cell; tile offsets reach either way.
-        var min = position - cache.Overhang * scale;
-        var max = position + (new Vector2(layer.Width, layer.Height) * cell + cache.Overhang) * scale;
+        transform.Bounds(-cache.Overhang, new Vector2(layer.Width, layer.Height) * cell + cache.Overhang, out var min, out var max);
 
         var alpha = (byte)Math.Clamp(MathF.Round(layer.Opacity * 255f), 0f, 255f);
         var payload = AddPayload(new Item
         {
             Map = cache,
             Layer = layer,
-            Position = position,
-            Scale = scale,
+            Transform = transform,
             Tint = new RlColor((byte)255, (byte)255, (byte)255, alpha),
         });
         queue.Add(Id, payload, order, (uint)(((layerRef.Map.Id & 0xFFF) << 8) | (layerRef.LayerIndex & 0xFF)), min, max);
@@ -171,13 +167,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         var map = item.Map.Map;
         var layer = item.Layer;
         var cell = new Vector2(map.TileWidth, map.TileHeight);
-        var scaledCell = cell * item.Scale;
-        if (!(scaledCell.X > 0) || !(scaledCell.Y > 0)) return;
-
-        // Visible cell range, widened by the overhang of oversized or offset tiles.
-        var pad = item.Map.Overhang / cell;
-        var lo = (viewMin - item.Position) / scaledCell - pad;
-        var hi = (viewMax - item.Position) / scaledCell + pad;
+        if (!item.Transform.TryVisibleCells(viewMin, viewMax, cell, item.Map.Overhang / cell, out var lo, out var hi)) return;
         var x0 = Math.Max(0, (int)MathF.Floor(lo.X));
         var y0 = Math.Max(0, (int)MathF.Floor(lo.Y));
         var x1 = Math.Min(layer.Width - 1, (int)MathF.Ceiling(hi.X));
@@ -219,35 +209,40 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
 
     private static void DrawTile(Texture2D texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
         int x, int y, Vector2 cell) =>
-        DrawTile(texture, source, tile.FlipH, tile.FlipV, tile.FlipD, tileOffset, item.Position, item.Scale, item.Tint, x, y, cell);
+        DrawTile(texture, source, tile.FlipH, tile.FlipV, tile.FlipD, tileOffset, item.Transform, item.Tint, x, y, cell);
 
     /// <summary>
     /// Draws one tile at layer cell (<paramref name="x"/>, <paramref name="y"/>) the way Tiled places it. Shared with
     /// <see cref="TileMap2DKind"/>, so Yeti-native maps draw exactly like Tiled layers.
     /// </summary>
     internal static void DrawTile(Texture2D texture, Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
-        Vector2 position, Vector2 scale, RlColor tint, int x, int y, Vector2 cell)
+        in TileLayerTransform transform, RlColor tint, int x, int y, Vector2 cell)
     {
-        var p = Place(source, flipH, flipV, flipD, tileOffset, position, scale, x, y, cell);
+        var p = Place(source, flipH, flipV, flipD, tileOffset, transform, x, y, cell);
         Raylib.DrawTexturePro(texture, p.Source, p.Dest, p.Origin, p.Rotation, tint);
     }
+
+    /// <summary><see cref="Place(Rectangle, bool, bool, bool, Vector2, in TileLayerTransform, int, int, Vector2)"/> for an unrotated layer.</summary>
+    internal static TilePlacement Place(Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+        Vector2 position, Vector2 scale, int x, int y, Vector2 cell) =>
+        Place(source, flipH, flipV, flipD, tileOffset, new TileLayerTransform(position, scale, 0f), x, y, cell);
 
     /// <summary>
     /// Where DrawTile draws a tile: the (mirrored) source rectangle and the destination, origin and rotation
     /// passed to raylib's DrawTexturePro. Pure, so placement can be tested without a window.
     /// </summary>
     internal static TilePlacement Place(Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
-        Vector2 position, Vector2 scale, int x, int y, Vector2 cell)
+        in TileLayerTransform transform, int x, int y, Vector2 cell)
     {
         var tile = (FlipH: flipH, FlipV: flipV, FlipD: flipD);
-        var item = (Position: position, Scale: scale);
+        var item = (Position: transform.Position, Scale: transform.Scale);
         // Layer-local placement, as Tiled does it: the drawn footprint's bottom-left on the bottom-left of the cell,
         // plus the tileset offset. A diagonal flip transposes the image, so its footprint is h x w, not w x h.
         var w = source.Width;
         var h = source.Height;
         var (footW, footH) = tile.FlipD ? (h, w) : (w, h);
         var center = new Vector2(x * cell.X + footW * 0.5f, (y + 1) * cell.Y - footH * 0.5f) + tileOffset;
-        var world = item.Position + center * item.Scale;
+        var world = transform.ToWorld(center);
         // The destination stays w x h before rotation; DrawTexturePro rotates it about its center (the origin below),
         // so after a 90/270 degree turn it covers exactly the footW x footH footprint centered on `center`.
         // With a non-uniform layer scale the axes swap under rotation, so scale the pre-rotation size accordingly.
@@ -279,6 +274,11 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
 
         var src = new Rectangle(source.X, source.Y, flipX ? -w : w, flipY ? -h : h);
         var dest = new Rectangle(world.X, world.Y, size.X, size.Y);
+        if (transform.Rotated)
+        {
+            rotation += transform.Degrees; // the tile turns with the layer, about its own center (which ToWorld moved)
+            if (rotation >= 360f) rotation -= 360f;
+        }
         return new TilePlacement(src, dest, size * 0.5f, rotation);
     }
 
@@ -362,5 +362,110 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     }
 }
 
-/// <summary>The arguments of one tile's DrawTexturePro call (see <see cref="TileLayerKind.Place"/>).</summary>
+/// <summary>
+/// A tile layer's placement in the world: position, scale and rotation, taken from its <c>RenderMatrix</c>. Points are
+/// layer-local (unscaled pixels from the layer origin, y down). An unrotated layer (<see cref="Rotated"/> false) skips
+/// all trigonometry.
+/// </summary>
+internal readonly struct TileLayerTransform
+{
+    public readonly Vector2 Position;
+    public readonly Vector2 Scale;
+
+    /// <summary>The rotation in degrees (raylib's sense: clockwise on screen with y down).</summary>
+    public readonly float Degrees;
+
+    private readonly float _cos, _sin;
+
+    /// <summary>Whether the layer is rotated at all; false is the fast path.</summary>
+    public bool Rotated => _sin != 0f || _cos != 1f;
+
+    public TileLayerTransform(Vector2 position, Vector2 scale, float degrees)
+    {
+        Position = position;
+        Scale = scale;
+        if (degrees == 0f || !float.IsFinite(degrees))
+        {
+            Degrees = 0f;
+            _cos = 1f;
+            _sin = 0f;
+            return;
+        }
+        Degrees = degrees;
+        var radians = degrees * (MathF.PI / 180f);
+        (_sin, _cos) = MathF.SinCos(radians);
+    }
+
+    /// <summary>The layer transform of a render matrix: its translation, axis lengths and X-axis angle (see <see cref="RenderMath"/>).</summary>
+    public static TileLayerTransform From(in Matrix4x4 m)
+    {
+        var degrees = m.M12 == 0f && m.M11 >= 0f ? 0f : RenderMath.RotationDegrees(m);
+        return new TileLayerTransform(new Vector2(m.M41, m.M42), RenderMath.Scale(m), degrees);
+    }
+
+    /// <summary>The world point of layer-local <paramref name="local"/>.</summary>
+    public Vector2 ToWorld(Vector2 local)
+    {
+        var s = local * Scale;
+        return Rotated ? Position + new Vector2(s.X * _cos - s.Y * _sin, s.X * _sin + s.Y * _cos) : Position + s;
+    }
+
+    /// <summary>The scaled layer-local offset of world point <paramref name="world"/> (ToWorld's inverse, before the scale).</summary>
+    private Vector2 ToScaledLocal(Vector2 world)
+    {
+        var d = world - Position;
+        return Rotated ? new Vector2(d.X * _cos + d.Y * _sin, -d.X * _sin + d.Y * _cos) : d;
+    }
+
+    /// <summary>The world AABB of the layer-local box <paramref name="localMin"/>..<paramref name="localMax"/>.</summary>
+    public void Bounds(Vector2 localMin, Vector2 localMax, out Vector2 min, out Vector2 max)
+    {
+        var c0 = ToWorld(localMin);
+        var c1 = ToWorld(localMax);
+        if (!Rotated)
+        {
+            min = Vector2.Min(c0, c1);
+            max = Vector2.Max(c0, c1);
+            return;
+        }
+        var c2 = ToWorld(new Vector2(localMax.X, localMin.Y));
+        var c3 = ToWorld(new Vector2(localMin.X, localMax.Y));
+        min = Vector2.Min(Vector2.Min(c0, c1), Vector2.Min(c2, c3));
+        max = Vector2.Max(Vector2.Max(c0, c1), Vector2.Max(c2, c3));
+    }
+
+    /// <summary>
+    /// The range of cells (fractional, widened by <paramref name="pad"/> cells) that the world view rectangle covers,
+    /// in layer cell coordinates. False when the layer has no area (a zero scale or cell).
+    /// </summary>
+    public bool TryVisibleCells(Vector2 viewMin, Vector2 viewMax, Vector2 cell, Vector2 pad, out Vector2 lo, out Vector2 hi)
+    {
+        var scaledCell = cell * Scale;
+        if (!(scaledCell.X > 0) || !(scaledCell.Y > 0))
+        {
+            lo = hi = default;
+            return false;
+        }
+        Vector2 a, b;
+        if (!Rotated)
+        {
+            a = ToScaledLocal(viewMin);
+            b = ToScaledLocal(viewMax);
+        }
+        else
+        {
+            var c0 = ToScaledLocal(viewMin);
+            var c1 = ToScaledLocal(viewMax);
+            var c2 = ToScaledLocal(new Vector2(viewMax.X, viewMin.Y));
+            var c3 = ToScaledLocal(new Vector2(viewMin.X, viewMax.Y));
+            a = Vector2.Min(Vector2.Min(c0, c1), Vector2.Min(c2, c3));
+            b = Vector2.Max(Vector2.Max(c0, c1), Vector2.Max(c2, c3));
+        }
+        lo = a / scaledCell - pad;
+        hi = b / scaledCell + pad;
+        return true;
+    }
+}
+
+/// <summary>The arguments of one tile's DrawTexturePro call (see <c>TileLayerKind.Place</c>).</summary>
 internal readonly record struct TilePlacement(Rectangle Source, Rectangle Dest, Vector2 Origin, float Rotation);

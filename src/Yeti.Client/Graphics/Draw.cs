@@ -136,8 +136,9 @@ public abstract class DrawList
 /// </summary>
 /// <remarks>
 /// The 3D commands (<see cref="Line3D"/>, <see cref="Box"/>, <see cref="Sphere"/>, <see cref="Grid"/>, ...) are in
-/// meters and drawn through every <see cref="Camera3D"/> after its meshes, depth-tested against them. The 2D commands
-/// are drawn only by 2D cameras (or the default screen camera).
+/// meters and drawn through each <see cref="Camera3D"/> whose <see cref="Camera3D.LayerMask"/> includes their
+/// <c>layer</c> (0..31, default 0, like renderables without a <see cref="DrawOrder"/>), after its meshes and
+/// depth-tested against them. The 2D commands are drawn only by 2D cameras (or the default screen camera).
 /// </remarks>
 public sealed class Draw : DrawList
 {
@@ -148,52 +149,57 @@ public sealed class Draw : DrawList
     /// <summary>The number of 3D commands recorded this frame.</summary>
     public int Count3D => _count3D;
 
-    /// <summary>Draws a 3D line segment.</summary>
-    public void Line3D(Vector3 from, Vector3 to, Color color) =>
-        Add3D(new DrawCommand3D { Op = DrawOp3D.Line, A = from, B = to, Color = color });
+    /// <summary>Draws a 3D line segment on <paramref name="layer"/> (tested against <see cref="Camera3D.LayerMask"/>).</summary>
+    public void Line3D(Vector3 from, Vector3 to, Color color, int layer = 0) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Line, A = from, B = to, Color = color }, layer);
 
-    /// <summary>Draws a solid box, optionally rotated around its center.</summary>
-    public void Box(Vector3 center, Vector3 size, Color color, Quaternion? rotation = null) =>
-        Add3D(new DrawCommand3D { Op = DrawOp3D.Box, A = center, B = size, Rotation = rotation ?? Quaternion.Identity, Color = color });
+    /// <summary>Draws a solid box, optionally rotated around its center, on <paramref name="layer"/>.</summary>
+    public void Box(Vector3 center, Vector3 size, Color color, Quaternion? rotation = null, int layer = 0) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Box, A = center, B = size, Rotation = rotation ?? Quaternion.Identity, Color = color }, layer);
 
-    /// <summary>Draws a box's edges, optionally rotated around its center.</summary>
-    public void BoxWire(Vector3 center, Vector3 size, Color color, Quaternion? rotation = null) =>
-        Add3D(new DrawCommand3D { Op = DrawOp3D.BoxWire, A = center, B = size, Rotation = rotation ?? Quaternion.Identity, Color = color });
+    /// <summary>Draws a box's edges, optionally rotated around its center, on <paramref name="layer"/>.</summary>
+    public void BoxWire(Vector3 center, Vector3 size, Color color, Quaternion? rotation = null, int layer = 0) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.BoxWire, A = center, B = size, Rotation = rotation ?? Quaternion.Identity, Color = color }, layer);
 
-    /// <summary>Draws a solid sphere.</summary>
-    public void Sphere(Vector3 center, float radius, Color color) =>
-        Add3D(new DrawCommand3D { Op = DrawOp3D.Sphere, A = center, F = radius, Color = color });
+    /// <summary>Draws a solid sphere on <paramref name="layer"/>.</summary>
+    public void Sphere(Vector3 center, float radius, Color color, int layer = 0) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Sphere, A = center, F = radius, Color = color }, layer);
 
-    /// <summary>Draws a wireframe sphere.</summary>
-    public void SphereWire(Vector3 center, float radius, Color color) =>
-        Add3D(new DrawCommand3D { Op = DrawOp3D.SphereWire, A = center, F = radius, Color = color });
+    /// <summary>Draws a wireframe sphere on <paramref name="layer"/>.</summary>
+    public void SphereWire(Vector3 center, float radius, Color color, int layer = 0) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.SphereWire, A = center, F = radius, Color = color }, layer);
 
     /// <summary>
     /// Draws a reference grid on the XZ plane centered on the origin: <paramref name="slices"/> cells per side, each
-    /// <paramref name="spacing"/> meters wide.
+    /// <paramref name="spacing"/> meters wide, on <paramref name="layer"/>.
     /// </summary>
-    public void Grid(int slices = 10, float spacing = 1f) =>
-        Add3D(new DrawCommand3D { Op = DrawOp3D.Grid, I = slices, F = spacing });
+    public void Grid(int slices = 10, float spacing = 1f, int layer = 0) =>
+        Add3D(new DrawCommand3D { Op = DrawOp3D.Grid, I = slices, F = spacing }, layer);
 
-    /// <summary>Draws a ray from <paramref name="origin"/> along <paramref name="direction"/> for <paramref name="length"/> meters.</summary>
-    public void Ray(Vector3 origin, Vector3 direction, Color color, float length = 100f)
+    /// <summary>Draws a ray from <paramref name="origin"/> along <paramref name="direction"/> for <paramref name="length"/> meters, on <paramref name="layer"/>.</summary>
+    public void Ray(Vector3 origin, Vector3 direction, Color color, float length = 100f, int layer = 0)
     {
         var d = direction.LengthSquared() > 0 ? Vector3.Normalize(direction) : Vector3.Zero;
-        Line3D(origin, origin + d * length, color);
+        Line3D(origin, origin + d * length, color, layer);
     }
 
-    private void Add3D(in DrawCommand3D command)
+    private void Add3D(DrawCommand3D command, int layer)
     {
+        command.LayerBit = 1u << Math.Clamp(layer, 0, 31);
         if (_count3D == _commands3D.Length) Array.Resize(ref _commands3D, _commands3D.Length * 2);
         _commands3D[_count3D++] = command;
     }
 
-    /// <summary>Replays the 3D commands; called inside a 3D camera's mode.</summary>
-    internal unsafe void Execute3D()
+    /// <summary>Whether recorded 3D command <paramref name="index"/> draws through a camera with <paramref name="layerMask"/>.</summary>
+    internal bool Visible3D(int index, uint layerMask) => (_commands3D[index].LayerBit & layerMask) != 0;
+
+    /// <summary>Replays the 3D commands on the camera's layers; called inside a 3D camera's mode.</summary>
+    internal unsafe void Execute3D(uint layerMask)
     {
         for (var i = 0; i < _count3D; i++)
         {
             ref readonly var c = ref _commands3D[i];
+            if ((c.LayerBit & layerMask) == 0) continue;
             var color = c.Color.ToRaylib();
             switch (c.Op)
             {
@@ -289,6 +295,9 @@ internal struct DrawCommand3D
     public float F;
     public int I;
     public Color Color;
+
+    /// <summary><c>1u &lt;&lt; layer</c>, tested against the camera's layer mask.</summary>
+    public uint LayerBit;
 }
 
 internal static class GraphicsConversions

@@ -1,0 +1,72 @@
+using System.Numerics;
+
+namespace Yeti.Graphics;
+
+/// <summary>A point or spot light gathered for the frame, in world space, before per-camera selection.</summary>
+internal struct LightData
+{
+    public Vector3 Position, Color, Direction;
+    public float Range, Intensity;
+
+    /// <summary>Spot lights: (cos inner, cos outer) of the cone; unused for point lights.</summary>
+    public Vector2 Cone;
+}
+
+/// <summary>
+/// Picks each camera's point and spot lights: the strongest ones whose range reaches into the view. Pure (no GPU, no
+/// allocation), so the choice can be tested without a window.
+/// </summary>
+internal static class LightSelection
+{
+    /// <summary>
+    /// How much a light matters to a camera at <paramref name="eye"/>: its intensity, falling off with the squared
+    /// distance measured in light ranges. Higher wins.
+    /// </summary>
+    public static float Score(in LightData light, Vector3 eye) =>
+        light.Intensity / (1f + Vector3.DistanceSquared(light.Position, eye) / (light.Range * light.Range));
+
+    /// <summary>
+    /// Keeps the best <c>picked.Length</c> lights of <paramref name="all"/> whose range sphere touches
+    /// <paramref name="frustum"/>, writing their indices into <paramref name="picked"/> best first (ties keep gather
+    /// order) and their scores into <paramref name="scores"/>. Returns how many were picked. Insertion into a small
+    /// array: the light limits are small.
+    /// </summary>
+    public static int Select(ReadOnlySpan<LightData> all, in Frustum frustum, Vector3 eye, Span<int> picked, Span<float> scores)
+    {
+        var max = Math.Min(picked.Length, scores.Length);
+        if (max == 0) return 0;
+        var count = 0;
+        for (var i = 0; i < all.Length; i++)
+        {
+            ref readonly var light = ref all[i];
+            if (!frustum.Intersects(light.Position, light.Range)) continue;
+            var s = Score(light, eye);
+            if (count == max && s <= scores[count - 1]) continue;
+            var j = count < max ? count++ : count - 1;
+            while (j > 0 && scores[j - 1] < s)
+            {
+                scores[j] = scores[j - 1];
+                picked[j] = picked[j - 1];
+                j--;
+            }
+            scores[j] = s;
+            picked[j] = i;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// A spot light's (cos inner, cos outer) from its angles in degrees: non-finite angles fall back to 30 (outer) and 0
+    /// (inner), outer is clamped to 0.1..89 and inner to 0..outer, and the two cosines stay at least 1e-4 apart for the
+    /// shader's smoothstep.
+    /// </summary>
+    public static Vector2 SpotCone(float innerAngle, float outerAngle)
+    {
+        var outer = Math.Clamp(float.IsFinite(outerAngle) ? outerAngle : 30f, 0.1f, 89f);
+        var inner = Math.Clamp(float.IsFinite(innerAngle) ? innerAngle : 0f, 0f, outer);
+        var cosOuter = MathF.Cos(outer * (MathF.PI / 180f));
+        var cosInner = MathF.Cos(inner * (MathF.PI / 180f));
+        if (cosInner - cosOuter < 1e-4f) cosInner = cosOuter + 1e-4f; // smoothstep needs edge0 != edge1
+        return new Vector2(cosInner, cosOuter);
+    }
+}
