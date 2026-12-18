@@ -112,6 +112,13 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
             // IK and skinning after propagation (Engine) and network smoothing (Engine + 1): IK reads RenderMatrix.
             app.AddSystem(Phase.PostUpdate, new AnimatorSkinSystem(animators), SystemOrder.Late);
+            // M18: skeleton poses for headless readers and drivers (ragdolls), root motion moving transforms in fixed
+            // steps, and animation events toggling named hitboxes (when the game adds CombatPlugin).
+            var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
+            poses.Source = animators;
+            animators.Poses = poses;
+            app.AddSystem(Phase.FixedUpdate, new Animation.RootMotionTransformSystem(), SystemOrder.BeforePhysics);
+            app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights

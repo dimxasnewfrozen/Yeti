@@ -16,6 +16,7 @@ internal struct ColliderInfo
     public int Serial; // unique per created collidable, never reused (Bepu reuses handles immediately)
     public uint Category;
     public uint Mask;
+    public int Group; // nonzero: never collides with the same group (a ragdoll's limbs)
     public float Friction;
     public float Restitution;
     public bool IsTrigger;
@@ -113,6 +114,8 @@ internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
             return !(ia.IsTrigger && ib.IsTrigger); // triggers don't detect triggers
         if (a.Mobility != CollidableMobility.Dynamic && b.Mobility != CollidableMobility.Dynamic)
             return false;
+        if (ia.Group != 0 && ia.Group == ib.Group)
+            return false; // one ragdoll (or compound) whose parts don't collide with each other
         if (state.NoCollide.Count > 0 && state.NoCollide.ContainsKey(BepuState.PairKey(ia.Serial, ib.Serial)))
             return false; // joined by a joint that doesn't collide its bodies
         if (state.Filter is { } filter && state.World!.TryGetSerialEntityForFilter(ia.Serial, out var ea)

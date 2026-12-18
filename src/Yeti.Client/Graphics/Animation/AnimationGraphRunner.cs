@@ -28,6 +28,12 @@ internal sealed class LayerRuntime
     /// <summary>The effective weight this frame.</summary>
     public float Weight = 1f;
 
+    /// <summary>A one-shot (<see cref="Animators.PlayOneShot"/>) owns the weight: it rises, holds and falls over one pass of <see cref="EnvelopeState"/>.</summary>
+    public bool OneShot;
+    public int EnvelopeState = -1;
+    public double EnvelopeStart;
+    public float EnvelopeIn, EnvelopeOut, EnvelopeElapsed;
+
     /// <summary>Per bone, 0..1; null: every bone.</summary>
     public float[]? Mask;
 
@@ -144,7 +150,7 @@ internal sealed class GraphRunner
     /// animator's speed), finishes and starts transitions, consumes triggers, updates layer weights, and fires the
     /// events crossed by each weighted layer's target state into <paramref name="events"/>.
     /// </summary>
-    public void Step(GraphState graph, in AnimationParameters parameters, float dt, IGraphEventSink? events)
+    public void Step(GraphState graph, in AnimationParameters parameters, float dt, IGraphEventSink? events, PoseSetup? setup = null)
     {
         var plan = graph.Plan!;
         _plan = plan;
@@ -165,6 +171,8 @@ internal sealed class GraphRunner
                 if (runtime.Elapsed >= runtime.Duration) Finish(runtime);
             }
             if (Choose(graph, runtime, layer, parameters) is { } transition) Start(runtime, transition);
+            if (runtime.OneShot) runtime.Weight *= Envelope(runtime, layer, parameters, dt);
+            if (l == 0 && setup is { RootBone: >= 0 }) RootStep(runtime, layer, parameters, setup);
 
             if (events != null && runtime.Weight > 0f && budget > 0)
             {
@@ -177,6 +185,81 @@ internal sealed class GraphRunner
                 }
             }
         }
+    }
+
+    /// <summary>A one-shot layer's weight envelope this frame: up over <c>EnvelopeIn</c>, down over the last <c>EnvelopeOut</c> seconds of one pass, then 0.</summary>
+    private float Envelope(LayerRuntime runtime, PlanLayer layer, in AnimationParameters parameters, float dt)
+    {
+        runtime.EnvelopeElapsed += MathF.Abs(dt);
+        var clock = runtime.InTransition ? runtime.Next : runtime.Current;
+        if (clock.State != runtime.EnvelopeState || runtime.EnvelopeState < 0) return 0f;
+        var state = layer.States[clock.State];
+        var speed = MathF.Abs(state.Speed * (state.SpeedParameter is { } sp ? parameters.GetFloat(sp) : 1f));
+        var length = speed > 1e-6f ? Length(state.Motion, parameters) / speed : float.PositiveInfinity;
+        var pass = Math.Abs(clock.Time - runtime.EnvelopeStart);
+        if (pass >= 1d) return 0f;
+        var rise = runtime.EnvelopeIn > 0f ? Math.Min(runtime.EnvelopeElapsed / runtime.EnvelopeIn, 1f) : 1f;
+        var remaining = (float)((1d - pass) * length);
+        var fall = runtime.EnvelopeOut > 0f ? Math.Min(remaining / runtime.EnvelopeOut, 1f) : 1f;
+        return Math.Clamp(rise * fall, 0f, 1f);
+    }
+
+    /// <summary>
+    /// The base layer's root motion this frame into <paramref name="setup"/>: the playing state's, or during a transition
+    /// both states' blended by its progress (a frozen side contributes none). Only states with root motion on extract.
+    /// </summary>
+    private void RootStep(LayerRuntime runtime, PlanLayer layer, in AnimationParameters parameters, PoseSetup setup)
+    {
+        var delta = RootDelta.Zero;
+        if (runtime.InTransition)
+        {
+            var p = runtime.Progress;
+            if (!runtime.Frozen) delta = StateDelta(layer, runtime.Current, parameters, setup) * (1f - p);
+            delta += StateDelta(layer, runtime.Next, parameters, setup) * p;
+        }
+        else if (!runtime.Frozen)
+        {
+            delta = StateDelta(layer, runtime.Current, parameters, setup);
+        }
+        setup.Delta = delta;
+        setup.HasDelta = true;
+    }
+
+    private RootDelta StateDelta(PlanLayer layer, in StateClock clock, in AnimationParameters parameters, PoseSetup setup)
+    {
+        if (clock.State < 0 || clock.Time == clock.Previous) return RootDelta.Zero;
+        var state = layer.States[clock.State];
+        return state.RootMotion ? MotionDelta(state.Motion, clock.Previous, clock.Time, state.Loop, parameters, setup) : RootDelta.Zero;
+    }
+
+    /// <summary>A motion's root motion between two normalized times: a clip's own, a tree's weighted by its children's weights.</summary>
+    internal RootDelta MotionDelta(GraphMotion motion, double from, double to, bool loop, in AnimationParameters parameters, PoseSetup setup)
+    {
+        RootDelta delta;
+        if (motion.Clip >= 0 && motion.Clip < _plan.Clips.Count)
+        {
+            var d = _plan.Clips.Duration(motion.Clip);
+            delta = loop ? ClipSampling.Delta(_plan.Clips, motion.Clip, from * d, to * d, true, setup)
+                : ClipSampling.Delta(_plan.Clips, motion.Clip, Math.Clamp(from, 0, 1) * d, Math.Clamp(to, 0, 1) * d, false, setup);
+        }
+        else if (motion.Tree >= 0)
+        {
+            var tree = _plan.Trees[motion.Tree];
+            var n = tree.Children.Length;
+            var start = PushWeights(tree, parameters);
+            delta = RootDelta.Zero;
+            for (var c = 0; c < n; c++)
+            {
+                var w = _weights[start + c];
+                if (w > MinWeight) delta += MotionDelta(tree.Children[c].Motion, from, to, loop, parameters, setup) * w;
+            }
+            PopWeights(n);
+        }
+        else
+        {
+            return RootDelta.Zero;
+        }
+        return motion.Mirror ? delta.Mirrored : delta;
     }
 
     private void Advance(ref StateClock clock, PlanLayer layer, in AnimationParameters parameters, float dt)
@@ -401,8 +484,22 @@ internal sealed class GraphRunner
     public static void Play(GraphState graph, int layer, int state, float crossFade, float normalizedTime)
     {
         var runtime = graph.Layers[layer];
+        runtime.OneShot = false;
         var transition = new PlanTransition { To = state, Duration = Math.Max(crossFade, 0f), Offset = normalizedTime, Interruption = AnimationInterruption.None };
         Start(runtime, transition);
+    }
+
+    /// <summary>Plays <paramref name="state"/> once on a layer from its start, with the layer's weight following an envelope.</summary>
+    public static void PlayOneShot(GraphState graph, int layer, int state, float fadeIn, float fadeOut)
+    {
+        Play(graph, layer, state, 0f, 0f);
+        var runtime = graph.Layers[layer];
+        runtime.OneShot = true;
+        runtime.EnvelopeState = state;
+        runtime.EnvelopeStart = 0d;
+        runtime.EnvelopeElapsed = 0f;
+        runtime.EnvelopeIn = float.IsFinite(fadeIn) ? Math.Max(fadeIn, 0f) : 0f;
+        runtime.EnvelopeOut = float.IsFinite(fadeOut) ? Math.Max(fadeOut, 0f) : 0f;
     }
 
     // ---------------------------------------------------------------- weights
@@ -440,11 +537,12 @@ internal sealed class GraphRunner
     // ---------------------------------------------------------------- pose
 
     /// <summary>The skeleton a graph poses: names, parents, bind pose, mirror pairs.</summary>
-    internal readonly ref struct Skeleton(ReadOnlySpan<int> parents, ReadOnlySpan<BonePose> bind, ReadOnlySpan<int> partners)
+    internal readonly ref struct Skeleton(ReadOnlySpan<int> parents, ReadOnlySpan<BonePose> bind, ReadOnlySpan<int> partners, PoseSetup? setup = null)
     {
         public readonly ReadOnlySpan<int> Parents = parents;
         public readonly ReadOnlySpan<BonePose> Bind = bind;
         public readonly ReadOnlySpan<int> Partners = partners;
+        public readonly PoseSetup? Setup = setup;
     }
 
     /// <summary>
@@ -549,18 +647,19 @@ internal sealed class GraphRunner
             return;
         }
         var state = layer.States[clock.State];
-        Motion(state.Motion, clock.Time, state.Loop, parameters, skeleton, output, pool, reference);
+        Motion(state.Motion, clock.Time, state.Loop, parameters, skeleton, output, pool, reference, state.RootMotion);
     }
 
     private void Motion(GraphMotion motion, double time, bool loop, in AnimationParameters parameters, scoped in Skeleton skeleton,
-        Span<BonePose> output, PosePool pool, bool reference)
+        Span<BonePose> output, PosePool pool, bool reference, bool root)
     {
         var clips = _plan.Clips;
         if (motion.Clip >= 0 && motion.Clip < clips.Count)
         {
             var duration = clips.Duration(motion.Clip);
             var seconds = reference ? 0f : ClipSeconds(time, duration, loop);
-            if (!clips.Sample(motion.Clip, seconds, output)) skeleton.Bind.CopyTo(output);
+            if (!ClipSampling.Sample(clips, motion.Clip, seconds, output, skeleton.Setup)) skeleton.Bind.CopyTo(output);
+            else if (root && skeleton.Setup is { RootBone: >= 0 } setup) ClipSampling.Strip(output, clips, motion.Clip, setup);
         }
         else if (motion.Tree >= 0)
         {
@@ -575,7 +674,7 @@ internal sealed class GraphRunner
                 if (w <= MinWeight) continue;
                 if (total == 0f)
                 {
-                    Motion(tree.Children[c].Motion, time, loop, parameters, skeleton, output, pool, reference);
+                    Motion(tree.Children[c].Motion, time, loop, parameters, skeleton, output, pool, reference, root);
                     total = w;
                     continue;
                 }
@@ -585,7 +684,7 @@ internal sealed class GraphRunner
                     PoseMath.ToLocal(output, skeleton.Parents, blended);
                 }
                 var child = pool.Rent();
-                Motion(tree.Children[c].Motion, time, loop, parameters, skeleton, child, pool, reference);
+                Motion(tree.Children[c].Motion, time, loop, parameters, skeleton, child, pool, reference, root);
                 var childLocal = pool.Rent();
                 PoseMath.ToLocal(child, skeleton.Parents, childLocal);
                 total += w;

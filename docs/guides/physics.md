@@ -14,7 +14,7 @@ Both are pure C#, so they run on servers and in tests. Add the plugin in your sh
 An entity gets a body when it has a transform, a `RigidBody2D`/`RigidBody3D` and a `Collider2D`/`Collider3D`. The body is created on the next fixed step and removed when any of the three goes.
 
 - **`Type`:** `Static` (never moves), `Kinematic` (moved by your code, pushes others) or `Dynamic` (moved by physics).
-- **Colliders:** 2D has `Box`, `Circle` and `Capsule`; 3D has `Box`, `Sphere`, `Capsule`, `ConvexHull` and `Mesh`. Each has friction, restitution, density, `IsTrigger`, and a `Category`/`Mask` pair for filtering.
+- **Colliders:** 2D has `Box`, `Circle` and `Capsule`; 3D has `Box`, `Sphere`, `Capsule`, `ConvexHull` and `Mesh`. Each has friction, restitution, density, `IsTrigger`, and a `Category`/`Mask` pair for filtering. In 3D, solid colliders with the same nonzero `Group` never collide with each other (a ragdoll's limbs, a vehicle's parts).
 - **Scale is ignored.** Size the collider to match the visual.
 
 The physics step runs in `FixedUpdate` at `SystemOrder.Physics`. Systems at `BeforePhysics` run before it (apply input there); systems at the default order run after it and see that step's contacts.
@@ -254,6 +254,10 @@ Changes apply on the next move.
 
 The hero in `samples/Sandbox3D.Shared/Hero.cs` runs up a ramp and steps, jumps with `JumpAssist3D`, rides a swinging, turning platform and leaves it with its speed. It also sets its animation parameters from the controller's state. `Sandbox3D.Client --hero-platform` logs the hero's offset in the platform's frame while it rides, and the offset stays constant.
 
+## Ragdolls
+
+`Ragdolls` turns an animated character into dynamic bodies joined by swing-twist and hinge joints, and back. The bodies are ordinary headless physics, so servers can simulate them; on clients the skinned model follows them. See [Animation](animation.md#ragdolls).
+
 ## Settings
 
 `Physics2DConfig` and `Physics3DConfig`, passed to the plugin, hold gravity, the solver settings, the 2D pixels-per-meter and tile collision, and the 3D mesh limits. A `ContactFilter` callback per world decides which pairs collide, and friction and restitution combine modes are settings too.
@@ -261,9 +265,10 @@ The hero in `samples/Sandbox3D.Shared/Hero.cs` runs up a ramp and steps, jumps w
 ## What's not there yet
 
 - No 2D polygon or chain colliders. Tile maps get 2D collision automatically, and terrains get 3D collision automatically ([Terrain](terrain.md#collision)).
-- No cloth, ragdoll helpers, soft bodies or vehicles.
+- No cloth, soft bodies or vehicles.
 
 ## See also
 
 - [Navigation](navigation.md): navmesh agents, moved through character controllers.
-- API: [PhysicsWorld2D](xref:Yeti.Physics2D.PhysicsWorld2D), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D), [CharacterController3D](xref:Yeti.Physics3D.CharacterController3D), [CharacterControllerState3D](xref:Yeti.Physics3D.CharacterControllerState3D), [JumpAssist3D](xref:Yeti.Physics3D.JumpAssist3D), [CharacterController2D](xref:Yeti.Physics2D.CharacterController2D), [Collider3D](xref:Yeti.Physics3D.Collider3D), [CollisionMesh](xref:Yeti.Physics3D.CollisionMesh), [Joint3D](xref:Yeti.Physics3D.Joint3D).
+- [Combat and interaction](combat-and-interaction.md): hitboxes and interaction, without physics bodies.
+- API: [PhysicsWorld2D](xref:Yeti.Physics2D.PhysicsWorld2D), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D), [CharacterController3D](xref:Yeti.Physics3D.CharacterController3D), [CharacterControllerState3D](xref:Yeti.Physics3D.CharacterControllerState3D), [JumpAssist3D](xref:Yeti.Physics3D.JumpAssist3D), [CharacterController2D](xref:Yeti.Physics2D.CharacterController2D), [Collider3D](xref:Yeti.Physics3D.Collider3D), [CollisionMesh](xref:Yeti.Physics3D.CollisionMesh), [Joint3D](xref:Yeti.Physics3D.Joint3D), [Ragdolls](xref:Yeti.Physics3D.Ragdolls).
