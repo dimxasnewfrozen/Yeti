@@ -18,7 +18,8 @@ namespace Yeti.Graphics;
 /// <see cref="Material.Albedo"/> may differ: it becomes a per-instance tint. Each renderer is still frustum culled on its
 /// own, before batching. Transparent renderers are never batched: they keep their back-to-front order.</para>
 /// <para><b>Shaders.</b> The built-in shaders support it. A surface shader's own <c>.vert</c> does when it includes
-/// <c>yeti_vertex.glsl</c> (see <see cref="Lighting"/>); without it, its renderers are drawn one by one.</para>
+/// <c>yeti_vertex.glsl</c> (see <see cref="Lighting"/>) and positions vertices with its <c>yetiModelMatrix</c> and
+/// <c>yetiClipPosition</c> (see <see cref="Shaders"/>); otherwise its renderers are drawn one by one.</para>
 /// <para><b>Explicit instancing.</b> For thousands of objects that aren't entities (grass, debris, crowds of props),
 /// draw them from a <see cref="Renderable3D"/> with <see cref="RenderPass.MeshInstanced"/>, or use
 /// <see cref="MeshInstances"/>.</para>
@@ -191,10 +192,24 @@ internal sealed unsafe class InstancedDrawer
     private uint _vbo;
     private int _capacity, _cursor;
 
-    /// <summary>Whether <paramref name="shader"/> declares the instancing attributes where <see cref="InstancedDrawer"/> puts them.</summary>
+    /// <summary>
+    /// Whether <paramref name="shader"/> declares the instancing attributes where <see cref="InstancedDrawer"/> puts them
+    /// and positions instances through them (see <see cref="SupportsLocations"/>).
+    /// </summary>
     public static bool Supports(RlShader shader) =>
-        shader.Id != 0 && Raylib.GetShaderLocationAttrib(shader, "instanceTransform") == TransformLocation
-                       && Raylib.GetShaderLocation(shader, "instancing") >= 0;
+        shader.Id != 0 && SupportsLocations(Raylib.GetShaderLocationAttrib(shader, "instanceTransform"),
+            Raylib.GetShaderLocation(shader, "instancing"), Raylib.GetShaderLocation(shader, "matView"),
+            Raylib.GetShaderLocation(shader, "matProjection"));
+
+    /// <summary>
+    /// The instancing check on a program's active locations: <c>instanceTransform</c> at <see cref="TransformLocation"/>,
+    /// the <c>instancing</c> uniform, and <c>matView</c> and <c>matProjection</c>, which only
+    /// <c>yetiClipPosition</c>'s instanced path reads. A <c>.vert</c> that includes yeti_vertex.glsl but writes
+    /// <c>gl_Position = mvp * ...</c> itself leaves those two inactive (the GLSL compiler drops unused uniforms), and
+    /// would draw every instance at the same place, so it isn't batched.
+    /// </summary>
+    internal static bool SupportsLocations(int instanceTransform, int instancing, int matView, int matProjection) =>
+        instanceTransform == TransformLocation && instancing >= 0 && matView >= 0 && matProjection >= 0;
 
     /// <summary>Whether a skinned variant also reads the per-instance bone offset where <see cref="InstancedDrawer"/> puts it.</summary>
     public static bool SupportsSkinned(RlShader shader) =>
@@ -421,13 +436,26 @@ public sealed class MeshInstances : Renderable3D
     protected internal override void Gather(RenderGather3D items)
     {
         if (!Visible || _count == 0 || _meshes == null || !_meshes.TryGet(Mesh.Id, out _, out var bounds)) return;
-        if (_dirty)
+        var (center, radius) = Bounds(bounds);
+        items.Add(0, center, radius, Layer, Material.Albedo.A < 255, CastShadows && Material.Albedo.A == 255);
+    }
+
+    /// <summary>
+    /// The set's bounding sphere for a mesh with <paramref name="meshBounds"/>, recomputed when the instances changed or
+    /// the mesh's own bounds did (a hot reload of the mesh file keeps its handle but changes its shape).
+    /// </summary>
+    internal (Vector3 Center, float Radius) Bounds(BoundingSphere meshBounds)
+    {
+        if (_dirty || meshBounds != _meshBounds)
         {
-            (_center, _radius) = InstanceMath.Bounds(Worlds, bounds.Center, bounds.Radius);
+            (_center, _radius) = InstanceMath.Bounds(Worlds, meshBounds.Center, meshBounds.Radius);
+            _meshBounds = meshBounds;
             _dirty = false;
         }
-        items.Add(0, _center, _radius, Layer, Material.Albedo.A < 255, CastShadows && Material.Albedo.A == 255);
+        return (_center, _radius);
     }
+
+    private BoundingSphere _meshBounds;
 
     /// <inheritdoc />
     protected internal override void Draw(ReadOnlySpan<int> items, RenderPass pass) =>

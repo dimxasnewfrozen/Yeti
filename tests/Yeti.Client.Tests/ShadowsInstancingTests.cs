@@ -486,6 +486,37 @@ public class ShadowsInstancingTests
         Assert.Equal(0, set.Count);
     }
 
+    [Fact]
+    public void Mesh_instances_recompute_their_bounds_when_the_mesh_is_reloaded()
+    {
+        var set = new MeshInstances(default, new Material());
+        set.Add(Matrix4x4.CreateTranslation(-5, 0, 0));
+        set.Add(Matrix4x4.CreateTranslation(5, 0, 0));
+        var unit = new BoundingSphere(Vector3.Zero, 1f);
+        var (center, radius) = set.Bounds(unit);
+        Assert.Equal(Vector3.Zero, center);
+        Assert.InRange(radius, 6f, 7f); // 5 + the mesh radius times a conservative scale bound
+        var scale = radius - 5f;
+        Assert.Equal((center, radius), set.Bounds(unit)); // cached
+
+        // Hot reload: same handle, a bigger, offset mesh. The set's sphere follows without MarkChanged.
+        (center, radius) = set.Bounds(new BoundingSphere(new Vector3(0, 2, 0), 3f));
+        Assert.Equal(new Vector3(0, 2, 0), center);
+        Assert.Equal(5f + 3f * scale, radius, 1e-4f);
+    }
+
+    [Fact]
+    public void Only_shaders_that_position_instances_through_the_include_are_batched()
+    {
+        var t = (int)InstancedDrawer.TransformLocation;
+        Assert.True(InstancedDrawer.SupportsLocations(t, 3, 4, 5)); // yetiClipPosition keeps matView and matProjection active
+        Assert.False(InstancedDrawer.SupportsLocations(t, 3, -1, -1)); // gl_Position = mvp * ...: every instance in one place
+        Assert.False(InstancedDrawer.SupportsLocations(t, 3, 4, -1));
+        Assert.False(InstancedDrawer.SupportsLocations(-1, 3, 4, 5)); // no include
+        Assert.False(InstancedDrawer.SupportsLocations(t, -1, 4, 5));
+        Assert.False(InstancedDrawer.SupportsLocations(t + 1, 3, 4, 5)); // attribute somewhere else
+    }
+
     // ---------------------------------------------------------------- shader includes
 
     [Fact]

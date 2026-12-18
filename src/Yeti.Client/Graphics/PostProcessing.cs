@@ -227,6 +227,13 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
 /// </code>
 /// <para>Files ending in <c>.frag</c>, <c>.fs</c> or <c>.glsl</c>. A shader that fails to compile fails to load; the GLSL
 /// error is in the log. Shaders need the window: load them in <c>app.OnStartup</c> callbacks or in systems.</para>
+/// <para><b>A surface shader's own <c>.vert</c> and instancing.</b> To be batched (<see cref="Instancing"/>) and drawn
+/// with <see cref="RenderPass.MeshInstanced"/>, it must <c>#include "yeti_vertex.glsl"</c> and take its position from
+/// the include: <c>world = yetiModelMatrix() * vec4(position, 1.0)</c> and
+/// <c>gl_Position = yetiClipPosition(position, world.xyz)</c>. A <c>.vert</c> that writes
+/// <c>gl_Position = mvp * ...</c> itself would draw every instance at the first one's place, so the engine only batches
+/// a shader whose <c>instanceTransform</c>, <c>instancing</c>, <c>matView</c> and <c>matProjection</c> are all active
+/// (which <c>yetiClipPosition</c> guarantees); any other is drawn one renderer at a time, correctly.</para>
 /// </remarks>
 public sealed class Shaders
 {
