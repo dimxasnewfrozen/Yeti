@@ -52,8 +52,10 @@ internal sealed class GraphState
     public bool TriggersSeen;
 
     /// <summary>
-    /// Builds the runtime for <paramref name="plan"/> on a skeleton. Layers whose current state still exists by name
-    /// (a hot reload) keep it and its time; the rest start in their entry state.
+    /// Builds the runtime for <paramref name="plan"/> on a skeleton. Layers whose state still exists by name (a hot
+    /// reload) keep it and its time; the rest start in their entry state. A layer caught mid-transition keeps the state
+    /// it was fading <i>to</i> (the source, or the frozen pose of an interrupted transition, is dropped), falling back
+    /// to the source state if the target is gone.
     /// </summary>
     public void Build(GraphPlan plan, ReadOnlySpan<string> boneNames, ReadOnlySpan<int> parents, Action<string>? unknownBone)
     {
@@ -71,11 +73,14 @@ internal sealed class GraphState
                 Mask = l == 0 ? null : PoseMath.Mask(boneNames, parents, layer.MaskBones, layer.MaskRoots, unknownBone),
             };
             var start = layer.States.Length > 0 ? StateClock.At(layer.Entry, 0) : StateClock.None;
-            if (old != null && l < oldLayers.Length && l < old.Layers.Length && oldLayers[l] is { Current.State: >= 0 } previous
-                && previous.Current.State < old.Layers[l].States.Length)
+            if (old != null && l < oldLayers.Length && l < old.Layers.Length && oldLayers[l] is { } previous)
             {
-                var kept = layer.FindState(old.Layers[l].States[previous.Current.State].Name);
-                if (kept >= 0) start = StateClock.At(kept, previous.Current.Time);
+                var oldStates = old.Layers[l].States;
+                int Keep(in StateClock clock) =>
+                    clock.State >= 0 && clock.State < oldStates.Length ? layer.FindState(oldStates[clock.State].Name) : -1;
+                var kept = previous.InTransition ? Keep(previous.Next) : -1;
+                if (kept >= 0) start = StateClock.At(kept, previous.Next.Time);
+                else if (!previous.Frozen && (kept = Keep(previous.Current)) >= 0) start = StateClock.At(kept, previous.Current.Time);
             }
             runtime.Current = start;
             Layers[l] = runtime;
@@ -531,7 +536,7 @@ internal sealed class GraphRunner
         }
         var next = pool.Rent();
         State(layer, runtime.Next, parameters, skeleton, next, pool, reference);
-        SkinningMath.Blend(output, next, runtime.Progress);
+        PoseMath.BlendParentRelative(output, next, runtime.Progress, skeleton.Parents, pool);
         pool.Return();
     }
 
@@ -563,6 +568,7 @@ internal sealed class GraphRunner
             var n = tree.Children.Length;
             var start = PushWeights(tree, parameters);
             var total = 0f;
+            BonePose[]? blended = null; // the running blend, parent-relative, once a second child joins in
             for (var c = 0; c < n; c++)
             {
                 var w = _weights[start + c];
@@ -573,13 +579,26 @@ internal sealed class GraphRunner
                     total = w;
                     continue;
                 }
+                if (blended == null)
+                {
+                    blended = pool.Rent();
+                    PoseMath.ToLocal(output, skeleton.Parents, blended);
+                }
                 var child = pool.Rent();
                 Motion(tree.Children[c].Motion, time, loop, parameters, skeleton, child, pool, reference);
+                var childLocal = pool.Rent();
+                PoseMath.ToLocal(child, skeleton.Parents, childLocal);
                 total += w;
-                SkinningMath.Blend(output, child, w / total);
+                SkinningMath.Blend(blended, childLocal, w / total);
+                pool.Return();
                 pool.Return();
             }
             PopWeights(n);
+            if (blended != null)
+            {
+                PoseMath.ToModel(blended, skeleton.Parents, output);
+                pool.Return();
+            }
             if (total == 0f) skeleton.Bind.CopyTo(output);
         }
         else

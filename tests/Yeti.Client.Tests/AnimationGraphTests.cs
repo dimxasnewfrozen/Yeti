@@ -606,6 +606,127 @@ public sealed class AnimationGraphTests
         Close(2f, rig.Root.X); // now Run
     }
 
+    [Fact]
+    public void A_hot_reload_mid_crossfade_keeps_the_state_being_faded_to()
+    {
+        // A plain crossfade: Idle -> Walk, reloaded halfway.
+        var rig = new Rig(Locomotion());
+        rig.Step(0.1f);
+        rig.Params.SetFloat("speed", 1f);
+        rig.Step(0.05f);
+        Assert.Equal(("Idle", "Walk"), (rig.Layer().State, rig.Layer().NextState));
+        rig.Graph = Locomotion(); // a new asset object: recompiles and rebuilds the runtime
+        rig.Step(0f);
+        Assert.Equal("Walk", rig.Current);
+        Assert.False(rig.Layer().InTransition);
+        Close(1f, rig.Root.X); // no jump back to Idle
+
+        // The target is gone from the reloaded graph: fall back to the source state.
+        var gone = new Rig(Locomotion());
+        gone.Step(0.1f);
+        gone.Params.SetFloat("speed", 1f);
+        gone.Step(0.05f);
+        var withoutWalk = Locomotion();
+        withoutWalk.Layers![0].States = withoutWalk.Layers[0].States!.Where(st => st.Name != "Walk").ToArray();
+        withoutWalk.Layers[0].Transitions = withoutWalk.Layers[0].Transitions!.Where(t => t.From != "Walk" && t.To != "Walk").ToArray();
+        gone.Graph = withoutWalk;
+        gone.Step(0f);
+        Assert.Equal("Idle", gone.Current);
+
+        // An interrupted transition (fading from a frozen pose to Run): reloads into Run.
+        var interrupted = new Rig(Locomotion(
+            T("Idle", "Walk", 1f, interruption: AnimationInterruption.Next, conditions: new AnimationCondition("go", AnimationConditionOp.True)),
+            T("Walk", "Run", 0.5f, conditions: new AnimationCondition("fast", AnimationConditionOp.True))));
+        interrupted.Params.SetBool("go", true);
+        interrupted.Step(0.1f);
+        interrupted.Step(0.25f);
+        interrupted.Params.SetBool("fast", true);
+        interrupted.Step(0.1f);
+        Assert.Equal((null, "Run"), (interrupted.Layer().State, interrupted.Layer().NextState));
+        interrupted.Graph = Locomotion(
+            T("Idle", "Walk", 1f, interruption: AnimationInterruption.Next, conditions: new AnimationCondition("go", AnimationConditionOp.True)),
+            T("Walk", "Run", 0.5f, conditions: new AnimationCondition("fast", AnimationConditionOp.True)));
+        interrupted.Step(0f);
+        Assert.Equal("Run", interrupted.Current);
+        Close(2f, interrupted.Root.X);
+    }
+
+    [Fact]
+    public void Crossfades_and_blend_trees_blend_parent_relative_so_limbs_keep_their_length()
+    {
+        // "Left" turns the spine (and everything on it) +90° about Z, "Right" -90°: the head swings from (-1, 1) to
+        // (1, 1). A model-space blend halfway would put the head on the spine (length 0); parent-relative, it's upright.
+        static BonePose[] Turned(float angle)
+        {
+            var pose = BindPose();
+            var q = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
+            var pivot = pose[1].Translation;
+            for (var i = 1; i < pose.Length; i++)
+            {
+                pose[i].Translation = pivot + Vector3.Transform(pose[i].Translation - pivot, q);
+                pose[i].Rotation = q;
+            }
+            return pose;
+        }
+        BonePose[][][] frames = [Clip(1f, _ => Turned(MathF.PI / 2)), Clip(1f, _ => Turned(-MathF.PI / 2))];
+        var clips = new AnimationClipsAsset
+        {
+            Count = 2, Names = ["Left", "Right"], Managed = frames, Durations = [1f, 1f], BoneCounts = [Bones.Length, Bones.Length], FileEvents = [[], []],
+        };
+        var graph = new AnimationGraph
+        {
+            Layers =
+            [
+                new AnimationLayer
+                {
+                    Name = "Base", Entry = "Left", States = [S("Left", "Left"), S("Right", "Right"), S("Mix", tree: "Mix")],
+                    Transitions = [T("Left", "Right", 1f, conditions: new AnimationCondition("go", AnimationConditionOp.True))],
+                },
+            ],
+            BlendTrees =
+            [
+                new AnimationBlendTree
+                {
+                    Name = "Mix", Kind = AnimationBlendTreeKind.Simple1D, ParameterX = "x",
+                    Children = [new AnimationBlendChild { Clip = "Left", Threshold = 0 }, new AnimationBlendChild { Clip = "Right", Threshold = 1 }],
+                },
+            ],
+        };
+        var plan = GraphPlan.Compile(graph, clips);
+        var state = new GraphState();
+        state.Build(plan, Bones, Parents, null);
+        var runner = new GraphRunner();
+        var parameters = new AnimationParameters();
+        var bind = BindPose();
+        var pose = new BonePose[Bones.Length];
+        void Frame(float dt)
+        {
+            runner.Step(state, parameters, dt, null);
+            runner.Pose(state, parameters, new GraphRunner.Skeleton(Parents, bind, []), pose);
+        }
+
+        Frame(0.1f);
+        Close(new Vector3(-1, 1, 0), pose[2].Translation);
+        parameters.SetBool("go", true);
+        Frame(0.1f); // starts the 1 s crossfade
+        Frame(0.5f);
+        Close(0.5f, Animators.LayerState(state, 0).TransitionProgress);
+        Close(1f, Vector3.Distance(pose[1].Translation, pose[2].Translation)); // the neck keeps its length...
+        Close(new Vector3(0, 2, 0), pose[2].Translation); // ...halfway between the turns: upright
+
+        GraphRunner.Play(state, 0, plan.Layers[0].FindState("Mix"), 0f, 0f);
+        parameters.SetFloat("x", 0.5f);
+        Frame(0.1f);
+        Close(new Vector3(0, 2, 0), pose[2].Translation);
+        Close(new Vector3(1, 1.5f, 0), pose[3].Translation); // Arm.L back at its bind place, not pulled to the spine
+
+        // The plain animator's crossfade uses the same blend.
+        var left = Turned(MathF.PI / 2);
+        PoseMath.BlendParentRelative(left, Turned(-MathF.PI / 2), 0.5f, Parents, runner.PoolFor(Bones.Length));
+        Close(new Vector3(0, 2, 0), left[2].Translation);
+        Assert.Equal(0, runner.PoolFor(Bones.Length).InUse);
+    }
+
     // ---------------------------------------------------------------- IK
 
     /// <summary>A straight three-bone limb up the Y axis: root at 0, middle at 1, end at 2.</summary>

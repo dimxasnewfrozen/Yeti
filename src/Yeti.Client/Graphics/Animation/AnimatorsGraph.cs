@@ -10,7 +10,9 @@ namespace Yeti.Graphics;
 /// <para><b>Animation graphs</b> (<see cref="AnimationGraphPlayer"/>). Each frame, in the same pass as plain
 /// animators: the state machines step (time by delta × <see cref="Animator.Speed"/>, while <see cref="Animator.Playing"/>),
 /// transitions start and finish, then the pose is built from the base layer and every weighted layer on its mask.
-/// The graph data reloads under its handle; each layer keeps its current state by name across a reload.</para>
+/// The graph data reloads under its handle; each layer keeps its current state by name across a reload (mid-crossfade,
+/// the state it was fading to). Crossfades, blend trees and layers all blend in parent-relative space, so limbs keep
+/// their lengths however different the poses are.</para>
 /// <para><b>Events from graphs:</b> in each layer with a weight above 0, the state being entered fires (during a
 /// transition, the target, like a crossfade's target clip), and inside a blend tree only the clip with the largest
 /// weight fires, at its own times along the shared normalized time. So a walk/run blend with footsteps on both clips

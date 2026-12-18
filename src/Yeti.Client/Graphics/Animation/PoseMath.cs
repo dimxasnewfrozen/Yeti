@@ -55,6 +55,23 @@ internal static class PoseMath
         }
     }
 
+    /// <summary>
+    /// Blends <paramref name="pose"/> towards <paramref name="target"/> by <paramref name="t"/> (both model space; the
+    /// result goes into <paramref name="pose"/>) in parent-relative space, so bones keep their lengths however far apart
+    /// the rotations are (a model-space lerp of positions shortens limbs). Uses two poses from <paramref name="pool"/>.
+    /// </summary>
+    public static void BlendParentRelative(Span<BonePose> pose, ReadOnlySpan<BonePose> target, float t, ReadOnlySpan<int> parents, PosePool pool)
+    {
+        var a = pool.Rent();
+        var b = pool.Rent();
+        ToLocal(pose, parents, a);
+        ToLocal(target, parents, b);
+        SkinningMath.Blend(a, b, t);
+        ToModel(a, parents, pose);
+        pool.Return();
+        pool.Return();
+    }
+
     /// <summary>An override layer: each bone of <paramref name="pose"/> moves towards <paramref name="layer"/> by weight × mask.</summary>
     public static void Override(Span<BonePose> pose, ReadOnlySpan<BonePose> layer, float weight, ReadOnlySpan<float> mask)
     {

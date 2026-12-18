@@ -692,7 +692,7 @@ public sealed partial class Animators
         if (!clips.SampleFrame(current, frame, instance.Pose)) instance.Bind.AsSpan().CopyTo(instance.Pose);
         if (previous >= 0 && clips.SampleFrame(previous, previousFrame, instance.Scratch))
         {
-            SkinningMath.Blend(instance.Scratch, instance.Pose, blend);
+            PoseMath.BlendParentRelative(instance.Scratch, instance.Pose, blend, instance.Parents, _runner.PoolFor(instance.Pose.Length));
             (instance.Pose, instance.Scratch) = (instance.Scratch, instance.Pose);
         }
         instance.LastIndex = current;
