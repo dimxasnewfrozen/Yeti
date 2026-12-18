@@ -776,3 +776,19 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Agents:** they output `DesiredVelocity`; `MovesTransform` lets them move themselves (off by default). Path planning has a per-step budget.
   - Avoidance uses Detour's velocity-obstacle sampler with priorities. `DtCrowd` isn't used because it allocates every update and owns agent positions.
 - **AI decisions** stay in game code (rule 10).
+
+**D-062: M17 review fixes and the thread-safety audit** (2026-12-18)
+- **IK:** IK and skinning run in `PostUpdate` (`AnimatorSkinSystem`, at `SystemOrder.Late`), on render matrices. Feet and targets therefore agree with what is drawn.
+  - The sampled pose is restored before IK, so IK never stacks frame on frame.
+  - Non-finite IK inputs are ignored.
+- **Blending:** graph crossfades and blend trees blend parent-relative, the same as layers.
+- **Platforms:** the platform's carry is swept through the motor. A move beyond `MaxPlatformCarry` (1 m in 3D, 64 px in 2D) counts as a teleport, and the controller lets go.
+- **Nested moves:** a `Move` called from inside a `ControllerHit` handler is allowed. Each move raises its hits from its own slice of the hit buffer.
+- **Navigation:**
+  - `Use`, `SetData` and `Clear` supersede a pending bake.
+  - `.navmesh` loading checks that the tile grid matches the bounds, that tiles are unique and within the grid, and that every index is in range. Tile slots are allocated per stored tile.
+  - Agents with avoidance turned off are still avoided by other agents.
+- **Thread-safety audit:** about 170 static members were inventoried. The racy editor caches are now thread-safe. Settings that are intentionally process-wide are documented in the testing guide: `TileGrid.MaxCells`, `SpriteClip.MaxNames`, `GameTypes.Resolver` and `SceneValueConverters.Register`.
+  - `tests/Yeti.Stress.Tests` runs 12 Apps in parallel, both in-process and in fresh host processes. With the `SceneSchema` fix reverted, it caught that race 3 times out of 3.
+- **Allocation tests** measure several windows (`tests/Shared/Allocations.cs`), so one-off JIT tiering work doesn't make them flaky.
+- **Test runs:** one full run takes about 75 s. Normal changes get 1 run locally, concurrency fixes get 3–5, and CI runs the suite twice on `main`.
