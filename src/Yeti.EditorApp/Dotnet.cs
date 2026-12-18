@@ -86,13 +86,22 @@ internal static class Dotnet
     public static Task<int> RunAsync(string workingDirectory, OutputLog log, params string[] args) => RunAsync(workingDirectory, log, CancellationToken.None, args);
 
     /// <summary>
-    /// <see cref="RunAsync(string, OutputLog, string[])"/>, killing the process and its children (MSBuild nodes, the
-    /// <c>dotnet publish</c> runs a publish starts) when <paramref name="cancel"/> fires; it then returns -1.
+    /// <see cref="RunAsync(string, OutputLog, string[])"/>, killing the process and everything it started (MSBuild nodes,
+    /// the <c>dotnet publish</c> runs a publish starts, the compilers under them) when <paramref name="cancel"/> fires; it
+    /// then returns -1.
     /// </summary>
+    /// <remarks>
+    /// Cancelling doesn't block the caller: on Windows the run is in its own kill-on-close Job Object, which
+    /// <see cref="CancellationTokenSource.Cancel()"/> terminates at once (and which takes the tree with it if the editor
+    /// process dies); the process-tree kill, the only way on Linux, runs on a worker thread. After a cancel the task waits
+    /// at most <see cref="CancelWait"/> for the process to go, and doesn't wait for output pipes a stray grandchild still
+    /// holds.
+    /// </remarks>
     public static async Task<int> RunAsync(string workingDirectory, OutputLog log, CancellationToken cancel, params string[] args)
     {
         log.Add("> dotnet " + string.Join(' ', args.Select(Quote)), OutputKind.Process);
         using var p = new Process();
+        using var job = cancel.CanBeCanceled ? ChildProcesses.Job.Create(silentBreakaway: false) : null;
         p.OutputDataReceived += (_, e) => { if (e.Data != null) log.Add(e.Data); };
         p.ErrorDataReceived += (_, e) => { if (e.Data != null) log.Add(e.Data, OutputKind.Error); };
         try
@@ -105,22 +114,30 @@ internal static class Dotnet
             log.Add($"Could not start dotnet: {e.Message}. Install the .NET SDK (https://dotnet.microsoft.com/download).", OutputKind.Error);
             return -1;
         }
+        job?.Assign(p); // before dotnet gets to start anything: its children join the job too
         p.StandardInput.Close();
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
+        using var onCancel = cancel.Register(() =>
+        {
+            job?.Terminate();
+            _ = Task.Run(() => { try { p.Kill(entireProcessTree: true); } catch (Exception) { } });
+        });
         try
         {
             await p.WaitForExitAsync(cancel).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            try { p.Kill(entireProcessTree: true); } catch (Exception) { }
-            await p.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            await Task.WhenAny(p.WaitForExitAsync(CancellationToken.None), Task.Delay(CancelWait)).ConfigureAwait(false);
             log.Add("Cancelled.", OutputKind.Warning);
             return -1;
         }
         return p.ExitCode;
     }
+
+    /// <summary>How long a cancelled <see cref="RunAsync(string, OutputLog, CancellationToken, string[])"/> waits for the process to go.</summary>
+    public static readonly TimeSpan CancelWait = TimeSpan.FromSeconds(5);
 
     /// <summary>Runs <c>dotnet args…</c> and returns its trimmed standard output, or null if it failed.</summary>
     public static async Task<string?> CaptureAsync(string workingDirectory, params string[] args)
