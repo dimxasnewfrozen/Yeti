@@ -17,6 +17,11 @@ namespace Yeti.Net;
 /// security is left to the engine's message seal (<see cref="INetTransport.SecuresSessions"/> is false), so connect
 /// tokens work here too.
 /// </para>
+/// <para>
+/// A connect request is accepted as soon as the server polls, so this transport never times out a connection itself:
+/// a client whose session never completes (keys that don't match the server's, a server that doesn't poll) gives up
+/// after <see cref="NetClientConfig.ConnectTimeout"/>, and the server forgets it when the client disconnects.
+/// </para>
 /// </remarks>
 public sealed class LoopbackNetwork
 {

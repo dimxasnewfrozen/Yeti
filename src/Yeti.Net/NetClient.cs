@@ -79,6 +79,7 @@ public sealed class NetClient : NetEndpoint
     private int _pingsSent;
     private double _lastPongServerTime = -1;
     private double _lastPongReceivedAt;
+    private double _connectStartedAt;
     private NetSessionKeys? _pendingKeys; // engine-sealed token session: the keys until the server's salt arrives
     private readonly ClientReplicator _replicator;
     private readonly List<GameSystem> _predictedSystems = new();
@@ -284,6 +285,7 @@ public sealed class NetClient : NetEndpoint
     {
         if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0–65535.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
+        if (!(_config.ConnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.ConnectTimeout), "ConnectTimeout must be positive (PositiveInfinity to wait forever).");
         if (!(_config.InterpolationDelay >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.InterpolationDelay));
         if (!(_config.MaxExtrapolation >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.MaxExtrapolation));
         if (!(_config.SnapDistance >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.SnapDistance));
@@ -315,8 +317,26 @@ public sealed class NetClient : NetEndpoint
             BeginConnect(target.Address, target.Port);
         }
         _net.Poll();
+        CheckConnectTimeout();
         if (_tick.HasSamples)
             ServerTick = _tick.Update(Now);
+    }
+
+    /// <summary>Gives up on an attempt that hasn't been welcomed within <see cref="NetClientConfig.ConnectTimeout"/>.</summary>
+    private void CheckConnectTimeout()
+    {
+        if (State != NetClientState.Connecting || !_peer.IsValid || !(Now - _connectStartedAt >= _config.ConnectTimeout)) return;
+        var peer = _peer;
+        var reason = $"Timed out after {_config.ConnectTimeout:0.#} s waiting for the server to accept the connection.";
+        Log.LogWarning("{Reason}", reason);
+        if (TryNextTokenServer(reason))
+        {
+            _net.Disconnect(peer, null);
+            return;
+        }
+        // Detach first, as Disconnect does: the transport may report the disconnect synchronously.
+        EndConnection(DisconnectCause.Timeout, reason, deferEvent: false);
+        _net.Disconnect(peer, null);
     }
 
     internal override void Flush()
@@ -469,6 +489,7 @@ public sealed class NetClient : NetEndpoint
             return;
         }
         _peer = peer;
+        _connectStartedAt = Now;
         Log.LogInformation("Connecting to {Address}:{Port}", address, port);
     }
 
