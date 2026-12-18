@@ -4,25 +4,64 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch (or PR) cancels the run it supersedes.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  # One NuGet package folder per job, restored from and saved to the cache below.
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+  # The test suites run twice on pushes to main, to catch flaky tests; once elsewhere.
+  TEST_RUNS: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '2' || '1' }}
 
 jobs:
   build:
+    name: build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
       - run: dotnet build -c Release
       - name: Headless dependency check
         run: pwsh tools/check-headless.ps1
       - name: SDK boundary check (samples use only Yeti APIs)
         run: pwsh tools/check-sdk-boundary.ps1
-      - run: dotnet test -c Release --no-build
+      - name: Test (twice on main, to catch flaky tests)
+        shell: bash
+        run: |
+          for run in $(seq 1 "$TEST_RUNS"); do
+            echo "::group::test run $run of $TEST_RUNS"
+            dotnet test -c Release --no-build --report-xunit-trx --results-directory "TestResults/run$run"
+            echo "::endgroup::"
+          done
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}
+          path: TestResults/
+          retention-days: 14
       - name: Headless server smoke test
         run: dotnet run -c Release --no-build --project samples/Bounce.Server -- --ticks 120
       - name: Headless 3D physics smoke test
@@ -47,19 +86,151 @@ jobs:
           name: dist-${{ matrix.os }}
           path: dist/
           retention-days: 7
-      - name: Debug build (samples reference tools/Yeti.Editor.Checks only in Debug)
-        if: matrix.os == 'ubuntu-latest'
-        run: dotnet build -c Debug
 
-  # The documentation site: guides plus the API reference from the XML doc comments (DocFX, a local tool).
-  # Warnings (broken links, bad crefs) are printed in the log; the site is uploaded as the `docs` artifact.
-  docs:
+  # The editor's GUI tests (tests/Yeti.Editor.Tests with YETI_GUI_TESTS=1): the five editor self-checks in the 2D and 3D
+  # samples and the YetiEditor smokes (new project + authoring + crash with server and clients, reload, failed reload,
+  # publish). They need a window and OpenGL 3.3: xvfb with Mesa's software renderer (llvmpipe). Debug: the checks exist
+  # in Debug builds only.
+  editor:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libasound2t64 || \
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libasound2
+      - name: Build (Debug; also catches Debug-only code in the samples)
+        run: dotnet build -c Debug
+      - name: Editor GUI tests (xvfb, llvmpipe)
+        env:
+          YETI_GUI_TESTS: "1"
+          YETI_GUI_TIMEOUT_SCALE: "3"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MESA_GL_VERSION_OVERRIDE: "3.3"
+          MESA_GLSL_VERSION_OVERRIDE: "330"
+        shell: bash
+        run: |
+          for run in $(seq 1 "$TEST_RUNS"); do
+            echo "::group::test run $run of $TEST_RUNS"
+            xvfb-run -a -s "-screen 0 1920x1080x24" \
+              dotnet test --project tests/Yeti.Editor.Tests -c Debug --no-build --report-xunit-trx --results-directory "TestResults/run$run"
+            echo "::endgroup::"
+          done
+      - name: Upload test results and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-editor
+          path: |
+            TestResults/
+            samples/*/editor-*.png
+          retention-days: 14
+
+  # Package mode end to end (.github/scripts/package-e2e.sh): pack the engine and templates into a local feed, generate a
+  # yeti-2d game with no YetiSource, publish it with its publish.sh, run the published server (--ticks 60) and client
+  # (--smoke 2 under xvfb, assets read from the pack), and check that packing the same assets twice gives the same bytes.
+  package-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xauth libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6
+      - name: Package mode end to end
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          MESA_GL_VERSION_OVERRIDE: "3.3"
+          MESA_GLSL_VERSION_OVERRIDE: "330"
+        run: bash .github/scripts/package-e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-e2e
+          path: |
+            artifacts/package-e2e/*.png
+            artifacts/package-e2e/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # publish.cmd on Windows, which runs publish.ps1 in Windows PowerShell 5.1 (.github/scripts/publish-windows.ps1):
+  # --help, a refused --version 2, --version 1.10 kept as text, -p:Name=value joined again, the published server runs.
+  publish-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - name: publish.cmd end to end (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          & .github/scripts/publish-windows.ps1
+          exit $LASTEXITCODE
+
+  # Docker (.github/scripts/docker-e2e.sh): the Dockerfile publish writes next to the Bounce server, and deploy/Dockerfile
+  # (from source). Each image runs as a non-root user and exits cleanly, within the timeout, on docker stop.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - name: Docker images build, run as non-root and stop cleanly
+        run: bash .github/scripts/docker-e2e.sh
+
+  # The documentation site: guides plus the API reference from the XML doc comments (DocFX, a local tool).
+  # Warnings (broken links, bad crefs) are printed in the log; the site is uploaded as the `docs` artifact.
+  # docs-pages.yml publishes it to GitHub Pages from main.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
       - name: Build the docs site (DocFX, its net10.0 build)
         run: bash docs/build-docs.sh
       - uses: actions/upload-artifact@v4

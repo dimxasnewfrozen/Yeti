@@ -34,6 +34,11 @@
       { "files": [ "DESIGN.md", "DECISIONS.md", "ROADMAP.md", "PUBLISHING.md" ] }
     ],
     "output": "../artifacts/docs",
+    "sitemap": {
+      "baseUrl": "https://dimxasnewfrozen.github.io/Yeti/",
+      "changefreq": "weekly",
+      "priority": 0.5
+    },
     "template": [ "default", "modern" ],
     "globalMetadata": {
       "_appName": "Yeti",

@@ -217,7 +217,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 _context?.SetStatus($"Build failed ({_log.ErrorCount} error(s)): see Output");
                 ImGui.SetWindowFocus(OutputPanel.WindowTitle);
                 if (_pendingSmokeSession?.SmokeFile is { } added) File.Delete(added);
-                if (_smokeStage > 0) SmokeDone(false, "the rebuild failed");
+                if (_smokeBrokenFile != null) SmokeReloadFailCheck();
+                else if (_smokeStage > 0) SmokeDone(false, "the rebuild failed");
             }
         }
 
@@ -547,6 +548,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                     _authoringStep = AfterReloadStep;
                     _smokeStage = 10;
                 }
+                else if (_options.SmokeReloadFail) SmokeReloadFailEdit();
                 else if (_options.SmokeReload) SmokeReloadEdit();
                 else if (_options.SmokeAuthoring) _smokeStage = 10;
                 else if (_options.SmokePublish is { } publishRid) SmokePublishStart(publishRid);
@@ -596,6 +598,41 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         };
         _log.Add($"Smoke: added {_pendingSmokeSession.SmokeType} in {file}; rebuilding.");
         StartReload();
+    }
+
+    private string? _smokeBrokenFile;
+    private int _smokeEntitiesBefore;
+
+    /// <summary>--smoke-reload-fail: adds a source file that doesn't compile, then Rebuild &amp; Reload.</summary>
+    private void SmokeReloadFailEdit()
+    {
+        _smokeBrokenFile = Path.Combine(Path.GetDirectoryName(_project.GameplayProjectPath)!, "YetiEditorSmokeBroken.cs");
+        File.WriteAllText(_smokeBrokenFile, "// Added by YetiEditor --smoke-reload-fail; removed after the check.\n"
+            + "namespace YetiEditorSmoke { public struct Broken : Yeti.IComponent { public int Value = ; } }\n");
+        _smokeEntitiesBefore = _app.World.Count;
+        _log.Add($"Smoke: added a file that doesn't compile ({_smokeBrokenFile}); rebuilding.");
+        StartReload();
+    }
+
+    /// <summary>
+    /// --smoke-reload-fail, after the build failed: nothing restarts (no relaunch was asked of the supervisor, the
+    /// session wasn't rewritten for a reload) and the world is untouched; then removes the file.
+    /// </summary>
+    private void SmokeReloadFailCheck()
+    {
+        var file = _smokeBrokenFile!;
+        _smokeBrokenFile = null;
+        try { File.Delete(file); }
+        catch (IOException e) { _log.Add("Could not remove " + file + ": " + e.Message, OutputKind.Warning); }
+        var next = Environment.GetEnvironmentVariable(Supervisor.NextFileVariable);
+        var problems = new List<string>();
+        if (_relaunchingForReload) problems.Add("the editor started a reload anyway");
+        if (Environment.ExitCode == Supervisor.RelaunchCode) problems.Add("the exit code asks the supervisor for a relaunch");
+        if (next is { Length: > 0 } && File.Exists(next)) problems.Add("a relaunch command line was written");
+        if (_log.ErrorCount == 0) problems.Add("no build error reached the Output panel");
+        if (_app.World.Count != _smokeEntitiesBefore) problems.Add($"the world had {_smokeEntitiesBefore} entities and now has {_app.World.Count}");
+        if (problems.Count > 0) SmokeDone(false, "after a failed rebuild: " + string.Join("; ", problems));
+        else SmokeDone(true, $"a failed rebuild ({_log.ErrorCount} error(s)) restarted nothing; the editor and its world ({_app.World.Count} entities) carry on");
     }
 
     /// <summary>--smoke-reload-check (after the reload): the new type is in the game and the ECS, and the world came back.</summary>

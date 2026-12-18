@@ -29,6 +29,10 @@
           LinkBase="templates" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The supervision, trust, project-path and relaunch logic is tested directly (tests/Yeti.Editor.Tests). -->
+    <InternalsVisibleTo Include="Yeti.Editor.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Where this build's engine source lives: the hub offers it as the "local source" option for new projects. -->
     <AssemblyMetadata Include="YetiSource" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))" />
     <AssemblyMetadata Include="YetiVersion" Value="$(Version)" />

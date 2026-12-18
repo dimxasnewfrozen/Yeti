@@ -34,6 +34,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
+    <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />
+    <Project Path="tests/Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
     <Project Path="tests/Yeti.Net.Tests/Yeti.Net.Tests.csproj" />
     <Project Path="tests/Yeti.Physics2D.Tests/Yeti.Physics2D.Tests.csproj" />
     <Project Path="tests/Yeti.Physics3D.Tests/Yeti.Physics3D.Tests.csproj" />
