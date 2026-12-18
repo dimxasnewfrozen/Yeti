@@ -174,7 +174,7 @@ Each section says which milestone built it; anything not marked built is still p
   - Frustum culling uses exact bounding spheres. Opaque items are sorted by batch; transparent ones (albedo alpha below 255) back to front.
   - `Draw` has 3D debug commands (lines, boxes, spheres, grid, rays), replayed per 3D camera.
   - `Cameras.ScreenRay` and `WorldToScreen` use the renderer's own matrices.
-  - Instancing and GPU skinning come later.
+  - Instancing and GPU skinning: see the M16 bullets below (D-054, D-056).
 - **Render targets (M9, D-030):**
   - `RenderTargets.Create(w, h)` returns a `RenderTarget` handle.
   - Setting `Camera2D.Target` or `Camera3D.Target` makes that camera draw into the target instead of the window. Target cameras render first.
@@ -197,7 +197,7 @@ Each section says which milestone built it; anything not marked built is still p
 - **Particles (M9, D-031):**
   - `ParticleEmitter` is plain data: rate, bursts, shape, ranges, gravity and drag, size/alpha curves and a colour gradient, sprite-sheet frames, blend mode, and local or world space.
   - The `Particles` resource provides Play, Stop, Clear and Emit.
-  - 2D particles sort by `DrawOrder`. 3D particles are unlit billboards drawn after opaque geometry.
+  - 2D particles sort by `DrawOrder`. 3D particles are billboards drawn after opaque geometry, unlit by default (`Lit` and `Fog` since M16).
   - Simulation runs client-only in PostUpdate (Late), from pooled arrays per entity.
   - Particles can be `Lit` and `Fog` (M16, D-055).
 - **Skeletal animation (M9, D-031):**

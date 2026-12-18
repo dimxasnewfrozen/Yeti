@@ -1,6 +1,6 @@
 # Sandbox3D
 
-A small 3D physics sandbox that shows off M3: Box3D bodies (boxes, spheres, capsules), a trigger volume,
+A small 3D physics sandbox that shows off M3: BepuPhysics v2 bodies (D-020) (boxes, spheres, capsules), a trigger volume,
 `Camera3D` with an orbit camera, picking with `Cameras.ScreenRay`, meshes and materials, lights and fog,
 and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
