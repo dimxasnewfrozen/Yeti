@@ -287,7 +287,7 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Mesh instancing (5,000 objects: 2.9 ms vs 33 ms)
 - [x] Lit and fogged particles, animation events (clips and sprite frames)
 - [x] Render targets and `PostProcess.Effects` saved in scenes
-- [ ] Review pass and fixes
+- [x] Review pass (1 important, 1 medium, 7 nits, all fixed)
 
 ## Later
 - Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)

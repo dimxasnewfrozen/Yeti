@@ -720,3 +720,10 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **CPU fallback:** `Animators.Skinning = Cpu`, or chosen automatically when a skeleton is over the bone limit, the model brings its own shader, or a custom `.vert` doesn't call `yetiDeform`.
 - **Free units for custom renderables:** texture units 5..12.
 - **Measured:** 300 robots take 3.64 ms per frame on the GPU, against 172.9 ms on the CPU.
+- **Review notes (M16):**
+  - **Event timing:** each frame's event span is bounded by the times the clock actually stored, which removes double fires and skips caused by float rounding. An event at the very end of a looping clip fires only when playback reaches it, never on the first frame. Zero-length clips fire their events once.
+  - **Shadow atlas:** if allocation fails, the tile size halves (down to 256 for cascades and 128 for local lights). The atlas is limited to `GL_MAX_TEXTURE_SIZE`, and a new requested size retries.
+  - **Skinned poses** are keyed by the full entity, not just its id.
+  - **Auto-batching** applies only to shaders whose `matView` and `matProjection` are active.
+  - **`#include`** expands only on real directive lines.
+  - **`PostEffect`** copy semantics are documented, and editor "+ Add" creates an enabled effect.
