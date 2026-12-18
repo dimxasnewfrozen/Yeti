@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tests the LoginService sample's token logic (TokenService) directly, without an HTTP host (the human declined
+    Microsoft.AspNetCore.Mvc.Testing). A separate project so ASP.NET Core's shared framework, which the sample needs,
+    stays out of Yeti.Net.Tests.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../samples/LoginService/LoginService.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+</Project>

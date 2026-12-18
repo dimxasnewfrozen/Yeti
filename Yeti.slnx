@@ -32,6 +32,7 @@
     <Project Path="tools/Yeti.Editor.Checks/Yeti.Editor.Checks.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
     <Project Path="tests/Yeti.Net.Tests/Yeti.Net.Tests.csproj" />
     <Project Path="tests/Yeti.Physics2D.Tests/Yeti.Physics2D.Tests.csproj" />
