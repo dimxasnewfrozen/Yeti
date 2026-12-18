@@ -196,6 +196,9 @@ internal abstract class RenderableKind3D<TPayload> : RenderableKind3D
 
     protected ref readonly TPayload Payload(int index) => ref _payload[index];
 
+    /// <summary>This frame's payloads, by index.</summary>
+    protected ReadOnlySpan<TPayload> Payloads => _payload.AsSpan(0, _count);
+
     protected void ClearPayload() => _count = 0;
 
     protected int AddPayload(in TPayload payload)
@@ -223,6 +226,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     private LitShader _shader = null!;
     private Query<RenderMatrix, MeshRenderer> _plain = null!;
     private Query<RenderMatrix, MeshRenderer, DrawOrder> _ordered = null!;
+    private InstanceData[] _instances = new InstanceData[256];
 
     public override void Attach(App app, LitShader shader)
     {
@@ -263,27 +267,116 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        foreach (ref readonly var item in run)
+        var instancing = _shader.Instancing;
+        var stats = _shader.Stats;
+        var payloads = Payloads;
+        for (var i = 0; i < run.Length;)
         {
-            ref readonly var p = ref Payload(item.Payload);
-            if (!_meshes.TryGet(p.Mesh, out var mesh, out _)) continue;
+            var end = instancing.Enabled ? BatchEnd(run, payloads, i, false) : i + 1;
+            ref readonly var p = ref payloads[run[i].Payload];
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out _))
+            {
+                i = end;
+                continue;
+            }
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
             program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows);
-            var material = _shader.Material(program, p.Material.Albedo.ToRaylib(), texture);
-            var bound = _shader.ApplyUniforms(program, p.Material.Uniforms, ref material);
-            Raylib.DrawMesh(mesh, material, p.Transform);
-            if (bound) _shader.ClearUniformTextures();
+            if (end - i >= instancing.MinBatchSize && program.CanInstance)
+            {
+                // One draw for the batch: the albedo of each renderer becomes its instance tint.
+                var material = _shader.Material(program, Raylib_cs.Color.White, texture);
+                var bound = _shader.ApplyUniforms(program, p.Material.Uniforms, ref material);
+                DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, true);
+                if (bound) _shader.ClearUniformTextures();
+            }
+            else
+            {
+                for (var k = i; k < end; k++)
+                {
+                    ref readonly var q = ref payloads[run[k].Payload];
+                    var material = _shader.Material(program, q.Material.Albedo.ToRaylib(), texture);
+                    var bound = _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
+                    Raylib.DrawMesh(mesh, material, q.Transform);
+                    if (bound) _shader.ClearUniformTextures();
+                }
+                stats.MeshDraws += end - i;
+            }
+            i = end;
         }
     }
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth)
     {
-        foreach (ref readonly var item in run)
+        var instancing = _shader.Instancing;
+        var payloads = Payloads;
+        for (var i = 0; i < run.Length;)
         {
-            ref readonly var p = ref Payload(item.Payload);
-            if (_meshes.TryGet(p.Mesh, out var mesh, out _)) Raylib.DrawMesh(mesh, depth, p.Transform);
+            var end = instancing.Enabled ? BatchEnd(run, payloads, i, true) : i + 1;
+            ref readonly var p = ref payloads[run[i].Payload];
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out _))
+            {
+                i = end;
+                continue;
+            }
+            var program = _shader.Depth.Resolve(p.Material.Shader);
+            var material = _shader.Depth.Material(program, p.Material.Uniforms);
+            if (end - i >= instancing.MinBatchSize && program.CanInstance)
+            {
+                DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, false);
+            }
+            else
+            {
+                for (var k = i; k < end; k++) Raylib.DrawMesh(mesh, material, payloads[run[k].Payload].Transform);
+                _shader.Stats.MeshDraws += end - i;
+            }
+            i = end;
         }
+    }
+
+    private void DrawInstanced(in Raylib_cs.Mesh mesh, in RlMaterial material, int instancingLocation, ReadOnlySpan<RenderItem3D> batch,
+        ReadOnlySpan<Item> payloads, bool tint)
+    {
+        var max = _shader.Instancing.MaxInstancesPerDraw;
+        if (_instances.Length < Math.Min(batch.Length, max)) _instances = new InstanceData[Math.Min(Math.Max(batch.Length, _instances.Length * 2), max)];
+        for (var start = 0; start < batch.Length; start += max)
+        {
+            var n = Math.Min(max, batch.Length - start);
+            for (var k = 0; k < n; k++)
+            {
+                ref readonly var q = ref payloads[batch[start + k].Payload];
+                _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
+                _instances[k].Color = tint ? InstanceData.Pack(q.Material.Albedo) : uint.MaxValue;
+            }
+            _shader.Instancer.Draw(mesh, material, instancingLocation, _instances.AsSpan(0, n));
+            _shader.Stats.InstancedDraws++;
+            _shader.Stats.Instances += n;
+        }
+    }
+
+    /// <summary>
+    /// Where the instancing batch starting at <paramref name="start"/> ends: the following items of
+    /// <paramref name="run"/> that are opaque and <see cref="SameBatch"/> as it. A transparent item is a batch of one.
+    /// </summary>
+    internal static int BatchEnd(ReadOnlySpan<RenderItem3D> run, ReadOnlySpan<Item> payloads, int start, bool depth)
+    {
+        var end = start + 1;
+        if (run[start].Transparent) return end;
+        ref readonly var first = ref payloads[run[start].Payload];
+        while (end < run.Length && !run[end].Transparent && SameBatch(first, payloads[run[end].Payload], depth)) end++;
+        return end;
+    }
+
+    /// <summary>
+    /// Whether two renderers can share an instanced draw: same mesh, shader and uniforms; for the lit pass also the
+    /// same texture, emissive, unlit and shadow receiving (the albedo may differ: it is the instance tint).
+    /// </summary>
+    internal static bool SameBatch(in Item a, in Item b, bool depth)
+    {
+        if (a.Mesh != b.Mesh || a.Material.Shader.Id != b.Material.Shader.Id || !InstanceMath.SameUniforms(a.Material.Uniforms, b.Material.Uniforms))
+            return false;
+        return depth || (a.Material.Texture.Id == b.Material.Texture.Id && a.Material.Emissive.Equals(b.Material.Emissive)
+                         && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows);
     }
 }
 
@@ -393,6 +486,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
             var bound = hasUniforms && shader.ApplyUniforms(program, uniforms, ref material);
             Raylib.DrawMesh(meshes[i], material, transform);
+            shader.Stats.MeshDraws++;
             if (bound)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             map.Color = original;
@@ -411,10 +505,34 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
-            var model = asset.Native;
-            for (var i = 0; i < model.MeshCount; i++)
-                Raylib.DrawMesh(model.Meshes[i], depth, p.Transform);
+            DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms);
         }
+    }
+
+    /// <summary>
+    /// Draws each mesh of <paramref name="model"/> into a shadow map with the depth program its lit draw's shader
+    /// implies: the <paramref name="custom"/> shader's shadow variant, the built-in one for a material that brought its
+    /// own shader, else <see cref="Lighting.Shader"/>'s variant or the built-in.
+    /// </summary>
+    internal static unsafe void DrawModelDepth(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
+        Shader custom, in MaterialUniforms uniforms)
+    {
+        var defaultShader = Rlgl.GetShaderIdDefault();
+        var depth = shader.Depth;
+        for (var i = 0; i < model.MeshCount; i++)
+        {
+            DepthProgram program;
+            if (custom.IsValid) program = depth.Resolve(custom);
+            else
+            {
+                var index = model.MeshMaterial != null ? model.MeshMaterial[i] : 0;
+                if ((uint)index >= (uint)model.MaterialCount) index = 0;
+                var own = model.Materials[index].Shader.Id;
+                program = own != 0 && own != defaultShader ? depth.BuiltIn : depth.Resolve(default);
+            }
+            Raylib.DrawMesh(meshes[i], depth.Material(program, uniforms), transform);
+        }
+        shader.Stats.MeshDraws += model.MeshCount;
     }
 
     internal static RlColor Multiply(RlColor a, Color b) => new(
@@ -423,25 +541,29 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
 
 /// <summary>
 /// Draws the 3D world through one <see cref="Camera3D"/> at a time, called by <see cref="RenderSystem"/> in camera
-/// order: render the camera's shadow map (<see cref="RenderShadows"/>, before any surface is bound), then
-/// (<see cref="DrawView"/>) clear depth (and color), set up the camera, cull against the frustum, sort, draw the
-/// renderables with the lit shaders, then replay the 3D <see cref="Graphics.Draw"/> commands. Game hooks
-/// (<see cref="RenderPipeline.AddPass"/>) run before and after the scene, inside the camera's 3D mode.
+/// order: render the camera's shadow maps (<see cref="RenderShadows"/>, before any surface is bound: the directional
+/// cascades, then the shadowed spot and point lights), then (<see cref="DrawView"/>) clear depth (and color), set up
+/// the camera, cull against the frustum, sort, draw the renderables with the lit shaders, then replay the 3D
+/// <see cref="Graphics.Draw"/> commands. Game hooks (<see cref="RenderPipeline.AddPass"/>) run before and after the scene,
+/// inside the camera's 3D mode.
 /// </summary>
 internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipeline pipeline, IReadOnlyList<RenderableKind3D> kinds)
 {
     private readonly RenderQueue3D _queue = new();
     private readonly ShadowMap _shadows = new();
+    private readonly LocalShadows _local = new();
     private RenderableKind3D[] _kinds = [];
     private RenderItem3D[] _opaque = new RenderItem3D[256];
     private RenderItem3D[] _transparent = new RenderItem3D[64];
+    private RenderItem3D[] _casters = new RenderItem3D[256], _tileCasters = new RenderItem3D[256];
+    private int _casterCount;
     private App _app = null!;
     private int _pipelineVersion = -1;
 
     private Query<RenderMatrix, DirectionalLight> _directional = null!;
     private Query<RenderMatrix, PointLight> _points = null!;
     private Query<RenderMatrix, SpotLight> _spots = null!;
-    private int _maxDirectional, _maxPoint, _maxSpot;
+    private int _maxDirectional, _maxPoint, _maxSpot, _maxShadowedSpot, _maxShadowedPoint;
     private Vector3[] _dirDirection = [], _dirColor = [];
     private int _dirCount;
     private int _shadowLight = -1; // index into _dirDirection of the shadow-casting light
@@ -454,7 +576,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private Vector3[] _spotPosition = [], _spotDirection = [], _spotColor = [];
     private float[] _spotRange = [], _spotScore = [];
     private Vector2[] _spotCone = [];
-    private int[] _picked = [];
+    private int[] _pointPicked = [], _spotPicked = [];
+
+    // The current view's light selection (SelectLights).
+    private int _selectedPoints, _selectedSpots, _shadowedPoints, _shadowedSpots;
 
     /// <summary>The shared lit shaders, for kinds and render passes.</summary>
     public LitShader Shader => shader;
@@ -476,6 +601,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _maxDirectional = lighting.MaxDirectionalLights;
         _maxPoint = lighting.MaxPointLights;
         _maxSpot = lighting.MaxSpotLights;
+        _maxShadowedSpot = Math.Min(lighting.MaxShadowedSpotLights, _maxSpot);
+        _maxShadowedPoint = Math.Min(lighting.MaxShadowedPointLights, _maxPoint);
         _dirDirection = new Vector3[_maxDirectional];
         _dirColor = new Vector3[_maxDirectional];
         _pointPosition = new Vector3[_maxPoint];
@@ -488,9 +615,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _spotRange = new float[_maxSpot];
         _spotScore = new float[_maxSpot];
         _spotCone = new Vector2[_maxSpot];
-        _picked = new int[Math.Max(_maxPoint, _maxSpot)];
+        _pointPicked = new int[_maxPoint];
+        _spotPicked = new int[_maxSpot];
+        _local.Allocate(_maxShadowedSpot, _maxShadowedPoint);
         shader.Load(app.Log);
-        _shadows.Load(app.Log);
         _directional = app.World.Query<RenderMatrix, DirectionalLight>();
         _points = app.World.Query<RenderMatrix, PointLight>();
         _spots = app.World.Query<RenderMatrix, SpotLight>();
@@ -520,6 +648,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     public void Unload()
     {
         _shadows.Unload();
+        _local.Unload();
         shader.Unload();
     }
 
@@ -565,6 +694,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                         Color = LitShader.ToVector(light.Color, light.Intensity),
                         Range = light.Range,
                         Intensity = light.Intensity,
+                        CastShadows = light.CastShadows,
                     };
                 }
             }
@@ -590,6 +720,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                         Range = light.Range,
                         Intensity = light.Intensity,
                         Cone = LightSelection.SpotCone(light.InnerAngle, light.OuterAngle),
+                        CastShadows = light.CastShadows,
                     };
                 }
             }
@@ -604,53 +735,140 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     /// <summary>
-    /// Renders the shadow map for <paramref name="view"/> if it wants shadows and a light casts them. Call after
-    /// <see cref="Gather"/> and before binding the surface the view draws into (it uses its own framebuffer).
+    /// Renders <paramref name="view"/>'s shadow maps if it wants shadows: the directional cascades if a light casts them,
+    /// and the shadowed spot and point lights it selects. Call after <see cref="Gather"/> and before binding the surface
+    /// the view draws into (they use their own framebuffers).
     /// </summary>
-    public unsafe void RenderShadows(in CameraView view)
+    public void RenderShadows(in CameraView view)
     {
         _shadows.Active = false;
+        _local.SpotCount = _local.PointCount = 0;
         var settings = lighting.Shadows;
-        if (!view.Shadows || _shadowLight < 0 || !settings.Enabled || !(settings.Strength > 0)) return;
-        if (!_shadows.Fit(view, _dirDirection[_shadowLight], settings, _queue.Items)) return;
+        if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
-        Raylib.BeginTextureMode(_shadows.Target);
+        // Every caster the camera's layers include, in batch order; each tile then keeps those in its frustum.
+        var items = _queue.Items;
+        if (_casters.Length < items.Length) _casters = new RenderItem3D[Math.Max(items.Length, _casters.Length * 2)];
+        _casterCount = 0;
+        foreach (ref readonly var item in items)
+            if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0) _casters[_casterCount++] = item;
+        _casters.AsSpan(0, _casterCount).Sort(new OpaqueComparer());
+
+        if (_shadowLight >= 0 && _shadows.Fit(view, _dirDirection[_shadowLight], settings, items))
+            RenderCascades(view);
+        if (_maxShadowedSpot + _maxShadowedPoint > 0)
+        {
+            SelectLights(view, Frustum.From(view.ViewProjection));
+            if (_shadowedSpots + _shadowedPoints > 0 && _local.Ensure(settings)) RenderLocal(view, settings);
+        }
+    }
+
+    private void RenderCascades(in CameraView view)
+    {
+        BeginAtlas(_shadows.Atlas);
+        var size = _shadows.TileResolution;
+        for (var k = 0; k < _shadows.CascadeCount; k++)
+        {
+            ref readonly var c = ref _shadows.Cascades[k];
+            DrawCasters(view, c.View, c.Projection, c.LightViewProjection, k % _shadows.Columns * size, k / _shadows.Columns * size, size, default, 0f);
+        }
+        EndAtlas();
+        _shadows.Active = true;
+    }
+
+    private void RenderLocal(in CameraView view, in ShadowSettings settings)
+    {
+        BeginAtlas(_local.Atlas);
+        var size = _local.TileResolution;
+        var columns = _local.Columns;
+        for (var i = 0; i < _shadowedSpots; i++)
+        {
+            ref readonly var light = ref _allSpots[_spotPicked[i]];
+            var fit = ShadowMath.Spot(light.Position, light.Direction, light.Cone.Y, light.Range, settings.LocalNear, size);
+            fit.Tile = i;
+            _local.Spots[i] = fit;
+            DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, i % columns * size, i / columns * size, size, light.Position, light.Range);
+        }
+        for (var i = 0; i < _shadowedPoints; i++)
+        {
+            ref readonly var light = ref _allPoints[_pointPicked[i]];
+            var first = _local.PointTile(i);
+            for (var face = 0; face < 6; face++)
+            {
+                var fit = ShadowMath.PointFace(light.Position, face, light.Range, settings.LocalNear, size);
+                fit.Tile = first;
+                if (face == 0) _local.Points[i] = fit;
+                var tile = first + face;
+                DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, tile % columns * size, tile / columns * size, size, light.Position, light.Range);
+            }
+        }
+        EndAtlas();
+        _local.SpotCount = _shadowedSpots;
+        _local.PointCount = _shadowedPoints;
+    }
+
+    private static void BeginAtlas(DepthAtlas atlas)
+    {
+        Raylib.BeginTextureMode(atlas.Target);
         Rlgl.ClearScreenBuffers();
-        var projection = _shadows.Projection;
-        var lightView = _shadows.View;
+        Rlgl.EnableDepthTest();
+    }
+
+    private static void EndAtlas()
+    {
+        Rlgl.DrawRenderBatchActive();
+        Rlgl.DisableDepthTest();
+        Raylib.EndTextureMode();
+    }
+
+    /// <summary>
+    /// Draws one shadow tile: the casters in the light camera's frustum (and, with a <paramref name="rangeRadius"/>,
+    /// within that light's range) into the atlas square at (<paramref name="x"/>, <paramref name="y"/>).
+    /// </summary>
+    private unsafe void DrawCasters(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Matrix4x4 lightViewProjection,
+        int x, int y, int size, Vector3 rangeCenter, float rangeRadius)
+    {
+        Rlgl.Viewport(x, y, size, size);
+        var projection = lightProjection;
+        var viewMatrix = lightView;
         Rlgl.MatrixMode(MatrixMode.Projection);
         Rlgl.LoadIdentity();
         Rlgl.MultMatrixf((float*)&projection);
         Rlgl.MatrixMode(MatrixMode.ModelView);
         Rlgl.LoadIdentity();
-        Rlgl.MultMatrixf((float*)&lightView);
-        Rlgl.EnableDepthTest();
+        Rlgl.MultMatrixf((float*)&viewMatrix);
 
-        var frustum = Frustum.From(_shadows.LightViewProjection);
-        var items = _queue.Items;
-        if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
+        var frustum = Frustum.From(lightViewProjection);
+        if (_tileCasters.Length < _casterCount) _tileCasters = new RenderItem3D[Math.Max(_casterCount, _tileCasters.Length * 2)];
         var count = 0;
-        foreach (ref readonly var item in items)
+        var ranged = rangeRadius > 0;
+        for (var i = 0; i < _casterCount; i++)
         {
-            if (!item.CastShadows || (item.LayerBit & view.LayerMask) == 0 || !frustum.Intersects(item.Center, item.Radius)) continue;
-            _opaque[count++] = item;
+            ref readonly var item = ref _casters[i];
+            if (!frustum.Intersects(item.Center, item.Radius)) continue;
+            if (ranged && Vector3.DistanceSquared(item.Center, rangeCenter) > (rangeRadius + item.Radius) * (rangeRadius + item.Radius)) continue;
+            _tileCasters[count++] = item; // still in batch order
         }
-        var casters = _opaque.AsSpan(0, count);
-        casters.Sort(new OpaqueComparer());
-        pipeline.Pass.BeginShadow(view, _shadows.View, _shadows.Projection, _shadows.DepthMaterial);
-        var start = 0;
-        for (var i = 1; i <= casters.Length; i++)
+        shader.Depth.BeginPass();
+        shader.Stats.ShadowPasses++;
+        var pass = pipeline.Pass;
+        pass.BeginShadow(view, lightView, lightProjection, frustum);
+        try
         {
-            if (i < casters.Length && casters[i].Kind == casters[start].Kind) continue;
-            _kinds[casters[start].Kind].DrawDepth(casters[start..i], _shadows.DepthMaterial);
-            start = i;
+            var casters = _tileCasters.AsSpan(0, count);
+            var depth = shader.Depth.Default;
+            var start = 0;
+            for (var i = 1; i <= casters.Length; i++)
+            {
+                if (i < casters.Length && casters[i].Kind == casters[start].Kind) continue;
+                _kinds[casters[start].Kind].DrawDepth(casters[start..i], depth);
+                start = i;
+            }
         }
-        pipeline.Pass.End();
-
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.DisableDepthTest();
-        Raylib.EndTextureMode();
-        _shadows.Active = true;
+        finally
+        {
+            pass.End();
+        }
     }
 
     public unsafe void DrawView(in CameraView view, in RenderSurface surface, Draw draw)
@@ -698,14 +916,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
 
         var shadowed = _shadows.Active;
+        var localShadowed = _local.SpotCount + _local.PointCount > 0;
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
-        BeginLights(view, frustum, shadowed ? _shadowLight : -1, surface.Offscreen);
-        if (shadowed)
-        {
-            Rlgl.ActiveTextureSlot(LitShader.ShadowSlot);
-            Rlgl.EnableTexture(_shadows.Target.Depth.Id);
-            Rlgl.ActiveTextureSlot(0);
-        }
+        BeginLights(view, frustum, surface.Offscreen);
+        if (shadowed) BindShadowTexture(LitShader.ShadowSlot, _shadows.Atlas.Target.Depth.Id);
+        if (localShadowed) BindShadowTexture(LitShader.LocalShadowSlot, _local.Atlas.Target.Depth.Id);
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
@@ -722,12 +937,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             pass.End();
 
             Raylib.EndMode3D();
-            if (shadowed)
-            {
-                Rlgl.ActiveTextureSlot(LitShader.ShadowSlot);
-                Rlgl.DisableTexture();
-                Rlgl.ActiveTextureSlot(0);
-            }
+            if (shadowed) BindShadowTexture(LitShader.ShadowSlot, 0);
+            if (localShadowed) BindShadowTexture(LitShader.LocalShadowSlot, 0);
             if (surface.Offscreen)
             {
                 Rlgl.SetCullFace(1); // RL_CULL_FACE_BACK
@@ -738,33 +949,56 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
     }
 
-    /// <summary>Picks this camera's lights (the strongest visible point and spot lights) and starts the shader pass.</summary>
-    private void BeginLights(in CameraView view, in Frustum frustum, int shadowLight, bool offscreen)
+    private static void BindShadowTexture(int unit, uint id)
     {
-        var points = LightSelection.Select(_allPoints.AsSpan(0, _allPointCount), frustum, view.Position, _picked.AsSpan(0, _maxPoint), _pointScore);
+        Rlgl.ActiveTextureSlot(unit);
+        if (id != 0) Rlgl.EnableTexture(id);
+        else Rlgl.DisableTexture();
+        Rlgl.ActiveTextureSlot(0);
+    }
+
+    /// <summary>
+    /// Picks this camera's lights: the strongest visible point and spot lights, the shadow-casting ones (up to the
+    /// shadowed limits) first, so light <c>i</c> uses shadow slot <c>i</c>. Fills the per-camera light arrays.
+    /// Deterministic, so <see cref="RenderShadows"/> and <see cref="DrawView"/> agree.
+    /// </summary>
+    private void SelectLights(in CameraView view, in Frustum frustum)
+    {
+        var points = LightSelection.Select(_allPoints.AsSpan(0, _allPointCount), frustum, view.Position, _pointPicked, _pointScore);
+        _shadowedPoints = LightSelection.ShadowedFirst(_allPoints.AsSpan(0, _allPointCount), _pointPicked.AsSpan(0, points), _maxShadowedPoint);
         for (var i = 0; i < points; i++)
         {
-            ref readonly var p = ref _allPoints[_picked[i]];
+            ref readonly var p = ref _allPoints[_pointPicked[i]];
             _pointPosition[i] = p.Position;
             _pointColor[i] = p.Color;
             _pointRange[i] = p.Range;
         }
-        var spots = LightSelection.Select(_allSpots.AsSpan(0, _allSpotCount), frustum, view.Position, _picked.AsSpan(0, _maxSpot), _spotScore);
+        var spots = LightSelection.Select(_allSpots.AsSpan(0, _allSpotCount), frustum, view.Position, _spotPicked, _spotScore);
+        _shadowedSpots = LightSelection.ShadowedFirst(_allSpots.AsSpan(0, _allSpotCount), _spotPicked.AsSpan(0, spots), _maxShadowedSpot);
         for (var i = 0; i < spots; i++)
         {
-            ref readonly var p = ref _allSpots[_picked[i]];
+            ref readonly var p = ref _allSpots[_spotPicked[i]];
             _spotPosition[i] = p.Position;
             _spotDirection[i] = p.Direction;
             _spotColor[i] = p.Color;
             _spotRange[i] = p.Range;
             _spotCone[i] = p.Cone;
         }
+        _selectedPoints = points;
+        _selectedSpots = spots;
+    }
+
+    /// <summary>Selects this camera's lights and starts the shader pass.</summary>
+    private void BeginLights(in CameraView view, in Frustum frustum, bool offscreen)
+    {
+        SelectLights(view, frustum);
         var ambient = lighting.Ambient;
-        shader.BeginView(view.Position, LitShader.ToVector(ambient.Color, ambient.Intensity),
+        var localShadowed = _local.SpotCount + _local.PointCount > 0;
+        shader.BeginView(view.Position, view.Forward, LitShader.ToVector(ambient.Color, ambient.Intensity),
             _dirDirection, _dirColor, _dirCount,
-            _pointPosition, _pointColor, _pointRange, points,
-            _spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, spots,
-            lighting.Fog, shadowLight, _shadows, offscreen);
+            _pointPosition, _pointColor, _pointRange, _selectedPoints,
+            _spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, _selectedSpots,
+            lighting.Fog, _shadowLight, _shadows.Active ? _shadows : null, localShadowed ? _local : null, offscreen);
     }
 
     private void DrawItems(in CameraView view, in Frustum frustum)

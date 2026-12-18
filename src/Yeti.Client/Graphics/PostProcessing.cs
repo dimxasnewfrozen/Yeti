@@ -61,15 +61,19 @@ internal sealed class ShaderAsset
     public string? VertexSource;
     public bool Surface;
     public RlShader Native;
+
+    /// <summary>A surface shader with its own vertex shader: that vertex shader with <c>SHADOW_PASS</c> and the depth-only fragment shader.</summary>
+    public RlShader ShadowNative;
 }
 
 /// <summary>
 /// Reads GLSL source on a worker (through the file provider) and compiles it on the main thread. A path ending in
 /// <c>?surface</c> is a 3D surface shader: compiled with a sibling <c>.vert</c> file if there is one (else the built-in lit
-/// vertex shader) and with <see cref="Lighting"/>'s light-limit defines. Otherwise it is a screen shader, compiled with
-/// the full-screen vertex shader.
+/// vertex shader) and with <see cref="Lighting"/>'s light-limit defines and the engine's <c>#include</c>s expanded; with
+/// its own <c>.vert</c> it also gets a shadow variant (the <c>.vert</c> with <c>SHADOW_PASS</c> defined, and the depth
+/// fragment shader). Otherwise it is a screen shader, compiled with the full-screen vertex shader.
 /// </summary>
-internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint> unloaded) : IAssetLoader<ShaderAsset>
+internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint> unloaded, Action<string> warn) : IAssetLoader<ShaderAsset>
 {
     /// <summary>The query that marks a surface shader's asset path.</summary>
     public const string SurfaceSuffix = "?surface";
@@ -104,8 +108,8 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
         {
             var defines = lighting.FreezeDefines();
             native = Raylib.LoadShaderFromMemory(
-                LitShader.InjectDefines(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
-                LitShader.InjectDefines(asset.Source, defines));
+                LitShader.Preprocess(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
+                LitShader.Preprocess(asset.Source, defines));
         }
         else
         {
@@ -114,6 +118,16 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
         if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
             throw new InvalidDataException($"The shader '{context.Path}' failed to compile (see the log for the GLSL error).");
         asset.Native = native;
+        if (asset.Surface && asset.VertexSource != null)
+        {
+            var shadow = Raylib.LoadShaderFromMemory(
+                LitShader.Preprocess(asset.VertexSource, lighting.FreezeDefines() + "#define SHADOW_PASS 1\n"),
+                LitShader.ReadResource("shadow.frag"));
+            if (shadow.Id == 0 || shadow.Id == Rlgl.GetShaderIdDefault())
+                warn($"The shadow variant of '{context.Path}' (its .vert with SHADOW_PASS) failed to compile; its casters use the built-in depth shader.");
+            else
+                asset.ShadowNative = shadow;
+        }
         return true;
     }
 
@@ -125,6 +139,12 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
             Raylib.UnloadShader(asset.Native);
         }
         asset.Native = default;
+        if (asset.ShadowNative.Id != 0)
+        {
+            unloaded(asset.ShadowNative.Id);
+            Raylib.UnloadShader(asset.ShadowNative);
+        }
+        asset.ShadowNative = default;
     }
 }
 
@@ -163,8 +183,11 @@ public sealed class Shaders
     {
         _window = window;
         _assets = assets;
-        assets.Register(new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id)));
+        assets.Register(new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id), message => Warning?.Invoke(message)));
     }
+
+    /// <summary>Called with a warning to log (a surface shader's shadow variant didn't compile).</summary>
+    internal Action<string>? Warning { get; set; }
 
     /// <summary>Called with a native program id just before it is freed (the lit shaders forget its uniform locations).</summary>
     internal Action<uint>? Unloaded { get; set; }
@@ -191,7 +214,9 @@ public sealed class Shaders
     /// Loads and compiles a 3D surface shader now, or returns the handle of the same file. Adds a reference.
     /// <paramref name="path"/> is the fragment shader; a vertex shader with the same name and the <c>.vert</c> extension
     /// is used if it exists, otherwise the built-in lit vertex shader. Both get <see cref="Lighting"/>'s light limits as
-    /// <c>#define</c>s. The asset's path is <c>path?surface</c>, so the same file can also be a screen shader.
+    /// <c>#define</c>s and may <c>#include "yeti_lighting.glsl"</c> / <c>"yeti_vertex.glsl"</c>. An own <c>.vert</c> is
+    /// also compiled for the shadow passes, with <c>#define SHADOW_PASS 1</c>. The asset's path is <c>path?surface</c>,
+    /// so the same file can also be a screen shader.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="InvalidDataException">The shader didn't compile.</exception>
@@ -227,6 +252,18 @@ public sealed class Shaders
         if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.Native.Id != 0)
         {
             native = asset.Native;
+            return true;
+        }
+        native = default;
+        return false;
+    }
+
+    /// <summary>A loaded surface shader's shadow variant (it has its own vertex shader and the variant compiled).</summary>
+    internal bool TryGetShadowNative(int id, out RlShader native)
+    {
+        if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.ShadowNative.Id != 0)
+        {
+            native = asset.ShadowNative;
             return true;
         }
         native = default;

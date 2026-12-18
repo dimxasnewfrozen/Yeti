@@ -1,100 +1,171 @@
 using System.Numerics;
-using Microsoft.Extensions.Logging;
 using Raylib_cs;
-using RlMaterial = Raylib_cs.Material;
 using RlRenderTexture = Raylib_cs.RenderTexture2D;
-using RlShader = Raylib_cs.Shader;
 using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
+/// <summary>A depth-only framebuffer used as a shadow atlas: its depth texture is what the lit shaders sample.</summary>
+internal sealed class DepthAtlas
+{
+    private bool _failed;
+
+    public RlRenderTexture Target { get; private set; }
+
+    public int Width { get; private set; }
+
+    public int Height { get; private set; }
+
+    /// <summary>Creates (or recreates at a new size) the framebuffer. False if the driver can't make one (then never again).</summary>
+    public bool Ensure(int width, int height)
+    {
+        if (_failed) return false;
+        if (Target.Id != 0 && Width == width && Height == height) return true;
+        Free();
+        var fbo = Rlgl.LoadFramebuffer();
+        if (fbo == 0)
+        {
+            _failed = true;
+            return false;
+        }
+        const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100;
+        var depth = Rlgl.LoadTextureDepth(width, height, false);
+        Rlgl.FramebufferAttach(fbo, depth, depthAttachment, texture2D, 0);
+        uint color = 0;
+        if (!Rlgl.FramebufferComplete(fbo))
+        {
+            // Some drivers want a color attachment even when only depth is written.
+            unsafe { color = Rlgl.LoadTexture(null, width, height, PixelFormat.UncompressedR8G8B8A8, 1); }
+            Rlgl.FramebufferAttach(fbo, color, colorChannel0, texture2D, 0);
+        }
+        Target = new RlRenderTexture
+        {
+            Id = fbo,
+            // BeginTextureMode takes the viewport from the color texture's size, so it carries the size even without one.
+            Texture = new RlTexture { Id = color, Width = width, Height = height, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 },
+            Depth = new RlTexture { Id = depth, Width = width, Height = height, Mipmaps = 1, Format = (PixelFormat)19 },
+        };
+        Width = width;
+        Height = height;
+        if (depth == 0 || !Rlgl.FramebufferComplete(fbo))
+        {
+            Free();
+            _failed = true;
+            return false;
+        }
+        return true;
+    }
+
+    public void Free()
+    {
+        if (Target.Id == 0) return;
+        if (Target.Texture.Id != 0) Rlgl.UnloadTexture(Target.Texture.Id);
+        Rlgl.UnloadFramebuffer(Target.Id); // also deletes the attached depth texture
+        Target = default;
+        Width = Height = 0;
+    }
+}
+
 /// <summary>
-/// The directional shadow map: a depth-only framebuffer, the depth shader and material, and the light camera fitted
-/// to one view (<see cref="Fit"/>). One map is shared and re-rendered for each 3D camera that draws shadows.
+/// The directional light's cascaded shadow maps for one view: the cascades' light cameras (<see cref="Fit"/>) and the
+/// atlas they render into, one square tile each. Re-rendered for each 3D camera that draws shadows.
 /// </summary>
 internal sealed class ShadowMap
 {
-    private RlShader _shader;
-    private RlMaterial _material;
-    private bool _loaded;
-    private bool _failed;
+    public readonly DepthAtlas Atlas = new();
 
-    /// <summary>The framebuffer; its depth texture is what the lit shader samples.</summary>
-    public RlRenderTexture Target { get; private set; }
-
-    public RlMaterial DepthMaterial => _material;
-
-    /// <summary>Whether the map holds this view's shadows (set by the renderer after drawing it).</summary>
+    /// <summary>Whether the atlas holds this view's shadows (set by the renderer after drawing it).</summary>
     public bool Active;
 
-    /// <summary>Light view and orthographic projection, and their product, in System.Numerics row-vector order.</summary>
-    public Matrix4x4 View, Projection, LightViewProjection;
+    /// <summary>The cascades' light cameras, <see cref="CascadeCount"/> of them.</summary>
+    public readonly ShadowFit[] Cascades = new ShadowFit[ShadowSettings.MaxCascades];
 
-    public int Resolution;
+    public int CascadeCount, Columns, Rows, TileResolution;
 
-    /// <summary>Shader parameters: depth bias in light depth units, normal bias in meters.</summary>
-    public float DepthBias, NormalBias, Strength, Distance;
+    /// <summary>The far view depth (m) of each cascade.</summary>
+    public Vector4 Splits;
 
+    public float Strength, Distance, Blend;
     public int Kernel;
-
-    public void Load(ILogger log)
-    {
-        _shader = Raylib.LoadShaderFromMemory(LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow.frag"));
-        if (_shader.Id == 0 || _shader.Id == Rlgl.GetShaderIdDefault())
-        {
-            log.LogWarning("The built-in shadow depth shader failed to compile; shadows are off.");
-            _failed = true;
-        }
-        _material = Raylib.LoadMaterialDefault();
-        _material.Shader = _shader;
-        _loaded = true;
-    }
-
-    public unsafe void Unload()
-    {
-        FreeTarget();
-        if (!_loaded) return;
-        Raylib.MemFree(_material.Maps);
-        _material = default;
-        if (_shader.Id != 0 && _shader.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(_shader);
-        _shader = default;
-        _loaded = false;
-    }
+    public bool Debug;
 
     /// <summary>
-    /// Fits the light camera around <paramref name="view"/>'s frustum up to the shadow distance, extended towards the
-    /// light to include casters outside it, and makes sure the map exists at the configured resolution. False when
-    /// shadows can't be drawn (no map, degenerate view).
+    /// Fits the cascades around <paramref name="view"/>'s frustum up to the shadow distance and makes sure the atlas
+    /// exists at the right size. False when shadows can't be drawn (no atlas, degenerate view).
     /// </summary>
     public bool Fit(in CameraView view, Vector3 lightDirection, in ShadowSettings settings, ReadOnlySpan<RenderItem3D> items)
     {
-        if (_failed || !_loaded) return false;
+        var count = Math.Clamp(settings.Cascades, 1, ShadowSettings.MaxCascades);
         var resolution = Math.Clamp(settings.Resolution > 0 ? settings.Resolution : 2048, 256, 8192);
-        if (!Ensure(resolution)) return false;
-
-        if (!TryFit(view, lightDirection, settings, resolution, items, out var fit)) return false;
-        View = fit.View;
-        Projection = fit.Projection;
-        LightViewProjection = fit.LightViewProjection;
-        DepthBias = fit.DepthBias;
-        NormalBias = fit.NormalBias;
-        Strength = fit.Strength;
-        Distance = fit.Distance;
-        Kernel = fit.Kernel;
+        var (columns, rows) = ShadowMath.Grid(count);
+        resolution = Math.Min(resolution, ShadowMath.MaxAtlasSize / Math.Max(columns, rows));
+        if (!Atlas.Ensure(columns * resolution, rows * resolution)) return false;
+        Span<float> splits = stackalloc float[ShadowSettings.MaxCascades];
+        if (!TryFitCascades(view, lightDirection, settings, resolution, items, Cascades, splits, out count)) return false;
+        CascadeCount = count;
+        Columns = columns;
+        Rows = rows;
+        TileResolution = resolution;
+        Splits = new Vector4(splits[0], splits[1], splits[2], splits[3]);
+        Strength = Math.Clamp(settings.Strength, 0f, 1f);
+        Distance = Cascades[0].Distance;
+        Blend = float.IsFinite(settings.CascadeBlend) ? Math.Clamp(settings.CascadeBlend, 0f, 0.5f) : 0f;
+        Kernel = Math.Clamp(settings.Softness, 0, 2);
+        Debug = settings.DebugCascades;
         return true;
     }
 
     /// <summary>
-    /// The light camera fitted to <paramref name="view"/> for a <paramref name="resolution"/>-texel map: the GL-free part
-    /// of <see cref="Fit"/>, split out so it can be tested headless. False for a degenerate view.
+    /// Fits <c>settings.Cascades</c> (clamped to 1..4) cascades to <paramref name="view"/>: the practical split
+    /// (<see cref="ShadowMath.Splits"/>) of the distance from the near plane to the shadow distance, then one
+    /// <see cref="TryFitSlice"/> per slice. <paramref name="splits"/> receives each cascade's far view depth (unused
+    /// entries repeat the last). The GL-free part of <see cref="Fit"/>.
+    /// </summary>
+    internal static bool TryFitCascades(in CameraView view, Vector3 lightDirection, in ShadowSettings settings, int resolution,
+        ReadOnlySpan<RenderItem3D> items, Span<ShadowFit> fits, Span<float> splits, out int count)
+    {
+        count = Math.Clamp(settings.Cascades, 1, Math.Min(ShadowSettings.MaxCascades, Math.Min(fits.Length, splits.Length)));
+        var distance = ShadowDistance(view, settings);
+        ShadowMath.Splits(view.Near, distance, count, settings.CascadeSplitLambda, splits[..count]);
+        for (var i = count; i < splits.Length; i++) splits[i] = splits[count - 1];
+        var near = 0f; // the first slice starts at the camera's near plane
+        for (var i = 0; i < count; i++)
+        {
+            if (!TryFitSlice(view, lightDirection, settings, resolution, items, near, splits[i], out fits[i])) return false;
+            fits[i].Distance = distance;
+            near = splits[i];
+        }
+        return true;
+    }
+
+    /// <summary>The shadow distance for a view: the setting, clamped to the camera's far plane.</summary>
+    internal static float ShadowDistance(in CameraView view, in ShadowSettings settings) =>
+        settings.Distance > 0 && float.IsFinite(settings.Distance) ? MathF.Min(settings.Distance, view.Far) : view.Far;
+
+    /// <summary>
+    /// One map fitted to <paramref name="view"/> up to the shadow distance, for a <paramref name="resolution"/>-texel map:
+    /// a single cascade. Kept for tests and as the reference fit.
     /// </summary>
     internal static bool TryFit(in CameraView view, Vector3 lightDirection, in ShadowSettings settings, int resolution,
         ReadOnlySpan<RenderItem3D> items, out ShadowFit fit)
     {
+        var distance = ShadowDistance(view, settings);
+        var ok = TryFitSlice(view, lightDirection, settings, resolution, items, 0f, distance, out fit);
+        fit.Distance = distance;
+        return ok;
+    }
+
+    /// <summary>
+    /// The light camera for the slice of <paramref name="view"/>'s frustum between view depths <paramref name="from"/>
+    /// and <paramref name="to"/> (0 = the near plane): a texel-snapped bounding sphere of the slice, extended towards the
+    /// light to include casters outside it. False for a degenerate view. <see cref="ShadowFit.Distance"/> is
+    /// <paramref name="to"/>.
+    /// </summary>
+    internal static bool TryFitSlice(in CameraView view, Vector3 lightDirection, in ShadowSettings settings, int resolution,
+        ReadOnlySpan<RenderItem3D> items, float from, float to, out ShadowFit fit)
+    {
         fit = default;
-        // The slice of the view frustum that receives shadows, as a bounding sphere: its size doesn't change as the
-        // camera turns, so the shadows don't swim.
-        var distance = settings.Distance > 0 && float.IsFinite(settings.Distance) ? MathF.Min(settings.Distance, view.Far) : view.Far;
+        // The slice as a bounding sphere: its size doesn't change as the camera turns, so the shadows don't swim.
         if (!Matrix4x4.Invert(view.ViewProjection, out var inverse)) return false;
         Span<Vector3> corners = stackalloc Vector3[8];
         var center = Vector3.Zero;
@@ -106,9 +177,11 @@ internal sealed class ShadowMap
                 var far = Unproject(inverse, x, y, 1f);
                 var dn = Vector3.Dot(near - view.Position, view.Forward);
                 var df = Vector3.Dot(far - view.Position, view.Forward);
-                var t = df - dn > 1e-6f ? Math.Clamp((distance - dn) / (df - dn), 0f, 1f) : 1f;
-                corners[k++] = near;
-                corners[k++] = near + (far - near) * t;
+                var span = df - dn;
+                var t0 = span > 1e-6f ? Math.Clamp((from - dn) / span, 0f, 1f) : 0f;
+                var t1 = span > 1e-6f ? Math.Clamp((to - dn) / span, 0f, 1f) : 1f;
+                corners[k++] = near + (far - near) * t0;
+                corners[k++] = near + (far - near) * t1;
             }
         foreach (var c in corners) center += c;
         center /= 8f;
@@ -151,7 +224,7 @@ internal sealed class ShadowMap
         fit.DepthBias = MathF.Max(0f, settings.DepthBias) * texel / depthRange; // 0..1 depth units: the ortho depth spans depthRange
         fit.NormalBias = MathF.Max(0f, settings.NormalBias) * texel;
         fit.Strength = Math.Clamp(settings.Strength, 0f, 1f);
-        fit.Distance = distance;
+        fit.Distance = to;
         fit.Kernel = Math.Clamp(settings.Softness, 0, 2);
         return true;
     }
@@ -162,54 +235,10 @@ internal sealed class ShadowMap
         return new Vector3(v.X, v.Y, v.Z) / v.W;
     }
 
-    /// <summary>Creates (or recreates at a new size) the depth framebuffer.</summary>
-    private bool Ensure(int resolution)
-    {
-        if (Target.Id != 0 && Resolution == resolution) return true;
-        FreeTarget();
-        var fbo = Rlgl.LoadFramebuffer();
-        if (fbo == 0)
-        {
-            _failed = true;
-            return false;
-        }
-        const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100;
-        var depth = Rlgl.LoadTextureDepth(resolution, resolution, false);
-        Rlgl.FramebufferAttach(fbo, depth, depthAttachment, texture2D, 0);
-        uint color = 0;
-        if (!Rlgl.FramebufferComplete(fbo))
-        {
-            // Some drivers want a color attachment even when only depth is written.
-            unsafe { color = Rlgl.LoadTexture(null, resolution, resolution, PixelFormat.UncompressedR8G8B8A8, 1); }
-            Rlgl.FramebufferAttach(fbo, color, colorChannel0, texture2D, 0);
-        }
-        Target = new RlRenderTexture
-        {
-            Id = fbo,
-            // BeginTextureMode takes the viewport from the color texture's size, so it carries the size even without one.
-            Texture = new RlTexture { Id = color, Width = resolution, Height = resolution, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 },
-            Depth = new RlTexture { Id = depth, Width = resolution, Height = resolution, Mipmaps = 1, Format = (PixelFormat)19 },
-        };
-        Resolution = resolution;
-        if (depth == 0 || !Rlgl.FramebufferComplete(fbo))
-        {
-            FreeTarget();
-            _failed = true;
-            return false;
-        }
-        return true;
-    }
-
-    private void FreeTarget()
-    {
-        if (Target.Id == 0) return;
-        if (Target.Texture.Id != 0) Rlgl.UnloadTexture(Target.Texture.Id);
-        Rlgl.UnloadFramebuffer(Target.Id); // also deletes the attached depth texture
-        Target = default;
-    }
+    public void Unload() => Atlas.Free();
 }
 
-/// <summary>The result of <see cref="ShadowMap.TryFit"/>: the light camera and the shader parameters for one view.</summary>
+/// <summary>The result of <see cref="ShadowMap.TryFitSlice"/>: one cascade's light camera and shader parameters.</summary>
 internal struct ShadowFit
 {
     /// <summary>Light view and orthographic projection, and their product, in System.Numerics row-vector order.</summary>
@@ -223,4 +252,212 @@ internal struct ShadowFit
     public float DepthBias, NormalBias, Strength, Distance;
 
     public int Kernel;
+}
+
+/// <summary>
+/// The spot and point light shadows of one view: an atlas of square tiles, spot lights first (one tile each, slot
+/// <c>i</c> is tile <c>i</c>), then point lights (six tiles each, from tile <c>MaxShadowedSpotLights + 6 i</c>).
+/// </summary>
+internal sealed class LocalShadows
+{
+    public readonly DepthAtlas Atlas = new();
+
+    public int Columns, Rows, TileResolution, SpotTiles;
+
+    /// <summary>How many spot and point lights (the first of the view's selected lights) have their shadows in the atlas this view.</summary>
+    public int SpotCount, PointCount;
+
+    public LocalShadowFit[] Spots = [];
+    public LocalShadowFit[] Points = [];
+
+    public float DepthBias, NormalBias, Strength;
+    public int Kernel;
+
+    /// <summary>Sizes the slot arrays for the limits (once, at startup).</summary>
+    public void Allocate(int maxSpots, int maxPoints)
+    {
+        Spots = new LocalShadowFit[maxSpots];
+        Points = new LocalShadowFit[maxPoints];
+        SpotTiles = maxSpots;
+    }
+
+    /// <summary>Makes sure the atlas exists for the limits at <paramref name="settings"/>' resolution.</summary>
+    public bool Ensure(in ShadowSettings settings)
+    {
+        var tiles = Spots.Length + 6 * Points.Length;
+        if (tiles == 0) return false;
+        var (columns, rows) = ShadowMath.Grid(tiles);
+        var resolution = Math.Clamp(settings.LocalResolution > 0 ? settings.LocalResolution : 512, 128, 4096);
+        resolution = Math.Min(resolution, ShadowMath.MaxAtlasSize / Math.Max(columns, rows));
+        if (!Atlas.Ensure(columns * resolution, rows * resolution)) return false;
+        Columns = columns;
+        Rows = rows;
+        TileResolution = resolution;
+        DepthBias = MathF.Max(0f, settings.DepthBias);
+        NormalBias = MathF.Max(0f, settings.NormalBias);
+        Strength = Math.Clamp(settings.Strength, 0f, 1f);
+        Kernel = Math.Clamp(settings.Softness, 0, 2);
+        return true;
+    }
+
+    /// <summary>The atlas tile of point light slot <paramref name="slot"/>'s first face.</summary>
+    public int PointTile(int slot) => SpotTiles + 6 * slot;
+
+    public void Unload() => Atlas.Free();
+}
+
+/// <summary>One spot light's (or point light face's) shadow camera.</summary>
+internal struct LocalShadowFit
+{
+    /// <summary>View and perspective projection, and their product, in System.Numerics row-vector order.</summary>
+    public Matrix4x4 View, Projection, ViewProjection;
+
+    public float Near, Far;
+
+    /// <summary>One texel's size in meters at 1 m from the light along its axis.</summary>
+    public float TexelPerMeter;
+
+    /// <summary>The first atlas tile.</summary>
+    public int Tile;
+}
+
+/// <summary>Shadow math with no GPU: cascade splits, atlas layout, spot and point light cameras.</summary>
+internal static class ShadowMath
+{
+    /// <summary>The largest atlas side, in texels.</summary>
+    public const int MaxAtlasSize = 8192;
+
+    /// <summary>Texels kept around each local tile's 90° (or cone) region, so PCF taps at the edge stay in the tile.</summary>
+    public const int TileBorder = 3;
+
+    /// <summary>
+    /// The practical split scheme: the far view depth of each of <c>far.Length</c> cascades between
+    /// <paramref name="near"/> and <paramref name="distance"/>, blending a logarithmic and a uniform split by
+    /// <paramref name="lambda"/> (0 uniform, 1 logarithmic; non-finite means 0.75). The last is exactly
+    /// <paramref name="distance"/>, and they always increase.
+    /// </summary>
+    public static void Splits(float near, float distance, int count, float lambda, Span<float> far)
+    {
+        count = Math.Min(count, far.Length);
+        if (count <= 0) return;
+        near = float.IsFinite(near) && near > 1e-3f ? near : 1e-3f;
+        distance = float.IsFinite(distance) && distance > near * 1.001f ? distance : near * 1.001f + 1e-3f;
+        lambda = float.IsFinite(lambda) ? Math.Clamp(lambda, 0f, 1f) : 0.75f;
+        var previous = near;
+        for (var i = 1; i <= count; i++)
+        {
+            var f = (float)i / count;
+            var log = near * MathF.Pow(distance / near, f);
+            var uniform = near + (distance - near) * f;
+            var split = i == count ? distance : lambda * log + (1f - lambda) * uniform;
+            if (!(split > previous)) split = MathF.BitIncrement(previous);
+            far[i - 1] = split;
+            previous = split;
+        }
+    }
+
+    /// <summary>
+    /// A grid with room for <paramref name="tiles"/> square tiles: the smallest longest side, then the least area, then
+    /// wider rather than taller. 1 → 1×1, 2 → 2×1, 3–4 → 2×2, 8 → 3×3.
+    /// </summary>
+    public static (int Columns, int Rows) Grid(int tiles)
+    {
+        if (tiles <= 1) return (1, 1);
+        (int c, int r) best = (tiles, 1);
+        for (var c = 1; c <= tiles; c++)
+        {
+            var r = (tiles + c - 1) / c;
+            var side = Math.Max(c, r);
+            var bestSide = Math.Max(best.c, best.r);
+            if (side < bestSide || (side == bestSide && (c * r < best.c * best.r || (c * r == best.c * best.r && c > best.c))))
+                best = (c, r);
+        }
+        return best;
+    }
+
+    /// <summary>Tile <paramref name="index"/>'s uv rectangle in a <paramref name="columns"/>×<paramref name="rows"/> grid: offset xy, scale zw.</summary>
+    public static Vector4 TileRect(int index, int columns, int rows) =>
+        new((float)(index % columns) / columns, (float)(index / columns) / rows, 1f / columns, 1f / rows);
+
+    /// <summary>
+    /// A spot light's shadow camera: looking along <paramref name="direction"/> from <paramref name="position"/>, its field
+    /// of view the cone (<paramref name="cosOuter"/>, capped at 170°) plus <see cref="TileBorder"/> texels, from
+    /// <paramref name="near"/> to <paramref name="range"/>.
+    /// </summary>
+    public static LocalShadowFit Spot(Vector3 position, Vector3 direction, float cosOuter, float range, float near, int resolution)
+    {
+        var outer = MathF.Acos(Math.Clamp(cosOuter, -1f, 1f));
+        var tanHalf = MathF.Tan(MathF.Min(outer, 85f * MathF.PI / 180f)) * BorderScale(resolution);
+        var halfFov = MathF.Min(MathF.Atan(tanHalf), 85f * MathF.PI / 180f);
+        tanHalf = MathF.Tan(halfFov);
+        var up = MathF.Abs(direction.Y) > 0.99f ? Vector3.UnitZ : Vector3.UnitY;
+        var n = NearPlane(near, range);
+        var view = Matrix4x4.CreateLookAt(position, position + direction, up);
+        var projection = CameraView.GlPerspective(2f * halfFov, 1f, n, range);
+        return new LocalShadowFit
+        {
+            View = view,
+            Projection = projection,
+            ViewProjection = view * projection,
+            Near = n,
+            Far = range,
+            TexelPerMeter = 2f * tanHalf / resolution,
+        };
+    }
+
+    /// <summary>The direction each point-light cube face looks: +X, -X, +Y, -Y, +Z, -Z (matches <c>YETI_FACE_DIR</c> in the shader).</summary>
+    public static Vector3 FaceDirection(int face) => face switch
+    {
+        0 => Vector3.UnitX,
+        1 => -Vector3.UnitX,
+        2 => Vector3.UnitY,
+        3 => -Vector3.UnitY,
+        4 => Vector3.UnitZ,
+        _ => -Vector3.UnitZ,
+    };
+
+    /// <summary>The up vector of each cube face's camera (matches <c>YETI_FACE_UP</c>).</summary>
+    public static Vector3 FaceUp(int face) => face is 2 or 3 ? Vector3.UnitZ : Vector3.UnitY;
+
+    /// <summary>The cube face whose 90° region contains <paramref name="offset"/> (from the light): the major axis.</summary>
+    public static int Face(Vector3 offset)
+    {
+        var a = Vector3.Abs(offset);
+        if (a.X >= a.Y && a.X >= a.Z) return offset.X > 0 ? 0 : 1;
+        if (a.Y >= a.Z) return offset.Y > 0 ? 2 : 3;
+        return offset.Z > 0 ? 4 : 5;
+    }
+
+    /// <summary>
+    /// The projection scale of a cube face (1 / tan of its half field of view): a little under 1, so the 90° face has
+    /// <see cref="TileBorder"/> texels of margin on every side.
+    /// </summary>
+    public static float PointScale(int resolution) => 1f / BorderScale(resolution);
+
+    /// <summary>One point light cube face's camera.</summary>
+    public static LocalShadowFit PointFace(Vector3 position, int face, float range, float near, int resolution)
+    {
+        var scale = PointScale(resolution);
+        var n = NearPlane(near, range);
+        var view = Matrix4x4.CreateLookAt(position, position + FaceDirection(face), FaceUp(face));
+        var projection = CameraView.GlPerspective(2f * MathF.Atan(1f / scale), 1f, n, range);
+        return new LocalShadowFit
+        {
+            View = view,
+            Projection = projection,
+            ViewProjection = view * projection,
+            Near = n,
+            Far = range,
+            TexelPerMeter = 2f / (scale * resolution),
+        };
+    }
+
+    private static float BorderScale(int resolution)
+    {
+        var r = Math.Max(resolution, 4 * TileBorder);
+        return (float)r / (r - 2 * TileBorder);
+    }
+
+    private static float NearPlane(float near, float range) =>
+        Math.Clamp(float.IsFinite(near) && near > 0 ? near : 0.1f, 0.01f, MathF.Max(0.01f, range * 0.5f));
 }
