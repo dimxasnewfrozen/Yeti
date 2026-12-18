@@ -27,8 +27,12 @@ public class RenderPolishTests
         draw.Box(Vector3.Zero, Vector3.One, Color.White);                // layer 0 (the default)
         draw.Line3D(Vector3.Zero, Vector3.One, Color.White, layer: 3);
         draw.SphereWire(Vector3.Zero, 1, Color.White, layer: 31);
-        draw.Grid(layer: 40);                                            // clamped to 31
-        draw.Ray(Vector3.Zero, Vector3.UnitX, Color.White, layer: -2);   // clamped to 0
+        draw.Grid(layer: 31);
+        draw.Ray(Vector3.Zero, Vector3.UnitX, Color.White, layer: 0);
+        // Out of range throws (it used to clamp), and records nothing.
+        Assert.Throws<ArgumentOutOfRangeException>(() => draw.Grid(layer: 32));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draw.Ray(Vector3.Zero, Vector3.UnitX, Color.White, layer: -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => draw.Box(Vector3.Zero, Vector3.One, Color.White, layer: int.MinValue));
 
         Assert.Equal(5, draw.Count3D);
         var everything = uint.MaxValue;

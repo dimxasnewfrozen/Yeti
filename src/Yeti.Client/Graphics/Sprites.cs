@@ -131,6 +131,10 @@ public readonly struct SpriteSheet
 /// <para>Ids are process-wide. A named clip's id comes from its name (<see cref="Named"/>), so scenes save the name
 /// (<see cref="SpriteClipConverter"/>) and a scene loaded before the clip is registered resolves once it is. An unnamed
 /// clip saves as no clip.</para>
+/// <para>The name table is process-wide and only grows: every distinct name passed to <see cref="Named"/> (in code or
+/// read from a scene) keeps an entry for the life of the process, whether or not a clip with that name is ever
+/// registered. It is capped at <see cref="MaxNames"/> so scenes with endless distinct names can't grow it without
+/// bound.</para>
 /// </remarks>
 [Yeti.Scenes.SceneValueConverter(typeof(SpriteClipConverter))]
 public readonly record struct SpriteClip
@@ -155,13 +159,38 @@ public readonly record struct SpriteClip
     /// a clip with that name is registered yet (<see cref="SpriteAnimations.Add(string, ReadOnlySpan{Rect}, float, bool)"/>).
     /// </summary>
     /// <exception cref="ArgumentException">The name is null or empty.</exception>
-    public static SpriteClip Named(string name)
+    /// <exception cref="InvalidOperationException">The name is new and <see cref="MaxNames"/> names exist already.</exception>
+    public static SpriteClip Named(string name) => NamedWithin(name, MaxNames);
+
+    /// <summary>
+    /// The most distinct clip names a process keeps (see the remarks); a new name past it throws. Process-wide.
+    /// Defaults to 65,536.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Set below 1.</exception>
+    public static int MaxNames
+    {
+        get => Volatile.Read(ref _maxNames);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            Volatile.Write(ref _maxNames, value);
+        }
+    }
+
+    private static int _maxNames = 65536;
+
+    /// <summary>The number of distinct names in the table.</summary>
+    public static int NameCount => Ids.Count;
+
+    internal static SpriteClip NamedWithin(string name, int maxNames)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         if (Ids.TryGetValue(name, out var known)) return new SpriteClip(known);
         lock (Ids)
         {
             if (Ids.TryGetValue(name, out known)) return new SpriteClip(known);
+            if (Ids.Count >= maxNames)
+                throw new InvalidOperationException($"Sprite clip name '{name}' would be name {Ids.Count + 1}, past SpriteClip.MaxNames ({maxNames}); the process-wide name table doesn't shrink.");
             var id = NextId();
             Names[id] = name;
             Ids[name] = id;

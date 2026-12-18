@@ -18,6 +18,7 @@ internal sealed class RaylibRunner : IAppRunner
     private readonly WindowConfig config;
     private readonly Window window;
     private readonly Draw draw;
+    private CloseEdge closeEdge;
 
     /// <summary>Created while the app is built; hands the config's initial window settings to <see cref="Window"/>.</summary>
     public RaylibRunner(WindowConfig config, Window window, Draw draw)
@@ -54,9 +55,9 @@ internal sealed class RaylibRunner : IAppRunner
             app.Startup();
             while (app.IsRunning)
             {
-                // The close button, Alt+F4, the exit key or Window.RequestClose: CloseRequested handlers may cancel
-                // (raylib's flag is per frame, so a cancelled close doesn't come back on its own).
-                var asked = Raylib.WindowShouldClose() | window.TakeCloseRequest();
+                // The close button, Alt+F4, the exit key or Window.RequestClose: CloseRequested handlers may cancel.
+                // Asked when raylib's flag turns on (see CloseEdge), so a backend that latches it doesn't ask every frame.
+                var asked = closeEdge.Rose(Raylib.WindowShouldClose()) | window.TakeCloseRequest();
                 if (asked && window.ConfirmClose(app.Log)) break;
                 window.ApplyPending(); // size, fullscreen, vsync, fps and monitor changes, between frames
                 window.Refresh();
@@ -96,5 +97,24 @@ internal sealed class RaylibRunner : IAppRunner
         {
             Raylib.UnloadImage(image);
         }
+    }
+}
+
+/// <summary>
+/// Turns raylib's should-close flag into close requests: one when it turns on. raylib 6.0's GLFW backend (what
+/// Raylib-cs 8.1.0 ships) clears the flag every frame, so every click is a rise; the SDL and RGFW backends latch it with
+/// no call to clear it, and a latched flag must not re-run the <see cref="Window.CloseRequested"/> handlers every frame
+/// after one cancelled.
+/// </summary>
+internal struct CloseEdge
+{
+    private bool _last;
+
+    /// <summary>Whether <paramref name="flag"/> (this frame's <c>WindowShouldClose</c>) is a new request.</summary>
+    public bool Rose(bool flag)
+    {
+        var rose = flag && !_last;
+        _last = flag;
+        return rose;
     }
 }

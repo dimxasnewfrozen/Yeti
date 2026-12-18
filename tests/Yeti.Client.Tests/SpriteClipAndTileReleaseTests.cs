@@ -50,6 +50,18 @@ public sealed class SpriteClipAndTileReleaseTests : IDisposable
     }
 
     [Fact]
+    public void The_process_wide_name_table_is_capped_and_known_names_still_resolve_past_the_cap()
+    {
+        var known = SpriteClip.Named("cap-test-known");
+        var cap = SpriteClip.NameCount; // other tests may add names concurrently: a cap at or below the count refuses new ones
+        var e = Assert.Throws<InvalidOperationException>(() => SpriteClip.NamedWithin("cap-test-new-" + Guid.NewGuid().ToString("N"), cap));
+        Assert.Contains("MaxNames", e.Message);
+        Assert.Equal(known, SpriteClip.NamedWithin("cap-test-known", cap)); // an existing name needs no new entry
+        Assert.Equal(65536, SpriteClip.MaxNames);
+        Assert.Throws<ArgumentOutOfRangeException>(() => SpriteClip.MaxNames = 0);
+    }
+
+    [Fact]
     public void An_animator_saves_its_clip_by_name_and_not_its_runtime_state()
     {
         var name = "run-" + Guid.NewGuid().ToString("N");

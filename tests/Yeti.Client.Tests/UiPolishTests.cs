@@ -357,6 +357,17 @@ public class UiPolishTests
         Assert.False(window.TakeCloseRequest());
     }
 
+    [Fact]
+    public void A_close_flag_asks_once_when_it_turns_on_whether_the_backend_clears_it_or_latches_it()
+    {
+        // GLFW (what Raylib-cs ships): the flag is on for one frame per click.
+        var glfw = new Yeti.Client.CloseEdge();
+        Assert.Equal([false, true, false, false, true, false], new[] { false, true, false, false, true, false }.Select(glfw.Rose));
+        // SDL / RGFW: latched after the first close; a cancelled close isn't asked again every frame.
+        var latched = new Yeti.Client.CloseEdge();
+        Assert.Equal([false, true, false, false, false], new[] { false, true, true, true, true }.Select(latched.Rose));
+    }
+
     // ---------------------------------------------------------------- --window WxH
 
     [Fact]

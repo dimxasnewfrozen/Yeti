@@ -350,8 +350,14 @@ public sealed class Window
     /// call <see cref="App.RequestExit"/> when the player confirms. Without handlers, the window closes and the app exits.
     /// </summary>
     /// <remarks>
-    /// Handlers run between frames, in the order added. A handler that throws is logged and doesn't cancel. The request
-    /// object is reused, so don't keep it.
+    /// <para>Handlers run between frames, in the order added. A handler that throws is logged and doesn't cancel. The
+    /// request object is reused, so don't keep it.</para>
+    /// <para><b>Backend note.</b> The close button and exit key reach Yeti through raylib's <c>WindowShouldClose</c>.
+    /// The raylib build Raylib-cs 8.1.0 ships (raylib 6.0, desktop GLFW backend, GLFW 3.4 on Linux) clears that flag
+    /// every frame (<c>PollInputEvents</c> resets GLFW's should-close flag), so after a cancel each new click is a new
+    /// request. raylib's SDL and RGFW backends instead latch the flag and offer no call to clear it; Yeti asks only when
+    /// the flag turns on, so a cancelled close isn't asked again every frame there, but the close button then stays
+    /// silent until the window is recreated. <see cref="RequestClose"/> works the same on every backend.</para>
     /// </remarks>
     public event Action<WindowCloseRequest>? CloseRequested;
 
