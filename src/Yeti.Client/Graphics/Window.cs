@@ -1,4 +1,5 @@
 using System.Numerics;
+using Microsoft.Extensions.Logging;
 using Raylib_cs;
 
 namespace Yeti.Graphics;
@@ -336,6 +337,74 @@ public sealed class Window
         _pendingScreenshot = null;
         return path;
     }
+
+    // ---------------------------------------------------------------- closing
+
+    private readonly WindowCloseRequest _closeRequest = new();
+    private bool _closeAsked;
+
+    /// <summary>
+    /// Raised on the main thread when the player asks to close the window: the title bar's close button (X), Alt+F4,
+    /// the exit key (<c>WindowConfig.ExitOnEscape</c>), or <see cref="RequestClose"/>. Set
+    /// <see cref="WindowCloseRequest.Cancel"/> to keep running, for example to ask about unsaved changes first, then
+    /// call <see cref="App.RequestExit"/> when the player confirms. Without handlers, the window closes and the app exits.
+    /// </summary>
+    /// <remarks>
+    /// Handlers run between frames, in the order added. A handler that throws is logged and doesn't cancel. The request
+    /// object is reused, so don't keep it.
+    /// </remarks>
+    public event Action<WindowCloseRequest>? CloseRequested;
+
+    /// <summary>
+    /// Asks to close the window as its close button does: <see cref="CloseRequested"/> handlers run before the next
+    /// frame and may cancel; otherwise the app exits. Use <see cref="App.RequestExit"/> to exit without asking.
+    /// </summary>
+    public void RequestClose() => _closeAsked = true;
+
+    /// <summary>Takes a close asked for with <see cref="RequestClose"/>, if any.</summary>
+    internal bool TakeCloseRequest()
+    {
+        var asked = _closeAsked;
+        _closeAsked = false;
+        return asked;
+    }
+
+    /// <summary>
+    /// Runs the <see cref="CloseRequested"/> handlers for a close the player asked for. True when the window should
+    /// close (no handler cancelled); a handler that throws is logged through <paramref name="log"/> and doesn't cancel.
+    /// </summary>
+    internal bool ConfirmClose(Microsoft.Extensions.Logging.ILogger? log)
+    {
+        if (CloseRequested is not { } handlers) return true;
+        _closeRequest.Reset();
+        foreach (var handler in handlers.GetInvocationList())
+        {
+            try { ((Action<WindowCloseRequest>)handler)(_closeRequest); }
+            catch (Exception e) { log?.LogError(e, "A Window.CloseRequested handler threw; the window closes unless another handler cancels."); }
+        }
+        return !_closeRequest.Cancel;
+    }
+}
+
+/// <summary>A request to close the window, passed to <see cref="Window.CloseRequested"/> handlers.</summary>
+public sealed class WindowCloseRequest
+{
+    internal WindowCloseRequest() { }
+
+    /// <summary>
+    /// Set to true to keep the window open. Once a handler sets it, it stays set for the later handlers: setting it back
+    /// to false is ignored, so one handler can't overrule another's reason to stay open.
+    /// </summary>
+    public bool Cancel
+    {
+        get => _cancel;
+        set => _cancel |= value;
+    }
+
+    private bool _cancel;
+
+    /// <summary>Starts a new request.</summary>
+    internal void Reset() => _cancel = false;
 }
 
 /// <summary>How <see cref="Window.Fullscreen"/> fills the screen.</summary>

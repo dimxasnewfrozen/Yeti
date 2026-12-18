@@ -268,6 +268,9 @@ public sealed class EditorColors
     /// <summary>UI rect resize handles. Default blue.</summary>
     public Color Handle { get; init; } = new(64, 140, 255);
 
+    /// <summary>Physics joints drawn by View &gt; Physics &gt; Joints. Default cyan.</summary>
+    public Color Joint { get; init; } = new(64, 224, 255);
+
     /// <summary>The 2D edit view's background when the game's camera has no clear colour. Default dark slate.</summary>
     public Color Background2D { get; init; } = new(48, 52, 60);
 

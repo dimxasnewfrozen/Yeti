@@ -29,7 +29,7 @@ if (login is not null)
     connect = token.ServerAddresses[0];
 }
 var app = new App(new AppConfig { Name = "Bounce" })
-    .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
+    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH
 #if DEBUG
     .AddPlugin<Yeti.Editor.DebugOverlayPlugin>()
 #endif

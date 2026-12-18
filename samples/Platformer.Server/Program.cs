@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Platformer;
 using Yeti;
+using Yeti.Transforms;
 using Yeti.Scenes;
 
 // Optional: --ticks N exits after N fixed ticks (used by CI smoke tests).
@@ -24,7 +25,7 @@ app.AddSystem(Phase.PostUpdate, new Yeti.Systems.ActionSystem(() =>
         nextReport += 1.0;
         if (level.Player.IsAlive)
         {
-            var pos = WorldSpace.Position(level.Player);
+            var pos = level.Player.WorldPosition2D();
             app.Log.LogInformation("tick {Tick}, level {Level}, coins {Collected}/{Total}, player at ({X:0.0}, {Y:0.0})",
                 app.Time.FixedTick, level.Number, score.LevelCollected, score.LevelTotal, pos.X, pos.Y);
         }

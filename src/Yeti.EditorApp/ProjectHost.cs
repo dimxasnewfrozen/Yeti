@@ -76,6 +76,14 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 else _openRunDialog = true;
             }, "Start the headless server and N clients connected to it on this machine.");
 
+        // The window's close button asks about a running publish and unsaved changes, like File > Exit.
+        _state.HostHandlesClose = true;
+        _window.CloseRequested += request =>
+        {
+            request.Cancel = true; // exits through RequestExit once nothing needs asking (at once when nothing does)
+            ConfirmPublishCancel("close the editor", () => _state.ConfirmUnsaved("close the editor", _app.RequestExit));
+        };
+
         var layers = app.Resources.Get<ImGuiLayers>();
         // Registered after EditorPlugin's startup callback, so the editor UI exists by now.
         app.OnStartup(_ =>
@@ -126,6 +134,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     }
 
     private bool _relaunchingForReload;
+
+    /// <summary>Where Rebuild &amp; Reload keeps the selection and undo history (<see cref="UndoHistoryFile"/>).</summary>
+    private string HistoryPath => Path.Combine(_project.StateDirectory, "session.history.json");
     private SessionState? _offeredSession; // unsaved changes left by a session that ended without a clean exit
     private bool _openRestorePrompt;
     private const string RestorePrompt = "Restore unsaved changes?";
@@ -176,6 +187,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 _state.RestoreSession(_session!.WorldScene!, _session.Dirty);
                 _state.ScenePath = _session.ScenePath ?? _state.ScenePath;
                 _state.Ui?.Camera.Restore(_session.Camera());
+                _state.RestoreHistory(HistoryPath); // the selection and undo history, by authored id
                 var total = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - _session.ReloadStartedUtc).TotalSeconds;
                 var build = TimeSpan.FromTicks(_session.BuildFinishedUtc - _session.ReloadStartedUtc).TotalSeconds;
                 _log.Add($"Reloaded in {total:0.0} s (build {build:0.0} s, restart {total - build:0.0} s). The world, scene and camera were kept.");
@@ -410,7 +422,12 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         try
         {
             Directory.CreateDirectory(_project.StateDirectory);
-            _state.SaveSession(worldScene); // the whole world with its authored marks and ids (SceneSaveOptions.Session)
+            if (File.Exists(HistoryPath)) File.Delete(HistoryPath);
+            // The whole world with its authored marks and ids (SceneSaveOptions.Session), then the selection and the
+            // undo history, which name entities by those ids.
+            if (_state.SaveSession(worldScene, HistoryPath) is { } history && history.DroppedUndo + history.DroppedRedo > 0)
+                _log.Add($"Reload: {history.Undo} undo and {history.Redo} redo step(s) carried over; {history.DroppedUndo + history.DroppedRedo} older one(s) "
+                         + "(creating, deleting or pasting entities, script edits, asset changes) can't be, and are dropped.", OutputKind.Warning);
         }
         catch (Exception e)
         {
@@ -550,6 +567,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 }
                 else if (_options.SmokeReloadFail) SmokeReloadFailEdit();
                 else if (_options.SmokeReload) SmokeReloadEdit();
+                else if (_options.SmokeClose) SmokeCloseStart();
                 else if (_options.SmokeAuthoring) _smokeStage = 10;
                 else if (_options.SmokePublish is { } publishRid) SmokePublishStart(publishRid);
                 else if (_options.SmokeMultiplayer > 0)
@@ -577,6 +595,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             case 6:
                 SmokePublishDialog();
                 break;
+            case 7:
+                SmokeCloseCheck();
+                break;
             case 10:
                 SmokeAuthoringStep();
                 break;
@@ -596,6 +617,18 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             SmokeType = $"YetiEditorSmoke.ReloadMarker{stamp}",
             SmokeFile = file,
         };
+        // An undoable edit and a selection, which the reload should carry over (UndoHistoryFile).
+        foreach (var (id, e) in Authoring.ById(_app.World))
+        {
+            if (!e.TryGet<Yeti.Transforms.Transform2D>(out var t)) continue;
+            _state.Selected = e;
+            var moved = t;
+            moved.Position += new System.Numerics.Vector2(16, 0);
+            _state.Undo.Execute(new SetComponentCommand(e, ComponentInfo.For(typeof(Yeti.Transforms.Transform2D))!, t, moved, null));
+            _state.MarkSaved(); // not saved to the file, but the reload mustn't stop at the unsaved-changes prompt
+            (_pendingSmokeSession.SmokeSelected, _pendingSmokeSession.SmokeMovedFromX) = (id, t.Position.X);
+            break;
+        }
         _log.Add($"Smoke: added {_pendingSmokeSession.SmokeType} in {file}; rebuilding.");
         StartReload();
     }
@@ -650,11 +683,58 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             typeof(Entity).GetMethod(nameof(Entity.Add))!.MakeGenericMethod(type).Invoke(probe, [Activator.CreateInstance(type)]);
             probe.Delete();
             if (count != s.SmokeEntities) { SmokeDone(false, $"the world had {s.SmokeEntities} entities before the reload and {count} after"); return; }
-            SmokeDone(true, $"{s.SmokeType} is registered and the world ({count} entities), scene '{_state.ScenePath}' and camera came back");
+            var history = "";
+            if (s.SmokeSelected > 0)
+            {
+                var selected = _state.Selected;
+                if (!selected.IsAlive || !selected.TryGet<Yeti.Scenes.Authored>(out var a) || a.Id != s.SmokeSelected)
+                { SmokeDone(false, $"the selection (authored id {s.SmokeSelected}) didn't come back"); return; }
+                if (!_state.Undo.Undo() || selected.Get<Yeti.Transforms.Transform2D>().Position.X != s.SmokeMovedFromX)
+                { SmokeDone(false, "the move made before the reload didn't undo after it"); return; }
+                history = ", and the selection and undo history came back (the move undid)";
+            }
+            SmokeDone(true, $"{s.SmokeType} is registered and the world ({count} entities), scene '{_state.ScenePath}' and camera came back{history}");
         }
         catch (Exception e)
         {
             SmokeDone(false, (e is TargetInvocationException { InnerException: { } inner } ? inner : e).Message);
+        }
+    }
+
+    /// <summary>--smoke-close: with unsaved changes, asks to close the window as its close button does.</summary>
+    private void SmokeCloseStart()
+    {
+        _state.MarkDirty();
+        _window.RequestClose();
+        _smokeStage = 7;
+        _smokeCloseFrames = 0;
+    }
+
+    private int _smokeCloseFrames;
+
+    /// <summary>
+    /// --smoke-close, the frames after the request: the editor still runs and asks about the unsaved changes; Cancel keeps
+    /// it open; a second close request and Don't Save exit it.
+    /// </summary>
+    private void SmokeCloseCheck()
+    {
+        switch (_smokeCloseFrames++)
+        {
+            case 0:
+                if (!_app.IsRunning || _state.PendingUnsavedAction == null) { SmokeDone(false, "the close request didn't ask about the unsaved changes"); return; }
+                _state.ResolveUnsaved(UnsavedChoice.Cancel);
+                break;
+            case 2:
+                if (!_app.IsRunning || !_state.IsDirty) { SmokeDone(false, "Cancel didn't keep the editor open with its changes"); return; }
+                _window.RequestClose();
+                break;
+            case 3:
+                if (_state.PendingUnsavedAction == null) { SmokeDone(false, "the second close request didn't ask"); return; }
+                _log.Add("SMOKE PASS: the close button asks about unsaved changes; Cancel keeps the editor open, Don't Save closes it");
+                Environment.ExitCode = 0;
+                _smokeStage = 99;
+                _state.ResolveUnsaved(UnsavedChoice.DontSave); // exits through the prompt, as the button would
+                break;
         }
     }
 

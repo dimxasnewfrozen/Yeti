@@ -124,11 +124,15 @@ public sealed class UiFocus
     /// <summary>Seconds between repeated editing keys in a text field while held. Defaults to 0.04.</summary>
     public float KeyRepeatInterval { get; set; } = 0.04f;
 
-    /// <summary>Focuses <paramref name="widget"/> and shows the focus outline; a text field also starts editing when <paramref name="edit"/> is true.</summary>
-    public void Focus(Entity widget, bool edit = false)
+    /// <summary>
+    /// Focuses <paramref name="widget"/>; a text field also starts editing when <paramref name="edit"/> is true. The
+    /// focus outline shows unless <paramref name="showOutline"/> is false (for a field that is plainly active already,
+    /// such as a name entry that opens focused). It shows again once the player navigates.
+    /// </summary>
+    public void Focus(Entity widget, bool edit = false, bool showOutline = true)
     {
         Focused = widget;
-        ShowOutline = true;
+        ShowOutline = showOutline;
         IsEditing = edit && widget.IsAlive && widget.Has<UiTextField>();
         Caret = IsEditing ? (widget.Get<UiTextField>().Text?.Length ?? 0) : 0;
     }

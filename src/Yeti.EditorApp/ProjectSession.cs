@@ -41,6 +41,9 @@ internal sealed class SessionState
     public int SmokeEntities { get; set; }
     public string? SmokeType { get; set; }
     public string? SmokeFile { get; set; }
+    /// <summary>--smoke-reload: the selected entity's authored id, and its X position before the undoable move.</summary>
+    public int SmokeSelected { get; set; }
+    public float SmokeMovedFromX { get; set; }
 
     public static string PathFor(YetiProject project) => Path.Combine(project.StateDirectory, "session.json");
 

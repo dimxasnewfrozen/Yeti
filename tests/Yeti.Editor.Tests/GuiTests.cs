@@ -111,7 +111,15 @@ public sealed class YetiEditorSmokeTests
     {
         Assert.SkipUnless(Gui.Enabled, "GUI test: set YETI_GUI_TESTS=1");
         using var dir = new TempDir();
-        AssertPassed(Smoke(dir, 600, "--smoke-reload"), "SMOKE PASS", "is registered and the world");
+        AssertPassed(Smoke(dir, 600, "--smoke-reload"), "SMOKE PASS", "is registered and the world", "the selection and undo history came back");
+    }
+
+    [Fact]
+    public void The_close_button_asks_about_unsaved_changes()
+    {
+        Assert.SkipUnless(Gui.Enabled, "GUI test: set YETI_GUI_TESTS=1");
+        using var dir = new TempDir();
+        AssertPassed(Smoke(dir, 600, "--smoke-close"), "SMOKE PASS: the close button asks about unsaved changes");
     }
 
     [Fact]

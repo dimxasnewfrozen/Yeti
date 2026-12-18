@@ -11,8 +11,8 @@ using Yeti.Scenes;
 using Yeti.Transforms;
 
 var app = new App(new AppConfig { Name = "Sandbox3D" })
-    // --maximized (hidden, for checks): open the window maximized.
-    .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }))
+    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
+    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
@@ -41,18 +41,19 @@ app.OnStartup(a =>
         ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.1f },
         ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.25f },
     };
-    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, post, new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f));
+    // The game's own cameras and lights are Persistent: the editor keeps them when it opens another scene.
+    a.World.CreateEntity(new Transform3D(), new Camera3D { ClearColor = sky }, post, new OrbitCamera(new Vector3(2, 1.5f, 0), 0.6f, 0.45f, 20f)).AddTag<Persistent>();
     // The sun shines down its local -Z: pitched 50° down, from the left of the starting view, so the shadows it
     // casts (F7 toggles them) fall into view.
-    a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(-1.2f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f, castShadows: true));
+    a.World.CreateEntity(new Transform3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(-1.2f, -0.9f, 0)), new DirectionalLight(new Color(255, 244, 225), 0.9f, castShadows: true)).AddTag<Persistent>();
     lighting.Shadows = new ShadowSettings { Distance = 45f };
 
     // A minimap: an overhead orthographic camera draws into a render target, shown bottom-right by the HUD.
     minimap = a.Resources.Get<RenderTargets>().Create(220, 220);
     a.World.CreateEntity(new Transform3D(new Vector3(0, 40, 0), Quaternion.CreateFromYawPitchRoll(0, -MathF.PI / 2, 0)),
-        new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap });
-    a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f));
-    a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f));
+        new Camera3D { Projection = ProjectionMode.Orthographic, OrthoSize = 34f, ClearColor = new Color(30, 34, 40), Target = minimap }).AddTag<Persistent>();
+    a.World.CreateEntity(new Transform3D(new Vector3(-5, 4, 5)), new PointLight(new Color(255, 170, 90), 1.2f, 12f)).AddTag<Persistent>();
+    a.World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(0, 2.5f, 0)), new PointLight(new Color(90, 255, 140), 1f, 8f)).AddTag<Persistent>();
 #if DEBUG
     // The editor (F2, --editor) opens with the top box of the pyramid selected.
     var (top, topY) = (default(Entity), float.MinValue);
@@ -68,7 +69,10 @@ Effects3D.Add(app); // M9: impact sparks, goal fountain, animated robot (Effects
 CustomRendering.Add(app); // M11: toon surface shader, spot light, custom renderable (CustomRendering.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>()));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan), SystemOrder.Late);
-app.AddSystem(Phase.Update, new ShootSystem(shoot, devices, app.Resources.Get<Cameras>(), app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));
+// Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.
+var shots = new ShotQueue();
+app.AddSystem(Phase.Update, new AimSystem(shoot, devices, app.Resources.Get<Cameras>(), shots));
+app.AddSystem(Phase.FixedUpdate, new FireSystem(shots, app.Resources.Get<Scenes>(), app.Resources.Get<Prefabs>(), app.Resources.Get<PhysicsWorld3D>()));
 app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
 {
     // World-space debug drawing is recorded in Update (D-019).
@@ -229,19 +233,36 @@ sealed class OrbitCameraSystem(InputDevices devices, InputAction pan) : QuerySys
     }
 }
 
-/// <summary>Left click fires a heavy ball (a copy of assets/ball.scene.json) from the camera through the cursor.</summary>
-sealed class ShootSystem(InputAction shoot, InputDevices devices, Cameras cameras, Scenes scenes, Prefabs prefabs, PhysicsWorld3D physics) : GameSystem
+/// <summary>Shots aimed this frame and not fired yet: rays from the camera through the cursor.</summary>
+sealed class ShotQueue
+{
+    public readonly List<(Vector3 Origin, Vector3 Direction)> Pending = [];
+}
+
+/// <summary>Left click aims a shot from the camera through the cursor; <see cref="FireSystem"/> fires it on the next tick.</summary>
+sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras, ShotQueue shots) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        if (shoot.WasPressed && cameras.Has3D) shots.Pending.Add(cameras.ScreenRay(devices.Mouse.Position));
+    }
+}
+
+/// <summary>In the fixed step: fires each aimed shot, a heavy ball (a copy of assets/ball.scene.json).</summary>
+sealed class FireSystem(ShotQueue shots, Scenes scenes, Prefabs prefabs, PhysicsWorld3D physics) : GameSystem
 {
     private const float Speed = 30f;
 
     protected override void OnUpdate()
     {
-        if (!shoot.WasPressed || !cameras.Has3D) return;
-        var (origin, direction) = cameras.ScreenRay(devices.Mouse.Position);
-        // The prefab has the mesh, material, collider and a bullet body (continuous collision against the boxes).
-        var ball = scenes.Spawn(prefabs.Ball, World);
-        ball.Teleport(new Transform3D(origin + direction));
-        physics.SetVelocity(ball, direction * Speed); // creates the body now, ahead of the next step
+        foreach (var (origin, direction) in shots.Pending)
+        {
+            // The prefab has the mesh, material, collider and a bullet body (continuous collision against the boxes).
+            var ball = scenes.Spawn(prefabs.Ball, World);
+            ball.Teleport(new Transform3D(origin + direction));
+            physics.SetVelocity(ball, direction * Speed); // creates the body now, ahead of this tick's step
+        }
+        shots.Pending.Clear();
     }
 }
 

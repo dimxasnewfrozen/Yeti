@@ -17,5 +17,7 @@
     <!-- The standalone editor app (src/Yeti.EditorApp, assembly YetiEditor) hosts the same UI: it adds its hub and app
          chrome as ImGui layers and carries the editor camera across a reload (D-045). Not packed. -->
     <InternalsVisibleTo Include="YetiEditor" />
+    <!-- Headless unit tests of the editor logic (undo serialization, prefab retargeting, stats text). -->
+    <InternalsVisibleTo Include="Yeti.Editor.Tests" />
   </ItemGroup>
 </Project>

@@ -10,6 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.EditorApp/Yeti.EditorApp.csproj" />
+    <!-- The editor finds physics at run time (joint debug drawing); the tests bring a physics world. -->
+    <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
     <!-- A stand-in game process (copied next to the tests). -->
     <ProjectReference Include="../Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
     <!-- Built so the GUI tests can run them (the checks exist in Debug builds only); not referenced as assemblies. -->

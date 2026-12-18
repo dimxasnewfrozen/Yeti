@@ -14,7 +14,8 @@ namespace Yeti.Editor;
 /// <remarks>
 /// Works in canvas layout units: screen deltas are divided by <see cref="UiComputedRect.Scale"/>, so it is exact for
 /// <see cref="UiScaleMode.ScaleWithScreen"/> canvases. Inside a <see cref="UiStack"/> the stack places the element, so
-/// moving changes nothing visible there; resizing still works.
+/// dragging its body moves nothing (and records nothing); a hint by the cursor says so (<see cref="StackHint"/>).
+/// Resizing still works.
 /// </remarks>
 internal sealed class UiLayoutTool
 {
@@ -117,6 +118,10 @@ internal sealed class UiLayoutTool
         if (_drag >= 0)
         {
             if (!_dragged.IsAlive || _dragged != active) _drag = -1;
+            else if (ImGui.IsMouseDown(ImGuiMouseButton.Left) && _drag == 8 && StackHint(_dragged) is { } hint)
+            {
+                if (Vector2.DistanceSquared(mouse, _mouse0) > UiScaling.Px(3f) * UiScaling.Px(3f)) DrawHint(dl, mouse, hint);
+            }
             else if (ImGui.IsMouseDown(ImGuiMouseButton.Left))
             {
                 var after = Dragged(_rect0, _units0, _scale0, _drag, mouse - _mouse0, io.KeyShift, _grid.SnapNow(io.KeyCtrl), _grid.Step2D);
@@ -168,6 +173,31 @@ internal sealed class UiLayoutTool
 
     private static bool Same(in UiRect a, in UiRect b) =>
         a.OffsetMin == b.OffsetMin && a.OffsetMax == b.OffsetMax && a.AnchorMin == b.AnchorMin && a.AnchorMax == b.AnchorMax && a.Pivot == b.Pivot;
+
+    /// <summary>
+    /// Why moving <paramref name="e"/> does nothing, or null: its parent is a <see cref="UiStack"/>, which places its
+    /// children itself.
+    /// </summary>
+    internal static string? StackHint(Entity e)
+    {
+        var parent = e.Parent;
+        if (!parent.IsAlive || !parent.TryGet<UiStack>(out var stack)) return null;
+        var order = stack.Axis == UiAxis.Vertical ? "up or down" : "left or right";
+        return $"In a UiStack: the stack places this element. Move it {order} in the Hierarchy, or change the stack's "
+               + "Spacing, Padding or Alignment. Resizing still works.";
+    }
+
+    /// <summary>The hint in a box beside the cursor.</summary>
+    private static void DrawHint(ImDrawListPtr dl, Vector2 mouse, string hint)
+    {
+        var wrap = UiScaling.Px(320f);
+        var size = ImGui.CalcTextSize(hint, wrap);
+        var pad = new Vector2(UiScaling.Px(6f));
+        var at = mouse + new Vector2(UiScaling.Px(18f), UiScaling.Px(12f));
+        dl.AddRectFilled(at - pad, at + size + pad, ImGui.GetColorU32(new Vector4(0.08f, 0.08f, 0.1f, 0.92f)), UiScaling.Px(4f));
+        dl.AddRect(at - pad, at + size + pad, ImGui.GetColorU32(new Vector4(1f, 0.8f, 0.3f, 0.9f)), UiScaling.Px(4f));
+        dl.AddText(ImGui.GetFont(), ImGui.GetFontSize(), at, ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), hint, wrap);
+    }
 
     /// <summary>The element's laid-out rect (window pixels) and canvas scale, if it was laid out this frame.</summary>
     public bool LaidOut(Entity e, out Rect px, out float scale)

@@ -141,6 +141,24 @@ internal sealed class UndoStack
         _remap.Clear();
         _open = false;
     }
+
+    /// <summary>The undoable commands, oldest first (for <see cref="UndoHistoryFile"/>).</summary>
+    internal IReadOnlyList<EditorCommand> Done => _done;
+
+    /// <summary>The redoable commands; the last one is redone next.</summary>
+    internal IReadOnlyList<EditorCommand> Undone => _undone;
+
+    /// <summary>
+    /// Replaces the history with commands rebuilt after a reload (<see cref="UndoHistoryFile"/>), without running them:
+    /// the world already is in the state they describe. Doesn't count as a change.
+    /// </summary>
+    internal void Load(IEnumerable<EditorCommand> done, IEnumerable<EditorCommand> undone)
+    {
+        Clear();
+        _done.AddRange(done);
+        _undone.AddRange(undone);
+        while (_done.Count > Limit) _done.RemoveAt(0);
+    }
 }
 
 /// <summary>One undoable edit. <see cref="Do"/> also runs for redo.</summary>
@@ -201,6 +219,8 @@ internal sealed class SetComponentCommand(Entity entity, ComponentInfo info, obj
     internal Entity Entity => _entity;
     internal ComponentInfo Info => _info;
     internal object After => _after;
+    internal object Before => before;
+    internal bool HasAssets => assets != null;
 
     public override void Do(UndoStack stack)
     {
@@ -240,6 +260,10 @@ internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, obj
 {
     public override object? MergeKey => mergeKey;
 
+    internal Entity Entity => entity;
+    internal ComponentInfo Info => info;
+    internal object? Value => value;
+
     public override bool TryMerge(EditorCommand next, UndoStack stack)
     {
         if (next is not SetComponentCommand set || !Equals(set.MergeKey, MergeKey) || set.Info != info
@@ -267,6 +291,12 @@ internal sealed class AddComponentCommand(Entity entity, ComponentInfo info, obj
 internal sealed class RemoveComponentCommand(Entity entity, ComponentInfo info) : EditorCommand
 {
     private object? _value;
+
+    internal Entity Entity => entity;
+    internal ComponentInfo Info => info;
+
+    /// <summary>The removed value (null for a tag, or before the first Do).</summary>
+    internal object? Value { get => _value; init => _value = value; }
 
     public override void Do(UndoStack stack)
     {
@@ -376,6 +406,24 @@ internal sealed class ReparentCommand : EditorCommand
     private readonly ComponentInfo? _transform;
     private readonly object? _oldLocal, _newLocal;
 
+    internal Entity Entity => _entity;
+    internal Entity OldParent => _oldParent;
+    internal Entity NewParent => _newParent;
+    internal ComponentInfo? Transform => _transform;
+    internal object? OldLocal => _oldLocal;
+    internal object? NewLocal => _newLocal;
+
+    /// <summary>A reparent rebuilt from saved data (<see cref="UndoHistoryFile"/>).</summary>
+    internal ReparentCommand(Entity entity, Entity oldParent, Entity newParent, ComponentInfo? transform, object? oldLocal, object? newLocal)
+    {
+        _entity = entity;
+        _oldParent = oldParent;
+        _newParent = newParent;
+        _transform = transform;
+        _oldLocal = oldLocal;
+        _newLocal = newLocal;
+    }
+
     public ReparentCommand(Entity entity, Entity newParent, bool keepWorld)
     {
         _entity = entity;
@@ -445,6 +493,8 @@ internal sealed class CompositeCommand(List<EditorCommand> commands) : EditorCom
 {
     public int Count => commands.Count;
 
+    internal IReadOnlyList<EditorCommand> Commands => commands;
+
     public override void Do(UndoStack stack)
     {
         foreach (var command in commands) command.Do(stack);
@@ -471,6 +521,9 @@ internal sealed class MultiSetCommand(ComponentInfo info, List<(Entity Entity, o
 
     public override object? MergeKey => mergeKey;
 
+    internal ComponentInfo Info => info;
+    internal IReadOnlyList<(Entity Entity, object Before, object After)> Items => _items;
+
     public override void Do(UndoStack stack)
     {
         foreach (var item in _items) Apply(stack, item.Entity, item.After);
@@ -493,5 +546,68 @@ internal sealed class MultiSetCommand(ComponentInfo info, List<(Entity Entity, o
         for (var i = 0; i < _items.Count; i++)
             _items[i] = (_items[i].Entity, _items[i].Before, set._items[i].After);
         return true;
+    }
+}
+
+/// <summary>
+/// Moves an entity to <c>index</c> among its parent's children, on Do (<c>onDo</c>) or on Undo, so an edit that
+/// replaces an entity (Save as Prefab) keeps the sibling order both ways. The other direction does nothing.
+/// </summary>
+internal sealed class SiblingIndexCommand(Entity entity, int index, bool onDo) : EditorCommand
+{
+    public override void Do(UndoStack stack)
+    {
+        if (onDo) Move(stack.Resolve(entity), index);
+    }
+
+    public override void Undo(UndoStack stack)
+    {
+        if (!onDo) Move(stack.Resolve(entity), index);
+    }
+
+    /// <summary><paramref name="child"/>'s index among its parent's children, or -1 for a root.</summary>
+    public static int IndexOf(Entity child)
+    {
+        var parent = child.Parent;
+        if (!parent.IsAlive) return -1;
+        var children = parent.Children;
+        for (var i = 0; i < children.Count; i++)
+            if (children[i] == child) return i;
+        return -1;
+    }
+
+    /// <summary>Moves <paramref name="child"/> to <paramref name="at"/> (clamped) among its parent's children.</summary>
+    public static void Move(Entity child, int at)
+    {
+        var parent = child.Parent;
+        if (!child.IsAlive || !parent.IsAlive || IndexOf(child) == at) return;
+        parent.Handle.InsertChild(Math.Clamp(at, 0, parent.ChildCount - 1), child.Handle);
+    }
+}
+
+/// <summary>
+/// Points references at other entities: every entity field anywhere in the world holding a key of the map (as resolved
+/// through the history at the time) is set to its value on Do, and back on Undo. Used where an edit replaces entities
+/// with new ones (Save as Prefab), so a follow target or <see cref="Scenes.SceneSettings.DefaultCamera"/> follows.
+/// </summary>
+internal sealed class RetargetCommand(World world, IReadOnlyDictionary<Entity, Entity> map) : EditorCommand
+{
+    private readonly KeyValuePair<Entity, Entity>[] _pairs = [.. map];
+
+    public override void Do(UndoStack stack) => Apply(stack, forward: true);
+
+    public override void Undo(UndoStack stack) => Apply(stack, forward: false);
+
+    private void Apply(UndoStack stack, bool forward)
+    {
+        var resolved = new Dictionary<Entity, Entity>(_pairs.Length);
+        foreach (var (from, to) in _pairs)
+        {
+            var a = stack.Resolve(from);
+            var b = stack.Resolve(to);
+            if (forward) resolved[a] = b;
+            else resolved[b] = a;
+        }
+        WorldSnapshot.RemapReferences(world, resolved);
     }
 }

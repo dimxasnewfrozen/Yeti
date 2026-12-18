@@ -39,36 +39,3 @@ public sealed class GoalTrigger : Script, IScriptHandler<TriggerEnter2D>
         GetResource<GameEvents>().RaiseGoalReached();
     }
 }
-
-/// <summary>
-/// World-space helpers for entities under a parent, such as prefab content under its linked instance's root. They
-/// compose the parent chain's <see cref="Transform2D"/>s directly, so they are exact inside the fixed step and on
-/// the frame an entity spawned, before <see cref="WorldMatrix"/> is updated.
-/// </summary>
-public static class WorldSpace
-{
-    /// <summary>The world matrix of <paramref name="entity"/>'s parent chain (identity for a root).</summary>
-    public static Matrix4x4 ParentMatrix(Entity entity)
-    {
-        var m = Matrix4x4.Identity;
-        for (var p = entity.Parent; p.IsAlive; p = p.Parent)
-            if (p.TryGet<Transform2D>(out var t)) m *= t.ToMatrix();
-        return m;
-    }
-
-    /// <summary>The entity's position in world pixels.</summary>
-    public static Vector2 Position(Entity entity) => Vector2.Transform(entity.Get<Transform2D>().Position, ParentMatrix(entity));
-
-    /// <summary>A point in the entity's local space, in world pixels.</summary>
-    public static Vector2 ToWorld(Entity entity, Vector2 local) =>
-        Vector2.Transform(local, entity.Get<Transform2D>().ToMatrix() * ParentMatrix(entity));
-
-    /// <summary>Teleports the entity (<see cref="TransformExtensions.Teleport(Entity, Transform2D)"/>) so it is at <paramref name="world"/>.</summary>
-    public static void TeleportTo(Entity entity, Vector2 world)
-    {
-        Matrix4x4.Invert(ParentMatrix(entity), out var inverse);
-        var t = entity.Get<Transform2D>();
-        t.Position = Vector2.Transform(world, inverse);
-        entity.Teleport(t);
-    }
-}

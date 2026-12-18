@@ -15,9 +15,10 @@ namespace Yeti.UI;
 /// </summary>
 internal sealed class UiRenderSystem(
     UiFrame frame, UiFocus focus, UiTheme theme, ScreenFade fade, UiCapture capture, InputDevices devices,
-    Textures textures, Fonts fonts, Window window) : GameSystem
+    Textures textures, Fonts fonts, Window window, UiOnScreenKeyboard keyboard) : GameSystem
 {
     private Rect _scissor = UiFrame.NoClip;
+    private readonly char[] _oneChar = new char[1]; // a character key's label, without a string per frame
 
     protected override void OnUpdate()
     {
@@ -44,6 +45,9 @@ internal sealed class UiRenderSystem(
                 Raylib.DrawRectangleLinesEx(new Rectangle(r.X - t, r.Y - t, r.Width + 2 * t, r.Height + 2 * t), t, theme.FocusOutline.ToRaylib());
             }
         }
+
+        keyboard.Layout(window.Size, window.ContentScale); // also when closed: the pointer hit test reads the area
+        if (keyboard.IsOpen && focus.IsEditing) DrawKeyboard();
 
         if (fade.Alpha > 0f)
         {
@@ -256,6 +260,39 @@ internal sealed class UiRenderSystem(
             UiTextDraw.DrawLine(native, line, new Vector2(MathF.Round(x), MathF.Round(y)), size, spacing, c, '\0');
             y += size;
         }
+    }
+
+    /// <summary>The on-screen keyboard: a panel at the bottom of the window, the selected key in the accent color.</summary>
+    private void DrawKeyboard()
+    {
+        var area = keyboard.Area;
+        var bg = theme.WidgetBackground;
+        Raylib.DrawRectangleRec(Rl(area), bg.WithAlpha(235).ToRaylib());
+        Raylib.DrawRectangleLinesEx(Rl(area), 1f, theme.WidgetBorder.ToRaylib());
+        var native = fonts.Native(default);
+        var one = _oneChar;
+        for (var row = 0; row < keyboard.RowCount; row++)
+            for (var column = 0; column < keyboard.KeysInRow(row); column++)
+            {
+                var r = keyboard.KeyRect(row, column);
+                var selected = row == keyboard.Row && column == keyboard.Column;
+                var label = keyboard.Label(row, column, out var c);
+                var shiftOn = label != null && ReferenceEquals(label, keyboard.ShiftLabel) && keyboard.Shifted;
+                Raylib.DrawRectangleRec(Rl(r), (selected ? theme.Accent : shiftOn ? theme.WidgetBorder : bg).ToRaylib());
+                Raylib.DrawRectangleLinesEx(Rl(r), 1f, theme.WidgetBorder.ToRaylib());
+                ReadOnlySpan<char> text;
+                if (label != null) text = label;
+                else
+                {
+                    one[0] = c;
+                    text = one;
+                }
+                var size = MathF.Round(MathF.Min(r.Height * 0.45f, label != null ? r.Width / MathF.Max(3, text.Length) * 1.6f : r.Height));
+                var spacing = Fonts.Spacing(default, size);
+                var w = UiTextDraw.Width(native, text, size, spacing, '\0');
+                var at = new Vector2(MathF.Round(r.X + (r.Width - w) * 0.5f), MathF.Round(r.Y + (r.Height - size) * 0.5f));
+                UiTextDraw.DrawLine(native, text, at, size, spacing, (selected ? theme.WidgetBackground : theme.Text).ToRaylib(), '\0');
+            }
     }
 
     // ---- helpers ----

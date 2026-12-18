@@ -9,7 +9,7 @@ namespace Yeti.Client;
 /// <see cref="App.Startup"/>, so startup callbacks can load GPU resources.
 /// </summary>
 /// <remarks>
-/// Frame order: apply pending <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin drawing, clear →
+/// Frame order: a close the player asked for (see <see cref="Window.CloseRequested"/>) → apply pending <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin drawing, clear →
 /// <see cref="App.Render"/> (cameras, then UI and overlays) → flush and take any queued screenshot → present →
 /// clear the <see cref="Draw"/> buffers.
 /// </remarks>
@@ -52,8 +52,12 @@ internal sealed class RaylibRunner : IAppRunner
         try
         {
             app.Startup();
-            while (app.IsRunning && !Raylib.WindowShouldClose())
+            while (app.IsRunning)
             {
+                // The close button, Alt+F4, the exit key or Window.RequestClose: CloseRequested handlers may cancel
+                // (raylib's flag is per frame, so a cancelled close doesn't come back on its own).
+                var asked = Raylib.WindowShouldClose() | window.TakeCloseRequest();
+                if (asked && window.ConfirmClose(app.Log)) break;
                 window.ApplyPending(); // size, fullscreen, vsync, fps and monitor changes, between frames
                 window.Refresh();
                 app.Update(Raylib.GetFrameTime());

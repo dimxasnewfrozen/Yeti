@@ -64,7 +64,7 @@ internal sealed class UiFrame
 /// <see cref="UiFrame"/>. Allocation-free in steady state; it adds <see cref="UiComputedRect"/> and
 /// <see cref="UiInteractable"/> to new elements (a structural change only the first frame they exist).
 /// </summary>
-internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
+internal sealed class UiLayoutSystem(UiFrame frame, Window window, IUiTextMeasure? measure = null) : GameSystem
 {
     private Query<UiCanvas> _canvases = null!;
     private Entity[] _roots = new Entity[8];
@@ -158,7 +158,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         foreach (var child in parent.Children)
         {
             if (!Visible(child)) continue;
-            Place(child, Resolve(RectOf(child), parentUnits), scale, clip, disabled);
+            Place(child, SizeToText(child, Resolve(RectOf(child), parentUnits), scale), scale, clip, disabled);
         }
     }
 
@@ -184,7 +184,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         foreach (var child in parent.Children)
         {
             if (!Visible(child)) continue;
-            Measure(child, content, vertical, out var main, out _, out var flex);
+            Measure(child, content, scale, vertical, out var main, out _, out var flex);
             total += main;
             flexTotal += flex;
             n++;
@@ -205,7 +205,7 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         foreach (var child in parent.Children)
         {
             if (!Visible(child)) continue;
-            Measure(child, content, vertical, out var main, out var cross, out var flex);
+            Measure(child, content, scale, vertical, out var main, out var cross, out var flex);
             if (grow) main += leftover * flex / flexTotal;
             if (stack.ControlChildSize) cross = contentCross;
             var crossOffset = stack.Alignment switch
@@ -222,9 +222,9 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         }
     }
 
-    private static void Measure(Entity child, Rect content, bool vertical, out float main, out float cross, out float flex)
+    private void Measure(Entity child, Rect content, float scale, bool vertical, out float main, out float cross, out float flex)
     {
-        var own = Resolve(RectOf(child), content).Size;
+        var own = SizeToText(child, Resolve(RectOf(child), content), scale).Size;
         if (child.TryGet<UiLayoutElement>(out var le))
         {
             if (le.PreferredSize.X > 0) own.X = le.PreferredSize.X;
@@ -235,6 +235,26 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         else flex = 0;
         main = vertical ? own.Y : own.X;
         cross = vertical ? own.X : own.Y;
+    }
+
+    /// <summary>
+    /// <paramref name="units"/> resized to the element's measured text when its <see cref="UiText.SizeToText"/> is set,
+    /// keeping the rect's pivot point in place. Measured in window pixels at the drawn size, then converted back to
+    /// layout units, so it matches what <see cref="UiRenderSystem"/> draws.
+    /// </summary>
+    private Rect SizeToText(Entity e, Rect units, float scale)
+    {
+        if (measure == null || !e.TryGet<UiText>(out var text) || !text.SizeToText || !(text.Size > 0) || scale <= 0) return units;
+        var size = text.Text is { Length: > 0 } s ? measure.Measure(text.Font, s, text.Size * scale) / scale : Vector2.Zero;
+        return FitToSize(units, RectOf(e).Pivot, size);
+    }
+
+    /// <summary><paramref name="units"/> with a new <paramref name="size"/>, its <paramref name="pivot"/> point kept in place.</summary>
+    internal static Rect FitToSize(Rect units, Vector2 pivot, Vector2 size)
+    {
+        var anchor = units.Position + pivot * units.Size;
+        var min = anchor - pivot * size;
+        return new Rect(min.X, min.Y, size.X, size.Y);
     }
 
     private Rect Emit(Entity e, Rect units, float scale, Rect clip, bool inheritedDisabled)
@@ -275,5 +295,32 @@ internal sealed class UiLayoutSystem(UiFrame frame, Window window) : GameSystem
         var x1 = MathF.Min(clip.Right, r.Right);
         var y1 = MathF.Min(clip.Bottom, r.Bottom);
         return new Rect(x0, y0, MathF.Max(0, x1 - x0), MathF.Max(0, y1 - y0));
+    }
+}
+
+/// <summary>Measures UI text for <see cref="UiText.SizeToText"/>; a seam so the layout can be tested without a window.</summary>
+internal interface IUiTextMeasure
+{
+    /// <summary>The size in window pixels of <paramref name="text"/> drawn at line height <paramref name="size"/> pixels: its widest line by its line count.</summary>
+    Vector2 Measure(Font font, string text, float size);
+}
+
+/// <summary>Measures with the loaded fonts, exactly as <see cref="UiRenderSystem"/> lays text out (no wrapping). Allocation-free.</summary>
+internal sealed class FontTextMeasure(Fonts fonts) : IUiTextMeasure
+{
+    public Vector2 Measure(Font font, string text, float size)
+    {
+        if (size <= 0 || text.Length == 0) return Vector2.Zero;
+        var native = fonts.Native(font);
+        var spacing = Fonts.Spacing(font, size);
+        float width = 0;
+        var lines = 0;
+        var pos = 0;
+        while (UiTextDraw.NextLine(native, text, ref pos, size, spacing, float.PositiveInfinity, out var start, out var length))
+        {
+            width = MathF.Max(width, UiTextDraw.Width(native, text.AsSpan(start, length), size, spacing, '\0'));
+            lines++;
+        }
+        return new Vector2(MathF.Ceiling(width), lines * size);
     }
 }
