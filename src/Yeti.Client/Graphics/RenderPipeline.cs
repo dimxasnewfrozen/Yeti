@@ -192,6 +192,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
 
     protected override void OnUpdate()
     {
+        renderer3D?.Shader.Stats.Reset();
         SyncCustomKinds();
         _queue.Clear();
         foreach (var kind in _kinds)

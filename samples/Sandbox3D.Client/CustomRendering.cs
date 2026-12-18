@@ -36,9 +36,20 @@ static class CustomRendering
         material.Uniforms.Set("bands", 3f);
         app.World.CreateEntity(new Transform3D(SpherePosition), new MeshRenderer(meshes.Sphere(0.9f, 32, 32), material));
 
-        // A spot light pointing straight down (its local -Z), lighting a disc of ground beside the sphere.
-        app.World.CreateEntity(new Transform3D(SpherePosition + new Vector3(2.2f, 5f, -0.8f), Quaternion.CreateFromYawPitchRoll(0, -MathF.PI / 2, 0)),
-            new SpotLight(new Color(255, 70, 200), 2.5f, range: 9f, innerAngle: 14f, outerAngle: 22f));
+        // A spot light shining down at the sphere from the side (its local -Z), so the sphere and the orbiting ring cast
+        // shadows across the pool of light (M16: SpotLight.CastShadows).
+        var spotAt = SpherePosition + new Vector3(3.2f, 4.2f, 0.6f);
+        var aim = SpherePosition + new Vector3(-1.2f, -1.1f, -0.2f);
+        app.World.CreateEntity(new Transform3D(spotAt, LookRotation(aim - spotAt)),
+            new SpotLight(new Color(255, 70, 200), 3f, range: 11f, innerAngle: 18f, outerAngle: 28f, castShadows: true));
+    }
+
+    /// <summary>A rotation whose local -Z points along <paramref name="direction"/> (y up).</summary>
+    private static Quaternion LookRotation(Vector3 direction)
+    {
+        var view = Matrix4x4.CreateLookAt(Vector3.Zero, direction, Vector3.UnitY);
+        Matrix4x4.Invert(view, out var world);
+        return Quaternion.CreateFromRotationMatrix(world);
     }
 }
 

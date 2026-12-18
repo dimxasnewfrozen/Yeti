@@ -12,7 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Built-in shaders, loaded with GetManifestResourceStream("Yeti.Graphics.Shaders.<file>"). -->
-    <EmbeddedResource Include="Graphics/Shaders/*.vert;Graphics/Shaders/*.frag" LogicalName="Yeti.Graphics.Shaders.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Graphics/Shaders/*.vert;Graphics/Shaders/*.frag;Graphics/Shaders/*.glsl" LogicalName="Yeti.Graphics.Shaders.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />

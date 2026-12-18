@@ -15,6 +15,7 @@
     <None Include="assets/robot.glb;assets/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- M11: the toon surface shader used by CustomRendering.cs. -->
     <None Include="assets/toon.frag" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="assets/grass.frag;assets/grass.vert" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size flag (WindowArgs). -->

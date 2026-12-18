@@ -10,6 +10,9 @@ internal struct LightData
 
     /// <summary>Spot lights: (cos inner, cos outer) of the cone; unused for point lights.</summary>
     public Vector2 Cone;
+
+    /// <summary>Whether the light wants to cast shadows (<see cref="PointLight.CastShadows"/>, <see cref="SpotLight.CastShadows"/>).</summary>
+    public bool CastShadows;
 }
 
 /// <summary>
@@ -53,6 +56,27 @@ internal static class LightSelection
             picked[j] = i;
         }
         return count;
+    }
+
+    /// <summary>
+    /// Moves the first <paramref name="maxShadowed"/> shadow-casting lights of <paramref name="picked"/> (indices into
+    /// <paramref name="all"/>, best first) to the front, keeping the order within both groups, so the shader can give
+    /// light <c>i</c> shadow slot <c>i</c>. Returns how many lights get shadows. Casters past the limit stay where they
+    /// were and light without shadows. No allocation (the light limits are small; at most 64 picked).
+    /// </summary>
+    public static int ShadowedFirst(ReadOnlySpan<LightData> all, Span<int> picked, int maxShadowed)
+    {
+        if (maxShadowed <= 0 || picked.IsEmpty) return 0;
+        Span<int> rest = stackalloc int[Math.Min(picked.Length, 64)];
+        int shadowed = 0, others = 0;
+        for (var i = 0; i < picked.Length; i++)
+        {
+            var index = picked[i];
+            if (shadowed < maxShadowed && all[index].CastShadows) picked[shadowed++] = index;
+            else if (others < rest.Length) rest[others++] = index;
+        }
+        rest[..others].CopyTo(picked[shadowed..]);
+        return shadowed;
     }
 
     /// <summary>

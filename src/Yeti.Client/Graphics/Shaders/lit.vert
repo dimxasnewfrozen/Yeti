@@ -1,14 +1,13 @@
 #version 330
 
-// Yeti built-in lit shader (vertex). Attribute and matrix names are raylib's defaults, so DrawMesh binds them.
+// Yeti built-in lit shader (vertex). Attribute and matrix names are raylib's defaults, so DrawMesh binds them; the
+// instancing attributes, model/normal matrices and the skinning hook come from yeti_vertex.glsl.
+#include "yeti_vertex.glsl"
+
 in vec3 vertexPosition;
 in vec2 vertexTexCoord;
 in vec3 vertexNormal;
 in vec4 vertexColor;
-
-uniform mat4 mvp;
-uniform mat4 matModel;
-uniform mat4 matNormal;
 
 out vec3 fragPosition;
 out vec2 fragTexCoord;
@@ -17,9 +16,13 @@ out vec3 fragNormal;
 
 void main()
 {
-    fragPosition = vec3(matModel * vec4(vertexPosition, 1.0));
+    vec3 position = vertexPosition;
+    vec3 normal = vertexNormal;
+    yetiDeform(position, normal); // skinning hook
+    vec4 world = yetiModelMatrix() * vec4(position, 1.0);
+    fragPosition = world.xyz;
     fragTexCoord = vertexTexCoord;
-    fragColor = vertexColor;
-    fragNormal = normalize(vec3(matNormal * vec4(vertexNormal, 0.0)));
-    gl_Position = mvp * vec4(vertexPosition, 1.0);
+    fragColor = vertexColor * yetiInstanceColor();
+    fragNormal = normalize(yetiNormalMatrix() * normal);
+    gl_Position = yetiClipPosition(position, world.xyz);
 }

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Yeti.Assets;
 using Yeti.Client.Input;
 using Yeti.Graphics;
@@ -51,8 +52,12 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var models = app.Resources.Insert(new Models(win, assets));
         var pass = new RenderPass(textures, fonts, meshes, models, shaders, app.Time);
         var pipeline = app.Resources.Insert(new RenderPipeline(pass, app.CreateLogger<RenderPipeline>()));
-        var lit = new LitShader(lighting, shaders, textures, app.Time);
+        var instancing = app.Resources.Insert(new Instancing());
+        var renderStats = app.Resources.Insert(new RenderStats());
+        var lit = new LitShader(lighting, shaders, textures, app.Time, instancing, renderStats);
         pass.SetLit(lit);
+        var shaderLog = app.CreateLogger<Shaders>();
+        shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = id =>
         {
             lit.Forget(id);

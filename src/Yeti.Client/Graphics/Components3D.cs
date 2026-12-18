@@ -68,8 +68,9 @@ public struct Camera3D : IComponent
     public RenderTarget Target;
 
     /// <summary>
-    /// Whether this camera draws directional-light shadows (when a <see cref="DirectionalLight"/> has
-    /// <see cref="DirectionalLight.CastShadows"/>). Each shadowed camera renders its own shadow map fitted to its view,
+    /// Whether this camera draws shadows: the directional light's cascades (when a <see cref="DirectionalLight"/> has
+    /// <see cref="DirectionalLight.CastShadows"/>) and its shadow-casting spot and point lights. Each shadowed camera
+    /// renders its own shadow maps, the cascades fitted to its view,
     /// so the default, <see cref="CameraShadows.Auto"/>, gives shadows to window cameras only: a camera with a valid
     /// <see cref="Target"/> (a minimap, a mirror, a security monitor) skips its shadow pass unless set to
     /// <see cref="CameraShadows.On"/>. <see cref="CameraShadows.Off"/> turns them off for any camera.
@@ -116,7 +117,10 @@ public enum CameraShadows
 /// camera, lights, shadow map and fog (see <see cref="Lighting"/> for the uniform list), and <see cref="Albedo"/>,
 /// <see cref="Texture"/>, <see cref="Emissive"/> and <see cref="Unlit"/> still arrive as <c>colDiffuse</c>,
 /// <c>texture0</c>, <c>emissive</c> and <c>unlit</c>. A shader that isn't loaded (yet) draws with the default one. The
-/// shadow pass ignores it: casters are drawn with the engine's depth shader.</para>
+/// shadow passes use its vertex shader (its <c>.vert</c>, compiled with <c>SHADOW_PASS</c> defined) if it has one, so
+/// vertex animation casts matching shadows; otherwise the engine's depth shader.</para>
+/// <para>Many <see cref="MeshRenderer"/>s with the same mesh and an equal material (everything but <see cref="Albedo"/>,
+/// which becomes a per-instance tint) are drawn as one instanced draw call; see <see cref="Instancing"/>.</para>
 /// </remarks>
 public struct Material
 {
@@ -305,7 +309,7 @@ public struct MeshRenderer : IComponent
     /// <summary>The surface material.</summary>
     public Material Material;
 
-    /// <summary>Whether the mesh casts directional-light shadows. On by default.</summary>
+    /// <summary>Whether the mesh casts shadows (directional, spot and point). On by default.</summary>
     public bool CastShadows;
 
     /// <summary>Whether shadows darken the mesh. On by default.</summary>
@@ -337,7 +341,7 @@ public struct ModelRenderer : IComponent
     /// <summary>Multiplied with every material color of the model. <see cref="Color.White"/> keeps the file's colors.</summary>
     public Color Tint;
 
-    /// <summary>Whether the model casts directional-light shadows. On by default.</summary>
+    /// <summary>Whether the model casts shadows (directional, spot and point). On by default.</summary>
     public bool CastShadows;
 
     /// <summary>Whether shadows darken the model. On by default.</summary>
@@ -382,9 +386,8 @@ public struct DirectionalLight : IComponent
     public float Intensity;
 
     /// <summary>
-    /// Whether this light casts shadows (shadow mapping, tuned by <see cref="Lighting.Shadows"/>). Only one light casts:
-    /// the first one found with this set (D-030: one shadow map per camera, no cascades); point and spot lights never
-    /// cast. Off by default.
+    /// Whether this light casts shadows (cascaded shadow maps, tuned by <see cref="Lighting.Shadows"/>). Only one
+    /// directional light casts: the first one found with this set. Off by default.
     /// </summary>
     public bool CastShadows;
 
@@ -400,7 +403,7 @@ public struct DirectionalLight : IComponent
 /// <summary>
 /// A light at the entity's position, fading smoothly to zero at <see cref="Range"/>. At most
 /// <see cref="Lighting.MaxPointLights"/> (8 by default) affect a camera: those in view, preferring bright and near ones.
-/// Casts no shadows.
+/// With <see cref="CastShadows"/>, it casts shadows in every direction (six shadow-map faces).
 /// </summary>
 public struct PointLight : IComponent
 {
@@ -413,12 +416,21 @@ public struct PointLight : IComponent
     /// <summary>Distance in meters at which the light reaches zero.</summary>
     public float Range;
 
+    /// <summary>
+    /// Whether the light casts shadows: a cube of six shadow-map tiles out to <see cref="Range"/>, the most expensive
+    /// shadow there is (six depth passes). Of the point lights lighting a camera, the best
+    /// <see cref="Lighting.MaxShadowedPointLights"/> (1 by default) with this set cast; the rest light without shadows.
+    /// Off by default.
+    /// </summary>
+    public bool CastShadows;
+
     /// <summary>Creates a point light.</summary>
-    public PointLight(Color color, float intensity = 1f, float range = 10f)
+    public PointLight(Color color, float intensity = 1f, float range = 10f, bool castShadows = false)
     {
         Color = color;
         Intensity = intensity;
         Range = range;
+        CastShadows = castShadows;
     }
 }
 
@@ -426,7 +438,7 @@ public struct PointLight : IComponent
 /// A cone of light from the entity's position along its forward axis (local -Z), like a flashlight or a stage light:
 /// full brightness inside <see cref="InnerAngle"/>, fading to nothing at <see cref="OuterAngle"/>, and with distance to
 /// zero at <see cref="Range"/>. At most <see cref="Lighting.MaxSpotLights"/> (4 by default) affect a camera: those in
-/// view, preferring bright and near ones. Casts no shadows.
+/// view, preferring bright and near ones. With <see cref="CastShadows"/>, it casts shadows (one perspective shadow map).
 /// </summary>
 public struct SpotLight : IComponent
 {
@@ -445,14 +457,22 @@ public struct SpotLight : IComponent
     /// <summary>Angle in degrees between the axis and the edge of the cone, where the light reaches zero; up to 89.</summary>
     public float OuterAngle;
 
+    /// <summary>
+    /// Whether the light casts shadows: one perspective shadow-map tile covering the cone out to <see cref="Range"/>. Of
+    /// the spot lights lighting a camera, the best <see cref="Lighting.MaxShadowedSpotLights"/> (2 by default) with
+    /// this set cast; the rest light without shadows. Off by default.
+    /// </summary>
+    public bool CastShadows;
+
     /// <summary>Creates a spot light. The angles are half-angles from the axis, in degrees.</summary>
-    public SpotLight(Color color, float intensity = 1f, float range = 10f, float innerAngle = 20f, float outerAngle = 30f)
+    public SpotLight(Color color, float intensity = 1f, float range = 10f, float innerAngle = 20f, float outerAngle = 30f, bool castShadows = false)
     {
         Color = color;
         Intensity = intensity;
         Range = range;
         InnerAngle = innerAngle;
         OuterAngle = outerAngle;
+        CastShadows = castShadows;
     }
 }
 
@@ -501,17 +521,27 @@ public struct Fog
 /// </summary>
 /// <remarks>
 /// <para>Lights themselves are entities (<see cref="DirectionalLight"/>, <see cref="PointLight"/>, <see cref="SpotLight"/>).
-/// One directional light can cast shadows (<see cref="DirectionalLight.CastShadows"/>), configured by <see cref="Shadows"/>;
-/// point and spot lights don't (D-030).</para>
-/// <para><b>Light limits.</b> <see cref="MaxDirectionalLights"/>, <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>
-/// size the shader's light arrays. They are compiled into every 3D surface shader as <c>#define MAX_DIRECTIONAL</c>,
-/// <c>MAX_POINT</c> and <c>MAX_SPOT</c> (inserted after the <c>#version</c> line), so set them while building the app;
-/// they are fixed once the renderer starts (or a surface shader is first compiled). Higher limits cost every lit pixel more.</para>
+/// One directional light can cast shadows (<see cref="DirectionalLight.CastShadows"/>, cascaded), and so can up to
+/// <see cref="MaxShadowedSpotLights"/> spot lights and <see cref="MaxShadowedPointLights"/> point lights per camera
+/// (<see cref="SpotLight.CastShadows"/>, <see cref="PointLight.CastShadows"/>); <see cref="Shadows"/> configures them all.</para>
+/// <para><b>Light limits.</b> <see cref="MaxDirectionalLights"/>, <see cref="MaxPointLights"/>, <see cref="MaxSpotLights"/>,
+/// <see cref="MaxShadowedSpotLights"/> and <see cref="MaxShadowedPointLights"/> size the shader's light arrays. They are
+/// compiled into every 3D surface shader as <c>#define MAX_DIRECTIONAL</c>, <c>MAX_POINT</c>, <c>MAX_SPOT</c>,
+/// <c>MAX_SHADOW_SPOT</c> and <c>MAX_SHADOW_POINT</c> (with <c>MAX_CASCADES 4</c>, inserted after the <c>#version</c>
+/// line), so set them while building the app; they are fixed once the renderer starts (or a surface shader is first
+/// compiled). Higher limits cost every lit pixel more.</para>
 /// <para><b>Uniform budget.</b> OpenGL 3.3 only guarantees 1024 fragment uniform components (256 <c>vec4</c> slots), and
-/// drivers may give each array element a whole slot. A directional light takes 2 slots, a point light 3 and a spot light
-/// 5, and together they must fit in <see cref="LightUniformBudget"/> (160) slots, leaving the rest of a 200-slot budget for
-/// the engine's other uniforms (about 30) and a surface shader's own. The defaults (4/8/4) take 52. Each limit also has
-/// its own range; raising one past the budget throws, so lower the others first.</para>
+/// drivers may give each array element a whole slot. A directional light takes 2 slots, a point light 3, a spot light 5,
+/// a shadowed spot light 5 more (its matrix and parameters) and a shadowed point light 1 more; together they must fit in
+/// <see cref="LightUniformBudget"/> (160) slots (<see cref="LightUniformSlots(int, int, int, int, int)"/>). On top of
+/// that come the engine's fixed uniforms: about 30, plus <see cref="CascadeUniformSlots"/> (25) for the cascades, about
+/// 215 in all with the limits maxed, leaving the rest of the 256 for a surface shader's own. The defaults (4/8/4, 2
+/// shadowed spots, 1 shadowed point) take 63. Each limit also has its own range; raising one past the budget throws, so
+/// lower the others first.</para>
+/// <para><b>Texture units.</b> OpenGL 3.3 guarantees 16 fragment texture units. Materials use 0 (the albedo
+/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures). The directional shadow atlas is on unit 14 and the
+/// spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every shadow-casting light is a tile in one
+/// of the two atlases. Units 5..13 are free for a custom renderable's own textures.</para>
 /// <para><b>Custom lit shaders.</b> <see cref="Shader"/> replaces the built-in lit shader for every surface without its
 /// own (<see cref="Material.Shader"/>, <see cref="ModelRenderer.Shader"/>). Load it with <see cref="Shaders.LoadSurface"/>:
 /// a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in <c>.vert</c> (otherwise the
@@ -532,19 +562,36 @@ public struct Fog
 /// <c>vec3 spotDirection[]</c> (the direction it shines), <c>vec3 spotColor[]</c>, <c>float spotRange[]</c>,
 /// <c>vec2 spotCone[]</c> (cosines of the inner and outer half-angles).</item>
 /// <item>Fog: <c>int fogEnabled</c>, <c>vec3 fogColor</c>, <c>float fogStart</c>, <c>float fogEnd</c>.</item>
-/// <item>Shadows: <c>int shadowLight</c> (index into the directional arrays, -1 for none), <c>sampler2D shadowMap</c>
-/// (unit 14, depth in <c>.r</c>), <c>mat4 lightVP</c>, <c>float shadowTexel</c>, <c>shadowDepthBias</c>,
-/// <c>shadowNormalBias</c>, <c>shadowStrength</c>, <c>shadowDistance</c>, <c>int shadowKernel</c>.</item>
-/// <item><c>#define YETI_SURFACE 1</c> and the three light limits.</item>
+/// <item>Directional shadows: <c>int shadowLight</c> (index into the directional arrays, -1 for none), <c>sampler2D
+/// shadowMap</c> (unit 14, depth in <c>.r</c>: an atlas of the cascades), <c>int shadowCascades</c>, <c>mat4
+/// cascadeVP[MAX_CASCADES]</c>, <c>vec4 cascadeSplits</c> (each cascade's far view depth), <c>vec4 cascadeRect[]</c> (atlas
+/// uv offset and scale), <c>vec4 cascadeBias[]</c> (depth bias, normal bias in m), <c>vec2 shadowAtlasTexel</c>,
+/// <c>float shadowBlend</c>, <c>int shadowDebug</c>, <c>shadowStrength</c>, <c>shadowDistance</c>, <c>int shadowKernel</c>,
+/// <c>vec3 viewDir</c>. The pre-cascade single-map uniforms <c>mat4 lightVP</c>, <c>float shadowTexel</c>,
+/// <c>shadowDepthBias</c> and <c>shadowNormalBias</c> describe cascade 0 (mapped into its atlas tile), and are exact
+/// when <see cref="ShadowSettings.Cascades"/> is 1.</item>
+/// <item>Spot and point shadows: the shadowed lights come first in their arrays. <c>sampler2D localShadowMap</c> (unit
+/// 15), <c>int spotShadowCount</c>, <c>mat4 spotShadowVP[MAX_SHADOW_SPOT]</c>, <c>vec4 spotShadowParams[]</c>, <c>int
+/// pointShadowCount</c>, <c>vec4 pointShadowParams[MAX_SHADOW_POINT]</c>, <c>vec4 localShadowGrid</c>, <c>vec2
+/// localShadowTexel</c>, <c>vec4 localShadowBias</c>, <c>float pointShadowScale</c>.</item>
+/// <item>Instancing (vertex): <c>int instancing</c>, attributes <c>mat4 instanceTransform</c> (location 10) and
+/// <c>vec4 instanceColor</c> (location 14).</item>
+/// <item><c>#define YETI_SURFACE 1</c> and the light limits.</item>
 /// </list>
-/// <para>The built-in <c>lit.frag</c> (embedded in Yeti.Client, <c>Graphics/Shaders</c>) is the reference implementation
-/// to copy from. Write <c>finalColor</c> (<c>out vec4</c>).</para>
+/// <para><b>Includes.</b> Instead of declaring all that, a surface shader can <c>#include "yeti_lighting.glsl"</c> (the
+/// uniforms above plus <c>yetiLight</c>, <c>yetiFog</c> and <c>yetiFacingNormal</c>), and its <c>.vert</c> can
+/// <c>#include "yeti_vertex.glsl"</c> (instancing, the model and normal matrices and the skinning hook). A <c>.vert</c>
+/// without <c>instanceTransform</c> still works: its draws just aren't instanced. The shadow passes compile a surface
+/// shader's <c>.vert</c> a second time with <c>#define SHADOW_PASS 1</c> and a depth-only fragment shader, so vertex
+/// animation (wind, waves) casts matching shadows.</para>
+/// <para>The built-in <c>lit.frag</c>, <c>lit.vert</c> and the two includes (embedded in Yeti.Client,
+/// <c>Graphics/Shaders</c>) are the reference implementation to copy from. Write <c>finalColor</c> (<c>out vec4</c>).</para>
 /// </remarks>
 public sealed class Lighting
 {
-    private int _maxDirectional = 4, _maxPoint = 8, _maxSpot = 4;
+    private int _maxDirectional = 4, _maxPoint = 8, _maxSpot = 4, _maxShadowedSpot = 2, _maxShadowedPoint = 1;
 
-    /// <summary>Directional shadow settings (distance, resolution, biases, strength, softness).</summary>
+    /// <summary>Shadow settings: distance, cascades, resolutions, biases, strength, softness.</summary>
     public ShadowSettings Shadows { get; set; } = new();
 
     /// <summary>Ambient light added to every lit surface. Defaults to a dim cool white.</summary>
@@ -570,15 +617,25 @@ public sealed class Lighting
     public Shader Shader { get; set; }
 
     /// <summary>
-    /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light and
-    /// 5 per spot light (see the remarks). 160, which keeps a whole lit shader within about 200 of the 256 slots OpenGL
-    /// 3.3 guarantees.
+    /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light, 5
+    /// per spot light, 5 per shadowed spot light and 1 per shadowed point light (see the remarks). 160, which keeps a
+    /// whole lit shader within about 215 of the 256 slots OpenGL 3.3 guarantees.
     /// </summary>
     public const int LightUniformBudget = 160;
 
-    /// <summary>The <c>vec4</c> uniform slots the given light limits take (2 per directional, 3 per point, 5 per spot light).</summary>
-    public static int LightUniformSlots(int directional, int point, int spot) =>
-        2 * Math.Max(1, directional) + 3 * Math.Max(1, point) + 5 * Math.Max(1, spot); // arrays have at least one element
+    /// <summary>The fixed <c>vec4</c> uniform slots of the directional shadow cascades (4 matrices, 4 tiles, 4 biases, the splits): 25, outside <see cref="LightUniformBudget"/>.</summary>
+    public const int CascadeUniformSlots = 25;
+
+    /// <summary>The <c>vec4</c> uniform slots the given light limits take without shadowed spot or point lights (2 per directional, 3 per point, 5 per spot light).</summary>
+    public static int LightUniformSlots(int directional, int point, int spot) => LightUniformSlots(directional, point, spot, 0, 0);
+
+    /// <summary>
+    /// The <c>vec4</c> uniform slots the given light limits take: 2 per directional, 3 per point, 5 per spot, 5 per
+    /// shadowed spot and 1 per shadowed point light. The light arrays have at least one element each.
+    /// </summary>
+    public static int LightUniformSlots(int directional, int point, int spot, int shadowedSpot, int shadowedPoint) =>
+        2 * Math.Max(1, directional) + 3 * Math.Max(1, point) + 5 * Math.Max(1, spot)
+        + 5 * Math.Max(0, shadowedSpot) + Math.Max(0, shadowedPoint); // with a limit of 0, the shadow arrays' one element counts as fixed cost
 
     /// <summary>How many <see cref="DirectionalLight"/>s are used at most, 1..16. Defaults to 4. Set while building the app.</summary>
     /// <exception cref="ArgumentOutOfRangeException">Outside 1..16, or the limits together would exceed <see cref="LightUniformBudget"/>.</exception>
@@ -586,7 +643,7 @@ public sealed class Lighting
     public int MaxDirectionalLights
     {
         get => _maxDirectional;
-        set => _maxDirectional = CheckLimit(value, 1, nameof(MaxDirectionalLights), 16, LightUniformSlots(value, _maxPoint, _maxSpot));
+        set => _maxDirectional = CheckLimit(value, 1, nameof(MaxDirectionalLights), 16, LightUniformSlots(value, _maxPoint, _maxSpot, _maxShadowedSpot, _maxShadowedPoint));
     }
 
     /// <summary>How many <see cref="PointLight"/>s light each camera at most, 0..64. Defaults to 8. Set while building the app.</summary>
@@ -595,7 +652,7 @@ public sealed class Lighting
     public int MaxPointLights
     {
         get => _maxPoint;
-        set => _maxPoint = CheckLimit(value, 0, nameof(MaxPointLights), 64, LightUniformSlots(_maxDirectional, value, _maxSpot));
+        set => _maxPoint = CheckLimit(value, 0, nameof(MaxPointLights), 64, LightUniformSlots(_maxDirectional, value, _maxSpot, _maxShadowedSpot, _maxShadowedPoint));
     }
 
     /// <summary>How many <see cref="SpotLight"/>s light each camera at most, 0..64. Defaults to 4. Set while building the app.</summary>
@@ -604,7 +661,35 @@ public sealed class Lighting
     public int MaxSpotLights
     {
         get => _maxSpot;
-        set => _maxSpot = CheckLimit(value, 0, nameof(MaxSpotLights), 64, LightUniformSlots(_maxDirectional, _maxPoint, value));
+        set => _maxSpot = CheckLimit(value, 0, nameof(MaxSpotLights), 64, LightUniformSlots(_maxDirectional, _maxPoint, value, _maxShadowedSpot, _maxShadowedPoint));
+    }
+
+    /// <summary>
+    /// How many <see cref="SpotLight"/>s with <see cref="SpotLight.CastShadows"/> cast shadows in each camera at most,
+    /// 0..16: the best of the camera's spot lights. Each is one tile of the spot/point shadow atlas and one depth pass.
+    /// Defaults to 2. Set while building the app.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..16, or the limits together would exceed <see cref="LightUniformBudget"/>.</exception>
+    /// <exception cref="InvalidOperationException">The renderer has started.</exception>
+    public int MaxShadowedSpotLights
+    {
+        get => _maxShadowedSpot;
+        set => _maxShadowedSpot = CheckLimit(value, 0, nameof(MaxShadowedSpotLights), 16,
+            LightUniformSlots(_maxDirectional, _maxPoint, _maxSpot, value, _maxShadowedPoint));
+    }
+
+    /// <summary>
+    /// How many <see cref="PointLight"/>s with <see cref="PointLight.CastShadows"/> cast shadows in each camera at most,
+    /// 0..8: the best of the camera's point lights. Each is six tiles of the spot/point shadow atlas and six depth
+    /// passes. Defaults to 1. Set while building the app.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 0..8, or the limits together would exceed <see cref="LightUniformBudget"/>.</exception>
+    /// <exception cref="InvalidOperationException">The renderer has started.</exception>
+    public int MaxShadowedPointLights
+    {
+        get => _maxShadowedPoint;
+        set => _maxShadowedPoint = CheckLimit(value, 0, nameof(MaxShadowedPointLights), 8,
+            LightUniformSlots(_maxDirectional, _maxPoint, _maxSpot, _maxShadowedSpot, value));
     }
 
     /// <summary>Set when the renderer starts or a surface shader is first compiled: the limits are in the shaders from then on.</summary>
@@ -614,7 +699,8 @@ public sealed class Lighting
     internal string FreezeDefines()
     {
         LimitsFrozen = true;
-        return $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {Math.Max(1, _maxDirectional)}\n#define MAX_POINT {Math.Max(1, _maxPoint)}\n#define MAX_SPOT {Math.Max(1, _maxSpot)}\n";
+        return $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {Math.Max(1, _maxDirectional)}\n#define MAX_POINT {Math.Max(1, _maxPoint)}\n#define MAX_SPOT {Math.Max(1, _maxSpot)}\n"
+               + $"#define MAX_SHADOW_SPOT {Math.Max(1, _maxShadowedSpot)}\n#define MAX_SHADOW_POINT {Math.Max(1, _maxShadowedPoint)}\n#define MAX_CASCADES {ShadowSettings.MaxCascades}\n";
     }
 
     private int CheckLimit(int value, int min, string name, int max, int slots)
@@ -626,14 +712,15 @@ public sealed class Lighting
         if (slots > LightUniformBudget)
             throw new ArgumentOutOfRangeException(name, value,
                 $"Lighting.{name} = {value} makes the light arrays take {slots} vec4 uniform slots, over the budget of {LightUniformBudget} "
-                + "(2 per directional, 3 per point, 5 per spot light). Lower the other limits first.");
+                + "(2 per directional, 3 per point, 5 per spot, 5 per shadowed spot, 1 per shadowed point light). Lower the other limits first.");
         return value;
     }
 }
 
 /// <summary>
-/// How the shadow-casting <see cref="DirectionalLight"/> draws its shadows: one shadow map per 3D camera, fitted around
-/// the part of the camera's view within <see cref="Distance"/>.
+/// How lights draw their shadows. The shadow-casting <see cref="DirectionalLight"/> renders, per 3D camera,
+/// <see cref="Cascades"/> shadow maps fitted around consecutive slices of the camera's view within <see cref="Distance"/>;
+/// shadowed spot and point lights render into a shared atlas of <see cref="LocalResolution"/> tiles.
 /// </summary>
 /// <remarks>Create it with <c>new ShadowSettings()</c> or an object initializer for the defaults; <c>default</c> disables shadows.</remarks>
 public struct ShadowSettings
@@ -647,7 +734,7 @@ public struct ShadowSettings
     /// </summary>
     public float Distance;
 
-    /// <summary>The shadow map's width and height in pixels, 256..8192. Defaults to 2048.</summary>
+    /// <summary>The width and height in pixels of each directional cascade's shadow map, 256..8192. Defaults to 2048.</summary>
     public int Resolution;
 
     /// <summary>How dark shadows are: 0 invisible, 1 removes all of the light's contribution. Defaults to 1.</summary>
@@ -667,7 +754,48 @@ public struct ShadowSettings
     /// </summary>
     public int Softness;
 
-    /// <summary>Creates the default settings: on, 40 m, 2048 px, full strength, biases 1 and 1.5 texels, 3x3 filtering.</summary>
+    /// <summary>
+    /// How many cascades the directional shadow uses, 1..<see cref="MaxCascades"/>. Each covers a slice of the view,
+    /// nearer slices with smaller, sharper maps; each costs one more depth pass over the casters it overlaps. The
+    /// cascades share one atlas of <see cref="Resolution"/>-sized tiles. Defaults to 1, the single map fitted to the whole
+    /// distance: at the default 40 m it is sharp enough, and every extra cascade re-draws the casters. Use 3 or 4 for long
+    /// shadow distances (and a smaller <see cref="Resolution"/> to keep the memory: 4 cascades of 1024 cost what one 2048
+    /// map does). Values outside the range are clamped.
+    /// </summary>
+    public int Cascades;
+
+    /// <summary>
+    /// How the cascade splits are spread, 0..1 (the "practical" split scheme): 0 spaces them evenly, 1 logarithmically
+    /// (much more detail up close). Defaults to 0.75.
+    /// </summary>
+    public float CascadeSplitLambda;
+
+    /// <summary>
+    /// The fraction (0..0.5) of each cascade's depth range, at its far end, over which it blends into the next one, so
+    /// the change in sharpness doesn't show as a line. Costs a second lookup in that band. Defaults to 0.1.
+    /// </summary>
+    public float CascadeBlend;
+
+    /// <summary>Tints each cascade (red, green, blue, yellow) to show where the splits fall. Off by default.</summary>
+    public bool DebugCascades;
+
+    /// <summary>
+    /// The size in pixels of one spot-light shadow tile and of each of a point light's six cube faces, 128..4096; the
+    /// shared atlas holds <see cref="Lighting.MaxShadowedSpotLights"/> + 6 × <see cref="Lighting.MaxShadowedPointLights"/>
+    /// tiles (shrunk if it would pass 8192 pixels a side). Defaults to 512.
+    /// </summary>
+    public int LocalResolution;
+
+    /// <summary>The near plane of spot and point light shadow cameras, in meters: casters closer to the light than this cast nothing. Defaults to 0.1.</summary>
+    public float LocalNear;
+
+    /// <summary>The most cascades <see cref="Cascades"/> accepts: 4.</summary>
+    public const int MaxCascades = 4;
+
+    /// <summary>
+    /// Creates the default settings: on, 40 m, one 2048 px cascade (split lambda 0.75, blend 0.1), full strength, biases 1
+    /// and 1.5 texels, 3x3 filtering, 512 px spot/point tiles with a 0.1 m near plane.
+    /// </summary>
     public ShadowSettings()
     {
         Enabled = true;
@@ -677,5 +805,10 @@ public struct ShadowSettings
         DepthBias = 1f;
         NormalBias = 1.5f;
         Softness = 1;
+        Cascades = 1;
+        CascadeSplitLambda = 0.75f;
+        CascadeBlend = 0.1f;
+        LocalResolution = 512;
+        LocalNear = 0.1f;
     }
 }
