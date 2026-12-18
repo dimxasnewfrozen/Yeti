@@ -158,6 +158,7 @@ static class Occlusion
 | `Bias` | 0.025 | A depth offset, in meters, against self-occlusion on flat surfaces. |
 | `HalfResolution` | true | Computes at half width and height, a quarter of the pixels. |
 | `Blur` | true | A depth-aware (bilateral) blur that removes the noise pattern without bleeding across silhouettes. |
+| `BlurSharpness` | 40 | How strongly a depth difference stops the blur: higher keeps silhouettes crisper, lower smooths more. |
 
 **How it works.** After the scene is drawn, a full-screen pass rebuilds each pixel's position from the depth buffer and its normal from the depth's slope, then tests a hemisphere of samples (turned by a 4×4 noise tile) against the depth. A horizontal and a vertical blur follow. The result multiplies the image before bloom and tone mapping.
 
@@ -222,7 +223,7 @@ static class Impacts
 2. The depth buffer is copied, and each visible decal's box is drawn. Every pixel inside it is turned back into a world position from the copied depth, projected into the box to find its image coordinates, and lit with the scene's lights. The surface normal comes from the depth's slope, bent by the decal's normal map if it has one.
 3. The opaque renderables that don't receive decals draw over them, then the transparent ones.
 
-**Cost.** One draw call per visible decal, plus one depth copy per camera that shows any. Sandbox3D's seven decals, seen by the main camera and the minimap, added about 0.2–0.4 ms a frame (Release, 1600×900). The depth has to be a texture, so while any decal exists, a window camera without post-processing renders through the post-processing buffer instead (one extra full-screen copy).
+**Cost.** One draw call per visible decal, plus one depth copy per camera that shows any. Sandbox3D's seven decals, seen by the main camera and the minimap, added about 0.2–0.4 ms a frame (Release, 1600×900). The depth has to be a texture, so while any decal exists, a window camera without post-processing renders through the post-processing buffer instead (one extra full-screen copy, every effect off, so it looks the same). `Decals.WindowCamerasUsePostBuffer` (on by default) turns that off: such cameras then draw straight to the window and show no decals.
 
 ## See also
 

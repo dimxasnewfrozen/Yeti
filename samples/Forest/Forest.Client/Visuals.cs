@@ -11,7 +11,7 @@ using Yeti.Transforms;
 
 /// <summary>
 /// What the world looks like: lighting and fog, the forest's renderer (trees with three LODs, cutout leaves and an
-/// impostor; rocks), trees near the player promoted to entities so they can fade, the campfire's flicker, the gear's
+/// impostor, fading per camera when they hide the player; rocks), the campfire's flicker, the gear's
 /// spin, the player's IK goals and fist trail, ragdolls for defeated enemies and sparks where hits land.
 /// </summary>
 static class Visuals
@@ -31,7 +31,6 @@ static class Visuals
         });
         var game = app.Resources.Get<ForestGame>();
         app.AddSystem(Phase.Update, new WoodsSystem(), SystemOrder.Default - 100);
-        app.AddSystem(Phase.Update, new NearTreesSystem(game), SystemOrder.Default - 90);
         app.AddSystem(Phase.Update, new FlickerSystem());
         app.AddSystem(Phase.Update, new GearSpinSystem());
         app.AddSystem(Phase.Update, new PlayerAttachmentsSystem(game, state, app.Resources.Get<InteractionFinder>())); // before the animators pose (Late)
@@ -40,7 +39,7 @@ static class Visuals
     }
 }
 
-/// <summary>The forest's look: prototypes built procedurally (no art files), shared by the scatter renderer and the promoted trees.</summary>
+/// <summary>The forest's look: prototypes built procedurally (no art files) for the scatter renderer.</summary>
 sealed class ForestArt
 {
     public ScatterPrototype Fir, Rock;
@@ -67,6 +66,10 @@ sealed class ForestArt
                     FadeBand = 0.15f,
                     Shadows = LodShadows.OneCoarser,
                 },
+                // A fir between the camera and the player is cut away entirely: a half-dithered crown right in front
+                // of the lens covers the screen in grain. Per camera, so a minimap would still show it.
+                FadeAsOccluder = true,
+                OccluderOpacity = 0f,
             },
             Rock = new ScatterPrototype
             {
@@ -223,66 +226,6 @@ sealed class WoodsSystem : GameSystem
         _renderer.AddTag<Yeti.Scenes.Persistent>();
         if (data.TryGet(Resources.Get<AssetServer>(), out var set))
             App.Log.LogInformation("Forest: drawing {Count} trees and rocks in {Chunks} chunks", set.Count, set.Chunks.Count);
-    }
-}
-
-/// <summary>
-/// Scatter instances can't fade when they hide the player (the engine fades entities with a <see cref="CameraOccluder"/>
-/// only). So the firs within <see cref="PromoteRadius"/> of the player are taken out of the scatter set and become
-/// entities with the same LOD, a collider and an occluder; past <see cref="DemoteRadius"/> they go back. The scatter
-/// set's chunks change, so its renderer and its colliders rebuild just those chunks. Client only: a server keeps every
-/// tree in the set.
-/// </summary>
-sealed class NearTreesSystem(ForestGame game) : GameSystem
-{
-    public const float PromoteRadius = 22f, DemoteRadius = 30f;
-    private readonly Dictionary<Entity, ScatterInstance> _promoted = [];
-    private readonly List<ScatterInstance> _found = [];
-    private readonly List<Entity> _gone = [];
-    private float _timer;
-
-    /// <summary>How many trees are entities now.</summary>
-    public int Count => _promoted.Count;
-
-    protected override void OnUpdate()
-    {
-        _timer -= Delta;
-        if (_timer > 0f || !game.Player.IsAlive || !Resources.TryGet<ForestArt>(out var art)) return;
-        _timer = 0.2f;
-        var woods = default(Entity);
-        foreach (var chunk in World.Query<Yeti.Physics3D.ScatterColliders>().WithTag<Woods>().Chunks)
-            if (chunk.Length > 0) woods = chunk.Entities[0];
-        if (!woods.IsAlive || !woods.Get<Yeti.Physics3D.ScatterColliders>().Data.TryGet(Resources.Get<AssetServer>(), out var data)) return;
-        var at = game.Player.Get<Transform3D>().Position;
-
-        _gone.Clear();
-        foreach (var (entity, instance) in _promoted)
-        {
-            var d = instance.Position - at;
-            if (d.X * d.X + d.Z * d.Z > DemoteRadius * DemoteRadius || !entity.IsAlive) _gone.Add(entity);
-        }
-        foreach (var entity in _gone)
-        {
-            data.Add(_promoted[entity]);
-            if (entity.IsAlive) entity.Delete();
-            _promoted.Remove(entity);
-        }
-
-        _found.Clear();
-        foreach (var instance in data.Near(at, PromoteRadius))
-            if (instance.Prototype == ForestScatter.Fir) _found.Add(instance);
-        foreach (var instance in _found)
-        {
-            data.Remove(instance);
-            var s = instance.Scale;
-            var tree = World.CreateEntity(new Transform3D(instance.Position, instance.Rotation, new Vector3(s)),
-                // Cut away entirely when in the way: a half-dithered crown right in front of the lens covers the screen in grain.
-                new MeshRenderer(art.Fir.Lod.Level0.Mesh, art.Bark), art.Fir.Lod, new CameraOccluder { BlockingOpacity = 0f });
-            tree.Add(RigidBody3D.Static);
-            tree.Add(Collider3D.Capsule(0.3f * s, 7f * s, new Vector3(0, 3.5f * s, 0)) with { Category = ForestPlugin.TreeCategory });
-            tree.AddTag<Yeti.Scenes.Persistent>();
-            _promoted.Add(tree, instance);
-        }
     }
 }
 

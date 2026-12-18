@@ -91,6 +91,9 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     /// <summary>Whether any decal exists (pooled or component), so window cameras need a depth texture this frame.</summary>
     public bool HasAny => Ready && (decals.Count > 0 || _plain.Count > 0 || _ordered.Count > 0);
 
+    /// <summary>Whether window cameras without post-processing should render through the post buffer this frame (<see cref="Decals.WindowCamerasUsePostBuffer"/>).</summary>
+    public bool WantsWindowDepth => decals.WindowCamerasUsePostBuffer && HasAny;
+
     /// <summary>Gathers the decals <paramref name="view"/> sees; returns how many. Call before drawing the opaque pass.</summary>
     public int Prepare(in CameraView view, in Frustum frustum)
     {

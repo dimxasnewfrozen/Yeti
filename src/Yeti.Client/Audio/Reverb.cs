@@ -76,6 +76,8 @@ public struct ReverbZone : IComponent
 /// in a reverb zone are reverberated too. Keep zone <see cref="ReverbSettings.Wet"/> levels modest, or lower
 /// <see cref="MaxWet"/> while menus are up. The processor is attached only while some zone is heard (or
 /// <see cref="Override"/> is set) and costs nothing otherwise.</para>
+/// <para><b>Several Apps in one process</b> (tests, an editor beside a game) share the audio device, so they share this
+/// reverb: the hook stays attached while any App needs it, and the settings applied last win.</para>
 /// </remarks>
 public sealed class AudioReverb
 {
@@ -183,20 +185,54 @@ internal static unsafe class ReverbProcessor
     private const float FixedGain = 0.015f;
 
     private static readonly Reverb Instance = new();
+    private static readonly Lock Gate = new();
     private static volatile bool _silent = true;
+    private static int _users;
 
     /// <summary>Whether the tail has died out (safe to detach without a click).</summary>
     public static bool Silent => _silent;
 
-    public static void Set(in ReverbSettings settings) => Instance.SetParameters(settings);
-
-    public static void Attach()
+    /// <summary>How many <see cref="AudioReverb"/>s (one per App) hold the processor attached now.</summary>
+    public static int Users
     {
-        Instance.Clear();
-        Rl.AttachAudioMixedProcessor(&Process);
+        get
+        {
+            lock (Gate) return _users;
+        }
     }
 
-    public static void Detach() => Rl.DetachAudioMixedProcessor(&Process);
+    /// <summary>Seam for tests: hooks the device's mix (default: raylib's mixed processor), or unhooks it.</summary>
+    internal static Action<bool> Hook { get; set; } = static on =>
+    {
+        if (on) Rl.AttachAudioMixedProcessor(&Process);
+        else Rl.DetachAudioMixedProcessor(&Process);
+    };
+
+    public static void Set(in ReverbSettings settings) => Instance.SetParameters(settings);
+
+    /// <summary>
+    /// Adds a user: the first one hooks the mix. The audio device, and so its one mixed-processor hook, is shared by
+    /// every App in the process, so the hook is reference-counted: one App detaching doesn't remove another's reverb.
+    /// </summary>
+    public static void Attach()
+    {
+        lock (Gate)
+        {
+            if (_users++ > 0) return;
+            Instance.Clear();
+            Hook(true);
+        }
+    }
+
+    /// <summary>Removes a user: the last one unhooks the mix.</summary>
+    public static void Detach()
+    {
+        lock (Gate)
+        {
+            if (_users == 0 || --_users > 0) return;
+            Hook(false);
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void Process(void* buffer, uint frames)

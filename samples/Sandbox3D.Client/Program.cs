@@ -14,7 +14,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
     // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
     .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
 #if DEBUG
-    .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
+    // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).
+    .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { Overlay = new Yeti.Editor.DebugOverlayConfig { StartVisible = args.Contains("--profiler") } }))
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
     // M18 phase C: Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
     .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? DialogueDemo.AssetPath : null))

@@ -41,9 +41,11 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     private LitShader _lit = null!;
     private Query<Terrain, RenderMatrix> _query = null!;
     private readonly List<TerrainGpu> _terrains = [];
+    private TerrainInstance[] _instances = new TerrainInstance[4];
+    private int _instanceCount;
     private readonly List<ChunkMesh> _meshes = [];
     private readonly Dictionary<uint, TerrainProgram> _programs = [];
-    private readonly HashSet<uint> _prepared = [];
+    private readonly Dictionary<int, int> _prepared = []; // layer texture id -> the asset revision its mipmaps were made for
     private RlShader _builtIn, _builtInDepth;
     private int _frame;
     private float[] _heightScratch = [];
@@ -54,16 +56,35 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     /// <summary>The settings, shared with the game (a resource).</summary>
     public TerrainRendering Settings { get; init; } = new();
 
-    /// <summary>The terrains drawn this frame (for tests and stats).</summary>
+    /// <summary>The GPU copies of terrain data drawn this frame: one per <see cref="TerrainData"/>, shared by every entity using it.</summary>
     internal int TerrainCount => _terrains.Count;
 
+    /// <summary>The terrain entities drawn this frame (each with its own origin, layer and shadow settings).</summary>
+    internal int InstanceCount => _instanceCount;
+
+    /// <summary>Tests: keep GPU copies without creating or uploading GL objects (no window).</summary>
+    internal bool SkipGpu { get; init; }
+
+    /// <summary>The origin of instance <paramref name="index"/> this frame (tests).</summary>
+    internal Vector3 InstanceOrigin(int index) => _instances[index].Origin;
+
+    /// <summary>Whether instances <paramref name="a"/> and <paramref name="b"/> share one GPU copy (tests).</summary>
+    internal bool SharesGpu(int a, int b) => ReferenceEquals(_instances[a].Gpu, _instances[b].Gpu);
+
+    /// <summary>One terrain entity this frame: the shared GPU copy of its data, and what is per entity.</summary>
+    private struct TerrainInstance
+    {
+        public TerrainGpu Gpu;
+        public Vector3 Origin;
+        public int Layer;
+        public bool ReceiveShadows, CastShadows;
+    }
+
+    /// <summary>The GPU copy of one <see cref="TerrainData"/> (heights, splat, layer textures), keyed by the data.</summary>
     private sealed class TerrainGpu
     {
         public TerrainData Data = null!;
-        public Vector3 Origin;
         public int Frame;
-        public bool ReceiveShadows, CastShadows;
-        public int Layer;
         public uint Height, Splat0, Splat1;
         public int[] HeightRevisions = [], SplatRevisions = [];
         public int LayersRevision = -1;
@@ -131,33 +152,43 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         ClearPayload();
         _frame++;
-        if (!Settings.Enabled) return;
-        foreach (var chunk in _query.Chunks)
-        {
-            var terrains = chunk.Span1;
-            var matrices = chunk.Span2;
-            for (var i = 0; i < terrains.Length; i++)
+        _instanceCount = 0;
+        if (Settings.Enabled)
+            foreach (var chunk in _query.Chunks)
             {
-                ref readonly var terrain = ref terrains[i];
-                if (!terrain.Data.TryGet(_assets, out var data)) continue;
-                var gpu = Sync(data, matrices[i].Value.Translation, terrain.ReceiveShadows);
-                if (gpu == null) continue;
-                gpu.CastShadows = terrain.CastShadows;
-                gpu.Layer = Math.Clamp(terrain.RenderLayer, 0, 31);
+                var terrains = chunk.Span1;
+                var matrices = chunk.Span2;
+                for (var i = 0; i < terrains.Length; i++)
+                {
+                    ref readonly var terrain = ref terrains[i];
+                    if (!terrain.Data.TryGet(_assets, out var data)) continue;
+                    var gpu = Sync(data);
+                    if (gpu == null) continue;
+                    // The GPU copy is per data; origin, layer and shadows are per entity, so two entities sharing one
+                    // asset draw twice, each at its own corner.
+                    if (_instanceCount == _instances.Length) Array.Resize(ref _instances, _instances.Length * 2);
+                    _instances[_instanceCount++] = new TerrainInstance
+                    {
+                        Gpu = gpu,
+                        Origin = matrices[i].Value.Translation,
+                        Layer = Math.Clamp(terrain.RenderLayer, 0, 31),
+                        ReceiveShadows = terrain.ReceiveShadows,
+                        CastShadows = terrain.CastShadows,
+                    };
+                }
             }
-        }
-        // Free the GPU copies of terrains no longer drawn, then add the chunks (payloads name terrains by index).
+        // Free the GPU copies of data no entity draws any more, then add the chunks (payloads name instances by index).
         for (var i = _terrains.Count - 1; i >= 0; i--)
             if (_terrains[i].Frame != _frame) Free(i);
-        for (var i = 0; i < _terrains.Count; i++)
+        for (var i = 0; i < _instanceCount; i++)
         {
-            var gpu = _terrains[i];
-            AddChunks(queue, i, gpu.Data, gpu.Origin, gpu.Layer, gpu.CastShadows);
+            ref readonly var instance = ref _instances[i];
+            AddChunks(queue, i, instance.Gpu.Data, instance.Origin, instance.Layer, instance.CastShadows);
         }
     }
 
     /// <summary>
-    /// Queues one item per chunk of terrain <paramref name="index"/> on <paramref name="layer"/>: an ordinary opaque
+    /// Queues one item per chunk of terrain instance <paramref name="index"/> on <paramref name="layer"/>: an ordinary opaque
     /// item, so the renderer's layer mask, frustum, per-layer distance culling (<see cref="Camera3D.LayerCullDistances"/>)
     /// and decal receiving (<see cref="Decals.ReceiverLayers"/>) apply to each chunk like to any mesh. No GPU work.
     /// </summary>
@@ -176,23 +207,26 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     }
 
     /// <summary>Finds or creates the GPU copy of <paramref name="data"/> and uploads what changed. Null if it can't draw.</summary>
-    private TerrainGpu? Sync(TerrainData data, Vector3 origin, bool receive)
+    private TerrainGpu? Sync(TerrainData data)
     {
         TerrainGpu? gpu = null;
         foreach (var t in _terrains)
-            if (t.Data == data) { gpu = t; break; }
+            if (ReferenceEquals(t.Data, data)) { gpu = t; break; }
+        if (gpu != null && gpu.Frame == _frame) return gpu; // another entity already synced this data this frame
         if (gpu == null)
         {
-            if (!EnsureShaders()) return null;
-            gpu = Create(data);
-            if (gpu == null) return null;
+            if (SkipGpu) gpu = new TerrainGpu { Data = data };
+            else
+            {
+                if (!EnsureShaders()) return null;
+                gpu = Create(data);
+                if (gpu == null) return null;
+            }
             _terrains.Add(gpu);
         }
         gpu.Frame = _frame;
-        gpu.Origin = origin;
-        gpu.ReceiveShadows = receive;
         data.GetHeightRange(out gpu.MinY, out gpu.MaxY);
-        Upload(gpu);
+        if (!SkipGpu) Upload(gpu);
         return gpu;
     }
 
@@ -281,7 +315,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     private void Swap(ref Texture texture, ref string current, string path)
     {
         if ((current ?? "") == path) return;
-        if (texture.IsValid) _textures.Release(texture);
+        if (texture.IsValid) Release(texture);
         texture = default;
         current = path;
         if (path.Length == 0) return;
@@ -411,6 +445,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         var payloads = Payloads;
         var current = -1;
         TerrainGpu? gpu = null;
+        var origin = Vector3.Zero;
         var draws = 0;
         Rlgl.EnableShader(shader.Id);
         if (program.View >= 0) Rlgl.SetUniformMatrix(program.View, view);
@@ -423,14 +458,20 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 if (p.Terrain != current)
                 {
                     current = p.Terrain;
-                    gpu = _terrains[current];
-                    if (lit != null) lit.SetSurface(0f, false, gpu.ReceiveShadows); // SetShaderValue keeps this program bound
-                    BindTerrain(program, gpu, depth);
-                    Rlgl.EnableVertexArray(gpu.Mesh.Vao);
+                    ref readonly var instance = ref _instances[current];
+                    if (!ReferenceEquals(instance.Gpu, gpu))
+                    {
+                        gpu = instance.Gpu;
+                        BindTerrain(program, gpu, depth);
+                        Rlgl.EnableVertexArray(gpu.Mesh.Vao);
+                    }
+                    origin = instance.Origin;
+                    Rlgl.SetUniform(program.Origin, &origin, UniformVec3, 1);
+                    if (lit != null) lit.SetSurface(0f, false, instance.ReceiveShadows); // SetShaderValue keeps this program bound
                 }
                 var data = gpu!.Data;
                 int cx = p.Chunk % data.ChunksX, cz = p.Chunk / data.ChunksX;
-                var (level, mask) = Level(gpu, camera, cx, cz);
+                var (level, mask) = Level(gpu, origin, camera, cx, cz);
                 var (offset, count) = gpu.Mesh.Table.Range(level, mask);
                 var chunk = new Vector2(cx * data.ChunkSize, cz * data.ChunkSize);
                 Rlgl.SetUniform(program.Chunk, &chunk, UniformVec2, 1);
@@ -445,6 +486,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
             {
                 Rlgl.ActiveTextureSlot(unit);
                 Rlgl.DisableTexture();
+                if (unit >= AlbedoUnit) GlSamplers.Bind(unit, 0);
             }
             Rlgl.ActiveTextureSlot(0);
             Rlgl.DisableShader();
@@ -453,22 +495,20 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     }
 
     /// <summary>The level and seam mask of a chunk for a camera (pure; see <see cref="TerrainLod"/>).</summary>
-    private (int Level, int Mask) Level(TerrainGpu gpu, Vector3 camera, int cx, int cz)
+    private (int Level, int Mask) Level(TerrainGpu gpu, Vector3 origin, Vector3 camera, int cx, int cz)
     {
         var data = gpu.Data;
         var size = data.ChunkWorldSize;
         var maxLevel = Math.Clamp(Settings.MaxLod, 0, gpu.Mesh.Table.Levels - 1);
         var baseDistance = MathF.Max(Settings.LodDistance, 1f) * MathF.Max(size.X, size.Y) * 1.001f;
-        return TerrainLod.LevelAndMask(camera, gpu.Origin, size, cx, cz, data.ChunksX, data.ChunksZ, gpu.MinY, gpu.MaxY, baseDistance, maxLevel);
+        return TerrainLod.LevelAndMask(camera, origin, size, cx, cz, data.ChunksX, data.ChunksZ, gpu.MinY, gpu.MaxY, baseDistance, maxLevel);
     }
 
     private void BindTerrain(TerrainProgram program, TerrainGpu gpu, bool depth)
     {
         var data = gpu.Data;
-        var origin = gpu.Origin;
         var cell = data.CellSize;
         var samples = new Vector2(data.SamplesX, data.SamplesZ);
-        Rlgl.SetUniform(program.Origin, &origin, UniformVec3, 1);
         Rlgl.SetUniform(program.Cell, &cell, UniformVec2, 1);
         Rlgl.SetUniform(program.Samples, &samples, UniformVec2, 1);
         Bind(program.Height, HeightUnit, gpu.Height);
@@ -490,7 +530,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var normal = useNormals == 1 && i < 4 && !l.Triplanar ? Ready(gpu.Normal[i]) : 0;
                 hasNormal = normal != 0;
                 _params[i] = new Vector4(1f / MathF.Max(l.Tiling, 1e-3f), l.Triplanar ? 1f : 0f, hasNormal ? 1f : 0f, 0f);
-                if (useNormals == 1 && i < 4) Bind(program.Normal[i], NormalUnit + i, hasNormal ? normal : white);
+                if (useNormals == 1 && i < 4) BindTiled(program.Normal[i], NormalUnit + i, hasNormal ? normal : white);
             }
             else
             {
@@ -501,7 +541,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
             if (useNormals == 0 || i < 4)
             {
                 var albedo = i < count ? Ready(gpu.Albedo[i]) : 0;
-                Bind(program.Albedo[i], AlbedoUnit + i, albedo != 0 ? albedo : white);
+                BindTiled(program.Albedo[i], AlbedoUnit + i, albedo != 0 ? albedo : white);
             }
         }
         fixed (Vector4* t = _tints) Rlgl.SetUniform(program.LayerTint, t, UniformVec4, TerrainData.MaxLayers);
@@ -527,20 +567,46 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         Rlgl.SetUniform(location, &unit, UniformInt, 1);
     }
 
-    /// <summary>The GL id of a loaded layer texture, set up once for tiling (mipmaps, trilinear, repeat); 0 while loading.</summary>
+    /// <summary>Binds a layer texture with the repeat, trilinear sampler (unbound again after the run).</summary>
+    private static void BindTiled(int location, int unit, uint texture)
+    {
+        if (location < 0) return;
+        Bind(location, unit, texture);
+        GlSamplers.Bind(unit, GlSamplers.TiledTrilinear);
+    }
+
+    /// <summary>
+    /// The GL id of a loaded layer texture, 0 while loading. Mipmaps are generated once per texture asset revision (a
+    /// reload makes them again); that adds levels to the texture but leaves its own filtering and wrapping alone: the
+    /// terrain samples it through a repeat, trilinear sampler object bound to its unit for the draw (<see cref="GlSamplers"/>),
+    /// so a game drawing the same texture elsewhere sees no change. Only without sampler objects (contexts older than
+    /// GL 3.3) are the texture's own parameters set, which then also apply wherever the game draws it.
+    /// </summary>
     private uint Ready(Texture texture)
     {
         if (!texture.IsValid || _textures.GetState(texture) != LoadState.Loaded) return 0;
         var native = _textures.Native(texture.Id);
         if (native.Id == 0) return 0;
-        if (_prepared.Add(native.Id))
+        var revision = _assets.GetRevision(texture.Id);
+        if (!_prepared.TryGetValue(texture.Id, out var done) || done != revision)
         {
+            _prepared[texture.Id] = revision;
             var t = native;
             Raylib.GenTextureMipmaps(ref t);
-            Raylib.SetTextureFilter(t, Raylib_cs.TextureFilter.Trilinear);
-            Raylib.SetTextureWrap(t, TextureWrap.Repeat);
+            if (!GlSamplers.Available)
+            {
+                Raylib.SetTextureFilter(t, Raylib_cs.TextureFilter.Trilinear);
+                Raylib.SetTextureWrap(t, TextureWrap.Repeat);
+            }
         }
         return native.Id;
+    }
+
+    /// <summary>Releases a layer texture and forgets its mipmap state.</summary>
+    private void Release(Texture texture)
+    {
+        _textures.Release(texture);
+        if (_textures.GetState(texture) != LoadState.Loaded) _prepared.Remove(texture.Id);
     }
 
     // ---------------------------------------------------------------- lifetime
@@ -548,13 +614,13 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     private void Free(int index)
     {
         var gpu = _terrains[index];
-        Rlgl.UnloadTexture(gpu.Height);
-        Rlgl.UnloadTexture(gpu.Splat0);
-        Rlgl.UnloadTexture(gpu.Splat1);
+        if (gpu.Height != 0) Rlgl.UnloadTexture(gpu.Height);
+        if (gpu.Splat0 != 0) Rlgl.UnloadTexture(gpu.Splat0);
+        if (gpu.Splat1 != 0) Rlgl.UnloadTexture(gpu.Splat1);
         for (var i = 0; i < TerrainData.MaxLayers; i++)
         {
-            if (gpu.Albedo[i].IsValid) _textures.Release(gpu.Albedo[i]);
-            if (gpu.Normal[i].IsValid) _textures.Release(gpu.Normal[i]);
+            if (gpu.Albedo[i].IsValid) Release(gpu.Albedo[i]);
+            if (gpu.Normal[i].IsValid) Release(gpu.Normal[i]);
         }
         _terrains.RemoveAt(index);
     }
@@ -563,6 +629,9 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     public void Shutdown()
     {
         for (var i = _terrains.Count - 1; i >= 0; i--) Free(i);
+        _instanceCount = 0;
+        Array.Clear(_instances);
+        _prepared.Clear();
         foreach (var m in _meshes)
         {
             Rlgl.UnloadVertexArray(m.Vao);

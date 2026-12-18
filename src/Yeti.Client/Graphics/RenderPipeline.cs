@@ -260,7 +260,8 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             var processed = view.Entity.IsAlive && view.Entity.TryGet(out settings) && post.IsActive(settings, view.Is3D);
             if (!processed && view.Is3D && !view.HasTarget && renderer3D!.NeedsSceneDepth && post.Available)
             {
-                // M18: decals read the scene depth, which the window's framebuffer can't give: draw through the buffer.
+                // M18: decals read the scene depth, which the window's framebuffer can't give: draw through the buffer
+                // with every effect off (Decals.WindowCamerasUsePostBuffer, on by default, turns this off).
                 settings = new PostProcess();
                 processed = true;
             }

@@ -370,7 +370,7 @@ internal sealed class CameraRigSystem(CameraRigs rigs, CameraOccluders? occluder
                 if (rig.FadeOccluders && occluders != null)
                 {
                     var position = CameraRigMath.Orbit(state.Focus, CameraRigMath.Rotation(state.Yaw, state.Pitch, state.Roll), state.CollisionDistance);
-                    occluders.Focus(position, state.Focus, rig.Target);
+                    occluders.Focus(position, state.Focus, rig.Target, entity); // only this camera sees the fades
                 }
             }
         }

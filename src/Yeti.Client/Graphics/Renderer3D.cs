@@ -225,8 +225,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         public int Mesh;
         public Material Material;
         public bool ReceiveShadows;
-        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone).</summary>
+        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone), for the cameras in <see cref="FadeViewers"/>.</summary>
         public byte Fade;
+        /// <summary>The viewer bits of the cameras that see <see cref="Fade"/> (<see cref="CameraOccluders.ForView"/>).</summary>
+        public ushort FadeViewers;
+        /// <summary>Whether it casts no shadow in the cameras that see its fade (cut away, without <see cref="CameraOccluder.CastShadowsWhenHidden"/>).</summary>
+        public bool HideShadow;
     }
 
     private Meshes _meshes = null!;
@@ -268,15 +272,23 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     {
         if (r.Material.Albedo.A == 0 || !_meshes.TryGet(r.Mesh.Id, out _, out var bounds)) return;
         var castShadows = true;
-        var fade = _occluders?.FadeOf(entity, out castShadows) ?? 0;
-        var payload = AddPayload(new Item { Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows, Fade = fade });
+        ushort viewers = 0;
+        var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
+        var payload = AddPayload(new Item
+        {
+            Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows,
+            Fade = fade, FadeViewers = viewers, HideShadow = !castShadows,
+        });
         // M18 phase B: the occluder fade in the low bits, so faded renderers sort (and batch) apart from the rest.
         var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
                     | ((ulong)((uint)r.Material.Shader.Id & 0xFF) << 48)
                     | ((ulong)((uint)r.Material.Texture.Id & 0xFFF) << 36) | ((ulong)((uint)r.Mesh.Id & 0xFFFFF) << 16) | ((ulong)fade << 8);
         queue.Add(Id, payload, layer, batch, r.Material.IsTransparent,
-            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows && castShadows);
+            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows); // HideShadow per camera
     }
+
+    /// <summary>The occluder fade the current camera applies to a payload.</summary>
+    private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
@@ -295,7 +307,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
             program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows, p.Material.AlphaCutoff);
-            if (p.Fade != 0) program.SetOccluderFade(p.Fade / 255f); // the whole batch has the same fade (SameBatch)
+            var fade = ViewFade(p);
+            if (fade != 0) program.SetOccluderFade(fade / 255f); // the whole batch has the same fade and viewers (SameBatch)
             var twoSided = p.Material.TwoSided;
             if (twoSided) Renderer3D.SetTwoSided(true);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
@@ -319,7 +332,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 stats.MeshDraws += end - i;
             }
             if (twoSided) Renderer3D.SetTwoSided(false);
-            if (p.Fade != 0) program.SetOccluderFade(0f);
+            if (fade != 0) program.SetOccluderFade(0f);
             i = end;
         }
     }
@@ -332,9 +345,9 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         {
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, true) : i + 1;
             ref readonly var p = ref payloads[run[i].Payload];
-            if (!_meshes.TryGet(p.Mesh, out var mesh, out _))
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out _) || (p.HideShadow && ViewFade(p) != 0))
             {
-                i = end;
+                i = end; // the batch shares HideShadow and viewers (SameBatch)
                 continue;
             }
             var program = _shader.Depth.Resolve(p.Material.Shader);
@@ -404,6 +417,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             return false;
         if (a.Material.AlphaCutoff > 0 && (a.Material.Texture.Id != b.Material.Texture.Id || a.Material.Albedo.A != b.Material.Albedo.A))
             return false; // the cutout depth pass reads the texture and the albedo alpha
+        if (a.HideShadow != b.HideShadow || ((a.HideShadow || a.Fade != 0) && a.FadeViewers != b.FadeViewers))
+            return false; // the occluder fade (and a hidden shadow) applies per camera, to the whole batch
         return depth || (a.Material.Texture.Id == b.Material.Texture.Id && a.Material.Emissive.Equals(b.Material.Emissive)
                          && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows && a.Fade == b.Fade);
     }
@@ -423,8 +438,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         public MaterialUniforms Uniforms;
         public float Cutoff;
         public bool TwoSided;
-        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone).</summary>
+        /// <summary>The camera-occluder fade, 0 (none) to 255 (gone), for the cameras in <see cref="FadeViewers"/>.</summary>
         public byte Fade;
+        public ushort FadeViewers;
+        public bool HideShadow;
     }
 
     private Models _models = null!;
@@ -471,16 +488,21 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;
         var bounds = model.Bounds;
         var castShadows = true;
-        var fade = _occluders?.FadeOf(entity, out castShadows) ?? 0;
+        ushort viewers = 0;
+        var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
             Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided, Fade = fade,
+            FadeViewers = viewers, HideShadow = !castShadows,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
-            | ((ulong)((uint)id & 0xFFFFF) << 16), r.Tint.A < 255,
-            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows && castShadows);
+            | ((ulong)((uint)id & 0xFFFFF) << 16), r.IsTransparent,
+            Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows); // HideShadow per camera
     }
+
+    /// <summary>The occluder fade the current camera applies to a payload.</summary>
+    private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
     public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
     {
@@ -489,7 +511,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
-                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: p.Fade / 255f);
+                info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f);
         }
     }
 
@@ -588,7 +610,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         foreach (ref readonly var item in run)
         {
             ref readonly var p = ref Payload(item.Payload);
-            if (!_models.TryGet(p.Model, out var asset)) continue;
+            if (!_models.TryGet(p.Model, out var asset) || (p.HideShadow && ViewFade(p) != 0)) continue;
             DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided);
         }
@@ -649,6 +671,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private RenderItem3D[] _casters = new RenderItem3D[256], _tileCasters = new RenderItem3D[256];
     private int _casterCount;
     private App _app = null!;
+    private CameraOccluders? _occluders;
     private int _pipelineVersion = -1;
 
     private Query<RenderMatrix, DirectionalLight> _directional = null!;
@@ -685,8 +708,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The layers whose renderables receive decals (<see cref="Graphics.Decals.ReceiverLayers"/>).</summary>
     internal Func<uint> DecalReceivers { get; set; } = static () => uint.MaxValue;
 
-    /// <summary>Whether a 3D camera must draw into a framebuffer whose depth is a texture this frame (decals exist).</summary>
-    internal bool NeedsSceneDepth => Decals is { HasAny: true };
+    /// <summary>
+    /// Whether a window 3D camera without post-processing must draw into a framebuffer whose depth is a texture this
+    /// frame: decals exist and <see cref="Graphics.Decals.WindowCamerasUsePostBuffer"/> is on (the default).
+    /// </summary>
+    internal bool NeedsSceneDepth => Decals is { WantsWindowDepth: true };
 
     // M16 (client, lit particles): read-only views of the lights gathered this frame, valid after Gather. Additive only.
     /// <summary>The directional lights used this frame (direction of travel), including the default light.</summary>
@@ -701,6 +727,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     public void Attach(App app)
     {
         _app = app;
+        app.Resources.TryGet(out _occluders);
         lighting.LimitsFrozen = true; // compiled into the shaders from here on
         _maxDirectional = lighting.MaxDirectionalLights;
         _maxPoint = lighting.MaxPointLights;
@@ -849,6 +876,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         _shadows.Active = false;
         _local.SpotCount = _local.PointCount = 0;
+        _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
         foreach (var kind in _kinds) kind.BeginView(view);
         var settings = lighting.Shadows;
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
@@ -1037,6 +1065,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         try
         {
             pipeline.RunPasses(RenderStage.BeforeScene, pass); // logs a throwing hook and goes on
+            _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades);
             foreach (var kind in _kinds) kind.BeginView(view);
             DrawItems(view, frustum, surface, viewMatrix * projection);
             draw.Execute3D(view.LayerMask);

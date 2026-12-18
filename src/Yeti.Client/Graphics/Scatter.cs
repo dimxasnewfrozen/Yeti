@@ -35,6 +35,20 @@ public struct ScatterPrototype
     /// <summary>Whether shadows darken the instances. On by default.</summary>
     public bool ReceiveShadows;
 
+    /// <summary>
+    /// Whether instances fade like a <see cref="CameraOccluder"/> while they are between a camera and its focus (trees
+    /// in front of a third-person or top-down player), per camera, over <see cref="CameraOccluders.ScatterFadeTime"/>.
+    /// Off by default. The test uses each instance's bounding sphere and the segments registered with
+    /// <see cref="CameraOccluders"/>; shadows are kept.
+    /// </summary>
+    public bool FadeAsOccluder;
+
+    /// <summary>
+    /// The fraction of its pixels a blocking instance keeps, 0..1 (see <see cref="CameraOccluder.BlockingOpacity"/>).
+    /// Default 0.3. Within <see cref="CameraOccluders.CutawayDistance"/> of the camera it is cut away completely.
+    /// </summary>
+    public float OccluderOpacity;
+
     /// <summary>Creates a prototype with the defaults (no geometry yet).</summary>
     public ScatterPrototype()
     {
@@ -42,6 +56,7 @@ public struct ScatterPrototype
         Material = new Material();
         CastShadows = true;
         ReceiveShadows = true;
+        OccluderOpacity = 0.3f;
     }
 
     /// <summary>A prototype drawing <paramref name="mesh"/> with <paramref name="material"/>.</summary>
@@ -69,8 +84,8 @@ public struct ScatterPrototype
 /// </summary>
 /// <remarks>
 /// <para>Paint the data with the editor's scatter brush (Window &gt; Scatter), or fill a <see cref="ScatterData"/> in code
-/// (<see cref="ScatterPlacement"/>) and save it. Instances use the crossfade band of their prototype's LOD group, but no
-/// hysteresis.</para>
+/// (<see cref="ScatterPlacement"/>) and save it. Instances use the crossfade band or the hysteresis of their prototype's
+/// LOD group, kept per camera, field and chunk.</para>
 /// <para>Collision and navigation are separate: <c>Yeti.Physics3D</c>'s <c>ScatterColliders</c> and
 /// <c>Yeti.Navigation</c>'s <c>ScatterNavGeometrySource</c> read the same data headlessly.</para>
 /// </remarks>
@@ -145,6 +160,38 @@ internal static class ScatterCulling
     }
 }
 
+/// <summary>Pure scatter occluder test: an instance's fade target against the segments a camera sees. No allocation.</summary>
+internal static class ScatterOccluders
+{
+    /// <summary>
+    /// The fade (0 none, 255 gone) an instance with bounding sphere <paramref name="center"/>, <paramref name="radius"/>
+    /// heads for: <c>1 − opacity</c> while a segment the current camera sees passes through it (thickened by
+    /// <see cref="CameraOccluders.Radius"/>, stopping <see cref="CameraOccluders.TargetMargin"/> short of the focus), all
+    /// the way when it is within <see cref="CameraOccluders.CutawayDistance"/> of that camera, else 0.
+    /// </summary>
+    public static byte Target(ReadOnlySpan<CameraOccluders.Segment> foci, CameraOccluders occluders, Vector3 center, float radius, float opacity)
+    {
+        if (foci.IsEmpty) return 0;
+        var margin = MathF.Max(occluders.TargetMargin, 0f);
+        var thick = radius + occluders.Radius;
+        var cutaway = MathF.Max(occluders.CutawayDistance, 0f);
+        var target = 0f;
+        foreach (ref readonly var f in foci)
+        {
+            if (!occluders.Sees(f.Viewers)) continue;
+            var a = f.Camera;
+            var b = f.Target;
+            var length = Vector3.Distance(a, b);
+            if (length <= margin) continue;
+            b = a + (b - a) * ((length - margin) / length);
+            if (!OccluderMath.SegmentHitsSphere(a, b, center, thick)) continue;
+            if (cutaway > 0f && Vector3.Distance(a, center) - radius <= cutaway) return 255;
+            target = 1f - Math.Clamp(opacity, 0f, 1f);
+        }
+        return (byte)Math.Clamp((int)MathF.Round(target * 255f), 0, 255);
+    }
+}
+
 /// <summary>Gathers <see cref="ScatterRenderer"/> chunks and draws their instances with LOD and impostors.</summary>
 internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
 {
@@ -157,6 +204,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
     /// <summary>One scatter entity this frame.</summary>
     private sealed class Field
     {
+        public int Entity;
         public Matrix4x4 World;
         public bool Identity;
         public float Scale;
@@ -174,6 +222,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
     private ImpostorRenderer _impostors = null!;
     private LitShader _shader = null!;
     private RenderPipeline _pipeline = null!;
+    private CameraOccluders? _occluders;
+    private Time _time = null!;
     private Query<RenderMatrix, ScatterRenderer> _query = null!;
     private Field[] _fields = new Field[4];
     private int _fieldCount;
@@ -191,6 +241,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         _lods = app.Resources.Get<Lods>();
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _pipeline = app.Resources.Get<RenderPipeline>();
+        app.Resources.TryGet(out _occluders);
+        _time = app.Time;
         _shader = shader;
         _query = app.World.Query<RenderMatrix, ScatterRenderer>();
     }
@@ -201,20 +253,24 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
     {
         ClearPayload();
         _fieldCount = 0;
+        var frame = _time.Frame;
+        _impostors.BeginFrame(frame); // the bake budget
+        if ((frame & 255) == 0) _view.States.Prune(frame - 512); // per-chunk LOD state of chunks long out of view
         foreach (var chunk in _query.Chunks)
         {
-            var ms = chunk.Span1; var rs = chunk.Span2;
-            for (var i = 0; i < ms.Length; i++) AddField(queue, ms[i].Value, rs[i]);
+            var ms = chunk.Span1; var rs = chunk.Span2; var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ms.Length; i++) AddField(queue, ms[i].Value, rs[i], ids[i]);
         }
     }
 
-    private void AddField(RenderQueue3D queue, in Matrix4x4 world, in ScatterRenderer renderer)
+    private void AddField(RenderQueue3D queue, in Matrix4x4 world, in ScatterRenderer renderer, int entity)
     {
         var prototypes = renderer.Prototypes;
         if (prototypes == null || prototypes.Length == 0 || !renderer.Data.IsValid) return;
         if (!_assets.TryGet<ScatterData>(renderer.Data.Id, out var data) || data == null || data.Count == 0) return;
         if (_fieldCount == _fields.Length) Array.Resize(ref _fields, _fields.Length * 2);
         var field = _fields[_fieldCount] ??= new Field();
+        field.Entity = entity;
         field.World = world;
         field.Identity = world.IsIdentity;
         field.Scale = RenderQueue3D.MaxScale(world);
@@ -273,6 +329,16 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         var payloads = Payloads;
         ref readonly var frustum = ref _pipeline.Pass.Frustum;
         _batches.Reset();
+        var frame = _time.Frame;
+        // The occluder fade's step this frame (lit pass only: shadows are kept), and the segments this camera sees.
+        var fadeStep = 0;
+        var foci = ReadOnlySpan<CameraOccluders.Segment>.Empty;
+        if (!depth && _occluders != null)
+        {
+            var time = _occluders.ScatterFadeTime;
+            fadeStep = time > 0f ? Math.Clamp((int)MathF.Ceiling((float)_time.Delta / time * 255f), 0, 255) : 255;
+            if (_occluders.Enabled) foci = _occluders.DrawnFoci;
+        }
         foreach (ref readonly var item in run)
         {
             ref readonly var p = ref payloads[item.Payload];
@@ -283,6 +349,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
             var matrices = chunk.Matrices;
             var count = ScatterCulling.Cull(instances, matrices, field.World, field.Identity, field.Scale,
                 field.Bounds.AsSpan(0, field.Prototypes.Length), frustum, _view.Position, depth, _visible, _view.LayerCullDistances, item.LayerBit);
+            // Per instance, per camera: the last LOD level (hysteresis) and the occluder fade.
+            var states = _view.States.Instances(field.Entity, chunk, instances.Length, frame);
             for (var v = 0; v < count; v++)
             {
                 var i = _visible[v];
@@ -296,7 +364,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
                 var thresholds = _thresholds.AsSpan(0, LodMath.Thresholds(prototype.Lod, levels, atlas != null, _thresholds));
                 var center = Vector3.Transform(bounds.Center, world);
                 var radius = bounds.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * field.Scale;
-                var choice = _view.Choose(prototype.Lod, _lods, thresholds, center, radius, -1, false);
+                var choice = _view.Choose(prototype.Lod, _lods, thresholds, center, radius, ref states.Levels[i], store: !depth);
                 var owner = (p.Field << 16) | proto;
                 if (depth)
                 {
@@ -305,8 +373,16 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
                     AddSlot(owner, prototype, levels, atlas, slot, world, 127);
                     continue;
                 }
-                AddSlot(owner, prototype, levels, atlas, choice.Slot, world, choice.PrimaryCode);
-                if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, prototype, levels, atlas, choice.Next, world, choice.NextCode);
+                byte fade = 0;
+                if (prototype.FadeAsOccluder && _occluders != null)
+                {
+                    ref var f = ref states.Fades[i];
+                    var target = ScatterOccluders.Target(foci, _occluders, center, radius, prototype.OccluderOpacity);
+                    f = (byte)(f < target ? Math.Min(target, f + fadeStep) : Math.Max(target, f - fadeStep));
+                    fade = f;
+                }
+                AddSlot(owner, prototype, levels, atlas, choice.Slot, world, LodMath.WithOccluderFade(choice.PrimaryCode, fade));
+                if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, prototype, levels, atlas, choice.Next, world, LodMath.WithOccluderFade(choice.NextCode, fade));
             }
         }
         for (var b = 0; b < _batches.Count; b++)

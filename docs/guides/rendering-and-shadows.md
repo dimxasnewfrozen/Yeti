@@ -402,10 +402,10 @@ world.CreateEntity(Trail.Blade(hero, "Hand.R", hilt: new Vector3(0, 0.1f, 0), bl
 
 Objects with a `CameraOccluder` dither out when they come between a camera rig and its target, or are cut away while the target is inside an `OccluderVolume`. [Cameras](cameras.md#occluders-fade-and-cutaway) covers the setup. The renderer side:
 
-- The built-in lit shader has a `uniform float occluderFade` (the fraction of pixels dropped, 0 for none) and discards with the same 4×4 ordered dither as the LOD crossfade. There's no transparency pass and no sorting, and depth stays correct.
+- The built-in lit shader has a `uniform float occluderFade` (the fraction of pixels dropped, 0 for none) and discards with a dither (interleaved gradient noise, sampled apart from the LOD crossfade's so the two don't line up). There's no transparency pass and no sorting, and depth stays correct.
 - Instanced mesh renderers: a faded renderer carries its fade in its batch key, so it draws in its own batch with the uniform set. The others keep batching.
 - LOD renderers: the fade folds into the per-instance crossfade code, so they keep their single instanced draw.
-- Model renderers (not skinned) set the uniform per mesh. Skinned models, terrains, impostor-only scatter instances and custom surface shaders that don't declare `occluderFade` draw unfaded.
+- Model renderers (not skinned) set the uniform per mesh. Fades show only in the cameras whose focus caused them (see [Cameras](cameras.md#occluders-fade-and-cutaway)). Scatter instances fade with `ScatterPrototype.FadeAsOccluder`, through the crossfade code. Skinned models, terrains and custom surface shaders that don't declare `occluderFade` draw unfaded.
 - Shadow passes ignore the fade (unless `CastShadowsWhenHidden` is off and the object is fully hidden).
 
 ## What's not there yet

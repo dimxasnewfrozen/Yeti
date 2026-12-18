@@ -15,9 +15,11 @@ namespace Yeti.Graphics;
 /// <remarks>
 /// <para><b>Baking.</b> The first time a group needs its impostor, its most detailed level is rendered off-screen from
 /// <see cref="Views"/> directions around +Y (orthographic, framing its bounding sphere) into two atlases: albedo with
-/// coverage, and model-space normals. Baked atlases are cached per source (model, or mesh and material) for the
-/// session and shared by every group using that source. <see cref="Clear"/> frees them (after a model hot-reloads, or
-/// to apply new settings).</para>
+/// coverage, and model-space normals. Baked atlases are cached per source (model, or mesh and material) and shared by
+/// every group using that source. A source's atlas is baked again when its model, mesh or texture reloads (its asset
+/// revision changes), and freed when that asset is unloaded; a bake that failed is tried again after a reload.
+/// <see cref="Clear"/> frees them all (to apply new settings). At most <see cref="MaxBakesPerFrame"/> atlases are baked
+/// per frame; until a group's atlas is ready, it draws its last mesh level where the impostor would be.</para>
 /// <para><b>Drawing.</b> Instanced, one quad per object turned about world up to face the camera, the two nearest views
 /// blended, alpha-tested at <see cref="AlphaCutoff"/>, lit with the baked normals by the same lights and shadows as
 /// meshes, and fogged. Shadows: a billboard facing the light (<see cref="ImpostorShadows"/>).</para>
@@ -28,7 +30,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 public sealed class Impostors
 {
-    private int _views = 8, _resolution = 256;
+    private int _views = 8, _resolution = 256, _maxBakes = 2;
     private float _cutoff = 0.5f;
 
     /// <summary>How many views around the up axis each impostor bakes, 3..32. Default 8. Applies to impostors baked afterwards.</summary>
@@ -62,6 +64,23 @@ public sealed class Impostors
     {
         get => _cutoff;
         set => _cutoff = Math.Clamp(float.IsFinite(value) ? value : 0.5f, 0.01f, 1f);
+    }
+
+    /// <summary>
+    /// The most impostor atlases baked in one frame, 1..64. Default 2: a scene with many impostor sources spreads the
+    /// bakes over its first frames instead of stalling one (each bake renders its source <see cref="Views"/> × 2
+    /// times); groups waiting for theirs draw their last mesh level meanwhile.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Outside 1..64.</exception>
+    public int MaxBakesPerFrame
+    {
+        get => _maxBakes;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 64);
+            _maxBakes = value;
+        }
     }
 
     /// <summary>How many impostors are baked.</summary>
@@ -162,9 +181,20 @@ internal static class ImpostorMath
 }
 
 /// <summary>Bakes, caches and draws impostors (main thread; the GPU work only outside camera passes, for baking).</summary>
-internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting lighting, Models models, Meshes meshes, Textures textures, ILogger log)
+internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting lighting, Models models, Meshes meshes, Textures textures, ILogger log,
+    Assets.AssetServer? assets = null)
 {
-    private readonly Dictionary<ImpostorSource, ImpostorAtlas?> _atlases = [];
+    /// <summary>A source's bake: its atlas (null if baking failed), and the asset revisions it was baked from.</summary>
+    private sealed class Entry
+    {
+        public ImpostorAtlas? Atlas;
+        public long Revision;
+    }
+
+    private readonly Dictionary<ImpostorSource, Entry> _atlases = [];
+    private ImpostorSource[] _stale = new ImpostorSource[8];
+    private long _frame = -1;
+    private int _bakesThisFrame;
     private int _state; // 0 not loaded, 1 ready, -1 failed
     private RlShader _lit, _depth, _bake;
     private int _depthInstancing, _depthCutoff, _depthCenter, _depthRadius, _depthViews, _depthGrid;
@@ -179,8 +209,8 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         get
         {
             var n = 0;
-            foreach (var a in _atlases.Values)
-                if (a != null) n++;
+            foreach (var e in _atlases.Values)
+                if (e.Atlas != null) n++;
             return n;
         }
     }
@@ -230,23 +260,98 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
     }
 
     /// <summary>
-    /// The baked impostor of <paramref name="source"/>, baking it now if needed (call outside camera passes: during
-    /// gather). Null while its geometry isn't loaded or if baking failed.
+    /// Starts frame <paramref name="frame"/> (each gathering kind calls it; only the first call a frame counts): resets the
+    /// bake budget and frees the atlases of sources whose asset was unloaded.
+    /// </summary>
+    public void BeginFrame(long frame)
+    {
+        if (frame == _frame) return;
+        _frame = frame;
+        _bakesThisFrame = 0;
+        if (_atlases.Count == 0) return;
+        var stale = 0;
+        foreach (var (source, _) in _atlases)
+        {
+            if (Loaded(source)) continue;
+            if (stale == _stale.Length) Array.Resize(ref _stale, stale * 2);
+            _stale[stale++] = source;
+        }
+        for (var i = 0; i < stale; i++) Evict(_stale[i]);
+    }
+
+    /// <summary>Bakes this frame so far (tests).</summary>
+    internal int BakesThisFrame => _bakesThisFrame;
+
+    /// <summary>Tests: bake, loaded and revision without a GL context or loaded assets.</summary>
+    internal sealed class TestHooks
+    {
+        public Func<ImpostorSource, ImpostorAtlas?> Bake = _ => new ImpostorAtlas();
+        public Func<ImpostorSource, bool> Loaded = _ => true;
+        public Func<ImpostorSource, long> Revision = _ => 0;
+    }
+
+    /// <summary>Set by tests: replaces the GPU bake and the asset lookups.</summary>
+    internal TestHooks? Hooks { get; set; }
+
+    /// <summary>
+    /// The baked impostor of <paramref name="source"/>, baking it now if needed and the frame's budget
+    /// (<see cref="Impostors.MaxBakesPerFrame"/>) allows (call outside camera passes: during gather). Null while its
+    /// geometry isn't loaded, while it waits for the budget, or if baking failed (tried again once the source's assets
+    /// change). A source whose model, mesh or texture reloaded is baked again.
     /// </summary>
     public ImpostorAtlas? Request(in ImpostorSource source)
     {
-        if (_atlases.TryGetValue(source, out var atlas)) return atlas;
-        if (!Ready) return null;
-        atlas = Bake(source);
-        if (atlas != null) _atlases[source] = atlas; // not loaded yet: try again next frame
+        var revision = Revision(source);
+        if (_atlases.TryGetValue(source, out var entry))
+        {
+            if (entry.Revision == revision) return entry.Atlas;
+            // Reloaded since the bake (or the failed try): bake again when the budget allows; the old atlas meanwhile.
+            if (!CanBake()) return entry.Atlas;
+            Evict(source);
+        }
+        if (!CanBake() || (Hooks == null && !Ready)) return null;
+        ImpostorAtlas? atlas;
+        bool failed;
+        if (Hooks != null)
+        {
+            atlas = Hooks.Bake(source);
+            failed = atlas == null;
+        }
+        else atlas = Bake(source, out failed);
+        if (atlas == null && !failed) return null; // not loaded yet: try again next frame (no budget used)
+        _bakesThisFrame++;
+        _atlases[source] = new Entry { Atlas = atlas, Revision = revision };
         return atlas;
     }
 
-    /// <summary>The baked impostor of <paramref name="source"/>, if baked; never bakes (safe inside a pass).</summary>
-    public ImpostorAtlas? Peek(in ImpostorSource source) => _atlases.TryGetValue(source, out var atlas) ? atlas : null;
+    private bool CanBake() => _bakesThisFrame < settings.MaxBakesPerFrame;
 
-    private ImpostorAtlas? Bake(in ImpostorSource source)
+    /// <summary>The baked impostor of <paramref name="source"/>, if baked; never bakes (safe inside a pass).</summary>
+    public ImpostorAtlas? Peek(in ImpostorSource source) => _atlases.TryGetValue(source, out var entry) ? entry.Atlas : null;
+
+    /// <summary>The revisions of a source's assets folded into one value: it changes when any of them reloads.</summary>
+    private long Revision(in ImpostorSource source)
     {
+        if (Hooks != null) return Hooks.Revision(source);
+        if (assets == null) return 0;
+        long r = source.Model > 0 ? assets.GetRevision(source.Model) : assets.GetRevision(source.Mesh);
+        if (source.Texture > 0) r = r * 1_000_003 + assets.GetRevision(source.Texture);
+        return r;
+    }
+
+    /// <summary>Whether a source's geometry is still loaded.</summary>
+    private bool Loaded(in ImpostorSource source) =>
+        Hooks != null ? Hooks.Loaded(source) : source.Model > 0 ? models.TryGet(source.Model, out _) : meshes.TryGet(source.Mesh, out _, out _);
+
+    private void Evict(in ImpostorSource source)
+    {
+        if (!_atlases.Remove(source, out var entry)) return;
+        if (entry.Atlas != null) Free(entry.Atlas);
+    }
+
+    private ImpostorAtlas? Bake(in ImpostorSource source, out bool failed)
+    {
+        failed = false;
         BoundingSphere bounds;
         ModelAsset? model = null;
         Raylib_cs.Mesh mesh = default;
@@ -280,7 +385,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         {
             Free(atlas);
             log.LogWarning("Could not create an impostor atlas of {Width}x{Height}.", resolution * columns, resolution * rows);
-            _atlases[source] = null;
+            failed = true;
             return null;
         }
         for (var pass = 0; pass < 2; pass++)
@@ -401,8 +506,8 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
 
     public void Clear()
     {
-        foreach (var atlas in _atlases.Values)
-            if (atlas != null) Free(atlas);
+        foreach (var entry in _atlases.Values)
+            if (entry.Atlas != null) Free(entry.Atlas);
         _atlases.Clear();
     }
 

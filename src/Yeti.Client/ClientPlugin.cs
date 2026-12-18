@@ -59,7 +59,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // M18: level of detail, billboard impostors and scatter (dense instances).
         app.Resources.Insert(new Lods());
         var impostors = app.Resources.Insert(new Impostors());
-        impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>());
+        impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
         var post = new PostProcessor(shaders, textures, app.Time);
         var shaderLog = app.CreateLogger<Shaders>();
@@ -168,6 +168,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
             impostors.Renderer?.Unload(); // M18
+            GlSamplers.Unload(); // terrain and sky sampler objects
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();
             targets.UnloadAll();

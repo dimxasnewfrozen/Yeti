@@ -138,7 +138,6 @@ gives you shiny bolts.
 - Characters can't stay inside linked prefab instances: a character controller must be a root entity, and linked
   content sits under its link. `WorldSetupSystem` takes them out at load (game code).
 - Linked prefabs have no per-instance values, so each enemy finds its patrol route from where it was placed.
-- Scatter instances can't fade as occluders, so `NearTreesSystem` swaps the firs near the player for entities.
 - `DialogueRunner.Events` lasts until the next frame's `First`: code that advances a conversation must run before the
   systems that read its events (the smoke flow clicks the box at `Default - 40`).
 - The robot is scaled 0.5, and hitbox, hurtbox, perception and interaction offsets are in the scaled entity space.

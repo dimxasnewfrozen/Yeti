@@ -108,15 +108,17 @@ public class LodImpostorScatterTests
             var a = choice.PrimaryCode;
             var b = choice.NextCode;
             var kept = 0;
-            for (var k = 0; k < 16; k++)
-            {
-                var t = (k + 0.5f) / 16f; // the 4x4 Bayer thresholds lit.frag uses
-                var first = LodMath.Keeps(a, t);
-                var second = LodMath.Keeps(b, t);
-                Assert.True(first ^ second, $"fade {fade}, threshold {t}");
-                kept += second ? 1 : 0;
-            }
-            Assert.Equal(fade * 16, kept, 1.01); // the next level takes about the fade's share
+            const int side = 64;
+            for (var y = 0; y < side; y++)
+                for (var x = 0; x < side; x++)
+                {
+                    var t = LodMath.Dither(x + 0.5f, y + 0.5f); // lit.frag's threshold for this pixel (gl_FragCoord is the pixel centre)
+                    var first = LodMath.Keeps(a, t);
+                    var second = LodMath.Keeps(b, t);
+                    Assert.True(first ^ second, $"fade {fade}, threshold {t}");
+                    kept += second ? 1 : 0;
+                }
+            Assert.Equal(fade, kept / (float)(side * side), 0.02); // the next level takes the fade's share, evenly spread
         }
         Assert.Equal(127, new LodChoice { Fade = 0 }.PrimaryCode); // not fading: keep all
     }

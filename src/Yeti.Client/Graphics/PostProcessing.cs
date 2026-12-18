@@ -561,7 +561,14 @@ public struct Ssao
     /// <summary>The depth-aware blur that removes the noise pattern. On by default.</summary>
     public bool Blur;
 
-    /// <summary>Creates disabled SSAO with the defaults: radius 0.5 m, intensity 1, 16 samples, bias 0.025, half resolution, blurred.</summary>
+    /// <summary>
+    /// How strongly a depth difference stops the <see cref="Blur"/>, relative to the pixel's depth: higher keeps the
+    /// occlusion sharper at silhouettes (less halo onto the background), lower (say 5) smooths more across them. Values
+    /// ≤ 0 or not finite use the default, 40, so a <c>default</c> struct still blurs sensibly.
+    /// </summary>
+    public float BlurSharpness;
+
+    /// <summary>Creates disabled SSAO with the defaults: radius 0.5 m, intensity 1, 16 samples, bias 0.025, half resolution, blurred with sharpness 40.</summary>
     public Ssao()
     {
         Radius = 0.5f;
@@ -570,7 +577,11 @@ public struct Ssao
         Bias = 0.025f;
         HalfResolution = true;
         Blur = true;
+        BlurSharpness = DefaultBlurSharpness;
     }
+
+    /// <summary>The default <see cref="BlurSharpness"/>.</summary>
+    public const float DefaultBlurSharpness = 40f;
 }
 
 /// <summary>
@@ -990,7 +1001,7 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         if (!ssao.Blur) return b.AoA.Texture;
 
         Raylib.BeginShaderMode(_ssaoBlur);
-        var sharpness = 40f;
+        var sharpness = float.IsFinite(ssao.BlurSharpness) && ssao.BlurSharpness > 0f ? ssao.BlurSharpness : Ssao.DefaultBlurSharpness;
         Raylib.SetShaderValueMatrix(_ssaoBlur, _locBlurInvProjection, Matrix4x4.Transpose(inverse));
         Raylib.SetShaderValue(_ssaoBlur, _locBlurViewRect, &viewRect, ShaderUniformDataType.Vec4);
         Raylib.SetShaderValue(_ssaoBlur, _locBlurSharpness, &sharpness, ShaderUniformDataType.Float);

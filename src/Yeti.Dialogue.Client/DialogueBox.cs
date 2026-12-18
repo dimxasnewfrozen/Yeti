@@ -304,7 +304,10 @@ public sealed class DialogueBox
         var count = VisibleCharacters;
         if (count == _shown) return;
         _shown = count;
-        TextLabel.Get<UiText>().Text = count >= _total ? _full : DialogueText.Reveal(_full, count);
+        // The whole line stays in the label, laid out once; the reveal only limits what draws (no string per character).
+        ref var text = ref TextLabel.Get<UiText>();
+        text.Text = _full;
+        text.MaxVisibleCharacters = count >= _total ? null : count;
     }
 
     private void EnsureEntities()

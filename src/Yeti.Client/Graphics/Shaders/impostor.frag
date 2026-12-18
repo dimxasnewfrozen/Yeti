@@ -20,11 +20,10 @@ uniform float alphaCutoff;
 
 out vec4 finalColor;
 
-float yetiBayer(vec2 p)
+// Dither threshold in [0, 1) for this pixel: interleaved gradient noise, the same as lit.frag's (LodMath.Dither).
+float yetiDither(vec2 p)
 {
-    const float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    ivec2 i = ivec2(mod(p, 4.0));
-    return (m[i.x + i.y * 4] + 0.5) / 16.0;
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
 bool yetiFadeDiscard(float code)
@@ -32,7 +31,7 @@ bool yetiFadeDiscard(float code)
     float a = floor(code * 255.0 + 0.5);
     bool mirror = a >= 128.0;
     float keep = (mirror ? a - 128.0 : a) / 127.0;
-    float t = yetiBayer(gl_FragCoord.xy);
+    float t = yetiDither(gl_FragCoord.xy);
     return (mirror ? 1.0 - t : t) > keep;
 }
 
