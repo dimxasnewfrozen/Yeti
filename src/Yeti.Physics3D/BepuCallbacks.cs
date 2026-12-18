@@ -125,7 +125,9 @@ internal struct NarrowPhaseCallbacks(BepuState state) : INarrowPhaseCallbacks
             return false;
         // Bounce comes from the contact spring pushing out of penetration; speculative contacts would prevent the
         // penetration, so bouncy pairs only get contacts once they actually touch.
-        if (ia.Restitution > 0f || ib.Restitution > 0f)
+        // The pair's combined restitution decides, as in ConfigureContactManifold: a bouncy collider on a pair that
+        // combines to 0 must not lose its speculative contacts (it would sink in and pop out).
+        if (BepuState.Combine(state.RestitutionCombine, ia.Restitution, ib.Restitution) > 0f)
             speculativeMargin = 0f;
         return true;
     }

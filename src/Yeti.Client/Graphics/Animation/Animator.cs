@@ -345,7 +345,7 @@ public sealed class Animators
                 index = -1;
             }
             var fade = instance.PendingFade ?? animator.CrossFade;
-            if (ReferenceEquals(clips, instance.Clips) && instance.ClipIndex >= 0 && index >= 0 && index != instance.ClipIndex && fade > 0)
+            if (AnimatorTiming.StartsCrossFade(ReferenceEquals(clips, instance.Clips), instance.ClipIndex, index, fade))
             {
                 instance.PreviousIndex = instance.ClipIndex;
                 instance.PreviousTime = float.IsNaN(instance.LastFrame) ? 0f : instance.LastFrame / AnimationClipsAsset.FramesPerSecond;
@@ -366,37 +366,15 @@ public sealed class Animators
 
         // Advance.
         var duration = clips.Duration(current);
-        if (animator.Playing && dt != 0)
-        {
-            animator.Time += dt * animator.Speed;
-            if (animator.Loop && duration > 0)
-            {
-                animator.Time %= duration;
-                if (animator.Time < 0) animator.Time += duration;
-            }
-            else if (animator.Time >= duration || animator.Time <= 0 && animator.Speed < 0)
-            {
-                animator.Time = Math.Clamp(animator.Time, 0f, duration);
-                animator.Playing = false;
-                animator.Finished = true;
-            }
-        }
-        var frame = Math.Clamp(animator.Time, 0f, duration) * AnimationClipsAsset.FramesPerSecond;
+        var frame = AnimatorTiming.Advance(ref animator, duration, dt) * AnimationClipsAsset.FramesPerSecond;
 
         var previous = instance.PreviousIndex;
         var blend = 1f;
         var previousFrame = 0f;
         if (previous >= 0 && previous < clips.Count)
         {
-            instance.FadeElapsed += MathF.Abs(dt);
-            blend = instance.FadeDuration > 0 ? Math.Clamp(instance.FadeElapsed / instance.FadeDuration, 0f, 1f) : 1f;
-            var previousDuration = clips.Duration(previous);
-            instance.PreviousTime += dt * animator.Speed;
-            if (previousDuration > 0)
-            {
-                instance.PreviousTime %= previousDuration;
-                if (instance.PreviousTime < 0) instance.PreviousTime += previousDuration;
-            }
+            blend = AnimatorTiming.AdvanceCrossFade(ref instance.FadeElapsed, instance.FadeDuration, ref instance.PreviousTime,
+                clips.Duration(previous), dt, animator.Speed);
             previousFrame = instance.PreviousTime * AnimationClipsAsset.FramesPerSecond;
             if (blend >= 1f) instance.PreviousIndex = previous = -1;
         }
