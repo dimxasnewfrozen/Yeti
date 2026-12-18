@@ -20,6 +20,19 @@ dotnet run --project YetiGame.Client -- --connect localhost   # once per player
 In the Yeti editor, **Game > Run Server + Clients** does both (choose the number of clients and the port).
 In the editor itself the scene runs offline: Play moves the ball with `YetiGamePlugin`, without a network.
 
+## Publish
+```sh
+publish.cmd                                       # Windows (Linux, macOS: bash publish.sh)
+publish.cmd --rid win-x64 --version 1.0.0 --pack-assets --zip
+```
+Writes `dist/YetiGame-<version>-<rid>/` (a self-contained client, no .NET install needed) for `win-x64` and
+`linux-x64`, and `dist/YetiGame.Server-<version>-<rid>/` (a Linux one has a `Dockerfile`). Flags: `--rid`
+(also `osx-arm64`: offered, but untested and unsigned), `--version`, `--pack-assets` (one `assets.yetipak` instead of loose files), `--no-server`,
+`--no-client`, `--zip`, `--docker`, `--output`, `--prop Name=value`. In the Yeti editor: **Game > Publish...**. The
+`Yeti.Build` package does the work; every setting is in
+[docs/PUBLISHING.md](https://github.com/dimxasnewfrozen/Yeti/blob/main/docs/PUBLISHING.md).
+
 ## Engine packages
-`Directory.Build.props` sets the Yeti package version (`YetiVersion`). To work against a Yeti checkout instead, set
-`YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference.
+`Directory.Build.props` sets the Yeti package version (`YetiVersion`, also used for `Yeti.Build`). To work against a
+Yeti checkout instead, set `YetiSource` to its `src` folder; every `<YetiReference>` then becomes a project reference,
+and `Yeti.Build` is imported from that `src` folder.

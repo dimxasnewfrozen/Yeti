@@ -10,7 +10,7 @@ namespace Yeti.EditorApp;
 /// <summary>
 /// The editor app around <see cref="EditorPlugin"/> in project mode: the File and Game menus (an ImGui layer drawn
 /// before the editor's toolbar, which appends to the same menu bar), the Output panel, Rebuild &amp; Reload, Build &amp;
-/// Run, Run Server + Clients, and the window title.
+/// Run, Run Server + Clients, Publish (ProjectHost.Publish.cs), and the window title.
 /// </summary>
 internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 {
@@ -27,7 +27,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     private readonly Window _window;
     private readonly ProcessTracker _processes;
     private readonly RecentProjects _recent = RecentProjects.Load();
-    private readonly FileSystemWatcher? _watcher;
+    private readonly List<FileSystemWatcher> _watchers = [];
+    private readonly string? _editorDll;
     private EditorContext? _context;
 
     private Task<int>? _reloadBuild;
@@ -47,8 +48,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     private int _smokeStage;
     private double _smokeDeadline;
 
-    public ProjectHost(App app, YetiProject project, EditorOptions options, OutputLog log, SessionState? session, Assembly game, string gameDll)
+    public ProjectHost(App app, YetiProject project, EditorOptions options, OutputLog log, SessionState? session, Assembly game, string gameDll, string? editorDll)
     {
+        _editorDll = editorDll;
         _app = app;
         _project = project;
         _options = options;
@@ -68,7 +70,11 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         if (project.ClientProjectPath != null)
             extensions.AddToolbarButton("Run", _ => BuildAndRun(), "Build & Run: build the game's client and start it in its own window.");
         if (project.ClientProjectPath != null && project.ServerProjectPath != null)
-            extensions.AddToolbarButton("Server+Clients", _ => _openRunDialog = true, "Start the headless server and N clients connected to it on this machine.");
+            extensions.AddToolbarButton("Server+Clients", _ =>
+            {
+                if (Publishing) _context?.SetStatus("A publish is running: wait for it, or Cancel Publish.");
+                else _openRunDialog = true;
+            }, "Start the headless server and N clients connected to it on this machine.");
 
         var layers = app.Resources.Get<ImGuiLayers>();
         // Registered after EditorPlugin's startup callback, so the editor UI exists by now.
@@ -79,25 +85,29 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         });
         app.OnShutdown(_ =>
         {
+            CancelPublish();
             _processes.StopAll();
             // A clean exit (not a reload, which just wrote a new session): the reload session's unsaved changes were
             // dealt with (saved, discarded, or restored and carried on), so don't offer them on the next open.
             if (!_relaunchingForReload) ConsumeSession();
         });
 
-        try
+        foreach (var watched in project.EditorPluginsProjectPath is { } editorProject ? [project.GameplayProjectPath, editorProject] : new[] { project.GameplayProjectPath })
         {
-            var dir = Path.GetDirectoryName(project.GameplayProjectPath)!;
-            _watcher = new FileSystemWatcher(dir, "*.cs") { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName };
-            _watcher.Changed += OnSourceChanged;
-            _watcher.Created += OnSourceChanged;
-            _watcher.Renamed += OnSourceChanged;
-            _watcher.Deleted += OnSourceChanged;
-            _watcher.EnableRaisingEvents = true;
-        }
-        catch (Exception e)
-        {
-            log.Add($"Not watching the game code for changes: {e.Message}", OutputKind.Warning);
+            try
+            {
+                var watcher = new FileSystemWatcher(Path.GetDirectoryName(watched)!, "*.cs") { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName };
+                watcher.Changed += OnSourceChanged;
+                watcher.Created += OnSourceChanged;
+                watcher.Renamed += OnSourceChanged;
+                watcher.Deleted += OnSourceChanged;
+                watcher.EnableRaisingEvents = true;
+                _watchers.Add(watcher);
+            }
+            catch (Exception e)
+            {
+                log.Add($"Not watching {Path.GetFileName(watched)} for changes: {e.Message}", OutputKind.Warning);
+            }
         }
     }
 
@@ -111,7 +121,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     public void Dispose()
     {
-        _watcher?.Dispose();
+        foreach (var watcher in _watchers) watcher.Dispose();
         _processes.Dispose();
     }
 
@@ -211,10 +221,11 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             }
         }
 
-        if (!io.WantTextInput && io.KeyCtrl && !io.KeyShift && !io.KeyAlt)
+        if (!io.WantTextInput && _state.Ui is { } ui)
         {
-            if (ImGui.IsKeyPressed(ImGuiKey.R, false)) StartReload();
-            if (ImGui.IsKeyPressed(ImGuiKey.S, false)) SaveScene();
+            var keys = _state.Config.Keys; // EditorConfig.Keys: SaveScene (Ctrl+S) and RebuildAndReload (Ctrl+R)
+            if (ui.ShortcutPressed(keys.RebuildAndReload)) StartReload();
+            if (ui.ShortcutPressed(keys.SaveScene)) SaveScene();
         }
 
         if (_state.EditMode && ImGui.BeginMainMenuBar())
@@ -224,6 +235,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             ImGui.EndMainMenuBar();
         }
         DrawRunDialog();
+        DrawPublishDialog();
         DrawRestorePrompt();
         Smoke();
     }
@@ -279,23 +291,31 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
             ImGui.EndMenu();
         }
         ImGui.Separator();
-        if (ImGui.MenuItem(_state.IsDirty ? "Save Scene *" : "Save Scene", "Ctrl+S")) SaveScene();
+        var editing = !_state.IsPlaying;
+        if (ImGui.MenuItem("New Scene...", "", false, editing)) _state.Ui?.RequestSceneFileDialog(SceneFileDialog.NewScene);
+        if (ImGui.MenuItem(_state.IsDirty ? "Save Scene *" : "Save Scene", _state.Config.Keys.SaveScene.ToString(), false, editing)) SaveScene();
+        if (ImGui.MenuItem("Save Scene As...", "", false, editing)) _state.Ui?.RequestSceneFileDialog(SceneFileDialog.SaveSceneAs);
+        ImGui.Separator();
         if (ImGui.MenuItem("Open Project Folder")) ShellOpen(_project.Directory);
         ImGui.Separator();
-        if (ImGui.MenuItem("Exit")) _state.ConfirmUnsaved("exit", _app.RequestExit);
+        if (ImGui.MenuItem("Exit")) ConfirmPublishCancel("exit", () => _state.ConfirmUnsaved("exit", _app.RequestExit));
         ImGui.EndMenu();
     }
 
     private void DrawGameMenu()
     {
         if (!ImGui.BeginMenu("Game")) return;
-        if (ImGui.MenuItem("Rebuild && Reload", "Ctrl+R", false, _reloadBuild == null)) StartReload();
+        var publishing = Publishing;
+        if (ImGui.MenuItem("Rebuild && Reload", _state.Config.Keys.RebuildAndReload.ToString(), false, _reloadBuild == null && !publishing)) StartReload();
         ImGui.Separator();
-        if (ImGui.MenuItem("Build && Run", "", false, _project.ClientProjectPath != null && !_runBusy)) BuildAndRun();
-        if (ImGui.MenuItem("Run Server + Clients...", "", false, _project.ServerProjectPath != null && _project.ClientProjectPath != null && !_runBusy))
+        if (ImGui.MenuItem("Build && Run", "", false, _project.ClientProjectPath != null && !_runBusy && !publishing)) BuildAndRun();
+        if (ImGui.MenuItem("Run Server + Clients...", "", false, _project.ServerProjectPath != null && _project.ClientProjectPath != null && !_runBusy && !publishing))
             _openRunDialog = true;
+        if (publishing && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip("A publish is running: wait for it, or Cancel Publish.");
         var running = _processes.RunningCount;
         if (ImGui.MenuItem(running > 0 ? $"Stop Running Games ({running})" : "Stop Running Games", "", false, running > 0)) _processes.StopAll();
+        ImGui.Separator();
+        DrawPublishMenuItems();
         ImGui.EndMenu();
     }
 
@@ -341,12 +361,12 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     }
 
     /// <summary>Leaves this project for the hub (no args) or another project (<c>--open path</c>), asking about unsaved changes first.</summary>
-    private void SwitchTo(string[] args, string what) => _state.ConfirmUnsaved(what, () =>
+    private void SwitchTo(string[] args, string what) => ConfirmPublishCancel(what, () => _state.ConfirmUnsaved(what, () =>
     {
         _processes.StopAll();
         Supervisor.RequestRelaunch(args);
         _app.RequestExit();
-    });
+    }));
 
     // ------------------------------------------------------------------ reload
 
@@ -358,6 +378,12 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
     private void StartReload()
     {
         if (_reloadBuild != null) return;
+        if (Publishing)
+        {
+            // Rebuild & Reload is off in the menu while publishing; the shortcut and the toolbar button ask instead.
+            ConfirmPublishCancel("reload the game code", StartReload);
+            return;
+        }
         _state.ConfirmUnsaved("reload the game code (Don't Save carries the changes over, still unsaved)", BeginReloadBuild);
     }
 
@@ -367,8 +393,8 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         _reloadStarted = DateTime.UtcNow.Ticks;
         _log.ResetErrorCount();
         _context?.SetStatus("Building...");
-        _log.Add($"Rebuilding {Path.GetFileName(_project.GameplayProject)}...");
-        _reloadBuild = Dotnet.BuildAsync(_project.GameplayProjectPath, _log);
+        _log.Add($"Rebuilding {Path.GetFileName(_project.BuildProjectPath)}...");
+        _reloadBuild = Dotnet.BuildAsync(_project.BuildProjectPath, _log); // the editor plugins' project builds the gameplay one too
     }
 
     /// <summary>
@@ -404,6 +430,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
         _relaunchingForReload = true;
         _processes.StopAll();
         var args = new List<string> { "--project", _project.FilePath, "--game-dll", _gameDll, "--restore" };
+        if (_editorDll != null) args.AddRange(["--editor-dll", _editorDll]);
         if (_options.Smoke is { } s) args.AddRange(["--smoke", s.ToString(CultureInfo.InvariantCulture)]);
         if (_pendingSmokeSession != null) args.Add("--smoke-reload-check");
         if (_smokeAuthoringReload) args.Add("--smoke-authoring-reload");
@@ -417,6 +444,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     private void BuildAndRun()
     {
+        if (Publishing) { _context?.SetStatus("A publish is running: wait for it, or Cancel Publish."); return; }
         if (_runBusy || _project.ClientProjectPath is not { } client) return;
         _runBusy = true;
         var generation = _processes.Generation; // Stop Running Games (or a reload) while building cancels the start
@@ -435,6 +463,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
 
     private void RunServerAndClients(int clients, int port, string[] clientArgs)
     {
+        if (Publishing) { _context?.SetStatus("A publish is running: wait for it, or Cancel Publish."); return; }
         if (_runBusy || _project.ClientProjectPath is not { } client || _project.ServerProjectPath is not { } server) return;
         _runBusy = true;
         var p = port.ToString(CultureInfo.InvariantCulture);
@@ -520,6 +549,7 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 }
                 else if (_options.SmokeReload) SmokeReloadEdit();
                 else if (_options.SmokeAuthoring) _smokeStage = 10;
+                else if (_options.SmokePublish is { } publishRid) SmokePublishStart(publishRid);
                 else if (_options.SmokeMultiplayer > 0)
                 {
                     RunServerAndClients(_options.SmokeMultiplayer, 7777, ["--smoke", "8"]);
@@ -541,6 +571,9 @@ internal sealed partial class ProjectHost : IImGuiLayer, IDisposable
                 break;
             case 4 when t > _smokeDeadline || _processes.RunningCount == 1: // only the server left: the clients finished
                 SmokeDone(true, $"server + {_options.SmokeMultiplayer} clients connected");
+                break;
+            case 6:
+                SmokePublishDialog();
                 break;
             case 10:
                 SmokeAuthoringStep();

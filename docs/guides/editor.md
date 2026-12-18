@@ -1,0 +1,227 @@
+# The editor
+
+Yeti's editor comes in two forms that share the same panels and tools:
+
+- **YetiEditor** (`src/Yeti.EditorApp`): the standalone app with a project hub, Rebuild & Reload, Run, and Run Server + Clients. This is where you'll spend most of your time.
+- **The in-game editor**: `EditorPlugin` inside your game's client, in Debug builds. Press **F2** to switch between playing and editing, or start with `--editor`. Handy for poking at a running game.
+
+Both edit the same runtime: the editor runs your real game code, not a separate editor-only version of it.
+
+[Getting started](getting-started.md) has a tour of the panels. This page is the reference.
+
+## Shortcuts
+
+All of these are settings in `EditorConfig.Keys` (and `EditorConfig.Tiles` for the tile tools), so a game can change them. YetiEditor uses the same defaults.
+
+| Keys | Does |
+|---|---|
+| **F2** | In-game editor only: switch between the game and the editor |
+| **F1** | Stats overlay (`DebugOverlayConfig.ToggleKey`) |
+| **W / E / R** | Move / rotate / scale gizmo |
+| **F** | Frame the selection |
+| Ctrl while dragging | Snap to the grid |
+| Click, Ctrl/Shift+click, drag a box | Select, add to the selection, box select |
+| **Ctrl+Z**, **Ctrl+Y** or **Ctrl+Shift+Z** | Undo, redo |
+| **Ctrl+D**, **Delete** | Duplicate, delete the selection |
+| **Ctrl+C / Ctrl+X / Ctrl+V** | Copy, cut, paste (as scene JSON, through the system clipboard) |
+| **Ctrl+Shift+V** | Paste at the cursor |
+| **Ctrl+= / Ctrl+- / Ctrl+0** | Editor UI zoom in / out / reset (saved between sessions) |
+| **Ctrl+S** | Save the scene (`EditorKeys.SaveScene`) |
+| **Ctrl+R** | YetiEditor only: Rebuild & Reload (`EditorKeys.RebuildAndReload`) |
+| **B / E / U / G / I** | Tile tools: paint, erase, rectangle, fill, pick (while the Tile Map panel is active) |
+| **Esc** | Tile tools: back to Select |
+
+**The view:** middle- or right-drag pans; the wheel zooms. In 3D, right-drag orbits and middle-drag pans. Game input is turned off while you're editing.
+
+**The hierarchy:** drag to reparent (keeps the world position; hold Alt to keep the local transform instead). Right-click for Duplicate, Delete, **Save as Prefab...**, Make Local and Open Source Scene.
+
+**Placing things:** drag a `.scene.json` or `.prefab.json` from Assets into the view. In 3D it lands on the surface under the cursor. In 2D you can also drop a texture to make a sprite. Hold Alt to place an unlinked copy.
+
+## Play and Stop
+
+**Play** snapshots the world in memory and runs the game: your systems, scripts, physics and cameras. **Stop** throws away everything that happened and restores the snapshot. **Pause** and **Step** freeze the game and advance it one fixed step at a time.
+
+Scripts don't run in edit mode, only during Play.
+
+### Keeping changes made during Play
+
+Tuning values while the game runs, then losing them on Stop, is a classic pain. In Yeti you pick what to keep:
+
+- **A component:** right-click its header in the Inspector and choose **Keep component values after Stop**.
+- **A script:** **Keep script values after Stop** in the script section's menu.
+- **A whole entity:** right-click it in the Hierarchy and choose **Keep entity state after Stop**.
+
+The Inspector lists what's kept, and the Stop button reads **Stop (keep)**. When you stop, the editor restores the snapshot and then re-applies the kept values to the same entities (matched by their scene id), as one undoable step. Children and hierarchy changes aren't kept.
+
+## Saving
+
+**Save** (File > Save Scene, the toolbar's Save, or Ctrl+S) writes the open scene: only the entities you placed, not the ones your code made ([Scenes and prefabs](scenes-and-prefabs.md#authored-and-runtime-entities) explains this).
+
+The **File** menu also has:
+
+- **New Scene...** asks for a path inside the asset folder, such as `levels/level3.scene.json`, writes an empty scene there and opens it. If the open scene has unsaved changes, it asks first. It won't overwrite an existing file.
+- **Save Scene As...** saves the open scene under a new path, and you go on editing the new file.
+
+**Save as Prefab...** (right-click an entity in the Hierarchy) writes that entity and its children to a `.prefab.json`, with the entity at the origin, then puts a linked instance of the new prefab where it was: same parent, position, name and id. It's one undo step; undo brings the original entities back and leaves the file. Linked content can't be saved this way (open its source scene instead).
+
+In the in-game editor the File menu is in the toolbar; `EditorConfig.ShowFileMenu = false` hides it.
+
+YetiEditor edits your project's source `assets/` folder directly. The in-game editor works on the copies in `bin/.../assets`, so copy any files you change back to your source folder.
+
+The window title shows `*` while the scene has unsaved changes. Opening another scene, switching projects, exiting and reloading all ask **Save / Don't Save / Cancel** first (`EditorConfig.ConfirmUnsavedChanges`).
+
+## Rebuild & Reload (Ctrl+R)
+
+When you change code in your gameplay project, the editor notices and the **Reload** button lights up. Press it, or Ctrl+R:
+
+1. **Build.** The editor builds your gameplay project (`<Game>.Shared`) while it keeps running. The output goes to the Output panel. If the build fails, the errors stay there (double-click one to open the file) and nothing restarts.
+2. **Save the session.** It stops Play, saves the whole world to `.yeti/session.scene.json`, and saves the open scene's path, the editor camera and the window size to `.yeti/session.json`. It also stops any games it started.
+3. **Restart.** The editor process exits, and the small supervisor process you launched starts a fresh one. The new process loads the engine and your new game DLL first, then restores the world, camera and window.
+
+It takes about four seconds on the 2D template; the Output panel prints the timing of each reload.
+
+**Kept:** the world, including unsaved edits and which entities are authored; the open scene and whether it had unsaved changes; the editor camera; the window size.
+
+**Lost:** undo history, the selection, Play state, the window position, and anything a scene file can't store (for example, handles to assets made in code).
+
+### Why a restart?
+
+The ECS library under Yeti builds its table of component types once per process, when the first world is created. A game DLL loaded later can't add new types to it, and a loaded DLL can never be unloaded. So instead of reloading code inside the running editor, YetiEditor restarts itself quickly and carries the world across ([D-045](../DECISIONS.md)). One consequence: your game and the editor must be built against the same Yeti version.
+
+If a reload never comes back, for example because your new code throws on startup, the supervisor reopens the hub with the error. Your unsaved changes are still in the session file: the next time you open the project, the editor offers to restore them.
+
+## Running the game
+
+- **Run** (or **Game > Build & Run**) builds the client project and starts the game in its own window.
+- **Server+Clients** (or **Game > Run Server + Clients...**) starts a headless server and N clients connected to it. See [Multiplayer](multiplayer.md).
+- **Game > Stop Running Games** stops them. They're also stopped when you reload, switch projects or exit, and even if the editor crashes.
+
+## Publishing
+
+**Game > Publish...** builds a ready-to-ship copy of your game: a self-contained client per platform (`win-x64`, `linux-x64`; `osx-arm64` is offered but untested and unsigned), the headless server with a Dockerfile, optionally one `assets.yetipak` instead of loose asset files, and a zip per folder. It runs the same Yeti.Build target as the project's `publish.cmd` and `publish.sh`, and streams the output into the Output panel. [Publishing](../PUBLISHING.md) has the details.
+
+- **One thing at a time.** Publish waits until a build, run or reload has finished, and Build & Run, Run Server + Clients and Rebuild & Reload are off while a publish runs.
+- **Cancel Publish** (the same menu item while it runs) stops it at once, with every process it started. Reloading, switching projects or exiting during a publish asks first.
+- **Open Publish Folder** opens the last publish that finished. A failed or cancelled one isn't offered: its folders are incomplete.
+- The output folder defaults to `dist/` in the project. It can't contain `;`, `"`, `%`, `$` or `@`, has to be writable, and you get a warning if it's inside the asset folder (the next publish would ship the last one).
+
+## Settings
+
+`EditorConfig` holds every key, colour, the grid, gizmo and camera defaults, and the undo and clipboard limits. Pass it to `EditorPlugin` in your client's Debug build:
+
+```csharp
+#if DEBUG
+app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig
+{
+    ScenePath = "main.scene.json",
+    StartInEditMode = true,
+}));
+#endif
+```
+
+## Extending the editor
+
+Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource ([D-040](../DECISIONS.md)). Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. The editor's own Scene Settings panel is built this way.
+
+Editor code needs `Yeti.Editor`, which is a client-only Debug package. Put it in your client project behind `#if DEBUG`:
+
+```csharp
+#if DEBUG
+using Yeti;
+using Yeti.Editor;
+
+/// <summary>A panel that shows and resets the coin count.</summary>
+sealed class ScorePanel : IEditorPanel
+{
+    public string Title => "Score";
+
+    public void Draw(EditorContext context)
+    {
+        var score = context.App.Resources.Get<Score>();
+        context.Gui.IntField("Coins", ref score.Coins);
+        if (context.Gui.Button("Reset")) score.Coins = 0;
+    }
+}
+#endif
+```
+
+Register it after `EditorPlugin` has been added:
+
+```csharp
+#if DEBUG
+var editor = app.Resources.Get<EditorExtensions>();
+editor.AddPanel(new ScorePanel(), EditorDock.Right);
+editor.AddMenuItem("Tools/Reset score", ctx => ctx.App.Resources.Get<Score>().Coins = 0);
+editor.AddInspector<Health>((EditorContext ctx, Entity e, ref Health h) => ctx.Gui.IntField("HP", ref h.Value));
+#endif
+```
+
+| Extension point | Method |
+|---|---|
+| A dockable window | `AddPanel(IEditorPanel, EditorDock)` |
+| Custom inspector for a component | `AddInspector<T>(ComponentDrawer<T>)` |
+| Custom widget for a field type | `AddFieldDrawer<T>(FieldDrawer<T>)` |
+| A menu item (with an optional shortcut) | `AddMenuItem(path, onClick, EditorShortcut)` |
+| A toolbar button or toggle | `AddToolbarButton(label, onClick, tooltip, isOn)` |
+| Drawing in the viewport | `AddGizmo(IEditorGizmo)`, mapping positions with `context.Viewport` |
+| Code that runs every editor frame | `AddUpdate(Action<EditorContext>)` |
+
+To change a component through undo from your own code, call `context.SetComponent(entity, value)` rather than writing to the entity directly.
+
+### Extensions in YetiEditor
+
+The registration above runs in your client, so it reaches the in-game editor (F2). YetiEditor doesn't run your client; it loads your gameplay project. To give YetiEditor your extensions, put them in an **editor project** and name it in `yeti.project.json`:
+
+1. Make a class library next to the others, for example `MyGame.Editor/MyGame.Editor.csproj`. It references the gameplay project and the editor package, and nothing references it (the client and server never ship it):
+
+   ```xml
+   <Project Sdk="Microsoft.NET.Sdk">
+     <ItemGroup>
+       <ProjectReference Include="../MyGame.Shared/MyGame.Shared.csproj" />
+       <YetiReference Include="Yeti.Editor" />
+     </ItemGroup>
+   </Project>
+   ```
+
+2. Put your panels in it, and a plugin that registers them:
+
+   ```csharp
+   using Yeti;
+   using Yeti.Editor;
+
+   namespace MyGame.Editor;
+
+   public sealed class MyGameEditorPlugin : IPlugin
+   {
+       public void Build(App app) =>
+           app.Resources.Get<EditorExtensions>().AddPanel(new ScorePanel(), EditorDock.Right);
+   }
+
+   sealed class ScorePanel : IEditorPanel
+   {
+       public string Title => "Score";
+
+       public void Draw(EditorContext context)
+       {
+           var score = context.App.Resources.Get<Score>();
+           context.Gui.IntField("Coins", ref score.Coins);
+           if (context.Gui.Button("Reset")) score.Coins = 0;
+       }
+   }
+   ```
+
+3. Add `editorPlugins` to `yeti.project.json`:
+
+   ```json
+   "editorPlugins": {
+     "project": "MyGame.Editor/MyGame.Editor.csproj",
+     "types": ["MyGame.Editor.MyGameEditorPlugin"]
+   }
+   ```
+
+YetiEditor then builds the editor project (which builds the gameplay project too), loads both before the first world, and adds each listed plugin after its own `EditorPlugin`, so `EditorExtensions` is there when they build. Rebuild & Reload picks up changes to either project. A plugin type needs a public parameterless constructor. To use the same extensions in the in-game editor, add the editor project to your client's Debug build and add the plugin after `EditorPlugin` there.
+
+## See also
+
+- `src/Yeti.EditorApp/README.md` in the repository: the hub, the project file, crash handling and the reload model in full detail.
+- API: [EditorExtensions](xref:Yeti.Editor.EditorExtensions), [EditorConfig](xref:Yeti.Editor.EditorConfig), [EditorGui](xref:Yeti.Editor.EditorGui).

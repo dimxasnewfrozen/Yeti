@@ -369,10 +369,10 @@ internal sealed partial class HubLayer : IImGuiLayer
     {
         _status = $"Building {project.Name}...";
         _log.ResetErrorCount();
-        if (await Dotnet.BuildAsync(project.GameplayProjectPath, _log) != 0)
+        if (await Dotnet.BuildAsync(project.BuildProjectPath, _log) != 0)
         {
             _status = "";
-            _error = $"{Path.GetFileName(project.GameplayProject)} doesn't build ({_log.ErrorCount} error(s)); fix it and open again. Double-click an error to open its file.";
+            _error = $"{Path.GetFileName(project.BuildProjectPath)} doesn't build ({_log.ErrorCount} error(s)); fix it and open again. Double-click an error to open its file.";
             return;
         }
         var dll = await Dotnet.TargetPathAsync(project.GameplayProjectPath);
@@ -381,9 +381,19 @@ internal sealed partial class HubLayer : IImGuiLayer
             _error = "Could not find the gameplay project's built assembly.";
             return;
         }
+        string? editorDll = null;
+        if (project.EditorPluginsProjectPath is { } editorProject)
+        {
+            editorDll = await Dotnet.TargetPathAsync(editorProject);
+            if (editorDll == null || !File.Exists(editorDll))
+            {
+                _error = "Could not find the editor plugins project's built assembly.";
+                return;
+            }
+        }
         _status = $"Opening {project.Name}...";
         _opened = project;
-        _relaunch = ["--project", project.FilePath, "--game-dll", dll, .. _options.SmokeArgs()];
+        _relaunch = ["--project", project.FilePath, "--game-dll", dll, .. editorDll != null ? (string[])["--editor-dll", editorDll] : [], .. _options.SmokeArgs()];
     }
 
     private void Start(Task work)

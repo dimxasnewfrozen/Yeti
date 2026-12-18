@@ -9,6 +9,7 @@ Yeti is a 2D and 3D game engine for C# and .NET 10, built on an entity component
 
 The same game code runs in a window or as a **headless dedicated server** on Windows and Linux.
 
+- **Guides:** [docs/guides](docs/guides/index.md). Start with [Getting started](docs/guides/getting-started.md), then [Your first 2D game](docs/guides/first-2d-game.md). Coming from another engine? See [Coming from Unity, Godot or Unreal](docs/guides/coming-from-unity-godot-unreal.md).
 - Architecture: [docs/DESIGN.md](docs/DESIGN.md)
 - Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Decisions: [docs/DECISIONS.md](docs/DECISIONS.md)
@@ -97,4 +98,15 @@ dotnet run --project samples/Bounce.Client -- --connect localhost
 dotnet pack -c Release                                   # -> artifacts/packages/*.nupkg
 ```
 
-This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).
+This needs the .NET 10 SDK or newer. CI builds and tests on Windows and Ubuntu.
+
+## Documentation site
+
+The guides and the API reference (generated from the XML doc comments) build into a static site with [DocFX](https://dotnet.github.io/docfx/), pinned as a local tool in `.config/dotnet-tools.json`. Build it with the script, which restores the tool and runs its net10.0 build (a plain `dotnet docfx` picks the tool's net11.0 build, which fails on a machine whose newest .NET is a preview):
+
+```sh
+bash docs/build-docs.sh                 # -> artifacts/docs/index.html (Windows: powershell -ExecutionPolicy Bypass -File docs/build-docs.ps1)
+bash docs/build-docs.sh --serve         # the same, then serves it at http://localhost:8080
+```
+
+The DocFX project is `docs/docfx.json`: the guides in `docs/guides/`, DESIGN, DECISIONS and ROADMAP as pages, and the API of every engine package. CI builds the site in its `docs` job and uploads it as the `docs` artifact. To run servers in Docker or on Linux, see [deploy/README.md](deploy/README.md).

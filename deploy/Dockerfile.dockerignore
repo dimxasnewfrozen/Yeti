@@ -10,3 +10,4 @@ artifacts/
 **/TestResults/
 BenchmarkDotNet.Artifacts/
 *.png
+dist/

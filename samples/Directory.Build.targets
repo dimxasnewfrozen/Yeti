@@ -1,0 +1,4 @@
+<Project>
+  <!-- Yeti.Build's publish pipeline: asset pack, headless check, server Dockerfile, the YetiPublish target. -->
+  <Import Project="$(MSBuildThisFileDirectory)../src/Yeti.Build/build/Yeti.Build.targets" />
+</Project>

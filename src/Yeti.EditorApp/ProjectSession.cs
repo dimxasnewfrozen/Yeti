@@ -87,10 +87,23 @@ internal static class ProjectSession
         {
             project = YetiProject.Load(options.Project!);
             var dll = options.GameDll ?? BuildNow(project, log);
+            var editorDll = project.EditorPluginsProjectPath is { } editorProject
+                ? options.EditorDll ?? Dotnet.TargetPathAsync(editorProject).GetAwaiter().GetResult()
+                  ?? throw new InvalidOperationException("Could not find the editor plugins project's output assembly.")
+                : null;
             // Before the App: its World creates the ECS store, which fixes the component schema (GameLoader remarks).
             GameLoader.LoadEngine();
             var game = GameLoader.Load(dll, log);
             var plugin = GameLoader.CreatePlugin(game, project.GamePlugin);
+            // The game's editor extensions: loaded the same way, before the first world (they may define components).
+            var editorPlugins = new List<IPlugin>();
+            if (editorDll != null)
+            {
+                var editorAssembly = GameLoader.Load(editorDll, log);
+                foreach (var type in project.EditorPlugins!.Types)
+                    editorPlugins.Add(GameLoader.CreatePlugin(editorAssembly, type, "\"editorPlugins.types\""));
+                log.Add($"Editor plugins: {string.Join(", ", project.EditorPlugins.Types)} from {Path.GetFileName(editorDll)}");
+            }
             var session = options.Restore ? SessionState.Load(project) : null;
             Directory.CreateDirectory(project.StateDirectory);
 
@@ -112,11 +125,14 @@ internal static class ProjectSession
             app.AddPlugin(new EditorPlugin(new EditorConfig
             {
                 StartInEditMode = true,
+                ShowFileMenu = false, // New Scene, Save Scene and Save Scene As are in ProjectHost's File menu
                 ScenePath = project.StartupScene ?? "main.scene.json",
                 PreferencesFile = Path.Combine(EditorPaths.UserDirectory, "preferences.json"),
                 Overlay = new DebugOverlayConfig { StartVisible = false, LayoutFile = Path.Combine(project.StateDirectory, "layout.ini") },
             }));
-            host = new ProjectHost(app, project, options, log, session, game, dll);
+            // After EditorPlugin, so EditorExtensions exists when they build.
+            foreach (var editorPlugin in editorPlugins) app.AddPlugin(editorPlugin);
+            host = new ProjectHost(app, project, options, log, session, game, dll, editorDll);
         }
         catch (Exception e)
         {
@@ -133,8 +149,8 @@ internal static class ProjectSession
     /// <summary>Started on the command line without a built DLL: build it first (output to the console).</summary>
     private static string BuildNow(YetiProject project, OutputLog log)
     {
-        if (Dotnet.BuildAsync(project.GameplayProjectPath, log).GetAwaiter().GetResult() != 0)
-            throw new InvalidOperationException($"{Path.GetFileName(project.GameplayProject)} doesn't build; see the output.");
+        if (Dotnet.BuildAsync(project.BuildProjectPath, log).GetAwaiter().GetResult() != 0)
+            throw new InvalidOperationException($"{Path.GetFileName(project.BuildProjectPath)} doesn't build; see the output.");
         return Dotnet.TargetPathAsync(project.GameplayProjectPath).GetAwaiter().GetResult()
             ?? throw new InvalidOperationException("Could not find the gameplay project's output assembly.");
     }

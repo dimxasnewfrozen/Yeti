@@ -202,13 +202,26 @@ Build order follows D-043 (borrow the best, fix pain points):
 - [ ] Editor Open clears the game's persistent roots (camera, UI)
 - [ ] Undo history and selection across Ctrl+R
 
-## M13: Shipping (in progress, branch `m13-shipping`)
-- One-command publish of client and server builds per OS, optional zip asset packs, a Docker server image
-- Getting-started guide and API docs; NuGet package publishing
+## M13: Shipping ✅ (branch `m13-shipping`, awaiting merge approval; D-048..D-050)
+- [x] One-command publish of client and server builds per OS (`Yeti.Build`, `publish.ps1/.sh`, YetiEditor Game → Publish…), optional zip asset packs, a Docker server image (D-049)
+- [x] DocFX site with the API reference and 10 guides (getting started, first 2D game, first 3D scene, ECS, scripts and data, scenes and prefabs, editor, multiplayer, extending, coming from Unity/Godot/Unreal) (D-048)
+- [x] NuGet packages built as CI artifacts; publishing to a feed is deferred by the human (D-048)
+- [x] Review pass (2 important, 5 medium, nits, all fixed), plus New Scene, Save as Prefab and game editor plugins in YetiEditor (D-050)
+
+**M13 follow-ups (not blocking):**
+- [ ] Human check: `samples\publish.cmd Platformer --pack-assets --zip`, run the exe from `dist/`; YetiEditor Game → Publish…
+- [ ] Docker image build and run (no Docker daemon on the dev machine)
+- [ ] The window close button (X) skips the unsaved and publish prompts (needs a client hook on `WindowShouldClose`)
+- [ ] Save as Prefab doesn't retarget outside references or keep sibling order
+- [ ] macOS: signing, `.app` bundle, untested
 
 ## M14: Testing
 - The full test pass deferred since M5.5: coverage for every milestone, flaky-test fixes, a LoginService HTTP test, CI hardening
 - Public headless test helpers for games (create an App, step frames, assert), used by the engine's own tests
+- **M13 priorities:**
+  1. **Package-mode end to end:** generate a game from the CI nupkgs, then publish it.
+  2. **Run what was published:** the client smoke reads from the pack, the server ticks, and the Docker image builds, runs and stops cleanly in CI.
+  3. **Windows PowerShell 5.1 script paths, and editor Publish:** cancel, running alongside a build or reload, bad output folders.
 - **M12 priorities:**
   1. **Session reload round trip:** linked instances, Make Local, Save, script entity and asset fields.
   2. **Renames:** folders, case-only renames, conflicts, a failed move after a rewrite, references in data assets and script fields.

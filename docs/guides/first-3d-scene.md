@@ -1,0 +1,200 @@
+# Your first 3D scene
+
+This guide builds a small lit 3D scene with physics: a camera, lights and shadows, meshes and a glTF model, a custom shader, and boxes that fall and bounce. The Sandbox3D sample (`samples/Sandbox3D.*`) does all of this and more, if you want to see a bigger version.
+
+Start with a **3D** project: in YetiEditor's hub choose **New project**, template **3D** (or `dotnet new yeti-3d -n My3DGame --YetiSource <path to Yeti>/src`). You get a camera, a sun, a ground plane and a spinning cube.
+
+Units in 3D are **meters**, and **+Y is up**. A camera, a spot light and a directional light all point down their local **-Z** axis.
+
+## The camera
+
+Select **Camera** in the Hierarchy. It has a `Transform3D` and a `Camera3D`:
+
+| Field | What |
+|---|---|
+| `FieldOfView` | Vertical field of view in degrees (60 by default). |
+| `Projection` | `Perspective` or `Orthographic`; `OrthoSize` is the orthographic view height. |
+| `Near`, `Far` | Clipping distances. |
+| `ClearColor` | The background. Empty means the window's clear colour. |
+| `Viewport` | The part of the window it draws to, from 0 to 1, for split screen. |
+| `Order` | Several cameras draw in ascending order; the lowest is the main camera. |
+| `Target` | Draw into a render target instead of the window (a minimap, a TV screen). |
+
+Rotations show as Euler angles in degrees in the Inspector. Use the gizmo (E) to aim the camera, or click **2D/3D** in the toolbar and look through the editor camera: right-drag orbits, middle-drag pans, the wheel zooms, and F frames the selection.
+
+A camera can also have a `PostProcess` component for bloom, tone mapping (`Reinhard` or `Aces`) and colour grading. Each part has an `Enabled` flag.
+
+## Lights and shadows
+
+The template has one `DirectionalLight` named **Sun**. Select it and tick **CastShadows**: the cube now throws a shadow on the ground. Only one directional light casts shadows at a time.
+
+Add more lights by creating an entity with a `Transform3D` and one of these:
+
+| Component | Fields |
+|---|---|
+| `DirectionalLight` | `Color`, `Intensity`, `CastShadows`. Shines down its -Z; position doesn't matter. |
+| `PointLight` | `Color`, `Intensity`, `Range` in meters. |
+| `SpotLight` | `Color`, `Intensity`, `Range`, `InnerAngle` and `OuterAngle` in degrees. Shines down its -Z. |
+
+The renderer uses up to 4 directional, 8 point and 4 spot lights per camera by default, choosing the strongest visible ones. **Window > Lighting** shows those limits, the ambient light and the default light.
+
+Ambient light and fog belong to the scene. Open the **Scene Settings** tab next to the Inspector, click **Create Scene Settings**, then tick and set `AmbientColor`, `AmbientIntensity`, `FogColor`, `FogStart` and `FogEnd`. Scene settings also set `ShadowDistance` and `ShadowStrength`. The rest of the shadow settings (resolution, softness, biases) are on the `Lighting` resource in code.
+
+Each `MeshRenderer` and `ModelRenderer` has `CastShadows` and `ReceiveShadows`, both on by default.
+
+## Meshes and materials
+
+Select the **Cube**. Its `MeshRenderer` has a `Mesh` and a `Material`.
+
+**Built-in shapes** are virtual asset paths, built from the path rather than a file, so they save in scenes like any asset:
+
+```
+yeti:mesh/cube?size=1.5
+yeti:mesh/sphere?radius=0.5&rings=16&slices=16
+yeti:mesh/plane?width=20&depth=20
+yeti:mesh/cylinder?radius=0.5&height=1
+yeti:mesh/capsule?radius=0.5&height=2
+```
+
+Type one into the `Mesh` field. Missing parameters take their defaults.
+
+**Materials** have:
+- `Albedo`: the base colour. An alpha below 255 makes it transparent.
+- `Texture`: drag an image from Assets onto it.
+- `Emissive`: 0 to 1, how much it glows regardless of light (it blooms if the camera has bloom on).
+- `Unlit`: skip lighting entirely.
+- `Shader` and `Uniforms`: a custom surface shader (below).
+
+### Models
+
+Copy a glTF (`.gltf`/`.glb`) or OBJ file into `assets/`. Sandbox3D has one you can borrow: `samples/Sandbox3D.Client/assets/robot.glb` (CC0, see the `LICENSE.txt` next to it). Then:
+
+1. **Create** an entity with a `Transform3D`.
+2. **Add Component > ModelRenderer**, and drag `robot.glb` onto its `Model` field.
+
+Click the file in Assets first to see a turntable preview. A model brings its own meshes and materials; `Tint` colours the whole thing.
+
+To play the model's animations, add an `Animator` too. In code that looks like Sandbox3D's `Effects3D.cs`:
+
+```csharp
+var models = app.Resources.Get<Models>();
+var robot = models.Load("robot.glb");
+var clips = models.LoadAnimations("robot.glb");
+app.World.CreateEntity(new Transform3D(new Vector3(-3, 0, 2)), new ModelRenderer(robot), new Animator(clips, "Robot_Dance"));
+```
+
+## Code: client and shared
+
+3D rendering types (`MeshRenderer`, lights, `Models`) live in `Yeti.Client`, so code that uses them goes in your **client** project. Gameplay that a server should also run goes in **Shared** and must not touch them. You can still put rendering components in scene and prefab files: a server skips the ones it doesn't know.
+
+Lights, fog and a model from the client's `Program.cs`:
+
+```csharp
+using System.Numerics;
+using Yeti;
+using Yeti.Graphics;
+using Yeti.Transforms;
+
+app.OnStartup(a =>
+{
+    var lighting = a.Resources.Get<Lighting>();
+    lighting.Ambient = new AmbientLight(new Color(190, 205, 235), 0.35f);
+    lighting.Fog = new Fog(new Color(178, 200, 222), 30f, 80f);
+    lighting.Shadows = new ShadowSettings { Distance = 45f };
+
+    // A warm point light, and a sphere made from a built-in mesh.
+    a.World.CreateEntity(new Transform3D(new Vector3(-3, 3, 2)), new PointLight(new Color(255, 170, 90), 1.2f, 12f));
+    var sphere = a.Resources.Get<Meshes>().Sphere(0.75f, 24, 24);
+    a.World.CreateEntity(new Transform3D(new Vector3(2, 1, 0)), new MeshRenderer(sphere, new Material(Color.Gold)));
+});
+```
+
+### A custom shader
+
+A **surface shader** is a GLSL 330 fragment shader that replaces the lighting for one material. The engine compiles it with its own vertex shader and fills in the camera, light and fog uniforms. Sandbox3D's `assets/toon.frag` is a complete example, and the `Lighting` API docs list every uniform the engine provides.
+
+```csharp
+var material = new Material(new Color(90, 170, 255));
+material.Shader = app.Resources.Get<Shaders>().LoadSurface("toon.frag");
+material.Uniforms.Set("rimColor", new Color(255, 240, 180, 230));  // your shader's own uniforms: up to 4
+material.Uniforms.Set("bands", 3f);
+```
+
+In the editor, type the shader's path into a material's `Shader` field, and fill the uniforms in its `Uniforms` section. To replace the lighting for *everything*, set `Lighting.Shader`.
+
+## Physics
+
+3D physics is in the `Yeti.Physics3D` package (BepuPhysics underneath). Add the plugin in your shared plugin's `Build`, and add the package to the shared project if it isn't there:
+
+```csharp
+app.AddPlugin<Physics3DPlugin>();   // meters, +Y up, gravity -9.81
+```
+
+In the project's `<Game>.Shared.csproj` that's one line next to the existing references: `<YetiReference Include="Yeti.Physics3D" />`.
+
+Press **Ctrl+R**, then give things bodies in the editor:
+
+1. **Ground:** add a `RigidBody3D` with Type `Static`, and a `Collider3D` with Shape `Box` and Size 20 × 0.1 × 20.
+2. **Cube:** add a `RigidBody3D` (Type `Dynamic`) and a `Collider3D` (Shape `Box`, Size 1.5 × 1.5 × 1.5). Move it up a few meters.
+
+Press **Play**. The cube falls and lands, with its shadow following. (Remove its `Spin` first, or the spin system and physics will fight over its rotation.)
+
+> [!IMPORTANT]
+> Colliders ignore the transform's scale. Set the collider's size to match the mesh. Sandbox3D uses unit-size meshes scaled by the transform, and sizes the collider to match.
+
+Other shapes are `Sphere` (`Radius`) and `Capsule` (`Radius`, `Height`). `IsTrigger` turns a collider into a trigger that reports overlaps without blocking, which scripts receive as `TriggerEnter3D`/`TriggerExit3D`.
+
+### Spawning bodies from code
+
+The usual pattern is a prefab with the visuals, body and collider, spawned by shared code. Make `ball.prefab.json` holding one entity with `Transform3D`, `PreviousTransform3D` (for smooth motion), a `MeshRenderer` (`yeti:mesh/sphere?radius=0.4`), a `RigidBody3D` (Dynamic) and a `Collider3D` (Sphere, Radius 0.4). Then, in the shared project:
+
+```csharp
+using System.Numerics;
+using Yeti;
+using Yeti.Input;
+using Yeti.Physics3D;
+using Yeti.Scenes;
+using Yeti.Transforms;
+
+/// <summary>Drops a ball from above the origin when "drop" is pressed.</summary>
+public sealed class DropBallSystem(InputAction drop, Scenes scenes, PhysicsWorld3D physics) : GameSystem
+{
+    private SceneHandle _ball;
+
+    protected override void OnUpdate()
+    {
+        if (!drop.WasPressedFixed) return;
+        if (!_ball.IsValid) _ball = scenes.Load("ball.prefab.json"); // loaded once and kept, which keeps its mesh
+        var ball = scenes.Spawn(_ball, World);
+        ball.Teleport(new Transform3D(new Vector3(0, 6, 0)));
+        physics.SetVelocity(ball, new Vector3(1, 0, 0));
+    }
+}
+```
+
+Register it in `Build`, after the physics plugin:
+
+```csharp
+var drop = app.Resources.Get<InputActions>().Button("drop").Bind(Key.B);
+app.AddSystem(Phase.FixedUpdate,
+    new DropBallSystem(drop, app.Resources.Get<Scenes>(), app.Resources.Get<PhysicsWorld3D>()),
+    SystemOrder.BeforePhysics);
+```
+
+`PhysicsWorld3D` also has `ApplyImpulse`, `ApplyForce`, `GetVelocity`, `Raycast`, `OverlapBox` and `OverlapSphere`. On the client, `Cameras.ScreenRay(mousePosition)` gives you a ray through the cursor for picking.
+
+On a server, the same prefab loads without its `MeshRenderer` (one log line says so), so the simulation is identical.
+
+## What's not there yet
+
+- Shadows come from one directional light. Point and spot lights don't cast shadows, and there are no cascaded shadow maps.
+- Skinning runs on the CPU, which suits dozens of animated characters, not thousands. No mesh instancing yet.
+- No lightmaps, global illumination, terrain or level-of-detail.
+- Convex-hull and triangle-mesh colliders aren't available yet: only boxes, spheres and capsules.
+
+## See also
+
+- [ECS basics](ecs-basics.md) and [Scenes and prefabs](scenes-and-prefabs.md).
+- [Extending Yeti](extending-yeti.md#custom-rendering): your own renderables and render passes.
+- The Sandbox3D README lists its controls (F6 post-processing, F7 shadows, F8 robot animations).
+- API: [Camera3D](xref:Yeti.Graphics.Camera3D), [Material](xref:Yeti.Graphics.Material), [Lighting](xref:Yeti.Graphics.Lighting), [PhysicsWorld3D](xref:Yeti.Physics3D.PhysicsWorld3D).

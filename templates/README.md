@@ -21,10 +21,11 @@ To pack them: `dotnet pack templates/Yeti.Templates.csproj -c Release` writes `Y
 |---|---|
 | `<Name>.Shared` | Gameplay: components, systems, the game plugin (`<Name>Plugin`) and an example system. Headless (Core, plus Physics2D or Net), so the server runs it and the editor loads it. |
 | `<Name>.Client` | The windowed game; Debug builds add the in-game editor (F2). `--smoke <s>` writes a screenshot and exits. |
-| `<Name>.Server` | Headless. `--ticks N`; the networked one also takes `--port P`. |
+| `<Name>.Server` | Headless. `--ticks N`; the networked one also takes `--port P`. Sets `YetiHeadless`: its publish fails if graphics libraries reach the output, and a Linux publish gets a `Dockerfile`. |
 | `assets/main.scene.json` | The starter scene. The client and server copy `assets/` to their output; the editor edits it in place. |
 | `yeti.project.json` | What the Yeti editor opens: gameplay project, plugin type, assets, startup scene, client and server projects. |
-| `Directory.Build.props/.targets` | `YetiVersion` / `YetiSource`, and the `<YetiReference Include="Yeti.X" />` items that become package or project references. |
+| `Directory.Build.props/.targets` | `YetiVersion` / `YetiSource`, the `<YetiReference Include="Yeti.X" />` items that become package or project references, and `Yeti.Build` (the `Yeti.Build` package, or its `build/` files from `YetiSource`). |
+| `publish.cmd`, `publish.ps1`, `publish.sh` | One-command publish to `dist/`: a self-contained client per OS and the server. Wrappers over Yeti.Build's `YetiPublish` target (`publish.cmd` runs `publish.ps1` past the execution policy); see `docs/PUBLISHING.md`. |
 | `<Name>.slnx`, `.gitignore`, `README.md` | Solution, ignores (`bin/`, `obj/`, `.yeti/` editor state), and how to run. |
 
 ## The templates
@@ -47,9 +48,18 @@ Both values are taken literally: the templates write them through derived symbol
 `YetiSourceEscaped`) that XML-encode them and MSBuild-escape `% $ @ ; ' * ?` as `%XX`, so a path such as
 `C:/a&b;c/$(x)` doesn't break `Directory.Build.props` or expand as MSBuild syntax.
 
+## Publishing a generated game
+```sh
+publish.cmd --rid win-x64 --pack-assets --version 1.0.0       # Windows; elsewhere: bash publish.sh ...
+```
+Flags: `--rid` (repeat; default `win-x64` and `linux-x64`, also `osx-arm64`), `--version`, `--pack-assets`,
+`--no-server`, `--no-client`, `--zip`, `--docker`, `--output`, `-c`, `--prop Name=value` (or `-p:Name=value`). The editor's **Game > Publish...**
+runs the same target. Output layout, defaults and limits: `docs/PUBLISHING.md`.
+
 ## Changing a template
 Edit the files under `content/<id>/`. `YetiGame` is the name placeholder (`sourceName`), and `YETI_VERSION` and
 `YETI_SOURCE` are replaced by the escaped forms of the parameters (the `forms` in `template.json`). To check a change:
 1. `dotnet new install templates/content --force`
 2. Create a game in a folder outside the repo.
 3. Build that game and run its client with `--smoke 2`.
+4. If you changed publishing: run its `publish.cmd` (or `bash publish.sh`) and start the published client with `--smoke 2`.

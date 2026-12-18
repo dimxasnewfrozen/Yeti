@@ -31,7 +31,7 @@ public sealed class YetiGamePlugin : IPlugin
     /// <inheritdoc />
     public void Build(App app)
     {
-        app.AddPlugin<Physics2DPlugin>(); // pixels, +Y down, gravity 980 px/s² (Physics2DConfig)
+        app.AddPlugin<Physics2DPlugin>(); // pixels, +Y down, gravity 980 px/sÂ² (Physics2DConfig)
         var jump = app.Resources.Get<InputActions>().Button("jump").Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
         app.AddSystem(Phase.FixedUpdate, new JumpSystem(jump, app.Resources.Get<PhysicsWorld2D>()), SystemOrder.BeforePhysics);
     }

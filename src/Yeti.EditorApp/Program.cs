@@ -17,6 +17,7 @@ using Yeti.EditorApp;
 //   --smoke-authoring                 after the project screenshot: the M12 authoring flows (add component and script,
 //                                     linked prefab + refresh + Make Local, data asset, rename, keep changes, unsaved prompt)
 //   --smoke-multiplayer <clients>     after the project screenshot: Run Server + N Clients, wait for them to connect, stop
+//   --smoke-publish <rid>             after the project screenshot: Game > Publish for one RID (asset pack, server), check dist/
 //   --smoke-new <template>            in the hub: create SmokeNew<n> from yeti-2d/3d/net in the working folder, then open it
 try
 {
@@ -39,8 +40,8 @@ namespace Yeti.EditorApp
         public bool IsChild;
         /// <summary>Hub: build and open this project right away.</summary>
         public string? Open;
-        /// <summary>Project mode: the project file and the built gameplay assembly.</summary>
-        public string? Project, GameDll;
+        /// <summary>Project mode: the project file, the built gameplay assembly and the built editor plugins assembly.</summary>
+        public string? Project, GameDll, EditorDll;
         /// <summary>Project mode: restore the reload session (world, scene path, camera, window).</summary>
         public bool Restore;
         /// <summary>Hub: an error to show (e.g. a project that failed to load).</summary>
@@ -48,6 +49,7 @@ namespace Yeti.EditorApp
         public double? Smoke;
         public bool SmokeReload, SmokeReloadCheck, SmokeAuthoring, SmokeAuthoringReload;
         public int SmokeMultiplayer;
+        public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
 
@@ -64,6 +66,7 @@ namespace Yeti.EditorApp
                     case "--open": o.Open = Next(); break;
                     case "--project": o.Project = Next(); break;
                     case "--game-dll": o.GameDll = Next(); break;
+                    case "--editor-dll": o.EditorDll = Next(); break;
                     case "--restore": o.Restore = true; break;
                     case "--error": o.Error = Next(); break;
                     case "--smoke": o.Smoke = double.Parse(Next(), CultureInfo.InvariantCulture); break;
@@ -72,6 +75,7 @@ namespace Yeti.EditorApp
                     case "--smoke-authoring": o.SmokeAuthoring = true; break;
                     case "--smoke-authoring-reload": o.SmokeAuthoringReload = true; break;
                     case "--smoke-multiplayer": o.SmokeMultiplayer = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                    case "--smoke-publish": o.SmokePublish = Next(); break;
                     case "--smoke-new": o.SmokeNew = Next(); break;
                     default:
                         if (a.StartsWith('-')) throw new ArgumentException($"unknown option {a}. Usage: YetiEditor [project folder or yeti.project.json]");
@@ -90,6 +94,7 @@ namespace Yeti.EditorApp
             if (SmokeReload) list.Add("--smoke-reload");
             if (SmokeAuthoring) list.Add("--smoke-authoring");
             if (SmokeMultiplayer > 0) list.AddRange(["--smoke-multiplayer", SmokeMultiplayer.ToString(CultureInfo.InvariantCulture)]);
+            if (SmokePublish != null) list.AddRange(["--smoke-publish", SmokePublish]);
             return list;
         }
     }

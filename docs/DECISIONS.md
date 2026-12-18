@@ -570,3 +570,43 @@ After M6, the human approved putting the game-making essentials first: M7 game e
     - **Project files:** paths in `yeti.project.json` must stay inside the project.
     - **Templates:** the hub creates projects from a private template hive, and template parameters are escaped for XML and MSBuild.
     - **Trust prompt:** the first time a project path is opened, the hub warns that opening it builds and runs its code. Projects the hub creates are trusted automatically.
+
+**D-048 (planning): Package feed and API docs** (2026-12-17, M13)
+- **No feed for now.** NuGet packages are only built as CI artifacts; nothing is published to GitHub Packages or nuget.org yet (the human's choice).
+- **API docs use DocFX.** It is a build-time tool pinned in `.config/dotnet-tools.json`, and it isn't shipped with Yeti.
+- **The docs site stays private.** CI builds it as an artifact only. There is no GitHub Pages deploy, because the repo is private.
+
+**D-049: One-command publishing via Yeti.Build** (2026-12-17, M13)
+- **Where it lives:** publishing is an MSBuild package, `Yeti.Build`. It is used only at build time and is marked as a development dependency, so none of it ships in a game. Its one-command `YetiPublish` target needs only the .NET SDK on any OS. `publish.ps1`/`.sh` and YetiEditor's Game → Publish… just call it.
+- **Publish defaults:**
+  - Publishing for a target platform is self-contained and ReadyToRun.
+  - Trimming stays off, because the ECS schema, scenes and scripts by type name, and the net codec all rely on reflection.
+- **Asset pack:** optional, a zip named `assets.yetipak` next to the executable.
+  - The runtime detects it automatically when `AssetConfig.Files` isn't set.
+  - In Debug, loose files are layered over it.
+  - `AssetConfig.PackFile = ""` opts out.
+  - Hot reload is off in published builds, through a runtime switch.
+- **Servers:** server projects declare `YetiHeadless`.
+  - Their publish fails if graphics libraries reach the output.
+  - A Linux publish gets a generated `runtime-deps` Dockerfile that runs as a non-root user.
+  - `--docker` builds the image only when a Docker daemon answers.
+- **Settings:** every default is an MSBuild property (rule 10).
+- **No feed:** nothing is published to a package feed (D-048). CI uploads `dist/` as an artifact.
+- **Size:** about 85–95 MB per published folder, of which about 70 MB is the .NET runtime.
+- **Review notes (M13):**
+  - **Versions:** `YetiAppVersion` overrides the project's `<Version>`.
+  - **Inner publishes:** properties given on the command line are forwarded to each inner publish.
+  - **Reproducible asset packs and zips:** entries in sorted order, a fixed timestamp (`SOURCE_DATE_EPOCH`, otherwise 1980-01-01), and already-compressed types stored as is. A pack rebuilds only when assets change.
+  - **Scripts:** both accept `--prop`, and PowerShell's `-p:` splitting is handled. `--version` must contain a dot, and errors exit with code 2. `publish.cmd` gets around the Windows execution policy.
+  - **Docker:** an `APP_UID` fallback, Alpine for musl RIDs, a `.dockerignore`, and a `name:version-<rid>` tag for each image.
+  - **YetiEditor:** Publish and build, run and reload block each other. Cancelling kills the whole process tree. The output folder is validated.
+  - **Docs:** they are built with `docs/build-docs.ps1/.sh`, which run DocFX's net10.0 build so a newer default SDK doesn't break them.
+
+**D-050: Scene files and game editor extensions in YetiEditor** (2026-12-17, M13)
+- **Scene files:** both editors have File → New Scene and Save Scene As.
+- **Save as Prefab:** writes the selected subtree to a `.prefab.json`, with its root at the origin, and replaces the selection with a linked instance in the same place, as one undoable step.
+- **Game editor extensions:** `yeti.project.json` can list `editorPlugins { project, types }`.
+  - This is a separate `<Game>.Editor` class library that references `Yeti.Editor` and the game's Shared project.
+  - YetiEditor builds it and loads it from bytes before the first world (D-045). It adds those plugins after `EditorPlugin`, and they survive Rebuild & Reload.
+  - Game panels written with D-040 now work in YetiEditor as well as in the in-game editor.
+- **Configurable keys:** Ctrl+S and Ctrl+R are `EditorConfig.Keys` settings.

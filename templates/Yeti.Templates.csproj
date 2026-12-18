@@ -19,7 +19,8 @@
     <ContentTargetFolders>content</ContentTargetFolders>
     <NoDefaultExcludes>true</NoDefaultExcludes>
     <EnableDefaultItems>false</EnableDefaultItems>
-    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <!-- NU5110/NU5111: the games' publish.ps1 is template content, not a NuGet install script. -->
+    <NoWarn>$(NoWarn);NU5128;NU5110;NU5111</NoWarn>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>

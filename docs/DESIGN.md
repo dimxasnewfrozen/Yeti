@@ -405,6 +405,13 @@ Each section says which milestone built it; anything not marked built is still p
 - **Packages:** `dotnet pack` writes them to `artifacts/packages`, and CI uploads them as artifacts. To share them: a local folder feed, or GitHub Packages.
 - **Versioning:** SemVer. Once the API settles, the public surface is tracked with `Microsoft.CodeAnalysis.PublicApiAnalyzers`.
 - **While the engine is under active development**, games can use a `ProjectReference` to the engine source instead of the package.
+- **Publishing games (M13, D-049):** the `Yeti.Build` MSBuild package provides a `YetiPublish` target. `publish.ps1`/`.sh` and YetiEditor's Game → Publish… all run it.
+  - It produces self-contained ReadyToRun clients per OS and headless servers in `dist/`.
+  - The servers get a generated Dockerfile, and the build fails if graphics libraries reach the output.
+  - An optional `assets.yetipak` zip is auto-detected at runtime.
+  - Hot reload is off in published builds.
+  - Every default is an MSBuild property. See [PUBLISHING.md](PUBLISHING.md).
+- **Docs site (M13, D-048):** DocFX builds the API reference plus `docs/guides/`. CI uploads the site as an artifact, and nothing is deployed.
 
 ## Roadmap
 
