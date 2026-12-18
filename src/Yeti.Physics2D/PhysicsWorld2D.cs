@@ -45,6 +45,10 @@ public sealed partial class PhysicsWorld2D : IDisposable
     private static readonly b2OverlapResultFcn s_overlapFcn = OverlapCallback;
     private static readonly b2CustomFilterFcn s_filterFcn = FilterCallback;
 
+    // Box2D.NET keeps its worlds in a process-wide table that b2CreateWorld/b2DestroyWorld change without locking, so
+    // apps creating or destroying worlds on different threads at once (parallel servers, tests) would share a slot.
+    private static readonly Lock s_worldTableLock = new();
+
     private readonly World _world;
     private readonly Query<RigidBody2D, Collider2D, Transform2D> _query;
     private readonly CollisionEvents2D _events;
@@ -112,10 +116,13 @@ public sealed partial class PhysicsWorld2D : IDisposable
         var restitution = config.RestitutionCombine;
         if (restitution != CombineMode2D.Maximum)
             def.restitutionCallback = (a, _, b, _) => Combine(restitution, a, b);
-        _worldId = b2CreateWorld(def);
         var ground = b2DefaultBodyDef();
         ground.type = B2BodyType.b2_staticBody;
-        _ground = b2CreateBody(_worldId, ground);
+        lock (s_worldTableLock)
+        {
+            _worldId = b2CreateWorld(def);
+            _ground = b2CreateBody(_worldId, ground);
+        }
     }
 
     /// <summary>
@@ -291,7 +298,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        b2DestroyWorld(_worldId);
+        lock (s_worldTableLock) b2DestroyWorld(_worldId);
         _worldId = default;
         _recordCount = 0;
         _recordByEntityId.Clear();
@@ -685,7 +692,9 @@ public sealed partial class PhysicsWorld2D : IDisposable
     {
         var self = (PhysicsWorld2D)context;
         var filter = self._contactFilter;
-        if (filter == null || !self._entityByShape.TryGetValue(ShapeKey(shapeA), out var a)
+        // Triggers aren't filtered (documented): Box2D also asks the filter for sensor overlaps.
+        if (filter == null || b2Shape_IsSensor(shapeA) || b2Shape_IsSensor(shapeB)
+            || !self._entityByShape.TryGetValue(ShapeKey(shapeA), out var a)
             || !self._entityByShape.TryGetValue(ShapeKey(shapeB), out var b))
             return true;
         return filter(a, b);
