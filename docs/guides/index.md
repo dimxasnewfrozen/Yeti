@@ -26,6 +26,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 |---|---|
 | [Multiplayer](multiplayer.md) | Server/client/shared projects, replication, prediction, host mode, connect tokens, Run Server + Clients |
 | [Extending Yeti](extending-yeti.md) | Replacing built-in plugins, file providers, asset loaders, custom rendering |
+| [Testing your game](testing.md) | Headless gameplay tests with `Yeti.Testing`: stepping time, simulated input, in-memory scenes and saves |
 
 ## Reference
 

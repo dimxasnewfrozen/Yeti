@@ -29,6 +29,13 @@ public sealed record AssetConfig
     public double MainThreadBudgetMs { get; init; } = 4;
 
     /// <summary>
+    /// How long a changed file must stay unchanged before hot reload reloads it, in milliseconds, so an editor that saves
+    /// in several writes triggers one reload. Default 100. Tests that drive hot reload through a provider's
+    /// <see cref="IFileProvider.Watch"/> set 0, so a change is applied at the next <see cref="AssetServer.Update"/>.
+    /// </summary>
+    public double HotReloadDelayMs { get; init; } = 100;
+
+    /// <summary>
     /// Where asset files are read from. <c>null</c> (the default) means the asset pack when one exists (see
     /// <see cref="PackFile"/>), else the disk (<see cref="DiskFileProvider"/>).
     /// Use a <see cref="ZipFileProvider"/> for a packed build, a <see cref="LayeredFileProvider"/> to let loose files

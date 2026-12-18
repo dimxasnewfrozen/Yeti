@@ -493,6 +493,21 @@ public sealed class SceneManager
 
     private void Switch(Request request)
     {
+        // Check that the scene can be spawned before a Single switch tears the world down: a failed load leaves the
+        // world as it was.
+        Scene scene;
+        try
+        {
+            scene = _scenes.Get(request.Handle);
+            SceneLinks.CheckCycles(_assets, scene);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        {
+            request.StartError = e.Message;
+            Fail(request);
+            return;
+        }
+
         if (request.Mode == SceneLoadMode.Single)
         {
             // Background loads were requested before this Single load; it replaces them.
@@ -509,17 +524,6 @@ public sealed class SceneManager
             Active = default;
         }
 
-        Scene scene;
-        try
-        {
-            scene = _scenes.Get(request.Handle);
-        }
-        catch (ArgumentException e)
-        {
-            request.StartError = e.Message;
-            Fail(request);
-            return;
-        }
         if (_roots.Length < scene.RootCount) _roots = new Entity[Math.Max(scene.RootCount, _roots.Length * 2)];
         int count;
         try

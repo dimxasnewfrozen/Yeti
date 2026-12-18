@@ -34,8 +34,22 @@ public sealed class ZipFileProvider : IFileProvider, IDisposable
     /// <exception cref="FileNotFoundException">The archive doesn't exist.</exception>
     /// <exception cref="InvalidDataException">The file isn't a zip archive.</exception>
     public ZipFileProvider(string archivePath, string mountPoint)
-        : this(File.OpenRead(Path.GetFullPath(archivePath, AppContext.BaseDirectory)), mountPoint)
+        : this(OpenArchive(archivePath), mountPoint)
     {
+    }
+
+    private static FileStream OpenArchive(string archivePath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(archivePath);
+        var full = Path.GetFullPath(archivePath, AppContext.BaseDirectory);
+        try
+        {
+            return File.OpenRead(full);
+        }
+        catch (DirectoryNotFoundException e) // as documented: a missing folder is a missing archive
+        {
+            throw new FileNotFoundException($"The asset archive {full} doesn't exist.", full, e);
+        }
     }
 
     /// <summary>Reads a zip archive from <paramref name="archive"/> (seekable) and mounts it at <paramref name="mountPoint"/>.</summary>
