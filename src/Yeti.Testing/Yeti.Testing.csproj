@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Yeti.Testing</PackageId>
+    <Description>Headless test helpers for Yeti games and the engine: a deterministic TestApp with in-memory assets and saves, frame stepping, input simulation, scene helpers and assertions. No test framework dependency; no graphics.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Rule 1: headless. Only Core; never Yeti.Client or Yeti.Editor. -->
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+</Project>

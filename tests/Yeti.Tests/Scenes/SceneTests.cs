@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Text;
 using Yeti.Assets;
 using Yeti.Scenes;
+using Yeti.Testing;
 using Yeti.Tests.Assets;
 using Yeti.Transforms;
 using static Yeti.Tests.Assets.AssetTestUtil;
@@ -358,23 +359,25 @@ public class SceneTests
     [Fact]
     public void Hot_reload_changes_later_spawns_only()
     {
-        var (dir, server, scenes, _) = Setup(hotReload: true);
-        using var _d = dir;
-        using var _s = server;
+        // Migrated to Yeti.Testing (M14): in-memory files notify the watcher at once, so no disk watcher or CI skip.
+        using var test = TestApp.Create();
         const string template = """{ "version": 1, "entities": [ { "id": 1, "components": { "test.value": { "N": NUM } } } ] }""";
-        var file = dir.Write("v.scene.json", template.Replace("NUM", "1"));
-        var scene = scenes.Load("v.scene.json");
-        var world = new World();
-        var first = scenes.Spawn(scene, world);
+        var scene = test.LoadScene("v.scene.json", template.Replace("NUM", "1"));
+        var first = test.Spawn(scene);
+        var reloads = 0;
+        test.App.AddSystem(Phase.First, new Yeti.Systems.ActionSystem(() =>
+        {
+            foreach (var e in test.Assets.Events)
+                if (e.Kind == AssetEventKind.Reloaded && e.Id == scene.Id) reloads++;
+        }));
 
-        Rewrite(file, template.Replace("NUM", "2"));
-        var events = new List<AssetEvent>();
-        RequireWatcher(Pump(server, () => events.Any(e => e.Kind == AssetEventKind.Reloaded && e.Is<Scene>()), events), "the scene edit");
+        test.Files.Write("v.scene.json", template.Replace("NUM", "2"));
+        test.WaitForAssets();
 
-        var second = scenes.Spawn(scene, world);
+        var second = test.Spawn(scene);
         Assert.Equal(1, first.Get<Value>().N);
         Assert.Equal(2, second.Get<Value>().N);
-        Assert.Equal(scene.Id, events.Single(e => e.Kind == AssetEventKind.Reloaded).Id);
+        Assert.Equal(1, reloads);
     }
 
     [Theory]

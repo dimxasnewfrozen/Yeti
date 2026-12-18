@@ -50,8 +50,6 @@ namespace Yeti.Assets;
 /// </remarks>
 public sealed class AssetServer : IDisposable
 {
-    private const long DebounceMs = 100;
-
     /// <summary>
     /// How asset keys compare: file paths ignore case on Windows and macOS and match exactly on Linux; virtual paths
     /// (<see cref="VirtualScheme"/>) always match exactly, on every OS.
@@ -85,6 +83,7 @@ public sealed class AssetServer : IDisposable
     private readonly ILogger _log;
     private readonly int _maxConcurrent;
     private readonly long _budgetTicks;
+    private readonly long _debounceTicks;
     private readonly Dictionary<Type, object> _loaders = new();
     private readonly Dictionary<Type, (Func<string, int> Load, Func<string, int> LoadNow)> _untyped = new();
     private readonly List<Slot> _slots = [null!]; // index 0 = invalid id
@@ -118,6 +117,7 @@ public sealed class AssetServer : IDisposable
         _log = log ?? NullLogger.Instance;
         _maxConcurrent = config.MaxConcurrentLoads;
         _budgetTicks = (long)(Math.Max(0, config.MainThreadBudgetMs) * Stopwatch.Frequency / 1000.0);
+        _debounceTicks = (long)(Math.Max(0, config.HotReloadDelayMs) * Stopwatch.Frequency / 1000.0);
         (Root, Files, var pack) = config.ResolveSource();
         HotReload = config.ResolveHotReload();
         if (pack != null) _log.LogInformation("Reading assets from the pack {Pack}", pack);
@@ -844,7 +844,7 @@ public sealed class AssetServer : IDisposable
     private void ApplyFileChanges()
     {
         var now = Stopwatch.GetTimestamp();
-        var debounce = Stopwatch.Frequency * DebounceMs / 1000;
+        var debounce = _debounceTicks;
         lock (_changeLock)
         {
             foreach (var (key, time) in _changes)

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Yeti.Input;
 using Yeti.Systems;
+using Yeti.Testing;
 
 namespace Yeti.Tests.Input;
 
@@ -18,45 +19,49 @@ public class InputActionTests
     [Fact]
     public void Key_drives_button_pressed_held_released()
     {
-        var h = new InputTestHarness();
-        var jump = h.Actions.Button("jump").Bind(Key.Space);
-        h.Start();
+        // Migrated to Yeti.Testing (M14): TestInput writes the devices after BeginFrame, like a backend.
+        using var test = TestApp.Create();
+        var jump = test.Get<InputActions>().Button("jump").Bind(Key.Space);
 
-        h.Frame();
+        test.Step();
         Assert.False(jump.IsDown);
 
-        h.Write(d => d.SetKey(Key.Space, true)).Frame();
+        test.Input.Press(Key.Space);
+        test.Step();
         Assert.True(jump.IsDown);
         Assert.True(jump.WasPressed);
         Assert.False(jump.WasReleased);
         Assert.Equal(1f, jump.Value);
 
-        h.Frame();                               // held: backend reports no change
+        test.Step();                             // held: backend reports no change
         Assert.True(jump.IsDown);
         Assert.False(jump.WasPressed);
 
-        h.Write(d => d.SetKey(Key.Space, false)).Frame();
+        test.Input.Release(Key.Space);
+        test.Step();
         Assert.False(jump.IsDown);
         Assert.True(jump.WasReleased);
         Assert.Equal(0f, jump.Value);
 
-        h.Frame();
+        test.Step();
         Assert.False(jump.WasReleased);
     }
 
     [Fact]
     public void Button_ors_key_mouse_and_gamepad()
     {
-        var h = new InputTestHarness();
-        var fire = h.Actions.Button("fire").Bind(Key.F).Bind(MouseButton.Left).Bind(GamepadButton.RightFaceDown);
-        h.Start();
+        using var test = TestApp.Create();
+        var fire = test.Get<InputActions>().Button("fire").Bind(Key.F).Bind(MouseButton.Left).Bind(GamepadButton.RightFaceDown);
 
-        h.Write(d => d.SetMouseButton(MouseButton.Left, true)).Frame();
+        test.Input.Press(MouseButton.Left);
+        test.Step();
         Assert.True(fire.WasPressed);
-        h.Write(d => { d.SetGamepadConnected(0, true); d.SetGamepadButton(0, GamepadButton.RightFaceDown, true); }).Frame();
+        test.Input.Press(GamepadButton.RightFaceDown);
+        test.Step();
         Assert.True(fire.IsDown);
         Assert.False(fire.WasPressed);           // already down via the mouse
-        h.Write(d => d.SetMouseButton(MouseButton.Left, false)).Frame();
+        test.Input.Release(MouseButton.Left);
+        test.Step();
         Assert.True(fire.IsDown);                // still held on the pad
     }
 
