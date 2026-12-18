@@ -440,11 +440,16 @@ public sealed class Animators
     }
 
     /// <summary>
-    /// The entity's posed copy, if it has a current one, for drawing. Keyed by id alone: <see cref="Update"/> already
-    /// replaced any instance left behind by a deleted entity whose id was reused.
+    /// The entity's posed copy, if it has a current one, for drawing. Compares the full entity handle, not just the id:
+    /// an entity created this frame with a deleted one's id (before <see cref="Update"/> replaced the old instance)
+    /// must not draw the dead entity's pose.
     /// </summary>
-    internal SkinInstance? Find(int entityId, ModelAsset source) =>
-        _byEntity.TryGetValue(entityId, out var instance) && instance.IsValid && ReferenceEquals(instance.Source, source) ? instance : null;
+    internal SkinInstance? Find(Entity entity, ModelAsset source) =>
+        _byEntity.TryGetValue(entity.Id, out var instance) && Matches(instance, entity, source) ? instance : null;
+
+    /// <summary>Whether <paramref name="instance"/> is <paramref name="entity"/>'s current, drawable pose of <paramref name="source"/>.</summary>
+    internal static bool Matches(SkinInstance instance, Entity entity, ModelAsset source) =>
+        instance.Owner == entity && instance.IsValid && ReferenceEquals(instance.Source, source);
 
     /// <summary>The instance's first bone in the current bone texture, or -1 (not GPU skinned, or no room: bind pose).</summary>
     internal int GpuOffset(SkinInstance instance) =>
@@ -769,17 +774,17 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         {
             var ms = chunk.Span1; var rs = chunk.Span2;
             for (var i = 0; i < ms.Length; i++)
-                Add(queue, ms[i].Value, rs[i], chunk.Entities.Ids[i], 0);
+                Add(queue, ms[i].Value, rs[i], chunk.Entities[i], 0);
         }
         foreach (var chunk in _ordered.Chunks)
         {
             var ms = chunk.Span1; var rs = chunk.Span2; var os = chunk.Span4;
             for (var i = 0; i < ms.Length; i++)
-                Add(queue, ms[i].Value, rs[i], chunk.Entities.Ids[i], os[i].Layer);
+                Add(queue, ms[i].Value, rs[i], chunk.Entities[i], os[i].Layer);
         }
     }
 
-    private void Add(RenderQueue3D queue, in Matrix4x4 m, in ModelRenderer r, int entity, int layer)
+    private void Add(RenderQueue3D queue, in Matrix4x4 m, in ModelRenderer r, Entity entity, int layer)
     {
         var id = r.Model.Id;
         if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;

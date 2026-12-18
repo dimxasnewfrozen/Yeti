@@ -390,4 +390,20 @@ public class SkinningTests
         Assert.False(AnimatedModelKind.SameBatch(a, b with { ReceiveShadows = false }, false));
         Assert.True(AnimatedModelKind.SameBatch(a, b with { ReceiveShadows = false }, true));
     }
+
+    [Fact]
+    public void The_pose_cache_never_hands_a_reused_id_the_dead_entitys_pose()
+    {
+        var app = new App(new AppConfig { DefaultPlugins = DefaultPlugins.None });
+        var model = new ModelAsset();
+        var dead = app.World.CreateEntity();
+        var instance = new SkinInstance { Owner = dead, Source = model, Mode = SkinningMode.Gpu, Pose = new BonePose[1] };
+        Assert.True(Animators.Matches(instance, dead, model));
+        Assert.False(Animators.Matches(instance, dead, new ModelAsset())); // another model
+
+        dead.Delete();
+        var reused = app.World.CreateEntity();
+        Assert.Equal(dead.Id, reused.Id); // the store hands the id out again
+        Assert.False(Animators.Matches(instance, reused, model)); // same id, different entity: no pose until Update replaces it
+    }
 }
