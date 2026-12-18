@@ -41,6 +41,44 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     public static readonly Dictionary<FieldInfo, (string Suffix, string Hint)> FieldAssetKeyOptions = new();
 
     /// <summary>
+    /// Float fields stored in degrees, by <c>Namespace.Type.Field</c>, shown as a degree slider over their documented
+    /// range. Named rather than typed because the editor doesn't reference the packages that declare them (physics).
+    /// </summary>
+    public static readonly Dictionary<string, (float Min, float Max)> DegreeFields = new(StringComparer.Ordinal)
+    {
+        ["Yeti.Physics3D.CharacterController3D.SlopeLimit"] = (0f, 90f),
+        ["Yeti.Physics2D.CharacterController2D.SlopeLimit"] = (0f, 90f),
+        ["Yeti.Graphics.LookAtIK.MaxAngle"] = (0f, 180f),
+    };
+
+    private static readonly Dictionary<FieldInfo, (float Min, float Max)?> DegreeCache = new();
+    private static readonly Dictionary<FieldInfo, bool> NullableStrings = new();
+    private static readonly NullabilityInfoContext Nullability = new();
+
+    /// <summary>Whether <paramref name="field"/> is declared <c>string?</c> (cached per field).</summary>
+    internal static bool IsNullableString(FieldInfo? field)
+    {
+        if (field == null || field.FieldType != typeof(string)) return false;
+        lock (NullableStrings) // process-wide; NullabilityInfoContext isn't thread-safe either
+        {
+            if (NullableStrings.TryGetValue(field, out var nullable)) return nullable;
+            nullable = Nullability.Create(field).WriteState == NullabilityState.Nullable;
+            NullableStrings[field] = nullable;
+            return nullable;
+        }
+    }
+
+    /// <summary>The degree range of <paramref name="field"/> if it is listed in <see cref="DegreeFields"/> (cached per field).</summary>
+    internal static (float Min, float Max)? DegreeRange(FieldInfo? field)
+    {
+        if (field == null) return null;
+        if (DegreeCache.TryGetValue(field, out var range)) return range;
+        range = DegreeFields.TryGetValue(field.DeclaringType?.FullName + "." + field.Name, out var r) ? r : null;
+        DegreeCache[field] = range;
+        return range;
+    }
+
+    /// <summary>
     /// The asset handles the last <see cref="DrawStruct"/> changed (old id, new id), or null. Each new id carries the
     /// reference its load took; the caller hands them to the undo command (<see cref="AssetRefs"/>).
     /// </summary>
@@ -133,6 +171,12 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             case ValueKind.Single:
             {
                 var v = (float)value!;
+                if (DegreeRange(field) is { } degrees)
+                {
+                    if (!ImGui.SliderFloat(label, ref v, degrees.Min, degrees.Max, "%.1f deg")) return false;
+                    value = Math.Clamp(v, degrees.Min, degrees.Max);
+                    return true;
+                }
                 if (!ImGui.DragFloat(label, ref v, 0.1f)) return false;
                 value = v;
                 return true;
@@ -154,7 +198,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             {
                 var s = (string?)value ?? "";
                 if (!ImGui.InputText(label, ref s, 1024)) return false;
-                value = s;
+                // A cleared `string?` field goes back to null (its "unset" meaning, e.g. TwoBoneIK.MidBone), not "".
+                value = s.Length == 0 && IsNullableString(field) ? null : s;
                 return true;
             }
             case ValueKind.Enum: return DrawEnum(label, meta.Type, ref value);
@@ -216,7 +261,11 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                 }
                 if (value == null)
                 {
-                    Ui.Dim(label + ": null");
+                    // Off: the value's editor greyed out (its default), so the row reads "enable checkbox + editor".
+                    var placeholder = Placeholder(meta.Inner!.Type); // cached: no boxing per frame
+                    ImGui.BeginDisabled();
+                    DrawValue(label, meta.Inner!, field, ref placeholder);
+                    ImGui.EndDisabled();
                     return false;
                 }
                 return DrawValue(label, meta.Inner!, field, ref value);
@@ -331,6 +380,14 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     /// string's "", an enabled <see cref="Graphics.PostEffect"/> (its default is off, which would look like a dead
     /// effect), otherwise <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
     /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object?> s_placeholders = new();
+
+    /// <summary>
+    /// The greyed-out value drawn for a null nullable field: <see cref="DefaultOf"/>, made once per type and reused
+    /// (drawn disabled, so it's never edited).
+    /// </summary>
+    internal static object? Placeholder(Type type) => s_placeholders.GetOrAdd(type, static t => DefaultOf(t));
+
     internal static object? DefaultOf(Type type)
     {
         if (type == typeof(Quaternion)) return Quaternion.Identity;

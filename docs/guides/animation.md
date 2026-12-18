@@ -5,7 +5,9 @@ Yeti animates two kinds of things:
 - **3D models** with skeletons: glTF clips played by an `Animator`, crossfaded, skinned on the GPU, with bones you can attach things to.
 - **2D sprites**: frame-by-frame clips played by a `SpriteAnimator`.
 
-Both can fire **named events** (a footstep, a hit frame, a sound cue) that systems and scripts react to.
+For characters, an **animation graph** (state machines, blend trees, layers) chooses and blends the clips from parameters your gameplay sets, and **IK** bends limbs and heads towards targets after the pose.
+
+Both kinds of clip can fire **named events** (a footstep, a hit frame, a sound cue) that systems and scripts react to.
 
 Animation is presentation, so it lives in `Yeti.Client` and runs only on clients: a server doesn't animate. The code on this page goes in your client project. For tweening values (moving, fading, scaling over time), see `Tweens` in `Yeti.Timing` instead.
 
@@ -60,7 +62,7 @@ animators.Play(robot, "Robot_Running");             // blend over the animator's
 animators.Play(robot, "Robot_Jump", crossFade: 0.1f); // a quicker blend this time
 ```
 
-There is no state machine or blend tree: your code decides which clip plays, usually a small system that reads the character's state each frame.
+For more than a few clips, use an [animation graph](#animation-graphs) instead of choosing clips in code.
 
 ### When the pose is ready
 
@@ -236,10 +238,212 @@ Read them from `SpriteAnimations.Events` (`SpriteFrameEvent`: `Entity`, `Clip`, 
 
 The Platformer's run cycle plays a footstep sound this way (`Platformer.Client/Program.cs` and `GameAudio.cs`).
 
+## Animation graphs
+
+An animation graph is a data asset (`<name>.animgraph.data.json`) holding **layers** of **state machines**. Each state plays a clip or a **blend tree**, and **transitions** between states test **parameters**. The graph lives in your client project; the parameters live in Core, so your shared gameplay code, and your server, can drive animation without referencing the client.
+
+In the editor, **Window > Animation Graph** edits graphs on a node canvas, with live state while the character plays ([The editor](editor.md#the-animation-graph-panel)). The rest of this section describes the file it writes.
+
+### Parameters (shared gameplay)
+
+`AnimationParameters` (in `Yeti.Animation`, Yeti.Core) holds up to 16 named floats, ints, bools and triggers. Set them from gameplay, for example in `FixedUpdate`:
+
+```csharp
+using Yeti.Animation;
+
+ref var anim = ref player.Get<AnimationParameters>();
+anim.SetFloat("speed", velocity.Length());
+anim.SetBool("grounded", onGround);
+if (jumped) anim.SetTrigger("jump");
+
+// Or, adding the component if it's missing:
+player.SetAnimationFloat("speed", velocity.Length());
+```
+
+The component is plain data: it saves in scenes and replicates with `NetEndpoint.Replicate<AnimationParameters>()`. That's why it has 16 fixed slots rather than a list (the network field codec doesn't take arrays). Setting a 17th name throws.
+
+**Triggers** are counters. `SetTrigger` adds one, and each client's graph remembers how many it has consumed, so a trigger fires one transition per `SetTrigger` and the graph never writes back. With replication this means:
+
+- the server never needs to know that a client consumed one;
+- a snapshot can't re-arm a trigger that was already consumed;
+- a client that joins late, or a graph that starts, treats earlier triggers as consumed.
+
+`ResetTrigger` cancels a trigger that hasn't been consumed yet. If gameplay must know that something happened, such as a landed attack, keep that in gameplay state: the trigger only asks for the animation.
+
+### The graph file
+
+```json
+{
+  "type": "yeti.animation-graph",
+  "version": 1,
+  "data": {
+    "Layers": [ { "Name": "Base", "Entry": "Locomotion",
+      "States": [ { "Name": "Locomotion", "Tree": "Move" }, { "Name": "Jump", "Clip": "Robot_Jump", "Loop": false } ],
+      "Transitions": [
+        { "From": "*", "To": "Jump", "Conditions": [ { "Parameter": "jump", "Op": "True" } ], "Duration": 0.1 },
+        { "From": "Jump", "To": "Locomotion", "ExitTime": 0.9, "Duration": 0.25 } ] } ],
+    "BlendTrees": [ { "Name": "Move", "Kind": "Simple1D", "ParameterX": "speed", "Children": [
+      { "Clip": "Robot_Idle", "Threshold": 0 }, { "Clip": "Robot_Walking", "Threshold": 2 }, { "Clip": "Robot_Running", "Threshold": 6 } ] } ]
+  }
+}
+```
+
+Play it with an `AnimationGraphPlayer` next to the `Animator`. The animator still supplies the clips, an overall `Speed` and `Playing`; the graph chooses the clips instead of `Animator.Clip`:
+
+```csharp
+var graph = a.Resources.Get<DataAssets>().Load<AnimationGraph>("robot.animgraph.data.json");
+var robot = a.World.CreateEntity(
+    new Transform3D(new Vector3(0, 0, 2)),
+    new ModelRenderer(model),
+    new Animator(clips),
+    new AnimationGraphPlayer(graph),
+    new AnimationParameters());
+```
+
+The file hot-reloads, and each layer keeps its current state by name across a reload. Problems are logged once and the rest of the graph still plays: an unknown clip or state, a tree that contains itself, a mask bone the model lacks. A state with nothing to play shows the bind pose.
+
+### States and transitions
+
+| State field | Default | What |
+|---|---|---|
+| `Name` | | Unique in its layer. |
+| `Clip` / `Tree` | | What it plays: a clip name, or a blend tree's name. |
+| `Speed` | 1 | Playback speed; negative plays backwards. |
+| `SpeedParameter` | | A parameter multiplied into `Speed`. |
+| `Loop` | true | Otherwise it holds its last frame. |
+| `Mirror` | false | Plays the motion mirrored left to right. |
+
+| Transition field | Default | What |
+|---|---|---|
+| `From` | | The state it leaves; `"*"` is the **any state**: from every state. |
+| `To` | | The state it enters. |
+| `Conditions` | none | All must hold. `Op` is `True`, `False`, `Greater`, `Less`, `Equal` or `NotEqual`, against `Value`. A missing parameter fails every test except `False`. |
+| `ExitTime` | none | The leaving state's normalized time (1 is one pass). Below 1 on a looping state, it opens once per loop as the time crosses it; otherwise it opens once reached and stays open. |
+| `Duration` | 0.2 | The crossfade in seconds; 0 switches at once. |
+| `Offset` | 0 | The normalized time the new state starts at. |
+| `Interruption` | `None` | What may cut into this transition while it runs. `None` lets nothing in, not even any-state transitions. `Current`, `Next`, `CurrentThenNext` and `NextThenCurrent` allow transitions from those states, plus any-state transitions. An interrupted transition fades from the pose it had reached, so nothing pops. |
+| `CanTransitionToSelf` | false | Lets an any-state transition restart the state it enters while that state plays. |
+
+Each frame, a layer advances its clocks, finishes a crossfade that is done, and then takes at most one transition. Any-state transitions are checked first, then the current state's, each list in file order. A trigger condition consumes the trigger when its transition is taken.
+
+### Blend trees
+
+A blend tree weights its children (clips, or other trees up to 8 deep) by parameters:
+
+- **`Simple1D`**: `ParameterX` between the children's `Threshold`s, linearly. Below the lowest or above the highest threshold, that child plays alone.
+- **`Directional2D`**: `ParameterX` and `ParameterY` as a direction and a speed (gradient bands in polar space), for movement clips laid out around an idle at the origin by `Position`.
+- **`Cartesian2D`**: the two parameters as unrelated axes, such as lean and aim pitch.
+
+The weights always sum to 1. The children play **in sync**: they share one normalized time, and the tree's length is the weighted average of theirs, so a walk and a run of different lengths keep their feet together.
+
+### Layers and masks
+
+The first layer is the base: it always has full weight. Each later layer's `Blend` is `Override` (the default) or `Additive`, and it has:
+
+- a `Weight` (default 1);
+- optionally a `WeightParameter` multiplied into the weight, so gameplay can fade the layer;
+- a **mask**: `MaskBones` names single bones, and `MaskRoots` names bones that count together with everything below them.
+
+An upper-body wave over locomotion looks like this:
+
+```json
+{ "Name": "Upper", "MaskRoots": [ "Torso" ], "WeightParameter": "waving",
+  "States": [ { "Name": "Wave", "Clip": "Robot_Wave" } ] }
+```
+
+Layers, crossfades and blend trees all blend in parent-relative space, so a masked arm stays attached to a walking body and limbs keep their length between very different poses. A hot reload in the middle of a crossfade keeps the state being faded to. An **additive** layer adds each clip's motion relative to that clip's first keyframe; use it for breathing or a flinch.
+
+**Mirroring** reflects the pose across the model's X = 0 plane. It pairs bones by name (`.L`/`.R`, `_L`/`_R`, `L_`/`R_`, `Left`/`Right`) and assumes the rig's bind pose is symmetric.
+
+### Reading and forcing state
+
+`AnimationGraphPlayer.State` and `NormalizedTime` mirror the base layer every frame. For any layer, use `Animators`:
+
+```csharp
+var animators = app.Resources.Get<Animators>();
+if (animators.TryGetLayerState(robot, 0, out var layer))
+    Console.WriteLine($"{layer.State} {layer.NormalizedTime:0.00} -> {layer.NextState} ({layer.TransitionProgress:P0})");
+animators.PlayState(robot, "Jump", layer: 0, crossFade: 0.1f); // jump straight to a state from code
+```
+
+`LayerCount` and `FindLayer` list the layers. A state's normalized time keeps counting on a loop: 2.5 is halfway through its third pass.
+
+### Events from graphs
+
+Clip events fire from graphs too, following one rule per layer:
+
+- In each layer with a weight above 0, the state being entered fires (during a transition, that's the target, as with a crossfade).
+- Inside a blend tree, only the child clip with the largest weight fires, at its own times along the shared normalized time.
+
+So a walk/run blend with footsteps on both clips fires each footstep once. Each animator still fires at most `MaxEventsPerAnimator` events per frame, across all its layers.
+
+## Inverse kinematics
+
+IK runs after every animator has posed and before skinning, on both skinning paths. An IK goal is its own entity that names the character, so one character can have any number of goals (two feet, two hands, a head):
+
+```csharp
+// Reach for a door handle with the right hand (the robot's palm), elbow pointing down and out.
+a.World.CreateEntity(new TwoBoneIK(robot, "Palm2.R") { TargetEntity = handle, Pole = new Vector3(2, 0, 0), Weight = 1f });
+
+// Look at the player, turning the head and neck together, up to 60 degrees.
+a.World.CreateEntity(new LookAtIK(robot, "Head") { TargetEntity = player, ChainLength = 2, MaxAngle = 60f });
+```
+
+**`TwoBoneIK`** bends the named end bone's parent and grandparent (a thigh and shin, an upper and lower arm) so the end reaches the target:
+
+- Some rigs hang the foot or hand off the root instead of off the limb (an "IK target" bone). The Sandbox3D robot is one: its `Foot.L` is a child of the root bone. For these, name the limb with `MidBone` and `RootBone`. The end bone then rides on the end of the lower bone, keeping its animated orientation.
+
+- The target is `TargetEntity`'s world position if it is set, otherwise `Target` in world space.
+- The middle joint bends towards `Pole` or `PoleEntity`; without a pole, it keeps the plane the animation bends it in.
+- A target out of reach straightens the limb towards it. Bones never stretch.
+- `Weight` blends from the animated pose. `KeepEndRotation` keeps the animated hand or foot orientation.
+
+In the Inspector, `Pole` has a checkbox: unticked means no pole. Clearing `MidBone` or `RootBone` sets it back to none (the bone's parent and grandparent), not to an empty name.
+
+**`LookAtIK`** turns a bone so its `Forward` points at the target:
+
+- `Forward` is the bone's facing in the model's bind pose (+Z by default, glTF's forward).
+- The turn is limited to `MaxAngle` degrees (default 70) and shared evenly over `ChainLength` bones up from the head.
+
+### Foot placement
+
+Yeti.Client doesn't reference physics, so foot placement uses a ray cast your game supplies. Set `PlaceOnGround` on a foot's `TwoBoneIK` and give `Animators.Raycast` a callback. Each frame, a ray is cast down `Animators.Up` (default +Y), from `RayAbove` (0.5) above the animated foot to `RayBelow` (0.75) below it. The foot then keeps its animated height above the character's ground plane, measured from the hit. Without a hit, the foot keeps its animation.
+
+```csharp
+var physics = app.Resources.Get<PhysicsWorld3D>(); // your client references Yeti.Physics3D; Yeti.Client doesn't
+animators.Raycast = (Vector3 origin, Vector3 direction, float distance, out Vector3 point) =>
+{
+    var hit = physics.Raycast(origin, direction, distance, out var info);
+    point = info.Point;
+    return hit;
+};
+// The robot's legs, named explicitly because its feet hang off the root bone (see above).
+a.World.CreateEntity(new TwoBoneIK(robot, "Foot.L") { MidBone = "LowerLeg.L", RootBone = "UpperLeg.L", PlaceOnGround = true, KeepEndRotation = true });
+a.World.CreateEntity(new TwoBoneIK(robot, "Foot.R") { MidBone = "LowerLeg.R", RootBone = "UpperLeg.R", PlaceOnGround = true, KeepEndRotation = true });
+```
+
+Turn foot placement off in the air: lower the goals' `Weight` to 0 while the character isn't grounded. Otherwise a jump pulls the feet down to the ground below. Your character's rays should skip its own collider, for example with a collision mask that leaves out the characters' category.
+
+IK runs in `PostUpdate`, after transform propagation, and works in render space: the character, its targets and its poles are read from their `RenderMatrix`, the interpolated matrix the model is drawn with. So with interpolation on, a hand meets its target where both are drawn, and foot rays start from the foot where it is drawn.
+
+IK always starts from the animated pose. When a pose isn't sampled again in a frame (a paused clip, an unknown clip name, a graph that hasn't loaded), last frame's IK is undone before this frame's runs, so goals never stack up past their `Weight` or `MaxAngle`. Non-finite targets, poles and limits are ignored.
+
+## In the Sandbox3D sample
+
+The hero and the walking robots in `samples/Sandbox3D.*` put this together:
+
+- **Parameters from shared code.** `HeroSystem` (in `Sandbox3D.Shared/Hero.cs`) runs in `FixedUpdate` on client and server alike. It sets `speed` from the character controller's velocity (minus what a platform adds), `grounded`, a `jump` trigger, a `wave` trigger and a `waveWeight` float it fades in and out. The walkers set `speed` from their navigation agent's `DesiredVelocity`.
+- **The graph** (`Sandbox3D.Client/assets/robot.animgraph.data.json`) has two layers:
+  - **Base:** `Locomotion`, a `Simple1D` tree of idle (0), walk (1.6) and run (4.5) on `speed`. `Jump` is entered on the trigger. `Fall` is the jump clip held mid-air (`Speed` 0, entered with an `Offset`): it's entered when `grounded` goes false or the jump runs out. Both go back to `Locomotion` when `grounded` is true again.
+  - **Upper:** an `Override` layer masked to `Torso` (arms, neck and head) that plays `Robot_Wave`. Its weight is `waveWeight`, and `"*" → Wave` on the `wave` trigger with `CanTransitionToSelf` restarts it on each press.
+- **IK** (`Sandbox3D.Client/Characters.cs`): a `LookAtIK` on `Head` with `ChainLength` 2 follows the nearest ball, eased so the head doesn't snap. Two foot goals use `MidBone`/`RootBone` and `PlaceOnGround`, with `Animators.Raycast` calling `PhysicsWorld3D.Raycast`. Their weight drops to 0 in the air.
+- **Footsteps** still fire through the graph: the walk and run clips' events come from the blend tree's heaviest clip, and each one kicks up dust.
+- `Sandbox3D.Client --hero` runs a scripted course and logs each layer's state, the parameters and the foot heights.
+
 ## What's not there yet
 
-- No animation state machines, blend trees, layers or masks, and no animation editor. A crossfade blends two clips.
-- No inverse kinematics or root motion.
+- No root motion.
+- IK has no hip adjustment for uneven ground (the hips don't lower to let a foot reach a lower step), no full-body solver, and no rotation targets for hands.
 - No morph targets (blend shapes).
 - Sprite clips are made in code; there is no sprite-clip asset or editor.
 
@@ -247,4 +451,4 @@ The Platformer's run cycle plays a footstep sound this way (`Platformer.Client/P
 
 - [Rendering and shadows](rendering-and-shadows.md): custom vertex shaders and `yetiDeform`.
 - [Scripts and data assets](scripts-and-data-assets.md#events-collisions-triggers-and-your-own): script events.
-- API: [Animator](xref:Yeti.Graphics.Animator), [Animators](xref:Yeti.Graphics.Animators), [AnimationEvent](xref:Yeti.Graphics.AnimationEvent), [AnimationEventTable](xref:Yeti.Graphics.AnimationEventTable), [SkinningMode](xref:Yeti.Graphics.SkinningMode), [SpriteAnimations](xref:Yeti.Graphics.SpriteAnimations), [SpriteClip](xref:Yeti.Graphics.SpriteClip).
+- API: [Animator](xref:Yeti.Graphics.Animator), [Animators](xref:Yeti.Graphics.Animators), [AnimationGraph](xref:Yeti.Graphics.AnimationGraph), [AnimationGraphPlayer](xref:Yeti.Graphics.AnimationGraphPlayer), [AnimationParameters](xref:Yeti.Animation.AnimationParameters), [TwoBoneIK](xref:Yeti.Graphics.TwoBoneIK), [LookAtIK](xref:Yeti.Graphics.LookAtIK), [AnimationEvent](xref:Yeti.Graphics.AnimationEvent), [AnimationEventTable](xref:Yeti.Graphics.AnimationEventTable), [SkinningMode](xref:Yeti.Graphics.SkinningMode), [SpriteAnimations](xref:Yeti.Graphics.SpriteAnimations), [SpriteClip](xref:Yeti.Graphics.SpriteClip).

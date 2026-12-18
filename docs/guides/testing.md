@@ -186,6 +186,16 @@ Log messages are collected in `test.Log` instead of being printed: check `Warnin
 
 `TestApp.Create(new TestAppOptions { ... }, configure)` takes the fixed rate, seed, the built-in plugins (`DefaultPlugins`), plugins to add before the built-ins (`EarlyPlugins`), a real asset folder, pre-filled `Files` and `Saves`, and a last `Config` hook for any other `AppConfig` setting.
 
+## Many Apps in one process
+
+Test runners run tests in parallel, so many `TestApp`s live in one process at once, each on its own thread. That's supported: each App has its own world, resources, physics and navigation. A few things are process-wide by design and are safe to use from any thread:
+
+- **Type registries:** scene names of components (`[SceneName]`), `GameTypes`, scene value converters, and replication codecs. Register converters (`SceneValueConverters.Register`) once at startup, before any App saves or loads the type.
+- **Limits on file contents:** `TileGrid.MaxCells` and `SpriteClip.MaxNames`. They apply to every App in the process. A test that changes one should restore it, and run in a collection with `DisableParallelization = true`.
+- **`GameTypes.Resolver`:** a host-level hook (the editor sets it for game reloads).
+
+`tests/Yeti.Stress.Tests` runs 12 Apps at once through scenes, converters, data assets, scripts, 2D and 3D physics with controllers, navigation and animation parameters, and checks that every App gets the same, correct results. It does this in-process, and in fresh processes, where first-time registrations race.
+
 ## Without a TestApp
 
 The helpers in `WorldAssert` (`Count<T>`, `All<T>`, `Named`, `AssertExists<T>`, `AssertCount<T>`, `AssertNamed`) work on any `World`, and `MemoryFileProvider` and `MemorySaveStorage` plug into any `AppConfig` (`Assets.Files`, `SaveStorage`).

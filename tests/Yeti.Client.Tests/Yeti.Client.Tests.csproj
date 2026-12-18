@@ -20,4 +20,8 @@
     <!-- The Tiled fixtures, for comparing TileMap2D drawing with Tiled layer drawing. -->
     <None Include="../Yeti.Tiled.Tests/fixtures/**" LinkBase="tiled-fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shared "cleanest of N windows" allocation check. -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+  </ItemGroup>
 </Project>

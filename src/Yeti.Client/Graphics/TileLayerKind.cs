@@ -284,7 +284,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     }
 
     /// <summary>Gets (resolving and caching on first use) how to draw tile <paramref name="localId"/>.</summary>
-    private ref TileInfo Resolve(TilesetCache set, int localId)
+    private ref readonly TileInfo Resolve(TilesetCache set, int localId)
     {
         if (set.ByIndex != null)
         {
@@ -307,9 +307,9 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     /// </summary>
     private bool IsStale(in TileInfo info) => !info.Missing && _textures.Assets.GetState(info.TextureId) == LoadState.NotLoaded;
 
-    private static TileInfo _missing = new() { Ready = true, Missing = true };
+    private static readonly TileInfo _missing = new() { Ready = true, Missing = true };
 
-    private static ref TileInfo MissingTile => ref _missing;
+    private static ref readonly TileInfo MissingTile => ref _missing;
 
     /// <summary>
     /// Drops the cache of each Tiled map that was unloaded, releasing the tile textures it held, so they can unload

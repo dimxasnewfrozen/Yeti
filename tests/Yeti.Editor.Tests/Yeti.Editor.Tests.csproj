@@ -13,6 +13,10 @@
     <!-- The editor finds physics at run time (joint debug drawing); the tests bring a physics world. -->
     <ProjectReference Include="../../src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
     <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <!-- The navigation tools find Yeti.Navigation at run time; the bake test brings it, its physics bridge and a TestApp. -->
+    <ProjectReference Include="../../src/Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../../src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
     <!-- A stand-in game process (copied next to the tests). -->
     <ProjectReference Include="../Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
     <!-- Built so the GUI tests can run them (the checks exist in Debug builds only); not referenced as assemblies. -->
@@ -24,5 +28,9 @@
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
     <AssemblyMetadata Include="Configuration" Value="$(Configuration)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared "cleanest of N windows" allocation check. -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,8 @@
 using System.Numerics;
 using Yeti;
 using Yeti.Input;
+using Yeti.Navigation;
+using Yeti.Navigation.Physics3D;
 using Yeti.Physics3D;
 using Yeti.Scenes;
 using Yeti.Scripting;
@@ -23,11 +25,28 @@ public sealed class Prefabs { public SceneHandle Ball; }
 /// <summary>
 /// The 3D physics sandbox: a ground box, a 30-box pyramid, a few spheres and capsules, and a goal zone that counts
 /// what lands in it. Press R ("reset") to rebuild, F5 ("save") to save the props and F9 ("load") to load them back.
-/// Identical on client and server.
+/// M17: an obstacle course with a moving platform (<see cref="Course"/>), a hero on a character controller
+/// (<see cref="HeroSystem"/>), and walking robots on a navmesh baked at startup from the static colliders
+/// (<see cref="Walkers"/>). Identical on client and server.
 /// </summary>
 public sealed class SandboxPlugin : IPlugin
 {
     public const int Seed = 1234, PaletteSize = 5;
+
+    /// <summary>The collision category of the hero and walkers (foot placement's rays skip it).</summary>
+    public const uint CharacterCategory = 2;
+
+    /// <summary>The robot model's scale for the hero (1.8 m) and the walkers (1.5 m).</summary>
+    public const float HeroScale = 0.5f, WalkerScale = 0.4f;
+
+    /// <summary>The navmesh shipped as an asset (<c>assets/sandbox.navmesh</c>), used with <see cref="PrebakedNavMesh"/>.</summary>
+    public const string NavMeshAsset = "sandbox.navmesh";
+
+    /// <summary>
+    /// Load <see cref="NavMeshAsset"/> instead of baking at startup (client and server <c>--prebaked-navmesh</c>). The
+    /// server's <c>--save-navmesh &lt;file&gt;</c> writes that file.
+    /// </summary>
+    public bool PrebakedNavMesh { get; init; }
     public const float BoxSize = 1f, SphereRadius = 0.5f, CapsuleRadius = 0.3f, CapsuleHeight = 1.4f, KillY = -20f;
     public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
     public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
@@ -52,12 +71,26 @@ public sealed class SandboxPlugin : IPlugin
         app.Resources.Insert(new GoalCount()); // kept by the goal zone prefab's GoalZoneCounter script
         app.AddPlugin(new Physics3DPlugin());
         app.AddPlugin(new ChainPlugin()); // M11: a ball-socket chain, C spawns more (Chain.cs)
+        // M17: navigation, baked from the static colliders through the physics bridge. The agent size matches the walkers.
+        app.AddPlugin(new NavigationPlugin(new NavigationConfig
+        {
+            NavMesh = new NavMeshSettings { AgentRadius = Walkers.Radius, AgentHeight = Walkers.Height, AgentMaxClimb = 0.3f },
+        }));
+        app.AddPlugin(new NavigationPhysics3DPlugin()); // its startup adds the collider source before ours bakes
         var physics = app.Resources.Get<PhysicsWorld3D>();
+        var navMesh = app.Resources.Get<NavMesh3D>();
         var rng = new Random(Seed);
 
         app.AddSystem(Phase.FixedUpdate, new ResetSystem(reset, rng), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new SaveLoadSystem(save, load, scenes), SystemOrder.BeforePhysics);
         app.AddSystem(Phase.FixedUpdate, new FallRespawnSystem(physics, rng));
+        // M17: platforms set their velocity before the step; the walkers' brains pick destinations before the navigation
+        // system plans (NavigationConfig.AgentSystemOrder, BeforePhysics - 100); characters move after the step, so they
+        // ride platforms where this step put them.
+        app.AddSystem(Phase.FixedUpdate, new PlatformSystem(physics), SystemOrder.BeforePhysics);
+        app.AddSystem(Phase.FixedUpdate, new WalkerBrainSystem(navMesh, new Random(Seed + 1)), SystemOrder.BeforePhysics - 200);
+        app.AddSystem(Phase.FixedUpdate, new HeroSystem(physics));
+        app.AddSystem(Phase.FixedUpdate, new WalkerMoveSystem(physics));
         app.OnStartup(a =>
         {
             // The ground's top sits 1 cm below y = 0, so a client's grid on the XZ plane doesn't z-fight with it.
@@ -67,10 +100,40 @@ public sealed class SandboxPlugin : IPlugin
             var zone = scenes.Spawn(scenes.Load(GoalZonePrefab), a.World, default, SpawnOptions.Linked);
             zone.Get<Transform3D>().Position = GoalCenter;
             SpawnProps(a.World, rng);
+            Course.Spawn(a.World);
+            HeroSystem.Spawn(a.World);
+            Walkers.Spawn(a.World);
+            SpawnNavigationExtras(a.World);
+            if (PrebakedNavMesh)
+            {
+                // The second path: a navmesh baked earlier and saved (Sandbox3D.Server --save-navmesh), loaded as an asset.
+                // The handle is kept for the whole run; Use follows its hot reloads.
+                var assets = a.Resources.Get<Yeti.Assets.AssetServer>();
+                navMesh.Use(Yeti.Navigation.NavMeshAsset.Load(assets, NavMeshAsset), assets);
+            }
+            else
+            {
+                // Bake on a background thread: collecting the colliders happens now, the bake doesn't hold up a frame,
+                // and the result is swapped in at the start of the frame after it finishes. Walkers start patrolling on a
+                // fixed step regardless (Walkers.PatrolStartTick), so the bake's timing can't change their choices.
+                navMesh.BakeAsync();
+            }
             // Kept loaded for the whole run: the client spawns one per shot, and the loaded prefab is what holds the
             // ball's assets (its mesh) while balls exist (D-022).
             prefabs.Ball = scenes.Load(BallPrefab);
         });
+    }
+
+    /// <summary>
+    /// What the navmesh needs beyond the static colliders: carved holes where the dynamic pyramid and the goal zone
+    /// stand (so walkers go around them instead of through), and a one-way drop off the deck's far side.
+    /// </summary>
+    public static void SpawnNavigationExtras(World world)
+    {
+        world.CreateEntity(new Transform3D(Vector3.Zero), NavObstacle.Box(new Vector3(4.4f, 4.4f, 4.4f)) with { Offset = new Vector3(0, 2.2f, 0) });
+        world.CreateEntity(new Transform3D(GoalCenter with { Y = 0 }), NavObstacle.Box(GoalSize) with { Offset = new Vector3(0, GoalSize.Y / 2, 0) });
+        var deckEdge = new Vector3(Course.DeckCenter.X - Course.DeckSize.X / 2, Course.DeckHeight, Course.DeckCenter.Z);
+        world.CreateEntity(new Transform3D(deckEdge), new NavOffMeshLink(new Vector3(0.3f, 0, 0), new Vector3(-1.4f, -Course.DeckHeight, 0), bidirectional: false));
     }
 
     /// <summary>Spawns the pyramid, spheres and capsules. The layout is fixed; the seeded generator only picks colors and jitter.</summary>
@@ -187,26 +250,25 @@ public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes sc
 /// </summary>
 public sealed class GoalZoneCounter : Script, IScriptHandler<TriggerEnter3D>, IScriptHandler<TriggerExit3D>
 {
-    private int _inside;
+    // The props inside, by entity id: only props count (M17: the hero and walkers have kinematic bodies too).
+    private readonly HashSet<int> _inside = [];
 
     public void OnEvent(in TriggerEnter3D e)
     {
-        if (!e.SelfIsTrigger) return;
-        _inside++;
+        if (!e.SelfIsTrigger || !e.Other.IsAlive || !e.Other.Has<Prop>() || !_inside.Add(e.Other.Id)) return;
         GetResource<GoalCount>().Value++;
     }
 
     public void OnEvent(in TriggerExit3D e)
     {
-        if (!e.SelfIsTrigger || _inside == 0) return;
-        _inside--;
+        if (!e.SelfIsTrigger || !_inside.Remove(e.Other.Id)) return; // deleted bodies still report their exit
         GetResource<GoalCount>().Value--;
     }
 
     public override void OnDestroy()
     {
-        GetResource<GoalCount>().Value -= _inside;
-        _inside = 0;
+        GetResource<GoalCount>().Value -= _inside.Count;
+        _inside.Clear();
     }
 }
 

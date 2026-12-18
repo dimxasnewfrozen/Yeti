@@ -47,6 +47,7 @@ public sealed class EditorCheckTests
         { "Sandbox3D", "--editor-leveltest", "Leveltest", ["the delta is snapped to the grid", "aligning again moves nothing"] },
         { "Sandbox3D", "--editor-m8test", "M8test", ["triangle picking finds the box behind the sphere's bounds", "a raycast right after Stop hits the restored body"] },
         { "Sandbox3D", "--editor-reftest", "Reftest", ["paste strips SceneSettings"] },
+        { "Sandbox3D", "--editor-m17test", "M17test", ["the graph runs on the character (TryGetLayerState)", "undo removes it", "the mask bone tree covers the skeleton"] },
     };
 
     [Theory]
@@ -79,10 +80,12 @@ public sealed class EditorCheckTests
 [Collection(GuiCollection.Name)]
 public sealed class YetiEditorSmokeTests
 {
-    private static RunResult Smoke(TempDir dir, double timeoutSeconds, params string[] flags)
+    private static RunResult Smoke(TempDir dir, double timeoutSeconds, params string[] flags) => Smoke(dir, "yeti-2d", timeoutSeconds, flags);
+
+    private static RunResult Smoke(TempDir dir, string template, double timeoutSeconds, params string[] flags)
     {
         Assert.True(File.Exists(Repo.Editor), $"{Repo.Editor} is missing");
-        return Run.Dotnet(dir.Path, Gui.Timeout(timeoutSeconds), [Repo.Editor, "--smoke", "2", "--smoke-new", "yeti-2d", .. flags],
+        return Run.Dotnet(dir.Path, Gui.Timeout(timeoutSeconds), [Repo.Editor, "--smoke", "2", "--smoke-new", template, .. flags],
             new Dictionary<string, string?> { ["YETI_EDITOR_DATA"] = dir["editor-data"] });
     }
 
@@ -112,6 +115,18 @@ public sealed class YetiEditorSmokeTests
         Assert.SkipUnless(Gui.Enabled, "GUI test: set YETI_GUI_TESTS=1");
         using var dir = new TempDir();
         AssertPassed(Smoke(dir, 600, "--smoke-reload"), "SMOKE PASS", "is registered and the world", "the selection and undo history came back");
+    }
+
+    [Fact]
+    public void A_project_using_navigation_reloads_bakes_and_shows_the_gameplay_tools()
+    {
+        Assert.SkipUnless(Gui.Enabled, "GUI test: set YETI_GUI_TESTS=1");
+        using var dir = new TempDir();
+        var result = Smoke(dir, "yeti-3d", 900, "--smoke-gameplay");
+        AssertPassed(result, "SMOKE PASS: gameplay packages");
+        var project = Directory.GetDirectories(dir.Path, "SmokeNew*").Single();
+        Assert.True(File.Exists(Path.Combine(project, "assets", "main.navmesh")), "no main.navmesh next to the scene");
+        Assert.Empty(Directory.GetFiles(project, "YetiEditorSmokeGameplay.cs", SearchOption.AllDirectories));
     }
 
     [Fact]

@@ -15,9 +15,16 @@ and `Draw` gizmos and HUD. For M4 it adds scene save/load and a prefab.
 
 | Input | Action |
 |---|---|
+| V | Switch between the free orbit camera and a third-person camera that follows the hero |
+| WASD / arrows / left stick (follow camera) | Move the hero, relative to the camera |
+| Space / A button | Jump (with coyote time and jump buffering) |
+| Shift | Walk instead of run |
+| Q / X button | Wave (an upper-body animation layer) |
+| Ctrl + left click | Send the walking robots near the clicked ground there |
+| N | Draw the navmesh, its off-mesh link and the walkers' paths |
 | Right mouse drag | Orbit |
 | Mouse wheel | Zoom |
-| WASD / arrows | Pan the orbit target |
+| WASD / arrows (orbit camera) | Pan the orbit target |
 | Left click | Shoot a ball through the cursor |
 | R | Reset the stack |
 | F5 | Save the props to `sandbox-save.scene.json` |
@@ -38,6 +45,33 @@ cd samples/Sandbox3D.Client && dotnet run              # play
 cd samples/Sandbox3D.Client && dotnet run -- --smoke 3 # writes sandbox3d-smoke.png after 3 s and exits
 dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 ```
+
+## Characters and navigation (M17)
+
+- **Course** (`Sandbox3D.Shared/Hero.cs`): left of the pyramid, a ramp up to a deck, four 0.24 m steps down from it, and
+  an orange kinematic platform that swings and turns beside the deck (`PlatformSystem` sets its velocity each tick).
+- **Hero** (`HeroSystem`, shared): a `CharacterController3D` capsule moved once per fixed step after the physics step.
+  Gravity, acceleration, `JumpAssist3D` (coyote time and buffering), riding the platform and leaving it with its speed
+  are game code. It writes `AnimationParameters` (`speed`, `grounded`, `jump`, `wave`, `waveWeight`) from the fixed
+  step, so the server runs it unchanged. The client only fills `HeroInput` from the keys and the camera's yaw.
+- **Animation** (`assets/robot.animgraph.data.json`): a `Simple1D` locomotion tree (idle, walk at 1.6 m/s, run at
+  4.5 m/s), a jump/fall state machine on the `jump` trigger and `grounded` bool, and an upper-body `Wave` layer masked
+  to `Torso` whose weight is `waveWeight`. Footsteps fire through the graph and kick up dust.
+- **IK** (`Characters.cs`): the head (with the neck) turns towards the nearest ball with `LookAtIK`. Foot placement
+  uses `TwoBoneIK.PlaceOnGround` with `Animators.Raycast` wired to `PhysicsWorld3D.Raycast`. The robot's feet hang off
+  its root bone, so the goals name the legs (`MidBone`, `RootBone`). Foot placement fades out in the air.
+- **Walkers** (`Walkers.cs`, shared): eight robots with a `NavAgent` and a `CharacterController3D`. The navmesh is baked
+  at startup, in the background, from the static colliders through `Yeti.Navigation.Physics3D`. `NavObstacle`s carve
+  out the pyramid and the goal, and a one-way `NavOffMeshLink` drops off the deck. `WalkerBrainSystem` patrols
+  (seeded); `WalkerMoveSystem` moves each controller by `DesiredVelocity` plus gravity and sets `speed` from it.
+- **Pre-baked navmesh:** `--prebaked-navmesh` (client or server) loads `Sandbox3D.Shared/assets/sandbox.navmesh`
+  instead of baking. Regenerate it with `dotnet run --project samples/Sandbox3D.Server -- --save-navmesh <path>`.
+- **Server:** the hero, walkers, navmesh and parameters all run headless. The log line shows the hero, the polygon
+  count and how many walkers are walking. Graphs and IK are client-only.
+- **Check flags** (hidden): `--hero` (run up the ramp, jump off the deck, wave; writes `sandbox3d-hero-jump.png` and
+  `-wave.png`), `--hero-platform` (ride the platform and log the hero's offset in its frame, which stays constant;
+  `sandbox3d-hero-platform.png`), `--click-walk` (send every walker to one point; `sandbox3d-click-walk.png`),
+  `--nav-debug` (start with N on), `--no-foot-ik`. Each logs the hero's graph layers and foot heights, or the agents' status.
 
 ## Shadows and instancing (M16)
 

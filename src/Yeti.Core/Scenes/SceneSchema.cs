@@ -145,7 +145,9 @@ internal static class SceneSchema
     /// <summary>Scene metadata of a type, or null if it isn't a Yeti component or tag (e.g. the ECS's own types).</summary>
     public static ComponentMeta? ForType(Type type)
     {
-        var meta = ByType.GetOrAdd(type, Create);
+        // Cached here without the lock, named below under it. A scan running in between (on another thread, holding the
+        // lock) sees the cached meta and names it itself, so Find never misses a type that ForType is registering.
+        var meta = MetaOf(type);
         if (meta == null) return null;
         lock (Lock)
         {
@@ -168,12 +170,16 @@ internal static class SceneSchema
         catch (ReflectionTypeLoadException e) { types = e.Types; }
         foreach (var type in types)
         {
-            if (type == null || ByType.ContainsKey(type)) continue;
-            var meta = ByType.GetOrAdd(type, Create);
+            if (type == null) continue;
+            // Name every type, including ones already cached: ForType caches before it takes the lock to name.
+            var meta = MetaOf(type);
             if (meta != null)
                 ByName.TryAdd(meta.Name, meta); // first wins; ForType reports a clash when such a type is saved
         }
     }
+
+    /// <summary>The cached scene metadata of <paramref name="type"/>, built on first use; doesn't register its name (see <see cref="ForType"/>).</summary>
+    internal static ComponentMeta? MetaOf(Type type) => ByType.GetOrAdd(type, Create);
 
     private static ComponentMeta? Create(Type type)
     {

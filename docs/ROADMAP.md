@@ -289,8 +289,50 @@ Open follow-ups from M1–M13, gathered (D-053):
 - [x] Render targets and `PostProcess.Effects` saved in scenes
 - [x] Review pass (1 important, 1 medium, 7 nits, all fixed)
 
+## M17: Gameplay toolkit ✅ (branch `m17-gameplay`, PR open; D-057..D-060, D-062)
+- [x] **Character controllers:** kinematic 2D (Box2D) and 3D (Bepu) controllers with ground detection, slopes, steps, moving platforms, coyote/snap helpers, and collision callbacks
+- [x] **Animation state machines:** a state machine data asset, blend trees (1D and 2D), transitions on parameters, triggers and exit times, layers with masks, IK basics (two-bone, look-at). Parameters live in a headless Core component, so shared gameplay can drive them.
+- [x] **`Yeti.Navigation` (opt-in package):** DotRecast navmesh baking from colliders and meshes (editor bake and runtime), path queries, nav agents with steering and simple avoidance, off-mesh links; grid A* for 2D tile maps. Headless, so it works on servers.
+- [x] **Editor:** a state machine editor panel, a navmesh bake button and debug view, character controller gizmos
+- [x] **Samples:** Sandbox3D gets a controllable character (controller, state machine, IK look-at) and robots that walk to a clicked point; Platformer gets the 2D controller if it simplifies the sample
+- [x] Docs, review pass and fixes (3 important, 6 medium, nits)
+- [x] Thread-safety audit of all static and global state, plus a multi-App parallel stress test. The human asked for this after two races (the `SceneSchema` registration and the Box2D world table) showed up as flaky tests.
+
+## M18: Outdoor worlds and action toolkit (planned, after M17; D-061)
+Engine mechanisms and optional packages for big outdoor 3D games such as a third-person or top-down action RPG. Game rules and content (combat, quests, inventory, stats, NPC behaviour, specific plants) stay in game code (rule 10).
+
+**Phase A: Outdoor world**
+- [ ] **Heightfield terrain:** chunked rendering, collision as mesh-collider chunks, editor sculpting (raise, lower, smooth, flatten) and texture painting (splat layers), saved as an asset
+- [ ] **Dense-instance rendering:** a model LOD system (per-mesh LOD levels with distance and screen-size switching), billboard impostors for far objects, alpha-cutout materials (cutout shadows included). The deformation hook (`yetiDeform`) already covers wind.
+- [ ] **Scatter brush in the editor:** paint instances of any prefab or mesh onto surfaces, with density, random rotation and scale, slope and height rules, and erase. The result is stored as instanced data, not one entity per instance.
+- [ ] **World scale:**
+  - a chunk streaming helper on top of linked scenes (load and unload by distance, async, with budgets)
+  - distance culling per layer, plus optional occluders
+  - guidance on float precision, and an origin-shift helper if it's cheap
+- [ ] **Sky and atmosphere:** skybox or procedural sky, time-of-day support (sun direction, colours and fog driven by one value; the cycle itself is game policy), ambient occlusion (SSAO), and decals (projected textures)
+
+**Phase B: Action toolkit (engine mechanisms)**
+- [ ] **Camera rigs:** a generic follow camera (offset, smoothing, collision pull-in, look-ahead) and an occluder fade/cutaway mechanism for top-down games (roofs, trees, walls between the camera and the target)
+- [ ] **Animation:** root motion (to transforms or a character controller), retargeting between humanoid rigs, a ragdoll builder from the skeleton and joints, and additive hit-reaction layers on top of M17 graphs
+- [ ] **Combat building blocks:**
+  - hitbox and hurtbox components with overlap events
+  - attack windows driven by animation events
+  - hit-stop via time scale (already exists, so documented)
+- [ ] **Interaction helper:** the nearest interactable in range, plus a prompt hook
+- [ ] **UI:** world-space UI anchored to entities (nameplates, health bars, damage numbers), rich text (colours, inline icons), drag-and-drop grid widgets (inventory-style), and localization string tables
+- [ ] **VFX:** a ribbon and trail renderer, and mesh particles
+- [ ] **Audio:** ambience zones, reverb areas, and physics material tags (footstep surfaces)
+- [ ] **Frame profiler:** per-phase and per-system timings, GPU pass timings where possible, and an editor panel
+
+**Phase C: Optional packages (opt-in, like `Yeti.Navigation`)**
+- [ ] **`Yeti.AI`:** a behaviour tree and utility AI runtime (tree assets, blackboard, an editor panel), plus perception queries (sight cones, hearing radius, line of sight)
+- [ ] **`Yeti.Dialogue`:** a dialogue graph data asset (lines, choices, conditions, events), a runner, and an editor panel. Writing and UI look stay with the game.
+
+**Proof and docs**
+- [ ] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
+- [ ] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
+
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
 ## Later
-- Optional `Yeti.Navigation` package: navmesh baking (DotRecast) and grid A*, path queries only; deferred by the human (D-032)

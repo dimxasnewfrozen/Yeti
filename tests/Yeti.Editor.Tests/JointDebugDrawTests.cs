@@ -1,3 +1,4 @@
+using Yeti.Testing;
 using System.Numerics;
 using Yeti.Client;
 using Yeti.Graphics;
@@ -48,9 +49,10 @@ public class JointDebugDrawTests
         Assert.Equal(3 + 16 + 1, draw.Count);
 
         for (var i = 0; i < 60; i++) joints.Record(draw, Color.White); // grows Draw's buffer to 2048 commands (never cleared here)
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 10; i++) joints.Record(draw, Color.White); // no reflection or boxing per frame
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 10; i++) joints.Record(draw, Color.White); // no reflection or boxing per frame
+        });
     }
 
     [Fact]

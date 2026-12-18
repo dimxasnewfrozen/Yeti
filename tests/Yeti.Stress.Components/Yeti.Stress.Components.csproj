@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Component types for the multi-App stress scenario, in their own assembly so the stress host can load it after the
+    engine's: a process's first scene-name lookup scans assemblies in load order, and the race it detects needs these
+    types to be reached late in that scan. Not a test project; nothing ships it.
+  -->
+  <PropertyGroup>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+</Project>

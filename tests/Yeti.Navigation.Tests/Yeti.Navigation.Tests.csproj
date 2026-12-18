@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Navigation/Yeti.Navigation.csproj" />
+    <ProjectReference Include="../../src/Yeti.Navigation.Physics3D/Yeti.Navigation.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Physics3D/Yeti.Physics3D.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <!-- The Sandbox3D walkers' brain (headless game code) for the patrol determinism test. -->
+    <ProjectReference Include="../../samples/Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <!-- Crafted-file tests decode, corrupt and re-encode Detour tiles (no new dependency: Yeti.Navigation's own). -->
+    <PackageReference Include="DotRecast.Core" />
+    <PackageReference Include="DotRecast.Detour" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared "cleanest of N windows" allocation check. -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
+  </ItemGroup>
+</Project>

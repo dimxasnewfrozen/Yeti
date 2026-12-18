@@ -727,3 +727,68 @@ After M6, the human approved putting the game-making essentials first: M7 game e
   - **Auto-batching** applies only to shaders whose `matView` and `matProjection` are active.
   - **`#include`** expands only on real directive lines.
   - **`PostEffect`** copy semantics are documented, and editor "+ Add" creates an enabled effect.
+
+**D-057 (planning): M17 Gameplay toolkit** (2026-12-18)
+- **Scope:** the human chose M17 to be a gameplay toolkit: character controllers, animation state machines and IK, and the navigation package deferred in D-032.
+- **Navigation:** it is an opt-in package, `Yeti.Navigation`, and stays headless, as D-032 sketched. It uses DotRecast (zlib license) for navmeshes and grid A* for 2D, and it only answers path queries and steers agents. AI behaviour stays in game code, following rule 10.
+  - **New dependency:** DotRecast. The human approved it by choosing this scope.
+- **Animation parameters:** they live in a headless Core component. Client animation graphs read them, so shared gameplay code (and servers) can drive animation without referencing Client.
+
+**D-061 (planning): M18 Outdoor worlds and action toolkit** (2026-12-18)
+- **Why:** the human wants a third-person or top-down action RPG set in a big forest, with NPCs. The gap analysis was split by rule 10: the engine provides mechanisms, and the game decides policy and content.
+- **Engine (Phase A):** terrain, dense-instance rendering (LOD, impostors, alpha cutout), a scatter brush for any mesh, chunk streaming, and sky/atmosphere.
+- **Engine (Phase B):** generic camera rigs with occluder cutaway, root motion, retargeting, ragdolls, hitbox/hurtbox events, an interaction helper, world-space UI, rich text, grid widgets, localization, trails and mesh particles, audio zones, material tags, and a profiler.
+- **Optional packages (Phase C):** `Yeti.AI` (behaviour tree, utility AI and perception runtime) and `Yeti.Dialogue` (graph asset, runner and editor).
+- **Stays in game code:** combat rules, quests, inventory and stats logic, NPC behaviours, and specific content.
+- **"Foliage" means:** dense-instance rendering plus the scatter tool. It applies to any repeated mesh: trees, rocks, props or debris.
+- **Open-world streaming:** D-043 ruled it out. This revises that to a lightweight chunk-streaming *helper* on top of linked scenes, not a full world-partition system.
+- **Proof:** a new `samples/Forest` vertical slice.
+- **Order:** M18 starts after M17 merges.
+
+**D-058: Kinematic character controllers** (2026-12-18, M17)
+- **Moving a controller:** `CharacterController2D/3D` move only through an immediate call, `PhysicsWorld2D/3D.Move(entity, delta, sideEffects)`, which returns `CollisionFlags` the same tick.
+  - Why immediate, not an intent the physics step consumes: prediction replay (D-033) re-runs predicted systems but never the physics step.
+  - A replay needs only the transform position plus the transient `CharacterControllerState`. Pass `sideEffects: false` during replays to skip pushes and events.
+- **One motor for both:** a single shared motor runs on each backend's shape casts: depenetrate, then move up, sideways (slide, slope, step) and down, then snap.
+- **Collisions:** each controller gets a kinematic body, so raycasts, triggers and other bodies see it.
+- **Hit events:** `ControllerHit` is raised inside `Move`. This is an exception to D-047, which raises collision events after the physics step.
+- **Game logic:** gravity, jumping and speeds stay in game code. `JumpAssist` is optional.
+- **Bepu workaround:** every 3D controller sweep covers at least 1 m and ignores hits past the asked-for distance, because Bepu's convex-versus-mesh sweeps miss triangles on very short sweeps.
+
+**D-059: Animation graphs and IK** (2026-12-18, M17)
+- **Parameters:** `AnimationParameters` is a fixed 16-slot plain-data Core component. Fixed slots rather than an array let it replicate with the field codec.
+  - Triggers are counters. Each client consumes them locally and never writes back.
+  - Triggers already set when a graph starts count as consumed.
+- **Graphs:** an `AnimationGraph` is a client data asset (`.animgraph.data.json`). It is compiled per graph and clip set into a shared plan, and the runtime state lives per entity.
+  - Layers are override or additive, each with a mask, and blend in parent-relative space.
+  - State machines support any-state, exit time, crossfades and interruption rules.
+  - Blend trees: 1D, 2D directional and 2D cartesian, with synced time.
+- **Pose pipeline:** the GPU and CPU skinning paths share one managed pose. CPU skinning receives it through a one-keyframe raylib clip.
+- **Events:** within each layer, only the state being transitioned to fires events. Inside a blend tree, only the heaviest clip fires.
+- **IK:** two-bone and look-at goals are separate entities that name the character. They run after posing and before skinning. Foot placement uses a raycast callback the game supplies.
+
+**D-060: Navigation package** (2026-12-18, M17; implements D-032/D-057)
+- **Packaging:** `Yeti.Navigation` depends only on Core and uses DotRecast 2026.3.1 (zlib). Physics integration lives in a separate optional bridge, `Yeti.Navigation.Physics3D`, so neither Navigation nor Physics3D depends on the other.
+- **3D navmesh:** tiled, baked in the background and applied in `First`.
+  - `.navmesh` is a versioned Yeti binary format, validated before anything is allocated.
+  - `NavObstacle` carves by rebuilding only the tiles it touches.
+- **2D:** grid A* with a preallocated node pool, which can sync from a `TileMap2D`.
+- **Agents:** they output `DesiredVelocity`; `MovesTransform` lets them move themselves (off by default). Path planning has a per-step budget.
+  - Avoidance uses Detour's velocity-obstacle sampler with priorities. `DtCrowd` isn't used because it allocates every update and owns agent positions.
+- **AI decisions** stay in game code (rule 10).
+
+**D-062: M17 review fixes and the thread-safety audit** (2026-12-18)
+- **IK:** IK and skinning run in `PostUpdate` (`AnimatorSkinSystem`, at `SystemOrder.Late`), on render matrices. Feet and targets therefore agree with what is drawn.
+  - The sampled pose is restored before IK, so IK never stacks frame on frame.
+  - Non-finite IK inputs are ignored.
+- **Blending:** graph crossfades and blend trees blend parent-relative, the same as layers.
+- **Platforms:** the platform's carry is swept through the motor. A move beyond `MaxPlatformCarry` (1 m in 3D, 64 px in 2D) counts as a teleport, and the controller lets go.
+- **Nested moves:** a `Move` called from inside a `ControllerHit` handler is allowed. Each move raises its hits from its own slice of the hit buffer.
+- **Navigation:**
+  - `Use`, `SetData` and `Clear` supersede a pending bake.
+  - `.navmesh` loading checks that the tile grid matches the bounds, that tiles are unique and within the grid, and that every index is in range. Tile slots are allocated per stored tile.
+  - Agents with avoidance turned off are still avoided by other agents.
+- **Thread-safety audit:** about 170 static members were inventoried. The racy editor caches are now thread-safe. Settings that are intentionally process-wide are documented in the testing guide: `TileGrid.MaxCells`, `SpriteClip.MaxNames`, `GameTypes.Resolver` and `SceneValueConverters.Register`.
+  - `tests/Yeti.Stress.Tests` runs 12 Apps in parallel, both in-process and in fresh host processes. With the `SceneSchema` fix reverted, it caught that race 3 times out of 3.
+- **Allocation tests** measure several windows (`tests/Shared/Allocations.cs`), so one-off JIT tiering work doesn't make them flaky.
+- **Test runs:** one full run takes about 75 s. Normal changes get 1 run locally, concurrency fixes get 3–5, and CI runs the suite twice on `main`.

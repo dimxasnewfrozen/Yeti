@@ -20,6 +20,8 @@ dotnet run -- --editor-leveltest     # place a prefab, select 3, snapped move, a
 dotnet run -- --editor-m8test        # scene settings create/undo, UI resize/undo, triangle picking (3D), physics right after Stop;
                                      #   editor-m8-ui.png and editor-m8-settings.png
 dotnet run -- --editor-reftest       # references between roots across paste, multi-delete, duplicate; DefaultCamera undo. Logs PASS/FAIL
+dotnet run -- --editor-m17test       # 3D: Animation Graph panel on the animated character (edit/undo, live state, bone tree), then
+                                     #   Bake + Use this navmesh; editor-m17-graph.png and editor-m17-navmesh.png
 ```
 
 Each run ends by itself. Every assertion logs a line `<Check> check <what>: PASS` (or `FAIL`, with what it saw), and the
@@ -33,6 +35,7 @@ What each one asserts:
 - **undotest:** the five-step drag is one undo step; undo, redo, delete and undo of the delete each leave the entity where expected; undoing the move applies to the restored entity.
 - **leveltest:** placement is one undo step; three entities get selected; the drag is one undo step, moves all of them by the same grid-snapped delta; align is one undo step and aligning again moves nothing; copy/paste, undo and redo change the entity count as expected; plain text isn't pasted.
 - **m8test:** scene settings create/undo/redo; the UI handle resize (one undo step, min corner kept), Shift-resize keeps the aspect, two undos restore it; the triangle pick finds the box and its surface point; a raycast right after Stop hits the restored body.
+- **m17test:** the character's graph opens in the Animation Graph panel and runs (`TryGetLayerState`); an edit is one undo step that doesn't mark the scene unsaved, and undoes and redoes; the mask bone tree covers the skeleton; `PlayState` works; every inspector draws. With navigation: Bake writes `<scene>.navmesh`, Use this navmesh loads it, and the view draws triangles. Skipped without an `Animator` (Platformer).
 - **reftest:** references between roots across paste, multi-delete and duplicate, the default camera across delete and undo, and pasted scene settings stripped.
 
 ## Automated runs

@@ -74,6 +74,8 @@ public sealed class EditorPlugin : IPlugin
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
             state.Joints = JointDebugDraw.TryCreate(a.Resources); // physics too, found by type name
+            state.Controllers = ControllerDebugDraw.TryCreate(a); // character controllers (2D/3D physics)
+            state.Navigation = NavigationTools.TryCreate(a, state); // Yeti.Navigation, if loaded and added
             var ui = new EditorUi(a, state, Config, extensions);
             state.Ui = ui;
             layers.List.Add(ui);
@@ -87,11 +89,18 @@ public sealed class EditorPlugin : IPlugin
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
+        var colors = Config.Colors;
+        var controllerColors = new ControllerColors(colors.Controller, colors.ControllerStep, colors.ControllerSnap, colors.ControllerGround, colors.ControllerHit);
+        IReadOnlyList<Entity> none = [];
         app.AddSystem(Phase.Update, new Systems.ActionSystem(() =>
         {
             draw ??= app.Resources.Get<Graphics.Draw>();
             state.Grid.Record3D(draw);
             if (state.ShowJoints) state.Joints?.Record(draw, Config.Colors.Joint);
+            // Selected controllers while the editor shows; every controller with View > Physics > Controllers.
+            if (state.Controllers != null && (state.EditMode || state.ShowControllers))
+                state.Controllers.Record(draw, state.EditMode ? state.Selection : none, state.ShowControllers, app.Time.RealElapsed, controllerColors);
+            state.Navigation?.Record(draw);
         }), SystemOrder.Late);
     }
 }
@@ -159,6 +168,31 @@ public sealed class EditorState
 
     /// <summary>View &gt; Physics &gt; Joints: draw every acting joint (off by default).</summary>
     internal bool ShowJoints { get; set; }
+
+    /// <summary>Character controller gizmos for the app's physics; null without physics.</summary>
+    internal ControllerDebugDraw? Controllers { get; set; }
+
+    /// <summary>View &gt; Physics &gt; Controllers: draw every character controller, not only selected ones (off by default).</summary>
+    internal bool ShowControllers { get; set; }
+
+    /// <summary>The navigation tools (panel, view, click tool); null without <c>Yeti.Navigation</c>.</summary>
+    internal NavigationTools? Navigation { get; set; }
+
+    /// <summary>Window &gt; Animation Graph.</summary>
+    internal AnimationGraphPanel? AnimationGraph { get; set; }
+
+    /// <summary>Opens the panel titled <paramref name="title"/> (as the Window menu does) and brings it to the front.</summary>
+    internal bool ShowPanel(string title)
+    {
+        foreach (var p in _app.Resources.Get<EditorExtensions>().Panels)
+        {
+            if (p.Panel.Title != title) continue;
+            p.Open = true;
+            ImGuiNET.ImGui.SetWindowFocus(title);
+            return true;
+        }
+        return false;
+    }
 
     /// <summary>The undo history. Cleared by Play, Stop and opening a scene; nothing is recorded while playing.</summary>
     internal UndoStack Undo { get; } = new();
@@ -543,8 +577,8 @@ public sealed class EditorState
         _snapshot = WorldSnapshot.Capture(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(roots));
         // Scene instances live in the manager, not in components: save them too, holding their scenes' assets.
         _sceneState = _app.Resources.TryGet<SceneManager>(out var manager) ? manager.CaptureState() : null;
-        Undo.Clear();
-        Undo.Recording = false; // edits while playing are thrown away by Stop, so they aren't undoable either
+        Undo.ClearWorldCommands(); // asset edits (animation graphs) stay undoable across Play and Stop
+        Undo.Recording = false; // world edits while playing are thrown away by Stop, so they aren't undoable either
         UpdateScriptsRunning();
         _log.LogInformation("Play: snapshot of {Entities} entities ({Roots} roots)", _snapshot.Count, _snapshot.RootCount);
         return true;
@@ -555,7 +589,7 @@ public sealed class EditorState
     {
         if (_snapshot is not { } snapshot) return;
         _snapshot = null;
-        Undo.Clear();
+        Undo.ClearWorldCommands();
         Undo.Recording = true;
         var selected = Selected.IsAlive ? snapshot.IndexOf(Selected) : -1;
         var others = new List<int>();

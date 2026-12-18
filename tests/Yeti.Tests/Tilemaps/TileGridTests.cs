@@ -99,6 +99,7 @@ public class TileGridTests
         var saved = TileGrid.MaxCells;
         try
         {
+            Assert.Throws<ArgumentOutOfRangeException>(() => TileGrid.MaxCells = 0);
             TileGrid.MaxCells = 100;
             var grid = new TileGrid();
             grid.Set(0, 0, T1);

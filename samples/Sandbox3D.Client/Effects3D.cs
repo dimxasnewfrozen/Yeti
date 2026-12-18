@@ -170,7 +170,10 @@ sealed class ImpactSystem(Particles particles, Entity sparks, CollisionEvents3D 
     }
 }
 
-/// <summary>A dust puff under the robot's lower foot on each <c>footstep</c> animation event.</summary>
+/// <summary>
+/// A dust puff under the robot's lower foot on each <c>footstep</c> animation event; M17: the hero's too, whose
+/// events come from its animation graph's locomotion blend tree (one footstep per contact, from the heaviest clip).
+/// </summary>
 sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Particles particles) : GameSystem
 {
     private int _left = -2, _right = -2;
@@ -182,13 +185,15 @@ sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Part
     {
         foreach (ref readonly var e in animators.Events)
         {
-            if (e.Entity != robot || e.Name != "footstep") continue;
-            Count++;
-            if (_left == -2 && animators.BoneCount(robot) > 0) (_left, _right) = (animators.FindBone(robot, "Foot.L"), animators.FindBone(robot, "Foot.R"));
-            var at = robot.Get<Transform3D>().Position;
-            if (animators.TryGetBoneMatrix(robot, _left, out var l) && animators.TryGetBoneMatrix(robot, _right, out var r))
+            var who = e.Entity;
+            if (e.Name != "footstep" || (who != robot && !(who.IsAlive && who.Has<Sandbox3D.Hero>()))) continue;
+            if (who == robot) Count++;
+            // Every robot shares the model, so the foot bones have the same indices.
+            if (_left == -2 && animators.BoneCount(who) > 0) (_left, _right) = (animators.FindBone(who, "Foot.L"), animators.FindBone(who, "Foot.R"));
+            var at = who.Get<Transform3D>().Position;
+            if (animators.TryGetBoneMatrix(who, _left, out var l) && animators.TryGetBoneMatrix(who, _right, out var r))
                 at = l.Translation.Y < r.Translation.Y ? l.Translation : r.Translation;
-            particles.Emit(dust, 14, at with { Y = Math.Max(at.Y, 0.05f) });
+            particles.Emit(dust, who == robot ? 14 : 8, at with { Y = Math.Max(at.Y, 0.05f) });
         }
     }
 }

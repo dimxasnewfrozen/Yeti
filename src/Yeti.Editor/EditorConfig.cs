@@ -271,6 +271,21 @@ public sealed class EditorColors
     /// <summary>Physics joints drawn by View &gt; Physics &gt; Joints. Default cyan.</summary>
     public Color Joint { get; init; } = new(64, 224, 255);
 
+    /// <summary>Character controller shapes (selected, or all with View &gt; Physics &gt; Controllers). Default light green.</summary>
+    public Color Controller { get; init; } = new(140, 255, 140);
+
+    /// <summary>A character controller's <c>StepHeight</c> band. Default orange.</summary>
+    public Color ControllerStep { get; init; } = new(255, 170, 60);
+
+    /// <summary>A character controller's <c>SnapToGround</c> band. Default violet.</summary>
+    public Color ControllerSnap { get; init; } = new(190, 120, 255);
+
+    /// <summary>A character controller's ground normal at its ground point. Default yellow.</summary>
+    public Color ControllerGround { get; init; } = new(255, 240, 80);
+
+    /// <summary>The normals of a character controller's recent hits. Default red.</summary>
+    public Color ControllerHit { get; init; } = new(255, 80, 80);
+
     /// <summary>The 2D edit view's background when the game's camera has no clear colour. Default dark slate.</summary>
     public Color Background2D { get; init; } = new(48, 52, 60);
 

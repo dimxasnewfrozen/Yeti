@@ -14,6 +14,7 @@ namespace Yeti.Editor.Checks;
 /// <item><c>--editor-leveltest</c>: place a prefab, multi-select, snapped move, align, copy/paste, undo/redo; saves editor-leveltest.png.</item>
 /// <item><c>--editor-m8test</c>: scene settings create/undo, UI rect resize/undo, triangle picking, physics after Stop; saves screenshots.</item>
 /// <item><c>--editor-reftest</c>: entity references across paste, multi-delete and duplicate, and the default camera's undo.</item>
+/// <item><c>--editor-m17test</c>: the Animation Graph panel on an animated character (3D samples): edits, undo, live state, PlayState; saves editor-m17-graph.png.</item>
 /// </list>
 /// Each check asserts what it logs: every assertion logs <c>PASS</c> or <c>FAIL</c>, the last line is
 /// <c>&lt;Check&gt; done: PASS</c> or <c>FAIL</c>, and a failure (or <c>--editor-check-timeout &lt;seconds&gt;</c>, default 120,
@@ -35,13 +36,14 @@ public sealed class EditorChecksPlugin : IPlugin
         var leveltest = Array.IndexOf(args, "--editor-leveltest") >= 0;
         var m8test = Array.IndexOf(args, "--editor-m8test") >= 0;
         var reftest = Array.IndexOf(args, "--editor-reftest") >= 0;
-        if (playtest == null && !undotest && !leveltest && !m8test && !reftest) return;
+        var m17test = Array.IndexOf(args, "--editor-m17test") >= 0;
+        if (playtest == null && !undotest && !leveltest && !m8test && !reftest && !m17test) return;
         var timeoutAt = Array.IndexOf(args, "--editor-check-timeout");
         var timeout = timeoutAt >= 0 && timeoutAt + 1 < args.Length
             ? double.Parse(args[timeoutAt + 1], CultureInfo.InvariantCulture)
             : 120;
 
-        var checks = new EditorChecks(app, playtest, undotest, leveltest, m8test, reftest, timeout);
+        var checks = new EditorChecks(app, playtest, undotest, leveltest, m8test, reftest, timeout) { M17 = m17test };
         app.Resources.Get<EditorExtensions>().AddUpdate(checks.Update);
         app.OnStartup(a => a.Resources.Get<EditorState>().EditMode = true); // after the editor's own startup
     }

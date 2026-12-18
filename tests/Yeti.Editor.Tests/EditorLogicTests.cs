@@ -1,3 +1,4 @@
+using Yeti.Testing;
 using System.Numerics;
 using System.Text;
 using Yeti.Assets;
@@ -383,9 +384,10 @@ public sealed class EditorLogicTests : IDisposable
         Assert.Equal(expected, Enumerable.Range(0, StatsText.LineCount).Select(i => Encoding.UTF8.GetString(text.Line(i))));
 
         for (var i = 0; i < 2000; i++) text.Format(sample with { Paused = i % 2 == 0, TimeScale = 0.5, Fps = i }); // warm (and tier up)
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++) text.Format(sample with { Fps = i, Entities = i * 7 });
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 100; i++) text.Format(sample with { Fps = i, Entities = i * 7 });
+        });
         Assert.Equal("Entities   693", Encoding.UTF8.GetString(text.Line(4)));
     }
 

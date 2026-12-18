@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The scenario, run in-process and (copied next to the tests) as a fresh process. -->
+    <ProjectReference Include="../Yeti.Stress.Host/Yeti.Stress.Host.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+</Project>

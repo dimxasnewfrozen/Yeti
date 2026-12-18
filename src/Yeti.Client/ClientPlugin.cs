@@ -100,6 +100,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             };
             kinds3D.Insert(2, new AnimatedModelKind());
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
+            // IK and skinning after propagation (Engine) and network smoothing (Engine + 1): IK reads RenderMatrix.
+            app.AddSystem(Phase.PostUpdate, new AnimatorSkinSystem(animators), SystemOrder.Late);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights

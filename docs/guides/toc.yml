@@ -28,6 +28,8 @@
     href: animation.md
   - name: Physics
     href: physics.md
+  - name: Navigation
+    href: navigation.md
 - name: Going further
   items:
   - name: Multiplayer

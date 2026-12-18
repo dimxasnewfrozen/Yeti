@@ -1,3 +1,4 @@
+using Yeti.Testing;
 using System.Numerics;
 using Yeti.Graphics;
 using Yeti.Transforms;
@@ -259,21 +260,22 @@ public class ShadowsInstancingTests
     {
         LightData[] all = [Light(false), Light(true), Light(true)];
         var picked = new int[3];
-        Span<float> far = stackalloc float[4];
+        var far = new float[4];
         for (var i = 0; i < 100; i++)
         {
             picked[0] = 0; picked[1] = 1; picked[2] = 2;
             LightSelection.ShadowedFirst(all, picked, 1);
             ShadowMath.Splits(0.1f, 50, 4, 0.7f, far);
         }
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 100; i++)
+        Allocations.AssertNone(() =>
         {
-            picked[0] = 0; picked[1] = 1; picked[2] = 2;
-            LightSelection.ShadowedFirst(all, picked, 1);
-            ShadowMath.Splits(0.1f, 50, 4, 0.7f, far);
-        }
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (var i = 0; i < 100; i++)
+            {
+                picked[0] = 0; picked[1] = 1; picked[2] = 2;
+                LightSelection.ShadowedFirst(all, picked, 1);
+                ShadowMath.Splits(0.1f, 50, 4, 0.7f, far);
+            }
+        });
     }
 
     // ---------------------------------------------------------------- light budget
@@ -431,9 +433,10 @@ public class ShadowsInstancingTests
         var output = new InstanceData[64];
         var frustum = LookDownMinusZ();
         for (var i = 0; i < 50; i++) InstanceMath.Cull(worlds, [], Color.White, Vector3.Zero, 0.5f, frustum, true, output);
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 50; i++) InstanceMath.Cull(worlds, [], Color.White, Vector3.Zero, 0.5f, frustum, true, output);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 50; i++) InstanceMath.Cull(worlds, [], Color.White, Vector3.Zero, 0.5f, frustum, true, output);
+        });
     }
 
     [Fact]
