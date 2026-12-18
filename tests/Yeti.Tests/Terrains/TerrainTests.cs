@@ -118,6 +118,69 @@ public class TerrainTests
         Assert.Throws<InvalidDataException>(() => TerrainFile.Read(new MemoryStream(bytes[..(bytes.Length / 2)])));
     }
 
+    /// <summary>A bare header: <paramref name="samples"/> a side, the splat map the same, 8 layers (two splat planes).</summary>
+    private static byte[] CraftedHeader(int samples, byte[]? payload = null)
+    {
+        var stream = new MemoryStream();
+        using (var w = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write("YTER"u8);
+            w.Write((ushort)TerrainFile.Version);
+            w.Write((ushort)1); // float heights
+            w.Write(samples); w.Write(samples); w.Write(32); w.Write(samples); w.Write(samples);
+            w.Write(1000f); w.Write(1000f); w.Write(100f); w.Write(0.2f);
+            w.Write((byte)8);
+            for (var i = 0; i < 8; i++)
+            {
+                w.Write((ushort)0); w.Write((ushort)0); w.Write(4f);
+                w.Write(0xFFFFFFFFu); w.Write((byte)0); w.Write((ushort)0);
+            }
+            if (payload is not null) w.Write(payload);
+        }
+        return stream.ToArray();
+    }
+
+    /// <summary>A non-seekable view of a stream, the way some file providers hand out entries.</summary>
+    private sealed class ForwardOnly(Stream inner) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public void A_crafted_header_without_its_payload_fails_without_allocating_the_terrain()
+    {
+        // 8193 a side with float heights and two splat planes declares ~800 MB; the header alone is ~150 bytes.
+        var header = CraftedHeader(TerrainData.MaxSamples);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<InvalidDataException>(() => TerrainFile.Read(new MemoryStream(header), maxSamples: TerrainData.MaxSamples));
+        Assert.Throws<InvalidDataException>(() => TerrainFile.Read(new ForwardOnly(new MemoryStream(header)), maxSamples: TerrainData.MaxSamples));
+        // A few KB of junk payload is still far too short to decode to 800 MB.
+        Assert.Throws<InvalidDataException>(() => TerrainFile.Read(new MemoryStream(CraftedHeader(TerrainData.MaxSamples, new byte[4096])), maxSamples: TerrainData.MaxSamples));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(allocated < 1_000_000, $"the reader allocated {allocated} B before checking the payload");
+
+        // The default cap for loads (and the asset loader's, AssetConfig.MaxTerrainSamples) refuses it from the header alone.
+        Assert.Throws<InvalidDataException>(() => TerrainFile.Read(new MemoryStream(header)));
+        Assert.Equal(TerrainFile.DefaultMaxLoadSamples, new AssetConfig().MaxTerrainSamples);
+
+        // A real file still round-trips through a non-seekable stream.
+        var data = Make((x, z) => (x + z) * 0.5f);
+        data.Precision = TerrainPrecision.Float32;
+        using var good = new MemoryStream();
+        TerrainFile.Write(data, good);
+        good.Position = 0;
+        Assert.True(data.Heights.SequenceEqual(TerrainFile.Read(new ForwardOnly(good)).Heights));
+    }
+
     [Fact]
     public void The_asset_loads_through_the_asset_server_and_queries_answer_in_world_space()
     {

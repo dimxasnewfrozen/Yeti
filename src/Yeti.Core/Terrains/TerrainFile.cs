@@ -28,6 +28,19 @@ public static class TerrainFile
     /// <summary>The current format version; files up to it load.</summary>
     public const int Version = 2;
 
+    /// <summary>
+    /// The default most samples (and splat texels) per side <see cref="Read"/> and the asset loader accept: 4097, a
+    /// 4096-cell side (about 200 MB of heights and splat once loaded). Raise it per call, or through
+    /// <see cref="AssetConfig.MaxTerrainSamples"/>, up to <see cref="TerrainData.MaxSamples"/> for terrains you trust.
+    /// </summary>
+    public const int DefaultMaxLoadSamples = 4097;
+
+    /// <summary>
+    /// Deflate expands at most about 1032 : 1 (258-byte matches coded in about 2 bits), so a payload shorter than its
+    /// decoded size divided by this can't be valid. A little above the bound, so no real file is refused.
+    /// </summary>
+    private const long MaxDeflateRatio = 1040;
+
     private static ReadOnlySpan<byte> Magic => "YTER"u8;
 
     /// <summary>Writes <paramref name="data"/> to <paramref name="stream"/> (left open).</summary>
@@ -92,9 +105,15 @@ public static class TerrainFile
     /// <summary>Reads a terrain from <paramref name="stream"/>.</summary>
     /// <param name="stream">The file.</param>
     /// <param name="name">The file's name, for messages.</param>
-    /// <param name="maxSamples">The most samples (or splat texels) per side accepted; at most <see cref="TerrainData.MaxSamples"/>.</param>
+    /// <param name="maxSamples">The most samples (or splat texels) per side accepted; at most <see cref="TerrainData.MaxSamples"/>.
+    /// Default <see cref="DefaultMaxLoadSamples"/>.</param>
+    /// <remarks>
+    /// Nothing large is allocated until the header is checked and the remaining stream is long enough to hold the
+    /// compressed heights and splat the header declares (a non-seekable stream is buffered first), so a crafted
+    /// header can't make the reader allocate hundreds of megabytes before failing.
+    /// </remarks>
     /// <exception cref="InvalidDataException">Not a terrain file, a newer version, out-of-range sizes, or truncated data.</exception>
-    public static TerrainData Read(Stream stream, string name = "terrain", int maxSamples = TerrainData.MaxSamples)
+    public static TerrainData Read(Stream stream, string name = "terrain", int maxSamples = DefaultMaxLoadSamples)
     {
         ArgumentNullException.ThrowIfNull(stream);
         try
@@ -135,6 +154,19 @@ public static class TerrainFile
                 if (version >= 2) layers[i].Surface = new Surfaces.SurfaceMaterial(r.ReadUInt16());
                 if (!(layers[i].Tiling > 0) || !float.IsFinite(layers[i].Tiling)) layers[i].Tiling = 4f;
             }
+
+            // The payload must be long enough for what the header declares before the arrays are allocated.
+            var decoded = (long)sx * sz * (floats ? 4 : 2) + (long)(layerCount > 4 ? 2 : 1) * splatX * splatZ * 4;
+            if (!stream.CanSeek)
+            {
+                var buffered = new MemoryStream();
+                stream.CopyTo(buffered);
+                buffered.Position = 0;
+                stream = buffered;
+            }
+            var remaining = stream.Length - stream.Position;
+            if (remaining * MaxDeflateRatio < decoded)
+                throw new InvalidDataException($"{name} is truncated: {remaining} bytes can't hold the {decoded} bytes of heights and splat its header declares.");
 
             var data = new TerrainData(sx, sz, size, heightScale, chunk, splatX, splatZ)
             {
@@ -229,7 +261,7 @@ public static class TerrainFile
 }
 
 /// <summary>Loads <see cref="TerrainData"/> from <c>.terrain</c> files and <c>yeti:terrain/flat?...</c> paths, headlessly.</summary>
-internal sealed class TerrainLoader : IAssetLoader<TerrainData>
+internal sealed class TerrainLoader(int maxSamples = TerrainFile.DefaultMaxLoadSamples) : IAssetLoader<TerrainData>
 {
     public IReadOnlyList<string> Extensions { get; } = [];
 
@@ -239,6 +271,6 @@ internal sealed class TerrainLoader : IAssetLoader<TerrainData>
         if (!context.Path.EndsWith(".terrain", StringComparison.OrdinalIgnoreCase))
             throw new NotSupportedException($"'{context.Path}' isn't a .terrain file.");
         using var stream = context.OpenRead();
-        return TerrainFile.Read(stream, context.Path);
+        return TerrainFile.Read(stream, context.Path, maxSamples);
     }
 }

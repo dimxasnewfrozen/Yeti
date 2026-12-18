@@ -40,17 +40,17 @@ public class DayCycleTests
     [Fact]
     public void Gradients_interpolate_and_wrap_around_midnight()
     {
-        var g = new ColorGradient(new ColorKey(22, new Color(0, 0, 0)), new ColorKey(2, new Color(200, 100, 40)), new ColorKey(12, new Color(255, 255, 255)));
+        var g = new DayCycleGradient(new ColorKey(22, new Color(0, 0, 0)), new ColorKey(2, new Color(200, 100, 40)), new ColorKey(12, new Color(255, 255, 255)));
         Assert.Equal(new Color(100, 50, 20), g.Evaluate(0)); // halfway from 22:00 to 02:00
         Assert.Equal(new Color(100, 50, 20), g.Evaluate(24));
         Assert.Equal(new Color(200, 100, 40), g.Evaluate(2));
         Assert.Equal(new Color(228, 178, 148), g.Evaluate(7)); // halfway from 02:00 to 12:00 (rounded)
-        Assert.Equal(Color.White, new ColorGradient().Evaluate(5));
+        Assert.Equal(Color.White, new DayCycleGradient().Evaluate(5));
 
-        var f = new FloatCurve(new FloatKey(6, 0), new FloatKey(12, 1), new FloatKey(18, 0));
+        var f = new DayCycleCurve(new FloatKey(6, 0), new FloatKey(12, 1), new FloatKey(18, 0));
         Assert.Equal(0.5f, f.Evaluate(9), 5);
         Assert.Equal(0f, f.Evaluate(3), 5); // 18 → 6 wraps over midnight, both 0
-        Assert.Equal(1f, new FloatCurve(new FloatKey(4, 1)).Evaluate(20));
+        Assert.Equal(1f, new DayCycleCurve(new FloatKey(4, 1)).Evaluate(20));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class DayCycleTests
         Assert.Equal(0f, DayCycle.HorizonFade(-2f));
         Assert.Equal(1f, DayCycle.HorizonFade(10f));
         Assert.InRange(DayCycle.HorizonFade(0.5f), 0.1f, 0.9f);
-        var flat = new DayCycleProfile { SunIntensity = new FloatCurve(new FloatKey(0, 1f)) }; // a curve that forgets the night
+        var flat = new DayCycleProfile { SunIntensity = new DayCycleCurve(new FloatKey(0, 1f)) }; // a curve that forgets the night
         Assert.Equal(0f, DayCycle.Evaluate(flat, 0).SunIntensity); // still no light from under the ground
         var night = DayCycle.Evaluate(profile, 0);
         Assert.Equal(0f, night.SunIntensity);

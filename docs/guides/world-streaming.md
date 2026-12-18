@@ -37,6 +37,8 @@ The streaming system runs every frame in `First`, right after the scene manager 
 2. Cells farther than `UnloadDistance` from every source unload.
 3. Cells within `LoadDistance` start loading: the highest priority first, then the nearest.
 
+A frame with **no source at all** changes nothing: nothing loads or unloads until a source exists again. So destroying the player and creating a new one a frame later (a respawn), or removing the tag during a cutscene, keeps the world around it. To empty the world on purpose, call `streamer.Use(null)` or `Unload` the cells.
+
 ### The world file
 
 A `StreamingWorld` is a data asset ([Scripts and data assets](scripts-and-data-assets.md)), so you can write it by hand, make it in the editor with **Create Data Asset...**, or build it in code. Name it `<name>.streaming.data.json` by convention.

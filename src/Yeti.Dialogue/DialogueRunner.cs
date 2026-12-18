@@ -58,7 +58,10 @@ public readonly struct DialogueEvent
     /// <summary>For <see cref="DialogueEventKind.Event"/>: the event's name.</summary>
     public string? Name { get; }
 
-    /// <summary>For <see cref="DialogueEventKind.Event"/>: the evaluated parameters. Valid until the runner's next <see cref="DialogueRunner.Update"/>.</summary>
+    /// <summary>
+    /// For <see cref="DialogueEventKind.Event"/>: the evaluated parameters. Valid until the runner's second
+    /// <see cref="DialogueRunner.Update"/> after the event (as long as the runner keeps it), or <see cref="DialogueRunner.ClearEvents"/>.
+    /// </summary>
     public ReadOnlySpan<DialogueValue> Parameters => _parameters == null ? default : _parameters.AsSpan(_start, _count);
 
     /// <summary>For <see cref="DialogueEventKind.Ended"/>: why.</summary>
@@ -66,6 +69,16 @@ public readonly struct DialogueEvent
 
     /// <inheritdoc />
     public override string ToString() => $"DialogueEvent({Kind}, session {Session?.Id}, {NodeId}{(Name != null ? ", " + Name : "")})";
+}
+
+/// <summary>
+/// A reader's place in a <see cref="DialogueRunner"/>'s events, for <see cref="DialogueRunner.ReadEvents"/>. Start at
+/// <c>default</c>; keep one per reader (a field of the system that reads).
+/// </summary>
+public struct DialogueEventCursor
+{
+    /// <summary>The sequence number of the first event not read yet.</summary>
+    internal long Next;
 }
 
 /// <summary>Settings for <see cref="DialoguePlugin"/> and <see cref="DialogueRunner"/>. Every value has a documented default.</summary>
@@ -100,9 +113,15 @@ public sealed class DialogueConfig
 /// too. How lines look and what events do are the game's.
 /// </summary>
 /// <remarks>
-/// <para><b>Events</b> are reported twice: in <see cref="Events"/> (this frame's, cleared at the start of the next frame
-/// in <see cref="Phase.First"/>), and to the scripts of every participant entity (<c>IScriptHandler&lt;DialogueEvent&gt;</c>),
-/// both at the moment they happen, inside the call that caused them.</para>
+/// <para><b>Events</b> are reported twice: in the runner's event list, and to the scripts of every participant entity
+/// (<c>IScriptHandler&lt;DialogueEvent&gt;</c>), both at the moment they happen, inside the call that caused them.</para>
+/// <para><b>Reading the list:</b> <see cref="Events"/> holds this frame's events (from <see cref="Update"/> in
+/// <see cref="Phase.First"/> on). A system that reads it sees only what happened before it ran this frame, so an
+/// advance made later in the frame (in <see cref="Phase.PostUpdate"/>, <see cref="Phase.Render"/> or
+/// <see cref="Phase.RenderUI"/>, e.g. by a UI click) never reaches a reader in <see cref="Phase.Update"/>. Systems that
+/// must see every event exactly once, wherever it was raised, keep a <see cref="DialogueEventCursor"/> and call
+/// <see cref="ReadEvents"/> once per frame: the runner keeps last frame's events until the next <see cref="Update"/>,
+/// so a cursor read once per frame, in any phase, misses nothing and sees nothing twice.</para>
 /// <para><b>Hot reload:</b> when a session's asset file is saved (or the editor changes it), the session keeps its place
 /// by node id: the current line or choices are re-read from the new version at once (conditions re-evaluated; its
 /// <see cref="DialogueSession.Version"/> grows), and the next <see cref="DialogueSession.Advance"/> follows the new
@@ -117,10 +136,14 @@ public sealed class DialogueRunner
     private readonly List<DialogueSession> _sessions = [];
     private readonly DataAssets? _data;
     private readonly ILogger _log;
+    // _events[0.._previousCount) are last frame's events (kept for cursors), [_previousCount.._eventCount) this frame's.
     private DialogueEvent[] _events = new DialogueEvent[16];
-    private int _eventCount;
+    private int _eventCount, _previousCount;
+    private long _firstSequence; // the sequence number of _events[0]
     private DialogueValue[] _parameters = new DialogueValue[16];
     private int _parameterCount;
+    private DialogueValue[] _previousParameters = new DialogueValue[16]; // last frame's, behind its events
+    private int _previousParameterCount;
     private int _nextId = 1;
     private int _localeVersion = -1;
 
@@ -159,8 +182,25 @@ public sealed class DialogueRunner
     /// <summary>The sessions that are running, plus those that ended since the last <see cref="Update"/>, in start order.</summary>
     public ReadOnlySpan<DialogueSession> Sessions => CollectionsMarshal.AsSpan(_sessions);
 
-    /// <summary>This frame's events, in order (cleared by <see cref="Update"/>).</summary>
-    public ReadOnlySpan<DialogueEvent> Events => _events.AsSpan(0, _eventCount);
+    /// <summary>
+    /// This frame's events, in order (from <see cref="Update"/> on). It misses events raised after the reader ran in the
+    /// previous frame; use <see cref="ReadEvents"/> to see each event exactly once wherever it was raised.
+    /// </summary>
+    public ReadOnlySpan<DialogueEvent> Events => _events.AsSpan(_previousCount, _eventCount - _previousCount);
+
+    /// <summary>
+    /// The events <paramref name="cursor"/> hasn't seen yet, in order, and moves it past them. Called once per frame,
+    /// in any phase, a cursor sees every event exactly once: the runner keeps last frame's events until the next
+    /// <see cref="Update"/>. A new (<c>default</c>) cursor first sees last frame's events and this frame's; one read less
+    /// often than every frame may miss events (older ones are gone). Allocates nothing.
+    /// </summary>
+    /// <param name="cursor">The reader's position; keep one per reader, starting at <c>default</c>.</param>
+    public ReadOnlySpan<DialogueEvent> ReadEvents(ref DialogueEventCursor cursor)
+    {
+        var start = (int)Math.Clamp(cursor.Next - _firstSequence, 0, _eventCount);
+        cursor.Next = _firstSequence + _eventCount;
+        return _events.AsSpan(start, _eventCount - start);
+    }
 
     /// <summary>Starts a conversation on a loaded dialogue asset, at <paramref name="startNode"/> (null: the asset's start). It runs to its first line or choice at once.</summary>
     /// <param name="asset">The asset (loaded through <c>DataAssets</c>); the session follows its hot reloads.</param>
@@ -224,12 +264,13 @@ public sealed class DialogueRunner
     }
 
     /// <summary>
-    /// Once per frame (the plugin calls it in <see cref="Phase.First"/>): clears <see cref="Events"/>, drops sessions that
-    /// ended, applies hot reloads of the sessions' assets, and refreshes shown text after a locale switch.
+    /// Once per frame (the plugin calls it in <see cref="Phase.First"/>): starts a new <see cref="Events"/> (last frame's
+    /// stay readable through <see cref="ReadEvents"/> until the next call), drops sessions that ended, applies hot
+    /// reloads of the sessions' assets, and refreshes shown text after a locale switch.
     /// </summary>
     public void Update()
     {
-        ClearEvents();
+        NextFrame();
         _sessions.RemoveAll(static s => !s.IsActive);
         var localeChanged = Localizer != null && Localizer.Version != _localeVersion;
         if (localeChanged) _localeVersion = Localizer!.Version;
@@ -242,12 +283,34 @@ public sealed class DialogueRunner
         }
     }
 
-    /// <summary>Clears <see cref="Events"/> (and the parameter buffer behind them).</summary>
+    /// <summary>
+    /// Clears every event the runner keeps, this frame's (<see cref="Events"/>) and last frame's, and the parameter
+    /// buffers behind them. Cursors then see only events raised afterwards.
+    /// </summary>
     public void ClearEvents()
     {
+        _firstSequence += _eventCount;
         Array.Clear(_events, 0, _eventCount);
-        _eventCount = 0;
+        _eventCount = _previousCount = 0;
         Array.Clear(_parameters, 0, _parameterCount);
+        _parameterCount = 0;
+        Array.Clear(_previousParameters, 0, _previousParameterCount);
+        _previousParameterCount = 0;
+    }
+
+    /// <summary>Drops last frame's events and keeps this frame's as last frame's; swaps the parameter buffers.</summary>
+    private void NextFrame()
+    {
+        Array.Clear(_events, 0, _previousCount);
+        var current = _eventCount - _previousCount;
+        Array.Copy(_events, _previousCount, _events, 0, current);
+        Array.Clear(_events, current, _previousCount);
+        _firstSequence += _previousCount;
+        _eventCount = _previousCount = current;
+
+        Array.Clear(_previousParameters, 0, _previousParameterCount); // nothing refers to it any more
+        (_parameters, _previousParameters) = (_previousParameters, _parameters);
+        _previousParameterCount = _parameterCount;
         _parameterCount = 0;
     }
 
@@ -278,9 +341,12 @@ public sealed class DialogueRunner
         return start;
     }
 
-    internal void Emit(DialogueEventKind kind, DialogueSession session, string? nodeId, string? name, int start, int count, DialogueEndReason reason)
+    // parameters: the buffer ReserveParameters returned (or null), not the runner's current one, which a nested
+    // session may have replaced while the parameters were evaluated.
+    internal void Emit(DialogueEventKind kind, DialogueSession session, string? nodeId, string? name,
+        DialogueValue[]? parameters, int start, int count, DialogueEndReason reason)
     {
-        var e = new DialogueEvent(kind, session, nodeId, name, start >= 0 ? _parameters : null, Math.Max(0, start), count, reason);
+        var e = new DialogueEvent(kind, session, nodeId, name, parameters, start, count, reason);
         if (_eventCount == _events.Length) Array.Resize(ref _events, _eventCount * 2);
         _events[_eventCount++] = e;
         if (!Config.RaiseToScripts || Scripts is not { Running: true } scripts || scripts.EntityCount == 0) return;

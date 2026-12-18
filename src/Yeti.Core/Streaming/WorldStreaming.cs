@@ -225,6 +225,10 @@ public readonly record struct StreamingEvent(StreamingEventKind Kind, StreamingC
 /// <see cref="StreamingWorld.LoadDistance"/>, highest <see cref="StreamingChunk.Priority"/> first and then nearest, at most
 /// <see cref="MaxLoadsPerFrame"/> per frame, <see cref="MaxPendingLoads"/> at once, and <see cref="MaxLoadedCells"/> in
 /// all. When the cap is reached, a better cell evicts the worst loaded one that is out of load range.</para>
+/// <para><b>No source, no change.</b> A frame with no source at all (the player entity was destroyed to respawn, or its
+/// tag removed for a cutscene) neither loads nor unloads anything: the cells stay as they were until a source exists
+/// again, then stream from its position. To empty the world on purpose, call <see cref="Use"/> with null or
+/// <see cref="Unload"/> the cells.</para>
 /// <para><b>Events.</b> <see cref="Events"/> lists the cells loaded, unloaded and failed this frame, for the rest of the
 /// frame. A cell's entities are deleted when it unloads, so its runtime state (opened chests, killed enemies) is lost
 /// unless the game keeps it.</para>
@@ -481,6 +485,9 @@ public sealed class WorldStreamer
     private void Stream(double realTime)
     {
         var world = World!;
+        // No source this frame (e.g. a respawn between destroying and recreating the player): change nothing, rather
+        // than measure every cell as infinitely far and unload the whole world.
+        if (_sourceCount == 0 && !LoadAll) return;
         var load = MathF.Max(0f, world.LoadDistance);
         var unload = MathF.Max(load, world.UnloadDistance);
         var size = world.CellSize;

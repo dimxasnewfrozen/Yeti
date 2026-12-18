@@ -31,6 +31,13 @@ public sealed record LocalizationConfig
     /// crash; otherwise this text (for example <c>"???"</c>).
     /// </summary>
     public string? MissingText { get; init; }
+
+    /// <summary>
+    /// The largest number a placeholder's format may contain (a precision or width such as <c>{0:D9}</c> or
+    /// <c>{0:N2}</c>). A translation with a bigger one (<c>{0:D999999999}</c> would build a gigabyte string) is left as
+    /// written, like an invalid format. At least 0. Defaults to 64.
+    /// </summary>
+    public int MaxFormatWidth { get; init; } = 64;
 }
 
 /// <summary>
@@ -70,6 +77,7 @@ public sealed class Localizer
     {
         _assets = assets;
         Config = config ?? new LocalizationConfig();
+        ArgumentOutOfRangeException.ThrowIfNegative(Config.MaxFormatWidth, nameof(LocalizationConfig.MaxFormatWidth));
         _log = log ?? NullLogger.Instance;
         Locale = Config.Locale ?? Config.DefaultLocale;
         _chain = DefaultChain(Locale);
@@ -237,14 +245,51 @@ public sealed class Localizer
             var colon = inner.IndexOf(':');
             var name = colon < 0 ? inner : inner[..colon];
             var format = colon < 0 ? null : inner[(colon + 1)..].ToString();
-            if (TryArg(name, positional, named, out var value))
-            {
-                sb.Append(value is IFormattable f ? f.ToString(format, _culture) : value?.ToString());
-            }
-            else sb.Append(text, i, close - i + 1);
+            if (TryArg(name, positional, named, out var value) && TryFormat(value, format, out var formatted)) sb.Append(formatted);
+            else sb.Append(text, i, close - i + 1); // unknown, or a format the value refuses: the placeholder as written
             i = close;
         }
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// Formats one value; false when the format is invalid for it or asks for more than
+    /// <see cref="LocalizationConfig.MaxFormatWidth"/> digits, so a bad translation never throws into UI code.
+    /// </summary>
+    private bool TryFormat(object? value, string? format, out string? text)
+    {
+        text = null;
+        if (value is not IFormattable f)
+        {
+            text = value?.ToString();
+            return true;
+        }
+        if (format != null && !WithinWidth(format, Config.MaxFormatWidth)) return false;
+        try
+        {
+            text = f.ToString(format, _culture);
+            return true;
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether every run of digits in <paramref name="format"/> is at most <paramref name="max"/>.</summary>
+    private static bool WithinWidth(string format, int max)
+    {
+        var run = 0L;
+        foreach (var c in format)
+        {
+            if (char.IsAsciiDigit(c))
+            {
+                run = run * 10 + (c - '0');
+                if (run > max) return false;
+            }
+            else run = 0;
+        }
+        return true;
     }
 
     private static bool TryArg(ReadOnlySpan<char> name, object?[] positional, LocArg[] named, out object? value)

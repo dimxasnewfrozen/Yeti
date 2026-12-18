@@ -4,7 +4,7 @@ using Yeti.Scenes;
 
 namespace Yeti.Atmosphere;
 
-/// <summary>A key of a <see cref="ColorGradient"/>: a colour at an hour of the day.</summary>
+/// <summary>A key of a <see cref="DayCycleGradient"/>: a colour at an hour of the day.</summary>
 public struct ColorKey : IHourKey
 {
     /// <summary>The hour, 0..24.</summary>
@@ -23,7 +23,7 @@ public struct ColorKey : IHourKey
     readonly float IHourKey.Hour => Hour;
 }
 
-/// <summary>A key of a <see cref="FloatCurve"/>: a value at an hour of the day.</summary>
+/// <summary>A key of a <see cref="DayCycleCurve"/>: a value at an hour of the day.</summary>
 public struct FloatKey : IHourKey
 {
     /// <summary>The hour, 0..24.</summary>
@@ -53,13 +53,13 @@ public interface IHourKey
 /// Colours over a 24-hour day, linearly interpolated between keys and wrapping around midnight (the last key blends
 /// into the first). Plain data, saved in data assets.
 /// </summary>
-public struct ColorGradient
+public struct DayCycleGradient
 {
     /// <summary>The keys, in any order. None gives <see cref="Color.White"/>; one gives that colour all day.</summary>
     public ColorKey[]? Keys;
 
     /// <summary>Creates a gradient from keys.</summary>
-    public ColorGradient(params ColorKey[] keys) => Keys = keys;
+    public DayCycleGradient(params ColorKey[] keys) => Keys = keys;
 
     /// <summary>The colour at <paramref name="hour"/> (any value; wrapped into 0..24).</summary>
     public readonly Color Evaluate(float hour)
@@ -74,13 +74,13 @@ public struct ColorGradient
 /// A number over a 24-hour day, linearly interpolated between keys and wrapping around midnight. Plain data, saved in
 /// data assets.
 /// </summary>
-public struct FloatCurve
+public struct DayCycleCurve
 {
     /// <summary>The keys, in any order. None gives 0; one gives that value all day.</summary>
     public FloatKey[]? Keys;
 
     /// <summary>Creates a curve from keys.</summary>
-    public FloatCurve(params FloatKey[] keys) => Keys = keys;
+    public DayCycleCurve(params FloatKey[] keys) => Keys = keys;
 
     /// <summary>The value at <paramref name="hour"/> (any value; wrapped into 0..24).</summary>
     public readonly float Evaluate(float hour)
@@ -91,7 +91,7 @@ public struct FloatCurve
     }
 }
 
-/// <summary>Shared key lookup for <see cref="ColorGradient"/> and <see cref="FloatCurve"/>.</summary>
+/// <summary>Shared key lookup for <see cref="DayCycleGradient"/> and <see cref="DayCycleCurve"/>.</summary>
 internal static class DayCurve
 {
     /// <summary>Wraps any hour into [0, 24).</summary>
@@ -161,28 +161,28 @@ public sealed class DayCycleProfile
     public float NoonElevation = 60f;
 
     /// <summary>The sun light's colour over the day.</summary>
-    public ColorGradient SunColor;
+    public DayCycleGradient SunColor;
 
     /// <summary>The sun light's intensity over the day (0 at night turns it off). It also fades out near the horizon (<see cref="DayCycle.HorizonFade"/>).</summary>
-    public FloatCurve SunIntensity;
+    public DayCycleCurve SunIntensity;
 
     /// <summary>The sky's colour straight up, over the day.</summary>
-    public ColorGradient SkyZenith;
+    public DayCycleGradient SkyZenith;
 
     /// <summary>The sky's colour at the horizon, over the day. Also the fog colour, so distant ground melts into the sky.</summary>
-    public ColorGradient SkyHorizon;
+    public DayCycleGradient SkyHorizon;
 
     /// <summary>The colour below the horizon (the ground seen from above it), over the day.</summary>
-    public ColorGradient SkyGround;
+    public DayCycleGradient SkyGround;
 
     /// <summary>The ambient light from above (hemispheric ambient: the sky's contribution), over the day.</summary>
-    public ColorGradient AmbientSky;
+    public DayCycleGradient AmbientSky;
 
     /// <summary>The ambient light from below (bounced off the ground), over the day.</summary>
-    public ColorGradient AmbientGround;
+    public DayCycleGradient AmbientGround;
 
     /// <summary>The ambient intensity over the day.</summary>
-    public FloatCurve AmbientIntensity;
+    public DayCycleCurve AmbientIntensity;
 
     /// <summary>Whether the fog colour follows <see cref="SkyHorizon"/>. Defaults to true.</summary>
     public bool FogFromHorizon = true;
@@ -190,21 +190,21 @@ public sealed class DayCycleProfile
     /// <summary>A temperate day: dark blue night, orange sunrise and sunset, bright noon.</summary>
     public static DayCycleProfile CreateDefault() => new()
     {
-        SunColor = new ColorGradient(new(5f, new Color(255, 120, 60)), new(7f, new Color(255, 200, 150)),
+        SunColor = new DayCycleGradient(new(5f, new Color(255, 120, 60)), new(7f, new Color(255, 200, 150)),
             new(12f, new Color(255, 246, 230)), new(17f, new Color(255, 200, 150)), new(19f, new Color(255, 110, 60))),
-        SunIntensity = new FloatCurve(new(5.5f, 0f), new(7f, 0.7f), new(12f, 1.05f), new(17f, 0.7f), new(18.5f, 0f)),
-        SkyZenith = new ColorGradient(new(0f, new Color(8, 12, 28)), new(5f, new Color(20, 30, 60)), new(7f, new Color(90, 140, 200)),
+        SunIntensity = new DayCycleCurve(new(5.5f, 0f), new(7f, 0.7f), new(12f, 1.05f), new(17f, 0.7f), new(18.5f, 0f)),
+        SkyZenith = new DayCycleGradient(new(0f, new Color(8, 12, 28)), new(5f, new Color(20, 30, 60)), new(7f, new Color(90, 140, 200)),
             new(12f, new Color(70, 130, 220)), new(17f, new Color(90, 130, 200)), new(19f, new Color(40, 40, 80)), new(21f, new Color(10, 14, 32))),
-        SkyHorizon = new ColorGradient(new(0f, new Color(16, 22, 40)), new(5f, new Color(60, 50, 70)), new(6f, new Color(250, 150, 90)),
+        SkyHorizon = new DayCycleGradient(new(0f, new Color(16, 22, 40)), new(5f, new Color(60, 50, 70)), new(6f, new Color(250, 150, 90)),
             new(8f, new Color(200, 215, 230)), new(12f, new Color(185, 210, 235)), new(17f, new Color(210, 200, 190)),
             new(18f, new Color(250, 130, 70)), new(19.5f, new Color(60, 40, 70)), new(21f, new Color(18, 24, 44))),
-        SkyGround = new ColorGradient(new(0f, new Color(10, 10, 14)), new(7f, new Color(70, 66, 60)), new(12f, new Color(96, 92, 84)),
+        SkyGround = new DayCycleGradient(new(0f, new Color(10, 10, 14)), new(7f, new Color(70, 66, 60)), new(12f, new Color(96, 92, 84)),
             new(18f, new Color(70, 60, 54)), new(20f, new Color(12, 12, 16))),
-        AmbientSky = new ColorGradient(new(0f, new Color(40, 50, 90)), new(6f, new Color(200, 160, 150)), new(9f, new Color(190, 210, 240)),
+        AmbientSky = new DayCycleGradient(new(0f, new Color(40, 50, 90)), new(6f, new Color(200, 160, 150)), new(9f, new Color(190, 210, 240)),
             new(16f, new Color(190, 210, 240)), new(18f, new Color(220, 150, 130)), new(20f, new Color(40, 50, 90))),
-        AmbientGround = new ColorGradient(new(0f, new Color(20, 20, 30)), new(8f, new Color(110, 100, 90)), new(17f, new Color(110, 100, 90)),
+        AmbientGround = new DayCycleGradient(new(0f, new Color(20, 20, 30)), new(8f, new Color(110, 100, 90)), new(17f, new Color(110, 100, 90)),
             new(20f, new Color(20, 20, 30))),
-        AmbientIntensity = new FloatCurve(new(0f, 0.18f), new(6f, 0.3f), new(12f, 0.45f), new(18f, 0.3f), new(21f, 0.18f)),
+        AmbientIntensity = new DayCycleCurve(new(0f, 0.18f), new(6f, 0.3f), new(12f, 0.45f), new(18f, 0.3f), new(21f, 0.18f)),
     };
 }
 

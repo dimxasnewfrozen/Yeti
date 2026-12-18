@@ -50,7 +50,7 @@ loc.SetLocale("pt-BR");                                         // looks in pt-B
 | Feature | How it works |
 |---|---|
 | **Fallbacks** | `SetLocale("pt-BR")` tries `pt-BR`, then `pt`, then `DefaultLocale`. Pass an explicit chain as extra arguments: `SetLocale("gsw", "de", "en")`. A locale without a file is skipped. |
-| **Placeholders** | `{0}`, `{1}` are positional arguments; `{name}` a named `LocArg` (named arguments also count positionally, in order). `{0:N2}` adds a .NET format. `{{` and `}}` are literal braces. Unknown placeholders stay as written. |
+| **Placeholders** | `{0}`, `{1}` are positional arguments; `{name}` a named `LocArg` (named arguments also count positionally, in order). `{0:N2}` adds a .NET format. `{{` and `}}` are literal braces. Unknown placeholders stay as written, and so does a placeholder whose format is invalid for its value or has a number above `LocalizationConfig.MaxFormatWidth` (64), so a bad translation never throws. |
 | **Plurals** | `GetPlural(key, count, args)`: the count is `{0}` and `{count}`, other arguments follow from `{1}`. The form follows the language of the table the string came from. |
 | **Missing keys** | Return the key itself, so gaps show up without crashing; `LocalizationConfig.MissingText` changes that. |
 | **Code tables** | `loc.AddTable(new StringTable("en").Set("key", "text"))` for generated or test strings; they come before a file of the same locale. |

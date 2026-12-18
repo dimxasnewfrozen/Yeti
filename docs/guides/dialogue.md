@@ -218,11 +218,15 @@ switch (session.State)
 
 ## Events
 
-Every line shown, set of choices shown, event node and end is reported twice, at the moment it happens. It goes into `runner.Events`, which holds this frame's events and is cleared at the start of the next frame. It is also raised to the scripts of the participants' entities through `ScriptRunner.Raise` (D-044).
+Every line shown, set of choices shown, event node and end is reported twice, at the moment it happens. It goes into the runner's event list, and it is raised to the scripts of the participants' entities through `ScriptRunner.Raise` (D-044).
+
+**The read rule.** Conversations advance whenever the game calls them, which is often late in a frame: a click on a choice in `RenderUI`, a timer in `PostUpdate`. So a system that reads events keeps a `DialogueEventCursor` and calls `runner.ReadEvents(ref cursor)` once per frame, in any phase. It gets every event it hasn't seen, exactly once: the runner keeps last frame's events until its update in the next frame's `First`, so an event raised after the reader ran shows up in its next read.
+
+`runner.Events` is simpler but narrower: it holds this frame's events, from `First` on. A reader of `Events` misses anything raised after it ran in the previous frame, so use it only when every advance happens earlier in the frame than the reader.
 
 ```csharp
-// A system:
-foreach (var e in runner.Events)
+// A system (keep the cursor in a field):
+foreach (var e in runner.ReadEvents(ref cursor))
 {
     if (e.Kind == DialogueEventKind.Event && e.Name == "quest_started")
         quests.Start(e.Parameters[0].AsString!);              // what an event does is your game's
@@ -244,7 +248,7 @@ public sealed class RobotVoice : Script, IScriptHandler<DialogueEvent>
 |---|---|
 | `LineShown` | `e.Session.Line` |
 | `ChoicesShown` | `e.Session.Choices` |
-| `Event` | `e.Name`, `e.Parameters` (valid until the next frame) |
+| `Event` | `e.Name`, `e.Parameters` (valid while the runner keeps the event: until its second update after it) |
 | `Ended` | `e.EndReason` |
 
 ## Presentation

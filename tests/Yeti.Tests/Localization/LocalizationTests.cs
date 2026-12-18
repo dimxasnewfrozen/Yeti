@@ -137,6 +137,25 @@ public class LocalizationTests
         Assert.Equal(expected, PluralRules.Select(locale, count));
 
     [Fact]
+    public void Bad_formats_in_a_translation_fall_back_to_the_placeholder_text()
+    {
+        var loc = new Localizer();
+        loc.AddTable(new StringTable("en")
+            .Set("invalid", "Gold: {0:Q}, {0:N2}")             // Q isn't a number format
+            .Set("huge", "Gold: {0:D999999999}, {0:D64}")      // would build a gigabyte string; 64 is the cap
+            .Set("date", "{0:yyyy-MM-dd}"));
+        Assert.Equal("Gold: {0:Q}, 12.00", loc.Get("invalid", 12));
+        Assert.Equal("Gold: {0:Q}, 1.50", loc.Get("invalid", 1.5));
+        Assert.Equal("Gold: {0:D999999999}, " + new string('0', 62) + "12", loc.Get("huge", 12));
+        Assert.Equal("2026-12-18", loc.Get("date", new DateTime(2026, 12, 18)));
+
+        var strict = new Localizer(config: new LocalizationConfig { MaxFormatWidth = 2 });
+        strict.AddTable(new StringTable("en").Set("n", "{0:D2} {0:D3}"));
+        Assert.Equal("07 {0:D3}", strict.Get("n", 7));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Localizer(config: new LocalizationConfig { MaxFormatWidth = -1 }));
+    }
+
+    [Fact]
     public void Plurals_pick_the_form_and_custom_rules_override()
     {
         var loc = new Localizer();

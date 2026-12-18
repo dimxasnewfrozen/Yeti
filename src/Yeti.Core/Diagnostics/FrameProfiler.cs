@@ -79,6 +79,7 @@ public sealed class FrameProfiler
     private readonly int[] _stackMarker = new int[MaxDepth];
     private readonly long[] _stackStart = new long[MaxDepth];
     private int _depth;
+    private int _dropped; // Begins refused past MaxDepth and not ended yet: their Ends are dropped too
     private bool _enabled, _inFrame;
     private long _frameStart;
     private int _frameMarker = -1;
@@ -112,7 +113,7 @@ public sealed class FrameProfiler
             if (_enabled == value) return;
             _enabled = value;
             _inFrame = false;
-            _depth = 0;
+            _depth = _dropped = 0;
         }
     }
 
@@ -205,16 +206,29 @@ public sealed class FrameProfiler
     public void Begin(int marker)
     {
         if (!_enabled || !_inFrame || (uint)marker >= (uint)_names.Count) return;
-        if (_depth >= MaxDepth) return;
+        if (_depth >= MaxDepth)
+        {
+            _dropped++; // too deep: not timed, and its End must not close an outer scope
+            return;
+        }
         _stackMarker[_depth] = marker;
         _stackStart[_depth] = Stopwatch.GetTimestamp();
         _depth++;
     }
 
-    /// <summary>Stops timing <paramref name="marker"/>, the innermost open scope (does nothing if it isn't).</summary>
+    /// <summary>
+    /// Stops timing <paramref name="marker"/>, the innermost open scope (does nothing if it isn't). Scopes begun past the
+    /// nesting limit (64) aren't timed; their ends are ignored, so they never close an outer scope.
+    /// </summary>
     public void End(int marker)
     {
-        if (!_enabled || _depth == 0 || _stackMarker[_depth - 1] != marker) return;
+        if (!_enabled) return;
+        if (_dropped > 0)
+        {
+            _dropped--;
+            return;
+        }
+        if (_depth == 0 || _stackMarker[_depth - 1] != marker) return;
         var end = Stopwatch.GetTimestamp();
         _depth--;
         var start = _stackStart[_depth];
@@ -298,7 +312,7 @@ public sealed class FrameProfiler
             }
             Commit();
         }
-        _depth = 0;
+        _depth = _dropped = 0;
         _inFrame = true;
         _frameStart = now;
     }

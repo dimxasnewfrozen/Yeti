@@ -17,7 +17,6 @@ using Yeti.Scenes;
 using Yeti.Surfaces;
 using Yeti.Terrains;
 using Yeti.Transforms;
-using ColorGradient = Yeti.Graphics.ColorGradient;
 
 /// <summary>
 /// <c>--build-world &lt;assets dir&gt;</c>: the slice's code tool. Generates the terrain and the forest's scatter set (Forest.Shared's

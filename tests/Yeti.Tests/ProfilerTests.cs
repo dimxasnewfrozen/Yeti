@@ -178,4 +178,35 @@ public class ProfilerTests
         Assert.Equal(4, app.Profiler.CapturedEvents);
         Assert.True(app.Profiler.CaptureOverflowed);
     }
+
+    [Fact]
+    public void An_End_whose_Begin_was_dropped_past_the_depth_limit_doesnt_close_an_outer_scope()
+    {
+        var profiler = new FrameProfiler { Enabled = true };
+        var filler = profiler.Register("filler");
+        var a = profiler.Register("a");
+        profiler.FrameBoundary();
+        for (var i = 0; i < 63; i++) profiler.Begin(filler);
+        profiler.Begin(a);   // the 64th scope: the last that fits
+        profiler.Begin(a);   // past the limit: dropped
+        profiler.End(a);     // ends the dropped one, not the outer "a"
+        var x = 0.0;
+        for (var i = 0; i < 400_000; i++) x += Math.Sqrt(i);
+        Assert.True(x > 0);
+        profiler.End(a);     // the real end: still open until here, so "a" covers the work
+        for (var i = 0; i < 63; i++) profiler.End(filler);
+        profiler.FrameBoundary();
+
+        // Each filler scope covers the work once (63 of them sum into "filler"); "a" must cover it too.
+        var perFiller = profiler.GetStats(filler).Last / 63;
+        Assert.True(perFiller > 0);
+        Assert.True(profiler.GetStats(a).Last >= perFiller * 0.5, $"a: {profiler.GetStats(a).Last} ms, one filler scope: {perFiller} ms");
+
+        // Balanced again: a new scope after the frame times normally.
+        profiler.Begin(a);
+        for (var i = 0; i < 100_000; i++) x += Math.Sqrt(i);
+        profiler.End(a);
+        profiler.FrameBoundary();
+        Assert.True(profiler.GetStats(a).Last > 0);
+    }
 }

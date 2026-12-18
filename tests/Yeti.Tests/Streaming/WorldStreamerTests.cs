@@ -109,6 +109,32 @@ public class WorldStreamerTests
     }
 
     [Fact]
+    public void A_respawn_with_frames_without_any_source_keeps_the_world_loaded()
+    {
+        var (test, streamer, source, events) = Create(new Vector3(15, 0, 5)); // cells 0..2 load
+        using var _ = test;
+        streamer.Use(Row(5));
+        Settle(test);
+        Assert.Equal(3, streamer.LoadedCount);
+        events.Clear();
+
+        // The player dies: its entity is destroyed, and the new one appears a few frames later elsewhere.
+        source.Delete();
+        test.Step(3);
+        Assert.Equal(3, streamer.LoadedCount);
+        Assert.DoesNotContain(events, e => e.Kind == StreamingEventKind.Unloaded);
+
+        var respawned = test.World.CreateEntity(new Transform3D(new Vector3(45, 0, 5))); // in cell 4
+        respawned.AddTag<StreamingSource>();
+        Settle(test);
+        // Streaming resumes from the new source: cells 3 and 4 load, 0 and 1 (past 15 m) unload, 2 (15 m) stays.
+        Assert.Equal(StreamingCellState.Unloaded, streamer.GetState(0, 0));
+        Assert.Equal(StreamingCellState.Unloaded, streamer.GetState(1, 0));
+        Assert.Equal(StreamingCellState.Loaded, streamer.GetState(2, 0));
+        Assert.Equal(StreamingCellState.Loaded, streamer.GetState(4, 0));
+    }
+
+    [Fact]
     public void Loads_per_frame_and_the_loaded_cap_are_budgets()
     {
         var (test, streamer, _, _) = Create(new Vector3(25, 0, 5));
@@ -158,9 +184,13 @@ public class WorldStreamerTests
         Assert.Equal(6, streamer.LoadedCount);
         Assert.Equal(6, events.Count(e => e.Kind == StreamingEventKind.Loaded));
 
-        // Without LoadAll and with no source, everything unloads.
+        // Without LoadAll and with no source, nothing changes (no source, no change); Use(null) empties the world.
         streamer.LoadAll = false;
         streamer.MaxUnloadsPerFrame = 10;
+        Settle(test);
+        Assert.Equal(6, streamer.LoadedCount);
+        Assert.Equal(0, events.Count(e => e.Kind == StreamingEventKind.Unloaded));
+        streamer.Use(null);
         Settle(test);
         Assert.Equal(0, streamer.LoadedCount);
         Assert.Equal(6, events.Count(e => e.Kind == StreamingEventKind.Unloaded));

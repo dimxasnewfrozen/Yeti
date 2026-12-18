@@ -47,6 +47,13 @@ public sealed record AssetConfig
     /// <c>assets</c> folder.</remarks>
     public IFileProvider? Files { get; init; }
 
+    /// <summary>
+    /// The most samples (and splat texels) per side a <c>.terrain</c> asset may declare; larger files fail to load
+    /// before anything is allocated. Default <see cref="Terrains.TerrainFile.DefaultMaxLoadSamples"/> (4097); raise it,
+    /// up to <see cref="Terrains.TerrainData.MaxSamples"/>, when the game ships bigger terrains.
+    /// </summary>
+    public int MaxTerrainSamples { get; init; } = Terrains.TerrainFile.DefaultMaxLoadSamples;
+
     /// <summary>The asset pack file name the build writes by default (<c>-p:YetiAssetPack=zip</c>, Yeti.Build).</summary>
     public const string DefaultPackFile = "assets.yetipak";
 

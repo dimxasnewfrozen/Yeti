@@ -127,7 +127,7 @@ profiler.StartCapture(frames: 2);
 profiler.WriteChromeTrace(trace); // SaveChromeTrace("capture.json") writes a file
 ```
 
-Timestamps are wall-clock time, so the profiler only measures: it never feeds the simulation. `samples/Sandbox3D.Client --profiler` turns it on and saves 120 frames to `sandbox3d-profile.json`.
+Scopes nest up to 64 deep; a deeper one isn't timed, and its `End` is ignored too, so it never closes an outer scope. Timestamps are wall-clock time, so the profiler only measures: it never feeds the simulation. `samples/Sandbox3D.Client --profiler` turns it on and saves 120 frames to `sandbox3d-profile.json`.
 
 ## Play and Stop
 

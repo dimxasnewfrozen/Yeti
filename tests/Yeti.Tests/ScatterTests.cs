@@ -118,6 +118,25 @@ public class ScatterTests
         Assert.Throws<InvalidDataException>(() => ScatterData.Read(version));
     }
 
+    [Fact]
+    public void Any_corruption_is_an_InvalidDataException_and_the_largest_prototype_loads()
+    {
+        var good = new ScatterData(4f);
+        for (var i = 0; i < 6; i++) good.Add(new ScatterInstance(new Vector3(i * 3, 0, i), Quaternion.Identity, 1f, i == 5 ? ScatterData.MaxPrototype : i));
+        var bytes = good.ToBytes();
+        Assert.Equal(ScatterData.MaxPrototype, ScatterData.Read(bytes).Chunks.ToArray().SelectMany(c => c.Instances.ToArray()).Max(x => x.Prototype));
+
+        // Seeded random corruption: a file either loads or is refused with InvalidDataException, never anything else.
+        var random = new Random(1234);
+        for (var round = 0; round < 2000; round++)
+        {
+            var bad = (byte[])bytes.Clone();
+            for (var k = random.Next(1, 4); k > 0; k--) bad[random.Next(bad.Length)] = (byte)random.Next(256);
+            try { ScatterData.Read(bad); }
+            catch (InvalidDataException) { }
+        }
+    }
+
     // ---------------------------------------------------------------- placement
 
     [Fact]

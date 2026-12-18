@@ -87,6 +87,45 @@ public sealed class World
         where T5 : struct, IComponent
         => new(Store.CreateEntity(c1, c2, c3, c4, c5));
 
+    /// <summary>Creates an entity with six components, in a single structural change.</summary>
+    /// <remarks>Overloads go up to eight components; add more with <c>Add</c> afterwards (one structural change each).</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Entity CreateEntity<T1, T2, T3, T4, T5, T6>(in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6)
+        where T1 : struct, IComponent
+        where T2 : struct, IComponent
+        where T3 : struct, IComponent
+        where T4 : struct, IComponent
+        where T5 : struct, IComponent
+        where T6 : struct, IComponent
+        => new(Store.CreateEntity(c1, c2, c3, c4, c5, c6));
+
+    /// <summary>Creates an entity with seven components, in a single structural change.</summary>
+    /// <remarks>Overloads go up to eight components; add more with <c>Add</c> afterwards (one structural change each).</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Entity CreateEntity<T1, T2, T3, T4, T5, T6, T7>(in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7)
+        where T1 : struct, IComponent
+        where T2 : struct, IComponent
+        where T3 : struct, IComponent
+        where T4 : struct, IComponent
+        where T5 : struct, IComponent
+        where T6 : struct, IComponent
+        where T7 : struct, IComponent
+        => new(Store.CreateEntity(c1, c2, c3, c4, c5, c6, c7));
+
+    /// <summary>Creates an entity with eight components, in a single structural change.</summary>
+    /// <remarks>Overloads go up to eight components; add more with <c>Add</c> afterwards (one structural change each).</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Entity CreateEntity<T1, T2, T3, T4, T5, T6, T7, T8>(in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6, in T7 c7, in T8 c8)
+        where T1 : struct, IComponent
+        where T2 : struct, IComponent
+        where T3 : struct, IComponent
+        where T4 : struct, IComponent
+        where T5 : struct, IComponent
+        where T6 : struct, IComponent
+        where T7 : struct, IComponent
+        where T8 : struct, IComponent
+        => new(Store.CreateEntity(c1, c2, c3, c4, c5, c6, c7, c8));
+
     /// <summary>Gets the live entity with <paramref name="id"/>.</summary>
     /// <exception cref="ArgumentException">No live entity has that id.</exception>
     public Entity GetEntity(int id) =>

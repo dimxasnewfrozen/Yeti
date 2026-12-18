@@ -56,6 +56,8 @@ app.OnStartup(a =>
 
 To load one that exists, use `TerrainAsset.LoadNow(assets, "terrains/hills.terrain")`, or `Load` to load it in the background. For a terrain your code shapes at startup without a file, load the virtual path `yeti:terrain/flat?samples=257&size=256&height=100&chunk=32` and change its heights. Scenes save that path, not the shape.
 
+Loading checks a file before it allocates anything big: the header's sizes must be within the cap, and the rest of the file must be long enough to hold the heights and splat it declares, so a damaged or hostile file fails cheaply. The cap is 4097 samples a side by default (`TerrainFile.DefaultMaxLoadSamples`). A game that ships bigger terrains raises it with `AssetConfig.MaxTerrainSamples` (up to `TerrainData.MaxSamples`, 8193), or passes `maxSamples` to `TerrainFile.Read`.
+
 ### The data
 
 - **Samples.** Sample `(x, z)` sits at `(x * CellSize.X, height, z * CellSize.Y)` in the terrain's local space. Each side must be a multiple of the chunk size, plus one: 129, 257, 513 and so on. `TerrainData.SamplesFor(cells)` rounds up for you.

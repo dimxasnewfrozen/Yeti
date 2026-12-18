@@ -519,7 +519,9 @@ public sealed class ScatterData
                 at += InstanceBytes;
                 if (!float.IsFinite(item.Position.X) || !float.IsFinite(item.Position.Y) || !float.IsFinite(item.Position.Z))
                     throw new InvalidDataException("A .scatter instance has a non-finite position.");
-                data.Add(item); // lands in its own chunk even if the file's chunk size disagrees
+                // Lands in its own chunk even if the file's chunk size disagrees. Whatever Add refuses is bad data here.
+                try { data.Add(item); }
+                catch (ArgumentException e) { throw new InvalidDataException($"A .scatter instance is invalid: {e.Message}", e); }
             }
         }
         if (at != bytes.Length) throw new InvalidDataException("The .scatter file has trailing bytes.");

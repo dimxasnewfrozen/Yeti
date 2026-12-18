@@ -484,7 +484,7 @@ public sealed class DialogueSession : IDialogueScope
                         State = DialogueState.Line;
                         BuildLine();
                         Version++;
-                        _runner.Emit(DialogueEventKind.LineShown, this, node.Id, null, -1, 0, DialogueEndReason.None);
+                        _runner.Emit(DialogueEventKind.LineShown, this, node.Id, null, null, 0, 0, DialogueEndReason.None);
                         return;
                     case DialogueNodeKind.Choice:
                         BuildChoices(in node);
@@ -497,7 +497,7 @@ public sealed class DialogueSession : IDialogueScope
                         State = DialogueState.Choices;
                         BuildLine();
                         Version++;
-                        _runner.Emit(DialogueEventKind.ChoicesShown, this, node.Id, null, -1, 0, DialogueEndReason.None);
+                        _runner.Emit(DialogueEventKind.ChoicesShown, this, node.Id, null, null, 0, 0, DialogueEndReason.None);
                         return;
                     case DialogueNodeKind.Branch:
                         (index, name) = (node.Next, node.NextName);
@@ -511,6 +511,7 @@ public sealed class DialogueSession : IDialogueScope
                     case DialogueNodeKind.Event:
                     {
                         var count = node.Parameters.Length;
+                        // The buffer is the one reserved here: a function below may start another session whose events grow the runner's.
                         var start = _runner.ReserveParameters(count, out var buffer);
                         for (var p = 0; p < count; p++)
                         {
@@ -519,7 +520,7 @@ public sealed class DialogueSession : IDialogueScope
                         }
                         var wait = Asset.Nodes![index].Wait;
                         if (wait) State = DialogueState.Waiting;
-                        _runner.Emit(DialogueEventKind.Event, this, node.Id, Asset.Nodes[index].Event, start, count, DialogueEndReason.None);
+                        _runner.Emit(DialogueEventKind.Event, this, node.Id, Asset.Nodes[index].Event, buffer, start, count, DialogueEndReason.None);
                         if (State == DialogueState.Ended) return; // a handler stopped it
                         if (wait)
                         {
@@ -602,7 +603,7 @@ public sealed class DialogueSession : IDialogueScope
         EndReason = reason;
         _choiceCount = 0;
         Version++;
-        _runner.Emit(DialogueEventKind.Ended, this, NodeId, null, -1, 0, reason);
+        _runner.Emit(DialogueEventKind.Ended, this, NodeId, null, null, 0, 0, reason);
     }
 
     private void Fail(string message)

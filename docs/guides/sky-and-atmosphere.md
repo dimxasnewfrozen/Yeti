@@ -103,7 +103,7 @@ A `DayCycleProfile` is a data asset (`.data.json`). An invalid `Profile` handle 
 
 **The sun's path.** It rises at `SunriseHour` on the horizon towards `SunriseAzimuth` (degrees around +Y from +X towards -Z), peaks at `NoonElevation` degrees halfway to `SunsetHour`, sets opposite where it rose, and goes under the ground at night the same way. Day and night can be different lengths. It isn't an astronomical model: there's no latitude, season or moon. Sunlight fades out as the sun reaches the horizon, whatever the intensity curve says, so it never lights the scene from below.
 
-**The curves.** Colours are `ColorGradient`s and numbers are `FloatCurve`s: keys at hours of the day, linearly interpolated, wrapping around midnight (the last key blends into the first).
+**The curves.** Colours are `DayCycleGradient`s and numbers are `DayCycleCurve`s: keys at hours of the day, linearly interpolated, wrapping around midnight (the last key blends into the first).
 
 ```json
 {

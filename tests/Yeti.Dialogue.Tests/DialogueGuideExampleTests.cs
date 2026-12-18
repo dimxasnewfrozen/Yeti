@@ -185,11 +185,11 @@ public class DialogueGuideExampleTests
         public void Start(string id) { }
     }
 
-    internal static void EventsSystem(DialogueRunner runner)
+    internal static void EventsSystem(DialogueRunner runner, ref DialogueEventCursor cursor)
     {
         var quests = new Quests();
-        // A system:
-        foreach (var e in runner.Events)
+        // A system (keep the cursor in a field):
+        foreach (var e in runner.ReadEvents(ref cursor))
         {
             if (e.Kind == DialogueEventKind.Event && e.Name == "quest_started")
                 quests.Start(e.Parameters[0].AsString!);              // what an event does is your game's
