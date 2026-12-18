@@ -248,6 +248,47 @@ public class ScriptTests
     }
 
     [Fact]
+    public void A_session_snapshot_round_trips_links_local_copies_and_script_fields()
+    {
+        // The editor's Ctrl+R reload (D-045): session save, a fresh process, restore.
+        using var test = Create();
+        test.Files.Write("d.data.json", """{ "type": "m14.data", "version": 1, "data": { "V": 2 } }""");
+        var prefab = test.LoadScene("prefab.scene.json", """{ "version": 1, "entities": [ { "id": 1, "components": { "Yeti.Name": { "Value": "Inside" } } } ] }""");
+        var linked = test.Spawn(prefab, SpawnOptions.Linked | SpawnOptions.Authored);
+        linked.Add(new Name("Linked"));
+        var local = test.Spawn(prefab, SpawnOptions.Linked | SpawnOptions.Authored);
+        local.Add(new Name("Local"));
+        test.Scenes.MakeLocal(local);
+        var script = Runner(test).Add<Fields>(test.World.CreateEntity(new Name("Scripted"), new Authored()));
+        script.Target = linked;
+        script.Data = test.Get<DataAssets>().LoadNow<M14Data>("d.data.json");
+        test.World.CreateEntity(new Name("Runtime"));
+        test.Step();
+
+        var snapshot = test.SceneJson(SceneSaveOptions.Session);
+        var editorBefore = test.SceneJson(SceneSaveOptions.Editor);
+
+        using var restored = Create(); // a new process: same files, empty world
+        foreach (var file in test.Files.Files) restored.Files.Write(file, test.Files.ReadAllBytes(file));
+        restored.SpawnAll(restored.Scenes.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(snapshot)), "session"));
+        restored.Step();
+        restored.WaitForAssets();
+
+        var linkedAgain = restored.Find("Linked");
+        Assert.True(linkedAgain.Has<SceneLink>());
+        Assert.Equal(linkedAgain, restored.FindAll("Inside").Single(e => e.HasTag<SceneLinkContent>()).Parent); // re-expanded from the source
+        var localAgain = restored.Find("Local");
+        Assert.False(localAgain.Has<SceneLink>());
+        Assert.Equal(localAgain, restored.FindAll("Inside").Single(e => !e.HasTag<SceneLinkContent>()).Parent);
+        restored.Find("Runtime"); // runtime entities are in a session snapshot
+
+        var fields = Runner(restored).Get<Fields>(restored.Find("Scripted"))!;
+        Assert.Equal(linkedAgain, fields.Target);
+        Assert.Equal(2, restored.Get<DataAssets>().Get(fields.Data).V);
+        Assert.Equal(editorBefore, restored.SceneJson(SceneSaveOptions.Editor)); // the same authored file, same ids
+    }
+
+    [Fact]
     public void Unknown_script_types_and_fields_are_kept_through_a_save()
     {
         using var test = Create();

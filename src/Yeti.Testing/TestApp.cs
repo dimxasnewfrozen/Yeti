@@ -321,9 +321,16 @@ public sealed class TestApp : IDisposable
     /// Spawns a loaded scene's top-level entities without a wrapping root (<see cref="Scenes.Scenes.SpawnAll(SceneHandle, World, Span{Entity}, Entity, SpawnOptions)"/>),
     /// as a level is opened, and returns them in file order.
     /// </summary>
-    public Entity[] SpawnAll(SceneHandle scene, SpawnOptions options = SpawnOptions.None)
+    public Entity[] SpawnAll(SceneHandle scene, SpawnOptions options = SpawnOptions.None) => SpawnAll(Scenes.Get(scene), options);
+
+    /// <summary>
+    /// <see cref="SpawnAll(SceneHandle, SpawnOptions)"/> for a scene that isn't an asset, e.g. a session snapshot read
+    /// with <see cref="Scenes.Scenes.Load(Stream, string?)"/>.
+    /// </summary>
+    public Entity[] SpawnAll(Scene scene, SpawnOptions options = SpawnOptions.None)
     {
-        var roots = new Entity[Scenes.Get(scene).RootCount];
+        ArgumentNullException.ThrowIfNull(scene);
+        var roots = new Entity[scene.RootCount];
         Scenes.SpawnAll(scene, World, roots, default, options);
         return roots;
     }
