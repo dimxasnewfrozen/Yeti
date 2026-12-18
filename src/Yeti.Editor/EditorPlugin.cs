@@ -73,6 +73,7 @@ public sealed class EditorPlugin : IPlugin
         app.OnStartup(a =>
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
+            state.Joints = JointDebugDraw.TryCreate(a.Resources); // physics too, found by type name
             var ui = new EditorUi(a, state, Config, extensions);
             state.Ui = ui;
             layers.List.Add(ui);
@@ -83,7 +84,12 @@ public sealed class EditorPlugin : IPlugin
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
-        app.AddSystem(Phase.Update, new Systems.ActionSystem(() => state.Grid.Record3D(draw ??= app.Resources.Get<Graphics.Draw>())), SystemOrder.Late);
+        app.AddSystem(Phase.Update, new Systems.ActionSystem(() =>
+        {
+            draw ??= app.Resources.Get<Graphics.Draw>();
+            state.Grid.Record3D(draw);
+            if (state.ShowJoints) state.Joints?.Record(draw, Config.Colors.Joint);
+        }), SystemOrder.Late);
     }
 }
 
@@ -144,6 +150,12 @@ public sealed class EditorState
 
     /// <summary>Grid display and snapping (toolbar toggles and steps).</summary>
     internal GridSettings Grid { get; }
+
+    /// <summary>Joint debug drawing for the app's physics worlds; null without physics.</summary>
+    internal JointDebugDraw? Joints { get; set; }
+
+    /// <summary>View &gt; Physics &gt; Joints: draw every acting joint (off by default).</summary>
+    internal bool ShowJoints { get; set; }
 
     /// <summary>The undo history. Cleared by Play, Stop and opening a scene; nothing is recorded while playing.</summary>
     internal UndoStack Undo { get; } = new();
