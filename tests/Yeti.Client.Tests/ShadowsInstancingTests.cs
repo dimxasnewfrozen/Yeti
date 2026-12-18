@@ -523,4 +523,56 @@ public class ShadowsInstancingTests
         Assert.Contains($"layout(location = {InstancedDrawer.TransformLocation}) in mat4 instanceTransform", vertex);
         Assert.Contains($"layout(location = {InstancedDrawer.ColorLocation}) in vec4 instanceColor", vertex);
     }
+
+    // ---------------------------------------------------------------- atlas allocation (M16 review)
+
+    [Fact]
+    public void A_failed_atlas_steps_down_and_retries_when_the_request_changes()
+    {
+        var allocator = new AtlasAllocator();
+        var limit = 4096; // the "driver" accepts atlases up to this side
+        var calls = new List<(int, int)>();
+        bool Create(int w, int h)
+        {
+            calls.Add((w, h));
+            return w <= limit && h <= limit;
+        }
+
+        // 2×2 tiles of 4096 = 8192 fails; the halving to 2048 fits.
+        Assert.Equal(2048, allocator.Resolve(2, 2, 4096, 256, Create));
+        Assert.Equal([(8192, 8192), (4096, 4096)], calls);
+
+        // The same request next frame goes straight to what worked: no retry of the failing size.
+        calls.Clear();
+        Assert.Equal(2048, allocator.Resolve(2, 2, 4096, 256, Create));
+        Assert.Equal([(4096, 4096)], calls);
+
+        // A different request (a new resolution setting) tries again from the top.
+        calls.Clear();
+        Assert.Equal(1024, allocator.Resolve(2, 2, 1024, 256, Create));
+        Assert.Equal([(2048, 2048)], calls);
+
+        // Nothing fits: 0, remembered, so the next frame doesn't hammer the driver...
+        limit = 0;
+        calls.Clear();
+        Assert.Equal(0, allocator.Resolve(1, 1, 1024, 256, Create));
+        Assert.Equal([(1024, 1024), (512, 512), (256, 256)], calls);
+        calls.Clear();
+        Assert.Equal(0, allocator.Resolve(1, 1, 1024, 256, Create));
+        Assert.Empty(calls);
+
+        // ...but shadows aren't off for good: once the request changes and the driver recovers, it allocates.
+        limit = 8192;
+        Assert.Equal(2048, allocator.Resolve(1, 1, 2048, 256, Create));
+        Assert.Equal(1024, allocator.Resolve(1, 1, 1024, 256, Create)); // and the old failed request works again too
+    }
+
+    [Fact]
+    public void The_atlas_limit_is_the_driver_max_texture_size_with_a_fallback()
+    {
+        Assert.Equal(16384, ShadowMath.AtlasLimit(16384));
+        Assert.Equal(4096, ShadowMath.AtlasLimit(4096));
+        Assert.Equal(ShadowMath.DefaultMaxAtlasSize, ShadowMath.AtlasLimit(0)); // the query failed
+        Assert.Equal(8192, ShadowMath.DefaultMaxAtlasSize);
+    }
 }

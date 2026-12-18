@@ -8,7 +8,10 @@ namespace Yeti.Graphics;
 /// <summary>A depth-only framebuffer used as a shadow atlas: its depth texture is what the lit shaders sample.</summary>
 internal sealed class DepthAtlas
 {
-    private bool _failed;
+    private readonly AtlasAllocator _allocator = new();
+    private readonly Func<int, int, bool> _create;
+
+    public DepthAtlas() => _create = Ensure;
 
     public RlRenderTexture Target { get; private set; }
 
@@ -16,18 +19,21 @@ internal sealed class DepthAtlas
 
     public int Height { get; private set; }
 
-    /// <summary>Creates (or recreates at a new size) the framebuffer. False if the driver can't make one (then never again).</summary>
-    public bool Ensure(int width, int height)
+    /// <summary>
+    /// Makes sure the atlas holds a <paramref name="columns"/> × <paramref name="rows"/> grid of square tiles of up to
+    /// <paramref name="resolution"/> texels, halving the tiles down to <paramref name="minResolution"/> if the driver
+    /// can't allocate it (see <see cref="AtlasAllocator"/>). Returns the tile resolution allocated, or 0 for none.
+    /// </summary>
+    public int Allocate(int columns, int rows, int resolution, int minResolution) =>
+        _allocator.Resolve(columns, rows, resolution, minResolution, _create);
+
+    /// <summary>Creates (or recreates at a new size) the framebuffer. False if the driver can't make one.</summary>
+    private bool Ensure(int width, int height)
     {
-        if (_failed) return false;
         if (Target.Id != 0 && Width == width && Height == height) return true;
         Free();
         var fbo = Rlgl.LoadFramebuffer();
-        if (fbo == 0)
-        {
-            _failed = true;
-            return false;
-        }
+        if (fbo == 0) return false;
         const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100;
         var depth = Rlgl.LoadTextureDepth(width, height, false);
         Rlgl.FramebufferAttach(fbo, depth, depthAttachment, texture2D, 0);
@@ -50,7 +56,6 @@ internal sealed class DepthAtlas
         if (depth == 0 || !Rlgl.FramebufferComplete(fbo))
         {
             Free();
-            _failed = true;
             return false;
         }
         return true;
@@ -98,8 +103,9 @@ internal sealed class ShadowMap
         var count = Math.Clamp(settings.Cascades, 1, ShadowSettings.MaxCascades);
         var resolution = Math.Clamp(settings.Resolution > 0 ? settings.Resolution : 2048, 256, 8192);
         var (columns, rows) = ShadowMath.Grid(count);
-        resolution = Math.Min(resolution, ShadowMath.MaxAtlasSize / Math.Max(columns, rows));
-        if (!Atlas.Ensure(columns * resolution, rows * resolution)) return false;
+        resolution = Math.Min(resolution, GlLimits.MaxAtlasSize / Math.Max(columns, rows));
+        resolution = Atlas.Allocate(columns, rows, resolution, 256);
+        if (resolution == 0) return false;
         Span<float> splits = stackalloc float[ShadowSettings.MaxCascades];
         if (!TryFitCascades(view, lightDirection, settings, resolution, items, Cascades, splits, out count)) return false;
         CascadeCount = count;
@@ -288,8 +294,9 @@ internal sealed class LocalShadows
         if (tiles == 0) return false;
         var (columns, rows) = ShadowMath.Grid(tiles);
         var resolution = Math.Clamp(settings.LocalResolution > 0 ? settings.LocalResolution : 512, 128, 4096);
-        resolution = Math.Min(resolution, ShadowMath.MaxAtlasSize / Math.Max(columns, rows));
-        if (!Atlas.Ensure(columns * resolution, rows * resolution)) return false;
+        resolution = Math.Min(resolution, GlLimits.MaxAtlasSize / Math.Max(columns, rows));
+        resolution = Atlas.Allocate(columns, rows, resolution, 128);
+        if (resolution == 0) return false;
         Columns = columns;
         Rows = rows;
         TileResolution = resolution;
@@ -324,8 +331,14 @@ internal struct LocalShadowFit
 /// <summary>Shadow math with no GPU: cascade splits, atlas layout, spot and point light cameras.</summary>
 internal static class ShadowMath
 {
-    /// <summary>The largest atlas side, in texels.</summary>
-    public const int MaxAtlasSize = 8192;
+    /// <summary>The largest atlas side, in texels, when the driver's limit can't be queried.</summary>
+    public const int DefaultMaxAtlasSize = 8192;
+
+    /// <summary>
+    /// The largest atlas side for a driver reporting <paramref name="maxTextureSize"/> (<c>GL_MAX_TEXTURE_SIZE</c>):
+    /// that value, or <see cref="DefaultMaxAtlasSize"/> when the query failed (0 or less). Never below 256.
+    /// </summary>
+    public static int AtlasLimit(int maxTextureSize) => maxTextureSize > 0 ? Math.Max(maxTextureSize, 256) : DefaultMaxAtlasSize;
 
     /// <summary>Texels kept around each local tile's 90° (or cone) region, so PCF taps at the edge stay in the tile.</summary>
     public const int TileBorder = 3;
@@ -460,4 +473,54 @@ internal static class ShadowMath
 
     private static float NearPlane(float near, float range) =>
         Math.Clamp(float.IsFinite(near) && near > 0 ? near : 0.1f, 0.01f, MathF.Max(0.01f, range * 0.5f));
+}
+
+/// <summary>
+/// Which size a shadow atlas gets, with no GPU: the requested grid of tiles, halving the tile resolution when the driver
+/// can't allocate it. A request that failed is remembered, with the step-down that worked for it (if any), so the
+/// renderer doesn't retry a failing allocation every frame; asking for any other size (a new setting, more lights)
+/// tries again from the top. One failure never disables shadows for good.
+/// </summary>
+internal sealed class AtlasAllocator
+{
+    private int _failedColumns, _failedRows, _failedResolution;
+
+    /// <summary>The tile resolution that worked for the remembered failed request, or 0 if none did.</summary>
+    private int _fallback;
+
+    /// <summary>
+    /// Returns the tile resolution allocated for a <paramref name="columns"/> × <paramref name="rows"/> grid of
+    /// <paramref name="resolution"/>-texel tiles (that, or the largest halving of it no smaller than
+    /// <paramref name="minResolution"/> that <paramref name="create"/>, given the atlas width and height, accepts),
+    /// or 0 when nothing could be allocated.
+    /// </summary>
+    public int Resolve(int columns, int rows, int resolution, int minResolution, Func<int, int, bool> create)
+    {
+        if (columns <= 0 || rows <= 0 || resolution <= 0) return 0;
+        minResolution = Math.Clamp(minResolution, 1, resolution);
+        if (columns == _failedColumns && rows == _failedRows && resolution == _failedResolution)
+        {
+            // The same request as the one that failed: reuse what worked for it, never retry the sizes that didn't.
+            if (_fallback > 0 && create(columns * _fallback, rows * _fallback)) return _fallback;
+            _fallback = 0;
+            return 0;
+        }
+        for (var r = resolution; r >= minResolution; r /= 2)
+        {
+            if (!create(columns * r, rows * r)) continue;
+            if (r == resolution) _failedColumns = _failedRows = _failedResolution = 0;
+            else Remember(r);
+            return r;
+        }
+        Remember(0);
+        return 0;
+
+        void Remember(int fallback)
+        {
+            _failedColumns = columns;
+            _failedRows = rows;
+            _failedResolution = resolution;
+            _fallback = fallback;
+        }
+    }
 }
