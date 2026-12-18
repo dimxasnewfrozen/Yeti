@@ -281,7 +281,7 @@ Open follow-ups from M1–M13, gathered (D-053):
   - a window-size flag
 - [x] Review pass (2 important, 6 medium, 5 nits, all fixed)
 
-## M16: Rendering 2 (in progress, branch `m16-rendering`; D-054..D-056)
+## M16: Rendering 2 ✅ (branch `m16-rendering`, PR open; D-054..D-056)
 - [x] GPU skinning (300 robots: 3.6 ms vs 173 ms on CPU), instanced skinned crowds
 - [x] Cascaded directional shadows, spot and point light shadows, shadow pass for custom vertex shaders
 - [x] Mesh instancing (5,000 objects: 2.9 ms vs 33 ms)
