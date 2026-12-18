@@ -242,7 +242,7 @@ Build order follows D-043 (borrow the best, fix pain points):
   4. **`MessageSeal` over `LoopbackNetwork`:** tampering, replay, reordering, gaps beyond the replay window, reconnecting.
   5. **Host mode:** disconnect then reconnect, `MaxClients` accounting, `LocallyOwned` tagging, local message order.
 
-## M15: Polish ✅ (branch `m15-polish`, PR open, awaiting merge approval; D-053)
+## M15: Polish ✅ (merged; D-053)
 Open follow-ups from M1–M13, gathered (D-053):
 - [x] **Core and runtime:**
   - transform propagation performance (N4)
