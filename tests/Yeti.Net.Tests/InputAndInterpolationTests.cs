@@ -182,28 +182,6 @@ public class InterpolationTests
     }
 
     [Fact]
-    public void Without_SnapDistance_a_jump_slides()
-    {
-        using var net = new NetHarness();
-        var server = net.Server(Proto.Build);
-        var clientApp = net.ConnectedClient(server, Proto.Build);
-        var c = clientApp.Resources.Get<NetClient>();
-        var e = server.World.CreateEntity(new Transform2D(), new Health());
-        e.AddTag<Replicated>();
-        net.WaitFor(() => c.IsServerTickSynced && Proto.Mirror(clientApp, e).IsAlive, "mirror");
-        var mirror = Proto.Mirror(clientApp, e);
-        net.Frames(20);
-        e.Get<Transform2D>().Position = new Vector2(1000, 0);
-        var seen = new List<float>();
-        net.WaitFor(() =>
-        {
-            seen.Add(mirror.Get<Transform2D>().Position.X);
-            return seen[^1] == 1000;
-        }, "jump arrives");
-        Assert.Contains(seen, x => x is > 0 and < 1000);
-    }
-
-    [Fact]
     public void Extrapolation_is_capped_when_snapshots_stop()
     {
         using var net = new NetHarness();

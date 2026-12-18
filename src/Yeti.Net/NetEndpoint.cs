@@ -262,7 +262,13 @@ public abstract class NetEndpoint
     public ReadOnlySpan<NetMessage<T>> Received<T>() where T : struct => Registry.Get<T>().Span;
 
     /// <summary>Seconds on this endpoint's monotonic clock (wall time, unaffected by pausing or time scale).</summary>
-    internal double Now => Stopwatch.GetElapsedTime(_clockStart).TotalSeconds;
+    internal double Now => Clock?.Invoke() ?? Stopwatch.GetElapsedTime(_clockStart).TotalSeconds;
+
+    /// <summary>
+    /// Replaces the wall clock behind <see cref="Now"/> (seconds, monotonic), for deterministic simulation in tests;
+    /// null uses the wall clock. Set it before the first frame. The transport's clock follows it.
+    /// </summary>
+    internal Func<double>? Clock;
 
     private void EnsureNotLocked(Type type)
     {
