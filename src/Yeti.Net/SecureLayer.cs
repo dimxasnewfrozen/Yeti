@@ -24,7 +24,9 @@ namespace Yeti.Net;
 /// (<see cref="NetSessionKeys.ServerSalt"/>). Until a sealed packet from the client verifies, the server prefixes
 /// each sealed packet with it in the clear: <c>[0xFE][salt: 16][sealed packet]</c>. The client registers its
 /// unsalted keys, sends nothing sealed until a prefixed packet opens under the keys that salt gives, and only then
-/// commits them; a forged salt just fails to open. The layer reserves <see cref="ReservedOverhead"/> bytes per packet
+/// commits them; a forged salt just fails to open. The keys of salts that failed are kept (the
+/// <see cref="Session.MaxFailedSalts"/> most recent), so a repeated forged salt costs an AEAD check, not two HKDF
+/// derivations, and a real salt that came with a damaged packet still works when it comes again. The layer reserves <see cref="ReservedOverhead"/> bytes per packet
 /// (42) so the prefix always fits; after the handshake packets carry the 25 bytes of <see cref="Overhead"/>.
 /// </para>
 /// <para>
@@ -125,6 +127,10 @@ internal sealed class SecureLayer : PacketLayerBase
     /// <summary>Client: whether the session with <paramref name="endPoint"/> has the server's salt yet.</summary>
     internal bool HasSalt(IPEndPoint endPoint) =>
         _sessions.TryGetValue(EndpointKey.From(endPoint), out var s) && !s.AwaitingSalt;
+
+    /// <summary>Client: how many times the session with <paramref name="endPoint"/> derived keys from a server salt (tests).</summary>
+    internal int SaltDerivationsOf(IPEndPoint endPoint) =>
+        _sessions.TryGetValue(EndpointKey.From(endPoint), out var s) ? s.Derivations : 0;
 
     /// <summary>Lets the session with <paramref name="endPoint"/> finish its disconnect, then forgets it at <paramref name="at"/>.</summary>
     public void Linger(IPEndPoint endPoint, double at)
@@ -297,13 +303,45 @@ internal sealed class SecureLayer : PacketLayerBase
         public bool TryOpen(byte[] data, ref int length, ReadOnlySpan<byte> salt)
         {
             if (!AwaitingSalt) return TryOpen(data, ref length);
-            Use(_unsalted!.WithServerSalt(salt));
-            if (TryOpen(data, ref length)) return true;
-            _send!.Dispose();
-            _receive!.Dispose();
-            _send = _receive = null; // a forged salt: keep waiting for the real one
+            var cached = -1;
+            if (_failed != null)
+                for (var i = 0; i < _failed.Count && cached < 0; i++)
+                    if (salt.SequenceEqual(_failed[i].Salt)) cached = i;
+            if (cached >= 0)
+            {
+                (_, _send, _receive) = _failed![cached]; // seen before: no new derivation
+                _failed.RemoveAt(cached);
+            }
+            else
+            {
+                Use(_unsalted!.WithServerSalt(salt));
+                Derivations++;
+            }
+            if (TryOpen(data, ref length))
+            {
+                DisposeFailed();
+                return true;
+            }
+            // Forged (or a real salt on a damaged packet): keep its keys for a repeat, and wait for one that opens.
+            _failed ??= new List<(byte[], ChaCha20Poly1305, ChaCha20Poly1305)>(MaxFailedSalts);
+            if (_failed.Count == MaxFailedSalts)
+            {
+                _failed[0].Send.Dispose();
+                _failed[0].Receive.Dispose();
+                _failed.RemoveAt(0);
+            }
+            _failed.Add((salt.ToArray(), _send!, _receive!));
+            _send = _receive = null;
             return false;
         }
+
+        /// <summary>Client: how many salts' keys that failed to open are kept for a repeat.</summary>
+        public const int MaxFailedSalts = 4;
+
+        private List<(byte[] Salt, ChaCha20Poly1305 Send, ChaCha20Poly1305 Receive)>? _failed; // client, least recent first
+
+        /// <summary>Client: key derivations from server salts so far (one per distinct salt kept).</summary>
+        public int Derivations;
 
         public bool TryOpen(byte[] data, ref int length)
         {
@@ -360,6 +398,18 @@ internal sealed class SecureLayer : PacketLayerBase
         {
             _send?.Dispose();
             _receive?.Dispose();
+            DisposeFailed();
+        }
+
+        private void DisposeFailed()
+        {
+            if (_failed == null) return;
+            foreach (var (_, send, receive) in _failed)
+            {
+                send.Dispose();
+                receive.Dispose();
+            }
+            _failed.Clear();
         }
     }
 }

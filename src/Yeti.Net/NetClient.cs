@@ -80,7 +80,8 @@ public sealed class NetClient : NetEndpoint
     private double _lastPongServerTime = -1;
     private double _lastPongReceivedAt;
     private double _connectStartedAt;
-    private NetSessionKeys? _pendingKeys; // engine-sealed token session: the keys until the server's salt arrives
+    private SaltHandshake? _handshake; // engine-sealed token session: until a sealed message opens under a server salt
+    private readonly List<byte[]> _laterEarly = new();
     private readonly ClientReplicator _replicator;
     private readonly List<GameSystem> _predictedSystems = new();
     private uint _lastAckSent;
@@ -286,6 +287,8 @@ public sealed class NetClient : NetEndpoint
         if (_config.Port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(_config.Port), "Port must be 0–65535.");
         if (!(_config.DisconnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.DisconnectTimeout), "DisconnectTimeout must be positive.");
         if (!(_config.ConnectTimeout > 0)) throw new ArgumentOutOfRangeException(nameof(_config.ConnectTimeout), "ConnectTimeout must be positive (PositiveInfinity to wait forever).");
+        if (_config.EarlySealedMessages < 0) throw new ArgumentOutOfRangeException(nameof(_config.EarlySealedMessages), "Must be at least 0.");
+        if (_config.EarlySealedBytes < 0) throw new ArgumentOutOfRangeException(nameof(_config.EarlySealedBytes), "Must be at least 0.");
         if (!(_config.InterpolationDelay >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.InterpolationDelay));
         if (!(_config.MaxExtrapolation >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.MaxExtrapolation));
         if (!(_config.SnapDistance >= 0)) throw new ArgumentOutOfRangeException(nameof(_config.SnapDistance));
@@ -343,7 +346,7 @@ public sealed class NetClient : NetEndpoint
     {
         if (!_started) return;
         var now = Now;
-        if (_transportConnected && _peer.IsValid && _pendingKeys == null && now >= _nextPingAt)
+        if (_transportConnected && _peer.IsValid && _handshake == null && now >= _nextPingAt)
         {
             var w = BeginEngineMessage(Wire.Ping);
             w.Write(now);
@@ -453,7 +456,8 @@ public sealed class NetClient : NetEndpoint
         _net.Dispose();
         _seal?.Dispose();
         _seal = null;
-        _pendingKeys = null;
+        _handshake?.Dispose();
+        _handshake = null;
         State = NetClientState.Disconnected;
     }
 
@@ -466,7 +470,8 @@ public sealed class NetClient : NetEndpoint
         _transportConnected = false;
         _seal?.Dispose();
         _seal = null;
-        _pendingKeys = null;
+        _handshake?.Dispose();
+        _handshake = null;
 
         NetSessionKeys? keys = null;
         if (_token != null)
@@ -476,8 +481,8 @@ public sealed class NetClient : NetEndpoint
             keys = new NetSessionKeys(
                 SessionKeys.Derive(_token.ClientToServerKey, SessionKeys.ClientToServer, canonical),
                 SessionKeys.Derive(_token.ServerToClientKey, SessionKeys.ServerToClient, canonical));
-            // The engine seals this session: it opens with the server's salt, the first thing the server sends.
-            if (!_net.SecuresSessions) _pendingKeys = keys;
+            // The engine seals this session: it opens once a sealed message verifies under a salt from the server.
+            if (!_net.SecuresSessions) _handshake = new SaltHandshake(keys, _config.EarlySealedMessages, _config.EarlySealedBytes);
         }
         var handshake = new Handshake(_config.GameId, _config.ProtocolVersion, FixedHz, ProtocolHash(), ProtocolCount);
         handshake.Write(SendBuffer, _token, _tokenServer);
@@ -550,21 +555,34 @@ public sealed class NetClient : NetEndpoint
     private void OnReceive(TransportPeer peer, ReadOnlySpan<byte> data)
     {
         if (peer != _peer || !peer.IsValid) return;
-        if (_pendingKeys != null)
+        if (_handshake is { } handshake)
         {
-            // Nothing opens before the server's salt; anything else that arrives first is dropped.
-            if (data.Length == 1 + SessionKeys.SaltSize && data[0] == Wire.SaltMarker)
-            {
-                _seal = new MessageSeal(_pendingKeys.WithServerSalt(data[1..]), isServer: false);
-                _pendingKeys = null;
-            }
+            // Until a sealed message verifies under one of the salts received, nothing is trusted: see SaltHandshake.
+            _laterEarly.Clear();
+            var committed = data.Length == 1 + SessionKeys.SaltSize && data[0] == Wire.SaltMarker
+                ? handshake.AddSalt(data[1..], OpenBuffer, _laterEarly)
+                : handshake.AddSealed(data, OpenBuffer);
+            if (committed == null) return;
+            _seal = committed;
+            handshake.Dispose(); // the committed seal is no longer its own
+            _handshake = null;
+            Handle(OpenBuffer.Span);
+            foreach (var early in _laterEarly) // messages kept from before the salt, in arrival order
+                if (_peer == peer && _seal != null && _seal.TryOpen(early, OpenBuffer)) Handle(OpenBuffer.Span);
+            _laterEarly.Clear();
             return;
         }
         if (_seal != null)
         {
-            if (!_seal.TryOpen(data, OpenBuffer)) return; // forged, tampered with or replayed
+            if (!_seal.TryOpen(data, OpenBuffer)) return; // forged, tampered with or replayed (a repeated salt too)
             data = OpenBuffer.Span;
         }
+        Handle(data);
+    }
+
+    /// <summary>Handles one opened (or plain) message from the server.</summary>
+    private void Handle(ReadOnlySpan<byte> data)
+    {
         try
         {
             var r = new NetReader(data);

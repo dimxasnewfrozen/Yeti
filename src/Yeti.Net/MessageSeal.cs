@@ -155,3 +155,108 @@ internal sealed class MessageSeal : IDisposable
         }
     }
 }
+
+/// <summary>
+/// The client side of an engine-sealed session until the server's salt is confirmed (D-053). The salt travels in the
+/// clear, so anyone able to inject packets can send a forged one, and messages on other streams can overtake it. So
+/// every distinct salt that arrives becomes a <i>candidate</i> (its keys derived once), and a candidate is committed
+/// only when a sealed message opens under it, which a forged salt can't achieve. Sealed messages that arrive before
+/// that are kept (bounded) and tried against each new candidate, in arrival order.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A repeated salt (retransmitted, or replayed by an attacker) costs nothing: its candidate is reused. At most
+/// <see cref="MaxCandidates"/> candidates are kept; a further new salt replaces the least recently seen one, so forged
+/// salts can't grow memory. Each new salt costs two HKDF-SHA256 derivations, once.
+/// </para>
+/// <para>
+/// Early messages are capped by count and bytes (<see cref="NetClientConfig.EarlySealedMessages"/>,
+/// <see cref="NetClientConfig.EarlySealedBytes"/>); past either cap, new early messages are dropped. A message that
+/// arrives after the real salt never needs the buffer: it opens under its candidate at once.
+/// </para>
+/// </remarks>
+internal sealed class SaltHandshake(NetSessionKeys unsalted, int maxMessages, int maxBytes) : IDisposable
+{
+    /// <summary>The most salt candidates kept at once.</summary>
+    public const int MaxCandidates = 4;
+
+    private readonly List<(byte[] Salt, MessageSeal Seal)> _candidates = new(MaxCandidates); // least recently seen first
+    private readonly List<byte[]> _early = new();
+    private int _earlyBytes;
+
+    /// <summary>Key derivations so far: one per distinct salt (diagnostics and tests).</summary>
+    public int Derivations { get; private set; }
+
+    /// <summary>Early sealed messages dropped because the buffer was full.</summary>
+    public int DroppedEarly { get; private set; }
+
+    /// <summary>Early sealed messages waiting for their salt.</summary>
+    public int EarlyCount => _early.Count;
+
+    /// <summary>
+    /// A salt arrived. Returns the committed seal when one of the early messages opens under it: that message's
+    /// plaintext is in <paramref name="open"/>, and <paramref name="later"/> holds the early messages that arrived after
+    /// it, still sealed (earlier ones didn't open under the real keys, so they are dropped). Otherwise null.
+    /// </summary>
+    public MessageSeal? AddSalt(ReadOnlySpan<byte> salt, ByteBuffer open, List<byte[]> later)
+    {
+        for (var i = 0; i < _candidates.Count; i++)
+        {
+            if (!salt.SequenceEqual(_candidates[i].Salt)) continue;
+            var seen = _candidates[i];
+            _candidates.RemoveAt(i);
+            _candidates.Add(seen); // a repeat: already tried against everything buffered
+            return null;
+        }
+        var seal = new MessageSeal(unsalted.WithServerSalt(salt), isServer: false);
+        Derivations++;
+        if (_candidates.Count == MaxCandidates)
+        {
+            _candidates[0].Seal.Dispose();
+            _candidates.RemoveAt(0);
+        }
+        _candidates.Add((salt.ToArray(), seal));
+        for (var i = 0; i < _early.Count; i++)
+        {
+            if (!seal.TryOpen(_early[i], open)) continue;
+            for (var j = i + 1; j < _early.Count; j++) later.Add(_early[j]);
+            return Commit(seal);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A sealed message arrived. Returns the committed seal if it opens under a candidate (the plaintext is in
+    /// <paramref name="open"/>); otherwise keeps it for later salts, within the caps, and returns null.
+    /// </summary>
+    public MessageSeal? AddSealed(ReadOnlySpan<byte> packet, ByteBuffer open)
+    {
+        for (var i = _candidates.Count - 1; i >= 0; i--)
+            if (_candidates[i].Seal.TryOpen(packet, open)) return Commit(_candidates[i].Seal);
+        if (_early.Count >= maxMessages || _earlyBytes + packet.Length > maxBytes)
+        {
+            DroppedEarly++;
+            return null;
+        }
+        _early.Add(packet.ToArray());
+        _earlyBytes += packet.Length;
+        return null;
+    }
+
+    private MessageSeal Commit(MessageSeal chosen)
+    {
+        foreach (var (_, seal) in _candidates)
+            if (seal != chosen) seal.Dispose();
+        _candidates.Clear();
+        _early.Clear();
+        _earlyBytes = 0;
+        return chosen;
+    }
+
+    public void Dispose()
+    {
+        foreach (var (_, seal) in _candidates) seal.Dispose();
+        _candidates.Clear();
+        _early.Clear();
+    }
+}
