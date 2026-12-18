@@ -671,6 +671,35 @@ public sealed class AnimationGraphTests
     }
 
     [Fact]
+    public void Two_bone_ik_carries_an_end_bone_that_hangs_off_the_root()
+    {
+        // An IK-target rig (like the Sandbox3D robot): the foot (3) is a child of the root (0), not of the shin (2).
+        int[] parents = [-1, 0, 1, 0];
+        var footRotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.4f);
+        BonePose[] Rig() =>
+        [
+            new(new Vector3(0, 0.1f, 0), Quaternion.Identity, Vector3.One),
+            new(new Vector3(0, 2, 0), Quaternion.Identity, Vector3.One),
+            new(new Vector3(0, 1, 0), Quaternion.Identity, Vector3.One),
+            new(Vector3.Zero, footRotation, Vector3.One),
+        ];
+        var target = new Vector3(0.4f, 0.5f, 0.2f);
+        var pose = Rig();
+        Assert.True(IKSolver.SolveTwoBone(pose, parents, 1, 2, 3, target, new Vector3(0, 1, 5), 1f, false, new BonePose[4]));
+        Close(target, pose[3].Translation, 1e-3f); // the foot moved with the limb
+        Close(1f, Vector3.Distance(pose[1].Translation, pose[2].Translation), 1e-4f);
+        Close(1f, Vector3.Distance(pose[2].Translation, pose[3].Translation), 1e-3f);
+        Assert.True(pose[2].Translation.Z > 0.1f, $"knee at {pose[2].Translation}"); // bent towards the pole
+        Close(new Vector3(0, 0.1f, 0), pose[0].Translation); // the root bone stays put
+        Assert.True(Quaternion.Dot(footRotation, pose[3].Rotation) > 0.9999f); // and the foot keeps its orientation
+
+        // Half weight lands between the animated and the solved pose.
+        var half = Rig();
+        IKSolver.SolveTwoBone(half, parents, 1, 2, 3, target, new Vector3(0, 1, 5), 0.5f, false, new BonePose[4]);
+        Assert.InRange(half[3].Translation.X, 0.05f, 0.35f);
+    }
+
+    [Fact]
     public void Look_at_turns_the_head_towards_the_target_within_its_limit_and_shares_the_turn()
     {
         var bind = BindPose();

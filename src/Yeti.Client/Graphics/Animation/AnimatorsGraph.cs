@@ -228,8 +228,8 @@ public sealed partial class Animators : IGraphEventSink
     {
         if (!(goal.Weight > 0f) || !TryGetPosed(goal.Character, out var instance)) return;
         var end = instance.Bone(goal.Bone);
-        var mid = end >= 0 ? instance.Parents[end] : -1;
-        var root = mid >= 0 ? instance.Parents[mid] : -1;
+        var mid = end < 0 ? -1 : goal.MidBone != null ? instance.Bone(goal.MidBone) : instance.Parents[end];
+        var root = mid < 0 ? -1 : goal.RootBone != null ? instance.Bone(goal.RootBone) : instance.Parents[mid];
         if (root < 0 || !WorldToModel(instance, goal.Character, out var toModel, out var toWorld)) return;
 
         Vector3 target;
