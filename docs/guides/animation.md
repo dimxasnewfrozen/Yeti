@@ -351,7 +351,7 @@ An upper-body wave over locomotion looks like this:
   "States": [ { "Name": "Wave", "Clip": "Robot_Wave" } ] }
 ```
 
-Layers blend in parent-relative space, so a masked arm stays attached to a walking body. An **additive** layer adds each clip's motion relative to that clip's first keyframe; use it for breathing or a flinch.
+Layers, crossfades and blend trees all blend in parent-relative space, so a masked arm stays attached to a walking body and limbs keep their length between very different poses. A hot reload in the middle of a crossfade keeps the state being faded to. An **additive** layer adds each clip's motion relative to that clip's first keyframe; use it for breathing or a flinch.
 
 **Mirroring** reflects the pose across the model's X = 0 plane. It pairs bones by name (`.L`/`.R`, `_L`/`_R`, `L_`/`R_`, `Left`/`Right`) and assumes the rig's bind pose is symmetric.
 
@@ -424,7 +424,9 @@ a.World.CreateEntity(new TwoBoneIK(robot, "Foot.R") { MidBone = "LowerLeg.R", Ro
 
 Turn foot placement off in the air: lower the goals' `Weight` to 0 while the character isn't grounded. Otherwise a jump pulls the feet down to the ground below. Your character's rays should skip its own collider, for example with a collision mask that leaves out the characters' category.
 
-IK targets are read from the simulation state (world transforms) during `Update`, while the character is drawn at its interpolated render position. A fast-moving character's planted foot can therefore be off by up to one fixed step's motion.
+IK runs in `PostUpdate`, after transform propagation, and works in render space: the character, its targets and its poles are read from their `RenderMatrix`, the interpolated matrix the model is drawn with. So with interpolation on, a hand meets its target where both are drawn, and foot rays start from the foot where it is drawn.
+
+IK always starts from the animated pose. When a pose isn't sampled again in a frame (a paused clip, an unknown clip name, a graph that hasn't loaded), last frame's IK is undone before this frame's runs, so goals never stack up past their `Weight` or `MaxAngle`. Non-finite targets, poles and limits are ignored.
 
 ## In the Sandbox3D sample
 

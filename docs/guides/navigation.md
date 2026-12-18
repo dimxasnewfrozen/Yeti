@@ -66,7 +66,7 @@ Your own geometry (terrain, a procedural level) goes in through an `INavGeometry
 
 ### Baked once and saved
 
-For big levels, bake ahead of time and ship the result. `NavMeshData.Save` writes a `.navmesh` file. In the game, load it like any asset and hand it to the navmesh, which follows its hot reloads:
+For big levels, bake ahead of time and ship the result. `NavMeshData.Save` writes a `.navmesh` file. In the game, load it like any asset and hand it to the navmesh, which follows its hot reloads. `Use`, `SetData` and `Clear` cancel a bake still running, so a late bake never replaces the navmesh you chose. Loading checks a file before allocating for it: its tile grid must match its bounds, and every index inside its tiles must be in range.
 
 ```csharp
 // A tool, a test or a server flag: bake now, on this thread, and save.
@@ -199,9 +199,9 @@ walker.Get<NavAgent>().SetDestination(target);
 | `AngularSpeed` | 2π | How fast `Facing` turns (radians/s). |
 | `StoppingDistance` | 0.1 | How close counts as arrived. |
 | `Radius`, `Height` | 0.5, 2 | For avoidance, and for finding the navmesh under the agent. |
-| `Avoidance`, `AvoidancePriority` | true, 50 | Whether it avoids others; it gives way to agents with the same or a lower number. |
+| `Avoidance`, `AvoidancePriority` | true, 50 | Whether it avoids others; it gives way to agents with the same or a lower number. Others avoid it either way. |
 | `Filter` | 0 | Which `NavAgents.Filters` entry prices the navmesh. |
-| `MovesTransform` | false | Let the agent move its own transform (clamped to the navmesh or out of blocked cells). |
+| `MovesTransform` | false | Let the agent move its own transform (clamped to the navmesh polygons its `Filter` allows, or out of blocked cells). |
 
 It writes these outputs:
 
@@ -212,7 +212,7 @@ It writes these outputs:
 
 `Stop()` drops the destination. `NavAgents.GetPath(entity, span)` copies an agent's remaining path, for debug lines.
 
-Planning is budgeted: at most `MaxPathRequestsPerStep` (16) paths are found per step, and waiting agents report `PathPending`. Moving agents re-plan every `RepathInterval` (1 s), when their destination changes, and when the navmesh does. Avoidance steers around other agents, not walls: the path keeps agents off walls.
+Planning is budgeted: at most `MaxPathRequestsPerStep` (16) paths are found per step, and waiting agents report `PathPending`. Moving agents re-plan every `RepathInterval` (1 s), when their destination changes, and when the navmesh does. Avoidance steers around other agents, not walls: the path keeps agents off walls. Each agent avoids its nearest `AvoidanceMaxNeighbours` (6) neighbours in range.
 
 ### Wiring agents to character controllers
 
@@ -260,7 +260,7 @@ The `Sandbox3D` sample draws its navmesh with **N**, using `NavMesh3D.GetDebugEd
 
 - Eight walking robots, each a `NavAgent` plus a `CharacterController3D` (`samples/Sandbox3D.Shared/Walkers.cs`).
 - The navmesh is baked at startup in the background from the static colliders, through the physics bridge. `NavObstacle`s carve out the dynamic pyramid and the goal zone, and a one-way `NavOffMeshLink` drops off the deck.
-- A seeded patrol system picks where to go. That's game code: it runs before the agent system.
+- A seeded patrol system picks where to go. That's game code: it runs before the agent system. It starts on a fixed step (`Walkers.PatrolStartTick`), not when the background bake happens to finish, so client and server make the same choices on the same steps.
 - **Ctrl+click** sends the walkers near the clicked point running there, spread around it with `SamplePosition`.
 - Each walker's `speed` animation parameter comes from `DesiredVelocity`, so the animation graph blends walk and run.
 - `--prebaked-navmesh` loads `sandbox.navmesh` instead of baking; `Sandbox3D.Server --save-navmesh <file>` writes it.
