@@ -71,7 +71,44 @@ internal sealed unsafe class AnimationClipsAsset
     public List<ClipEventDef>[]? GltfEvents;
     public List<(string Clip, ClipEventDef Event)>? TableEvents;
 
+    /// <summary>
+    /// Keyframe poses held in managed memory instead of <see cref="Clips"/> ([clip][keyframe][bone], model space): clips
+    /// built in code, and tests. Used when <see cref="Clips"/> is null.
+    /// </summary>
+    public BonePose[][][]? Managed;
+
+    /// <summary>The graph runtime's resolved events per clip (seconds, sorted), for <see cref="EventsVersion"/> of the code events.</summary>
+    public float[]?[] EventTimes = [];
+    public string[]?[] EventNames = [];
+    public int EventsVersion = -1;
+
     public ref RlModelAnimation this[int index] => ref Clips[index];
+
+    /// <summary>
+    /// Clip <paramref name="clip"/>'s pose at <paramref name="seconds"/> (clamped to the clip), interpolated between the
+    /// two keyframes around it, into <paramref name="pose"/>. False (and <paramref name="pose"/> untouched) when the clip
+    /// doesn't exist or its bone count isn't the pose's.
+    /// </summary>
+    public bool Sample(int clip, float seconds, Span<BonePose> pose) => SampleFrame(clip, seconds * FramesPerSecond, pose);
+
+    /// <summary><see cref="Sample"/> at a fractional keyframe.</summary>
+    public bool SampleFrame(int clip, float frame, Span<BonePose> pose)
+    {
+        if ((uint)clip >= (uint)Count || clip >= BoneCounts.Length || BoneCounts[clip] != pose.Length) return false;
+        if (Clips != null)
+        {
+            ref readonly var native = ref Clips[clip];
+            if (native.KeyFrameCount <= 0 || native.KeyframePoses == null) return false;
+            SkinningMath.Keyframes(frame, native.KeyFrameCount, out var first, out var second, out var t);
+            SkinningMath.Lerp(new ReadOnlySpan<BonePose>(native.KeyframePoses[first], pose.Length),
+                new ReadOnlySpan<BonePose>(native.KeyframePoses[second], pose.Length), t, pose);
+            return true;
+        }
+        if (Managed == null || clip >= Managed.Length || Managed[clip] is not { Length: > 0 } frames) return false;
+        SkinningMath.Keyframes(frame, frames.Length, out var a, out var b, out var w);
+        SkinningMath.Lerp(frames[a], frames[b], w, pose);
+        return true;
+    }
 
     /// <summary>A clip's length in seconds: keyframes are 1/60 s apart, the last one ends the clip.</summary>
     public float Duration(int index) => Durations[index];

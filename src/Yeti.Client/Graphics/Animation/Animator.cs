@@ -5,6 +5,7 @@ using Yeti.Transforms;
 using RlMesh = Raylib_cs.Mesh;
 using RlModel = Raylib_cs.Model;
 using RlTransform = Raylib_cs.Transform;
+using RlModelAnimation = Raylib_cs.ModelAnimation;
 
 namespace Yeti.Graphics;
 
@@ -81,11 +82,28 @@ internal sealed unsafe class SkinInstance
     public bool[] Owned = [];
     public string[] BoneNames = [];
 
-    // GPU skinning: the bind pose, the current pose (and a scratch pose for crossfades), the skin matrices as bone
-    // texture rows, and where they are in this frame's bone texture (-1: not there, draw the bind pose).
+    // Both paths: the bind pose, the current pose in model space (and a scratch pose for crossfades), each bone's
+    // parent. GPU skinning: the skin matrices as bone texture rows, and where they are in this frame's bone texture
+    // (-1: not there, draw the bind pose). CPU skinning: a one-keyframe raylib animation holding the pose to skin.
     public BonePose[] Bind = [], Pose = [], Scratch = [];
+    public int[] Parents = [];
     public Vector4[] Rows = [];
     public int BoneOffset = -1;
+    public RlModelAnimation PoseClip;
+
+    /// <summary>Left/right bone pairs, built when a graph first mirrors.</summary>
+    public int[]? Partners;
+
+    /// <summary>The animation graph runtime, while an <see cref="AnimationGraphPlayer"/> drives the entity.</summary>
+    public GraphState? Graph;
+
+    /// <summary>The pose changed this frame and must be skinned.</summary>
+    public bool Dirty;
+
+    /// <summary>The pose was changed after sampling (IK): sample it again next frame even if the clock stood still.</summary>
+    public bool Repose;
+
+    private Dictionary<string, int>? _bones;
 
     public AnimationClipsAsset? Clips;
     public string? ClipName;
@@ -94,12 +112,6 @@ internal sealed unsafe class SkinInstance
     public int PreviousIndex = -1;
     public float PreviousTime, FadeElapsed, FadeDuration;
     public float? PendingFade;
-
-    // The current clip's resolved events (seconds, sorted), rebuilt when the clip, the clip set or the code events change.
-    public AnimationClipsAsset? EventClips;
-    public int EventClipIndex = -1, EventVersion = -1;
-    public float[] EventTimes = [];
-    public string[] EventNames = [];
 
     public float LastFrame = float.NaN, LastPreviousFrame = float.NaN, LastBlend = float.NaN;
     public int LastIndex = -1, LastPreviousIndex = -1;
@@ -139,14 +151,48 @@ internal sealed unsafe class SkinInstance
         }
         Model.CurrentPose = (RlTransform*)Raylib.MemAlloc((uint)(sizeof(RlTransform) * Math.Max(boneCount, 1)));
         Model.BoneMatrices = (Matrix4x4*)Raylib.MemAlloc((uint)(sizeof(Matrix4x4) * Math.Max(boneCount, 1)));
-        BoneNames = new string[boneCount];
         for (var b = 0; b < boneCount; b++)
         {
             Model.CurrentPose[b] = src.Skeleton.BindPose[b];
             Model.BoneMatrices[b] = Matrix4x4.Identity;
+        }
+        // The pose (sampled, blended and IK'd in managed code) reaches raylib's skinning as a one-keyframe clip.
+        PoseClip = default;
+        System.Runtime.CompilerServices.Unsafe.AsRef(in PoseClip.BoneCount) = boneCount; // readonly in the bindings
+        System.Runtime.CompilerServices.Unsafe.AsRef(in PoseClip.KeyFrameCount) = 1;
+        PoseClip.KeyframePoses = (RlTransform**)Raylib.MemAlloc((uint)sizeof(RlTransform*));
+        PoseClip.KeyframePoses[0] = (RlTransform*)Raylib.MemAlloc((uint)(sizeof(RlTransform) * Math.Max(boneCount, 1)));
+        InitSkeleton(src);
+        ResetClips();
+    }
+
+    /// <summary>The bind pose, the pose, parents and names, shared by both skinning paths.</summary>
+    private void InitSkeleton(RlModel src)
+    {
+        var boneCount = src.Skeleton.BoneCount;
+        Bind = new BonePose[boneCount];
+        new ReadOnlySpan<BonePose>(src.Skeleton.BindPose, boneCount).CopyTo(Bind);
+        Pose = (BonePose[])Bind.Clone();
+        Scratch = new BonePose[boneCount];
+        Parents = new int[boneCount];
+        BoneNames = new string[boneCount];
+        for (var b = 0; b < boneCount; b++)
+        {
+            Parents[b] = src.Skeleton.Bones[b].Parent;
             BoneNames[b] = src.Skeleton.Bones[b].NameToString();
         }
-        ResetClips();
+        Partners = null;
+        _bones = null;
+        Dirty = Repose = false;
+    }
+
+    /// <summary>A bone's index by name (exact, then ignoring case), cached; -1 if missing.</summary>
+    public int Bone(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return -1;
+        _bones ??= new Dictionary<string, int>(StringComparer.Ordinal);
+        if (!_bones.TryGetValue(name, out var index)) _bones[name] = index = PoseMath.Find(BoneNames, name);
+        return index;
     }
 
     /// <summary>Sets up GPU skinning: only the pose arrays; the entity draws the shared model's buffers.</summary>
@@ -156,16 +202,10 @@ internal sealed unsafe class SkinInstance
         Source = source;
         Mode = SkinningMode.Gpu;
         Model = default;
-        var boneCount = src.Skeleton.BoneCount;
-        Bind = new BonePose[boneCount];
-        new ReadOnlySpan<BonePose>(src.Skeleton.BindPose, boneCount).CopyTo(Bind);
-        Pose = (BonePose[])Bind.Clone();
-        Scratch = new BonePose[boneCount];
-        Rows = new Vector4[boneCount * SkinningMath.RowsPerBone];
+        InitSkeleton(src);
+        Rows = new Vector4[Bind.Length * SkinningMath.RowsPerBone];
         SkinningMath.IdentityRows(Rows);
         BoneOffset = -1;
-        BoneNames = new string[boneCount];
-        for (var b = 0; b < boneCount; b++) BoneNames[b] = src.Skeleton.Bones[b].NameToString();
         ResetClips();
     }
 
@@ -199,6 +239,12 @@ internal sealed unsafe class SkinInstance
             Raylib.MemFree(Model.CurrentPose);
             Raylib.MemFree(Model.BoneMatrices);
         }
+        if (PoseClip.KeyframePoses != null)
+        {
+            Raylib.MemFree(PoseClip.KeyframePoses[0]);
+            Raylib.MemFree(PoseClip.KeyframePoses);
+        }
+        PoseClip = default;
         Model = default;
         Owned = [];
         Bind = Pose = Scratch = [];
@@ -209,11 +255,7 @@ internal sealed unsafe class SkinInstance
     }
 
     /// <summary>Bone <paramref name="bone"/>'s current pose in model space, including the model's root transform.</summary>
-    public Matrix4x4 BoneLocal(int bone)
-    {
-        var pose = Mode == SkinningMode.Gpu ? Pose[bone] : *(BonePose*)&Model.CurrentPose[bone];
-        return pose.ToMatrix() * Source!.Transform;
-    }
+    public Matrix4x4 BoneLocal(int bone) => Pose[bone].ToMatrix() * Source!.Transform;
 }
 
 /// <summary>
@@ -242,7 +284,7 @@ internal sealed unsafe class SkinInstance
 /// <c>"normalizedTime"</c>). Each step of the clip's playhead fires the events it crosses, exactly once per crossing
 /// (see <see cref="Events"/> for the rules), into <see cref="Events"/> and to scripts.</para>
 /// </remarks>
-public sealed class Animators
+public sealed partial class Animators
 {
     private readonly Models _models;
     private readonly Dictionary<int, SkinInstance> _byEntity = new();
@@ -467,12 +509,11 @@ public sealed class Animators
 
     // ---------------------------------------------------------------- per frame
 
-    internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt)
+    internal unsafe void Update(Query<Animator, ModelRenderer> query, float dt, Query<TwoBoneIK>? twoBone = null, Query<LookAtIK>? lookAt = null)
     {
         _frame++;
         BeginEvents();
         Gpu?.Begin();
-        int gpu = 0, cpu = 0;
         foreach (var chunk in query.Chunks)
         {
             var animators = chunk.Span1;
@@ -507,16 +548,18 @@ public sealed class Animators
                     else instance.Build(model);
                 }
                 Animate(instance, entity, ref animators[i], dt);
-                if (mode == SkinningMode.Gpu)
-                {
-                    instance.BoneOffset = Gpu!.Add(instance.Rows);
-                    gpu++;
-                }
-                else
-                {
-                    cpu++;
-                }
             }
+        }
+        ApplyIK(twoBone, lookAt);
+
+        // Skin what changed; every GPU-skinned entity takes its place in this frame's bone texture.
+        int gpu = 0, cpu = 0;
+        foreach (var instance in _instances)
+        {
+            if (instance.Stamp != _frame || !instance.IsValid) continue;
+            Skin(instance);
+            if (instance.Mode == SkinningMode.Gpu) gpu++;
+            else cpu++;
         }
         Gpu?.Upload(_frame);
         GpuSkinnedCount = gpu;
@@ -534,45 +577,58 @@ public sealed class Animators
         }
     }
 
-    private unsafe void Animate(SkinInstance instance, Entity entity, ref Animator animator, float dt)
+    private unsafe void Skin(SkinInstance instance)
+    {
+        if (instance.Mode == SkinningMode.Gpu)
+        {
+            if (instance.Dirty) SkinningMath.SkinRows(instance.Bind, instance.Pose, instance.Rows);
+            instance.BoneOffset = Gpu!.Add(instance.Rows);
+        }
+        else if (instance.Dirty && instance.PoseClip.KeyframePoses != null)
+        {
+            // raylib skins the meshes from a one-keyframe clip that is the pose (the layouts match: BonePose).
+            instance.Pose.AsSpan().CopyTo(new Span<BonePose>(instance.PoseClip.KeyframePoses[0], instance.Pose.Length));
+            Raylib.UpdateModelAnimation(instance.Model, instance.PoseClip, 0f);
+        }
+        instance.Dirty = false;
+    }
+
+    private void Animate(SkinInstance instance, Entity entity, ref Animator animator, float dt)
     {
         if (!_models.TryGetAnimations(animator.Animations.Id, out var clips)) return;
+        if (entity.Has<AnimationGraphPlayer>())
+        {
+            AnimateGraph(instance, entity, ref animator, ref entity.Get<AnimationGraphPlayer>(), clips, dt);
+            return;
+        }
+        if (instance.Graph != null)
+        {
+            // The graph was removed: the animator's own clip takes over, without a crossfade.
+            instance.Graph = null;
+            instance.Clips = null;
+            instance.ClipIndex = instance.PreviousIndex = -1;
+            instance.LastIndex = -1;
+        }
         if (!Step(instance, entity, ref animator, clips, dt, out var current, out var frame, out var previous, out var previousFrame, out var blend))
             return;
 
-        // Skin only when the pose changed (a paused or finished clip costs nothing).
-        if (current == instance.LastIndex && frame == instance.LastFrame && previous == instance.LastPreviousIndex
+        // Sample only when the pose changed (a paused or finished clip costs nothing), or IK changed it last frame.
+        if (!instance.Repose && current == instance.LastIndex && frame == instance.LastFrame && previous == instance.LastPreviousIndex
             && (previous < 0 || previousFrame == instance.LastPreviousFrame && blend == instance.LastBlend))
             return;
-        if (instance.Mode == SkinningMode.Gpu)
+        if (!clips.SampleFrame(current, frame, instance.Pose)) instance.Bind.AsSpan().CopyTo(instance.Pose);
+        if (previous >= 0 && clips.SampleFrame(previous, previousFrame, instance.Scratch))
         {
-            // The pose on the CPU, the vertices in the shader: sample, crossfade, pack the skin matrices.
-            Sample(clips[current], frame, instance.Pose);
-            if (previous >= 0)
-            {
-                Sample(clips[previous], previousFrame, instance.Scratch);
-                SkinningMath.Blend(instance.Scratch, instance.Pose, blend);
-                (instance.Pose, instance.Scratch) = (instance.Scratch, instance.Pose);
-            }
-            SkinningMath.SkinRows(instance.Bind, instance.Pose, instance.Rows);
+            SkinningMath.Blend(instance.Scratch, instance.Pose, blend);
+            (instance.Pose, instance.Scratch) = (instance.Scratch, instance.Pose);
         }
-        else if (previous >= 0) Raylib.UpdateModelAnimationEx(instance.Model, clips[previous], previousFrame, clips[current], frame, blend);
-        else Raylib.UpdateModelAnimation(instance.Model, clips[current], frame);
         instance.LastIndex = current;
         instance.LastFrame = frame;
         instance.LastPreviousIndex = previous;
         instance.LastPreviousFrame = previousFrame;
         instance.LastBlend = blend;
-    }
-
-    /// <summary>A clip's pose at a (fractional) keyframe, interpolated between the two keyframes around it.</summary>
-    private static unsafe void Sample(in Raylib_cs.ModelAnimation clip, float frame, Span<BonePose> pose)
-    {
-        if (clip.KeyFrameCount <= 0 || clip.KeyframePoses == null) return;
-        SkinningMath.Keyframes(frame, clip.KeyFrameCount, out var first, out var second, out var t);
-        var bones = Math.Min(clip.BoneCount, pose.Length);
-        SkinningMath.Lerp(new ReadOnlySpan<BonePose>(clip.KeyframePoses[first], bones),
-            new ReadOnlySpan<BonePose>(clip.KeyframePoses[second], bones), t, pose);
+        instance.Dirty = true;
+        instance.Repose = false;
     }
 
     /// <summary>
@@ -646,40 +702,53 @@ public sealed class Animators
     private void CollectEvents(SkinInstance instance, Entity entity, int animationsId, AnimationClipsAsset clips, int clip, float start,
         float end, float delta, float duration, bool loop)
     {
-        if (instance.EventClips != clips || instance.EventClipIndex != clip || instance.EventVersion != _eventsVersion)
-            ResolveEvents(instance, animationsId, clips, clip, duration);
-        if (instance.EventTimes.Length == 0) return;
+        _ = instance;
+        var (times, names) = ClipEvents(animationsId, clips, clip);
+        if (times.Length == 0) return;
         _hits.Clear();
-        EventTiming.Collect(instance.EventTimes, start, end, delta, duration, loop, _maxEvents, _hits);
-        if (_hits.Count == 0) return;
-        if (_eventCount + _hits.Count > _events.Length) Array.Resize(ref _events, Math.Max(_events.Length * 2, _eventCount + _hits.Count));
-        var name = clips.Names[clip];
-        foreach (var hit in _hits)
-            _events[_eventCount++] = new AnimationEvent(entity, instance.EventNames[hit], name, instance.EventTimes[hit]);
+        EventTiming.Collect(times, start, end, delta, duration, loop, _maxEvents, _hits);
+        AddHits(entity, clips.Names[clip], times, names);
     }
 
-    /// <summary>Merges the clip's file events and code events into sorted seconds (allocates; only when they change).</summary>
-    private void ResolveEvents(SkinInstance instance, int animationsId, AnimationClipsAsset clips, int clip, float duration)
+    private void AddHits(Entity entity, string clip, float[] times, string[] names)
     {
-        instance.EventClips = clips;
-        instance.EventClipIndex = clip;
-        instance.EventVersion = _eventsVersion;
+        if (_hits.Count == 0) return;
+        if (_eventCount + _hits.Count > _events.Length) Array.Resize(ref _events, Math.Max(_events.Length * 2, _eventCount + _hits.Count));
+        foreach (var hit in _hits)
+            _events[_eventCount++] = new AnimationEvent(entity, names[hit], clip, times[hit]);
+    }
+
+    /// <summary>
+    /// A clip's events from files and code, in sorted seconds, cached on the clip set until it or the code events change
+    /// (allocates only then).
+    /// </summary>
+    private (float[] Times, string[] Names) ClipEvents(int animationsId, AnimationClipsAsset clips, int clip)
+    {
+        if (clips.EventsVersion != _eventsVersion || clips.EventTimes.Length != clips.Count)
+        {
+            clips.EventTimes = new float[clips.Count][];
+            clips.EventNames = new string[clips.Count][];
+            clips.EventsVersion = _eventsVersion;
+        }
+        if (clips.EventTimes[clip] is { } cached) return (cached, clips.EventNames[clip]!);
+        var duration = clips.Duration(clip);
         var file = clip < clips.FileEvents.Length ? clips.FileEvents[clip] : [];
         var code = _codeEvents.GetValueOrDefault(animationsId);
         var count = file.Length;
         if (code != null)
             foreach (var (c, _) in code)
                 if (clips.Find(c) == clip) count++;
-        var times = new float[count];
-        var names = new string[count];
+        float[] times = count == 0 ? [] : new float[count];
+        string[] names = count == 0 ? [] : new string[count];
         var n = 0;
         foreach (var e in file) Put(e);
         if (code != null)
             foreach (var (c, e) in code)
                 if (clips.Find(c) == clip) Put(e);
         EventTiming.Sort(times, names);
-        instance.EventTimes = times;
-        instance.EventNames = names;
+        clips.EventTimes[clip] = times;
+        clips.EventNames[clip] = names;
+        return (times, names);
 
         void Put(ClipEventDef e)
         {
@@ -713,13 +782,19 @@ public sealed class Animators
 /// <summary>Advances and skins every <see cref="Animator"/> with a <see cref="ModelRenderer"/>.</summary>
 internal sealed class AnimatorSystem(Animators animators) : QuerySystem<Animator, ModelRenderer>
 {
+    private Query<TwoBoneIK> _twoBone = null!;
+    private Query<LookAtIK> _lookAt = null!;
+
     protected override void OnAttach()
     {
         animators.Log = App.Log;
         animators.Scripts = App.Resources.TryGet<Scripting.ScriptRunner>(out var scripts) ? scripts : null;
+        animators.Data = App.Resources.TryGet<Assets.DataAssets>(out var data) ? data : null;
+        _twoBone = World.Query<TwoBoneIK>();
+        _lookAt = World.Query<LookAtIK>();
     }
 
-    protected override void OnUpdate() => animators.Update(Query, Delta);
+    protected override void OnUpdate() => animators.Update(Query, Delta, _twoBone, _lookAt);
 }
 
 /// <summary>
