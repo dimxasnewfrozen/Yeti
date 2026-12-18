@@ -281,7 +281,7 @@ Open follow-ups from M1–M13, gathered (D-053):
   - a window-size flag
 - [x] Review pass (2 important, 6 medium, 5 nits, all fixed)
 
-## M16: Rendering 2 (planned)
+## M16: Rendering 2 (in progress, branch `m16-rendering`)
 - GPU skinning in the lit shader
 - cascaded directional shadows, point and spot light shadows, and a shadow pass that honours custom vertex shaders
 - mesh instancing
