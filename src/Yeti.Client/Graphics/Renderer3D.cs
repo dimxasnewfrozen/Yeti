@@ -454,13 +454,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private Vector3[] _spotPosition = [], _spotDirection = [], _spotColor = [];
     private float[] _spotRange = [], _spotScore = [];
     private Vector2[] _spotCone = [];
-
-    private struct LightData
-    {
-        public Vector3 Position, Color, Direction;
-        public float Range, Intensity;
-        public Vector2 Cone;
-    }
+    private int[] _picked = [];
 
     /// <summary>The shared lit shaders, for kinds and render passes.</summary>
     public LitShader Shader => shader;
@@ -484,6 +478,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _spotRange = new float[_maxSpot];
         _spotScore = new float[_maxSpot];
         _spotCone = new Vector2[_maxSpot];
+        _picked = new int[Math.Max(_maxPoint, _maxSpot)];
         shader.Load(app.Log);
         _shadows.Load(app.Log);
         _directional = app.World.Query<RenderMatrix, DirectionalLight>();
@@ -576,11 +571,6 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                     ref readonly var m = ref ms[i].Value;
                     var forward = -new Vector3(m.M31, m.M32, m.M33);
                     if (forward.LengthSquared() < 1e-12f) continue;
-                    var outer = Math.Clamp(float.IsFinite(light.OuterAngle) ? light.OuterAngle : 30f, 0.1f, 89f);
-                    var inner = Math.Clamp(float.IsFinite(light.InnerAngle) ? light.InnerAngle : 0f, 0f, outer);
-                    var cosOuter = MathF.Cos(outer * (MathF.PI / 180f));
-                    var cosInner = MathF.Cos(inner * (MathF.PI / 180f));
-                    if (cosInner - cosOuter < 1e-4f) cosInner = cosOuter + 1e-4f; // smoothstep needs edge0 != edge1
                     if (_allSpotCount == _allSpots.Length) Array.Resize(ref _allSpots, _allSpots.Length * 2);
                     _allSpots[_allSpotCount++] = new LightData
                     {
@@ -589,7 +579,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                         Color = LitShader.ToVector(light.Color, light.Intensity),
                         Range = light.Range,
                         Intensity = light.Intensity,
-                        Cone = new Vector2(cosInner, cosOuter),
+                        Cone = LightSelection.SpotCone(light.InnerAngle, light.OuterAngle),
                     };
                 }
             }
@@ -698,7 +688,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
 
         var shadowed = _shadows.Active;
-        BeginLights(view, shadowed ? _shadowLight : -1, surface.Offscreen);
+        var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
+        BeginLights(view, frustum, shadowed ? _shadowLight : -1, surface.Offscreen);
         if (shadowed)
         {
             Rlgl.ActiveTextureSlot(LitShader.ShadowSlot);
@@ -710,8 +701,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         try
         {
             pipeline.RunPasses(RenderStage.BeforeScene, pass); // logs a throwing hook and goes on
-            DrawItems(view);
-            draw.Execute3D();
+            DrawItems(view, frustum);
+            draw.Execute3D(view.LayerMask);
             pass.Stage = RenderStage.AfterScene;
             pipeline.RunPasses(RenderStage.AfterScene, pass);
         }
@@ -738,11 +729,26 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     /// <summary>Picks this camera's lights (the strongest visible point and spot lights) and starts the shader pass.</summary>
-    private void BeginLights(in CameraView view, int shadowLight, bool offscreen)
+    private void BeginLights(in CameraView view, in Frustum frustum, int shadowLight, bool offscreen)
     {
-        var frustum = Frustum.From(view.ViewProjection);
-        var points = Select(_allPoints, _allPointCount, frustum, view.Position, _pointScore, _pointPosition, _pointColor, _pointRange, null, null);
-        var spots = Select(_allSpots, _allSpotCount, frustum, view.Position, _spotScore, _spotPosition, _spotColor, _spotRange, _spotDirection, _spotCone);
+        var points = LightSelection.Select(_allPoints.AsSpan(0, _allPointCount), frustum, view.Position, _picked.AsSpan(0, _maxPoint), _pointScore);
+        for (var i = 0; i < points; i++)
+        {
+            ref readonly var p = ref _allPoints[_picked[i]];
+            _pointPosition[i] = p.Position;
+            _pointColor[i] = p.Color;
+            _pointRange[i] = p.Range;
+        }
+        var spots = LightSelection.Select(_allSpots.AsSpan(0, _allSpotCount), frustum, view.Position, _picked.AsSpan(0, _maxSpot), _spotScore);
+        for (var i = 0; i < spots; i++)
+        {
+            ref readonly var p = ref _allSpots[_picked[i]];
+            _spotPosition[i] = p.Position;
+            _spotDirection[i] = p.Direction;
+            _spotColor[i] = p.Color;
+            _spotRange[i] = p.Range;
+            _spotCone[i] = p.Cone;
+        }
         var ambient = lighting.Ambient;
         shader.BeginView(view.Position, LitShader.ToVector(ambient.Color, ambient.Intensity),
             _dirDirection, _dirColor, _dirCount,
@@ -751,43 +757,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             lighting.Fog, shadowLight, _shadows, offscreen);
     }
 
-    /// <summary>Keeps the best lights in view (bright and near), sorted by score: insertion into a small array.</summary>
-    private static int Select(LightData[] all, int allCount, in Frustum frustum, Vector3 eye, float[] score,
-        Vector3[] position, Vector3[] color, float[] range, Vector3[]? direction, Vector2[]? cone)
+    private void DrawItems(in CameraView view, in Frustum frustum)
     {
-        var max = score.Length;
-        var count = 0;
-        if (max == 0) return 0;
-        for (var i = 0; i < allCount; i++)
-        {
-            ref readonly var p = ref all[i];
-            if (!frustum.Intersects(p.Position, p.Range)) continue;
-            var s = p.Intensity / (1f + Vector3.DistanceSquared(p.Position, eye) / (p.Range * p.Range));
-            if (count == max && s <= score[count - 1]) continue;
-            var j = count < max ? count++ : count - 1;
-            while (j > 0 && score[j - 1] < s)
-            {
-                score[j] = score[j - 1];
-                position[j] = position[j - 1];
-                color[j] = color[j - 1];
-                range[j] = range[j - 1];
-                if (direction != null) direction[j] = direction[j - 1];
-                if (cone != null) cone[j] = cone[j - 1];
-                j--;
-            }
-            score[j] = s;
-            position[j] = p.Position;
-            color[j] = p.Color;
-            range[j] = p.Range;
-            if (direction != null) direction[j] = p.Direction;
-            if (cone != null) cone[j] = p.Cone;
-        }
-        return count;
-    }
-
-    private void DrawItems(in CameraView view)
-    {
-        var frustum = Frustum.From(view.ViewProjection);
         var items = _queue.Items;
         if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
         int opaque = 0, transparent = 0;

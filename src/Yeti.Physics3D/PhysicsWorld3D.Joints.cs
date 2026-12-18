@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using BepuPhysics;
 using BepuPhysics.Collidables;
 using BepuPhysics.Constraints;
+using Yeti.Transforms;
 
 namespace Yeti.Physics3D;
 
@@ -41,6 +42,14 @@ public sealed partial class PhysicsWorld3D
         public int AngularMask; // bit k: constraint k is angular (torque), else linear (force)
         public ulong NoCollideKey; // nonzero while registered in BepuState.NoCollide
         public int Stamp;
+        // Bepu-body-local geometry as last built, for debug drawing ("Base" = Bepu A = Yeti B).
+        public Vector3 BaseAnchor, MovingAnchor, BaseAxis, MovingAxis;
+        public Quaternion BaseBasis, MovingBasis;
+        // AnchorSpace3D.Local: the joint entity's world placement the joint was built with.
+        public bool Placed;
+        public int Placements; // the entity's BodyRecord.Placements then, or -1 if it has no body
+        public Vector3 PlacedPosition;
+        public Quaternion PlacedRotation;
     }
 
     /// <summary>One resolved side of a joint: its Bepu body and how entity-local data maps to body-local.</summary>
@@ -161,6 +170,8 @@ public sealed partial class PhysicsWorld3D
         if (rec.Built && (inert || rec.A.Value != bepuA.Value || (!oneBody && rec.B.Value != bepuB.Value)
                           || !rec.Joint.SameStructure(joint)))
             RemoveConstraints(ref rec);
+        var placementMoved = UpdatePlacement(ref rec, joint);
+        var local = IsLocalWorldAnchor(joint);
 
         if (!inert)
         {
@@ -170,7 +181,7 @@ public sealed partial class PhysicsWorld3D
                 rec.B = bepuB;
                 rec.OneBody = oneBody;
                 WakeJointBodies(rec);
-                BuildConstraints(ref rec, joint, a, sideB, apply: false);
+                BuildConstraints(ref rec, joint, a, sideB, apply: false, local);
                 rec.Built = true;
                 if (!oneBody && !joint.CollideConnected && a.Serial != 0 && sideB.Serial != 0)
                 {
@@ -179,12 +190,103 @@ public sealed partial class PhysicsWorld3D
                     n++;
                 }
             }
-            else if (!rec.Joint.SameAs(joint))
+            else if (!rec.Joint.SameAs(joint) || placementMoved)
             {
-                BuildConstraints(ref rec, joint, a, sideB, apply: true); // wakes the bodies
+                BuildConstraints(ref rec, joint, a, sideB, apply: true, local); // wakes the bodies
             }
         }
         rec.Joint = joint;
+    }
+
+    private static bool IsLocalWorldAnchor(in Joint3D joint) =>
+        joint.AnchorSpace == AnchorSpace3D.Local && joint.BodyB == default && joint.Type != JointType3D.Target;
+
+    /// <summary>
+    /// For a world-anchored joint in <see cref="AnchorSpace3D.Local"/>, reads the joint entity's placement when it is
+    /// new or was changed by something other than the simulation. Returns true if built constraints must be re-applied.
+    /// </summary>
+    private bool UpdatePlacement(ref JointRecord rec, in Joint3D joint)
+    {
+        if (!IsLocalWorldAnchor(joint))
+        {
+            rec.Placed = false;
+            return false;
+        }
+        var entity = rec.Entity;
+        var bodyIndex = FindRecord(entity);
+        var placements = bodyIndex >= 0 ? _records[bodyIndex].Placements : -1;
+        if (rec.Placed && placements >= 0 && placements == rec.Placements)
+            return false; // a body moved only by the simulation keeps its placement
+
+        // The entity's world pose, from its own transform and its parent chain (identity without a transform).
+        var t = entity.TryGet<Transform3D>(out var own) ? own : new Transform3D(Vector3.Zero);
+        var parented = TryGetParentWorld(entity, out var parent);
+        LocalToWorld(t, parented, parent, out var position, out var rotation);
+        if (rec.Placed && placements < 0 && position == rec.PlacedPosition && rotation == rec.PlacedRotation)
+            return false;
+        var moved = rec.Placed;
+        rec.Placed = true;
+        rec.Placements = placements;
+        rec.PlacedPosition = position;
+        rec.PlacedRotation = rotation;
+        return moved;
+    }
+
+    /// <summary>
+    /// Clears <paramref name="results"/> and fills it with the world-space geometry of every acting joint (anchors, axes,
+    /// limits), for debug drawing. Physics is headless and doesn't draw; a client or tool draws these shapes.
+    /// </summary>
+    /// <param name="results">Receives one shape per acting joint, in no particular order. Reuse the list to avoid allocations.</param>
+    /// <returns>The number of shapes written.</returns>
+    public int GetJointDebugShapes(List<JointDebugShape3D> results)
+    {
+        ArgumentNullException.ThrowIfNull(results);
+        results.Clear();
+        if (_disposed) return 0;
+        for (var i = 0; i < _jointCount; i++)
+        {
+            ref var rec = ref _joints[i];
+            if (!rec.Built) continue;
+            ref readonly var j = ref rec.Joint;
+            var shape = new JointDebugShape3D
+            {
+                Joint = rec.Entity,
+                Type = j.Type,
+                LimitEnabled = j.EnableLimit,
+                Lower = MathF.Min(j.Lower, j.Upper),
+                Upper = MathF.Max(j.Lower, j.Upper),
+                MaxSwingAngle = j.MaxSwingAngle,
+                Length = j.Length,
+            };
+            if (rec.OneBody)
+            {
+                // Target: Bepu A is the moving body itself and the base is the world target point.
+                var pose = _sim.Bodies[rec.A].Pose;
+                shape.AnchorA = pose.Position + Vector3.Transform(rec.MovingAnchor, pose.Orientation);
+                shape.AnchorB = IsFinite(j.Target) ? j.Target : Vector3.Zero;
+                results.Add(shape);
+                continue;
+            }
+            var basePose = _sim.Bodies[rec.A].Pose;
+            var movingPose = _sim.Bodies[rec.B].Pose;
+            shape.AnchorB = basePose.Position + Vector3.Transform(rec.BaseAnchor, basePose.Orientation);
+            shape.AnchorA = movingPose.Position + Vector3.Transform(rec.MovingAnchor, movingPose.Orientation);
+            shape.AxisB = Vector3.Transform(rec.BaseAxis, basePose.Orientation);
+            shape.AxisA = Vector3.Transform(rec.MovingAxis, movingPose.Orientation);
+            if (j.Type is JointType3D.Hinge or JointType3D.SwingTwist)
+            {
+                // Twist frames: Z is the axis, X the zero direction. The angle is the moving X about the base Z.
+                var baseFrame = Quaternion.Concatenate(rec.BaseBasis, basePose.Orientation);
+                var movingFrame = Quaternion.Concatenate(rec.MovingBasis, movingPose.Orientation);
+                var zero = Vector3.Transform(Vector3.UnitX, baseFrame);
+                var axis = Vector3.Transform(Vector3.UnitZ, baseFrame);
+                var x = Vector3.Transform(Vector3.UnitX, movingFrame);
+                shape.ZeroDirection = zero;
+                shape.Angle = MathF.Atan2(Vector3.Dot(Vector3.Cross(zero, x), axis), Vector3.Dot(zero, x));
+            }
+            results.Add(shape);
+        }
+        return results.Count;
     }
 
     /// <summary>
@@ -207,7 +309,7 @@ public sealed partial class PhysicsWorld3D
         if (index < 0) return false;
         ref var rec = ref _records[index];
         result.Serial = rec.Serial;
-        result.Offset = rec.Collider.Offset;
+        result.Offset = BodyOffset(rec);
         result.Rotation = Normalized(rec.Collider.Rotation);
         if (rec.IsStatic)
         {
@@ -221,7 +323,7 @@ public sealed partial class PhysicsWorld3D
         else
         {
             result.Handle = rec.Body;
-            result.Dynamic = rec.RigidBody.Type == BodyType3D.Dynamic;
+            result.Dynamic = IsDynamic(rec);
         }
         return true;
     }
@@ -310,17 +412,38 @@ public sealed partial class PhysicsWorld3D
     /// (same set, in the same order: the structure didn't change). <paramref name="moving"/> is Yeti's body A,
     /// <paramref name="base"/> its body B; in the Bepu descriptions below "A" is the base and "B" the moving body.
     /// </summary>
-    private void BuildConstraints(ref JointRecord rec, in Joint3D j, in Side moving, in Side @base, bool apply)
+    private void BuildConstraints(ref JointRecord rec, in Joint3D j, in Side moving, in Side @base, bool apply, bool local)
     {
         var k = 0;
         var spring = _jointSpring;
-        var la = ToBodyLocal(j.AnchorB, @base);
+        Vector3 la, axisA;
+        Quaternion basisA, relative;
+        if (local)
+        {
+            // AnchorSpace3D.Local on the world side (whose frame is the world): the anchor, axis, zero angle and reference
+            // rotation are relative to the joint entity's placement.
+            var place = rec.PlacedRotation;
+            la = rec.PlacedPosition + Vector3.Transform(IsFinite(j.AnchorB) ? j.AnchorB : Vector3.Zero, place);
+            axisA = Vector3.Transform(Axis(j.AxisB), place);
+            basisA = Quaternion.Normalize(Quaternion.Concatenate(FromTo(Vector3.UnitZ, Axis(j.AxisB)), place));
+            relative = Quaternion.Normalize(Quaternion.Concatenate(Quaternion.Concatenate(moving.Rotation, Normalized(j.ReferenceRotation)), place));
+        }
+        else
+        {
+            la = ToBodyLocal(j.AnchorB, @base);
+            axisA = AxisToBodyLocal(j.AxisB, @base);
+            basisA = BasisToBodyLocal(j.AxisB, @base);
+            relative = RelativeRotation(j.ReferenceRotation, @base, moving);
+        }
         var lb = ToBodyLocal(j.AnchorA, moving);
-        var axisA = AxisToBodyLocal(j.AxisB, @base);
         var axisB = AxisToBodyLocal(j.AxisA, moving);
-        var basisA = BasisToBodyLocal(j.AxisB, @base);
         var basisB = BasisToBodyLocal(j.AxisA, moving);
-        var relative = RelativeRotation(j.ReferenceRotation, @base, moving);
+        rec.BaseAnchor = la;
+        rec.MovingAnchor = lb;
+        rec.BaseAxis = axisA;
+        rec.MovingAxis = axisB;
+        rec.BaseBasis = basisA;
+        rec.MovingBasis = basisB;
         var lower = MathF.Min(j.Lower, j.Upper);
         var upper = MathF.Max(j.Lower, j.Upper);
         var motor = new MotorSettings(MathF.Max(j.MaxMotorForce, 0f), MotorSoftness);

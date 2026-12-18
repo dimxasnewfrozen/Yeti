@@ -513,6 +513,12 @@ internal sealed partial class EditorUi : IImGuiLayer
         if (ImGui.MenuItem("Zoom Out", _zoomOutKeys, false, zoom > EditorPreferences.MinZoom)) SetZoom(zoom - EditorPreferences.ZoomStep);
         if (ImGui.MenuItem("Reset Zoom", _zoomResetKeys, false, zoom != 1f)) SetZoom(1f);
         ImGui.Separator();
+        if (_state.Joints != null && ImGui.BeginMenu("Physics"))
+        {
+            var joints = _state.ShowJoints;
+            if (ImGui.MenuItem("Joints", "", ref joints)) _state.ShowJoints = joints;
+            ImGui.EndMenu();
+        }
         if (_zoomLabelScale != UiScaling.Current) // rebuilt only when the scale changes
         {
             _zoomLabelScale = UiScaling.Current;

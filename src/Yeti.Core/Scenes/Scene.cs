@@ -73,11 +73,62 @@ public sealed class Scene
     /// <summary>The server that resolved the scene's assets (null before <see cref="ResolveAssets"/>); spawning expands links through it.</summary>
     internal AssetServer? Server { get; private set; }
 
-    /// <summary>Loads the assets the components refer to and writes their handles into the templates. Main thread.</summary>
+    /// <summary>Asset ids preloaded for script fields (see <see cref="PreloadScriptAssets"/>); each holds one reference.</summary>
+    private int[] _scriptAssetIds = [];
+
+    /// <summary>
+    /// Loads the assets the components refer to and writes their handles into the templates, and preloads the assets
+    /// the entities' script fields name, the same way (synchronously for a scene loaded synchronously). Main thread.
+    /// </summary>
     internal void ResolveAssets(AssetServer server, bool synchronous, ILogger log)
     {
         Server = server;
         AssetRef.ResolveAll(Assets, server, synchronous, log, Path, typeof(Scene));
+        PreloadScriptAssets(server, synchronous, log);
+    }
+
+    /// <summary>
+    /// Script asset fields are restored by the <see cref="Scripting.ScriptRunner"/> when it creates the scripts, with an
+    /// ordinary <see cref="AssetServer.Load(Type, string)"/>. Loading them here first, held by the scene like its
+    /// component assets, means a synchronous load and spawn gives scripts loaded assets in their first callback, and an
+    /// asynchronous scene counts them in <see cref="HasPendingAssets(AssetServer)"/>.
+    /// </summary>
+    private void PreloadScriptAssets(AssetServer server, bool synchronous, ILogger log)
+    {
+        List<int>? ids = null;
+        foreach (var entity in Entities)
+            foreach (var component in entity.Components)
+            {
+                if (component.Meta.Type != typeof(Scripting.Scripts)) continue;
+                var items = ((Scripting.Scripts)component.Box).Items;
+                if (items == null) continue;
+                foreach (var item in items)
+                {
+                    if (item.Fields is not { Length: > 0 } fields) continue;
+                    SerializedType? info = null;
+                    foreach (var f in fields)
+                    {
+                        if (string.IsNullOrEmpty(f.Asset) || f.Name == null) continue;
+                        if (info == null)
+                        {
+                            var type = GameTypes.Resolve(item.Type);
+                            if (type == null || !typeof(Scripting.Script).IsAssignableFrom(type) || type.IsAbstract) break; // the runner warns
+                            info = SerializedType.For(type);
+                        }
+                        if (info.Find(f.Name)?.AssetType is not { } assetType || !server.HasLoader(assetType)) continue;
+                        if (assetType == typeof(Scene) && AssetRef.IsSelf(server, Path, f.Asset, typeof(Scene), out _)) continue; // would pin itself
+                        try
+                        {
+                            (ids ??= []).Add(synchronous ? server.LoadNow(assetType, f.Asset) : server.Load(assetType, f.Asset));
+                        }
+                        catch (Exception e)
+                        {
+                            log.LogWarning("{Owner}: could not load script asset {Asset} as {Type}: {Reason}", Path, f.Asset, assetType.Name, e.Message);
+                        }
+                    }
+                }
+            }
+        _scriptAssetIds = ids?.ToArray() ?? [];
     }
 
     /// <summary>
@@ -91,6 +142,8 @@ public sealed class Scene
 
     private bool HasPendingAssets(AssetServer server, int depth)
     {
+        foreach (var id in _scriptAssetIds)
+            if (server.GetState(id) == LoadState.Loading) return true;
         foreach (var asset in Assets)
         {
             if (asset.LoadedId <= 0) continue;
@@ -104,7 +157,13 @@ public sealed class Scene
     }
 
     /// <summary>Drops the references <see cref="ResolveAssets"/> added. Main thread.</summary>
-    internal void ReleaseAssets(AssetServer server) => AssetRef.ReleaseAll(Assets, server);
+    internal void ReleaseAssets(AssetServer server)
+    {
+        AssetRef.ReleaseAll(Assets, server);
+        foreach (var id in _scriptAssetIds)
+            server.Release(id);
+        _scriptAssetIds = [];
+    }
 }
 
 /// <summary>One entity of a parsed scene.</summary>
@@ -182,7 +241,7 @@ internal sealed class AssetRef(object targetBox, PathStep[] fieldPath, HandleOps
         }
     }
 
-    private static bool IsSelf(AssetServer server, string ownerPath, string assetPath, Type ownerType, out int id)
+    internal static bool IsSelf(AssetServer server, string ownerPath, string assetPath, Type ownerType, out int id)
     {
         id = 0;
         string key;

@@ -16,7 +16,7 @@ namespace Yeti.Graphics;
 /// <remarks>
 /// A layer's draw order is the entity's <see cref="DrawOrder"/> with <see cref="TileMapLayer.ZIndex"/> added to its
 /// order; at equal order, layers keep list order (the batch key holds entity and layer index) and draw beneath other
-/// kinds. The entity's position and scale apply, its rotation doesn't. The tileset image loads on first draw and stays
+/// kinds. The entity's position, scale and rotation apply (unrotated maps take a fast path). The tileset image loads on first draw and stays
 /// referenced until shutdown, or until its tileset names another image (then the old one is released, unless another
 /// tileset still uses it).
 /// </remarks>
@@ -27,8 +27,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         public TileGrid Grid;
         public TileSet Set;
         public int TextureId;
-        public Vector2 Position;
-        public Vector2 Scale;
+        public TileLayerTransform Transform;
         public Vector2 Cell;
         public RlColor Tint;
         public bool Animated;
@@ -83,25 +82,21 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         if (textureId == 0) return;
         var animated = HasAnimation(set);
 
-        // Position and scale only, as for Tiled layers: rotation isn't supported.
-        var position = new Vector2(m.M41, m.M42);
-        var scale = RenderMath.Scale(m);
+        var entity = TileLayerTransform.From(m);
         var overhang = new Vector2(set.TileWidth + MathF.Abs(set.TileOffset.X), set.TileHeight + MathF.Abs(set.TileOffset.Y));
         for (var l = 0; l < layers.Length; l++)
         {
             ref readonly var layer = ref layers[l];
             if (layer.Hidden || !(layer.Opacity > 0) || layer.Tiles is not { Width: > 0 } grid) continue;
-            var origin = LayerOrigin(position, scale, layer.Offset, grid.Origin, cell);
-            var min = origin - overhang * scale;
-            var max = origin + (new Vector2(grid.Width, grid.Height) * cell + overhang) * scale;
+            var transform = LayerTransform(entity, layer.Offset, grid.Origin, cell);
+            transform.Bounds(-overhang, new Vector2(grid.Width, grid.Height) * cell + overhang, out var min, out var max);
             var alpha = (byte)Math.Clamp(MathF.Round(layer.Opacity * 255f), 0f, 255f);
             var payload = AddPayload(new Item
             {
                 Grid = grid,
                 Set = set,
                 TextureId = textureId,
-                Position = origin,
-                Scale = scale,
+                Transform = transform,
                 Cell = cell,
                 Tint = new RlColor((byte)255, (byte)255, (byte)255, alpha),
                 Animated = animated,
@@ -168,13 +163,8 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         var set = item.Set;
         var grid = item.Grid;
         var cell = item.Cell;
-        var scaledCell = cell * item.Scale;
-        if (!(scaledCell.X > 0) || !(scaledCell.Y > 0)) return;
-
         var overhang = new Vector2(set.TileWidth + MathF.Abs(set.TileOffset.X), set.TileHeight + MathF.Abs(set.TileOffset.Y));
-        var pad = overhang / cell;
-        var lo = (viewMin - item.Position) / scaledCell - pad;
-        var hi = (viewMax - item.Position) / scaledCell + pad;
+        if (!item.Transform.TryVisibleCells(viewMin, viewMax, cell, overhang / cell, out var lo, out var hi)) return;
         var x0 = Math.Max(0, (int)MathF.Floor(lo.X));
         var y0 = Math.Max(0, (int)MathF.Floor(lo.Y));
         var x1 = Math.Min(grid.Width - 1, (int)MathF.Ceiling(hi.X));
@@ -196,14 +186,18 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
                 if (animated) tile = Frame(set, tile, timeMs);
                 if (count > 0 && tile >= count) continue;
                 var src = SourceRect(set, tile, columns);
-                TileLayerKind.DrawTile(texture, src, c.FlipH, c.FlipV, c.FlipD, set.TileOffset, item.Position, item.Scale, item.Tint, x, y, cell);
+                TileLayerKind.DrawTile(texture, src, c.FlipH, c.FlipV, c.FlipD, set.TileOffset, item.Transform, item.Tint, x, y, cell);
             }
         }
     }
 
     /// <summary>Where a layer's cell (0, 0) of grid origin is drawn: the map's position plus the layer offset and grid origin, scaled.</summary>
     internal static Vector2 LayerOrigin(Vector2 position, Vector2 scale, Vector2 layerOffset, TileCoord gridOrigin, Vector2 cell) =>
-        position + (layerOffset + new Vector2(gridOrigin.X, gridOrigin.Y) * cell) * scale;
+        LayerTransform(new TileLayerTransform(position, scale, 0f), layerOffset, gridOrigin, cell).Position;
+
+    /// <summary>A layer's transform: the map entity's, moved (along the entity's rotated axes) to the layer's cell (0, 0).</summary>
+    internal static TileLayerTransform LayerTransform(in TileLayerTransform entity, Vector2 layerOffset, TileCoord gridOrigin, Vector2 cell) =>
+        new(entity.ToWorld(layerOffset + new Vector2(gridOrigin.X, gridOrigin.Y) * cell), entity.Scale, entity.Degrees);
 
     /// <summary>Tile <paramref name="tile"/>'s rectangle in the tileset image of <paramref name="columns"/> columns.</summary>
     internal static Rectangle SourceRect(TileSet set, int tile, int columns) => new(

@@ -124,21 +124,105 @@ public readonly struct SpriteSheet
     public Sprite Sprite(int index) => new(Texture, Frame(index));
 }
 
-/// <summary>A handle to an animation clip registered with <see cref="SpriteAnimations"/>. <c>default</c> is no clip.</summary>
+/// <summary>
+/// A handle to an animation clip registered with <see cref="SpriteAnimations"/>. <c>default</c> is no clip.
+/// </summary>
+/// <remarks>
+/// <para>Ids are process-wide. A named clip's id comes from its name (<see cref="Named"/>), so scenes save the name
+/// (<see cref="SpriteClipConverter"/>) and a scene loaded before the clip is registered resolves once it is. An unnamed
+/// clip saves as no clip.</para>
+/// <para>The name table is process-wide and only grows: every distinct name passed to <see cref="Named"/> (in code or
+/// read from a scene) keeps an entry for the life of the process, whether or not a clip with that name is ever
+/// registered. It is capped at <see cref="MaxNames"/> so scenes with endless distinct names can't grow it without
+/// bound.</para>
+/// </remarks>
+[Yeti.Scenes.SceneValueConverter(typeof(SpriteClipConverter))]
 public readonly record struct SpriteClip
 {
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Ids = new(StringComparer.Ordinal);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> Names = new();
+    private static int _lastId;
+
     internal SpriteClip(int id) => Id = id;
 
-    /// <summary>The clip's id: 1-based, 0 means none.</summary>
+    /// <summary>The clip's id: positive, 0 means none. Valid for this process only; save <see cref="Name"/> instead.</summary>
     public int Id { get; }
 
-    /// <summary>True if the handle came from <see cref="SpriteAnimations.Add(ReadOnlySpan{Rect}, float, bool)"/>.</summary>
+    /// <summary>True if the handle names a clip (registered yet or not).</summary>
     public bool IsValid => Id > 0;
+
+    /// <summary>The clip's name, or null for an unnamed clip (and for <c>default</c>).</summary>
+    public string? Name => Names.GetValueOrDefault(Id);
+
+    /// <summary>
+    /// The handle of the clip named <paramref name="name"/>: the same handle every time in this process, whether or not
+    /// a clip with that name is registered yet (<see cref="SpriteAnimations.Add(string, ReadOnlySpan{Rect}, float, bool)"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The name is new and <see cref="MaxNames"/> names exist already.</exception>
+    public static SpriteClip Named(string name) => NamedWithin(name, MaxNames);
+
+    /// <summary>
+    /// The most distinct clip names a process keeps (see the remarks); a new name past it throws. Process-wide.
+    /// Defaults to 65,536.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">Set below 1.</exception>
+    public static int MaxNames
+    {
+        get => Volatile.Read(ref _maxNames);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            Volatile.Write(ref _maxNames, value);
+        }
+    }
+
+    private static int _maxNames = 65536;
+
+    /// <summary>The number of distinct names in the table.</summary>
+    public static int NameCount => Ids.Count;
+
+    internal static SpriteClip NamedWithin(string name, int maxNames)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (Ids.TryGetValue(name, out var known)) return new SpriteClip(known);
+        lock (Ids)
+        {
+            if (Ids.TryGetValue(name, out known)) return new SpriteClip(known);
+            if (Ids.Count >= maxNames)
+                throw new InvalidOperationException($"Sprite clip name '{name}' would be name {Ids.Count + 1}, past SpriteClip.MaxNames ({maxNames}); the process-wide name table doesn't shrink.");
+            var id = NextId();
+            Names[id] = name;
+            Ids[name] = id;
+            return new SpriteClip(id);
+        }
+    }
+
+    /// <summary>A fresh id for an unnamed clip.</summary>
+    internal static SpriteClip Unnamed() => new(NextId());
+
+    private static int NextId() => Interlocked.Increment(ref _lastId);
+}
+
+/// <summary>Saves a <see cref="SpriteClip"/> in scenes as its name (null for no clip or an unnamed one).</summary>
+public sealed class SpriteClipConverter : Yeti.Scenes.SceneValueConverter<SpriteClip>
+{
+    /// <inheritdoc />
+    public override void Write(System.Text.Json.Utf8JsonWriter writer, SpriteClip value)
+    {
+        if (value.Name is { } name) writer.WriteStringValue(name);
+        else writer.WriteNullValue();
+    }
+
+    /// <inheritdoc />
+    public override SpriteClip Read(System.Text.Json.JsonElement json) =>
+        json.ValueKind == System.Text.Json.JsonValueKind.String && json.GetString() is { Length: > 0 } name ? SpriteClip.Named(name) : default;
 }
 
 /// <summary>
 /// The registry of sprite animation clips: a list of source rectangles played at a fixed rate. A resource added by
-/// <see cref="Client.ClientPlugin"/>. Register clips once (e.g. at startup) and keep the handles.
+/// <see cref="Client.ClientPlugin"/>. Register clips once (e.g. at startup) and keep the handles; give them names
+/// (<see cref="Add(string, ReadOnlySpan{Rect}, float, bool)"/>) so animators in scenes can refer to them.
 /// </summary>
 public sealed class SpriteAnimations
 {
@@ -150,30 +234,52 @@ public sealed class SpriteAnimations
         public float Duration => Frames.Length / Fps;
     }
 
-    private readonly List<Clip> _clips = [];
+    private readonly Dictionary<int, Clip> _clips = new();
 
     /// <summary>The number of registered clips.</summary>
     public int Count => _clips.Count;
 
-    /// <summary>Registers a clip that shows <paramref name="frames"/> in order at <paramref name="fps"/> frames per second.</summary>
+    /// <summary>Registers an unnamed clip that shows <paramref name="frames"/> in order at <paramref name="fps"/> frames per second. Scenes save it as no clip.</summary>
     /// <exception cref="ArgumentException">There are no frames.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="fps"/> is not positive.</exception>
-    public SpriteClip Add(ReadOnlySpan<Rect> frames, float fps, bool loop = true)
-    {
-        if (frames.IsEmpty) throw new ArgumentException("A clip needs at least one frame.", nameof(frames));
-        if (!(fps > 0) || float.IsInfinity(fps)) throw new ArgumentOutOfRangeException(nameof(fps), fps, "Frames per second must be positive.");
-        _clips.Add(new Clip(frames.ToArray(), fps, loop));
-        return new SpriteClip(_clips.Count);
-    }
+    public SpriteClip Add(ReadOnlySpan<Rect> frames, float fps, bool loop = true) => Register(SpriteClip.Unnamed(), frames, fps, loop);
 
-    /// <summary>Registers a clip of <paramref name="count"/> consecutive frames of <paramref name="sheet"/>, starting at <paramref name="first"/>.</summary>
+    /// <summary>
+    /// Registers the clip named <paramref name="name"/> (<see cref="SpriteClip.Named"/>): <paramref name="frames"/> in
+    /// order at <paramref name="fps"/> frames per second. Registering a name again replaces its clip, and animators
+    /// playing it switch to the new frames.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is empty, or there are no frames.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="fps"/> is not positive.</exception>
+    public SpriteClip Add(string name, ReadOnlySpan<Rect> frames, float fps, bool loop = true) => Register(SpriteClip.Named(name), frames, fps, loop);
+
+    /// <summary>Registers an unnamed clip of <paramref name="count"/> consecutive frames of <paramref name="sheet"/>, starting at <paramref name="first"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The range is outside the sheet, or <paramref name="fps"/> is not positive.</exception>
-    public SpriteClip Add(SpriteSheet sheet, int first, int count, float fps, bool loop = true)
+    public SpriteClip Add(SpriteSheet sheet, int first, int count, float fps, bool loop = true) => Add(SheetFrames(sheet, first, count), fps, loop);
+
+    /// <summary>Registers the clip named <paramref name="name"/>: <paramref name="count"/> consecutive frames of <paramref name="sheet"/> from <paramref name="first"/>.</summary>
+    /// <exception cref="ArgumentException">The name is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The range is outside the sheet, or <paramref name="fps"/> is not positive.</exception>
+    public SpriteClip Add(string name, SpriteSheet sheet, int first, int count, float fps, bool loop = true) =>
+        Add(name, SheetFrames(sheet, first, count), fps, loop);
+
+    /// <summary>Whether <paramref name="clip"/> is registered here (a named handle may be made before its clip is).</summary>
+    public bool Contains(SpriteClip clip) => _clips.ContainsKey(clip.Id);
+
+    private static Rect[] SheetFrames(SpriteSheet sheet, int first, int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
         var frames = new Rect[count];
         for (var i = 0; i < count; i++) frames[i] = sheet.Frame(first + i);
-        return Add(frames, fps, loop);
+        return frames;
+    }
+
+    private SpriteClip Register(SpriteClip clip, ReadOnlySpan<Rect> frames, float fps, bool loop)
+    {
+        if (frames.IsEmpty) throw new ArgumentException("A clip needs at least one frame.", nameof(frames));
+        if (!(fps > 0) || float.IsInfinity(fps)) throw new ArgumentOutOfRangeException(nameof(fps), fps, "Frames per second must be positive.");
+        _clips[clip.Id] = new Clip(frames.ToArray(), fps, loop);
+        return clip;
     }
 
     /// <summary>The number of frames in <paramref name="clip"/>.</summary>
@@ -185,16 +291,7 @@ public sealed class SpriteAnimations
     /// <summary>The source rectangle of frame <paramref name="index"/> of <paramref name="clip"/>.</summary>
     public Rect Frame(SpriteClip clip, int index) => Get(clip).Frames[index];
 
-    internal bool TryGet(SpriteClip clip, out Clip data)
-    {
-        if (clip.Id > 0 && clip.Id <= _clips.Count)
-        {
-            data = _clips[clip.Id - 1];
-            return true;
-        }
-        data = null!;
-        return false;
-    }
+    internal bool TryGet(SpriteClip clip, out Clip data) => _clips.TryGetValue(clip.Id, out data!);
 
     private Clip Get(SpriteClip clip) =>
         TryGet(clip, out var data) ? data : throw new ArgumentException($"Invalid sprite clip {clip.Id}.", nameof(clip));
@@ -206,10 +303,10 @@ public sealed class SpriteAnimations
 /// <see cref="Phase.Update"/> on scaled time, so it pauses with the game.
 /// </summary>
 /// <remarks>
-/// Not saved in scenes: <see cref="SpriteClip"/>s are registered in code at runtime, so their ids mean nothing in
-/// another run. Add the animator after spawning a prefab.
+/// Saved in scenes with its clip's name (<see cref="SpriteClipConverter"/>); the clip itself is registered in code
+/// (<see cref="SpriteAnimations.Add(string, ReadOnlySpan{Rect}, float, bool)"/>), before or after the scene loads. An
+/// unnamed clip saves as no clip. <see cref="Frame"/> and <see cref="Finished"/> are runtime state and aren't saved.
 /// </remarks>
-[Yeti.Scenes.Transient]
 public struct SpriteAnimator : IComponent
 {
     /// <summary>The clip playing.</summary>
@@ -225,9 +322,11 @@ public struct SpriteAnimator : IComponent
     public bool Playing;
 
     /// <summary>The frame index shown, written by the engine.</summary>
+    [Yeti.Scenes.Transient]
     public int Frame;
 
     /// <summary>Set by the engine when a non-looping clip reaches its end and stops. Cleared by <see cref="Play"/>.</summary>
+    [Yeti.Scenes.Transient]
     public bool Finished;
 
     /// <summary>Creates an animator playing <paramref name="clip"/> from the start at normal speed.</summary>

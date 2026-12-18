@@ -143,7 +143,7 @@ public sealed class UdpTransport : INetTransport
         // A new connection starts a new session: forget the previous one's keys (its disconnect is long sent).
         Secure?.Clear();
         if (keys != null)
-            Secure!.SetSession(endPoint, keys.ClientToServerArray, keys.ServerToClientArray);
+            Secure!.SetSession(endPoint, keys);
         var lnl = Manager.Connect(endPoint, request);
         if (lnl == null)
         {
@@ -295,7 +295,7 @@ public sealed class UdpTransport : INetTransport
         if (response.Keys != null)
         {
             if (Secure == null) throw new InvalidOperationException("Session keys given to a server transport started without connect tokens.");
-            Secure.SetSession(request.RemoteEndPoint, response.Keys.ClientToServerArray, response.Keys.ServerToClientArray);
+            Secure.SetSession(request.RemoteEndPoint, response.Keys);
         }
         _accepting = id;
         try

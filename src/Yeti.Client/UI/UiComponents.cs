@@ -346,6 +346,15 @@ public struct UiText : IComponent
     /// <summary>Break lines at spaces to fit the rectangle's width.</summary>
     public bool Wrap;
 
+    /// <summary>
+    /// Size the element to its text: the layout replaces the <see cref="UiRect"/>'s size with the measured size of
+    /// <see cref="Text"/> (its widest line by its line count, in <see cref="Font"/> at <see cref="Size"/>), keeping the
+    /// rect's <see cref="UiRect.Pivot"/> point where the rect puts it. Inside a <see cref="UiStack"/> the stack uses the
+    /// measured size too (a non-zero <see cref="UiLayoutElement.PreferredSize"/> still wins). Measured lines don't wrap,
+    /// so <see cref="Wrap"/> has no effect. Off by default: the rect decides the size.
+    /// </summary>
+    public bool SizeToText;
+
     /// <summary>Creates white, centered text in the default font.</summary>
     public UiText(string text, float size = 24f, TextAlign align = TextAlign.Center)
     {

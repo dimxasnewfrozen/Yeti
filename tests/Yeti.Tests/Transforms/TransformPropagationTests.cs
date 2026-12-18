@@ -486,4 +486,193 @@ public class TransformPropagationTests
         Assert.Equal(2, warnings.Count);
         Assert.Equal(1, system.WarnedCount);
     }
+
+    // ---- M15: propagation paths (flat spans, tree roots) ----
+
+    [Fact]
+    public void Flat_interpolated_entities_blend_in_2D_and_3D()
+    {
+        var app = NewApp();
+        var e2 = Spawn2D(app, 0, 0).EnableInterpolation();
+        var e3 = app.World.CreateEntity(new Transform3D(Vector3.Zero)).EnableInterpolation();
+        var plain3 = app.World.CreateEntity(new Transform3D(new Vector3(5, 0, 0)));
+        app.AddSystem(Phase.FixedUpdate, new ActionSystem(() =>
+        {
+            e2.Get<Transform2D>().Position.X += 10;
+            e3.Get<Transform3D>().Position.X += 10;
+        }));
+        app.Startup();
+        app.Update(Step * 1.5); // one step, alpha 0.5
+
+        AssertNear(new Vector2(10, 0), World2D(e2));
+        AssertNear(new Vector2(5, 0), Render2D(e2));
+        AssertNear(new Vector3(10, 0, 0), e3.Get<WorldMatrix>().Translation);
+        AssertNear(new Vector3(5, 0, 0), e3.Get<RenderMatrix>().Value.Translation);
+        AssertNear(new Vector3(5, 0, 0), plain3.Get<RenderMatrix>().Value.Translation);
+    }
+
+    [Fact]
+    public void Flat_entity_with_both_transforms_and_2D_interpolation_uses_3D_uninterpolated()
+    {
+        var app = NewApp(b => b.AddProvider(new WarningCounter()));
+        var e = app.World.CreateEntity(new Transform2D(new Vector2(1, 1)), new Transform3D(new Vector3(7, 8, 9)));
+        e.Add(new PreviousTransform2D { Value = new Transform2D(new Vector2(100, 100)) });
+        app.Startup();
+        app.Update(Step * 0.5);
+        Assert.Equal(new Vector3(7, 8, 9), e.Get<WorldMatrix>().Translation);
+        Assert.Equal(new Vector3(7, 8, 9), e.Get<RenderMatrix>().Value.Translation);
+    }
+
+    [Fact]
+    public void Parent_whose_children_were_all_removed_is_still_updated()
+    {
+        var app = NewApp();
+        var parent = Spawn2D(app, 10, 0).EnableInterpolation();
+        var child = Spawn2D(app, 1, 0);
+        parent.AddChild(child);
+        app.Startup();
+        app.Update(Step);
+        parent.RemoveChild(child); // the parent may keep an empty child list
+        parent.Get<Transform2D>().Position = new Vector2(20, 0);
+        child.Get<Transform2D>().Position = new Vector2(2, 0);
+        app.Update(Step);
+        AssertNear(new Vector2(20, 0), World2D(parent));
+        AssertNear(new Vector2(2, 0), World2D(child));
+    }
+
+    [Fact]
+    public void Transform_under_transformless_chain_under_transform_composes()
+    {
+        var app = NewApp();
+        var top = app.World.CreateEntity();             // no transform, no parent
+        var root = Spawn2D(app, 100, 0);
+        var mid = app.World.CreateEntity();             // no transform
+        var leaf = Spawn2D(app, 1, 0);
+        var leafChild = Spawn2D(app, 0, 1);
+        top.AddChild(root);
+        root.AddChild(mid);
+        mid.AddChild(leaf);
+        leaf.AddChild(leafChild);
+        app.Startup();
+        app.Update(Step);
+        AssertNear(new Vector2(100, 0), World2D(root));
+        AssertNear(new Vector2(101, 0), World2D(leaf));
+        AssertNear(new Vector2(101, 1), World2D(leafChild));
+    }
+
+    [Fact]
+    public void Many_flat_and_nested_entities_match_reference_composition()
+    {
+        var app = NewApp();
+        var rng = new Random(1234);
+        var all = new List<(Entity entity, Entity parent)>();
+        for (var i = 0; i < 300; i++)
+        {
+            var e = Spawn2D(app, rng.Next(-50, 50), rng.Next(-50, 50), (float)rng.NextDouble());
+            if (rng.Next(3) == 0) e.EnableInterpolation();
+            Entity parent = default;
+            if (i > 0 && rng.Next(2) == 0)
+            {
+                parent = all[rng.Next(all.Count)].entity;
+                parent.AddChild(e);
+            }
+            all.Add((e, parent));
+        }
+        app.Startup();
+        app.Update(Step);
+        foreach (var (e, _) in all)
+        {
+            var expected = e.Get<Transform2D>().ToMatrix();
+            for (var p = e.Parent; p.IsAlive; p = p.Parent)
+                expected *= p.Get<Transform2D>().ToMatrix();
+            AssertNear(new Vector2(expected.M41, expected.M42), World2D(e));
+        }
+    }
+
+    // ---- M15: the reparent snap covers command buffers and parent deletion ----
+
+    private static (App app, Entity a, Entity b, Entity child) SnapSetup()
+    {
+        var app = NewApp();
+        var a = Spawn2D(app, 0, 0);
+        var b = Spawn2D(app, 1000, 0);
+        var child = Spawn2D(app, 1, 0).EnableInterpolation();
+        a.AddChild(child);
+        return (app, a, b, child);
+    }
+
+    [Fact]
+    public void Reparent_through_command_buffer_snaps()
+    {
+        var (app, _, b, child) = SnapSetup();
+        var commands = app.World.CreateCommandBuffer();
+        app.AddSystem(Phase.Update, new ActionSystem(() =>
+        {
+            if (app.Time.Frame != 2) return;
+            commands.AddChild(b.Id, child.Id);
+            commands.Playback();
+            child.Get<Transform2D>().Position = new Vector2(-999, 0);
+        }));
+        app.Startup();
+        app.Update(Step);
+        app.Update(Step / 2);
+        AssertNear(new Vector2(1, 0), Render2D(child));
+    }
+
+    [Fact]
+    public void Detach_through_command_buffer_snaps()
+    {
+        var (app, a, _, child) = SnapSetup();
+        a.Get<Transform2D>().Position = new Vector2(500, 0);
+        var commands = app.World.CreateCommandBuffer();
+        app.AddSystem(Phase.Update, new ActionSystem(() =>
+        {
+            if (app.Time.Frame != 2) return;
+            commands.RemoveChild(a.Id, child.Id);
+            commands.Playback();
+            child.Get<Transform2D>().Position = new Vector2(501, 0); // keep the world pose
+        }));
+        app.Startup();
+        app.Update(Step);
+        app.Update(Step / 2);
+        AssertNear(new Vector2(501, 0), Render2D(child)); // without the snap: lerp(1, 501, .5) = 251
+    }
+
+    [Fact]
+    public void Deleting_the_parent_snaps_interpolated_children()
+    {
+        var (app, a, _, child) = SnapSetup();
+        a.Get<Transform2D>().Position = new Vector2(500, 0);
+        app.AddSystem(Phase.Update, new ActionSystem(() =>
+        {
+            if (app.Time.Frame != 2) return;
+            a.Delete();
+            child.Get<Transform2D>().Position = new Vector2(501, 0);
+        }));
+        app.Startup();
+        app.Update(Step);
+        app.Update(Step / 2);
+        Assert.False(child.Parent.IsAlive);
+        AssertNear(new Vector2(501, 0), Render2D(child));
+    }
+
+    [Fact]
+    public void Deleting_the_parent_through_command_buffer_snaps_interpolated_children()
+    {
+        var (app, a, _, child) = SnapSetup();
+        a.Get<Transform2D>().Position = new Vector2(500, 0);
+        var commands = app.World.CreateCommandBuffer();
+        app.AddSystem(Phase.Update, new ActionSystem(() =>
+        {
+            if (app.Time.Frame != 2) return;
+            commands.DeleteEntity(a.Id);
+            commands.Playback();
+            child.Get<Transform2D>().Position = new Vector2(501, 0);
+        }));
+        app.Startup();
+        app.Update(Step);
+        app.Update(Step / 2);
+        Assert.False(child.Parent.IsAlive);
+        AssertNear(new Vector2(501, 0), Render2D(child));
+    }
 }

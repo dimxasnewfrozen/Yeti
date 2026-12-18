@@ -480,7 +480,8 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
                              + (hasOptions ? " " + options.Hint : ""));
         if (ImGui.BeginDragDropTarget())
         {
-            if (ImGui.AcceptDragDropPayload(AssetBrowser.Payload).NativePtr != null && AssetBrowser.DraggedPath is { } dropped)
+            // Any file: the handle's loader decides (Collider3D.Mesh takes .obj, .gltf and .glb, say). Not folders.
+            if (!AssetBrowser.DraggingFolder && ImGui.AcceptDragDropPayload(AssetBrowser.Payload).NativePtr != null && AssetBrowser.DraggedPath is { } dropped)
             {
                 path = dropped;
                 entered = true;

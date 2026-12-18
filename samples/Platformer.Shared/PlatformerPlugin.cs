@@ -14,8 +14,9 @@ namespace Platformer;
 /// The platforming rules, identical on client and server. Levels are editor-authored scenes (<c>level1.scene.json</c>,
 /// ...): a <see cref="TileMap2D"/> with a collision layer and the <see cref="LevelDef"/>, plus linked prefab instances
 /// (player, coins, goal, plank, torch). Nothing is built in code: when a level scene switches in,
-/// <see cref="LevelStartSystem"/> only reads it. Coins, the goal and the plank are scripts in their prefabs
-/// (<see cref="CoinPickup"/>, <see cref="GoalTrigger"/>, <see cref="PlankHinge"/>); player movement stays a fixed-step
+/// <see cref="LevelStartSystem"/> only reads it. Coins and the goal are scripts in their prefabs
+/// (<see cref="CoinPickup"/>, <see cref="GoalTrigger"/>); the plank is only data, a <see cref="Yeti.Physics2D.Joint2D"/>
+/// hinged where the instance is placed (<see cref="Yeti.Physics2D.AnchorSpace2D.Local"/>); player movement stays a fixed-step
 /// system. Which scene loads when is up to the game (the client's menus, or the server's startup).
 /// </summary>
 public sealed class PlatformerPlugin : IPlugin
@@ -101,7 +102,7 @@ public sealed class LevelStartSystem(App app, Level level, Score score, GameEven
         level.Map = root;
         level.Size = root.TryGet<TileMap2D>(out var map) ? MapSize(map, app.Resources.TryGet<DataAssets>(out var data) && data.TryGet(map.TileSet, out var set) ? set : null) : Vector2.Zero;
         level.Player = player;
-        level.Spawn = WorldSpace.Position(player); // where the player instance was placed
+        level.Spawn = player.WorldPosition2D(); // where the player instance was placed
 
         var coins = 0;
         foreach (var chunk in _coins.Chunks) coins += chunk.Length;
@@ -165,7 +166,7 @@ public sealed class PlayerMovementSystem(InputAction move, InputAction jump, Phy
 
                 // Grounded: a short ray down from each bottom corner hits something, and we aren't moving up. The player
                 // sits under its prefab instance's root, so its world position is what the rays need.
-                var feet = WorldSpace.Position(entity);
+                var feet = entity.WorldPosition2D();
                 var wasGrounded = p.Grounded;
                 p.Grounded = v.Y >= -1f && (Probe(physics, feet + new Vector2(-4, 0)) || Probe(physics, feet + new Vector2(4, 0)));
                 if (p.Grounded && !wasGrounded) events.RaiseLanded();
@@ -206,8 +207,8 @@ public sealed class FallRespawnSystem(Level level, PhysicsWorld2D physics) : Que
             for (var i = 0; i < chunk.Length; i++)
             {
                 var entity = chunk.Entities[i];
-                if (WorldSpace.Position(entity).Y < level.Size.Y + 32) continue;
-                WorldSpace.TeleportTo(entity, level.Spawn);
+                if (entity.WorldPosition2D().Y < level.Size.Y + 32) continue;
+                entity.TeleportToWorld(level.Spawn);
                 physics.SetVelocity(entity, Vector2.Zero);
             }
     }

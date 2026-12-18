@@ -73,15 +73,26 @@ public sealed class EditorPlugin : IPlugin
         app.OnStartup(a =>
         {
             state.DetectNetwork(); // the net plugins insert their resources while building, before startup
+            state.Joints = JointDebugDraw.TryCreate(a.Resources); // physics too, found by type name
             var ui = new EditorUi(a, state, Config, extensions);
             state.Ui = ui;
             layers.List.Add(ui);
             if (startInEditMode) state.EditMode = true;
             state.UpdateScriptsRunning();
+            // The window's close button (and Alt+F4) asks about unsaved changes, as Open does (EditorState.ConfirmClose).
+            a.Resources.Get<Graphics.Window>().CloseRequested += request =>
+            {
+                if (!state.ConfirmClose()) request.Cancel = true; // never clear another handler's cancel
+            };
         });
         // The 3D ground grid is depth-tested world drawing, which is recorded before the render (D-019).
         Graphics.Draw? draw = null;
-        app.AddSystem(Phase.Update, new Systems.ActionSystem(() => state.Grid.Record3D(draw ??= app.Resources.Get<Graphics.Draw>())), SystemOrder.Late);
+        app.AddSystem(Phase.Update, new Systems.ActionSystem(() =>
+        {
+            draw ??= app.Resources.Get<Graphics.Draw>();
+            state.Grid.Record3D(draw);
+            if (state.ShowJoints) state.Joints?.Record(draw, Config.Colors.Joint);
+        }), SystemOrder.Late);
     }
 }
 
@@ -142,6 +153,12 @@ public sealed class EditorState
 
     /// <summary>Grid display and snapping (toolbar toggles and steps).</summary>
     internal GridSettings Grid { get; }
+
+    /// <summary>Joint debug drawing for the app's physics worlds; null without physics.</summary>
+    internal JointDebugDraw? Joints { get; set; }
+
+    /// <summary>View &gt; Physics &gt; Joints: draw every acting joint (off by default).</summary>
+    internal bool ShowJoints { get; set; }
 
     /// <summary>The undo history. Cleared by Play, Stop and opening a scene; nothing is recorded while playing.</summary>
     internal UndoStack Undo { get; } = new();
@@ -381,6 +398,23 @@ public sealed class EditorState
         }
         PendingUnsavedAction = action;
         _pendingProceed = proceed;
+    }
+
+    /// <summary>
+    /// A host (YetiEditor) that asks about closing itself (unsaved changes and its own work, such as a publish), so
+    /// <see cref="ConfirmClose"/> leaves the window's close request alone.
+    /// </summary>
+    internal bool HostHandlesClose { get; set; }
+
+    /// <summary>
+    /// The window's close button was pressed: true to let it close now; false to keep it open while the unsaved-changes
+    /// prompt asks first (Save or Don't Save then exits the app).
+    /// </summary>
+    internal bool ConfirmClose()
+    {
+        if (HostHandlesClose || !IsDirty || !Config.ConfirmUnsavedChanges || Ui == null) return true;
+        ConfirmUnsaved("quit", _app.RequestExit);
+        return false;
     }
 
     /// <summary>Answers the unsaved-changes prompt (the prompt's buttons; test support drives it directly).</summary>
@@ -691,7 +725,7 @@ public sealed class EditorState
         if (File.Exists(Path.Combine(assets.Root, file))) throw new InvalidOperationException($"{file} already exists: open it instead, or pick another name.");
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         scenes.Save(_app.World, file, ReadOnlySpan<Entity>.Empty, SceneSaveOptions.Editor); // first: nothing changes if it fails
-        ResetForOpen(scenes);
+        ResetForOpen(scenes, keepPersistent: true);
         _openScene = default;
         ScenePath = file;
         MarkSaved();
@@ -703,8 +737,10 @@ public sealed class EditorState
     /// <summary>
     /// Save as Prefab: writes <paramref name="root"/> and its subtree to <paramref name="path"/> as a prefab (an authored
     /// scene file, with the root at the origin), then replaces the subtree in the world with a linked instance of the new
-    /// file in the same place (same parent, local transform, name and id), selected. The replacement is one undoable step;
-    /// the file stays when it is undone. An existing file at the path is replaced. Not while playing.
+    /// file in the same place (same parent and position among its siblings, local transform, name and id), selected.
+    /// References from outside the subtree follow: to the root, they point at the instance; to an entity inside, at the
+    /// matching entity of the instance's content. The replacement is one undoable step; the file stays when it is undone.
+    /// A root entity's place among the other roots isn't kept (roots are ordered by id). An existing file at the path is replaced. Not while playing.
     /// </summary>
     /// <param name="root">The subtree's root. Not linked content (content belongs to its source scene).</param>
     /// <param name="path">Relative to <see cref="Assets.AssetServer.Root"/>, inside it; <c>.prefab.json</c> is added when the
@@ -763,14 +799,37 @@ public sealed class EditorState
             else instance.Add(p3);
         }
         if (root.TryGet<Name>(out var name)) instance.Add(name);
+        var index = parent.IsAlive ? SiblingIndexCommand.IndexOf(root) : -1;
         if (parent.IsAlive) parent.AddChild(instance);
-        Undo.Execute(new CompositeCommand([SubtreeCommand.Delete(root), SubtreeCommand.Created(instance)]));
+        // References from outside the subtree: each entity of the old subtree maps to its counterpart in the instance.
+        var map = new Dictionary<Entity, Entity>();
+        MatchTrees(root, instance, map);
+        var commands = new List<EditorCommand>();
+        if (index >= 0) commands.Add(new SiblingIndexCommand(root, index, onDo: false)); // undo puts the original back in place
+        commands.Add(SubtreeCommand.Delete(root));
+        commands.Add(SubtreeCommand.Created(instance));
+        commands.Add(new RetargetCommand(_app.World, map));
+        if (index >= 0) commands.Add(new SiblingIndexCommand(instance, index, onDo: true));
+        Undo.Execute(new CompositeCommand(commands));
         Selected = instance;
         _log.LogInformation("Editor: saved prefab {Path} and linked it in place", file);
         return instance;
     }
 
     private readonly List<SceneHandle> _prefabHandles = [];
+
+    /// <summary>
+    /// Pairs the entities of two trees by position (the root, then children in order, recursively): an instance of a
+    /// prefab saved from a subtree has the subtree's shape. Branches whose child counts differ pair only their roots.
+    /// </summary>
+    internal static void MatchTrees(Entity from, Entity to, Dictionary<Entity, Entity> into)
+    {
+        into[from] = to;
+        if (from.ChildCount == 0 || from.ChildCount != to.ChildCount) return;
+        var a = from.Children;
+        var b = to.Children;
+        for (var i = 0; i < a.Count; i++) MatchTrees(a[i], b[i], into);
+    }
 
     private static void CollectIds(Entity e, List<(Entity, int)> into)
     {
@@ -805,13 +864,15 @@ public sealed class EditorState
     }
 
     /// <summary>
-    /// Replaces the world with a scene file to edit: deletes every root entity, spawns the scene's top-level entities as
-    /// roots, marked authored (<see cref="SpawnOptions.Authored"/>), and pauses. Ends play mode without restoring. The
+    /// Replaces the world with a scene file to edit: deletes every root entity except the game's
+    /// <see cref="Persistent"/> roots (its camera, its UI; not persistent roots that came from a scene file, which are
+    /// <see cref="Authored"/>), spawns the scene's top-level entities as roots, marked authored (<see cref="SpawnOptions.Authored"/>), and pauses.
+    /// While playing, it first restores the edited world (as <see cref="Stop"/>), so nothing spawned in play is kept. The
     /// scene stays loaded until the next open (D-022). Doesn't ask about unsaved changes; wrap it in
     /// <see cref="ConfirmUnsaved"/> for that.
     /// </summary>
     /// <param name="path">Relative paths resolve against <see cref="Assets.AssetServer.Root"/>.</param>
-    public void OpenScene(string path) => Open(path, SpawnOptions.Authored);
+    public void OpenScene(string path) => Open(path, SpawnOptions.Authored, keepPersistent: true);
 
     /// <summary>
     /// Restores a session snapshot (<see cref="SceneSaveOptions.Session"/>) written before a reload: like
@@ -820,20 +881,90 @@ public sealed class EditorState
     /// </summary>
     internal void RestoreSession(string sessionScene, bool dirty)
     {
-        Open(sessionScene, SpawnOptions.None);
+        Open(sessionScene, SpawnOptions.None, keepPersistent: false); // the session holds the persistent roots too
+        SessionId = ReadSessionId(sessionScene);
         if (dirty) MarkDirty();
     }
 
-    /// <summary>Writes a session snapshot of the whole world (<see cref="SceneSaveOptions.Session"/>) for <see cref="RestoreSession"/>.</summary>
-    internal void SaveSession(string path) => _app.Resources.Get<Scenes.Scenes>().Save(_app.World, path, SceneSaveOptions.Session);
+    /// <summary>
+    /// The id of the session world last restored (<see cref="RestoreSession"/>), or null: a new one is written beside
+    /// each session snapshot and into its history file, so a history only ever comes back onto the world it was
+    /// written with.
+    /// </summary>
+    internal string? SessionId { get; private set; }
 
-    private void Open(string path, SpawnOptions options)
+    /// <summary>The side file holding a session snapshot's id.</summary>
+    internal static string SessionIdPath(string sessionScene) => sessionScene + ".id";
+
+    private static string? ReadSessionId(string sessionScene)
+    {
+        try { return File.Exists(SessionIdPath(sessionScene)) ? File.ReadAllText(SessionIdPath(sessionScene)).Trim() : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>
+    /// Writes a session snapshot of the whole world (<see cref="SceneSaveOptions.Session"/>) for <see cref="RestoreSession"/>,
+    /// and, with <paramref name="historyPath"/>, the selection and undo history (<see cref="UndoHistoryFile"/>). Authored
+    /// entities created since the last save get their ids first, so the history can name them.
+    /// </summary>
+    internal UndoHistoryFile.Result? SaveSession(string path, string? historyPath = null)
+    {
+        Authoring.AssignMissingIds(_app.World);
+        var scenes = _app.Resources.Get<Scenes.Scenes>();
+        var idPath = SessionIdPath(path);
+        if (File.Exists(idPath)) File.Delete(idPath); // a failed save leaves no id, so no older history can match
+        scenes.Save(_app.World, path, SceneSaveOptions.Session);
+        var id = Guid.NewGuid().ToString("N");
+        File.WriteAllText(idPath, id);
+        if (historyPath == null) return null;
+        try
+        {
+            return UndoHistoryFile.Save(this, _app.World, scenes, historyPath, id);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            _log.LogWarning("Editor: the undo history and selection won't survive this reload: {Message}", e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Puts back the selection and undo history written by <see cref="SaveSession"/>, after <see cref="RestoreSession"/>,
+    /// then deletes the file (it belongs to that one restore). Only a file written with the restored session world
+    /// (<see cref="SessionId"/>) is read. Any failure keeps the restored world, drops the history and the selection, and
+    /// logs a warning.
+    /// </summary>
+    internal UndoHistoryFile.Result? RestoreHistory(string historyPath)
+    {
+        if (!File.Exists(historyPath)) return null;
+        try
+        {
+            return UndoHistoryFile.Restore(this, _app.World, _app.Resources.Get<Scenes.Scenes>(), historyPath, SessionId);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException and not StackOverflowException)
+        {
+            Undo.Clear();
+            Selected = default;
+            _log.LogWarning("Editor: the undo history from before the reload couldn't be restored and was dropped: {Message}", e.Message);
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(historyPath); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log.LogWarning("Editor: couldn't delete {Path}: {Message}", historyPath, e.Message); }
+        }
+    }
+
+    private void Open(string path, SpawnOptions options, bool keepPersistent)
     {
         var scenes = _app.Resources.Get<Scenes.Scenes>();
         // Fresh: a cached copy may predate the file (a save, a rename's rewrite, an outside edit). Throws before anything
         // is deleted if the file is bad.
         var handle = scenes.Load(path, fresh: true);
-        ResetForOpen(scenes);
+        // Playing: end play properly first, so the world is the edited one again. Otherwise the played world's
+        // persistent roots (spawned or changed during play) would survive into the opened scene.
+        Stop();
+        ResetForOpen(scenes, keepPersistent);
         _openScene = handle;
         var roots = new Entity[scenes.Get(handle).RootCount];
         scenes.SpawnAll(handle, _app.World, roots, default, options);
@@ -842,10 +973,11 @@ public sealed class EditorState
     }
 
     /// <summary>
-    /// What opening a scene (or starting a new one) does before the new content: ends play mode without restoring,
-    /// clears the undo history and the selection, deletes every entity, releases the previously open scene, and pauses.
+    /// What opening a scene (or starting a new one) does before the new content (play mode has already ended):
+    /// clears the undo history and the selection, deletes every entity (but the <see cref="Persistent"/> roots, with
+    /// <paramref name="keepPersistent"/>), releases the previously open scene, and pauses.
     /// </summary>
-    private void ResetForOpen(Scenes.Scenes scenes)
+    private void ResetForOpen(Scenes.Scenes scenes, bool keepPersistent)
     {
         _snapshot = null;
         _kept.Clear();
@@ -853,7 +985,7 @@ public sealed class EditorState
         _sceneState = null;
         Undo.Clear();
         Undo.Recording = true;
-        DeleteAll(_app.World);
+        DeleteAll(_app.World, keepPersistent);
         if (_openScene.IsValid) scenes.Release(_openScene);
         _openScene = default;
         foreach (var prefab in _prefabHandles) scenes.Release(prefab);
@@ -877,11 +1009,19 @@ public sealed class EditorState
         return roots;
     }
 
-    private static void DeleteAll(World world)
+    /// <summary>
+    /// Deletes every root entity with its subtree; with <paramref name="keepPersistent"/>, not the game's own
+    /// <see cref="Persistent"/> roots: those that aren't <see cref="Authored"/>. An authored persistent root came from a
+    /// scene file, so the next open (or the session) brings its own copy; keeping it would duplicate it.
+    /// </summary>
+    internal static void DeleteAll(World world, bool keepPersistent = false)
     {
         foreach (var root in CollectRoots(world))
-            if (root.IsAlive) root.DeleteTree();
+            if (root.IsAlive && !(keepPersistent && IsGamePersistent(root))) root.DeleteTree();
     }
+
+    /// <summary>A root the game spawned to outlive scene changes: <see cref="Persistent"/>, and not from a scene file.</summary>
+    internal static bool IsGamePersistent(Entity root) => root.HasTag<Persistent>() && !root.Has<Authored>();
 }
 
 /// <summary>An answer to the editor's unsaved-changes prompt.</summary>

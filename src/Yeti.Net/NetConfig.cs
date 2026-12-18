@@ -131,6 +131,29 @@ public sealed record NetClientConfig
     public double DisconnectTimeout { get; init; } = 5;
 
     /// <summary>
+    /// Seconds a connection attempt may take, from the connect request to the server's welcome, before the client gives
+    /// up with <see cref="DisconnectCause.Timeout"/> (default 10; <see cref="double.PositiveInfinity"/> waits forever).
+    /// This catches what a transport can't see: a transport that accepts at once (<see cref="LoopbackNetwork"/>, a relay)
+    /// while the session never completes, e.g. session keys that don't match the server's, or a server that stalls.
+    /// With a token listing several servers, a timeout moves on to the next one, as a failed connect does.
+    /// </summary>
+    public double ConnectTimeout { get; init; } = 10;
+
+    /// <summary>
+    /// Engine-sealed token sessions only (a transport that doesn't secure sessions, such as <see cref="LoopbackNetwork"/>
+    /// or a relay): how many sealed messages that arrive before the server's salt is confirmed are kept, to be opened
+    /// once it is (a message on another stream can overtake the salt). Past it, early messages are dropped. Default 64;
+    /// 0 keeps none.
+    /// </summary>
+    public int EarlySealedMessages { get; init; } = 64;
+
+    /// <summary>
+    /// The total bytes of the early sealed messages kept (see <see cref="EarlySealedMessages"/>). Default 262,144
+    /// (256 KiB); 0 keeps none.
+    /// </summary>
+    public int EarlySealedBytes { get; init; } = 256 * 1024;
+
+    /// <summary>
     /// Seconds that replicated transforms are shown behind the newest server state the client can have, so there
     /// are usually two snapshots to interpolate between (<see cref="NetClient.RenderTick"/>). It counts from arrival:
     /// network latency is added on top automatically. Keep it at least one snapshot interval plus jitter, two to

@@ -425,16 +425,22 @@ public class SecureConnectionTests
 
         byte[] Derived(byte[] tokenKey, byte direction, string address) => SessionKeys.Derive(tokenKey, direction, SessionKeys.Canonical(address));
         var serverEp = (IPEndPoint)Internals.Peer(copy);
+        var salt = Sec.Layer(b.S).SaltOf((IPEndPoint)Internals.Peer(b.S, copy.ConnectionId))!; // B's salt for this session
+        Assert.Equal(SessionKeys.SaltSize, salt.Length);
         var packet = new byte[64];
         int offset = 0, length = 8;
         Sec.Layer(copy).ProcessOutBoundPacket(ref serverEp, ref packet, ref offset, ref length);
         var captured = packet[..length];
-        bool Opens(byte[] c2s, byte[] s2c)
+        bool Opens(byte[] c2s, byte[] s2c, byte[]? withSalt = null)
         {
-            using var probe = new ProbeLayer(c2s, s2c);
+            withSalt ??= salt;
+            using var probe = new ProbeLayer(SessionKeys.Salt(c2s, SessionKeys.ClientToServer, withSalt), SessionKeys.Salt(s2c, SessionKeys.ServerToClient, withSalt), withSalt);
             return probe.Open(captured);
         }
         Assert.True(Opens(Derived(token.ClientToServerKey, SessionKeys.ClientToServer, b.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, b.Address)));
+        // The server's salt is part of the keys: the per-server keys with another salt don't open it.
+        Assert.False(Opens(Derived(token.ClientToServerKey, SessionKeys.ClientToServer, b.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, b.Address),
+            SessionKeys.NewSalt()));
         Assert.False(Opens(token.ClientToServerKey, token.ServerToClientKey)); // never the token's own keys
         Assert.False(Opens(Derived(token.ClientToServerKey, SessionKeys.ClientToServer, a.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, a.Address)));
         Assert.NotEqual(Derived(token.ServerToClientKey, SessionKeys.ServerToClient, a.Address), Derived(token.ServerToClientKey, SessionKeys.ServerToClient, b.Address));
@@ -448,7 +454,7 @@ public class SecureConnectionTests
         private readonly SecureLayer _layer = new(isServer: true, 0);
         private readonly IPEndPoint _ep = new(IPAddress.Loopback, 1);
 
-        public ProbeLayer(byte[] c2s, byte[] s2c) => _layer.SetSession(_ep, c2s, s2c);
+        public ProbeLayer(byte[] c2s, byte[] s2c, byte[] salt) => _layer.SetSession(_ep, new NetSessionKeys(c2s, s2c, salt));
 
         public bool Open(byte[] packet)
         {

@@ -8,10 +8,15 @@ namespace Yeti.UI;
 /// <see cref="ScreenFade"/> overlay. <see cref="Client.ClientPlugin"/> adds it, so games don't need to.
 /// </summary>
 /// <remarks>
-/// <para>Adds the resources <see cref="UiEvents"/>, <see cref="UiFocus"/>, <see cref="UiTheme"/> and
-/// <see cref="ScreenFade"/>, and the input actions <see cref="Navigate"/> (Vector2: arrows, WASD, left stick; the d-pad
+/// <para>Adds the resources <see cref="UiEvents"/>, <see cref="UiFocus"/>, <see cref="UiTheme"/>,
+/// <see cref="UiOnScreenKeyboard"/> and <see cref="ScreenFade"/>, and the input actions <see cref="Navigate"/> (Vector2: arrows, WASD, left stick; the d-pad
 /// is read directly), <see cref="Submit"/> (Enter, Space, gamepad A) and <see cref="Cancel"/> (Escape, gamepad B),
-/// unless the game defined actions with those names first. Rebind them through <c>InputActions</c>.</para>
+/// and for the <see cref="UiOnScreenKeyboard"/> <see cref="KeyboardDelete"/> (gamepad X), <see cref="KeyboardShift"/>
+/// (gamepad Y) and <see cref="KeyboardDone"/> (gamepad Start), unless the game defined actions with those names first.
+/// Rebind them through <c>InputActions</c>. The on-screen keyboard moves with <see cref="Navigate"/> (and the d-pad),
+/// types the selected key with <see cref="Submit"/> and closes with <see cref="Cancel"/>. While it is open the UI
+/// captures gamepads from gameplay, so these actions keep reading them (<see cref="InputAction.IgnoresGamepadCapture"/>,
+/// which the UI manages on them: off while someone else, such as the editor, has the gamepads).</para>
 /// <para>Frame order:</para>
 /// <list type="bullet">
 /// <item><see cref="Phase.First"/>: pointer hit test against last frame's layout; sets
@@ -34,8 +39,17 @@ public sealed class UiPlugin : IPlugin
     /// <summary>Name of the button action that activates the focused widget.</summary>
     public const string Submit = "ui.submit";
 
-    /// <summary>Name of the button action reported as <see cref="UiEvents.Cancel"/>.</summary>
+    /// <summary>Name of the button action reported as <see cref="UiEvents.Cancel"/>; it also closes the on-screen keyboard.</summary>
     public const string Cancel = "ui.cancel";
+
+    /// <summary>Name of the button action that deletes the character before the caret from the on-screen keyboard (default gamepad X).</summary>
+    public const string KeyboardDelete = "ui.keyboard.delete";
+
+    /// <summary>Name of the button action that toggles Shift on the on-screen keyboard (default gamepad Y).</summary>
+    public const string KeyboardShift = "ui.keyboard.shift";
+
+    /// <summary>Name of the button action that finishes editing from the on-screen keyboard, like its Done key (default gamepad Start).</summary>
+    public const string KeyboardDone = "ui.keyboard.done";
 
     /// <inheritdoc />
     public void Build(App app)
@@ -46,6 +60,7 @@ public sealed class UiPlugin : IPlugin
         var focus = app.Resources.Insert(new UiFocus());
         var theme = app.Resources.Insert(new UiTheme());
         var fade = app.Resources.Insert(new ScreenFade());
+        var keyboard = app.Resources.Insert(new UiOnScreenKeyboard());
         const string fix = "They come from Core's InputPlugin: keep DefaultPlugins.Input in AppConfig.DefaultPlugins (or add your own "
             + "InputPlugin through AppConfig.EarlyPlugins), or leave game UI out by clearing ClientFeatures.UI in WindowConfig.Features.";
         var devices = app.Resources.Require<InputDevices>("UiPlugin (ClientFeatures.UI)", fix);
@@ -60,18 +75,27 @@ public sealed class UiPlugin : IPlugin
             submit = actions.Button(Submit).Bind(Key.Enter).Bind(Key.KeypadEnter).Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
         if (!actions.TryGet(Cancel, out var cancel))
             cancel = actions.Button(Cancel).Bind(Key.Escape).Bind(GamepadButton.RightFaceRight);
+        // Gamepad only: a keyboard user types with the keyboard (Backspace, Shift and Enter work in the field directly).
+        if (!actions.TryGet(KeyboardDelete, out var delete))
+            delete = actions.Button(KeyboardDelete).Bind(GamepadButton.RightFaceLeft);
+        if (!actions.TryGet(KeyboardShift, out var shift))
+            shift = actions.Button(KeyboardShift).Bind(GamepadButton.RightFaceUp);
+        if (!actions.TryGet(KeyboardDone, out var done))
+            done = actions.Button(KeyboardDone).Bind(GamepadButton.MiddleRight);
+        var ui = new UiActions(navigate, submit, cancel, delete, shift, done);
 
-        app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices), SystemOrder.Late); // after the backend's poll
-        app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, navigate, submit, cancel));
+        app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices, keyboard, ui), SystemOrder.Late); // after the backend's poll
+        app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, ui, keyboard));
         // D-027: the scene manager's transition fade drives the screen fade (drawn above game UI, below the editor).
         if (app.Resources.TryGet<Yeti.Scenes.SceneManager>(out var scenes))
             app.AddSystem(Phase.PostUpdate, new SceneFadeSystem(scenes, fade), SystemOrder.Late);
         app.OnStartup(a =>
         {
             var window = a.Resources.Get<Window>();
-            a.AddSystem(Phase.PostUpdate, new UiLayoutSystem(frame, window), SystemOrder.Final);
+            var fonts = a.Resources.Get<Fonts>();
+            a.AddSystem(Phase.PostUpdate, new UiLayoutSystem(frame, window, new FontTextMeasure(fonts)), SystemOrder.Final);
             a.AddSystem(Phase.RenderUI, new UiRenderSystem(frame, focus, theme, fade, capture, devices,
-                a.Resources.Get<Textures>(), a.Resources.Get<Fonts>(), window), SystemOrder.Final);
+                a.Resources.Get<Textures>(), fonts, window, keyboard), SystemOrder.Final);
         });
     }
 }

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Globalization;
+using System.Text;
 using ImGuiNET;
 using rlImGui_cs;
 using Yeti.Client;
@@ -149,15 +151,83 @@ internal sealed class StatsView(App app)
 {
     private readonly Window _window = app.Resources.Get<Window>();
     private readonly Cameras _cameras = app.Resources.Get<Cameras>();
+    private readonly StatsText _text = new();
 
-    public void Draw()
+    public unsafe void Draw()
     {
         var time = app.Time;
-        ImGui.Text($"FPS        {Raylib_cs.Raylib.GetFPS()}");
-        ImGui.Text($"Frame      {time.RealDelta * 1000:F2} ms");
-        ImGui.Text($"Time scale {time.Scale:0.###}{(time.Paused ? "  PAUSED" : "")}");
-        ImGui.Text($"Fixed tick {time.FixedTick}  ({time.FixedStepsThisFrame}/frame)");
-        ImGui.Text($"Entities   {app.World.Count}");
-        ImGui.Text($"Window     {_window.Width}x{_window.Height}  cameras {_cameras.Count}");
+        _text.Format(new StatsSample(Raylib_cs.Raylib.GetFPS(), time.RealDelta, time.Scale, time.Paused, time.FixedTick,
+            time.FixedStepsThisFrame, app.World.Count, _window.Width, _window.Height, _cameras.Count));
+        for (var i = 0; i < StatsText.LineCount; i++)
+        {
+            var line = _text.Line(i);
+            fixed (byte* p = line)
+                ImGuiNative.igTextUnformatted(p, p + line.Length); // UTF-8 straight from the buffer: no per-frame string
+        }
     }
+}
+
+/// <summary>One frame's numbers for <see cref="StatsText"/>.</summary>
+internal readonly record struct StatsSample(int Fps, double FrameSeconds, double TimeScale, bool Paused, long FixedTick,
+    int FixedSteps, int Entities, int WindowWidth, int WindowHeight, int Cameras);
+
+/// <summary>
+/// Formats the stats lines as UTF-8 into one reused buffer, so the overlay builds its text without allocating
+/// (rule 7). Each line is a span of the buffer, valid until the next <see cref="Format"/>; a line too long for its slot
+/// is left empty.
+/// </summary>
+internal sealed class StatsText
+{
+    public const int LineCount = 6;
+    private const int LineCapacity = 96;
+    private readonly byte[] _buffer = new byte[LineCount * LineCapacity];
+    private readonly int[] _lengths = new int[LineCount];
+
+    public void Format(in StatsSample s)
+    {
+        // Literals are copied as UTF-8 and numbers formatted straight into the slot (TryFormat): Utf8.TryWrite's
+        // interpolation handler allocates a little on every call.
+        new LineWriter(this, 0).Text("FPS        ").Number(s.Fps).End();
+        new LineWriter(this, 1).Text("Frame      ").Number(s.FrameSeconds * 1000, "F2").Text(" ms").End();
+        var scale = new LineWriter(this, 2).Text("Time scale ").Number(s.TimeScale, "0.###");
+        (s.Paused ? scale.Text("  PAUSED") : scale).End();
+        new LineWriter(this, 3).Text("Fixed tick ").Number(s.FixedTick).Text("  (").Number(s.FixedSteps).Text("/frame)").End();
+        new LineWriter(this, 4).Text("Entities   ").Number(s.Entities).End();
+        new LineWriter(this, 5).Text("Window     ").Number(s.WindowWidth).Text("x").Number(s.WindowHeight).Text("  cameras ").Number(s.Cameras).End();
+    }
+
+    /// <summary>Writes one line into its slot; what doesn't fit is cut off.</summary>
+    private readonly ref struct LineWriter
+    {
+        private readonly Span<byte> _slot;
+        private readonly ref int _length;
+
+        public LineWriter(StatsText owner, int index)
+        {
+            _slot = owner._buffer.AsSpan(index * LineCapacity, LineCapacity);
+            _length = ref owner._lengths[index];
+            _length = 0;
+        }
+
+        public LineWriter Text(string literal)
+        {
+            var room = _slot[Start()..];
+            if (Encoding.UTF8.GetByteCount(literal) <= room.Length) _length += Encoding.UTF8.GetBytes(literal, room);
+            return this;
+        }
+
+        public LineWriter Number<T>(T value, string? format = null) where T : IUtf8SpanFormattable
+        {
+            if (value.TryFormat(_slot[Start()..], out var written, format, CultureInfo.InvariantCulture)) _length += written;
+            return this;
+        }
+
+        public void End() { }
+
+        private int Start() => _length;
+    }
+
+    /// <summary>Line <paramref name="index"/> as UTF-8.</summary>
+    public ReadOnlySpan<byte> Line(int index) => _buffer.AsSpan(index * LineCapacity, _lengths[index]);
+
 }

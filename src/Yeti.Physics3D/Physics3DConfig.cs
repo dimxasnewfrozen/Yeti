@@ -71,5 +71,25 @@ public sealed class Physics3DConfig
     /// <summary>Joint damping ratio. Must be non-negative. Defaults to 1.</summary>
     public float JointDampingRatio { get; set; } = 1f;
 
+    /// <summary>
+    /// The most vertices the built-in <see cref="CollisionMesh"/> loader produces from one file (after glTF node
+    /// instancing), checked before anything is allocated. A file over it fails to load with a clear error, so a
+    /// malformed or hostile model can't exhaust memory. Must be at least 1. Defaults to 4,194,304 (2²²).
+    /// </summary>
+    public int CollisionMeshMaxVertices { get; set; } = 1 << 22;
+
+    /// <summary>
+    /// The most triangles the built-in <see cref="CollisionMesh"/> loader produces from one file. Must be at least 1.
+    /// Defaults to 4,194,304 (2²²).
+    /// </summary>
+    public int CollisionMeshMaxTriangles { get; set; } = 1 << 22;
+
+    /// <summary>
+    /// The most glTF scene nodes the built-in <see cref="CollisionMesh"/> loader visits in one file. glTF nodes may be
+    /// shared (a node listed as the child of several parents is instanced under each), so a small file can describe an
+    /// exponential number of instances; past this budget the load fails. Must be at least 1. Defaults to 65,536.
+    /// </summary>
+    public int CollisionMeshMaxNodeVisits { get; set; } = 1 << 16;
+
     internal Physics3DConfig Copy() => (Physics3DConfig)MemberwiseClone();
 }

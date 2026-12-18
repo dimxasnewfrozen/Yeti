@@ -47,6 +47,24 @@ public enum JointType2D
     Target,
 }
 
+/// <summary>
+/// What a world-side joint anchor is relative to: <see cref="Joint2D.AnchorB"/>, <see cref="Joint2D.Axis"/> and
+/// <see cref="Joint2D.ReferenceAngle"/> of a joint whose <see cref="Joint2D.BodyB"/> is the world.
+/// </summary>
+public enum AnchorSpace2D
+{
+    /// <summary>A world point, axis and angle (the default).</summary>
+    World,
+
+    /// <summary>
+    /// The joint entity's own space at its placement: the anchor is a point relative to where the entity was put, the
+    /// axis turns with its rotation, and the reference angle adds to it. For prefabs, whose instances can't know their
+    /// world position. The placement is taken from the entity's world pose when the joint is built, and again whenever
+    /// something other than the simulation moves the entity (a scene edit, a teleport, a restore).
+    /// </summary>
+    Local,
+}
+
 /// <summary>Why a joint stopped acting (see <see cref="CollisionEvents2D.JointBroken"/>).</summary>
 public enum JointBreakReason2D
 {
@@ -113,8 +131,17 @@ public struct Joint2D : IComponent
     /// <summary>The anchor on body A, in its local space (px).</summary>
     public Vector2 AnchorA;
 
-    /// <summary>The anchor on body B, in its local space (px); a world point when <see cref="BodyB"/> is the world.</summary>
+    /// <summary>
+    /// The anchor on body B, in its local space (px); a world point when <see cref="BodyB"/> is the world (or relative
+    /// to the joint entity's placement, see <see cref="AnchorSpace"/>).
+    /// </summary>
     public Vector2 AnchorB;
+
+    /// <summary>
+    /// What <see cref="AnchorB"/>, <see cref="Axis"/> and <see cref="ReferenceAngle"/> are relative to when
+    /// <see cref="BodyB"/> is the world. <see cref="AnchorSpace2D.World"/> by default; ignored when BodyB is a body.
+    /// </summary>
+    public AnchorSpace2D AnchorSpace;
 
     /// <summary>
     /// The slide axis of <see cref="JointType2D.Prismatic"/> and <see cref="JointType2D.Wheel"/> joints, in body B's
@@ -247,7 +274,7 @@ public struct Joint2D : IComponent
     /// <summary>Whether a change from <paramref name="o"/> needs the backend joint rebuilt.</summary>
     internal readonly bool SameStructure(in Joint2D o) =>
         Type == o.Type && BodyA == o.BodyA && BodyB == o.BodyB && AnchorA == o.AnchorA && AnchorB == o.AnchorB
-        && Axis == o.Axis && ReferenceAngle.Equals(o.ReferenceAngle) && CollideConnected == o.CollideConnected;
+        && AnchorSpace == o.AnchorSpace && Axis == o.Axis && ReferenceAngle.Equals(o.ReferenceAngle) && CollideConnected == o.CollideConnected;
 
     internal readonly bool SameAs(in Joint2D o) =>
         SameStructure(o) && Length.Equals(o.Length) && EnableLimit == o.EnableLimit && Lower.Equals(o.Lower)
@@ -255,6 +282,54 @@ public struct Joint2D : IComponent
         && MaxMotorForce.Equals(o.MaxMotorForce) && EnableSpring == o.EnableSpring && Frequency.Equals(o.Frequency)
         && DampingRatio.Equals(o.DampingRatio) && Target == o.Target && MaxForce.Equals(o.MaxForce)
         && BreakForce.Equals(o.BreakForce) && BreakTorque.Equals(o.BreakTorque) && Broken == o.Broken;
+}
+
+/// <summary>
+/// The world-space geometry of one acting joint, for debug drawing (see <see cref="PhysicsWorld2D.GetJointDebugShapes"/>).
+/// Pixels and radians, like the rest of the 2D API. Physics doesn't draw; a client or tool draws these with its own API.
+/// </summary>
+/// <remarks>
+/// A suggested drawing: a line from <see cref="AnchorB"/> to <see cref="AnchorA"/> and a dot at each anchor; for a
+/// revolute joint with a limit, an arc around <see cref="AnchorB"/> from <c>ZeroAngle + Lower</c> to
+/// <c>ZeroAngle + Upper</c> and a tick at <c>ZeroAngle + Angle</c>; for prismatic and wheel joints, the segment from
+/// <c>AnchorB + Axis * Lower</c> to <c>AnchorB + Axis * Upper</c> (or a long line along <see cref="Axis"/> without a
+/// limit); for a distance joint with a limit, circles of radius <see cref="Lower"/> and <see cref="Upper"/> around
+/// <see cref="AnchorB"/>.
+/// </remarks>
+public struct JointDebugShape2D
+{
+    /// <summary>The entity with the <see cref="Joint2D"/>.</summary>
+    public Entity Joint;
+
+    /// <summary>The joint's type.</summary>
+    public JointType2D Type;
+
+    /// <summary>Body A's anchor (the moving part) in world pixels.</summary>
+    public Vector2 AnchorA;
+
+    /// <summary>Body B's anchor (the base) in world pixels: the world point for a world joint, the target for a <see cref="JointType2D.Target"/> joint.</summary>
+    public Vector2 AnchorB;
+
+    /// <summary>The unit slide axis in world space (prismatic and wheel joints; zero for others).</summary>
+    public Vector2 Axis;
+
+    /// <summary>Whether the limit is enabled (<see cref="Joint2D.EnableLimit"/>).</summary>
+    public bool LimitEnabled;
+
+    /// <summary>The lower limit: radians (revolute), px along <see cref="Axis"/> (prismatic, wheel) or the minimum length (distance).</summary>
+    public float Lower;
+
+    /// <summary>The upper limit, in the same units as <see cref="Lower"/>.</summary>
+    public float Upper;
+
+    /// <summary>Revolute joints: the world angle (radians, +X towards +Y) at which the joint angle is 0. Body B's rotation plus the reference angle.</summary>
+    public float ZeroAngle;
+
+    /// <summary>Revolute joints: the current joint angle in radians.</summary>
+    public float Angle;
+
+    /// <summary>Distance joints: the length or rest length in px (<see cref="Joint2D.Length"/>).</summary>
+    public float Length;
 }
 
 /// <summary>A joint broke or lost a body (see <see cref="CollisionEvents2D.JointBroken"/>).</summary>

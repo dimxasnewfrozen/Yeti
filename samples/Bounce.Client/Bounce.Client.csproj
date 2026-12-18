@@ -8,4 +8,8 @@
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The samples' shared window-size flag (WindowArgs). -->
+    <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+  </ItemGroup>
 </Project>

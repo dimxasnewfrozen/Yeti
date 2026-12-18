@@ -51,6 +51,9 @@ internal sealed class AssetBrowser
     private string? _error;
     private bool _draggingFolder;
 
+    /// <summary>Whether the drag in progress (<see cref="DraggedPath"/>) is a folder rather than a file.</summary>
+    internal static bool DraggingFolder { get; private set; }
+
     // dialogs
     private string? _renameFrom;
     private string _renameTo = "";
@@ -124,6 +127,7 @@ internal sealed class AssetBrowser
         {
             DraggedPath = null;
             _draggingFolder = false;
+            DraggingFolder = false;
         }
     }
 
@@ -137,6 +141,7 @@ internal sealed class AssetBrowser
             {
                 DraggedPath = folder.Path;
                 _draggingFolder = true;
+                DraggingFolder = true;
                 ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
                 ImGui.TextUnformatted(folder.Path + "/");
                 ImGui.EndDragDropSource();
@@ -201,6 +206,7 @@ internal sealed class AssetBrowser
         {
             DraggedPath = file.Path;
             _draggingFolder = false;
+            DraggingFolder = false;
             ImGui.SetDragDropPayload(Payload, IntPtr.Zero, 0);
             ImGui.TextUnformatted(file.Path);
             ImGui.EndDragDropSource();

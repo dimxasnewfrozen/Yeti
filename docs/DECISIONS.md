@@ -644,3 +644,37 @@ After M6, the human approved putting the game-making essentials first: M7 game e
     - Host mode: local messages leaked to the next local player, and an invalid `Delivery` to the local player wasn't rejected.
 - **Accepted exception to rule 7:** Box2D.NET itself allocates about 350 B per world step, even for an empty world. It's third-party code, so Yeti's own 2D paths stay allocation-free and are tested that way. Report it upstream if it matters.
 - **Testability refactors** split out internal-only seams, with no behaviour change: `AnimatorTiming`, `ShadowFit`, render-target native seams, tile placement helpers, and `NetEndpoint.Clock`.
+
+**D-053: M15 polish** (2026-12-18)
+- **Server salt (closes a known D-024 limit):**
+  - At accept time, the server mixes 16 random bytes per session into the session keys through HKDF-SHA256.
+  - The salt travels in the clear. Over UDP it is prefixed to sealed packets until the client's first sealed packet verifies; over the engine seal it is the first message.
+  - The client commits a salt only once a sealed message opens under it, so a forged salt can't break the session. Engine seal: up to 4 candidate salts (keys derived once per distinct salt); sealed messages that overtake the salt are kept (`NetClientConfig.EarlySealedMessages` 64, `EarlySealedBytes` 256 KiB) and opened in arrival order after the commit. UDP: the keys of the last 4 failed salts are kept, so a repeated forged salt costs an AEAD check, not two HKDF runs.
+  - A replay to a restarted server therefore gets new keys and opens nothing.
+  - `Wire.Version` is 5.
+  - Remaining limits: the AEAD tag-mismatch exception, which sits behind the rate limit, and volumetric DDoS, which needs a host or relay.
+- **Networking limits:**
+  - A replicated entity bigger than about `MaxReliableMessageBytes` is left out of snapshots with one warning, so baselines stay exact.
+  - `NetClientConfig.ConnectTimeout` defaults to 10 s.
+- **Transforms:** flat roots go through chunk spans, and hierarchies through one traversal per top-level entity. That is 2–4× faster at 10k entities. Deleting a parent snaps its children's interpolation. `WorldTransforms` provides world-position and teleport helpers for linked content.
+- **Physics:**
+  - Sleeping bodies wake when 2D gravity or a 3D collider mask changes.
+  - Static and kinematic children follow bodies moved by physics in the same step.
+  - The headless `CollisionMesh` asset (vertex positions from OBJ, glTF or GLB) feeds ConvexHull and Mesh colliders. Mesh colliders are static or kinematic only and one-sided, and two mesh colliders never collide with each other.
+  - The loader checks accessor ranges and counts before allocating, refuses non-finite vertices and out-of-range indices, and is budgeted by `Physics3DConfig.CollisionMeshMaxVertices`/`MaxTriangles` (2²² each) and `CollisionMeshMaxNodeVisits` (65,536; shared glTF nodes count per instance). Buffer URIs must be relative.
+  - Raycasts can opt in to triggers.
+  - Joints can use `AnchorSpace.Local`, so an anchor inside a prefab is relative to its placement.
+  - Joint debug geometry is exposed as Yeti types, and the editor draws it (View → Physics → Joints).
+- **Scenes:**
+  - `[SceneValueConverter]` lets a type name its own converter.
+  - `SpriteClip`s have process-wide ids keyed by name, so `SpriteAnimator` is saved in scenes.
+  - `AssetEventKind.Unloaded` exists, and tile textures are released with their map.
+  - `SpriteClip`'s name table is process-wide and only grows; it is capped at `SpriteClip.MaxNames` (65,536).
+- **Assets:** `AssetLoadContext.Resolve` (so `Dependency`, `ReadAllBytes(path)`, `OpenRead(path)`, `Exists`) refuses paths outside `ContainmentRoot`: the asset root, or the folder of an asset loaded from outside it by absolute path. `../` that stays inside works; virtual paths resolve against the root. Every loader and provider gets it.
+- **Client:** 3D `Draw` commands take a layer (0..31; outside throws) that cameras filter by `LayerMask`. Tile layers rotate with their entity. `UiText.SizeToText`. `UiOnScreenKeyboard` for gamepad users, driven by `ui.navigate`/`ui.submit`/`ui.cancel` and `ui.keyboard.delete`/`shift`/`done` (gamepad X/Y/Start by default); `InputAction.IgnoresGamepadCapture` lets the UI's actions read gamepads through its own capture. `Window.CloseRequested`: once any handler cancels, the close stays cancelled.
+  - Close-request backend assumption: Raylib-cs 8.1.0 ships raylib 6.0.0 (win-x64 `raylib.dll` FileVersion 6.0.0) built with the desktop GLFW backend (both binaries log "Platform backend: DESKTOP (GLFW)"; GLFW 3.4.0 on Linux). In raylib 6.0's `rcore_desktop_glfw.c`, `PollInputEvents` copies `glfwWindowShouldClose` into `CORE.Window.shouldClose` and then calls `glfwSetWindowShouldClose(handle, GLFW_FALSE)`, so the flag lasts one frame. The SDL backend (and RGFW) latch it and raylib exposes no call to clear it (`glfwSetWindowShouldClose` isn't exported by the Windows DLL). The runner therefore asks on the flag's rise (`CloseEdge`): correct on GLFW, and no per-frame re-prompt on a latching backend, where the close button then stays silent after a cancel.
+- **Editor:**
+  - The close button asks about unsaved changes and running publishes.
+  - Save as Prefab retargets outside references and keeps sibling order.
+  - Open and New Scene keep the game's `Persistent` roots: those that aren't `Authored` (a scene file brings its own copy). Open while playing stops play (restores the snapshot) first.
+  - Selection and undo history survive Ctrl+R (`.yeti/session.history.json`), keyed by `Authored` id. Component, tag and reparent edits carry over. Create, delete, paste, Make Local and script edits don't; the history stops at the first of those. This revises D-045's "undo is lost". The history file carries a session id also written beside `session.scene.json` (`.id`); a mismatched, malformed or failing history is dropped with a warning (the restored world stays), and the file is deleted after each restore.

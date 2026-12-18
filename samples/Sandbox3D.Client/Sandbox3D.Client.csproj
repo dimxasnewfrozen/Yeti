@@ -16,4 +16,8 @@
     <!-- M11: the toon surface shader used by CustomRendering.cs. -->
     <None Include="assets/toon.frag" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The samples' shared window-size flag (WindowArgs). -->
+    <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+  </ItemGroup>
 </Project>
