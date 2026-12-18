@@ -849,3 +849,24 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Reverb:** raylib exposes no per-bus effect send, so reverb is Yeti's own DSP on the final mix and applies to everything, music included.
 - **Surface materials:** headless `ushort` ids on colliders and terrain layers. The `.terrain` format is now version 2.
 - **Profiler:** `FrameProfiler` lives in Core so servers can profile too. It times each system and costs nothing when off. GPU timer queries go through `rlGetProcAddress`. It exports Chrome trace files.
+
+**D-069: AI runtime package** (2026-12-18, M18 phase C)
+- **Package shape:** `Yeti.AI` is opt-in, headless, and depends only on Core.
+- **Behaviour code belongs to the game:** behaviours are game classes, registered by name or type name. Their parameters are typed public fields, filled from the asset.
+- **Assets:** behaviour trees (`.bt.data.json`) and utility brains (`.utility.data.json`) are hot-reloaded data assets.
+  - Each is compiled once per asset object and shared between agents. Each agent's state lives in `AIAgents`, and ticking allocates nothing once warm.
+- **Aborts:** conditional aborts follow Unreal's model. Blackboard conditions re-check only when their key's version changes.
+- **Perception:** sight cone, hearing and memory, over a spatial grid with a per-step budget. Line of sight is a game hook with the same delegate as `InteractionFinder`.
+- **Movement:** goes through an `IMover` interface. The `Yeti.AI.Navigation` bridge provides `NavAgentMover`, following the same direction as D-060.
+- **Determinism:** a seeded `AIRandom` per agent, and an AI clock that sums fixed steps.
+- **Editor:** `Yeti.AI.Editor` adds a Behaviour Tree panel and a perception gizmo through `EditorExtensions`.
+
+**D-070: Dialogue package** (2026-12-18, M18 phase C)
+- **Package shape:** `Yeti.Dialogue` is opt-in, headless and Core-only. Presentation (`Yeti.Dialogue.Client`: `DialogueBox` and `SpeechBubbles`) and the editor panel (`Yeti.Dialogue.Editor`) are optional, so games can replace the presentation.
+- **Format:** a data asset with seven node kinds. The runtime compiles it per asset instance, and a hot reload continues by node id.
+- **Expressions:** a hand-written, bounded language that can reach only dialogue variables and registered functions. It never runs arbitrary code.
+- **Variables:** three scopes (conversation, speaker and global), saved as plain JSON through `SaveGames`. Quests stay in game code, reacting to Event nodes and flags.
+- **Sessions:** deterministic (`random()` is seeded and nothing reads the clock). Several can run at once.
+- **Events:** dialogue events go to `runner.Events` and to participants' scripts.
+- **On servers:** the server owns the session, and the client mirrors it with `Resume`/`Apply`.
+- **Editor:** the panel saves a diff-friendly layout with one node per line. Undoable edits from editor extensions go through `EditorContext.RecordAssetEdit`, now the single API for this (the AI and Dialogue packages were merged onto it).
