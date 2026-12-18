@@ -71,7 +71,7 @@ Not saved:
 
 Field initializers are the defaults when you add the script. A script needs a public parameterless constructor.
 
-Fields can be numbers, strings, enums, vectors, colours, asset handles (`Texture`, `Sound`, `DataAsset<T>`...), `Entity` references, arrays and lists. An `Entity` field takes a drop from the Hierarchy; an asset field takes a drop from Assets. For a `string` that holds an asset path, add `[AssetPath]` so that renaming the asset updates it.
+Fields can be numbers, strings, enums, vectors, colours, asset handles (`Texture`, `Sound`, `DataAsset<T>`...), `Entity` references, arrays and lists. Asset fields (a `DataAsset<T>`, a texture) are loaded together with the scene, so when the scene is loaded synchronously (`Scenes.Load` then `Spawn`), they are ready in `OnStart`. An `Entity` field takes a drop from the Hierarchy; an asset field takes a drop from Assets. For a `string` that holds an asset path, add `[AssetPath]` so that renaming the asset updates it.
 
 ### Events: collisions, triggers and your own
 
@@ -98,7 +98,30 @@ public sealed class Spikes : Script, IScriptHandler<TriggerEnter2D>
 | `TriggerEnter2D`, `TriggerExit2D` | `TriggerEnter3D`, `TriggerExit3D` |
 | `JointBrokenEvent2D` | `JointBrokenEvent3D` |
 
-Both entities in a pair get the event; `Self` is the one the script is on and `Other` is the one it touched.
+Both entities in a pair get the event; `Self` is the one the script is on and `Other` is the one it touched. A joint's break event goes to scripts on the joint's entity.
+
+On the client, animation delivers events the same way, after the animators have stepped:
+
+| Event | Raised when | Package |
+|---|---|---|
+| `AnimationEvent` | a skeletal clip crosses a named event (`Name`, `Clip`, `Time`) | `Yeti.Client` |
+| `SpriteFrameEvent` | a sprite clip reaches a frame with a named event (`Name`, `Clip`, `Frame`) | `Yeti.Client` |
+
+```csharp
+using Yeti.Graphics;
+using Yeti.Scripting;
+
+public sealed class Footsteps : Script, IScriptHandler<AnimationEvent>, IScriptHandler<SpriteFrameEvent>
+{
+    public int Count;
+
+    public void OnEvent(in AnimationEvent e) { if (e.Name == "footstep") Count++; }
+
+    public void OnEvent(in SpriteFrameEvent e) { if (e.Name == "footstep") Count++; }
+}
+```
+
+These are client types, so a script that handles them lives in your **client** project and is attached in code (`ScriptRunner.Add<Footsteps>(entity)`). [Animation](animation.md#animation-events) explains where events come from and exactly when they fire.
 
 You can raise your own events the same way. Any struct works:
 
@@ -134,7 +157,25 @@ public sealed class Blinker : Script
 public struct Hidden : ITag;
 ```
 
-`Wait.Seconds`, `Wait.Frames` and `Wait.Until(() => condition)` are the waits. Outside scripts, use the `Coroutines`, `Timers` and `Tweens` resources (`Yeti.Timing`) directly.
+`Wait.Seconds`, `Wait.Frames`, `Wait.Until(() => condition)` and `Wait.ForTween(tween)` are the waits. `ForTween` resumes once a tween has finished (after its `OnComplete` callback) or been cancelled, which makes step-by-step sequences easy:
+
+```csharp
+public sealed class Door : Script
+{
+    public override void OnStart() => StartCoroutine(Open());
+
+    private IEnumerator Open()
+    {
+        var tweens = GetResource<Tweens>();
+        var at = Entity.Get<Transform2D>().Position;
+        yield return Wait.ForTween(tweens.MoveTo(Entity, at + new Vector2(0, -32), 0.5f, Ease.QuadOut));
+        yield return Wait.Seconds(2);
+        yield return Wait.ForTween(tweens.MoveTo(Entity, at, 0.5f, Ease.QuadIn));
+    }
+}
+```
+
+A tween that loops forever never finishes, so `ForTween` would wait forever: cancel it, or use `Wait.Until`. Outside scripts, use the `Coroutines`, `Timers` and `Tweens` resources (`Yeti.Timing`) directly.
 
 ### Scripts on servers
 
