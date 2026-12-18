@@ -59,19 +59,48 @@ public interface IAssetLoader<TAsset> where TAsset : class
 /// game's own <see cref="IFileProvider"/> (<see cref="AssetConfig.Files"/>). A native decoder that only takes a file
 /// name gets the bytes from <see cref="ReadAllBytes()"/> and its from-memory entry point instead.
 /// </para>
+/// <para>
+/// <b>Containment.</b> Every other file a load reads or declares (<see cref="Resolve"/>, so also
+/// <see cref="Dependency"/>, <see cref="ReadAllBytes(string)"/>, <see cref="OpenRead(string)"/> and <see cref="Exists"/>)
+/// must resolve inside <see cref="ContainmentRoot"/>: the asset root (<see cref="AssetServer.Root"/>) for assets inside
+/// it and for virtual paths, else the folder of an asset the game loaded from outside the root by its absolute path.
+/// Relative paths with <c>..</c> that stay inside work; paths that leave it (<c>../../secret</c>, another drive, a UNC
+/// share) are refused, so a file's contents (a glTF buffer URI, a tileset path, a material's texture) can't make a
+/// load read files the game never pointed at. This holds for every <see cref="IFileProvider"/>: the check runs on the
+/// resolved path before the provider sees it.
+/// </para>
 /// <para>Used by one load only, from one thread at a time; it is not thread-safe.</para>
 /// </remarks>
 public sealed class AssetLoadContext
 {
     private readonly List<string> _dependencies = [];
 
-    internal AssetLoadContext(string path, bool isReload, IFileProvider? files = null)
+    internal AssetLoadContext(string path, bool isReload, IFileProvider? files = null, string? root = null)
     {
         Files = files ?? DiskFileProvider.Instance;
         Path = path;
         IsVirtual = AssetServer.IsVirtualPath(path);
         Directory = IsVirtual ? "" : System.IO.Path.GetDirectoryName(path) ?? "";
         IsReload = isReload;
+        var fullRoot = root != null ? System.IO.Path.GetFullPath(root) : null;
+        ContainmentRoot = IsVirtual ? fullRoot ?? AppContext.BaseDirectory
+            : fullRoot != null && IsInside(path, fullRoot) ? fullRoot
+            : Directory;
+    }
+
+    /// <summary>
+    /// The folder every file this load reads or declares must resolve inside (see the remarks): the asset root, or, for
+    /// an asset loaded from outside the root, its own folder. Relative paths of a virtual asset resolve against it too.
+    /// </summary>
+    public string ContainmentRoot { get; }
+
+    /// <summary>Whether <paramref name="fullPath"/> is <paramref name="folder"/> or inside it (both absolute).</summary>
+    internal static bool IsInside(string fullPath, string folder)
+    {
+        var comparison = AssetServer.FilePathsIgnoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var key = AssetServer.ToKey(fullPath);
+        var dir = AssetServer.ToKey(folder).TrimEnd('/');
+        return dir.Length > 0 && (key.Equals(dir, comparison) || key.StartsWith(dir + "/", comparison));
     }
 
     /// <summary>
@@ -125,17 +154,30 @@ public sealed class AssetLoadContext
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     public Stream OpenRead(string path) => Files.OpenRead(Resolve(path));
 
-    /// <summary>Whether a file exists in <see cref="Files"/>.</summary>
+    /// <summary>Whether a file exists in <see cref="Files"/>. False for a path outside <see cref="ContainmentRoot"/>.</summary>
     /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
-    public bool Exists(string path) => !string.IsNullOrEmpty(path) && Files.Exists(Resolve(path));
+    public bool Exists(string path) => !string.IsNullOrEmpty(path) && TryResolve(path, out var full) && Files.Exists(full);
 
-    /// <summary>Resolves a path the way this context's methods do: absolute, relative to <see cref="Directory"/>.</summary>
+    /// <summary>
+    /// Resolves a path the way this context's methods do: absolute, relative to <see cref="Directory"/> (for a virtual
+    /// asset, to <see cref="ContainmentRoot"/>), and checks that it stays inside <see cref="ContainmentRoot"/>.
+    /// </summary>
     /// <param name="path">The file, absolute or relative to <see cref="Directory"/>.</param>
     /// <returns>The absolute path, in the platform's own form.</returns>
+    /// <exception cref="ArgumentException">The path is empty, or resolves outside <see cref="ContainmentRoot"/> (an
+    /// absolute path elsewhere, a UNC share, or <c>..</c> leading out).</exception>
     public string Resolve(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        return System.IO.Path.GetFullPath(path, IsVirtual ? AppContext.BaseDirectory : Directory);
+        if (!TryResolve(path, out var full))
+            throw new ArgumentException($"'{path}' (named by {Path}) resolves to {full}, outside the asset folder {ContainmentRoot}; it isn't read.", nameof(path));
+        return full;
+    }
+
+    private bool TryResolve(string path, out string full)
+    {
+        full = System.IO.Path.GetFullPath(path, IsVirtual ? ContainmentRoot : Directory);
+        return IsInside(full, ContainmentRoot);
     }
 
     private InvalidOperationException NoFile() => new($"'{Path}' is a virtual asset path; there is no file to read.");

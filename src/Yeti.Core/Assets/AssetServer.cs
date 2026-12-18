@@ -997,7 +997,7 @@ public sealed class AssetServer : IDisposable
         public readonly Slot Slot = slot;
         public readonly int Generation = slot.Generation;
         public readonly bool IsReload = reload;
-        public readonly AssetLoadContext Context = new(slot.FullPath, reload, server.Files);
+        public readonly AssetLoadContext Context = new(slot.FullPath, reload, server.Files, server.Root);
         public Exception? Error;
 
         public bool IsStale => Generation != Slot.Generation || Server._disposed;
