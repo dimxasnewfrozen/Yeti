@@ -140,6 +140,9 @@ public sealed class EditorConfig
     /// <summary>The tile map editor's shortcuts and options (painting <c>TileMap2D</c> layers).</summary>
     public TileEditorConfig Tiles { get; init; } = new();
 
+    /// <summary>The scatter brush's shortcuts and options (painting a <c>ScatterRenderer</c>'s instances).</summary>
+    public Scatter.ScatterEditorConfig Scatter { get; init; } = new();
+
     /// <summary>The colours of the editor's viewport drawing (selection, gizmos, grid, background).</summary>
     public EditorColors Colors { get; init; } = new();
 

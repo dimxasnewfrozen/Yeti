@@ -1,0 +1,345 @@
+using System.Numerics;
+using Yeti.Assets;
+using Yeti.Scatter;
+using Yeti.Transforms;
+using RlMaterial = Raylib_cs.Material;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// One kind of thing a <see cref="ScatterRenderer"/> draws (a tree, a rock, a bush): its geometry and levels of detail,
+/// material, shadows and draw distance. Instances in the <see cref="ScatterData"/> pick it by index.
+/// </summary>
+/// <remarks>Create it with <c>new ScatterPrototype()</c> (or <see cref="ForMesh"/>, <see cref="ForModel"/>) for the defaults:
+/// a white material, casting and receiving shadows, no draw distance limit.</remarks>
+public struct ScatterPrototype
+{
+    /// <summary>A name for tools (the editor's scatter brush lists prototypes by it). Optional.</summary>
+    public string? Name;
+
+    /// <summary>
+    /// The geometry and its levels: <see cref="LodGroup.Level0"/> is the full-detail mesh or model (required), the other
+    /// levels and the impostor are optional. With only Level0 set and its threshold 0 there is no LOD.
+    /// </summary>
+    public LodGroup Lod;
+
+    /// <summary>The material of mesh levels. Its albedo also tints model levels and the impostor.</summary>
+    public Material Material;
+
+    /// <summary>Beyond this distance from the camera (meters) instances aren't drawn, at any level, nor cast shadows. 0 (the default) for no limit.</summary>
+    public float DrawDistance;
+
+    /// <summary>Whether the instances cast shadows. On by default.</summary>
+    public bool CastShadows;
+
+    /// <summary>Whether shadows darken the instances. On by default.</summary>
+    public bool ReceiveShadows;
+
+    /// <summary>Creates a prototype with the defaults (no geometry yet).</summary>
+    public ScatterPrototype()
+    {
+        Lod = new LodGroup();
+        Material = new Material();
+        CastShadows = true;
+        ReceiveShadows = true;
+    }
+
+    /// <summary>A prototype drawing <paramref name="mesh"/> with <paramref name="material"/>.</summary>
+    public static ScatterPrototype ForMesh(Mesh mesh, Material material, string? name = null)
+    {
+        var p = new ScatterPrototype { Name = name, Material = material };
+        p.Lod.Level0 = new LodLevel(mesh, 0f);
+        return p;
+    }
+
+    /// <summary>A prototype drawing <paramref name="model"/>.</summary>
+    public static ScatterPrototype ForModel(Model model, string? name = null)
+    {
+        var p = new ScatterPrototype { Name = name };
+        p.Lod.Level0 = new LodLevel(model, 0f);
+        return p;
+    }
+}
+
+/// <summary>
+/// Draws a <see cref="ScatterData"/> (a <c>.scatter</c> file: thousands of instances, chunked by area, not entities) with
+/// the entity's transform. Each chunk is culled as a whole, then its instances one by one (frustum and
+/// <see cref="ScatterPrototype.DrawDistance"/>); each visible instance picks its prototype's LOD level per camera, and the
+/// levels are drawn instanced, in the lit pass and every shadow pass.
+/// </summary>
+/// <remarks>
+/// <para>Paint the data with the editor's scatter brush (Window &gt; Scatter), or fill a <see cref="ScatterData"/> in code
+/// (<see cref="ScatterPlacement"/>) and save it. Instances use the crossfade band of their prototype's LOD group, but no
+/// hysteresis.</para>
+/// <para>Collision and navigation are separate: <c>Yeti.Physics3D</c>'s <c>ScatterColliders</c> and
+/// <c>Yeti.Navigation</c>'s <c>ScatterNavGeometrySource</c> read the same data headlessly.</para>
+/// </remarks>
+public struct ScatterRenderer : IComponent
+{
+    /// <summary>The instances.</summary>
+    public ScatterAsset Data;
+
+    /// <summary>The prototypes the instances index. An instance whose index has no prototype isn't drawn.</summary>
+    public ScatterPrototype[]? Prototypes;
+
+    /// <summary>The layer (0..31) tested against <see cref="Camera3D.LayerMask"/>. 0 by default.</summary>
+    public int Layer;
+
+    /// <summary>Creates a renderer for <paramref name="data"/> with <paramref name="prototypes"/>.</summary>
+    public ScatterRenderer(ScatterAsset data, params ScatterPrototype[] prototypes)
+    {
+        Data = data;
+        Prototypes = prototypes;
+    }
+}
+
+/// <summary>A prototype's culling data, resolved once per frame (world-independent).</summary>
+internal struct ScatterBounds
+{
+    /// <summary>Whether the prototype has loaded geometry.</summary>
+    public bool Valid;
+
+    /// <summary>Its bounds center and radius in instance space (before the instance's transform).</summary>
+    public Vector3 Center;
+    public float Radius;
+
+    /// <summary>The draw distance squared (meters²), or +∞.</summary>
+    public float DrawDistanceSquared;
+
+    public bool CastShadows;
+}
+
+/// <summary>Pure per-instance scatter culling: frustum, draw distance and shadow flags. No GPU, no allocation.</summary>
+internal static class ScatterCulling
+{
+    /// <summary>
+    /// Writes the indices of the instances of a chunk that are visible into <paramref name="visible"/>: their prototype is
+    /// valid (and casts shadows, for <paramref name="shadows"/>), they are within its draw distance of
+    /// <paramref name="eye"/>, and their bounding sphere (the prototype's, through <paramref name="matrices"/> times
+    /// <paramref name="field"/>) touches <paramref name="frustum"/>. Returns how many were written.
+    /// </summary>
+    public static int Cull(ReadOnlySpan<ScatterInstance> instances, ReadOnlySpan<Matrix4x4> matrices, in Matrix4x4 field, bool identity,
+        float fieldScale, ReadOnlySpan<ScatterBounds> prototypes, in Frustum frustum, Vector3 eye, bool shadows, Span<int> visible)
+    {
+        var n = 0;
+        for (var i = 0; i < instances.Length && n < visible.Length; i++)
+        {
+            ref readonly var instance = ref instances[i];
+            var p = instance.Prototype;
+            if ((uint)p >= (uint)prototypes.Length) continue;
+            ref readonly var proto = ref prototypes[p];
+            if (!proto.Valid || (shadows && !proto.CastShadows)) continue;
+            var world = identity ? matrices[i] : matrices[i] * field;
+            var center = Vector3.Transform(proto.Center, world);
+            if (Vector3.DistanceSquared(center, eye) > proto.DrawDistanceSquared) continue;
+            var radius = proto.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * fieldScale;
+            if (!frustum.Intersects(center, radius)) continue;
+            visible[n++] = i;
+        }
+        return n;
+    }
+}
+
+/// <summary>Gathers <see cref="ScatterRenderer"/> chunks and draws their instances with LOD and impostors.</summary>
+internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
+{
+    internal struct Item
+    {
+        public int Field;
+        public ScatterChunk Chunk;
+    }
+
+    /// <summary>One scatter entity this frame.</summary>
+    private sealed class Field
+    {
+        public Matrix4x4 World;
+        public bool Identity;
+        public float Scale;
+        public ScatterPrototype[] Prototypes = [];
+        public ScatterBounds[] Bounds = new ScatterBounds[8];
+        public int[] MeshLevels = new int[8];
+        public ImpostorAtlas?[] Atlases = new ImpostorAtlas?[8];
+    }
+
+    private AssetServer _assets = null!;
+    private Meshes _meshes = null!;
+    private Models _models = null!;
+    private Textures _textures = null!;
+    private Lods _lods = null!;
+    private ImpostorRenderer _impostors = null!;
+    private LitShader _shader = null!;
+    private RenderPipeline _pipeline = null!;
+    private Query<RenderMatrix, ScatterRenderer> _query = null!;
+    private Field[] _fields = new Field[4];
+    private int _fieldCount;
+    private int[] _visible = new int[1024];
+    private readonly LodView _view = new();
+    private readonly LodBatches _batches = new();
+    private readonly float[] _thresholds = new float[LodMath.MaxSlots];
+
+    public override void Attach(App app, LitShader shader)
+    {
+        _assets = app.Resources.Get<AssetServer>();
+        _meshes = app.Resources.Get<Meshes>();
+        _models = app.Resources.Get<Models>();
+        _textures = app.Resources.Get<Textures>();
+        _lods = app.Resources.Get<Lods>();
+        _impostors = app.Resources.Get<Impostors>().Renderer!;
+        _pipeline = app.Resources.Get<RenderPipeline>();
+        _shader = shader;
+        _query = app.World.Query<RenderMatrix, ScatterRenderer>();
+    }
+
+    public override void BeginView(in CameraView view) => _view.Begin(view);
+
+    public override void Gather(RenderQueue3D queue)
+    {
+        ClearPayload();
+        _fieldCount = 0;
+        foreach (var chunk in _query.Chunks)
+        {
+            var ms = chunk.Span1; var rs = chunk.Span2;
+            for (var i = 0; i < ms.Length; i++) AddField(queue, ms[i].Value, rs[i]);
+        }
+    }
+
+    private void AddField(RenderQueue3D queue, in Matrix4x4 world, in ScatterRenderer renderer)
+    {
+        var prototypes = renderer.Prototypes;
+        if (prototypes == null || prototypes.Length == 0 || !renderer.Data.IsValid) return;
+        if (!_assets.TryGet<ScatterData>(renderer.Data.Id, out var data) || data == null || data.Count == 0) return;
+        if (_fieldCount == _fields.Length) Array.Resize(ref _fields, _fields.Length * 2);
+        var field = _fields[_fieldCount] ??= new Field();
+        field.World = world;
+        field.Identity = world.IsIdentity;
+        field.Scale = RenderQueue3D.MaxScale(world);
+        field.Prototypes = prototypes;
+        if (field.Bounds.Length < prototypes.Length)
+        {
+            field.Bounds = new ScatterBounds[prototypes.Length];
+            field.MeshLevels = new int[prototypes.Length];
+            field.Atlases = new ImpostorAtlas?[prototypes.Length];
+        }
+        var reach = 0f;
+        var anyShadows = false;
+        for (var p = 0; p < prototypes.Length; p++)
+        {
+            ref readonly var proto = ref prototypes[p];
+            ref var bounds = ref field.Bounds[p];
+            bounds = default;
+            field.Atlases[p] = null;
+            var level0 = proto.Lod.Level0;
+            BoundingSphere sphere;
+            if (level0.Model.IsValid)
+            {
+                if (!_models.TryGet(level0.Model.Id, out var asset)) continue;
+                sphere = asset.Bounds;
+            }
+            else if (!_meshes.TryGet(level0.Mesh.Id, out _, out sphere)) continue;
+            bounds.Valid = true;
+            bounds.Center = sphere.Center;
+            bounds.Radius = sphere.Radius;
+            bounds.CastShadows = proto.CastShadows;
+            bounds.DrawDistanceSquared = proto.DrawDistance > 0 ? proto.DrawDistance * proto.DrawDistance : float.PositiveInfinity;
+            field.MeshLevels[p] = proto.Lod.LevelCount;
+            if (proto.Lod.Impostor && _lods.ImpostorsEnabled)
+                field.Atlases[p] = level0.Model.IsValid ? _impostors.Request(ImpostorSource.Of(level0.Model))
+                    : _impostors.Request(ImpostorSource.Of(level0.Mesh, proto.Material));
+            reach = MathF.Max(reach, sphere.Center.Length() + sphere.Radius);
+            anyShadows |= proto.CastShadows;
+        }
+        var index = _fieldCount++;
+        foreach (var chunk in data.Chunks)
+        {
+            if (chunk.Count == 0) continue;
+            var mid = (chunk.Min + chunk.Max) * 0.5f;
+            var radius = (chunk.Max - chunk.Min).Length() * 0.5f + reach * chunk.MaxScale;
+            var payload = AddPayload(new Item { Field = index, Chunk = chunk });
+            queue.Add(Id, payload, renderer.Layer, (ulong)index, false, Vector3.Transform(mid, world), radius * field.Scale, anyShadows);
+        }
+    }
+
+    public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
+
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth) => DrawRun(run, true);
+
+    private void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
+    {
+        var payloads = Payloads;
+        ref readonly var frustum = ref _pipeline.Pass.Frustum;
+        _batches.Reset();
+        foreach (ref readonly var item in run)
+        {
+            ref readonly var p = ref payloads[item.Payload];
+            var field = _fields[p.Field];
+            var chunk = p.Chunk;
+            var instances = chunk.Instances;
+            if (_visible.Length < instances.Length) _visible = new int[Math.Max(instances.Length, _visible.Length * 2)];
+            var matrices = chunk.Matrices;
+            var count = ScatterCulling.Cull(instances, matrices, field.World, field.Identity, field.Scale,
+                field.Bounds.AsSpan(0, field.Prototypes.Length), frustum, _view.Position, depth, _visible);
+            for (var v = 0; v < count; v++)
+            {
+                var i = _visible[v];
+                ref readonly var instance = ref instances[i];
+                var proto = instance.Prototype;
+                ref readonly var prototype = ref field.Prototypes[proto];
+                ref readonly var bounds = ref field.Bounds[proto];
+                var world = field.Identity ? matrices[i] : matrices[i] * field.World;
+                var levels = field.MeshLevels[proto];
+                var atlas = field.Atlases[proto];
+                var thresholds = _thresholds.AsSpan(0, LodMath.Thresholds(prototype.Lod, levels, atlas != null, _thresholds));
+                var center = Vector3.Transform(bounds.Center, world);
+                var radius = bounds.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * field.Scale;
+                var choice = _view.Choose(prototype.Lod, _lods, thresholds, center, radius, -1, false);
+                var owner = (p.Field << 16) | proto;
+                if (depth)
+                {
+                    var slot = LodMath.ShadowSlot(choice.Fade > 0.5f ? choice.Next : choice.Slot, levels, prototype.Lod.Shadows);
+                    if (slot == levels && prototype.Lod.ImpostorShadows == ImpostorShadows.None) continue;
+                    AddSlot(owner, prototype, levels, atlas, slot, world, 127);
+                    continue;
+                }
+                AddSlot(owner, prototype, levels, atlas, choice.Slot, world, choice.PrimaryCode);
+                if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, prototype, levels, atlas, choice.Next, world, choice.NextCode);
+            }
+        }
+        for (var b = 0; b < _batches.Count; b++)
+        {
+            var batch = _batches[b];
+            ref readonly var prototype = ref _fields[batch.Owner >> 16].Prototypes[batch.Owner & 0xFFFF];
+            switch (batch.Type)
+            {
+                case LodBatchType.Impostor:
+                    _impostors.Draw(_shader, batch.Atlas!, batch.Instances, depth, prototype.ReceiveShadows);
+                    break;
+                case LodBatchType.Model:
+                    if (_models.TryGet(batch.Asset, out var asset))
+                        LodDraw.Model(_shader, asset, batch.Level, prototype.Material.Shader, prototype.Material.Uniforms, prototype.Material.AlphaCutoff,
+                            prototype.Material.TwoSided, prototype.ReceiveShadows, batch.Instances, depth);
+                    break;
+                default:
+                    if (_meshes.TryGet(batch.Asset, out var mesh, out _))
+                        LodDraw.Mesh(_shader, _textures, mesh, prototype.Material, prototype.ReceiveShadows, batch.Instances, depth);
+                    break;
+            }
+        }
+    }
+
+    private void AddSlot(int owner, in ScatterPrototype prototype, int levels, ImpostorAtlas? atlas, int slot, in Matrix4x4 world, byte code)
+    {
+        var color = LodDraw.WithCode(prototype.Material.Albedo, code);
+        if (slot < levels)
+        {
+            var level = prototype.Lod.GetLevel(slot);
+            if (level.Model.IsValid)
+            {
+                if (_models.TryGet(level.Model.Id, out var asset))
+                    _batches.Add(owner, LodBatchType.Model, level.Model.Id, slot, null, asset.Transform * world, color);
+            }
+            else if (level.Mesh.IsValid) _batches.Add(owner, LodBatchType.Mesh, level.Mesh.Id, 0, null, world, color);
+            return;
+        }
+        if (slot == levels && atlas != null) _batches.Add(owner, LodBatchType.Impostor, atlas.Id, 0, atlas, world, color);
+    }
+}

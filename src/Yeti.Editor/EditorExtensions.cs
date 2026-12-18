@@ -296,6 +296,9 @@ public sealed class EditorContext
         if (entity.IsAlive && !IsReadOnly(entity)) _undo.Execute(SubtreeCommand.Delete(entity));
     }
 
+    /// <summary>The undo history, for editor tools with their own commands (the scatter brush).</summary>
+    internal UndoStack UndoStack => _undo;
+
     /// <summary>Undoes the last edit; false if there was none.</summary>
     public bool Undo() => _undo.Undo();
 

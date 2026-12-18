@@ -24,6 +24,8 @@
   items:
   - name: Rendering and shadows
     href: rendering-and-shadows.md
+  - name: Large scenes (LOD, impostors, scatter)
+    href: large-scenes.md
   - name: Animation
     href: animation.md
   - name: Physics

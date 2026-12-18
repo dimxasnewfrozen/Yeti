@@ -83,6 +83,22 @@ dotnet run --project samples/Sandbox3D.Server -- --ticks 180
 - Measured on the dev machine (Release, 1600x900, `--smoke 3 --field --bench`): 32.5 ms a frame (31 FPS, 15,787 draw
   calls) with `--no-instancing`, 2.9 ms (340 FPS, 144 draw calls) with instancing.
 
+## Forest: LOD, impostors, cutout and scatter (M18)
+
+- `--forest` (`Forest.cs`): rolling hills around the play area with about 4,600 scattered firs and rocks: one
+  `ScatterRenderer` drawing a `.scatter` file (written to `assets/forest.scatter` at startup by `ScatterPlacement`, with
+  the hills' height function as the surface probe). Not entities. The firs have three mesh levels (about 2,700, 80 and
+  18 triangles) of crossed leaf cards with an alpha-cutout, two-sided texture, then a billboard impostor, crossfading
+  over 15% bands; their shadows use one level coarser. The rocks have two levels and fade out with distance. A ring of
+  24 firs around the clearing are `LodGroup` + `MeshRenderer` entities, and six robot statues are `LodGroup` +
+  `ModelRenderer` with an impostor baked from the model.
+- Keys: L turns LOD off and on, I impostors. Flags: `--no-lod`, `--no-impostors`; `--bench` with `--smoke 6` logs the
+  average frame time over seconds 2 to 6; `--lod-level N` (hidden) forces every object to level N, for screenshots;
+  `--select-forest` (hidden, Debug) starts the editor with the forest selected for the scatter brush (Window > Scatter).
+- Measured on the dev machine (Release, 1920x1080, `--forest --smoke 6 --bench --orbit 0.35,0.25,160,0,4,-90`):
+  9.0 ms a frame with LOD and impostors, 8.3 ms with impostors off (the 18-triangle level all the way), 12.2 ms with LOD
+  off (every fir at full detail).
+
 ## GPU skinning crowd (M16)
 
 - `Crowd.cs`: G spawns a grid of robots behind the field, on a floor of their own, sharing one model; every 5th uses the

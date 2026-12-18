@@ -58,14 +58,18 @@ public sealed class PhysicsNavGeometrySource : INavGeometrySource
                 };
                 ref readonly var c = ref colliders[i];
                 if (!include || c.IsTrigger || (c.Category & CategoryMask) == 0) continue;
+                if (entities[i].Has<ScatterCollider>()) continue; // streamed scatter bodies: ScatterNavGeometrySource adds them all
                 Add(geometry, entities[i], c);
             }
         }
     }
 
-    private void Add(NavGeometry geometry, Entity entity, in Collider3D c)
+    private void Add(NavGeometry geometry, Entity entity, in Collider3D c) => Add(geometry, entity.ComputeWorldMatrix(), c);
+
+    /// <summary>Adds collider <paramref name="c"/> at <paramref name="world"/> (scale ignored, as physics does).</summary>
+    internal void Add(NavGeometry geometry, in Matrix4x4 world, in Collider3D c)
     {
-        Matrix4x4.Decompose(entity.ComputeWorldMatrix(), out _, out var rot, out var pos);
+        Matrix4x4.Decompose(world, out _, out var rot, out var pos);
         var local = c.Rotation == default ? Quaternion.Identity : Quaternion.Normalize(c.Rotation);
         var pose = Matrix4x4.CreateFromQuaternion(local) * Matrix4x4.CreateTranslation(c.Offset)
                    * Matrix4x4.CreateFromQuaternion(rot) * Matrix4x4.CreateTranslation(pos);
@@ -90,7 +94,8 @@ public sealed class PhysicsNavGeometrySource : INavGeometrySource
 }
 
 /// <summary>
-/// Bakes navmeshes from physics colliders: adds a <see cref="PhysicsNavGeometrySource"/> to the
+/// Bakes navmeshes from physics colliders: adds a <see cref="PhysicsNavGeometrySource"/> and a
+/// <see cref="ScatterNavGeometrySource"/> to the
 /// <see cref="NavMesh3D"/>'s <see cref="NavMesh3D.Sources"/> at startup. Add it with <see cref="NavigationPlugin"/>
 /// and <see cref="Physics3DPlugin"/>, in any order; it doesn't add them.
 /// </summary>
@@ -115,6 +120,7 @@ public sealed class NavigationPhysics3DPlugin : IPlugin
             var source = new PhysicsNavGeometrySource(a.Resources.TryGet<AssetServer>(out var assets) ? assets : null);
             _configure?.Invoke(source);
             mesh.Sources.Add(source);
+            if (assets != null) mesh.Sources.Add(new ScatterNavGeometrySource(source, assets)); // M18: every scatter instance with a collider, streamed in or not
         });
     }
 }

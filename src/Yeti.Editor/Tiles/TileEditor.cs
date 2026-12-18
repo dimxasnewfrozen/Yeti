@@ -460,7 +460,7 @@ internal sealed class TileEditor : IEditorGizmo
 
     // ---------------------------------------------------------------- keys
 
-    private static bool Pressed(EditorShortcut shortcut)
+    internal static bool Pressed(EditorShortcut shortcut)
     {
         if (shortcut.Key == Key.None) return false;
         var io = ImGui.GetIO();

@@ -151,6 +151,9 @@ public sealed unsafe class RenderPass
         Projection = view.Projection;
     }
 
+    /// <summary>The frustum the current camera pass (or shadow tile) culls against.</summary>
+    internal ref readonly Frustum Frustum => ref _frustum;
+
     internal void BeginShadow(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Frustum lightFrustum)
     {
         Camera = view.Entity;
@@ -357,19 +360,25 @@ public sealed unsafe class RenderPass
         var transform = Matrix4x4.Transpose(world);
         var lit = _lit!;
         lit.Stats.MeshDraws++;
+        var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
+        if (material.TwoSided) Renderer3D.SetTwoSided(true);
         if (_shadow)
         {
             var depth = lit.Depth.Resolve(material.Shader);
-            Raylib.DrawMesh(native, lit.Depth.Material(depth, material.Uniforms), transform);
-            return;
+            var dm = lit.Depth.Material(depth, material.Uniforms);
+            if (material.AlphaCutoff > 0) dm = lit.Depth.CutoutMaterial(ref depth, material.AlphaCutoff, texture, material.Albedo.A);
+            Raylib.DrawMesh(native, dm, transform);
         }
-        var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
-        var program = lit.Resolve(material.Shader);
-        program.SetSurface(material.Emissive, material.Unlit, receiveShadows);
-        var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
-        var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
-        Raylib.DrawMesh(native, m, transform);
-        if (bound) lit.ClearUniformTextures();
+        else
+        {
+            var program = lit.Resolve(material.Shader);
+            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
+            var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
+            var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
+            Raylib.DrawMesh(native, m, transform);
+            if (bound) lit.ClearUniformTextures();
+        }
+        if (material.TwoSided) Renderer3D.SetTwoSided(false);
     }
 
     /// <summary>
@@ -405,24 +414,26 @@ public sealed unsafe class RenderPass
         RlMaterial m;
         int instancing;
         bool canInstance, bound = false;
+        var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
         if (_shadow)
         {
             var depth = lit.Depth.Resolve(material.Shader);
             m = lit.Depth.Material(depth, material.Uniforms);
+            if (material.AlphaCutoff > 0) m = lit.Depth.CutoutMaterial(ref depth, material.AlphaCutoff, texture, material.Albedo.A);
             instancing = depth.Instancing;
             canInstance = depth.CanInstance;
         }
         else
         {
-            var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
             var program = lit.Resolve(material.Shader);
-            program.SetSurface(material.Emissive, material.Unlit, receiveShadows);
+            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
             m = lit.Material(program, Raylib_cs.Color.White, texture);
             bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
             instancing = program.Instancing;
             canInstance = program.CanInstance;
         }
 
+        if (material.TwoSided) Renderer3D.SetTwoSided(true);
         for (var start = 0; start < worlds.Length; start += max)
         {
             var slice = worlds.Slice(start, Math.Min(max, worlds.Length - start));
@@ -445,6 +456,7 @@ public sealed unsafe class RenderPass
             m.Maps[0].Color = Raylib_cs.Color.White;
             lit.Stats.MeshDraws += n;
         }
+        if (material.TwoSided) Renderer3D.SetTwoSided(false);
         if (bound) lit.ClearUniformTextures();
     }
 

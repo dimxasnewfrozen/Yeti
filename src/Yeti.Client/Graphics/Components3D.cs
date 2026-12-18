@@ -145,6 +145,25 @@ public struct Material
     /// <summary>Extra named values for <see cref="Shader"/>: up to <see cref="MaterialUniforms.Capacity"/> floats, vectors, colors or textures.</summary>
     public MaterialUniforms Uniforms;
 
+    /// <summary>
+    /// Alpha cutout (alpha test): above 0, pixels whose alpha (texture alpha times <see cref="Albedo"/> alpha) is below
+    /// this threshold are not drawn, in the lit pass and in every shadow pass (cascades, spot and point lights). For
+    /// leaves, grass, fences. A cutout surface is opaque: it writes depth, batches and casts shadows even when its
+    /// albedo alpha is below 255. 0 (the default) turns it off. Typical value 0.5.
+    /// </summary>
+    /// <remarks>The built-in shaders honour it. A custom surface shader reads it as <c>uniform float alphaCutoff</c> and
+    /// discards itself; its shadow variant (own <c>.vert</c>) casts without the cutout.</remarks>
+    public float AlphaCutoff;
+
+    /// <summary>
+    /// Draws both faces (no back-face culling, also in shadow passes) and lights the back face with the flipped normal:
+    /// for single-sheet leaves, cloth and paper. Off by default.
+    /// </summary>
+    public bool TwoSided;
+
+    /// <summary>Whether the surface draws in the transparent pass: albedo alpha below 255 and no <see cref="AlphaCutoff"/>.</summary>
+    public readonly bool IsTransparent => Albedo.A < 255 && !(AlphaCutoff > 0);
+
     /// <summary>Creates an opaque white material.</summary>
     public Material() : this(Color.White) { }
 
@@ -356,6 +375,18 @@ public struct ModelRenderer : IComponent
 
     /// <summary>Extra named values for <see cref="Shader"/> (see <see cref="MaterialUniforms"/>).</summary>
     public MaterialUniforms Uniforms;
+
+    /// <summary>
+    /// Alpha cutout for every mesh of the model (see <see cref="Material.AlphaCutoff"/>). 0 (the default) uses the
+    /// file's: glTF materials with <c>"alphaMode": "MASK"</c> cut out at their <c>alphaCutoff</c> (0.5 if unset).
+    /// </summary>
+    public float AlphaCutoff;
+
+    /// <summary>
+    /// Draws every mesh two-sided (see <see cref="Material.TwoSided"/>). Off (the default) uses the file's: glTF
+    /// <c>"doubleSided"</c> is honoured on cutout (<c>MASK</c>) materials.
+    /// </summary>
+    public bool TwoSided;
 
     /// <summary>Creates a model renderer with no model and a white tint, casting and receiving shadows.</summary>
     public ModelRenderer() : this(default, Color.White) { }

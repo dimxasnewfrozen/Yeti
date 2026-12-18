@@ -67,6 +67,111 @@ internal sealed class ModelAsset
 
     /// <summary>The bone index/weight buffers GPU skinning added to the meshes (<see cref="GpuSkinning.EnsureBoneAttributes"/>).</summary>
     public readonly BoneBuffers Bones = new();
+
+    /// <summary>What the glTF JSON says that raylib doesn't keep (cutout, double-sided, LOD node names); null for other formats.</summary>
+    public GltfExtras? Gltf;
+
+    /// <summary>Per raylib material: the alpha cutout (glTF <c>MASK</c>), 0 for none. Empty when the file declares none.</summary>
+    public float[] MaterialCutoff = [];
+
+    /// <summary>Per raylib material: two-sided (glTF <c>doubleSided</c> on a <c>MASK</c> material).</summary>
+    public bool[] MaterialTwoSided = [];
+
+    /// <summary>Per raylib mesh: its LOD level from a <c>_LOD&lt;n&gt;</c> node name, or -1 (drawn at every level). Empty when the file has no LOD names.</summary>
+    public int[] MeshLod = [];
+
+    /// <summary>The highest LOD level a mesh is tagged with (0 without tags).</summary>
+    public int MaxLod;
+
+    /// <summary>The alpha cutout of material <paramref name="material"/> (0 for none).</summary>
+    public float Cutoff(int material) => (uint)material < (uint)MaterialCutoff.Length ? MaterialCutoff[material] : 0f;
+
+    /// <summary>Whether material <paramref name="material"/> is two-sided.</summary>
+    public bool TwoSided(int material) => (uint)material < (uint)MaterialTwoSided.Length && MaterialTwoSided[material];
+
+    /// <summary>Whether mesh <paramref name="mesh"/> draws at LOD <paramref name="level"/>: untagged meshes always do.</summary>
+    public bool InLod(int mesh, int level) => (uint)mesh >= (uint)MeshLod.Length || MeshLod[mesh] < 0 || MeshLod[mesh] == Math.Min(level, MaxLod);
+}
+
+/// <summary>
+/// The parts of a glTF file's JSON that raylib's loader drops: per material the alpha mode (cutout) and double-sidedness,
+/// and per node its name, from which <c>_LOD0</c>, <c>_LOD1</c>... suffixes tag meshes with a LOD level. Pure (no GPU).
+/// </summary>
+internal sealed class GltfExtras
+{
+    /// <summary>Per glTF material: its cutoff (alphaMode MASK: alphaCutoff, default 0.5), else 0.</summary>
+    public float[] Cutoff = [];
+
+    /// <summary>Per glTF material: doubleSided.</summary>
+    public bool[] DoubleSided = [];
+
+    /// <summary>
+    /// Per raylib mesh, in raylib's order (nodes in file order, each node's mesh's triangle primitives): the LOD level of
+    /// the node (its name, else its mesh's name, ends in <c>_LOD&lt;n&gt;</c> or <c>LOD&lt;n&gt;</c>), or -1.
+    /// </summary>
+    public int[] MeshLod = [];
+
+    public static GltfExtras Parse(byte[] json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var extras = new GltfExtras();
+        if (root.TryGetProperty("materials", out var materials) && materials.ValueKind == JsonValueKind.Array)
+        {
+            var n = materials.GetArrayLength();
+            extras.Cutoff = new float[n];
+            extras.DoubleSided = new bool[n];
+            var i = 0;
+            foreach (var m in materials.EnumerateArray())
+            {
+                if (m.ValueKind == JsonValueKind.Object)
+                {
+                    if (m.TryGetProperty("alphaMode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.GetString() == "MASK")
+                        extras.Cutoff[i] = m.TryGetProperty("alphaCutoff", out var c) && c.ValueKind == JsonValueKind.Number ? MathF.Max(c.GetSingle(), 1e-3f) : 0.5f;
+                    extras.DoubleSided[i] = m.TryGetProperty("doubleSided", out var d) && d.ValueKind == JsonValueKind.True;
+                }
+                i++;
+            }
+        }
+        if (root.TryGetProperty("nodes", out var nodes) && nodes.ValueKind == JsonValueKind.Array
+            && root.TryGetProperty("meshes", out var meshes) && meshes.ValueKind == JsonValueKind.Array)
+        {
+            var tags = new List<int>();
+            var any = false;
+            var meshCount = meshes.GetArrayLength();
+            foreach (var node in nodes.EnumerateArray())
+            {
+                if (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty("mesh", out var meshIndex) || meshIndex.ValueKind != JsonValueKind.Number) continue;
+                var index = meshIndex.GetInt32();
+                if ((uint)index >= (uint)meshCount) continue;
+                var mesh = meshes[index];
+                var name = node.TryGetProperty("name", out var nn) && nn.ValueKind == JsonValueKind.String ? nn.GetString() : null;
+                var level = LodSuffix(name);
+                if (level < 0 && mesh.TryGetProperty("name", out var mn) && mn.ValueKind == JsonValueKind.String) level = LodSuffix(mn.GetString());
+                any |= level >= 0;
+                if (!mesh.TryGetProperty("primitives", out var primitives) || primitives.ValueKind != JsonValueKind.Array) continue;
+                foreach (var primitive in primitives.EnumerateArray())
+                {
+                    var mode = primitive.TryGetProperty("mode", out var md) && md.ValueKind == JsonValueKind.Number ? md.GetInt32() : 4;
+                    if (mode == 4) tags.Add(level); // raylib loads triangle primitives only
+                }
+            }
+            if (any) extras.MeshLod = tags.ToArray();
+        }
+        return extras;
+    }
+
+    /// <summary>The LOD level a name's <c>_LOD&lt;n&gt;</c> (or <c>LOD&lt;n&gt;</c>, any case) suffix gives, or -1.</summary>
+    public static int LodSuffix(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return -1;
+        var end = name.Length;
+        var start = end;
+        while (start > 0 && char.IsAsciiDigit(name[start - 1])) start--;
+        if (start == end || end - start > 2 || start < 3) return -1;
+        if (!name.AsSpan(start - 3, 3).Equals("LOD", StringComparison.OrdinalIgnoreCase)) return -1;
+        return int.Parse(name.AsSpan(start, end - start), System.Globalization.CultureInfo.InvariantCulture);
+    }
 }
 
 /// <summary>
@@ -92,6 +197,14 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
             // Dependencies are only for hot reload; raylib reports a broken file when it loads it.
         }
         var asset = new ModelAsset();
+        try
+        {
+            if (GltfJson(context) is { } json) asset.Gltf = GltfExtras.Parse(json);
+        }
+        catch (Exception e) when (e is JsonException or InvalidDataException or IOException or InvalidOperationException or FormatException)
+        {
+            // The extras are optional; raylib reports a broken file when it loads it.
+        }
         if (context.Files is not DiskFileProvider && Path.GetExtension(context.Path).Equals(".obj", StringComparison.OrdinalIgnoreCase))
             Stage(asset, context);
         return asset;
@@ -192,7 +305,35 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         asset.Transform = Matrix4x4.Transpose(native.Transform);
         var box = Raylib.GetModelBoundingBox(native); // includes the model transform
         asset.Bounds = BoundingSphere.FromBox(box.Min, box.Max);
+        ApplyGltf(asset);
         return true;
+    }
+
+    /// <summary>Maps the glTF extras onto raylib's materials (glTF material i is raylib's i + 1) and meshes.</summary>
+    internal static void ApplyGltf(ModelAsset asset)
+    {
+        var gltf = asset.Gltf;
+        if (gltf == null) return;
+        var materials = asset.Native.MaterialCount;
+        var any = false;
+        foreach (var c in gltf.Cutoff) any |= c > 0;
+        if (any && materials > 0)
+        {
+            asset.MaterialCutoff = new float[materials];
+            asset.MaterialTwoSided = new bool[materials];
+            for (var i = 0; i < gltf.Cutoff.Length && i + 1 < materials; i++)
+            {
+                asset.MaterialCutoff[i + 1] = gltf.Cutoff[i];
+                asset.MaterialTwoSided[i + 1] = gltf.Cutoff[i] > 0 && gltf.DoubleSided[i];
+            }
+        }
+        // Only when the counts agree: otherwise the order guess is off, and every mesh draws at every level.
+        if (gltf.MeshLod.Length > 0 && gltf.MeshLod.Length == asset.Native.MeshCount)
+        {
+            asset.MeshLod = gltf.MeshLod;
+            asset.MaxLod = 0;
+            foreach (var l in gltf.MeshLod) asset.MaxLod = Math.Max(asset.MaxLod, l);
+        }
     }
 
     public void Unload(ModelAsset asset)

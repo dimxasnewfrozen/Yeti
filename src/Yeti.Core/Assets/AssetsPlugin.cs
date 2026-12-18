@@ -12,6 +12,7 @@ public sealed class AssetsPlugin : IPlugin
     {
         var server = app.Resources.GetOrInsert(() => new AssetServer(app.Config.Assets, app.CreateLogger<AssetServer>()));
         app.Resources.GetOrInsert(() => new DataAssets(server, app.CreateLogger<DataAssets>()));
+        if (!server.TryGetLoader<Scatter.ScatterData>(out _)) server.Register(new Scatter.ScatterDataLoader()); // M18: .scatter files (headless)
         app.AddSystem(Phase.First, new AssetUpdateSystem(server), SystemOrder.Engine);
         app.OnShutdown(_ => server.Dispose());
     }

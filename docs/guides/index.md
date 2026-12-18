@@ -25,6 +25,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | Guide | What you'll learn |
 |---|---|
 | [Rendering and shadows](rendering-and-shadows.md) | Lights, the four kinds of shadow, cascades and their debug view, budgets and limits, instancing, custom surface shaders and the includes, render targets, post-processing, lit particles |
+| [Large scenes](large-scenes.md) | Level of detail with crossfades, billboard impostors, alpha-cutout materials, scatter sets of thousands of instances, the scatter brush, streamed scatter colliders and navigation |
 | [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, animation graphs (state machines, blend trees, layers), parameters from shared code, IK and foot placement, sprite animation and frame events |
 | [Physics](physics.md) | Bodies and colliders, sleeping and parenting, convex-hull and mesh colliders, raycasts and triggers, joints and anchors in prefabs, character controllers (slopes, steps, platforms, jump assist, prediction) |
 | [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
