@@ -1,4 +1,4 @@
-﻿<Project>
+<Project>
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
@@ -6,6 +6,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
+
+    <!-- Code standards (AGENTS.md, "Code standards"); .editorconfig sets the rules and their severities. -->
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- The XML doc file is needed for IDE0005 (unnecessary usings) in the build. Missing public docs (CS1591) fail
+         src/ and samples/ (YetiRequirePublicDocs, set by their Directory.Build.props); tests, benchmarks and tools
+         don't need them. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn Condition="'$(YetiRequirePublicDocs)' != 'true'">$(NoWarn);CS1591</NoWarn>
 
     <Version>0.1.0-preview.1</Version>
     <Authors>Yeti contributors</Authors>

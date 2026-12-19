@@ -1,4 +1,7 @@
 <Project>
+  <PropertyGroup>
+    <YetiRequirePublicDocs>true</YetiRequirePublicDocs>
+  </PropertyGroup>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
     <IsPackable>true</IsPackable>
