@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
+using Yeti.Backend;
 using Yeti.Client.Input;
 using Yeti.Graphics;
 using Yeti.UI;
@@ -15,7 +17,8 @@ namespace Yeti.Client;
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
 /// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
-/// (<see cref="RaylibInputPlugin"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
+/// (<see cref="RaylibInputPlugin"/> on the default raylib backend, <see cref="InputBackendPlugin"/> on others; see
+/// <see cref="WindowConfig.Backend"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
 /// (see <see cref="ClientFeatures"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
@@ -36,13 +39,19 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var config = window ?? new WindowConfig();
         var features = config.Features;
         app.Resources.Insert(config);
+        // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
+        var backend = config.Backend ?? DefaultBackend();
+        var platform = app.Resources.Insert(backend.CreatePlatform());
+        if (backend.CreateImporters() is { } importers) GpuInterop.Importers = importers; // images, fonts, models: the backend's decoders
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
-        var draw = app.Resources.Insert(new Draw(fonts, textures));
+        var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
+        var batch3D = app.Resources.Insert(new Batch3D(batch2D)); // M19 S7d: billboards, ribbons, the sky and 3D debug shapes (internal)
+        var draw = app.Resources.Insert(new Draw(fonts, textures, batch2D));
         app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup (M18)
         var targets = app.Resources.Insert(new RenderTargets(win, textures));
         var lighting = app.Resources.Insert(new Lighting());
@@ -61,19 +70,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var impostors = app.Resources.Insert(new Impostors());
         impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
-        var post = new PostProcessor(shaders, textures, app.Time);
+        pass.SetBatch(batch2D);
+        pass.SetBatch3D(batch3D);
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D);
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
-        shaders.Unloaded = id =>
-        {
-            lit.Forget(id);
-            pass.Forget(id);
-            post.Forget(id);
-        };
-        app.Runner = new RaylibRunner(config, win, draw);
+        shaders.Unloaded = program => lit.Forget(program);
+        app.Runner = new ClientRunner(config, win, draw, platform);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
-        if ((features & ClientFeatures.Input) != 0) app.AddPlugin(new RaylibInputPlugin());
+        if ((features & ClientFeatures.Input) != 0) app.AddPlugin(backend.IsRaylib ? new RaylibInputPlugin() : new InputBackendPlugin());
         if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
@@ -124,6 +130,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
             // IK and skinning after propagation (Engine) and network smoothing (Engine + 1): IK reads RenderMatrix.
             app.AddSystem(Phase.PostUpdate, new AnimatorSkinSystem(animators), SystemOrder.Late);
+            // M19 S7c: the bone texture and CPU-skinned vertices go up first thing in Render, before any pass.
+            app.AddSystem(Phase.Render, new SkinUploadSystem(animators), SystemOrder.Engine);
             // M18: skeleton poses for headless readers and drivers (ragdolls), root motion moving transforms in fixed
             // steps, and animation events toggling named hitboxes (when the game adds CombatPlugin).
             var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
@@ -141,6 +149,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var sky = new SkyRenderer(textures);
         var decalRenderer = new DecalRenderer(decals, lighting, lit);
         renderer3D.Sky = sky;
+        renderer3D.Batch3D = batch3D;
+        impostors.Renderer.Draws = lit.MeshDraw; // M19 S7d: bakes through device passes
         renderer3D.Decals = decalRenderer;
         renderer3D.DecalReceivers = () => decals.ReceiverLayers;
         app.AddSystem(Phase.Update, new DecalAgingSystem(decals), SystemOrder.Late);
@@ -151,11 +161,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations), SystemOrder.Final);
-            post.Load(a.Log);
-            sky.Load(a.Log);
-            decalRenderer.Attach(a, a.Log);
-            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler), SystemOrder.Final);
-            a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
+            // The built-in shaders and the renderers need the GPU. A backend without one (the null backend for tests)
+            // never runs Phase.Render, so the camera pass isn't added there.
+            if (win.IsOpen)
+            {
+                post.Load(a.Log);
+                sky.Load(a.Log);
+                decalRenderer.Attach(a, a.Log);
+                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D), SystemOrder.Final);
+            }
+            a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw, batch2D, win), SystemOrder.Final);
         });
         // After the startup callback above: UI draws after Draw.Screen, below editor overlays.
         if ((features & ClientFeatures.UI) != 0) app.AddPlugin(new UiPlugin());
@@ -164,11 +179,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // so every GPU asset is freed while the context still exists. AssetServer.Dispose unloads nothing.
         app.OnShutdown(_ =>
         {
+            if (!win.IsOpen) return; // nothing reached the GPU (a backend without one)
             terrains.Shutdown();
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
             impostors.Renderer?.Unload(); // M18
-            GlSamplers.Unload(); // terrain and sky sampler objects
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();
             targets.UnloadAll();
@@ -181,4 +196,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             textures.UnloadAll();
         });
     }
+
+    /// <summary>
+    /// The default backend, raylib. A separate method that is never inlined, so an app that picks another backend never
+    /// loads the raylib backend's assembly.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ClientBackend DefaultBackend() => Yeti.Backend.Raylib.RaylibBackend.Create();
 }

@@ -904,3 +904,62 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Docs:** every public member in `src/` and `samples/` needs an XML doc comment (CS1591). By house style, parameters may be described in the summary's prose with `<paramref>` rather than separate `<param>` tags.
 - **CI:** CI runs `dotnet format Yeti.slnx --verify-no-changes`. `AGENTS.md` has a "Code standards" section.
 - **Proposed, not done:** renaming the public `Bt*` types in Yeti.AI to `BehaviourTree*`. It would break the public API, so it waits for the human's decision.
+
+## D-073: Render and platform backend abstraction (2026-12-19, M19)
+Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md`. The human accepted every recommended default (Q1–Q11) and allowed SIL OFL 1.1 for bundled fonts (the editor's Font Awesome icons) only.
+
+- **Why:** to add a modern GPU backend (SDL3 GPU: Vulkan first, later D3D12/Metal) without forking the engine, and with no public API or visual change for games.
+- **Layers** (all internal):
+  - **GPU device:** `IGpuDevice` and `ICommandList`, shaped like SDL3 GPU.
+    - handles with generations and deferred destruction
+    - immutable `PipelineDesc` objects, cached by value
+    - explicit render passes with load/store ops and a scissored `ClearRect`
+    - one uniform block per program, written by member name and pushed per draw
+    - a per-frame transient ring; uploads only outside passes
+    - asynchronous readback and timestamps
+  - **Platform services:** `IPlatform` (window and surface, input source, clipboard, cursor, time, audio).
+  - **CPU importers:** image, font, model and animation importers, separate from GPU upload.
+  - **Above the device:** Yeti's `Batch2D`, `Batch3D`, `TextRenderer` and `MeshDraw` replace raylib's immediate drawing and `DrawMesh`.
+- **Recording:** the contract is record-then-submit. The GL backend executes each call immediately; SDL3 replays the frame with one leading copy pass. A region may be written at most once before it is read in a frame, and `RecordingDevice.Validate` enforces this in CI.
+- **Conventions:** C# keeps OpenGL clip space and `RenderPass.Projection` is unchanged. `GpuConventions` covers the off-screen Y flip, the clip depth range and the `gl_FragCoord` origin. Shaders reach them through `yeti_platform.glsl`. SDL3 vertex shaders get a z fixup, so depth buffers hold the same values on both backends.
+- **Shaders:** GLSL 330 stays the source language, for the engine and for users. M19 adds:
+  - explicit attribute locations
+  - a table of logical texture units (the documented unit numbers stay the contract)
+  - `main` wrapping
+  - variant keys
+
+  M20 compiles to SPIR-V with glslang's relaxed Vulkan rules, with SPIRV-Cross for reflection (both pending approval). Varying locations come from a per-program name table, and engine shaders and published games are precompiled.
+- **Packages:**
+  - `Yeti.Backend`: the contracts, the recording/null backends, and the public opaque `ClientBackend`
+  - `Yeti.Backend.Raylib`: raylib window/input/raudio, the rlgl/GL 3.3 device, the raylib importers
+  - `Yeti.Client`: backend-agnostic; references the raylib backend as the default
+  - `Yeti.Editor`: its own ImGui renderer and platform on the device; rlImGui-cs removed
+
+  Only `Yeti.Backend.Raylib` references Raylib-cs, and CI checks this.
+- **Selection:** `WindowConfig.Backend` (null means raylib). It is additive, so games, templates and samples don't change. `RaylibInputPlugin` stays public, on top of a new `InputBackendPlugin`.
+- **Proof:** deterministic golden screenshots (fixed delta, `--smoke-frames`) compared before and after each step; Forest `--smoke-flow`; benches within 5 %; command-stream snapshots in git.
+- **M20 scope:** SDL3 window, input and GPU (Vulkan), plus a C# glTF/OBJ importer. Audio and the image, font and animation decoders stay on raylib's CPU code. SDL3 has no timestamp queries, so the GPU profiler reports "n/a" there.
+- **Addendum (S4):** resources can be created and uploaded at load time, outside a frame (`IGpuDevice.Upload*`). GL runs these immediately; SDL3 submits its own copy command buffer. Uploads during a frame still go through the command list before passes, and `RecordingDevice` flags load-time uploads made while a frame is open (`LoadUploadInsideFrame`). GPU work stays on the main thread; workers only decode and convert. Transitional: `GpuInterop` holds the device process-wide until S11.
+- **Addendum (S5):** during the transition, uniforms are applied immediately and keep raylib's per-site binding behaviour (`SetShaderValue` vs `rlSetUniform`; this mattered at the 1-LSB level). Epoch rule: the device never trusts uniform or sampler state across a hand-back to raylib. Each material texture binds to the unit its sampler reads (1..4) from the `TextureUnits` table.
+- **Addendum (S6/S7a):**
+  - 2D is a port of raylib's rlgl batch (`Batch2D`, `TextRenderer`), pixel-identical, and `BlendState.Alpha` uses raylib's `BLEND_ALPHA` factors.
+  - 3D cameras draw on the device in sections: render passes that keep the target's contents, where the first clears the viewport with a scissored `ClearRect`, and 2D in world-space stages draws inside the open section.
+  - `MeshDraw` reproduces raylib's `DrawMesh` uniforms bit for bit, and instances come from the transient ring with `firstInstance`.
+  - During the transition, the code that sets raylib up declares raylib's GL state (`RaylibGlState`), so the GL device never calls `glGet` within a frame (each call is a driver sync costing 200–300 µs); Debug devices check the declaration.
+- **Addendum (S7b):** each shadow atlas is one depth-only pass, cleared by its load op, with tiles drawn as viewports. Atlases are never flipped: shaders read them through `yetiNdcToUv`, which the M20 SDL3 definitions must cover. Depth pipelines have no colour writes or blending. Kinds still on raylib re-declare raylib's state per tile through `RedeclareRaylibState`.
+- **Addendum (S7c):** skinning data is uploaded in `Phase.Render` at `SystemOrder.Engine`, before any pass, once per frame. Bone indices and weights share one interleaved stream per mesh (locations 6/7, stride 20), because there are at most 8 vertex streams. The CPU fallback (`CpuSkinning`) is a C# port of raylib's `UpdateModelAnimation`, which the self-test checks bit for bit. For M20: `UByte4` needs a uint input or must be widened on upload.
+- **Addendum (S10):** the editor draws ImGui on the device with its own `ImGuiRenderer` and `ImGuiPlatform`, and rlImGui-cs is removed. An `ImTextureID` is a `GpuTexture` handle value. Font Awesome 6 Free Solid is embedded under OFL and its licence ships in the package. One raylib site remains in the editor, the AssetInspector model preview, and it moves in S11.
+- **Addendum (S7d):** `Batch3D` is the rlgl batch with 3D positions, with raylib's rmodels shapes ported. The decal depth copy is a `CopyTexture` between camera sections, and the impostor bake uses camera-style device passes with `SetView` per tile. All shadow casters (terrain, scatter, LOD and impostors, mesh particles, skinned) draw in the device atlas pass, and raylib keeps only fallbacks.
+- **Addendum (S8/S9):**
+  - Surfaces name their pass, and a first-use clear is a load op.
+  - The post chain is device passes drawn with `Batch2D`.
+  - Screenshots come back through `Readback` and are encoded in C# (`PngEncoder`).
+  - GPU timers use `Timestamp`, and GL timestamps don't take the context from raylib.
+  - `BeginRenderPass` always binds its framebuffer.
+- **Addendum (S11, the cut-over):**
+  - Only `Yeti.Backend.Raylib` (and its parity tests) references Raylib-cs; `tools/check-sdk-boundary.ps1` and a test check every project.
+  - Render targets, the HDR scene buffer, shadow atlases, decal copies and impostor atlases are device textures (`DeviceTarget`). No raylib draw fallback is left: outside a camera or atlas on the device, nothing draws.
+  - The GL device owns the context's state: no hand-offs or declared raylib state. It forgets its cache at each frame start and after a raylib load (`InvalidateState`). The window starts and presents frames (`IWindowSurface.BeginFrame`/`Present`); the window clear is the frame's first device pass.
+  - CPU importers (`IAssetImporters`, from `ClientBackend.CreateImporters`): images, fonts and the built-in font (copied when the window opens), glTF/OBJ models (meshes copied out and uploaded by the client; textures adopted by the GL device), animations, primitive meshes. Picking is a C# port of raylib's ray-mesh test.
+  - A uniform push between frames is kept in the program's block and goes out with its next push in a frame.
+  - The raylib parity self-tests (DrawMesh uniforms, UpdateModelAnimation, the 2D batch, raylib's location table) are retired: they proved the ports during the transition, and the goldens and command-stream snapshots (`tests/Yeti.Client.Tests/Snapshots`) guard them now.

@@ -1,7 +1,6 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Assets;
-using RlFont = Raylib_cs.Font;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -65,22 +64,24 @@ public readonly struct Font : IEquatable<Font>, IAssetHandle<Font>
 }
 
 /// <summary>A font asset: glyphs and atlas image rasterized on a worker, then the atlas texture once finished.</summary>
-internal sealed unsafe class FontAsset
+internal sealed class FontAsset
 {
     public int BaseSize;
     public TextureFilter Filter;
-    public GlyphInfo* Glyphs;
-    public Rectangle* Recs;
-    public int GlyphCount;
-    public Image Atlas;
-    public RlFont Native;
+
+    /// <summary>What the importer rasterized (the atlas until it is uploaded).</summary>
+    public FontData? Data;
+    public GpuTexture Texture;
+
+    /// <summary>The glyphs as text is laid out and drawn with (M19 S6), once the atlas is on the device.</summary>
+    public FontGlyphs? Glyphs;
 }
 
 /// <summary>
 /// Rasterizes TTF/OTF fonts on a worker and uploads the atlas on the main thread. The path may end in a query naming
 /// the pixel size, the glyphs and the filter (see <see cref="FontKey"/>); the defaults are 32 px, ASCII, bilinear.
 /// </summary>
-internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
+internal sealed class FontLoader(Window window, IAssetImporters importers) : IAssetLoader<FontAsset>
 {
     public const int DefaultSize = FontOptions.DefaultSize;
     private const int Padding = 4; // raylib's FONT_TTF_DEFAULT_CHARS_PADDING
@@ -108,63 +109,31 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
         var full = context.Dependency(file); // the real file, so editing it hot-reloads every size
         var bytes = context.ReadAllBytes(full);
         var codepoints = FontKey.Codepoints(key.Glyphs);
-
-        var asset = new FontAsset { BaseSize = key.Size, Filter = key.Filter };
-        int count;
-        fixed (byte* data = bytes)
-        fixed (int* cps = codepoints)
-            asset.Glyphs = Raylib.LoadFontData(data, bytes.Length, key.Size, cps, codepoints.Length, FontType.Default, &count);
-        asset.GlyphCount = count;
-        if (asset.Glyphs == null || count == 0)
-            throw new InvalidDataException($"Could not load font '{full}'.");
-        Rectangle* recs = null;
-        asset.Atlas = Raylib.GenImageFontAtlas(asset.Glyphs, &recs, count, key.Size, Padding, 0);
-        asset.Recs = recs;
-        if (asset.Atlas.Data == null)
-        {
-            Unload(asset);
-            throw new InvalidDataException($"Could not build the glyph atlas for '{full}' ({count} glyphs at {key.Size} px).");
-        }
-        return asset;
+        // The importer's atlas is RGBA8 (255, 255, 255, coverage): the texels raylib's grey+alpha atlas sampled through
+        // its swizzle (the device has none, SDL3).
+        var data = importers.RasterizeFont(bytes, key.Size, codepoints, Padding)
+            ?? throw new InvalidDataException($"Could not load font '{full}'.");
+        return new FontAsset { BaseSize = key.Size, Filter = key.Filter, Data = data };
     }
 
     public bool FinishOnMainThread(FontAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Fonts need the window: load them in app.OnStartup or in a system, not while building the app.");
-        var texture = Raylib.LoadTextureFromImage(asset.Atlas);
-        Raylib.UnloadImage(asset.Atlas);
-        asset.Atlas = default;
-        if (texture.Id == 0) throw new InvalidDataException($"Could not upload the font atlas for '{context.Path}'.");
-        Textures.ApplyFilter(texture, asset.Filter);
-        asset.Native = new RlFont
-        {
-            BaseSize = asset.BaseSize,
-            GlyphCount = asset.GlyphCount,
-            GlyphPadding = Padding,
-            Texture = texture,
-            Recs = asset.Recs,
-            Glyphs = asset.Glyphs,
-        };
+        var data = asset.Data ?? throw new InvalidOperationException($"'{context.Path}' has no rasterized glyphs.");
+        asset.Texture = GpuInterop.CreateTexture(data.Atlas, GpuInterop.WithFilter(new SamplerDesc(), asset.Filter, 1), context.Path);
+        asset.Glyphs = TextRenderer.FromData(data, new TextureView(asset.Texture, data.Atlas.Width, data.Atlas.Height));
+        asset.Data = null; // the atlas is on the device; the glyphs live in Glyphs
         return true;
     }
 
     public void Unload(FontAsset asset)
     {
-        if (asset.Native.Texture.Id != 0)
-        {
-            Raylib.UnloadFont(asset.Native); // frees the texture, glyph images, glyphs and recs
-        }
-        else
-        {
-            if (asset.Atlas.Data != null) Raylib.UnloadImage(asset.Atlas);
-            if (asset.Glyphs != null) Raylib.UnloadFontData(asset.Glyphs, asset.GlyphCount);
-            if (asset.Recs != null) Raylib.MemFree(asset.Recs);
-        }
-        asset.Native = default;
-        asset.Atlas = default;
+        // The atlas texture is destroyed after the frame, so text queued with it this frame still draws.
+        GpuInterop.Destroy(asset.Texture);
+        asset.Texture = default;
         asset.Glyphs = null;
-        asset.Recs = null;
+        asset.Data = null;
     }
 }
 
@@ -182,12 +151,14 @@ public sealed class Fonts
 {
     private readonly Window _window;
     private readonly AssetServer _assets;
+    private FontGlyphs? _default;
+    private GpuTexture _defaultTexture;
 
     internal Fonts(Window window, AssetServer assets)
     {
         _window = window;
         _assets = assets;
-        assets.Register(new FontLoader(window));
+        assets.Register(new FontLoader(window, GpuInterop.Importers));
     }
 
     /// <summary>The built-in default font (a small pixel font). Same as <c>default(Font)</c>.</summary>
@@ -270,12 +241,26 @@ public sealed class Fonts
     public Vector2 Measure(Font font, string text, float size)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Raylib.MeasureTextEx(Native(font), text, size, Spacing(font, size));
+        return TextRenderer.Measure(Glyphs(font), text, size, Spacing(font, size));
     }
 
-    /// <summary>The backend font: the default font for id 0 and for fonts that aren't loaded.</summary>
-    internal RlFont Native(Font font) =>
-        font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) ? asset.Native : Raylib.GetFontDefault();
+    /// <summary>The font's glyphs: the default font's for id 0 and for fonts that aren't loaded.</summary>
+    internal FontGlyphs Glyphs(Font font) =>
+        font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) && asset.Glyphs != null ? asset.Glyphs : DefaultGlyphs();
+
+    /// <summary>
+    /// The built-in default font: the backend's (raylib's small pixel font, copied when the window opened), its atlas
+    /// on the device (<see cref="GpuInterop.DefaultFontTexture"/>); empty without a device or a default font.
+    /// </summary>
+    internal FontGlyphs DefaultGlyphs()
+    {
+        var texture = GpuInterop.DefaultFontTexture;
+        if (texture.IsNull || GpuInterop.Importers.DefaultFont is not { } font) return FontGlyphs.Empty;
+        if (_default != null && _defaultTexture == texture) return _default;
+        _default = TextRenderer.FromData(font.Font, new TextureView(texture, font.Font.Atlas.Width, font.Font.Atlas.Height));
+        _defaultTexture = texture;
+        return _default;
+    }
 
     /// <summary>Letter spacing: what raylib's <c>DrawText</c> uses for the default font, none for loaded fonts.</summary>
     internal static float Spacing(Font font, float size) =>

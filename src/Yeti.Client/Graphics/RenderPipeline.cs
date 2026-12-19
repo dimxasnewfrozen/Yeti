@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using Raylib_cs;
 using Yeti.Client;
 
 namespace Yeti.Graphics;
@@ -156,9 +155,10 @@ internal abstract class RenderableKind<TPayload> : RenderableKind
 /// </remarks>
 internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<RenderableKind> kinds, Renderer3D? renderer3D,
     Window window, WindowConfig config, RenderTargets targets, PostProcessor post, RenderPipeline pipeline,
-    RenderProfiler? profiling = null) : GameSystem
+    RenderProfiler? profiling = null, Batch2D? batch2D = null) : GameSystem
 {
     private readonly RenderQueue _queue = new();
+    private readonly Batch2D _batch = batch2D ?? new Batch2D();
     private RenderItem[] _visible = new RenderItem[256];
     private CameraView[] _views = new CameraView[4];
     private RenderableKind[] _kinds = [];
@@ -230,30 +230,28 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                     gathered3D = true;
                 }
                 profiling?.Begin(RenderPassTiming.Shadows);
-                renderer3D.RenderShadows(view); // its own framebuffer: before any surface is bound
+                renderer3D.RenderShadows(view); // its own atlas passes: before the camera's
                 profiling?.End(RenderPassTiming.Shadows);
             }
 
-            // The output: the window, or the camera's target (cleared on its first use this frame).
+            // The output: the window, or the camera's target, cleared on its first use this frame by the first pass
+            // drawn on it (M19 S8: a load operation, not a pass of its own).
             RenderSurface output;
-            RenderTexture2D target = default;
+            Color? firstClear = null;
             if (view.HasTarget)
             {
-                if (!targets.TryGet(view.TargetId, out target)) continue;
-                int w = target.Texture.Width, h = target.Texture.Height;
-                output = RenderSurface.Target(w, h, w, h);
+                if (!targets.TryGet(view.TargetId, out var target)) continue;
+                output = RenderSurface.Target(target, target.Width, target.Height);
                 if (Array.IndexOf(_clearedTargets, view.TargetId, 0, cleared) < 0)
                 {
                     if (cleared == _clearedTargets.Length) Array.Resize(ref _clearedTargets, cleared * 2);
                     _clearedTargets[cleared++] = view.TargetId;
-                    output.Begin(target);
-                    Raylib.ClearBackground((view.ClearColor ?? background).ToRaylib());
-                    RenderSurface.End();
+                    firstClear = view.ClearColor ?? background;
                 }
             }
             else
             {
-                output = RenderSurface.Window(window.Width, window.Height);
+                output = RenderSurface.Window(window);
             }
 
             var settings = default(PostProcess);
@@ -267,24 +265,17 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             }
             if (processed && post.Begin(output, view.ClearColor ?? background, out var scene))
             {
-                DrawAny(view, scene);
-                ScreenStage(RenderStage.BeforePostProcess, view, scene);
+                DrawAny(view, scene); // its first pass clears the scene buffer
+                ScreenStage(RenderStage.BeforePostProcess, view, scene.WithClear(null));
                 profiling?.Begin(RenderPassTiming.Post);
-                post.End(settings, output, target, view);
+                post.End(settings, output.WithClear(firstClear), view);
                 profiling?.End(RenderPassTiming.Post);
-                if (pipeline.HasPasses(RenderStage.AfterPostProcess))
-                {
-                    if (output.Offscreen) output.Begin(target);
-                    ScreenStage(RenderStage.AfterPostProcess, view, output);
-                    if (output.Offscreen) RenderSurface.End();
-                }
+                if (pipeline.HasPasses(RenderStage.AfterPostProcess)) ScreenStage(RenderStage.AfterPostProcess, view, output);
                 continue;
             }
-            if (output.Offscreen) output.Begin(target);
-            DrawAny(view, output);
+            DrawAny(view, output.WithClear(firstClear));
             ScreenStage(RenderStage.BeforePostProcess, view, output);
             ScreenStage(RenderStage.AfterPostProcess, view, output);
-            if (output.Offscreen) RenderSurface.End();
         }
     }
 
@@ -300,8 +291,9 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
     private void ScreenStage(RenderStage stage, in CameraView view, in RenderSurface surface)
     {
         if (!pipeline.HasPasses(stage)) return;
-        Rlgl.DrawRenderBatchActive();
-        if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        // One 2D section on the surface (M19 S6: Batch2D on the device), clipped to the camera's viewport.
+        _batch.Begin(Batch2D.ForSurface(surface));
+        if (!view.FullWindow) _batch.SetScissor(surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
         var pass = pipeline.Pass;
         pass.BeginScreen(view, surface, stage);
         try
@@ -311,17 +303,18 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         finally
         {
             pass.End();
-            Rlgl.DrawRenderBatchActive();
-            if (!view.FullWindow) RenderSurface.EndScissor();
+            _batch.End();
         }
     }
 
     private void DrawView(in CameraView view, in RenderSurface surface)
     {
-        if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        // The camera's 2D section (M19 S6): raylib's BeginScissorMode, clear rectangle and BeginMode2D, on Batch2D.
+        _batch.Begin(Batch2D.ForSurface(surface));
+        if (!view.FullWindow) _batch.SetScissor(surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
         if (view.ClearColor is { } clear)
-            Raylib.DrawRectangle(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight, clear.ToRaylib());
-        if (!view.IsScreen) Raylib.BeginMode2D(view.ToRaylib());
+            Shapes2D.Rectangle(_batch, view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight, clear);
+        if (!view.IsScreen) _batch.SetModelview(RlMath.CameraMatrix2D(view.Offset, view.Target, view.Rotation * (180f / MathF.PI), view.Zoom));
 
         view.WorldBounds(out var min, out var max);
         var pass = pipeline.Pass;
@@ -332,10 +325,9 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         }
         finally
         {
-            // A throwing custom renderable mustn't leave the pass active or 2D mode open for the next camera.
+            // A throwing custom renderable mustn't leave the pass active or the section open for the next camera.
             pass.End();
-            if (!view.IsScreen) Raylib.EndMode2D();
-            if (!view.FullWindow) RenderSurface.EndScissor();
+            _batch.End();
         }
     }
 
@@ -375,10 +367,19 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
 }
 
 /// <summary>Replays <see cref="Draw.Screen"/> in <see cref="Phase.RenderUI"/>, unless <see cref="Draw.SuppressScreen"/> is set.</summary>
-internal sealed class ScreenDrawSystem(Draw draw) : GameSystem
+internal sealed class ScreenDrawSystem(Draw draw, Batch2D batch, Window window) : GameSystem
 {
     protected override void OnUpdate()
     {
-        if (!draw.SuppressScreen) draw.Screen.Execute();
+        if (draw.SuppressScreen || draw.Screen.Count == 0) return;
+        batch.Begin(Batch2D.ForSurface(RenderSurface.Window(window)));
+        try
+        {
+            draw.Screen.Execute();
+        }
+        finally
+        {
+            batch.End();
+        }
     }
 }

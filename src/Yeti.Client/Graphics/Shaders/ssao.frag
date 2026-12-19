@@ -1,4 +1,5 @@
 #version 330
+#include "yeti_platform.glsl"
 
 // Yeti SSAO: screen-space ambient occlusion from the scene depth. Positions are rebuilt from depth, the normal from the
 // depth's slope (the smaller of the two one-sided differences, so edges don't smear), and a kernel of hemisphere
@@ -58,7 +59,7 @@ void main()
         if (i >= sampleCount) break;
         vec3 s = p + tbn * kernel[i] * radius;
         vec4 c = projection * vec4(s, 1.0);
-        vec2 suv = (c.xy / c.w * 0.5 + 0.5) * viewRect.zw + viewRect.xy;
+        vec2 suv = yetiNdcToUv(c.xy / c.w) * viewRect.zw + viewRect.xy;
         if (any(lessThan(suv, lo)) || any(greaterThan(suv, hi))) continue;
         float sceneZ = viewPosAt(suv).z;
         float range = smoothstep(0.0, 1.0, radius / max(abs(p.z - sceneZ), 1e-4));

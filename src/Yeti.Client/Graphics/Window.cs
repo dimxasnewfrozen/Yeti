@@ -1,6 +1,6 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -16,16 +16,21 @@ public sealed class Window
 {
     private string _title;
     private bool _open;
+    private bool _gpu;
+    private IWindowSurface? _surface;
 
-    /// <summary>Whether the native window (and so the GPU context) exists.</summary>
-    internal bool IsOpen => _open;
+    /// <summary>
+    /// Whether the native window and its GPU context exist, so GPU resources can load. False before the window opens,
+    /// after it closes, and on a backend without a GPU (the null backend for tests).
+    /// </summary>
+    internal bool IsOpen => _open && _gpu;
     private string? _pendingScreenshot;
 
     internal Window(string title, int width, int height)
     {
         _title = title;
-        Width = width;
-        Height = height;
+        Width = RenderWidth = width;
+        Height = RenderHeight = height;
     }
 
     /// <summary>Drawable width in pixels.</summary>
@@ -33,6 +38,12 @@ public sealed class Window
 
     /// <summary>Drawable height in pixels.</summary>
     public int Height { get; private set; }
+
+    /// <summary>The framebuffer's size in pixels (larger than <see cref="Width"/> on high-DPI displays), for the device's frame.</summary>
+    internal int RenderWidth { get; private set; }
+
+    /// <summary>The framebuffer's height in pixels.</summary>
+    internal int RenderHeight { get; private set; }
 
     /// <summary><see cref="Width"/> and <see cref="Height"/> as a vector.</summary>
     public Vector2 Size => new(Width, Height);
@@ -45,7 +56,7 @@ public sealed class Window
         {
             ArgumentNullException.ThrowIfNull(value);
             _title = value;
-            if (_open) Raylib.SetWindowTitle(value);
+            if (_open) _surface!.SetTitle(value);
         }
     }
 
@@ -88,19 +99,11 @@ public sealed class Window
     // Setters record the wish; ApplyPending applies it at the start of the next frame (and once when the window opens).
 
     private bool _fullscreen;
-    private bool _scaleWithDpi;
-    private bool _startMaximized;
     private FullscreenMode _fullscreenMode;
     private bool _vsync = true;
     private int _targetFps;
     private int? _pendingMonitor;
     private (int W, int H)? _pendingSize;
-    private (int W, int H) _windowedSize;
-    private FullscreenMode? _appliedFullscreen; // null = windowed
-    private bool _appliedVSync;
-    private int _appliedFps = -1;
-    private int _capMonitor = -1;   // monitor whose refresh rate is the VSync fallback cap
-    private int _capRefresh;
     private int _monitorIndex;
     private long _frame;
     private long _monitorsFrame = -1;
@@ -112,12 +115,8 @@ public sealed class Window
         _fullscreen = config.Fullscreen;
         _fullscreenMode = config.FullscreenMode;
         _vsync = config.VSync;
-        _appliedVSync = config.VSync; // set as a window hint before the window is created
         _targetFps = config.TargetFps;
         _pendingMonitor = config.Monitor;
-        _windowedSize = (config.Width, config.Height);
-        _scaleWithDpi = config.ScaleWithDpi;
-        _startMaximized = config.Maximized;
     }
 
     /// <summary>
@@ -191,7 +190,7 @@ public sealed class Window
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
-            if (_open && value >= Raylib.GetMonitorCount()) throw new ArgumentOutOfRangeException(nameof(value), value, "There is no monitor with that index.");
+            if (_open && value >= _surface!.MonitorCount) throw new ArgumentOutOfRangeException(nameof(value), value, "There is no monitor with that index.");
             _pendingMonitor = value;
         }
     }
@@ -207,126 +206,66 @@ public sealed class Window
             if (!_open || _monitorsFrame == _frame) return _monitors;
             _monitorsFrame = _frame;
             _monitors.Clear();
-            var count = Raylib.GetMonitorCount();
+            var count = _surface!.MonitorCount;
             for (var i = 0; i < count; i++)
-                _monitors.Add(new MonitorInfo(i, MonitorName(i), Raylib.GetMonitorWidth(i), Raylib.GetMonitorHeight(i), Raylib.GetMonitorRefreshRate(i)));
+            {
+                var m = _surface.GetMonitor(i);
+                _monitors.Add(new MonitorInfo(i, m.Name, m.Width, m.Height, m.RefreshRate));
+            }
             return _monitors;
         }
     }
 
-    private static unsafe string MonitorName(int index) =>
-        System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)Raylib.GetMonitorName(index)) ?? "";
-
-    /// <summary>Applies requested settings. Called by the runner at the start of each frame, before <see cref="Refresh"/>.</summary>
+    /// <summary>
+    /// Hands the requested settings to the backend, which changes only what differs from what it applied before. Called
+    /// by the runner at the start of each frame, before <see cref="Refresh"/>.
+    /// </summary>
     internal void ApplyPending()
     {
         if (!_open) return;
-        var wantMode = _fullscreen ? _fullscreenMode : (FullscreenMode?)null;
         var monitor = _pendingMonitor;
         _pendingMonitor = null;
-        if (monitor is { } m && (m >= Raylib.GetMonitorCount() || m == Raylib.GetCurrentMonitor())) monitor = null;
-
-        // Leave fullscreen first if it must end or change (mode or monitor).
-        if (_appliedFullscreen is { } current && (wantMode != current || monitor != null))
-        {
-            if (current == FullscreenMode.Borderless) Raylib.ToggleBorderlessWindowed();
-            else Raylib.ToggleFullscreen();
-            _appliedFullscreen = null;
-            Raylib.SetWindowSize(_windowedSize.W, _windowedSize.H);
-        }
-        if (monitor is { } target) Raylib.SetWindowMonitor(target);
-        if (_pendingSize is { } size)
-        {
-            _pendingSize = null;
-            _windowedSize = size;
-            if (_appliedFullscreen == null) Raylib.SetWindowSize(size.W, size.H);
-        }
-        if (wantMode is { } mode && _appliedFullscreen == null)
-        {
-            _windowedSize = (Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
-            if (mode == FullscreenMode.Borderless) Raylib.ToggleBorderlessWindowed();
-            else
-            {
-                var on = Raylib.GetCurrentMonitor();
-                Raylib.SetWindowSize(Raylib.GetMonitorWidth(on), Raylib.GetMonitorHeight(on));
-                Raylib.ToggleFullscreen();
-            }
-            _appliedFullscreen = mode;
-        }
-        if (_vsync != _appliedVSync)
-        {
-            if (_vsync) Raylib.SetWindowState(ConfigFlags.VSyncHint);
-            else Raylib.ClearWindowState(ConfigFlags.VSyncHint);
-            _appliedVSync = _vsync;
-        }
-        var fps = _targetFps;
-        if (fps == 0 && _vsync) fps = MonitorRefreshCap();
-        if (fps != _appliedFps)
-        {
-            Raylib.SetTargetFPS(fps);
-            _appliedFps = fps;
-        }
-    }
-
-    /// <summary>The current monitor's refresh rate (60 when the system reports 0), re-read only when the monitor changes.</summary>
-    private int MonitorRefreshCap()
-    {
-        var monitor = Raylib.GetCurrentMonitor();
-        if (monitor != _capMonitor)
-        {
-            _capMonitor = monitor;
-            var hz = Raylib.GetMonitorRefreshRate(monitor);
-            _capRefresh = hz > 0 ? hz : 60;
-        }
-        return _capRefresh;
+        var size = _pendingSize;
+        _pendingSize = null;
+        var mode = !_fullscreen ? WindowMode.Windowed
+            : _fullscreenMode == FullscreenMode.Exclusive ? WindowMode.Exclusive : WindowMode.Borderless;
+        _surface!.Apply(new WindowRequest(mode, monitor, size, _vsync, _targetFps));
     }
 
     /// <summary>
-    /// Called by the runner once the native window exists (created hidden): moves it to the configured monitor, sizes it
-    /// for the display scale, shows it, then applies fullscreen and the frame cap.
+    /// Called by the runner once the native window exists (created hidden): the backend moves it to the configured
+    /// monitor, sizes it for the display scale and shows it; then fullscreen and the frame cap are applied.
+    /// <paramref name="gpu"/> says whether the backend gave it a GPU context (<see cref="IsOpen"/>).
     /// </summary>
-    internal void Opened()
+    internal void Opened(IWindowSurface surface, bool gpu)
     {
+        _surface = surface;
+        _gpu = gpu;
         _open = true;
-        if (_pendingMonitor is { } m && m < Raylib.GetMonitorCount() && m != Raylib.GetCurrentMonitor()) Raylib.SetWindowMonitor(m);
+        ContentScale = surface.Show(_pendingMonitor);
         _pendingMonitor = null;
-        ContentScale = DisplayScale.Read();
-        if (_scaleWithDpi && MathF.Abs(ContentScale - 1f) > 0.01f) SizeForScale();
-        _windowedSize = (Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
-        Raylib.ClearWindowState(ConfigFlags.HiddenWindow);
-        if (_startMaximized) Raylib.MaximizeWindow();
         ApplyPending();
         Refresh();
-    }
-
-    /// <summary>Multiplies the window's logical size by <see cref="ContentScale"/>, clamped to the work area, and centres it there.</summary>
-    private void SizeForScale()
-    {
-        var (x, y, w, h) = DisplayScale.WorkArea();
-        // Leave room for the title bar and borders, which aren't part of the drawable size.
-        var frame = (int)MathF.Ceiling(32 * ContentScale);
-        var width = Math.Clamp((int)MathF.Round(_windowedSize.W * ContentScale), 1, Math.Max(1, w - frame / 2));
-        var height = Math.Clamp((int)MathF.Round(_windowedSize.H * ContentScale), 1, Math.Max(1, h - frame));
-        Raylib.SetWindowSize(width, height);
-        Raylib.SetWindowPosition(x + (w - width) / 2, y + Math.Max(frame, (h - height + frame) / 2));
     }
 
     /// <summary>Called by the runner before closing the native window.</summary>
     internal void Closed() => _open = false;
 
-    /// <summary>Samples size and focus. Called by the runner at the start of each frame.</summary>
+    /// <summary>Samples size, focus, content scale and monitor. Called by the runner at the start of each frame.</summary>
     internal void Refresh()
     {
-        Width = Raylib.GetScreenWidth();
-        Height = Raylib.GetScreenHeight();
-        IsFocused = Raylib.IsWindowFocused();
-        var scale = DisplayScale.Read();
-        if (MathF.Abs(scale - ContentScale) > 0.001f)
+        var sample = _surface!.Sample();
+        Width = sample.Width;
+        Height = sample.Height;
+        RenderWidth = sample.RenderWidth > 0 ? sample.RenderWidth : sample.Width;
+        RenderHeight = sample.RenderHeight > 0 ? sample.RenderHeight : sample.Height;
+        IsFocused = sample.Focused;
+        if (MathF.Abs(sample.ContentScale - ContentScale) > 0.001f)
         {
-            ContentScale = scale;
+            ContentScale = sample.ContentScale;
             ContentScaleVersion++;
         }
-        _monitorIndex = Raylib.GetCurrentMonitor();
+        _monitorIndex = sample.Monitor;
         _frame++;
     }
 

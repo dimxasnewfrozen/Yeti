@@ -5,9 +5,11 @@
 //     vec3 yetiFacingNormal(vec3 n)                       flips n on back faces (handles off-screen passes)
 //     vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)  ambient + every light (with shadows) + specular
 //     vec3 yetiFog(vec3 color, vec3 position)
+// It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv).
 // Don't redeclare these uniforms in a shader that includes it.
 #ifndef YETI_LIGHTING_GLSL
 #define YETI_LIGHTING_GLSL
+#include "yeti_platform.glsl"
 
 #ifndef MAX_DIRECTIONAL
 #define MAX_DIRECTIONAL 4
@@ -96,12 +98,11 @@ const float YETI_SHININESS = 32.0;
 const vec3 YETI_FACE_DIR[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
 const vec3 YETI_FACE_UP[6] = vec3[6](vec3(0, 1, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(0, 0, 1), vec3(0, 1, 0), vec3(0, 1, 0));
 
-uniform int flipFacing;          // off-screen passes flip Y, which swaps which side GL calls front-facing
-
+// flipFacing (yeti_platform.glsl): off-screen passes flip Y, which swaps which side GL calls front-facing.
 vec3 yetiFacingNormal(vec3 n)
 {
     n = normalize(n);
-    return gl_FrontFacing == (flipFacing != 0) ? -n : n;
+    return yetiFrontFacing() ? n : -n;
 }
 
 void yetiAddLight(vec3 n, vec3 v, vec3 l, vec3 radiance, inout vec3 diffuse, inout vec3 specular)
@@ -124,7 +125,8 @@ float yetiCascade(int k, vec3 position, vec3 n, float ndl)
     vec4 b = cascadeBias[k];
     vec3 p = position + n * b.y * (1.0 - ndl * 0.5);
     vec4 ls = cascadeVP[k] * vec4(p, 1.0);
-    vec3 c = ls.xyz / ls.w * 0.5 + 0.5;
+    vec3 c = ls.xyz / ls.w;
+    c = vec3(yetiNdcToUv(c.xy), c.z * 0.5 + 0.5);
     if (c.z >= 1.0 || c.x <= 0.0 || c.y <= 0.0 || c.x >= 1.0 || c.y >= 1.0) return 1.0;
     float current = c.z - b.x * yetiSlope(ndl);
     vec4 r = cascadeRect[k];
@@ -222,7 +224,7 @@ float yetiSpotShadow(int i, vec3 position, vec3 n, vec3 l)
     vec2 ndc = c.xy / c.w;
     if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0) return 1.0;
     float current = c.w - localShadowBias.x * texel * yetiSlope(ndl);
-    return yetiLocalPcf(ndc * 0.5 + 0.5, int(prm.w + 0.5), current, prm.x, prm.y);
+    return yetiLocalPcf(yetiNdcToUv(ndc), int(prm.w + 0.5), current, prm.x, prm.y);
 }
 
 float yetiPointShadow(int i, vec3 position, vec3 n, vec3 l, vec3 lightPosition)
@@ -243,7 +245,7 @@ float yetiPointShadow(int i, vec3 position, vec3 n, vec3 l, vec3 lightPosition)
     vec3 yAxis = cross(zAxis, xAxis);
     vec2 ndc = vec2(dot(d, xAxis), dot(d, yAxis)) * pointShadowScale / along;
     float current = along - localShadowBias.x * texel * yetiSlope(ndl);
-    return yetiLocalPcf(clamp(ndc * 0.5 + 0.5, 0.0, 1.0), int(prm.w + 0.5) + face, current, prm.x, prm.y);
+    return yetiLocalPcf(clamp(yetiNdcToUv(ndc), 0.0, 1.0), int(prm.w + 0.5) + face, current, prm.x, prm.y);
 }
 
 // Ambient + every light (directional, point, spot, with their shadows) on a surface of the given albedo.

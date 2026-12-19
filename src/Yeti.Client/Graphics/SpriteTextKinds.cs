@@ -1,9 +1,5 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Transforms;
-using RlColor = Raylib_cs.Color;
-using RlFont = Raylib_cs.Font;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -90,21 +86,23 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
 {
     internal struct Item
     {
-        public RlTexture Texture;
-        public Rectangle Source;
-        public Rectangle Dest;
+        public TextureView Texture;
+        public Rect Source;
+        public Rect Dest;
         public Vector2 Origin;
         public float RotationDegrees;
-        public RlColor Tint;
+        public Color Tint;
     }
 
     private Textures _textures = null!;
+    private Batch2D _batch = null!;
     private Query<RenderMatrix, Sprite> _plain = null!;
     private Query<RenderMatrix, Sprite, DrawOrder> _ordered = null!;
 
     public override void Attach(App app)
     {
         _textures = app.Resources.Get<Textures>();
+        _batch = app.Resources.Get<Batch2D>();
         _plain = app.World.Query<RenderMatrix, Sprite>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, Sprite, DrawOrder>();
     }
@@ -131,7 +129,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
     {
         if (sprite.Tint.A == 0) return;
         var texture = _textures.Resolve(sprite.Texture.Id);
-        if (texture.Id == 0) return;
+        if (!texture.IsValid) return;
 
         var src = sprite.Source.IsEmpty ? new Rect(0, 0, texture.Width, texture.Height) : sprite.Source;
         var local = sprite.Size.X > 0 && sprite.Size.Y > 0 ? sprite.Size : src.Size;
@@ -142,14 +140,15 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
         var payload = AddPayload(new Item
         {
             Texture = texture,
-            // A negative source size mirrors the image in raylib.
-            Source = new Rectangle(src.X, src.Y, sprite.FlipX ? -src.Width : src.Width, sprite.FlipY ? -src.Height : src.Height),
-            Dest = new Rectangle(m.M41, m.M42, size.X, size.Y),
+            // A negative source size mirrors the image (DrawTexturePro).
+            Source = new Rect(src.X, src.Y, sprite.FlipX ? -src.Width : src.Width, sprite.FlipY ? -src.Height : src.Height),
+            Dest = new Rect(m.M41, m.M42, size.X, size.Y),
             Origin = sprite.Pivot * size,
             RotationDegrees = RenderMath.RotationDegrees(m),
-            Tint = sprite.Tint.ToRaylib(),
+            Tint = sprite.Tint,
         });
-        queue.Add(Id, payload, order, texture.Id, min, max); // batch by GPU texture (the missing texture batches too)
+        // Batch by GPU texture (the missing texture batches too): its slot, in creation order like GL's texture names.
+        queue.Add(Id, payload, order, (uint)Backend.GpuHandle.Index(texture.Handle.Value), min, max);
     }
 
     public override void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context)
@@ -157,7 +156,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
         foreach (ref readonly var item in run)
         {
             ref readonly var s = ref Payload(item.Payload);
-            Raylib.DrawTexturePro(s.Texture, s.Source, s.Dest, s.Origin, s.RotationDegrees, s.Tint);
+            Shapes2D.TexturePro(_batch, s.Texture, s.Source, s.Dest, s.Origin, s.RotationDegrees, s.Tint);
         }
     }
 }
@@ -167,14 +166,14 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
 {
     internal struct Item
     {
-        public RlFont Font;
+        public FontGlyphs Font;
         public string Text;
         public Vector2 Position;
         public Vector2 Origin;
         public float RotationDegrees;
         public float Size;
         public float Spacing;
-        public RlColor Color;
+        public Color Color;
         public bool Markup;
         public Font Handle;
         public Color BaseColor;
@@ -183,13 +182,15 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
 
     private Fonts _fonts = null!;
     private RichText _rich = null!;
+    private Batch2D _batch = null!;
     private Query<RenderMatrix, Text2D> _plain = null!;
     private Query<RenderMatrix, Text2D, DrawOrder> _ordered = null!;
 
     public override void Attach(App app)
     {
         _fonts = app.Resources.Get<Fonts>();
-        _rich = app.Resources.TryGet<RichText>(out var rich) ? rich : new RichText(_fonts, app.Resources.Get<Textures>());
+        _batch = app.Resources.Get<Batch2D>();
+        _rich = app.Resources.TryGet<RichText>(out var rich) ? rich : new RichText(_fonts, app.Resources.Get<Textures>(), _batch);
         _plain = app.World.Query<RenderMatrix, Text2D>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, Text2D, DrawOrder>();
     }
@@ -217,12 +218,12 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
         if (text.Color.A == 0 || string.IsNullOrEmpty(text.Text) || !(text.Size > 0)) return;
         var size = text.Size * RenderMath.Scale(m).Y;
         if (!(size > 0)) return;
-        var font = _fonts.Native(text.Font);
+        var font = _fonts.Glyphs(text.Font);
         var spacing = Fonts.Spacing(text.Font, size);
         var scale = size / text.Size;
         var extent = text.Markup
             ? RichLayout.Measure(_rich, _rich.Metrics(), text.Text, text.Font, size, scale, float.PositiveInfinity)
-            : Raylib.MeasureTextEx(font, text.Text, size, spacing);
+            : TextRenderer.Measure(font, text.Text, size, spacing);
         RenderMath.Bounds(m, extent / scale, text.Pivot, out var min, out var max);
 
         var payload = AddPayload(new Item
@@ -234,7 +235,7 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
             RotationDegrees = RenderMath.RotationDegrees(m),
             Size = size,
             Spacing = spacing,
-            Color = text.Color.ToRaylib(),
+            Color = text.Color,
             Markup = text.Markup,
             Handle = text.Font,
             BaseColor = text.Color,
@@ -250,14 +251,14 @@ internal sealed class TextKind : RenderableKind<TextKind.Item>
             ref readonly var t = ref Payload(item.Payload);
             if (!t.Markup)
             {
-                Raylib.DrawTextPro(t.Font, t.Text, t.Position, t.Origin, t.RotationDegrees, t.Size, t.Spacing, t.Color);
+                TextRenderer.DrawPro(_batch, t.Font, t.Text, t.Position, t.Origin, t.RotationDegrees, t.Size, t.Spacing, t.Color);
                 continue;
             }
-            Rlgl.PushMatrix(); // as DrawTextPro does: translate, rotate, then draw at -origin
-            Rlgl.Translatef(t.Position.X, t.Position.Y, 0);
-            Rlgl.Rotatef(t.RotationDegrees, 0, 0, 1);
+            _batch.PushMatrix(); // as DrawTextPro does: translate, rotate, then draw at -origin
+            _batch.Translate(t.Position.X, t.Position.Y, 0);
+            _batch.Rotate(t.RotationDegrees, 0, 0, 1);
             _rich.Draw(t.Text, t.Handle, t.Size, t.UnitScale, t.BaseColor, -t.Origin, float.PositiveInfinity, 0, 0f, 1f, null);
-            Rlgl.PopMatrix();
+            _batch.PopMatrix();
         }
     }
 }

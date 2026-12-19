@@ -2,9 +2,6 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
-using Raylib_cs;
-using RlColor = Raylib_cs.Color;
-using RlFont = Raylib_cs.Font;
 
 namespace Yeti.Graphics;
 
@@ -42,6 +39,7 @@ public sealed class RichText
 {
     private readonly Fonts? _fonts;
     private readonly Textures? _textures;
+    private readonly Batch2D? _batch;
     private readonly Dictionary<string, RichTextIcon> _icons = new(StringComparer.Ordinal);
     private readonly Dictionary<string, RichTextIcon>.AlternateLookup<ReadOnlySpan<char>> _iconLookup;
     private readonly Dictionary<string, Color> _colors = new(StringComparer.OrdinalIgnoreCase);
@@ -49,10 +47,11 @@ public sealed class RichText
     private readonly Dictionary<int, (Font Bold, Font Italic, Font BoldItalic)> _variants = [];
     private FontGlyphMetrics? _metrics;
 
-    internal RichText(Fonts? fonts, Textures? textures)
+    internal RichText(Fonts? fonts, Textures? textures, Batch2D? batch = null)
     {
         _fonts = fonts;
         _textures = textures;
+        _batch = batch;
         _iconLookup = _icons.GetAlternateLookup<ReadOnlySpan<char>>();
         _colorLookup = _colors.GetAlternateLookup<ReadOnlySpan<char>>();
         foreach (var p in typeof(Color).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
@@ -222,8 +221,6 @@ public sealed class RichText
 
     // ---------------------------------------------------------------- drawing (main thread, inside a draw pass)
 
-    private const int Quads = 0x0007; // RL_QUADS
-
     /// <summary>Optional receiver of link rectangles while drawing (for UI hit testing).</summary>
     internal interface ILinkSink
     {
@@ -239,6 +236,7 @@ public sealed class RichText
         int align, float blockWidth, float alpha, ILinkSink? links, int visible = int.MaxValue)
     {
         var metrics = Metrics();
+        var b = _batch ?? throw new InvalidOperationException("This RichText can't draw: it has no 2D batch.");
         var left = visible; // glyphs, icons and line breaks still to draw (UiText.MaxVisibleCharacters); the layout is the whole text's
         var r = new RichReader(this, text, color, size, unitScale, true);
         var y = origin.Y;
@@ -269,7 +267,7 @@ public sealed class RichText
                 first = false;
                 var width = RichLayout.Width(this, metrics, in t, font);
                 var top = bottom - style.Size;
-                var c = Fade(style.Color, alpha).ToRaylib();
+                var c = Fade(style.Color, alpha);
 
                 if (style.LinkStart != linkStart || style.LinkLength == 0)
                 {
@@ -283,29 +281,28 @@ public sealed class RichText
                 {
                     if (t.Icon.Texture.IsValid && _textures != null)
                     {
-                        var tex = _textures.Resolve(t.Icon.Texture.Id);
-                        if (tex.Id != 0)
+                        var tex = _textures.View(t.Icon.Texture.Id);
+                        if (tex.IsValid)
                         {
                             var src = t.Icon.Source.IsEmpty ? new Rect(0, 0, tex.Width, tex.Height) : t.Icon.Source;
                             var h = style.Size * (t.Icon.Scale > 0 ? t.Icon.Scale : 1f);
-                            var tint = t.Icon.Tinted ? c : Fade(Color.White, alpha * (style.Color.A / 255f)).ToRaylib();
-                            Raylib.DrawTexturePro(tex, new Rectangle(src.X, src.Y, src.Width, src.Height),
-                                new Rectangle(x, bottom - h, width, h), Vector2.Zero, 0, tint);
+                            var tint = t.Icon.Tinted ? c : Fade(Color.White, alpha * (style.Color.A / 255f));
+                            Shapes2D.TexturePro(b, tex, src, new Rect(x, bottom - h, width, h), Vector2.Zero, 0, tint);
                         }
                     }
                 }
                 else if (t.CodePoint != ' ' && t.CodePoint != '	')
                 {
-                    var native = _fonts!.Native(drawFont);
+                    var glyphs = _fonts!.Glyphs(drawFont);
                     var skew = fauxItalic ? FauxItalicSkew : 0f;
-                    DrawGlyph(native, t.CodePoint, new Vector2(x, top), style.Size, c, skew);
-                    if (fauxBold) DrawGlyph(native, t.CodePoint, new Vector2(x + BoldOffset(style.Size), top), style.Size, c, skew);
+                    DrawGlyph(b, glyphs, t.CodePoint, new Vector2(x, top), style.Size, c, skew);
+                    if (fauxBold) DrawGlyph(b, glyphs, t.CodePoint, new Vector2(x + BoldOffset(style.Size), top), style.Size, c, skew);
                 }
                 if (style.LinkLength > 0 && UnderlineLinks)
                 {
                     var thick = MathF.Max(1f, MathF.Round(style.Size / 16f));
                     var gap = e.PeekLinkContinues(line.End) ? metrics.Spacing(drawFont, style.Size) : 0f;
-                    Raylib.DrawRectangleRec(new Rectangle(x, bottom - thick, width + gap, thick), c);
+                    Shapes2D.RectangleRec(b, new Rect(x, bottom - thick, width + gap, thick), c);
                 }
                 x += width;
             }
@@ -318,18 +315,19 @@ public sealed class RichText
     private static Color Fade(Color c, float alpha) => alpha >= 1f ? c : c.WithAlpha((byte)MathF.Round(c.A * Math.Clamp(alpha, 0f, 1f)));
 
     /// <summary>Draws one glyph with its line box's top-left at <paramref name="position"/>, skewed for faux italic.</summary>
-    internal static unsafe void DrawGlyph(RlFont font, int codePoint, Vector2 position, float size, RlColor color, float skew)
+    internal static void DrawGlyph(Batch2D b, FontGlyphs font, int codePoint, Vector2 position, float size, Color color, float skew)
     {
         if (skew == 0f)
         {
-            Raylib.DrawTextCodepoint(font, codePoint, position, size, color);
+            TextRenderer.DrawCodepoint(b, font, codePoint, position, size, color);
             return;
         }
-        var i = Raylib.GetGlyphIndex(font, codePoint);
+        if (!font.IsValid) return;
+        var i = font.IndexOf(codePoint);
         var scale = size / font.BaseSize;
-        float pad = font.GlyphPadding;
-        var rec = font.Recs[i];
-        var g = font.Glyphs[i];
+        float pad = font.Padding;
+        var rec = font.Rec(i);
+        var g = font.Glyph(i);
         var dx = position.X + (g.OffsetX - pad) * scale;
         var dy = position.Y + (g.OffsetY - pad) * scale;
         var dw = (rec.Width + 2 * pad) * scale;
@@ -344,21 +342,21 @@ public sealed class RichText
         var bottom = position.Y + size;
         var topShift = (bottom - dy) * skew;
         var bottomShift = (bottom - (dy + dh)) * skew;
-        Rlgl.CheckRenderBatchLimit(4);
-        Rlgl.SetTexture(font.Texture.Id);
-        Rlgl.Begin(Quads);
-        Rlgl.Color4ub(color.R, color.G, color.B, color.A);
-        Rlgl.Normal3f(0, 0, 1);
-        Rlgl.TexCoord2f(u0, v0);
-        Rlgl.Vertex2f(dx + topShift, dy);
-        Rlgl.TexCoord2f(u0, v1);
-        Rlgl.Vertex2f(dx + bottomShift, dy + dh);
-        Rlgl.TexCoord2f(u1, v1);
-        Rlgl.Vertex2f(dx + dw + bottomShift, dy + dh);
-        Rlgl.TexCoord2f(u1, v0);
-        Rlgl.Vertex2f(dx + dw + topShift, dy);
-        Rlgl.End();
-        Rlgl.SetTexture(0);
+        b.CheckRenderBatchLimit(4);
+        b.SetTexture(font.Texture.Handle);
+        b.BeginPrimitive(Batch2D.Quads);
+        b.SetColor(color);
+        b.Normal(0, 0, 1);
+        b.TexCoord(u0, v0);
+        b.Vertex2(dx + topShift, dy);
+        b.TexCoord(u0, v1);
+        b.Vertex2(dx + bottomShift, dy + dh);
+        b.TexCoord(u1, v1);
+        b.Vertex2(dx + dw + bottomShift, dy + dh);
+        b.TexCoord(u1, v0);
+        b.Vertex2(dx + dw + topShift, dy);
+        b.EndPrimitive();
+        b.SetTexture(default);
     }
 }
 
@@ -376,21 +374,19 @@ internal interface IRichMetrics
 }
 
 /// <summary>Metrics from the loaded fonts, as raylib lays text out.</summary>
-internal sealed unsafe class FontGlyphMetrics(Fonts fonts, RichText rich) : IRichMetrics
+internal sealed class FontGlyphMetrics(Fonts fonts, RichText rich) : IRichMetrics
 {
     private int _fontId = -1;
-    private RlFont _native;
+    private FontGlyphs _glyphs = FontGlyphs.Empty;
 
     public float Advance(Font font, int codePoint, float size)
     {
-        if (font.Id != _fontId)
+        if (font.Id != _fontId || _glyphs.Count == 0)
         {
-            _native = fonts.Native(font);
+            _glyphs = fonts.Glyphs(font);
             _fontId = font.Id;
         }
-        var i = Raylib.GetGlyphIndex(_native, codePoint);
-        var adv = _native.Glyphs[i].AdvanceX;
-        return (adv != 0 ? adv : _native.Recs[i].Width) * (size / _native.BaseSize);
+        return _glyphs.Advance(codePoint, size);
     }
 
     /// <summary>Forgets the cached native font (a font was reloaded or unloaded).</summary>

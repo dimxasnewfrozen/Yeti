@@ -4,10 +4,14 @@
 
 .DESCRIPTION
     Scans every samples/**/*.cs file (bin/ and obj/ excluded) for the namespaces of the libraries Yeti hides:
-    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, rlImGui_cs, BepuPhysics, BepuUtilities, LiteNetLib and DotRecast. A file fails if it
+    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, BepuPhysics, BepuUtilities, LiteNetLib and DotRecast. A file fails if it
       1. has a using directive for one of them (plain, static, alias or global), or
       2. uses a qualified name that starts with one of them (Raylib_cs.Raylib.DrawText, global::Friflo.Engine.ECS.Entity).
     Comments are ignored. Samples may use only Yeti.*, System.Numerics and the BCL.
+
+    Also checks every project in the repo (src, samples, templates, tools and tests) for a Raylib-cs package reference:
+    only the raylib backend (Yeti.Backend.Raylib) and its own parity tests (Yeti.Backend.Raylib.Tests) may have one
+    (D-073, since the M19 cut-over S11). Yeti.Client and Yeti.Editor reach raylib only through the backend's interfaces.
     Exits 0 when clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows and Linux).
 
 .EXAMPLE
@@ -24,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = (Resolve-Path $Root).Path.TrimEnd('\', '/')
 
-$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'rlImGui_cs', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast')
+$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast')
 $ns = '(?:' + (($forbidden | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
 
 # using Raylib_cs;  using static Raylib_cs.Raylib;  using Rl = Raylib_cs.Color;  global using Friflo.Engine.ECS;
@@ -43,6 +47,18 @@ $generated = [regex]("${sep}(?:bin|obj)${sep}")
 $files = @(Get-ChildItem -Path $samples -Recurse -File -Filter '*.cs' | Where-Object { -not $generated.IsMatch($_.FullName) })
 
 $failures = New-Object System.Collections.Generic.List[string]
+
+# Raylib package references: only these projects (by file name), anywhere in the repo.
+$raylibPackages = [regex]'<PackageReference\s+Include\s*=\s*"Raylib-cs"'
+$raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Backend.Raylib.Tests.csproj')
+$projects = @(Get-ChildItem -Path $Root -Recurse -File -Filter '*.csproj' | Where-Object { -not $generated.IsMatch($_.FullName) })
+foreach ($proj in $projects) {
+    if ($raylibAllowed -contains $proj.Name) { continue }
+    if ($raylibPackages.IsMatch([IO.File]::ReadAllText($proj.FullName))) {
+        $failures.Add("$($proj.FullName.Substring($Root.Length).TrimStart('\', '/')): references a raylib package; only the raylib backend may (D-073)")
+    }
+}
+
 foreach ($file in $files) {
     $rel = $file.FullName.Substring($Root.Length).TrimStart('\', '/')
     $inBlockComment = $false
@@ -73,11 +89,11 @@ foreach ($file in $files) {
 
 if ($failures.Count -gt 0) {
     Write-Host ''
-    Write-Host "SDK boundary check FAILED ($($failures.Count) reference(s) to backend libraries in samples):" -ForegroundColor Red
+    Write-Host "SDK boundary check FAILED ($($failures.Count) reference(s) to backend libraries):" -ForegroundColor Red
     foreach ($f in $failures) { Write-Host "  - $f" -ForegroundColor Red }
     Write-Host 'Samples may use only Yeti.*, System.Numerics and the BCL (AGENTS.md rule 2).' -ForegroundColor Red
     exit 1
 }
 
-Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library." -ForegroundColor Green
+Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library; raylib packages only in $($raylibAllowed -join ', ')." -ForegroundColor Green
 exit 0

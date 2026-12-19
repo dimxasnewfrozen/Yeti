@@ -214,7 +214,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         ImGui.SameLine();
         ImGui.SetNextItemWidth(90f * ctx.Gui.UiScale);
         ImGui.SliderFloat("Zoom", ref _zoom, 1f, 6f, "%.1fx");
-        if (tex.Id == 0 || tex.Width == 0)
+        if (tex.Handle.IsNull || tex.Width == 0)
         {
             ImGui.TextDisabled("The tileset image isn't loaded.");
             return;
@@ -237,7 +237,7 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         var origin = ImGui.GetCursorScreenPos();
         var dl = ImGui.GetWindowDrawList();
         dl.AddRectFilled(origin, origin + size, 0xFF303030);
-        dl.AddImage((IntPtr)tex.Id, origin, origin + size);
+        dl.AddImage(ImGuiRenderer.TextureId(tex.Handle), origin, origin + size);
         ImGui.InvisibleButton("tiles", Vector2.Max(size, Vector2.One));
         var hoveredTile = TileAt(set, columns, count, (ImGui.GetIO().MousePos - origin) / zoom);
         if (ImGui.IsItemClicked(ImGuiMouseButton.Left) && hoveredTile >= 0)

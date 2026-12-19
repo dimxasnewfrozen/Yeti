@@ -1,10 +1,8 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Tilemaps;
 using Yeti.Transforms;
-using RlColor = Raylib_cs.Color;
 
 namespace Yeti.Graphics;
 
@@ -29,12 +27,13 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         public int TextureId;
         public TileLayerTransform Transform;
         public Vector2 Cell;
-        public RlColor Tint;
+        public Color Tint;
         public bool Animated;
     }
 
     private App _app = null!;
     private Textures _textures = null!;
+    private Batch2D _batch = null!;
     private DataAssets? _data;
     private readonly Dictionary<string, int> _images = new(StringComparer.Ordinal);
     private readonly Dictionary<int, string> _setImages = new(); // tileset asset id -> the image it drew from
@@ -46,6 +45,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
     {
         _app = app;
         _textures = app.Resources.Get<Textures>();
+        _batch = app.Resources.Get<Batch2D>();
         _plain = app.World.Query<RenderMatrix, TileMap2D>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, TileMap2D, DrawOrder>();
     }
@@ -98,7 +98,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
                 TextureId = textureId,
                 Transform = transform,
                 Cell = cell,
-                Tint = new RlColor((byte)255, (byte)255, (byte)255, alpha),
+                Tint = new Color(255, 255, 255, alpha),
                 Animated = animated,
             });
             var layerOrder = layer.ZIndex == 0 ? order : order with { Order = order.Order + layer.ZIndex };
@@ -158,8 +158,8 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
 
     private void DrawLayer(in Item item, Vector2 viewMin, Vector2 viewMax, long timeMs)
     {
-        var texture = _textures.Resolve(item.TextureId); // per draw, so hot reloads apply
-        if (texture.Id == 0) return;
+        var texture = _textures.View(item.TextureId); // per draw, so hot reloads apply
+        if (!texture.IsValid) return;
         var set = item.Set;
         var grid = item.Grid;
         var cell = item.Cell;
@@ -186,7 +186,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
                 if (animated) tile = Frame(set, tile, timeMs);
                 if (count > 0 && tile >= count) continue;
                 var src = SourceRect(set, tile, columns);
-                TileLayerKind.DrawTile(texture, src, c.FlipH, c.FlipV, c.FlipD, set.TileOffset, item.Transform, item.Tint, x, y, cell);
+                TileLayerKind.DrawTile(_batch, texture, src, c.FlipH, c.FlipV, c.FlipD, set.TileOffset, item.Transform, item.Tint, x, y, cell);
             }
         }
     }
@@ -200,7 +200,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         new(entity.ToWorld(layerOffset + new Vector2(gridOrigin.X, gridOrigin.Y) * cell), entity.Scale, entity.Degrees);
 
     /// <summary>Tile <paramref name="tile"/>'s rectangle in the tileset image of <paramref name="columns"/> columns.</summary>
-    internal static Rectangle SourceRect(TileSet set, int tile, int columns) => new(
+    internal static Rect SourceRect(TileSet set, int tile, int columns) => new(
         set.Margin + tile % columns * (set.TileWidth + set.Spacing),
         set.Margin + tile / columns * (set.TileHeight + set.Spacing),
         set.TileWidth, set.TileHeight);

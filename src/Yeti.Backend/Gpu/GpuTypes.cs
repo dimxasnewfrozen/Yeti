@@ -1,0 +1,287 @@
+namespace Yeti.Backend;
+
+/// <summary>What a buffer is bound as.</summary>
+[Flags]
+internal enum BufferUsage
+{
+    /// <summary>No usage (invalid).</summary>
+    None = 0,
+
+    /// <summary>Vertex streams, per vertex or per instance.</summary>
+    Vertex = 1,
+
+    /// <summary>Indices (<see cref="IndexFormat"/>).</summary>
+    Index = 2,
+
+    /// <summary>Uniform data.</summary>
+    Uniform = 4,
+}
+
+/// <summary>A buffer to create.</summary>
+/// <param name="Size">Bytes.</param>
+/// <param name="Usage">What it is bound as.</param>
+/// <param name="Dynamic">Updated every frame or so (GL: <c>GL_DYNAMIC_DRAW</c>); otherwise written once.</param>
+/// <param name="Name">A debug label.</param>
+internal readonly record struct BufferDesc(int Size, BufferUsage Usage, bool Dynamic = false, string? Name = null);
+
+/// <summary>Index element size.</summary>
+internal enum IndexFormat
+{
+    /// <summary>16-bit indices (raylib's meshes).</summary>
+    UInt16,
+
+    /// <summary>32-bit indices.</summary>
+    UInt32,
+}
+
+/// <summary>Texture pixel formats.</summary>
+internal enum TextureFormat
+{
+    /// <summary>No format (an unused attachment).</summary>
+    None,
+
+    /// <summary>8-bit RGBA, unsigned normalized (the swapchain format).</summary>
+    Rgba8,
+
+    /// <summary>16-bit float RGBA (HDR targets).</summary>
+    Rgba16F,
+
+    /// <summary>32-bit float RGBA (the bone texture).</summary>
+    Rgba32F,
+
+    /// <summary>32-bit float, one channel.</summary>
+    R32F,
+
+    /// <summary>8-bit, one channel, unsigned normalized.</summary>
+    R8,
+
+    /// <summary>24-bit depth.</summary>
+    Depth24,
+
+    /// <summary>32-bit float depth.</summary>
+    Depth32F,
+}
+
+/// <summary>Helpers for <see cref="TextureFormat"/>.</summary>
+internal static class TextureFormats
+{
+    /// <summary>Bytes per pixel as uploaded and read back (Depth24 is read as 32-bit).</summary>
+    public static int BytesPerPixel(this TextureFormat format) => format switch
+    {
+        TextureFormat.Rgba8 => 4,
+        TextureFormat.Rgba16F => 8,
+        TextureFormat.Rgba32F => 16,
+        TextureFormat.R32F => 4,
+        TextureFormat.R8 => 1,
+        TextureFormat.Depth24 => 4,
+        TextureFormat.Depth32F => 4,
+        _ => 0,
+    };
+
+    /// <summary>Whether the format is a depth format.</summary>
+    public static bool IsDepth(this TextureFormat format) => format is TextureFormat.Depth24 or TextureFormat.Depth32F;
+}
+
+/// <summary>How a texture is used.</summary>
+[Flags]
+internal enum TextureUsage
+{
+    /// <summary>No usage (invalid).</summary>
+    None = 0,
+
+    /// <summary>Read by shaders.</summary>
+    Sampled = 1,
+
+    /// <summary>A render pass attachment (colour or depth).</summary>
+    RenderTarget = 2,
+}
+
+/// <summary>A 2D texture to create.</summary>
+/// <param name="Width">Width in pixels.</param>
+/// <param name="Height">Height in pixels.</param>
+/// <param name="Format">Pixel format.</param>
+/// <param name="Usage">Sampled, rendered to, or both.</param>
+/// <param name="MipLevels">Mip levels, 1 = no mipmaps (fill them with <see cref="ICommandList.GenerateMipmaps"/>).</param>
+/// <param name="SampleCount">Multisample count, 1 = none (render targets only; resolve into a 1-sample texture).</param>
+/// <param name="Name">A debug label.</param>
+internal readonly record struct TextureDesc(
+    int Width, int Height, TextureFormat Format, TextureUsage Usage = TextureUsage.Sampled, int MipLevels = 1, int SampleCount = 1, string? Name = null);
+
+/// <summary>Texel filtering.</summary>
+internal enum Filter
+{
+    /// <summary>Nearest texel.</summary>
+    Nearest,
+
+    /// <summary>Bilinear.</summary>
+    Linear,
+}
+
+/// <summary>Mipmap selection.</summary>
+internal enum MipFilter
+{
+    /// <summary>Level 0 only.</summary>
+    None,
+
+    /// <summary>Nearest level.</summary>
+    Nearest,
+
+    /// <summary>Blend two levels (trilinear with <see cref="Filter.Linear"/>).</summary>
+    Linear,
+}
+
+/// <summary>Texture coordinate wrapping.</summary>
+internal enum WrapMode
+{
+    /// <summary>Tile.</summary>
+    Repeat,
+
+    /// <summary>Clamp to the edge texel.</summary>
+    Clamp,
+
+    /// <summary>Tile, mirrored every other time.</summary>
+    Mirror,
+}
+
+/// <summary>Depth comparison for samplers and depth tests.</summary>
+internal enum CompareOp
+{
+    /// <summary>No comparison (samplers) / always passes (depth test).</summary>
+    Always,
+
+    /// <summary>Passes when the new value is less.</summary>
+    Less,
+
+    /// <summary>Passes when the new value is less or equal.</summary>
+    LessEqual,
+
+    /// <summary>Passes when equal.</summary>
+    Equal,
+
+    /// <summary>Passes when greater.</summary>
+    Greater,
+
+    /// <summary>Passes when greater or equal.</summary>
+    GreaterEqual,
+
+    /// <summary>Never passes.</summary>
+    Never,
+}
+
+/// <summary>A sampler, cached by value.</summary>
+/// <param name="MinFilter">Minification filter.</param>
+/// <param name="MagFilter">Magnification filter.</param>
+/// <param name="MipFilter">Mip selection.</param>
+/// <param name="WrapU">Horizontal wrapping.</param>
+/// <param name="WrapV">Vertical wrapping.</param>
+/// <param name="Compare">Depth comparison (shadow samplers); <see cref="CompareOp.Always"/> = none.</param>
+internal readonly record struct SamplerDesc(
+    Filter MinFilter = Filter.Linear, Filter MagFilter = Filter.Linear, MipFilter MipFilter = MipFilter.None,
+    WrapMode WrapU = WrapMode.Repeat, WrapMode WrapV = WrapMode.Repeat, CompareOp Compare = CompareOp.Always)
+{
+    /// <summary>Repeat, trilinear: tiling textures with mipmaps (terrain layers).</summary>
+    public static SamplerDesc TiledTrilinear => new(Filter.Linear, Filter.Linear, MipFilter.Linear);
+
+    /// <summary>Clamp to edge, bilinear, no mipmaps (sky panoramas and faces, post-processing).</summary>
+    public static SamplerDesc ClampedLinear => new(WrapU: WrapMode.Clamp, WrapV: WrapMode.Clamp);
+}
+
+/// <summary>A texture bound to a logical unit for the next draws.</summary>
+/// <param name="Unit">Logical unit 0..15 (the documented unit numbers, <see cref="TextureUnits"/>).</param>
+/// <param name="Texture">The texture.</param>
+/// <param name="Sampler">A sampler, or default for the texture's own filtering and wrapping.</param>
+internal readonly record struct TextureBinding(int Unit, GpuTexture Texture, GpuSampler Sampler = default);
+
+/// <summary>
+/// An integer rectangle in a target's pixels. Viewports, scissors and clear rectangles use OpenGL window coordinates
+/// (origin at the bottom-left of the framebuffer, which for an off-screen target is its first row in memory), because
+/// C# keeps GL conventions (D-073); a backend with a top-left origin converts.
+/// </summary>
+/// <param name="X">Left.</param>
+/// <param name="Y">Bottom (GL window coordinates).</param>
+/// <param name="Width">Width.</param>
+/// <param name="Height">Height.</param>
+internal readonly record struct RectI(int X, int Y, int Width, int Height)
+{
+    /// <summary>Whether the rectangles share at least one pixel.</summary>
+    public bool Overlaps(in RectI other) =>
+        X < other.X + other.Width && other.X < X + Width && Y < other.Y + other.Height && other.Y < Y + Height;
+}
+
+/// <summary>A region of one mip level of a texture.</summary>
+/// <param name="X">Left texel.</param>
+/// <param name="Y">First row, as stored (row 0 is the first row of the uploaded pixels).</param>
+/// <param name="Width">Width in texels.</param>
+/// <param name="Height">Height in texels.</param>
+/// <param name="MipLevel">The mip level.</param>
+internal readonly record struct TextureRegion(int X, int Y, int Width, int Height, int MipLevel = 0);
+
+/// <summary>A texture-to-texture copy (colour or depth; same format and size, both 1-sample unless resolving).</summary>
+/// <param name="Source">Copied from.</param>
+/// <param name="Destination">Copied to.</param>
+/// <param name="Region">The region, the same in both.</param>
+internal readonly record struct TextureCopy(GpuTexture Source, GpuTexture Destination, RectI Region);
+
+/// <summary>Pixels read back from the GPU or handed to it: rows top-down (row 0 is the image's top).</summary>
+/// <param name="Width">Width.</param>
+/// <param name="Height">Height.</param>
+/// <param name="Format">Pixel format.</param>
+/// <param name="Pixels">Tightly packed rows.</param>
+internal sealed record ImageData(int Width, int Height, TextureFormat Format, byte[] Pixels)
+{
+    /// <summary>The RGBA8 pixel at (<paramref name="x"/>, <paramref name="y"/>), y from the top.</summary>
+    public Color GetRgba8(int x, int y)
+    {
+        var i = (y * Width + x) * 4;
+        return new Color(Pixels[i], Pixels[i + 1], Pixels[i + 2], Pixels[i + 3]);
+    }
+}
+
+/// <summary>What the device can do.</summary>
+/// <param name="MaxTextureSize">The largest texture side.</param>
+/// <param name="MaxMsaa">The largest render-target sample count.</param>
+/// <param name="TimestampQueries">Whether <see cref="ICommandList.Timestamp"/> measures anything.</param>
+/// <param name="SamplerObjects">Whether samplers are separate objects (GL 3.3); otherwise the texture's parameters are set.</param>
+/// <param name="FramesInFlight">How many frames the GPU may lag; destroyed objects are freed after this many frames.</param>
+/// <param name="DebugGroups">Whether debug groups reach a capture tool (GL: KHR_debug).</param>
+internal readonly record struct GpuCaps(int MaxTextureSize, int MaxMsaa, bool TimestampQueries, bool SamplerObjects, int FramesInFlight, bool DebugGroups);
+
+/// <summary>
+/// The backend's coordinate conventions (docs/design/backend-abstraction.md 2.5). C# always works in OpenGL clip
+/// space; these say what the backend does differently, so shaders and passes can compensate.
+/// </summary>
+/// <param name="OffscreenFlipY">Off-screen passes flip Y so row 0 is the image's top (GL: true; SDL3: false).</param>
+/// <param name="ClipDepthZeroToOne">Clip-space depth is 0..1 (SDL3) instead of -1..1 (GL).</param>
+/// <param name="FragCoordOriginTopLeft"><c>gl_FragCoord</c>'s origin is the top-left (SDL3) instead of the bottom-left (GL).</param>
+internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft)
+{
+    /// <summary>OpenGL's conventions.</summary>
+    public static GpuConventions OpenGl => new(true, false, false);
+}
+
+/// <summary>How the device is created.</summary>
+/// <param name="Debug">Validate more (GL: check <c>glGetError</c> at transitions) and label objects.</param>
+/// <param name="TransientRingBytes">The transient ring's starting size per frame; it grows when a frame needs more.</param>
+internal readonly record struct DeviceOptions(bool Debug = false, int TransientRingBytes = 4 << 20);
+
+/// <summary>One GPU timestamp from a completed frame.</summary>
+/// <param name="Frame">The device frame it was recorded in.</param>
+/// <param name="Query">The id the caller passed to <see cref="ICommandList.Timestamp"/>.</param>
+/// <param name="Nanoseconds">GPU time in nanoseconds (only differences between timestamps of one frame mean anything).</param>
+internal readonly record struct GpuTimestamp(long Frame, int Query, ulong Nanoseconds);
+
+/// <summary>A shader's sources.</summary>
+/// <param name="VertexSource">GLSL 330 vertex stage.</param>
+/// <param name="FragmentSource">GLSL 330 fragment stage.</param>
+/// <param name="Name">A debug label for logs.</param>
+internal readonly record struct ShaderDesc(string VertexSource, string FragmentSource, string? Name = null);
+
+/// <summary>The result of <see cref="IGpuDevice.CreateShader"/>.</summary>
+/// <param name="Shader">The program; default when it failed.</param>
+/// <param name="Reflection">Its uniforms, textures and inputs; null when it failed.</param>
+/// <param name="Log">The compile or link log; empty on success unless the driver warned.</param>
+internal readonly record struct ShaderResult(GpuShader Shader, ShaderReflection? Reflection, string Log)
+{
+    /// <summary>Whether the program compiled and linked.</summary>
+    public bool Ok => !Shader.IsNull;
+}

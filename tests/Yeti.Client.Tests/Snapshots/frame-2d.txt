@@ -1,0 +1,39 @@
+frame 640x480
+pass "window clear" swapchain color0=window:Clear(#141E28FF) depth=window:Clear
+end pass
+pass "swapchain" swapchain color0=window:Load depth=window:Load
+  viewport 0,0 640x480
+  scissor off
+  transient 3168 bytes
+  vertex buffers @0: b1+0:3168
+  index buffer b2+0:196608 UInt32
+  uniforms s1: mvp colDiffuse
+  pipeline s1 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Triangles blend SrcAlpha/OneMinusSrcAlpha depth off cull Back colour All targets Rgba8/Depth24
+  textures 0=t1
+  draw indexed 114 x1 first 0 base 0 instance 0
+  textures 0=t1
+  draw 6 x1 first 76 instance 0
+  textures 0=t2
+  draw indexed 6 x1 first 126 base 0 instance 0
+  viewport 0,0 640x480
+  scissor 100,100 200x100
+  transient 144 bytes
+  vertex buffers @0: b1+3168:144
+  index buffer b2+0:196608 UInt32
+  uniforms s1: mvp colDiffuse
+  pipeline s1 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Triangles blend SrcAlpha/One depth off cull Back colour All targets Rgba8/Depth24
+  textures 0=t1
+  draw indexed 6 x1 first 0 base 0 instance 0
+end pass
+pass "target" color0=t3:Clear(#00000000) depth=t4:Clear
+  viewport 0,0 128x64
+  scissor off
+  transient 144 bytes
+  vertex buffers @0: b1+3312:144
+  index buffer b2+0:196608 UInt32
+  uniforms s1: mvp colDiffuse
+  pipeline s1 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Triangles blend SrcAlpha/OneMinusSrcAlpha depth off cull None colour All targets Rgba8/Depth24
+  textures 0=t1
+  draw indexed 6 x1 first 0 base 0 instance 0
+end pass
+end frame

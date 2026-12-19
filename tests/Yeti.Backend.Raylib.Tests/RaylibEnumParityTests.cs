@@ -1,5 +1,5 @@
 using System.Globalization;
-namespace Yeti.Client.Tests;
+namespace Yeti.Backend.Raylib.Tests;
 
 /// <summary>
 /// Core's input enums promise numeric parity with raylib so the backend can cast directly.

@@ -102,7 +102,7 @@ public sealed partial class Animators
 
     private RetargetPlan? RetargetFor(SkinInstance instance, in AnimationRetarget retarget, int modelId, int animationsId)
     {
-        if (Data == null || !_models.TryGet(retarget.SourceModel.Id, out var source) || source.Native.Skeleton.BoneCount == 0
+        if (Data == null || !_models.TryGet(retarget.SourceModel.Id, out var source) || source.BoneCount == 0
             || !Data.TryGet(retarget.SourceRig, out var sourceRig) || sourceRig == null || !Data.TryGet(retarget.TargetRig, out var targetRig) || targetRig == null)
             return null;
         var key = (animationsId, retarget.SourceModel.Id, modelId, retarget.SourceRig.Id, retarget.TargetRig.Id);
@@ -115,12 +115,12 @@ public sealed partial class Animators
         return plan;
     }
 
-    private static unsafe RetargetPlan BuildRetarget(ModelAsset source, HumanoidRig sourceRig, SkinInstance target, HumanoidRig targetRig)
+    private static RetargetPlan BuildRetarget(ModelAsset source, HumanoidRig sourceRig, SkinInstance target, HumanoidRig targetRig)
     {
-        var skeleton = source.Native.Skeleton;
-        var names = new string[skeleton.BoneCount];
-        for (var i = 0; i < names.Length; i++) names[i] = skeleton.Bones[i].NameToString();
-        var bind = new ReadOnlySpan<BonePose>(skeleton.BindPose, skeleton.BoneCount);
+        var bones = source.Native.Bones;
+        var names = new string[bones.Length];
+        for (var i = 0; i < names.Length; i++) names[i] = bones[i].Name;
+        var bind = source.BindPose;
         return RetargetPlan.Build(names, bind, sourceRig, target.BoneNames, target.Parents, target.Bind, targetRig);
     }
 

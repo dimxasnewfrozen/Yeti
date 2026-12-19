@@ -1,8 +1,6 @@
 using System.Numerics;
-using Raylib_cs;
+using Yeti.Backend;
 using Yeti.Transforms;
-using RlCamera3D = Raylib_cs.Camera3D;
-using RlMaterial = Raylib_cs.Material;
 
 namespace Yeti.Graphics;
 
@@ -180,11 +178,14 @@ internal abstract class RenderableKind3D
     /// </summary>
     public virtual void BeginView(in CameraView view) { }
 
-    /// <summary>Draws a run of items inside the camera's 3D mode, with the lit shader's view uniforms set.</summary>
+    /// <summary>
+    /// Draws a run of items in the camera's pass on the device (<see cref="MeshDraw"/>, <see cref="Batch3D"/>), with the
+    /// lit shader's view uniforms set.
+    /// </summary>
     public abstract void Draw(ReadOnlySpan<RenderItem3D> run);
 
-    /// <summary>Draws a run of shadow casters into the shadow map with <paramref name="depth"/> (geometry only).</summary>
-    public abstract void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth);
+    /// <summary>Draws a run of shadow casters into the shadow atlas pass on the device (depth programs, geometry only).</summary>
+    public abstract void DrawDepth(ReadOnlySpan<RenderItem3D> run);
 }
 
 /// <inheritdoc cref="RenderableKind3D"/>
@@ -258,6 +259,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     // M18 (sky, decals): optional stages around the scene, set by ClientPlugin. Additive only.
     /// <summary>Draws a camera's <see cref="Graphics.Sky"/> right after it clears; null for none.</summary>
     internal SkyRenderer? Sky { get; set; }
+
+    /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device (M19 S7d); null: they aren't drawn.</summary>
+    internal Batch3D? Batch3D { get; set; }
 
     /// <summary>Draws decals between the opaque geometry that receives them and the rest; null for none.</summary>
     internal DecalRenderer? Decals { get; set; }
@@ -464,7 +468,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         for (var k = 0; k < _shadows.CascadeCount; k++)
         {
             ref readonly var c = ref _shadows.Cascades[k];
-            DrawCasters(view, c.View, c.Projection, c.LightViewProjection, k % _shadows.Columns * size, k / _shadows.Columns * size, size, default, 0f);
+            DrawCasters(view, c.View, c.Projection, c.LightViewProjection, ShadowAtlasPass.Tile(k, _shadows.Columns, size), default, 0f);
         }
         EndAtlas();
         _shadows.Active = true;
@@ -481,7 +485,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             var fit = ShadowMath.Spot(light.Position, light.Direction, light.Cone.Y, light.Range, settings.LocalNear, size);
             fit.Tile = i;
             _local.Spots[i] = fit;
-            DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, i % columns * size, i / columns * size, size, light.Position, light.Range);
+            DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, ShadowAtlasPass.Tile(i, columns, size), light.Position, light.Range);
         }
         for (var i = 0; i < _shadowedPoints; i++)
         {
@@ -493,7 +497,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                 fit.Tile = first;
                 if (face == 0) _local.Points[i] = fit;
                 var tile = first + face;
-                DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, tile % columns * size, tile / columns * size, size, light.Position, light.Range);
+                DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, ShadowAtlasPass.Tile(tile, columns, size), light.Position, light.Range);
             }
         }
         EndAtlas();
@@ -501,36 +505,35 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _local.PointCount = _shadowedPoints;
     }
 
-    private static void BeginAtlas(DepthAtlas atlas)
+    // M19 S7b: whether the atlas pass is open on the device (ShadowAtlasPass).
+    private bool _atlasOnDevice;
+
+    /// <summary>
+    /// Starts drawing a shadow atlas: one depth-only pass on the device that clears it (S7b). Without a device frame
+    /// nothing is drawn.
+    /// </summary>
+    private void BeginAtlas(DepthAtlas atlas)
     {
-        Raylib.BeginTextureMode(atlas.Target);
-        Rlgl.ClearScreenBuffers();
-        Rlgl.EnableDepthTest();
+        var depth = atlas.Target.Depth;
+        _atlasOnDevice = !depth.IsNull && GpuInterop.HasDevice && ShadowAtlasPass.Begin(shader.MeshDraw, GpuInterop.Device, depth);
     }
 
-    private static void EndAtlas()
+    private void EndAtlas()
     {
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.DisableDepthTest();
-        Raylib.EndTextureMode();
+        if (!_atlasOnDevice) return;
+        shader.MeshDraw.EndCamera();
+        _atlasOnDevice = false;
     }
 
     /// <summary>
     /// Draws one shadow tile: the casters in the light camera's frustum (and, with a <paramref name="rangeRadius"/>,
-    /// within that light's range) into the atlas square at (<paramref name="x"/>, <paramref name="y"/>).
+    /// within that light's range) into the atlas square <paramref name="tile"/>, a viewport of the atlas pass (S7b).
     /// </summary>
-    private unsafe void DrawCasters(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Matrix4x4 lightViewProjection,
-        int x, int y, int size, Vector3 rangeCenter, float rangeRadius)
+    private void DrawCasters(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Matrix4x4 lightViewProjection,
+        RectI tile, Vector3 rangeCenter, float rangeRadius)
     {
-        Rlgl.Viewport(x, y, size, size);
-        var projection = lightProjection;
-        var viewMatrix = lightView;
-        Rlgl.MatrixMode(MatrixMode.Projection);
-        Rlgl.LoadIdentity();
-        Rlgl.MultMatrixf((float*)&projection);
-        Rlgl.MatrixMode(MatrixMode.ModelView);
-        Rlgl.LoadIdentity();
-        Rlgl.MultMatrixf((float*)&viewMatrix);
+        if (!_atlasOnDevice) return;
+        ShadowAtlasPass.SetTile(shader.MeshDraw, lightView, lightProjection, tile);
 
         var frustum = Frustum.From(lightViewProjection);
         if (_tileCasters.Length < _casterCount) _tileCasters = new RenderItem3D[Math.Max(_casterCount, _tileCasters.Length * 2)];
@@ -550,12 +553,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         try
         {
             var casters = _tileCasters.AsSpan(0, count);
-            var depth = shader.Depth.Default;
             var start = 0;
             for (var i = 1; i <= casters.Length; i++)
             {
                 if (i < casters.Length && casters[i].Kind == casters[start].Kind) continue;
-                _kinds[casters[start].Kind].DrawDepth(casters[start..i], depth);
+                _kinds[casters[start].Kind].DrawDepth(casters[start..i]);
                 start = i;
             }
         }
@@ -565,58 +567,25 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
     }
 
-    public unsafe void DrawView(in CameraView view, in RenderSurface surface, Draw draw)
+    public void DrawView(in CameraView view, in RenderSurface surface, Draw draw)
     {
         if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
 
-        Rlgl.DrawRenderBatchActive(); // earlier cameras' batched 2D must land before this camera clears
-        if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
-        if (view.ClearColor is { } clear)
-        {
-            Rlgl.ClearColor(clear.R, clear.G, clear.B, clear.A);
-            Rlgl.ClearScreenBuffers(); // color + depth, limited by the scissor
-        }
-        else
-        {
-            Rlgl.ColorMask(false, false, false, false);
-            Rlgl.ClearScreenBuffers(); // depth only
-            Rlgl.ColorMask(true, true, true, true);
-        }
-
-        Raylib.BeginMode3D(new RlCamera3D
-        {
-            Position = view.Position,
-            Target = view.Position + view.Forward,
-            Up = view.Up,
-            FovY = 60f,
-            Projection = CameraProjection.Perspective,
-        });
-        // Replace raylib's projection (window aspect, global clip planes) and view with the camera's own, so the
-        // drawn image matches Cameras' conversions exactly and the aspect follows the viewport. Off-screen, Y is
-        // flipped (see RenderSurface), which reverses the winding: cull front faces there instead.
-        var projection = surface.Projection(view.Projection);
-        var viewMatrix = view.View;
-        Rlgl.MatrixMode(MatrixMode.Projection);
-        Rlgl.LoadIdentity();
-        Rlgl.MultMatrixf((float*)&projection);
-        Rlgl.MatrixMode(MatrixMode.ModelView);
-        Rlgl.LoadIdentity();
-        Rlgl.MultMatrixf((float*)&viewMatrix);
-        surface.SetViewport(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
-        if (surface.Offscreen)
-        {
-            Rlgl.EnableBackfaceCulling();
-            Rlgl.SetCullFace(0); // RL_CULL_FACE_FRONT
-        }
-
-        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
-
+        // M19 S7a: the camera draws in render passes on the device, with its view in a ViewState. They load the target,
+        // and the first clears the viewport with a scissored ClearRect (color + depth, or depth only).
+        var meshes = shader.MeshDraw;
+        var pixels = surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        if (!DeviceTarget(surface, out var color, out var depth)) return;
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
+        if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, out var viewState)) return;
+
+        var projection = surface.Projection(view.Projection);
+        var viewMatrix = view.View;
+        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
+
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
-        BeginLights(view, frustum, surface.Offscreen);
-        if (shadowed) BindShadowTexture(LitShader.ShadowSlot, _shadows.Atlas.Target.Depth.Id);
-        if (localShadowed) BindShadowTexture(LitShader.LocalShadowSlot, _local.Atlas.Target.Depth.Id);
+        BeginLights(view, frustum, viewState.FlipY);
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
@@ -625,54 +594,53 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades);
             foreach (var kind in _kinds) kind.BeginView(view);
             DrawItems(view, frustum, surface, viewMatrix * projection);
-            draw.Execute3D(view.LayerMask);
+            if (Batch3D != null) draw.Execute3D(view.LayerMask, Batch3D, meshes); // M19 S7d: in the camera's pass
             pass.Stage = RenderStage.AfterScene;
             pipeline.RunPasses(RenderStage.AfterScene, pass);
         }
         finally
         {
-            // Also when a custom renderable throws: don't leave the pass active or 3D mode open for the next camera.
+            // Also when a custom renderable throws: don't leave the pass active or the camera open for the next one.
             pass.End();
-
-            Raylib.EndMode3D();
-            if (shadowed) BindShadowTexture(LitShader.ShadowSlot, 0);
-            if (localShadowed) BindShadowTexture(LitShader.LocalShadowSlot, 0);
-            if (surface.Offscreen)
-            {
-                Rlgl.SetCullFace(1); // RL_CULL_FACE_BACK
-                Rlgl.DisableBackfaceCulling(); // off-screen surfaces draw 2D without culling
-            }
-            surface.ResetViewport();
-            if (!view.FullWindow) RenderSurface.EndScissor();
+            meshes.EndCamera();
         }
     }
 
     /// <summary>
-    /// Turns back-face culling off for a two-sided surface (true) or back on after it (false). Every 3D pass draws with
-    /// culling on (window views cull back faces, off-screen views front faces, see <see cref="DrawView"/>), so turning it
-    /// back on restores the pass's own mode. Flushes raylib's batch first.
+    /// Starts the camera on the device (<see cref="MeshDraw.BeginCamera"/>) on the window or the surface's off-screen
+    /// target, keeping the first section open for the sky and the scene. False when there is no GPU device frame.
     /// </summary>
-    internal static void SetTwoSided(bool twoSided)
+    private bool BeginDevicePass(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth,
+        bool shadowed, bool localShadowed, out ViewState state)
     {
-        Rlgl.DrawRenderBatchActive();
-        if (twoSided) Rlgl.DisableBackfaceCulling();
-        else Rlgl.EnableBackfaceCulling();
+        var device = GpuInterop.Device;
+        state = ViewState.Create(view.View, view.Projection, surface.Offscreen, device.Conventions, pixels, view.FullWindow ? null : pixels);
+        var meshes = shader.MeshDraw;
+        var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
+            surface.Clear);
+        if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
+        return ok;
+    }
+
+    /// <summary>
+    /// The device textures of the surface the camera draws on (the window, or the surface's off-screen target, M19 S8);
+    /// false without a device or for an off-screen surface without a colour texture.
+    /// </summary>
+    private static bool DeviceTarget(in RenderSurface surface, out GpuTexture color, out GpuTexture depth)
+    {
+        color = surface.Color;
+        depth = surface.Depth;
+        if (!GpuInterop.HasDevice) return false;
+        return !surface.Offscreen || !color.IsNull;
     }
 
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
     private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)
     {
-        if (Sky == null || !view.Entity.IsAlive || !view.Entity.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
+        if (Sky == null || Batch3D == null || !view.Entity.IsAlive || !view.Entity.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
         var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
-        Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default);
-    }
-
-    private static void BindShadowTexture(int unit, uint id)
-    {
-        Rlgl.ActiveTextureSlot(unit);
-        if (id != 0) Rlgl.EnableTexture(id);
-        else Rlgl.DisableTexture();
-        Rlgl.ActiveTextureSlot(0);
+        Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default,
+            Batch3D, shader.MeshDraw);
     }
 
     /// <summary>
@@ -745,7 +713,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             opaqueSpan[..split].Sort(new OpaqueComparer());
             opaqueSpan[split..].Sort(new OpaqueComparer());
             DrawRuns(opaqueSpan[..split]);
-            Decals.Draw(view, surface, viewProjection);
+            Decals.Draw(view, surface, viewProjection); // M19 S7d: on the device, the depth copied between sections
             DrawRuns(opaqueSpan[split..]);
         }
         else

@@ -38,7 +38,8 @@
     <None Include="assets/robot.dialogue.data.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The samples' shared window-size flag (WindowArgs). -->
+    <!-- The samples' shared window-size and golden-screenshot flags (WindowArgs, SmokeFrames). -->
     <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+    <Compile Include="../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
   </ItemGroup>
 </Project>

@@ -121,6 +121,10 @@ if (smoke is not null)
     }));
 }
 
+// --smoke-frames N: a golden screenshot, bounce-smoke.png at frame N with a fixed frame time (samples/Shared/SmokeFrames.cs).
+Yeti.Samples.SmokeFrames.Add(app, args, hostServer is not null ? "bounce-smoke-host.png"
+    : client is null ? "bounce-smoke.png" : "bounce-smoke-client.png");
+
 app.Run();
 
 static async Task<ConnectToken> SignIn(string loginUrl, string user, string password)

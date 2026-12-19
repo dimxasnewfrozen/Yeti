@@ -1,7 +1,8 @@
+using Yeti.Backend;
 
 namespace Yeti.Client;
 
-/// <summary>Window and frame settings for the raylib client.</summary>
+/// <summary>Window and frame settings for the client, and the backend it runs on.</summary>
 public sealed record WindowConfig
 {
     /// <summary>Window title. Defaults to <see cref="AppConfig.Name"/>.</summary>
@@ -82,4 +83,12 @@ public sealed record WindowConfig
 
     /// <summary>Exit when Escape is pressed (raylib default). Off by default; games usually use Escape for menus.</summary>
     public bool ExitOnEscape { get; init; }
+
+    /// <summary>
+    /// The platform and graphics backend to run on; null (the default) is raylib with OpenGL 3.3, so most games leave it
+    /// out. Backend packages provide the instances; naming one needs a direct reference to its package (for example
+    /// <c>RaylibBackend.Create()</c> needs the <c>Yeti.Backend.Raylib</c> package: <c>Yeti.Client</c>'s own reference
+    /// to it doesn't expose its types).
+    /// </summary>
+    public ClientBackend? Backend { get; init; }
 }

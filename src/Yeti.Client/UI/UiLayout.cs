@@ -481,7 +481,7 @@ internal sealed class FontTextMeasure(Fonts fonts, RichText? rich = null) : IUiT
     public Vector2 Measure(Font font, string text, float size)
     {
         if (size <= 0 || text.Length == 0) return Vector2.Zero;
-        var native = fonts.Native(font);
+        var native = fonts.Glyphs(font);
         var spacing = Fonts.Spacing(font, size);
         float width = 0;
         var lines = 0;

@@ -10,6 +10,10 @@ using Yeti.Physics3D;
 using Yeti.Scenes;
 using Yeti.Transforms;
 
+// --device-selftest (hidden, for checks): after startup, the engine renders a test image with its GPU device, reads it
+// back, logs "Device self-test ... PASS" (or FAIL, exit code 1) and exits (the engine's YETI_DEBUG_DEVICE_SELFTEST switch).
+if (args.Contains("--device-selftest")) Environment.SetEnvironmentVariable("YETI_DEBUG_DEVICE_SELFTEST", "1");
+
 var app = new App(new AppConfig { Name = "Sandbox3D" })
     // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
     .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
@@ -138,6 +142,9 @@ if (smokeAt >= 0 && smokeAt + 1 < args.Length)
         app.RequestExit();
     }));
 }
+
+// --smoke-frames N: a golden screenshot, sandbox3d-smoke.png at frame N with a fixed frame time (samples/Shared/SmokeFrames.cs).
+Yeti.Samples.SmokeFrames.Add(app, args, "sandbox3d-smoke.png");
 
 // --save-load-test (hidden): spawns a ball, then does what F5 and F9 do, at fixed ticks 60 and 61; logs the counts and exits at tick 90.
 if (args.Contains("--save-load-test"))

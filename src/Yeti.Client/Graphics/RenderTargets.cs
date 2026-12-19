@@ -1,7 +1,5 @@
 using System.Numerics;
-using Raylib_cs;
-using RlRenderTexture = Raylib_cs.RenderTexture2D;
-using RlTexture = Raylib_cs.Texture2D;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -112,7 +110,7 @@ public sealed class RenderTargets
 
     private struct Entry
     {
-        public RlRenderTexture Native;
+        public DeviceTarget Native;
         public int TextureId;
         public TextureFilter Filter;
         public TextureAsset? Asset; // set for targets loaded from a .rendertarget.data.json asset
@@ -127,8 +125,8 @@ public sealed class RenderTargets
     }
 
     // The GPU side, replaceable so the bookkeeping can be tested without a window.
-    internal Func<int, int, TextureFilter, RlRenderTexture> AllocateNative = Allocate;
-    internal Action<RlRenderTexture> FreeNative = Raylib.UnloadRenderTexture;
+    internal Func<int, int, TextureFilter, DeviceTarget> AllocateNative = Allocate;
+    internal Action<DeviceTarget> FreeNative = static native => GpuInterop.Destroy(native);
     internal Func<bool> IsWindowOpen;
 
     /// <summary>The number of live targets.</summary>
@@ -207,7 +205,7 @@ public sealed class RenderTargets
     internal void FreeForAsset(TextureAsset asset)
     {
         var index = asset.RenderTarget;
-        if (index > 0 && index < _entries.Count && ReferenceEquals(_entries[index].Asset, asset) && _entries[index].Native.Id != 0)
+        if (index > 0 && index < _entries.Count && ReferenceEquals(_entries[index].Asset, asset) && _entries[index].Native.IsValid)
         {
             FreeNative(_entries[index].Native);
             _entries[index] = default;
@@ -228,7 +226,7 @@ public sealed class RenderTargets
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         if (!TryGetEntry(target.Id, out var index)) return;
         var entry = _entries[index];
-        if (entry.Native.Texture.Width == width && entry.Native.Texture.Height == height) return;
+        if (entry.Native.Width == width && entry.Native.Height == height) return;
         FreeNative(entry.Native);
         entry.Native = AllocateNative(width, height, entry.Filter);
         _entries[index] = entry;
@@ -261,7 +259,7 @@ public sealed class RenderTargets
 
     /// <summary>The current size in pixels; zero once released.</summary>
     public Vector2 Size(RenderTarget target) =>
-        TryGetEntry(target.Id, out var index) ? new Vector2(_entries[index].Native.Texture.Width, _entries[index].Native.Texture.Height) : Vector2.Zero;
+        TryGetEntry(target.Id, out var index) ? new Vector2(_entries[index].Native.Width, _entries[index].Native.Height) : Vector2.Zero;
 
     /// <summary>
     /// The target's image as a texture handle carrying its current size (unlike <see cref="RenderTarget.Texture"/>, which
@@ -271,11 +269,11 @@ public sealed class RenderTargets
     {
         if (!TryGetEntry(target.Id, out var index)) return default;
         var entry = _entries[index];
-        return new Texture(target.Id < 0 ? -target.Id : entry.TextureId, entry.Native.Texture.Width, entry.Native.Texture.Height);
+        return new Texture(target.Id < 0 ? -target.Id : entry.TextureId, entry.Native.Width, entry.Native.Height);
     }
 
-    /// <summary>The backend render texture of a live target.</summary>
-    internal bool TryGet(int id, out RlRenderTexture native)
+    /// <summary>The device textures of a live target.</summary>
+    internal bool TryGet(int id, out DeviceTarget native)
     {
         if (TryGetEntry(id, out var index))
         {
@@ -291,8 +289,8 @@ public sealed class RenderTargets
     {
         if (TryGetEntry(id, out var index))
         {
-            width = _entries[index].Native.Texture.Width;
-            height = _entries[index].Native.Texture.Height;
+            width = _entries[index].Native.Width;
+            height = _entries[index].Native.Height;
             return true;
         }
         width = height = 0;
@@ -304,20 +302,31 @@ public sealed class RenderTargets
         index = id;
         if (id < 0)
             index = _textures.Assets.TryGet<TextureAsset>(-id, out var asset) ? asset.RenderTarget : 0; // a loaded asset's target
-        return index > 0 && index < _entries.Count && _entries[index].Native.Id != 0;
+        return index > 0 && index < _entries.Count && _entries[index].Native.IsValid;
     }
 
-    private static RlRenderTexture Allocate(int width, int height, TextureFilter filter)
+    private static DeviceTarget Allocate(int width, int height, TextureFilter filter)
     {
-        var native = Raylib.LoadRenderTexture(width, height);
-        if (native.Id == 0 || native.Texture.Id == 0) throw new InvalidOperationException($"Could not create a {width}x{height} render target.");
-        Textures.ApplyFilter(native.Texture, filter);
-        Raylib.SetTextureWrap(native.Texture, TextureWrap.Clamp);
-        // Start transparent black rather than whatever the driver hands out.
-        Raylib.BeginTextureMode(native);
-        Raylib.ClearBackground(new Raylib_cs.Color(0, 0, 0, 0));
-        Raylib.EndTextureMode();
+        // raylib's LoadRenderTexture (RGBA8 colour, depth) on the device, filtered as asked and clamped.
+        var sampler = GpuInterop.WithFilter(new SamplerDesc(WrapU: WrapMode.Clamp, WrapV: WrapMode.Clamp), filter, 1);
+        var native = GpuInterop.CreateTarget(width, height, TextureFormat.Rgba8, TextureFormat.Depth24, sampler, name: "render target");
+        if (native.Color.IsNull) throw new InvalidOperationException($"Could not create a {width}x{height} render target.");
+        // Start transparent black rather than whatever the driver hands out (M19 S8: an upload of zeros, at load time or
+        // on the frame's command list; the depth needs nothing, since the first camera drawing on it clears it).
+        ClearToTransparent(native.Color, width, height);
         return native;
+    }
+
+    /// <summary>Fills an RGBA8 texture with transparent black, in strips of rows so the zero buffer stays small.</summary>
+    private static void ClearToTransparent(GpuTexture color, int width, int height)
+    {
+        var rows = Math.Max(1, Math.Min(height, (1 << 20) / (width * 4)));
+        var zeros = new byte[width * 4 * rows];
+        for (var y = 0; y < height; y += rows)
+        {
+            var h = Math.Min(rows, height - y);
+            GpuInterop.Upload(color, new TextureRegion(0, y, width, h), zeros.AsSpan(0, width * 4 * h));
+        }
     }
 
     /// <summary>Frees every target. Called at shutdown, before the window closes.</summary>
@@ -325,7 +334,7 @@ public sealed class RenderTargets
     {
         for (var i = 1; i < _entries.Count; i++)
         {
-            if (_entries[i].Native.Id == 0) continue;
+            if (!_entries[i].Native.IsValid) continue;
             FreeNative(_entries[i].Native);
             if (_entries[i].Asset is { } asset)
             {
@@ -373,7 +382,13 @@ public sealed class RenderTargetSettings
 /// textures. That flip reverses triangle winding, so off-screen 2D drawing runs without face culling and 3D drawing
 /// culls front faces (see <see cref="Renderer3D"/>).
 /// </summary>
-/// <remarks>Logical sizes are the camera's pixel space (the window's screen size); <see cref="Scale"/> maps them to framebuffer pixels (high DPI).</remarks>
+/// <remarks>
+/// <para>Logical sizes are the camera's pixel space (the window's screen size); <see cref="Scale"/> maps them to
+/// framebuffer pixels (high DPI).</para>
+/// <para>M19 S8: a surface names its device target explicitly (<see cref="Pass"/>: the swapchain, or the colour and
+/// depth textures of an off-screen target), so device passes never ask the backend which framebuffer is bound. It may
+/// also carry a <see cref="Clear"/> that the first pass drawn on it applies as its load operation.</para>
+/// </remarks>
 internal readonly struct RenderSurface
 {
     /// <summary>True for a framebuffer (flipped), false for the window.</summary>
@@ -385,79 +400,85 @@ internal readonly struct RenderSurface
     /// <summary>Logical size: what camera viewports are relative to.</summary>
     public readonly int Width, Height;
 
-    private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height)
+    /// <summary>The colour and depth textures of an off-screen surface on the device (null for the window, or none).</summary>
+    public readonly GpuTexture Color, Depth;
+
+    /// <summary>
+    /// The colour (and depth 1) the first device pass on this surface clears it to, as its load operation; null keeps
+    /// the contents. Set on the surface value handed to the first drawing only (<see cref="WithClear"/>).
+    /// </summary>
+    public readonly Color? Clear;
+
+    private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height, GpuTexture color, GpuTexture depth, Color? clear)
     {
         Offscreen = offscreen;
         PixelWidth = pixelWidth;
         PixelHeight = pixelHeight;
         Width = width;
         Height = height;
+        Color = color;
+        Depth = depth;
+        Clear = clear;
     }
 
     /// <summary>Framebuffer pixels per logical unit.</summary>
     public float Scale => Width > 0 ? (float)PixelWidth / Width : 1f;
 
-    /// <summary>The window, with its logical (screen) size and its render (framebuffer) size.</summary>
-    public static RenderSurface Window(int width, int height) =>
-        new(false, Raylib.GetRenderWidth(), Raylib.GetRenderHeight(), width, height);
+    /// <summary>Whether the device knows the surface's target (always for the window; for a target with textures).</summary>
+    public bool OnDevice => !Offscreen || !Color.IsNull || !Depth.IsNull;
 
-    /// <summary>An off-screen framebuffer of the given pixel size, addressed in the given logical size.</summary>
-    public static RenderSurface Target(int pixelWidth, int pixelHeight, int width, int height) =>
-        new(true, pixelWidth, pixelHeight, width, height);
+    /// <summary>The window, with its logical (screen) size and its render (framebuffer) size, as sampled this frame.</summary>
+    public static RenderSurface Window(Window window) =>
+        new(false, window.RenderWidth, window.RenderHeight, window.Width, window.Height, default, default, null);
 
-    /// <summary>Binds <paramref name="target"/> with a flipped top-left-origin projection in logical units and no face culling.</summary>
-    public unsafe void Begin(in RlRenderTexture target)
+    /// <summary>An off-screen target (<see cref="GpuInterop.CreateTarget"/>), addressed in the given logical size.</summary>
+    public static RenderSurface Target(in DeviceTarget target, int width, int height) =>
+        new(true, target.Width, target.Height, width, height, target.Color, target.Depth, null);
+
+    /// <summary>An off-screen target of device textures: the post-processing buffers.</summary>
+    public static RenderSurface Target(GpuTexture color, GpuTexture depth, int pixelWidth, int pixelHeight, int width, int height) =>
+        new(true, pixelWidth, pixelHeight, width, height, color, depth, null);
+
+    /// <summary>This surface, with <paramref name="clear"/> applied by the first pass drawn on it (null: keep the contents).</summary>
+    public RenderSurface WithClear(Color? clear) =>
+        new(Offscreen, PixelWidth, PixelHeight, Width, Height, Color, Depth, clear);
+
+    /// <summary>
+    /// The device pass that draws on this surface and keeps its contents (or clears them with <see cref="Clear"/> when
+    /// <paramref name="clear"/>): the swapchain, or the target's colour and depth textures.
+    /// </summary>
+    public RenderPassDesc Pass(bool clear = false)
     {
-        Raylib.BeginTextureMode(target); // flushes, binds, sets the viewport to the whole framebuffer
-        var ortho = default(Matrix4x4); // y = 0 maps to clip -1, i.e. framebuffer row 0
-        ortho.M11 = 2f / Math.Max(1, Width);
-        ortho.M22 = 2f / Math.Max(1, Height);
+        var load = clear && Clear.HasValue ? LoadOp.Clear : LoadOp.Load;
+        var color = Clear ?? default;
+        if (!Offscreen) return RenderPassDesc.Swapchain(load, color);
+        return new RenderPassDesc(Color.IsNull ? 0 : 1, new ColorAttachment(Color, load, StoreOp.Store, color),
+            Depth.IsNull ? default : new DepthAttachment(Depth, load), Name: "target");
+    }
+
+    /// <summary>
+    /// The 2D projection of an off-screen target of <paramref name="width"/> by <paramref name="height"/> logical units:
+    /// top-left origin, y = 0 at clip -1 (framebuffer row 0). The float array <c>rlMultMatrixf</c> takes.
+    /// </summary>
+    public static Matrix4x4 FlippedOrtho(int width, int height)
+    {
+        var ortho = default(Matrix4x4);
+        ortho.M11 = 2f / Math.Max(1, width);
+        ortho.M22 = 2f / Math.Max(1, height);
         ortho.M33 = -2f;
         ortho.M41 = -1f;
         ortho.M42 = -1f;
         ortho.M43 = -1f;
         ortho.M44 = 1f;
-        Rlgl.MatrixMode(MatrixMode.Projection);
-        Rlgl.LoadIdentity();
-        Rlgl.MultMatrixf((float*)&ortho);
-        Rlgl.MatrixMode(MatrixMode.ModelView);
-        Rlgl.LoadIdentity();
-        Rlgl.DisableBackfaceCulling();
+        return ortho;
     }
 
-    /// <summary>Ends <see cref="Begin"/>: flushes, restores culling and the window framebuffer.</summary>
-    public static void End()
-    {
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.EnableBackfaceCulling();
-        Raylib.EndTextureMode();
-    }
-
-    /// <summary>Limits drawing to a logical rectangle.</summary>
-    public void BeginScissor(int x, int y, int width, int height)
-    {
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.EnableScissorTest();
-        Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
-        Rlgl.Scissor(px, py, pw, ph);
-    }
-
-    /// <summary>Ends <see cref="BeginScissor"/>.</summary>
-    public static void EndScissor()
-    {
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.DisableScissorTest();
-    }
-
-    /// <summary>Sets the GL viewport to a logical rectangle.</summary>
-    public void SetViewport(int x, int y, int width, int height)
+    /// <summary>A logical rectangle as a device scissor or viewport (GL window coordinates, framebuffer pixels).</summary>
+    public Backend.RectI GlRect(int x, int y, int width, int height)
     {
         Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
-        Rlgl.Viewport(px, py, pw, ph);
+        return new Backend.RectI(px, py, pw, ph);
     }
-
-    /// <summary>Restores the viewport to the whole framebuffer.</summary>
-    public void ResetViewport() => Rlgl.Viewport(0, 0, PixelWidth, PixelHeight);
 
     /// <summary>A camera projection for this surface: Y flipped off-screen (row 0 at the top).</summary>
     public Matrix4x4 Projection(in Matrix4x4 projection)
@@ -471,7 +492,7 @@ internal readonly struct RenderSurface
         return p;
     }
 
-    /// <summary>A logical rectangle as the GL viewport <see cref="SetViewport"/> sets: x, y, width, height in framebuffer pixels.</summary>
+    /// <summary>A logical rectangle as a viewport: x, y, width, height in framebuffer pixels.</summary>
     public Vector4 GlViewport(int x, int y, int width, int height)
     {
         Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
@@ -492,43 +513,16 @@ internal readonly struct RenderSurface
     /// Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional
     /// depth: a renderbuffer, or with <paramref name="depthTexture"/> a texture that shaders can sample (SSAO, decals).
     /// </summary>
-    public static unsafe RlRenderTexture CreateBuffer(int width, int height, bool hdr, bool depth, bool depthTexture = false)
+    /// <remarks>
+    /// On the device (M19 S4): the depth buffer is always a depth texture (24-bit, what raylib's renderbuffer got), and
+    /// <paramref name="depthTexture"/> only says that shaders will sample it. Free it with
+    /// <see cref="GpuInterop.Destroy(in DeviceTarget)"/>.
+    /// </remarks>
+    public static DeviceTarget CreateBuffer(int width, int height, bool hdr, bool depth, bool depthTexture = false)
     {
-        var fbo = Rlgl.LoadFramebuffer();
-        if (fbo == 0) return default;
-        var format = PixelFormat.UncompressedR8G8B8A8;
-        uint color = 0;
-        if (hdr)
-        {
-            format = PixelFormat.UncompressedR16G16B16A16;
-            color = Rlgl.LoadTexture(null, width, height, format, 1);
-        }
-        if (color == 0)
-        {
-            format = PixelFormat.UncompressedR8G8B8A8;
-            color = Rlgl.LoadTexture(null, width, height, format, 1);
-        }
-        const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100, renderBuffer = 200;
-        Rlgl.FramebufferAttach(fbo, color, colorChannel0, texture2D, 0);
-        uint depthId = 0;
-        if (depth)
-        {
-            depthId = Rlgl.LoadTextureDepth(width, height, !depthTexture);
-            Rlgl.FramebufferAttach(fbo, depthId, depthAttachment, depthTexture ? texture2D : renderBuffer, 0);
-        }
-        var target = new RlRenderTexture
-        {
-            Id = fbo,
-            Texture = new RlTexture { Id = color, Width = width, Height = height, Mipmaps = 1, Format = format },
-            Depth = new RlTexture { Id = depthId, Width = width, Height = height, Mipmaps = 1, Format = (PixelFormat)19 },
-        };
-        if (color == 0 || !Rlgl.FramebufferComplete(fbo))
-        {
-            Raylib.UnloadRenderTexture(target);
-            return default;
-        }
-        Raylib.SetTextureFilter(target.Texture, Raylib_cs.TextureFilter.Bilinear);
-        Raylib.SetTextureWrap(target.Texture, TextureWrap.Clamp);
-        return target;
+        _ = depthTexture;
+        var sampler = new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp); // bilinear, clamped
+        return GpuInterop.CreateTarget(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
+            depth ? TextureFormat.Depth24 : TextureFormat.None, sampler, name: hdr ? "post buffer (HDR)" : "post buffer");
     }
 }

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M19 (D-073): the backend contracts (platform; the GPU device and importers follow), the null backend for tests,
+       and the public opaque ClientBackend. No graphics library: only Yeti.Backend.Raylib references raylib. -->
+  <PropertyGroup>
+    <PackageId>Yeti.Backend</PackageId>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Yeti client backend contracts: the opaque ClientBackend a game picks in WindowConfig.Backend, and the internal platform seams.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The contracts are internal through M20 (design Q1): only Yeti's own client, editor and backends implement or use them. -->
+    <InternalsVisibleTo Include="Yeti.Backend.Raylib" />
+    <InternalsVisibleTo Include="Yeti.Client" />
+    <InternalsVisibleTo Include="Yeti.Editor" />
+    <InternalsVisibleTo Include="Yeti.Client.Tests" />
+    <InternalsVisibleTo Include="Yeti.Editor.Tests" />
+  </ItemGroup>
+</Project>

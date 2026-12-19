@@ -23,6 +23,8 @@
     <ProjectReference Include="../../samples/Platformer.Client/Platformer.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../samples/Sandbox3D.Client/Sandbox3D.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
     <PackageReference Include="xunit.v3" />
+    <!-- The ImGui renderer and platform tests name ImGui's enums (ImGuiKey, ImGuiMouseCursor). -->
+    <PackageReference Include="ImGui.NET" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />

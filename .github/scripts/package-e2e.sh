@@ -31,7 +31,7 @@ step "Pack the engine and the templates into a local feed"
 dotnet pack "$ROOT/Yeti.slnx" -c Release -nologo -v:minimal ${PACK_ARGS:-}
 ENGINE_VERSION="$(dotnet msbuild "$ROOT/src/Yeti.Core/Yeti.Core.csproj" -getProperty:Version -nologo | tr -d '\r')"
 cp "$ROOT/artifacts/packages/"*."$ENGINE_VERSION".nupkg "$FEED/"
-for id in Yeti.Core Yeti.Client Yeti.Editor Yeti.Physics2D Yeti.Build Yeti.Templates; do
+for id in Yeti.Core Yeti.Backend Yeti.Backend.Raylib Yeti.Client Yeti.Editor Yeti.Physics2D Yeti.Build Yeti.Templates; do
     [ -f "$FEED/$id.$ENGINE_VERSION.nupkg" ] || fail "$id.$ENGINE_VERSION.nupkg wasn't packed"
 done
 

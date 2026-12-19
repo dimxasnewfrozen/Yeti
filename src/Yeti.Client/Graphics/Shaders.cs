@@ -1,7 +1,6 @@
 using System.Text;
-using Raylib_cs;
 using Yeti.Assets;
-using RlShader = Raylib_cs.Shader;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -49,22 +48,22 @@ public readonly struct Shader : IEquatable<Shader>, IAssetHandle<Shader>
     public override string ToString() => IsValid ? $"Shader({Id})" : "Shader(invalid)";
 }
 
-/// <summary>A compiled shader program: a screen shader (fragment over the full-screen vertex shader) or a 3D surface shader.</summary>
+/// <summary>
+/// A shader asset: its GLSL source and its compiled programs on the device, one per <see cref="ShaderVariant"/> (M19
+/// S5): the base program (a screen shader, or a surface shader's lit program), and for surface shaders the shadow and
+/// GPU-skinning variants.
+/// </summary>
 internal sealed class ShaderAsset
 {
     public string Source = "";
     public string? VertexSource;
     public bool Surface;
-    public RlShader Native;
 
-    /// <summary>A surface shader with its own vertex shader: that vertex shader with <c>SHADOW_PASS</c> and the depth-only fragment shader.</summary>
-    public RlShader ShadowNative;
+    /// <summary>The compiled variants.</summary>
+    public readonly ShaderVariantCache Variants = new();
 
-    /// <summary>GPU skinning's variants (<c>YETI_SKINNING</c>), compiled on first use by an animated model: lit and shadow.</summary>
-    public RlShader SkinnedNative, SkinnedShadowNative;
-
-    /// <summary>0 before the skinned variants were tried, 1 compiled, -1 failed or unsupported (CPU skinning then).</summary>
-    public int SkinState;
+    /// <summary>The base program, once compiled.</summary>
+    public GpuProgram? Program => Variants.TryGet(ShaderVariant.None, out var p) ? p : null;
 }
 
 /// <summary>
@@ -72,9 +71,11 @@ internal sealed class ShaderAsset
 /// <c>?surface</c> is a 3D surface shader: compiled with a sibling <c>.vert</c> file if there is one (else the built-in lit
 /// vertex shader) and with <see cref="Lighting"/>'s light-limit defines and the engine's <c>#include</c>s expanded; with
 /// its own <c>.vert</c> it also gets a shadow variant (the <c>.vert</c> with <c>SHADOW_PASS</c> defined, and the depth
-/// fragment shader). Otherwise it is a screen shader, compiled with the full-screen vertex shader.
+/// fragment shader). Otherwise it is a screen shader, compiled with the full-screen vertex shader. Every variant goes
+/// through <see cref="GpuProgram.Compile(IGpuDevice, string, string, string, string, out string)"/> (the
+/// preprocessor, then the device).
 /// </summary>
-internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint> unloaded, Action<string> warn) : IAssetLoader<ShaderAsset>
+internal sealed class ShaderLoader(Window window, Lighting lighting, Action<GpuProgram> unloaded, Action<string> warn) : IAssetLoader<ShaderAsset>
 {
     /// <summary>The query that marks a surface shader's asset path.</summary>
     public const string SurfaceSuffix = "?surface";
@@ -100,66 +101,52 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
         return asset;
     }
 
+    /// <summary>
+    /// Compiles one variant of <paramref name="asset"/> on <paramref name="device"/>: a screen shader over the
+    /// full-screen vertex shader; a surface shader's lit program over its own <c>.vert</c> or the built-in lit one;
+    /// with <see cref="ShaderVariant.Shadow"/> its own <c>.vert</c> with <c>SHADOW_PASS</c> and the depth fragment
+    /// shader; with <see cref="ShaderVariant.Skinned"/> also <c>YETI_SKINNING</c> in the vertex stage. Null on failure,
+    /// with the GLSL log in <paramref name="log"/>.
+    /// </summary>
+    internal static GpuProgram? CompileVariant(IGpuDevice device, ShaderAsset asset, ShaderVariant key, string lightDefines, string name, out string log)
+    {
+        if (!asset.Surface)
+            return GpuProgram.Compile(device, LitShader.ReadResource("post.vert"), asset.Source, "", name, out log);
+        var skinning = (key & ShaderVariant.Skinned) != 0 ? LitShader.SkinningDefine : "";
+        if ((key & ShaderVariant.Shadow) != 0)
+        {
+            if (asset.VertexSource == null) throw new InvalidOperationException("Only a surface shader with its own .vert has a shadow variant.");
+            return GpuProgram.Compile(device, LitShader.InjectDefines(asset.VertexSource, "#define SHADOW_PASS 1\n" + skinning),
+                LitShader.ReadResource("shadow.frag"), lightDefines, name, out log);
+        }
+        var vertex = asset.VertexSource ?? LitShader.ReadResource("lit.vert");
+        return GpuProgram.Compile(device, skinning.Length > 0 ? LitShader.InjectDefines(vertex, skinning) : vertex, asset.Source, lightDefines, name, out log);
+    }
+
     public bool FinishOnMainThread(ShaderAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Shaders need the window: load them in app.OnStartup or in a system, not while building the app.");
-        RlShader native;
-        if (asset.Surface)
-        {
-            var defines = lighting.FreezeDefines();
-            native = Raylib.LoadShaderFromMemory(
-                LitShader.Preprocess(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines),
-                LitShader.Preprocess(asset.Source, defines));
-        }
-        else
-        {
-            native = Raylib.LoadShaderFromMemory(LitShader.ReadResource("post.vert"), asset.Source);
-        }
-        if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
-            throw new InvalidDataException($"The shader '{context.Path}' failed to compile (see the log for the GLSL error).");
-        asset.Native = native;
+        var device = GpuInterop.Device;
+        var defines = asset.Surface ? lighting.FreezeDefines() : "";
+        var program = CompileVariant(device, asset, ShaderVariant.None, defines, context.Path, out var log)
+            ?? throw new InvalidDataException($"The shader '{context.Path}' failed to compile: {log}");
+        asset.Variants.Set(ShaderVariant.None, program);
         if (asset.Surface && asset.VertexSource != null)
         {
-            var shadow = Raylib.LoadShaderFromMemory(
-                LitShader.Preprocess(asset.VertexSource, lighting.FreezeDefines() + "#define SHADOW_PASS 1\n"),
-                LitShader.ReadResource("shadow.frag"));
-            if (shadow.Id == 0 || shadow.Id == Rlgl.GetShaderIdDefault())
-                warn($"The shadow variant of '{context.Path}' (its .vert with SHADOW_PASS) failed to compile; its casters use the built-in depth shader.");
-            else
-                asset.ShadowNative = shadow;
+            var shadow = CompileVariant(device, asset, ShaderVariant.Shadow, defines, context.Path + " (shadow)", out log);
+            if (shadow == null)
+                warn($"The shadow variant of '{context.Path}' (its .vert with SHADOW_PASS) failed to compile; its casters use the built-in depth shader. {log}");
+            asset.Variants.Set(ShaderVariant.Shadow, shadow);
         }
         return true;
     }
 
-    public void Unload(ShaderAsset asset)
+    public void Unload(ShaderAsset asset) => asset.Variants.Clear(program =>
     {
-        if (asset.Native.Id != 0 && asset.Native.Id != Rlgl.GetShaderIdDefault())
-        {
-            unloaded(asset.Native.Id);
-            Raylib.UnloadShader(asset.Native);
-        }
-        asset.Native = default;
-        if (asset.ShadowNative.Id != 0)
-        {
-            unloaded(asset.ShadowNative.Id);
-            Raylib.UnloadShader(asset.ShadowNative);
-        }
-        asset.ShadowNative = default;
-        Free(ref asset.SkinnedNative);
-        Free(ref asset.SkinnedShadowNative);
-        asset.SkinState = 0;
-    }
-
-    private void Free(ref RlShader shader)
-    {
-        if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault())
-        {
-            unloaded(shader.Id);
-            Raylib.UnloadShader(shader);
-        }
-        shader = default;
-    }
+        unloaded(program);
+        program.Release();
+    });
 
     /// <summary>
     /// Compiles a surface shader's GPU-skinning variants once: its vertex shader (own <c>.vert</c>, which must call
@@ -168,32 +155,29 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
     /// </summary>
     public void CompileSkinned(ShaderAsset asset, string path)
     {
-        if (asset.SkinState != 0 || !asset.Surface || asset.Native.Id == 0) return;
-        asset.SkinState = -1;
+        if (asset.Variants.Tried(ShaderVariant.Skinned) || !asset.Surface || asset.Program == null) return;
         if (!SkinningPolicy.VertexShaderSkins(asset.VertexSource))
         {
+            asset.Variants.Set(ShaderVariant.Skinned, null);
             warn($"'{path}' has its own .vert without the yetiDeform hook (#include \"yeti_vertex.glsl\"); models drawn with it skin on the CPU.");
             return;
         }
         var defines = lighting.FreezeDefines();
-        var native = Raylib.LoadShaderFromMemory(
-            LitShader.Preprocess(asset.VertexSource ?? LitShader.ReadResource("lit.vert"), defines + LitShader.SkinningDefine),
-            LitShader.Preprocess(asset.Source, defines));
-        if (native.Id == 0 || native.Id == Rlgl.GetShaderIdDefault())
-        {
-            warn($"The skinned variant of '{path}' (YETI_SKINNING) failed to compile; models drawn with it skin on the CPU.");
-            return;
-        }
-        asset.SkinnedNative = native;
-        asset.SkinState = 1;
-        if (asset.VertexSource == null) return; // its casters use the built-in skinned depth shader
-        var shadow = Raylib.LoadShaderFromMemory(
-            LitShader.Preprocess(asset.VertexSource, defines + "#define SHADOW_PASS 1\n" + LitShader.SkinningDefine),
-            LitShader.ReadResource("shadow.frag"));
-        if (shadow.Id == 0 || shadow.Id == Rlgl.GetShaderIdDefault())
-            warn($"The skinned shadow variant of '{path}' failed to compile; its animated casters use the built-in skinned depth shader.");
-        else
-            asset.SkinnedShadowNative = shadow;
+        var device = GpuInterop.Device;
+        var skinned = asset.Variants.GetOrCompile(ShaderVariant.Skinned, () => CompileVariant(device, asset, ShaderVariant.Skinned, defines, path + " (skinned)", out var log) is { } p
+            ? p
+            : Failed($"The skinned variant of '{path}' (YETI_SKINNING) failed to compile; models drawn with it skin on the CPU. {log}"));
+        if (skinned == null || asset.VertexSource == null) return; // without an own .vert its casters use the built-in skinned depth shader
+        asset.Variants.GetOrCompile(ShaderVariant.Shadow | ShaderVariant.Skinned,
+            () => CompileVariant(device, asset, ShaderVariant.Shadow | ShaderVariant.Skinned, defines, path + " (skinned shadow)", out var log) is { } p
+                ? p
+                : Failed($"The skinned shadow variant of '{path}' failed to compile; its animated casters use the built-in skinned depth shader. {log}"));
+    }
+
+    private GpuProgram? Failed(string message)
+    {
+        warn(message);
+        return null;
     }
 }
 
@@ -220,6 +204,9 @@ internal sealed class ShaderLoader(Window window, Lighting lighting, Action<uint
 /// out vec4 finalColor;
 /// void main() { finalColor = texture(texture0, fragTexCoord); }
 /// </code>
+/// <para><c>#include "yeti_platform.glsl"</c> (after <c>#version</c>) gives <c>vec4 yetiFragCoord()</c>: the pixel's window
+/// position with a lower-left origin on every GPU backend. Use it rather than <c>gl_FragCoord</c>, whose origin differs
+/// between backends.</para>
 /// <para>Files ending in <c>.frag</c>, <c>.fs</c> or <c>.glsl</c>. A shader that fails to compile fails to load; the GLSL
 /// error is in the log. Shaders need the window: load them in <c>app.OnStartup</c> callbacks or in systems.</para>
 /// <para><b>A surface shader's own <c>.vert</c> and instancing.</b> To be batched (<see cref="Instancing"/>) and drawn
@@ -240,15 +227,15 @@ public sealed class Shaders
     {
         _window = window;
         _assets = assets;
-        _loader = new ShaderLoader(window, lighting, id => Unloaded?.Invoke(id), message => Warning?.Invoke(message));
+        _loader = new ShaderLoader(window, lighting, program => Unloaded?.Invoke(program), message => Warning?.Invoke(message));
         assets.Register(_loader);
     }
 
     /// <summary>Called with a warning to log (a surface shader's shadow variant didn't compile).</summary>
     internal Action<string>? Warning { get; set; }
 
-    /// <summary>Called with a native program id just before it is freed (the lit shaders forget its uniform locations).</summary>
-    internal Action<uint>? Unloaded { get; set; }
+    /// <summary>Called with a program just before it is freed (the renderers forget what they cached for it).</summary>
+    internal Action<GpuProgram>? Unloaded { get; set; }
 
     /// <summary>Loads and compiles a screen (fragment) shader now, or returns the handle of the same file. Adds a reference.</summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
@@ -297,7 +284,7 @@ public sealed class Shaders
     public LoadState GetState(Shader shader) => _assets.GetState(shader.Id);
 
     /// <summary>Whether <paramref name="shader"/> is valid and compiled.</summary>
-    public bool IsLoaded(Shader shader) => TryGetNative(shader.Id, out _);
+    public bool IsLoaded(Shader shader) => TryGetProgram(shader.Id, out _);
 
     /// <summary>Drops a reference added by a load; the shader is freed when none are left.</summary>
     public void Release(Shader shader)
@@ -305,46 +292,40 @@ public sealed class Shaders
         if (shader.Id > 0) _assets.Release(shader.Id);
     }
 
-    internal bool TryGetNative(int id, out RlShader native)
+    /// <summary>A loaded shader's program (screen shader, or a surface shader's lit program).</summary>
+    internal bool TryGetProgram(int id, out GpuProgram program)
     {
-        if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.Native.Id != 0)
+        if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.Program is { } p)
         {
-            native = asset.Native;
+            program = p;
             return true;
         }
-        native = default;
+        program = null!;
         return false;
     }
 
     /// <summary>A loaded surface shader's shadow variant (it has its own vertex shader and the variant compiled).</summary>
-    internal bool TryGetShadowNative(int id, out RlShader native)
+    internal bool TryGetShadow(int id, out GpuProgram program)
     {
-        if (id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.ShadowNative.Id != 0)
-        {
-            native = asset.ShadowNative;
-            return true;
-        }
-        native = default;
-        return false;
+        program = null!;
+        return id > 0 && _assets.TryGet<ShaderAsset>(id, out var asset) && asset.Variants.TryGet(ShaderVariant.Shadow, out program);
     }
 
     /// <summary>A loaded surface shader's GPU-skinning lit variant, compiled on first request; false if it has none.</summary>
-    internal bool TryGetSkinned(int id, out RlShader native)
+    internal bool TryGetSkinned(int id, out GpuProgram program)
     {
-        native = default;
+        program = null!;
         if (id <= 0 || !_assets.TryGet<ShaderAsset>(id, out var asset)) return false;
-        if (asset.SkinState == 0) _loader.CompileSkinned(asset, _assets.GetPath(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        native = asset.SkinnedNative;
-        return asset.SkinState == 1;
+        if (!asset.Variants.Tried(ShaderVariant.Skinned)) _loader.CompileSkinned(asset, _assets.GetPath(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return asset.Variants.TryGet(ShaderVariant.Skinned, out program);
     }
 
     /// <summary>A loaded surface shader's skinned shadow variant (it has its own .vert and the variant compiled).</summary>
-    internal bool TryGetSkinnedShadow(int id, out RlShader native)
+    internal bool TryGetSkinnedShadow(int id, out GpuProgram program)
     {
-        native = default;
-        if (!TryGetSkinned(id, out _) || !_assets.TryGet<ShaderAsset>(id, out var asset) || asset.SkinnedShadowNative.Id == 0) return false;
-        native = asset.SkinnedShadowNative;
-        return true;
+        program = null!;
+        return TryGetSkinned(id, out _) && _assets.TryGet<ShaderAsset>(id, out var asset)
+            && asset.Variants.TryGet(ShaderVariant.Shadow | ShaderVariant.Skinned, out program);
     }
 
     /// <summary>Frees every shader. Called at shutdown, before the window closes.</summary>

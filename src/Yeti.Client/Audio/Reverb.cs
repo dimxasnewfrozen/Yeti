@@ -1,8 +1,8 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Yeti.Backend;
 using Yeti.Transforms;
-using Rl = Raylib_cs.Raylib;
 
 namespace Yeti.Audio;
 
@@ -70,7 +70,7 @@ public struct ReverbZone : IComponent
 /// </summary>
 /// <remarks>
 /// <para><b>Why Yeti's own.</b> raylib's audio layer (miniaudio underneath) offers no reverb, so Yeti processes the mix
-/// itself through raylib's mixed-audio processor hook.</para>
+/// itself through the audio backend's mix hook (raylib's mixed-audio processor).</para>
 /// <para><b>Limitation: it reverbs the whole mix.</b> raylib's processor hooks either see the final mix or one stream
 /// before its volume and pan, with no way to tell which stream called, so there is no per-bus send: music and UI sounds
 /// in a reverb zone are reverberated too. Keep zone <see cref="ReverbSettings.Wet"/> levels modest, or lower
@@ -81,9 +81,10 @@ public struct ReverbZone : IComponent
 /// </remarks>
 public sealed class AudioReverb
 {
+    private readonly IAudioBackend _backend;
     private bool _attached;
 
-    internal AudioReverb() { }
+    internal AudioReverb(IAudioBackend backend) => _backend = backend;
 
     /// <summary>Whether reverb zones apply. Default true.</summary>
     public bool Enabled { get; set; } = true;
@@ -106,10 +107,10 @@ public sealed class AudioReverb
     internal void Apply(in ReverbSettings settings)
     {
         Current = settings;
-        var wanted = settings.Wet > 1e-4f && Rl.IsAudioDeviceReady();
+        var wanted = settings.Wet > 1e-4f && _backend.Ready;
         if (wanted && !_attached)
         {
-            ReverbProcessor.Attach();
+            ReverbProcessor.Attach(_backend);
             _attached = true;
         }
         ReverbProcessor.Set(settings);
@@ -175,7 +176,7 @@ internal sealed class ReverbSystem(AudioPlayer audio, AudioReverb reverb) : Quer
 /// <summary>
 /// The reverb DSP: Freeverb's structure (eight parallel lowpass-feedback combs into four series allpasses per channel,
 /// the right channel's delays offset by a stereo spread). Managed and allocation-free per block; its state is static
-/// because raylib's mixed processor is a plain function pointer with no user data.
+/// because the backend's mix hook (raylib's mixed processor) is a plain function pointer with no user data.
 /// </summary>
 internal static unsafe class ReverbProcessor
 {
@@ -188,6 +189,7 @@ internal static unsafe class ReverbProcessor
     private static readonly Lock Gate = new();
     private static volatile bool _silent = true;
     private static int _users;
+    private static IAudioBackend? _hooked;
 
     /// <summary>Whether the tail has died out (safe to detach without a click).</summary>
     public static bool Silent => _silent;
@@ -201,26 +203,21 @@ internal static unsafe class ReverbProcessor
         }
     }
 
-    /// <summary>Seam for tests: hooks the device's mix (default: raylib's mixed processor), or unhooks it.</summary>
-    internal static Action<bool> Hook { get; set; } = static on =>
-    {
-        if (on) Rl.AttachAudioMixedProcessor(&Process);
-        else Rl.DetachAudioMixedProcessor(&Process);
-    };
-
     public static void Set(in ReverbSettings settings) => Instance.SetParameters(settings);
 
     /// <summary>
-    /// Adds a user: the first one hooks the mix. The audio device, and so its one mixed-processor hook, is shared by
-    /// every App in the process, so the hook is reference-counted: one App detaching doesn't remove another's reverb.
+    /// Adds a user: the first one hooks the mix through <paramref name="backend"/>. The audio device, and so its one
+    /// mix hook, is shared by every App in the process, so the hook is reference-counted: one App detaching doesn't
+    /// remove another's reverb. The last user unhooks it through the backend that hooked it.
     /// </summary>
-    public static void Attach()
+    public static void Attach(IAudioBackend backend)
     {
         lock (Gate)
         {
             if (_users++ > 0) return;
             Instance.Clear();
-            Hook(true);
+            _hooked = backend;
+            backend.AttachMixProcessor(&Process);
         }
     }
 
@@ -230,7 +227,8 @@ internal static unsafe class ReverbProcessor
         lock (Gate)
         {
             if (_users == 0 || --_users > 0) return;
-            Hook(false);
+            _hooked?.DetachMixProcessor(&Process);
+            _hooked = null;
         }
     }
 

@@ -213,12 +213,12 @@ internal static class BoneTextureLayout
 }
 
 /// <summary>
-/// Bookkeeping for the vertex buffers GPU skinning adds to a shared model's meshes (bone indices and weights at
-/// attribute locations 6 and 7): uploaded once per model, freed exactly once when the model unloads or hot reloads.
+/// Bookkeeping for the vertex buffers GPU skinning adds to a shared model's meshes (one per mesh: bone indices and
+/// weights at attribute locations 6 and 7, interleaved): uploaded once per model, freed exactly once when the model unloads or hot reloads.
 /// </summary>
 internal sealed class BoneBuffers
 {
-    private readonly List<uint> _buffers = [];
+    private readonly List<Yeti.Backend.GpuBuffer> _buffers = [];
 
     /// <summary>Per mesh of the model: whether it has bone attributes (meshes without them draw with the static shaders).</summary>
     public bool[] Skinned { get; private set; } = [];
@@ -240,22 +240,21 @@ internal sealed class BoneBuffers
         Uploaded = true;
     }
 
-    /// <summary>Records mesh <paramref name="mesh"/>'s two new buffers.</summary>
-    public void Add(int mesh, uint indices, uint weights)
+    /// <summary>Records mesh <paramref name="mesh"/>'s new bone stream (indices and weights, interleaved: <see cref="Backend.MeshGpu.BoneStream"/>).</summary>
+    public void Add(int mesh, Yeti.Backend.GpuBuffer bones)
     {
-        _buffers.Add(indices);
-        _buffers.Add(weights);
+        _buffers.Add(bones);
         Skinned[mesh] = true;
         Any = true;
     }
 
     /// <summary>Deletes every buffer through <paramref name="delete"/> once, and forgets them. Returns how many.</summary>
-    public int Release(Action<uint> delete)
+    public int Release(Action<Yeti.Backend.GpuBuffer> delete)
     {
         var n = 0;
         foreach (var id in _buffers)
         {
-            if (id == 0) continue;
+            if (id.IsNull) continue;
             delete(id);
             n++;
         }

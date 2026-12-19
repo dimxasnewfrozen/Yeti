@@ -1,10 +1,7 @@
 using System.Globalization;
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Graphics;
 using Yeti.Input;
-using RlColor = Raylib_cs.Color;
-using RlFont = Raylib_cs.Font;
 
 namespace Yeti.UI;
 
@@ -17,8 +14,9 @@ internal sealed class UiRenderSystem(
     UiFrame frame, UiFocus focus, UiTheme theme, ScreenFade fade, UiCapture capture, InputDevices devices,
     Textures textures, Fonts fonts, Window window, UiOnScreenKeyboard keyboard,
     RichText? rich = null, UiSlotGrids? grids = null, UiLinkHits? links = null, UiTooltipState? tooltip = null,
-    FloatingTextRenderer? floating = null) : GameSystem
+    FloatingTextRenderer? floating = null, Batch2D? batch = null) : GameSystem
 {
+    private readonly Batch2D _b = batch ?? new Batch2D();
     private Rect _scissor = UiFrame.NoClip;
     private float _alpha = 1f;
     private readonly char[] _count = new char[12]; // a slot's count, formatted without a string
@@ -28,6 +26,25 @@ internal sealed class UiRenderSystem(
     {
         // Hand the capture flags back before the editor overlay assigns its own (see UiCapture).
         capture.Restore(devices);
+
+        // One 2D section on the window (M19 S6: Batch2D on the device).
+        var surface = RenderSurface.Window(window);
+        _fboHeight = surface.PixelHeight;
+        _b.Begin(Batch2D.ForSurface(surface));
+        try
+        {
+            DrawAll();
+        }
+        finally
+        {
+            _b.End();
+        }
+    }
+
+    private int _fboHeight;
+
+    private void DrawAll()
+    {
 
         links?.Clear();
         var nodes = frame.Nodes;
@@ -67,7 +84,7 @@ internal sealed class UiRenderSystem(
                     var (w, h) = grids.IsDragging && grids.DragFromGamepad ? (1, 1) : grids.ItemSize(n.Entity, in g, slot);
                     r = UiSlotGrids.SlotRect(in g, n.Rect, n.Scale, slot, w, h);
                 }
-                Raylib.DrawRectangleLinesEx(new Rectangle(r.X - t, r.Y - t, r.Width + 2 * t, r.Height + 2 * t), t, theme.FocusOutline.ToRaylib());
+                Shapes2D.RectangleLinesEx(_b, new Rect(r.X - t, r.Y - t, r.Width + 2 * t, r.Height + 2 * t), t, theme.FocusOutline);
             }
         }
 
@@ -80,17 +97,17 @@ internal sealed class UiRenderSystem(
         {
             var c = fade.Color;
             c.A = (byte)MathF.Round(c.A * fade.Alpha);
-            Raylib.DrawRectangle(0, 0, window.Width, window.Height, c.ToRaylib());
+            Shapes2D.Rectangle(_b, 0, 0, window.Width, window.Height, c);
         }
     }
 
     private void SetScissor(Rect clip)
     {
         if (clip.Equals(_scissor)) return;
-        if (_scissor.Width >= 0) Raylib.EndScissorMode();
+        if (_scissor.Width >= 0) _b.SetScissor(null); // EndScissorMode
         _scissor = clip;
-        if (clip.Width >= 0)
-            Raylib.BeginScissorMode((int)clip.X, (int)clip.Y, (int)MathF.Ceiling(clip.Width), (int)MathF.Ceiling(clip.Height));
+        if (clip.Width >= 0) // BeginScissorMode
+            _b.SetScissor(Batch2D.ScissorMode((int)clip.X, (int)clip.Y, (int)MathF.Ceiling(clip.Width), (int)MathF.Ceiling(clip.Height), _fboHeight));
     }
 
     private void DrawNode(in UiNode n)
@@ -110,7 +127,7 @@ internal sealed class UiRenderSystem(
         if (e.TryGet<UiPanel>(out var panel))
             DrawPanel(in panel, r, n.Scale, hasButton ? Multiply(panel.Color, stateColor) : panel.Color);
         else if (hasButton)
-            Raylib.DrawRectangleRec(Rl(r), A(stateColor));
+            Shapes2D.RectangleRec(_b, r, A(stateColor));
 
         if (e.TryGet<UiImage>(out var image)) DrawImage(in image, r);
 
@@ -144,15 +161,15 @@ internal sealed class UiRenderSystem(
         var tint = A(color);
         if (!panel.Texture.IsValid)
         {
-            Raylib.DrawRectangleRec(Rl(r), tint);
+            Shapes2D.RectangleRec(_b, r, tint);
             return;
         }
-        var tex = textures.Resolve(panel.Texture.Id);
-        if (tex.Id == 0) return;
+        var tex = textures.View(panel.Texture.Id);
+        if (!tex.IsValid) return;
         var b = panel.NineSlice;
         if (b == Vector4.Zero)
         {
-            Raylib.DrawTexturePro(tex, new Rectangle(0, 0, tex.Width, tex.Height), Rl(r), Vector2.Zero, 0, tint);
+            Shapes2D.TexturePro(_b, tex, new Rect(0, 0, tex.Width, tex.Height), r, Vector2.Zero, 0, tint);
             return;
         }
 
@@ -167,17 +184,17 @@ internal sealed class UiRenderSystem(
         for (var row = 0; row < 3; row++)
             for (var col = 0; col < 3; col++)
             {
-                var src = new Rectangle(sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]);
-                var dst = new Rectangle(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
+                var src = new Rect(sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]);
+                var dst = new Rect(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
                 if (src.Width <= 0 || src.Height <= 0 || dst.Width <= 0 || dst.Height <= 0) continue;
-                Raylib.DrawTexturePro(tex, src, dst, Vector2.Zero, 0, tint);
+                Shapes2D.TexturePro(_b, tex, src, dst, Vector2.Zero, 0, tint);
             }
     }
 
     private void DrawImage(in UiImage image, Rect r)
     {
-        var tex = textures.Resolve(image.Texture.Id);
-        if (tex.Id == 0) return;
+        var tex = textures.View(image.Texture.Id);
+        if (!tex.IsValid) return;
         var src = image.Source.IsEmpty ? new Rect(0, 0, tex.Width, tex.Height) : image.Source;
         var dst = r;
         if (image.PreserveAspect && src.Width > 0 && src.Height > 0)
@@ -186,7 +203,7 @@ internal sealed class UiRenderSystem(
             var size = src.Size * k;
             dst = new Rect(r.X + (r.Width - size.X) * 0.5f, r.Y + (r.Height - size.Y) * 0.5f, size.X, size.Y);
         }
-        Raylib.DrawTexturePro(tex, Rl(src), Rl(dst), Vector2.Zero, 0, A(image.Tint));
+        Shapes2D.TexturePro(_b, tex, src, dst, Vector2.Zero, 0, A(image.Tint));
     }
 
     /// <summary>Draws the check box at the left of <paramref name="r"/>; returns the label area right of it.</summary>
@@ -195,12 +212,12 @@ internal sealed class UiRenderSystem(
         var side = MathF.Min(r.Height, r.Width);
         var box = new Rect(r.X, r.Y + (r.Height - side) * 0.5f, side, side);
         var border = MathF.Max(1f, 2f * scale);
-        Raylib.DrawRectangleRec(Rl(box), A(theme.WidgetBackground));
-        Raylib.DrawRectangleLinesEx(Rl(box), border, Dim(theme.WidgetBorder, disabled));
+        Shapes2D.RectangleRec(_b, box, A(theme.WidgetBackground));
+        Shapes2D.RectangleLinesEx(_b, box, border, Dim(theme.WidgetBorder, disabled));
         if (on)
         {
             var inset = side * 0.22f;
-            Raylib.DrawRectangleRec(new Rectangle(box.X + inset, box.Y + inset, side - 2 * inset, side - 2 * inset), Dim(theme.Accent, disabled));
+            Shapes2D.RectangleRec(_b, new Rect(box.X + inset, box.Y + inset, side - 2 * inset, side - 2 * inset), Dim(theme.Accent, disabled));
         }
         var gap = side * 0.35f;
         return new Rect(r.X + side + gap, r.Y, MathF.Max(0, r.Width - side - gap), r.Height);
@@ -218,33 +235,33 @@ internal sealed class UiRenderSystem(
         if (!vertical)
         {
             var y = r.Y + (r.Height - thick) * 0.5f;
-            Raylib.DrawRectangleRec(new Rectangle(r.X, y, r.Width, thick), A(theme.WidgetBackground));
-            Raylib.DrawRectangleRec(new Rectangle(r.X, y, r.Width * t, thick), accent);
+            Shapes2D.RectangleRec(_b, new Rect(r.X, y, r.Width, thick), A(theme.WidgetBackground));
+            Shapes2D.RectangleRec(_b, new Rect(r.X, y, r.Width * t, thick), accent);
             var hx = r.X + r.Width * t - handle * 0.5f;
-            Raylib.DrawRectangleRec(new Rectangle(hx, r.Y, handle, r.Height), Dim(theme.Text, disabled));
+            Shapes2D.RectangleRec(_b, new Rect(hx, r.Y, handle, r.Height), Dim(theme.Text, disabled));
         }
         else
         {
             var x = r.X + (r.Width - thick) * 0.5f;
-            Raylib.DrawRectangleRec(new Rectangle(x, r.Y, thick, r.Height), A(theme.WidgetBackground));
-            Raylib.DrawRectangleRec(new Rectangle(x, r.Y, thick, r.Height * t), accent);
+            Shapes2D.RectangleRec(_b, new Rect(x, r.Y, thick, r.Height), A(theme.WidgetBackground));
+            Shapes2D.RectangleRec(_b, new Rect(x, r.Y, thick, r.Height * t), accent);
             var hy = r.Y + r.Height * t - handle * 0.5f;
-            Raylib.DrawRectangleRec(new Rectangle(r.X, hy, r.Width, handle), Dim(theme.Text, disabled));
+            Shapes2D.RectangleRec(_b, new Rect(r.X, hy, r.Width, handle), Dim(theme.Text, disabled));
         }
     }
 
     private void DrawTextField(in UiTextField field, in UiText style, bool hasStyle, Entity e, Rect r, float scale)
     {
         var editing = focus.IsEditing && focus.Focused == e;
-        Raylib.DrawRectangleRec(Rl(r), A(theme.WidgetBackground));
-        Raylib.DrawRectangleLinesEx(Rl(r), MathF.Max(1f, 2f * scale), A(editing ? theme.Accent : theme.WidgetBorder));
+        Shapes2D.RectangleRec(_b, r, A(theme.WidgetBackground));
+        Shapes2D.RectangleLinesEx(_b, r, MathF.Max(1f, 2f * scale), A(editing ? theme.Accent : theme.WidgetBorder));
 
         var font = hasStyle ? style.Font : default;
         var size = (hasStyle && style.Size > 0 ? style.Size : theme.TextSize) * scale;
         var color = hasStyle && style.Color.A > 0 ? style.Color : theme.Text;
         var pad = 8f * scale;
         var inner = new Rect(r.X + pad, r.Y, MathF.Max(0, r.Width - 2 * pad), r.Height);
-        var native = fonts.Native(font);
+        var native = fonts.Glyphs(font);
         var spacing = Fonts.Spacing(font, size);
         var text = field.Text ?? "";
         var mask = field.Password ? '*' : '\0';
@@ -258,13 +275,13 @@ internal sealed class UiRenderSystem(
         var outer = _scissor;
         SetScissor(clip);
         if (text.Length == 0 && !editing && !string.IsNullOrEmpty(field.Placeholder))
-            UiTextDraw.DrawLine(native, field.Placeholder, new Vector2(inner.X, y), size, spacing, A(theme.Placeholder), '\0');
+            UiTextDraw.DrawLine(_b, native, field.Placeholder, new Vector2(inner.X, y), size, spacing, A(theme.Placeholder), '\0');
         else
-            UiTextDraw.DrawLine(native, text, new Vector2(inner.X - shift, y), size, spacing, A(color), mask);
+            UiTextDraw.DrawLine(_b, native, text, new Vector2(inner.X - shift, y), size, spacing, A(color), mask);
         if (editing && (App.Time.RealElapsed % 1.0) < 0.6)
         {
             var cx = inner.X + caretX - shift;
-            Raylib.DrawRectangleRec(new Rectangle(cx, y, MathF.Max(1f, 2f * scale), size), A(theme.Text));
+            Shapes2D.RectangleRec(_b, new Rect(cx, y, MathF.Max(1f, 2f * scale), size), A(theme.Text));
         }
         SetScissor(outer);
     }
@@ -273,7 +290,7 @@ internal sealed class UiRenderSystem(
     {
         var cut = UiTextDraw.RevealIndex(text, visible); // laid out whole, drawn up to here
         if (size <= 0) return;
-        var native = fonts.Native(font);
+        var native = fonts.Glyphs(font);
         var spacing = Fonts.Spacing(font, size);
         var maxWidth = wrap ? r.Width : float.PositiveInfinity;
 
@@ -294,7 +311,7 @@ internal sealed class UiRenderSystem(
             var w = UiTextDraw.Width(native, line, size, spacing, '\0');
             var x = col switch { 0 => r.X, 1 => r.X + (r.Width - w) * 0.5f, _ => r.Right - w };
             if (start + length > cut) line = line[..(cut - start)]; // aligned as the whole line, drawn up to the cut
-            UiTextDraw.DrawLine(native, line, new Vector2(MathF.Round(x), MathF.Round(y)), size, spacing, c, '\0');
+            UiTextDraw.DrawLine(_b, native, line, new Vector2(MathF.Round(x), MathF.Round(y)), size, spacing, c, '\0');
             y += size;
         }
     }
@@ -338,7 +355,7 @@ internal sealed class UiRenderSystem(
                 color = g.HoverColor;
             if (targetGrid == e && targetSlot >= 0 && InSpan(g, i, targetSlot, tw, th)) color = canDrop ? g.TargetColor : g.InvalidColor;
             if (g.SlotTexture.IsValid) DrawPanel(new UiPanel(g.SlotTexture, g.NineSlice, color), r, scale, color);
-            else Raylib.DrawRectangleRec(Rl(r), A(color));
+            else Shapes2D.RectangleRec(_b, r, A(color));
         }
 
         // Items: drawn once each, over the cells they cover.
@@ -375,13 +392,13 @@ internal sealed class UiRenderSystem(
         {
             var size = g.CountSize * scale;
             if (size <= 0) return;
-            var native = fonts.Native(g.Font);
+            var native = fonts.Glyphs(g.Font);
             var spacing = Fonts.Spacing(g.Font, size);
             var digits = _count.AsSpan(0, written);
             var w = UiTextDraw.Width(native, digits, size, spacing, '\0');
             var at = new Vector2(MathF.Round(r.Right - pad - w), MathF.Round(r.Bottom - pad - size));
-            UiTextDraw.DrawLine(native, digits, at + new Vector2(1, 1) * MathF.Max(1, scale), size, spacing, A(new Color(0, 0, 0, 200)), '\0');
-            UiTextDraw.DrawLine(native, digits, at, size, spacing, A(g.CountColor), '\0');
+            UiTextDraw.DrawLine(_b, native, digits, at + new Vector2(1, 1) * MathF.Max(1, scale), size, spacing, A(new Color(0, 0, 0, 200)), '\0');
+            UiTextDraw.DrawLine(_b, native, digits, at, size, spacing, A(g.CountColor), '\0');
         }
     }
 
@@ -427,8 +444,8 @@ internal sealed class UiRenderSystem(
         if (at.Y + box.Y > screen.Y) at.Y = screen.Y - box.Y;
         at = Vector2.Max(at, Vector2.Zero);
         var r = new Rect(MathF.Round(at.X), MathF.Round(at.Y), box.X, box.Y);
-        Raylib.DrawRectangleRec(Rl(r), theme.TooltipBackground.ToRaylib());
-        Raylib.DrawRectangleLinesEx(Rl(r), MathF.Max(1f, scale), theme.TooltipBorder.ToRaylib());
+        Shapes2D.RectangleRec(_b, r, theme.TooltipBackground);
+        Shapes2D.RectangleLinesEx(_b, r, MathF.Max(1f, scale), theme.TooltipBorder);
         rich.Draw(text, default, size, scale, theme.TooltipText, new Vector2(r.X + pad, r.Y + pad), theme.TooltipMaxWidth * scale, 0, 0f, 1f, null);
     }
 
@@ -437,9 +454,9 @@ internal sealed class UiRenderSystem(
     {
         var area = keyboard.Area;
         var bg = theme.WidgetBackground;
-        Raylib.DrawRectangleRec(Rl(area), bg.WithAlpha(235).ToRaylib());
-        Raylib.DrawRectangleLinesEx(Rl(area), 1f, theme.WidgetBorder.ToRaylib());
-        var native = fonts.Native(default);
+        Shapes2D.RectangleRec(_b, area, bg.WithAlpha(235));
+        Shapes2D.RectangleLinesEx(_b, area, 1f, theme.WidgetBorder);
+        var native = fonts.Glyphs(default);
         var one = _oneChar;
         for (var row = 0; row < keyboard.RowCount; row++)
             for (var column = 0; column < keyboard.KeysInRow(row); column++)
@@ -448,8 +465,8 @@ internal sealed class UiRenderSystem(
                 var selected = row == keyboard.Row && column == keyboard.Column;
                 var label = keyboard.Label(row, column, out var c);
                 var shiftOn = label != null && ReferenceEquals(label, keyboard.ShiftLabel) && keyboard.Shifted;
-                Raylib.DrawRectangleRec(Rl(r), (selected ? theme.Accent : shiftOn ? theme.WidgetBorder : bg).ToRaylib());
-                Raylib.DrawRectangleLinesEx(Rl(r), 1f, theme.WidgetBorder.ToRaylib());
+                Shapes2D.RectangleRec(_b, r, selected ? theme.Accent : shiftOn ? theme.WidgetBorder : bg);
+                Shapes2D.RectangleLinesEx(_b, r, 1f, theme.WidgetBorder);
                 ReadOnlySpan<char> text;
                 if (label != null) text = label;
                 else
@@ -461,18 +478,16 @@ internal sealed class UiRenderSystem(
                 var spacing = Fonts.Spacing(default, size);
                 var w = UiTextDraw.Width(native, text, size, spacing, '\0');
                 var at = new Vector2(MathF.Round(r.X + (r.Width - w) * 0.5f), MathF.Round(r.Y + (r.Height - size) * 0.5f));
-                UiTextDraw.DrawLine(native, text, at, size, spacing, (selected ? theme.WidgetBackground : theme.Text).ToRaylib(), '\0');
+                UiTextDraw.DrawLine(_b, native, text, at, size, spacing, (selected ? theme.WidgetBackground : theme.Text), '\0');
             }
     }
 
     // ---- helpers ----
 
-    private static Rectangle Rl(Rect r) => new(r.X, r.Y, r.Width, r.Height);
-
-    private RlColor Dim(Color c, bool disabled) => A(disabled ? c.WithAlpha((byte)(c.A / 2)) : c);
+    private Color Dim(Color c, bool disabled) => A(disabled ? c.WithAlpha((byte)(c.A / 2)) : c);
 
     /// <summary>The color with the current node's fade (world-space anchors) applied.</summary>
-    private RlColor A(Color c) => _alpha >= 1f ? c.ToRaylib() : new RlColor(c.R, c.G, c.B, (byte)(c.A * _alpha));
+    private Color A(Color c) => _alpha >= 1f ? c : new Color(c.R, c.G, c.B, (byte)(c.A * _alpha));
 
     private static Color Multiply(Color a, Color b) =>
         new((byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
@@ -482,7 +497,7 @@ internal sealed class UiRenderSystem(
 /// Allocation-free text measuring, wrapping and drawing over spans (raylib's helpers need whole strings). Works in
 /// codepoints: surrogate pairs are one glyph. Left to right only; no shaping.
 /// </summary>
-internal static unsafe class UiTextDraw
+internal static class UiTextDraw
 {
     /// <summary>
     /// The index in <paramref name="text"/> just after its first <paramref name="visible"/> characters (a surrogate pair
@@ -498,12 +513,7 @@ internal static unsafe class UiTextDraw
     }
 
     /// <summary>Advance of one code point at <paramref name="size"/>, without spacing.</summary>
-    private static float Advance(RlFont font, int codePoint, float size)
-    {
-        var i = Raylib.GetGlyphIndex(font, codePoint);
-        var adv = font.Glyphs[i].AdvanceX;
-        return (adv != 0 ? adv : font.Recs[i].Width) * (size / font.BaseSize);
-    }
+    private static float Advance(FontGlyphs font, int codePoint, float size) => font.Advance(codePoint, size);
 
     private static int CodePointAt(ReadOnlySpan<char> s, ref int i)
     {
@@ -513,7 +523,7 @@ internal static unsafe class UiTextDraw
     }
 
     /// <summary>Width of a single line, as raylib's MeasureTextEx computes it. <paramref name="mask"/> replaces every character when non-zero.</summary>
-    public static float Width(RlFont font, ReadOnlySpan<char> s, float size, float spacing, char mask)
+    public static float Width(FontGlyphs font, ReadOnlySpan<char> s, float size, float spacing, char mask)
     {
         float w = 0;
         var n = 0;
@@ -527,14 +537,14 @@ internal static unsafe class UiTextDraw
     }
 
     /// <summary>Draws a single line with its top-left corner at <paramref name="position"/>.</summary>
-    public static void DrawLine(RlFont font, ReadOnlySpan<char> s, Vector2 position, float size, float spacing, RlColor color, char mask)
+    public static void DrawLine(Batch2D b, FontGlyphs font, ReadOnlySpan<char> s, Vector2 position, float size, float spacing, Color color, char mask)
     {
         var x = position.X;
         for (var i = 0; i < s.Length;)
         {
             var cp = CodePointAt(s, ref i);
             if (mask != '\0') cp = mask;
-            if (cp != ' ' && cp != '\t') Raylib.DrawTextCodepoint(font, cp, new Vector2(x, position.Y), size, color);
+            if (cp != ' ' && cp != '\t') TextRenderer.DrawCodepoint(b, font, cp, new Vector2(x, position.Y), size, color);
             x += Advance(font, cp, size) + spacing;
         }
     }
@@ -543,7 +553,7 @@ internal static unsafe class UiTextDraw
     /// Finds the next line of <paramref name="text"/> from <paramref name="pos"/>: up to a newline, or the last space
     /// that keeps it within <paramref name="maxWidth"/> (or a hard break if one word is too long).
     /// </summary>
-    public static bool NextLine(RlFont font, string text, ref int pos, float size, float spacing, float maxWidth,
+    public static bool NextLine(FontGlyphs font, string text, ref int pos, float size, float spacing, float maxWidth,
         out int start, out int length)
     {
         start = pos;

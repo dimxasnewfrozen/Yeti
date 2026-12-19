@@ -1,10 +1,7 @@
 using System.Numerics;
-using Raylib_cs;
+using System.Runtime.CompilerServices;
+using Yeti.Backend;
 using Yeti.Transforms;
-using RlColor = Raylib_cs.Color;
-using RlMaterial = Raylib_cs.Material;
-using RlModel = Raylib_cs.Model;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -88,7 +85,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
-    public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
+    public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         foreach (ref readonly var item in run)
         {
@@ -100,57 +97,58 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     }
 
     /// <summary>
-    /// Draws each mesh of <paramref name="model"/> (or the posed <paramref name="meshes"/>) with its material, tinted. The
-    /// shader is the renderer's <paramref name="custom"/> one if set and loaded, else the material's own if the model
-    /// file brought one (raylib's default shader doesn't count), else the default lit shader.
+    /// Draws each mesh of <paramref name="model"/> (or the posed <paramref name="meshes"/>) with its material, tinted, on
+    /// the device inside a camera's pass (<see cref="MeshDraw.Active"/>; nothing otherwise). The shader is the
+    /// renderer's <paramref name="custom"/> one if set and loaded, else the default lit shader.
     /// </summary>
     /// <remarks>
     /// With <paramref name="boneOffset"/> ≥ 0 the meshes <paramref name="skin"/> marks as skinned draw with the skinned
-    /// variant of that shader, reading their bones from the bone texture at that offset (GPU skinning, D-056).
+    /// variant of that shader, with their bone stream and the bone texture <paramref name="bones"/>, reading their bones
+    /// at that offset (GPU skinning, D-056).
     /// </remarks>
-    internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    internal static void DrawModel(LitShader shader, ModelData model, MeshData[] meshes, in Matrix4x4 transform,
         Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
-        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f)
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f,
+        GpuTexture bones = default)
     {
+        var draws = shader.MeshDraw;
+        if (!draws.Active) return;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (info != null && !info.InLod(i, lod)) continue;
+            var skinned = Skinned(skin, boneOffset, i);
+            if (meshes[i].Gpu is not { } gpu || (skinned && (gpu.Bones.IsNull || bones.IsNull))) continue;
             var material = MeshMaterial(model, i);
-            var program = LitProgramFor(shader, material, custom, Skinned(skin, boneOffset, i));
+            var program = LitProgramFor(shader, custom, skinned);
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
             program.SetSurface(0f, false, receiveShadows, meshCutoff);
-            if (meshTwoSided) Renderer3D.SetTwoSided(true);
-            material.Shader = program.Shader;
-            ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
-            var original = map.Color;
-            map.Color = Multiply(original, tint);
-            // Uniform textures go in maps 1..4 of the model's own material: save and restore them around the draw.
-            var saved = default(SavedMaps);
-            var hasUniforms = !uniforms.IsEmpty;
-            if (hasUniforms)
-                for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
-            var bound = hasUniforms && shader.ApplyUniforms(program, uniforms, ref material);
+            ref var map = ref material.Maps[DrawMaterial.Albedo];
+            map.Color = Multiply(map.Color, tint);
+            // Uniform textures go in maps 1..4 of the draw's copy of the material.
+            if (!uniforms.IsEmpty) shader.ApplyUniforms(program, uniforms, ref material);
             if (occluderFade > 0f) program.SetOccluderFade(occluderFade);
-            Raylib.DrawMesh(meshes[i], material, transform);
+            var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
+            if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
+            draws.Draw(gpu, program.Program, transform, map.Color, textures[..count], meshTwoSided, skinned);
             if (occluderFade > 0f) program.SetOccluderFade(0f);
             shader.Stats.MeshDraws++;
-            if (meshTwoSided) Renderer3D.SetTwoSided(false);
-            if (bound)
-                for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
-            map.Color = original;
         }
     }
 
-    /// <summary>The material of mesh <paramref name="mesh"/> (a copy of the struct; its maps are the model's).</summary>
-    internal static unsafe RlMaterial MeshMaterial(in RlModel model, int mesh) => model.Materials[MaterialIndex(model, mesh)];
+    /// <summary>The material of mesh <paramref name="mesh"/>, as a draw's copy.</summary>
+    internal static DrawMaterial MeshMaterial(ModelData model, int mesh) =>
+        model.MaterialCount > 0 ? new DrawMaterial(model.Materials[MaterialIndex(model, mesh)])
+            : DrawMaterial.Default(GpuInterop.HasDevice ? GpuInterop.Device.White : default);
 
-    /// <summary>The raylib material index of mesh <paramref name="mesh"/> (0 when out of range).</summary>
-    internal static unsafe int MaterialIndex(in RlModel model, int mesh)
+    /// <summary>The material index of mesh <paramref name="mesh"/> (0 when out of range).</summary>
+    internal static int MaterialIndex(ModelData model, int mesh)
     {
-        var index = model.MeshMaterial != null ? model.MeshMaterial[mesh] : 0;
+        var index = (uint)mesh < (uint)model.MeshMaterial.Length ? model.MeshMaterial[mesh] : 0;
         return (uint)index < (uint)model.MaterialCount ? index : 0;
     }
 
@@ -159,37 +157,26 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         boneOffset >= 0 && skin != null && (uint)mesh < (uint)skin.Skinned.Length && skin.Skinned[mesh];
 
     /// <summary>
-    /// The lit program of a model mesh: the <paramref name="custom"/> shader if loaded, else the material's own if the
-    /// model file brought one (raylib's default shader doesn't count), else the default; the skinned variant when
-    /// <paramref name="skinned"/> and it has one.
+    /// The lit program of a model mesh: the <paramref name="custom"/> shader if loaded, else the default; the skinned
+    /// variant when <paramref name="skinned"/> and it has one. (A model file never brings a shader of its own.)
     /// </summary>
-    internal static LitProgram LitProgramFor(LitShader shader, in RlMaterial material, Shader custom, bool skinned)
+    internal static LitProgram LitProgramFor(LitShader shader, Shader custom, bool skinned)
     {
         if (skinned && shader.ResolveSkinned(custom) is { } program) return program;
         if (shader.TryUse(custom, out program)) return program;
-        var own = material.Shader.Id;
-        return own != 0 && own != Rlgl.GetShaderIdDefault()
-            ? shader.Use(material.Shader) // the model's own (never overwritten)
-            : shader.Resolve(default); // Lighting.Shader or the built-in
+        return shader.Resolve(default); // Lighting.Shader or the built-in
     }
 
     /// <summary>The depth program of a model mesh, matching <see cref="LitProgramFor"/>.</summary>
-    internal static DepthProgram DepthProgramFor(LitShader shader, in RlMaterial material, Shader custom, bool skinned)
+    internal static DepthProgram DepthProgramFor(LitShader shader, Shader custom, bool skinned)
     {
         var depth = shader.Depth;
         if (skinned && depth.ResolveSkinned(custom) is { } program) return program;
         if (custom.IsValid) return depth.Resolve(custom);
-        var own = material.Shader.Id;
-        return own != 0 && own != Rlgl.GetShaderIdDefault() ? depth.BuiltIn : depth.Resolve(default);
+        return depth.Resolve(default);
     }
 
-    [System.Runtime.CompilerServices.InlineArray(MaterialUniforms.Capacity)]
-    internal struct SavedMaps
-    {
-        private RlTexture _element;
-    }
-
-    public override unsafe void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth)
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run)
     {
         foreach (ref readonly var item in run)
         {
@@ -201,20 +188,26 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     }
 
     /// <summary>
-    /// Draws each mesh of <paramref name="model"/> into a shadow map with the depth program its lit draw's shader
-    /// implies: the <paramref name="custom"/> shader's shadow variant, the built-in one for a material that brought its
-    /// own shader, else <see cref="Lighting.Shader"/>'s variant or the built-in.
+    /// Draws each mesh of <paramref name="model"/> into a shadow atlas on the device (<see cref="MeshDraw.Active"/>,
+    /// M19 S7b; nothing otherwise) with the depth program its lit draw's shader implies: the <paramref name="custom"/>
+    /// shader's shadow variant, else <see cref="Lighting.Shader"/>'s variant or the built-in, the cutout one for a
+    /// cutout material. Skinned meshes draw with their bone stream and the bone texture <paramref name="bones"/>.
     /// </summary>
-    internal static unsafe void DrawModelDepth(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    internal static void DrawModelDepth(LitShader shader, ModelData model, MeshData[] meshes, in Matrix4x4 transform,
         Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
-        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0)
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, GpuTexture bones = default)
     {
         var depth = shader.Depth;
+        if (!shader.MeshDraw.Active) return;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (info != null && !info.InLod(i, lod)) continue;
+            var skinned = Skinned(skin, boneOffset, i);
+            if (meshes[i].Gpu is not { } gpu || (skinned && (gpu.Bones.IsNull || bones.IsNull))) continue;
             var meshMaterial = MeshMaterial(model, i);
-            var program = DepthProgramFor(shader, meshMaterial, custom, Skinned(skin, boneOffset, i));
+            var program = DepthProgramFor(shader, custom, skinned);
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             var material = depth.Material(program, uniforms);
             var index = MaterialIndex(model, i);
@@ -222,16 +215,16 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
             if (meshCutoff > 0)
             {
-                ref readonly var albedo = ref meshMaterial.Maps[(int)MaterialMapIndex.Albedo];
+                ref readonly var albedo = ref meshMaterial.Maps[DrawMaterial.Albedo];
                 material = depth.CutoutMaterial(ref program, meshCutoff, albedo.Texture, albedo.Color.A);
             }
-            if (meshTwoSided) Renderer3D.SetTwoSided(true);
-            Raylib.DrawMesh(meshes[i], material, transform);
-            if (meshTwoSided) Renderer3D.SetTwoSided(false);
+            var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
+            if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
+            shader.MeshDraw.Draw(gpu, program.Program, transform, material.AlbedoColor, textures[..count], meshTwoSided, skinned);
             shader.Stats.MeshDraws++;
         }
     }
 
-    internal static RlColor Multiply(RlColor a, Color b) => new(
+    internal static Color Multiply(Color a, Color b) => new(
         (byte)(a.R * b.R / 255), (byte)(a.G * b.G / 255), (byte)(a.B * b.B / 255), (byte)(a.A * b.A / 255));
 }

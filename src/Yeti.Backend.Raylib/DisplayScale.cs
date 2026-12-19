@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
-using Raylib_cs;
+using Rl = Raylib_cs.Raylib;
 
-namespace Yeti.Graphics;
+namespace Yeti.Backend.Raylib;
 
 /// <summary>
 /// Reads the operating system's content scale (display scaling, "DPI") for the window, and the usable area of its
@@ -29,7 +29,7 @@ internal static unsafe partial class DisplayScale
         {
             try
             {
-                var dpi = GetDpiForWindow((nint)Raylib.GetWindowHandle());
+                var dpi = GetDpiForWindow((nint)Rl.GetWindowHandle());
                 if (dpi > 0) return dpi / 96f;
             }
             catch (Exception e) when (e is EntryPointNotFoundException or DllNotFoundException)
@@ -47,7 +47,7 @@ internal static unsafe partial class DisplayScale
                 if (x > 0 && float.IsFinite(x)) return x;
             }
         }
-        var s = Raylib.GetWindowScaleDPI().X;
+        var s = Rl.GetWindowScaleDPI().X;
         return s > 0 && float.IsFinite(s) ? s : 1f;
     }
 
@@ -61,7 +61,7 @@ internal static unsafe partial class DisplayScale
         {
             try
             {
-                var monitor = MonitorFromWindow((nint)Raylib.GetWindowHandle(), 2 /* MONITOR_DEFAULTTONEAREST */);
+                var monitor = MonitorFromWindow((nint)Rl.GetWindowHandle(), 2 /* MONITOR_DEFAULTTONEAREST */);
                 var info = new MonitorInfoW { Size = sizeof(MonitorInfoW) };
                 if (monitor != 0 && GetMonitorInfoW(monitor, &info) != 0)
                     return (info.WorkLeft, info.WorkTop, info.WorkRight - info.WorkLeft, info.WorkBottom - info.WorkTop);
@@ -71,9 +71,9 @@ internal static unsafe partial class DisplayScale
                 _win32Failed = true;
             }
         }
-        var m = Raylib.GetCurrentMonitor();
-        var pos = Raylib.GetMonitorPosition(m);
-        int w = Raylib.GetMonitorWidth(m), h = Raylib.GetMonitorHeight(m);
+        var m = Rl.GetCurrentMonitor();
+        var pos = Rl.GetMonitorPosition(m);
+        int w = Rl.GetMonitorWidth(m), h = Rl.GetMonitorHeight(m);
         var margin = h / 16; // room for a panel or dock
         return ((int)pos.X, (int)pos.Y + margin, w, h - 2 * margin);
     }
@@ -82,7 +82,7 @@ internal static unsafe partial class DisplayScale
     {
         if (_glfwResolved) return _glfwGetWindowContentScale != null;
         _glfwResolved = true;
-        if (!NativeLibrary.TryLoad("raylib", typeof(Raylib).Assembly, null, out var lib)) return false;
+        if (!NativeLibrary.TryLoad("raylib", typeof(Rl).Assembly, null, out var lib)) return false;
         if (!NativeLibrary.TryGetExport(lib, "glfwGetCurrentContext", out var current)
             || !NativeLibrary.TryGetExport(lib, "glfwGetWindowContentScale", out var scale)) return false;
         _glfwGetCurrentContext = (delegate* unmanaged[Cdecl]<nint>)current;

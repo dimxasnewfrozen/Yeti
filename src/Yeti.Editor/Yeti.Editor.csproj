@@ -1,15 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Yeti.Editor</PackageId>
-    <Description>Yeti editor and debug tooling (Dear ImGui via rlImGui). Development builds only.</Description>
+    <Description>Yeti editor and debug tooling (Dear ImGui on Yeti's GPU device). Development builds only.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
     <!-- Backends are hidden from games (D-012): runtime assets flow, types don't. -->
-    <PackageReference Include="Raylib-cs" PrivateAssets="compile" />
     <PackageReference Include="ImGui.NET" PrivateAssets="compile" />
-    <PackageReference Include="rlImgui-cs" PrivateAssets="compile" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The editor's icons: Font Awesome 6 Free Solid, SIL OFL 1.1 (D-073); the licence ships in the package. -->
+    <EmbeddedResource Include="Fonts/fa-solid-900.ttf" LogicalName="Yeti.Editor.Fonts.fa-solid-900.ttf" />
+    <None Include="Fonts/LICENSE-FontAwesome.txt" Pack="true" PackagePath="licenses/LICENSE-FontAwesome.txt" />
   </ItemGroup>
   <ItemGroup>
     <!-- Test support (the editor self-checks, see tools/Yeti.Editor.Checks/README.md) drives the internal tools. -->

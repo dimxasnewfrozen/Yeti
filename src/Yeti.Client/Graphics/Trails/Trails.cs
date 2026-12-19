@@ -1,5 +1,4 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Transforms;
 
 namespace Yeti.Graphics;
@@ -368,12 +367,10 @@ internal sealed class TrailSystem(Trails trails) : QuerySystem<Trail>
 
 /// <summary>
 /// Draws <see cref="Trail"/>s as ribbons in the transparent pass (depth-tested, not writing depth, both faces), through
-/// rlgl's batched quads like 3D particles.
+/// <see cref="Batch3D"/> on the device (M19 S7d) like 3D particles.
 /// </summary>
 internal sealed class TrailKind3D : RenderableKind3D<TrailKind3D.Item>
 {
-    private const int Quads = 0x0007; // RL_QUADS
-
     internal struct Item
     {
         public TrailBuffer Buffer;
@@ -383,12 +380,16 @@ internal sealed class TrailKind3D : RenderableKind3D<TrailKind3D.Item>
     private Textures _textures = null!;
     private ParticleLights _lights = null!;
     private Particles? _particles;
+    private LitShader _shader = null!;
+    private Batch3D? _batch;
 
     /// <summary>The frame's gathered lights, for lit trails (set by the client plugin).</summary>
     public Renderer3D? Lights { get; set; }
 
     public override void Attach(App app, LitShader shader)
     {
+        _shader = shader;
+        app.Resources.TryGet(out _batch);
         _trails = app.Resources.Get<Trails>();
         _textures = app.Resources.Get<Textures>();
         _lights = new ParticleLights(app.Resources.Get<Lighting>());
@@ -408,28 +409,28 @@ internal sealed class TrailKind3D : RenderableKind3D<TrailKind3D.Item>
         }
     }
 
-    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) { }
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) { }
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        var view = Rlgl.GetMatrixModelview();
+        var meshes = _shader.MeshDraw;
+        if (!meshes.Active || _batch is not { } batch) return;
+        var view = meshes.View.View;
         var eye = Matrix4x4.Invert(Matrix4x4.Transpose(view), out var inverse) ? inverse.Translation : Vector3.Zero;
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.DisableDepthMask();
-        Renderer3D.SetTwoSided(true);
-        foreach (ref readonly var item in run) DrawTrail(Payload(item.Payload).Buffer, eye);
-        Rlgl.DrawRenderBatchActive();
-        Renderer3D.SetTwoSided(false);
-        Rlgl.EnableDepthMask();
+        // The camera's pass, depth-tested without writing, both faces.
+        batch.Begin(Batch3DTarget.ForCamera(meshes), Yeti.Backend.DepthState.ReadOnly, twoSided: true);
+        foreach (ref readonly var item in run) DrawTrail(Payload(item.Payload).Buffer, eye, batch);
+        batch.End();
     }
 
-    private void DrawTrail(TrailBuffer b, Vector3 eye)
+    private void DrawTrail(TrailBuffer b, Vector3 eye, Batch3D batch)
     {
         ref readonly var config = ref b.Config;
         var n = b.VertexCount;
         if (n < 2) return;
-        var textureId = config.Texture.IsValid ? _textures.Resolve(config.Texture.Id).Id : Rlgl.GetTextureIdDefault();
-        if (textureId == 0) return;
+        var texture = config.Texture.IsValid ? _textures.Resolve(config.Texture.Id) : default;
+        if (config.Texture.IsValid && !texture.IsValid) return; // not loaded: nothing to draw yet
+        var handle = texture.Handle; // no texture: null, the batch's white
         var additive = config.Blend == ParticleBlend.Additive;
         var center = (b.Min + b.Max) * 0.5f;
         var lights = config.Lighting != ParticleLighting.Unlit
@@ -446,7 +447,8 @@ internal sealed class TrailKind3D : RenderableKind3D<TrailKind3D.Item>
             total += Vector3.Distance(p0, p1);
         }
 
-        if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
+        batch.Flush();
+        if (additive) batch.SetBlend(Batch2D.Blend.Additive);
         // Walk from the head (newest) to the tail, so u runs head → tail.
         TrailMath.Corners(b, n - 1, eye, out var aLeft, out var aRight, out var aAge);
         var along = 0f;
@@ -462,27 +464,18 @@ internal sealed class TrailKind3D : RenderableKind3D<TrailKind3D.Item>
             var bU = config.TextureMode == TrailTextureMode.Tile ? along / MathF.Max(config.TileLength, 1e-3f) : (total > 0 ? along / total : 1f);
             var bColor = Shade(TrailMath.Color(config, tint, bAge / life), (bLeft + bRight) * 0.5f, eye, lights, additive);
             if (aColor.W > 0.002f || bColor.W > 0.002f)
-            {
-                Rlgl.CheckRenderBatchLimit(4);
-                Rlgl.SetTexture(textureId);
-                Rlgl.Begin(Quads);
-                Color(aColor); Rlgl.TexCoord2f(aU, 0f); Rlgl.Vertex3f(aLeft.X, aLeft.Y, aLeft.Z);
-                Color(bColor); Rlgl.TexCoord2f(bU, 0f); Rlgl.Vertex3f(bLeft.X, bLeft.Y, bLeft.Z);
-                Color(bColor); Rlgl.TexCoord2f(bU, 1f); Rlgl.Vertex3f(bRight.X, bRight.Y, bRight.Z);
-                Color(aColor); Rlgl.TexCoord2f(aU, 1f); Rlgl.Vertex3f(aRight.X, aRight.Y, aRight.Z);
-                Rlgl.End();
-            }
+                batch.RibbonSegment(handle, aLeft, aRight, ToColor(aColor), aU, bLeft, bRight, ToColor(bColor), bU);
             (aLeft, aRight, aColor, aU) = (bLeft, bRight, bColor, bU);
         }
-        Rlgl.SetTexture(0);
-        Rlgl.DrawRenderBatchActive();
-        if (additive) Raylib.EndBlendMode();
+        batch.Core.SetTexture(default);
+        batch.Flush();
+        if (additive) batch.SetBlend(Batch2D.Blend.Alpha);
     }
+
+    private static Yeti.Color ToColor(Vector4 c) => new(ToByte(c.X), ToByte(c.Y), ToByte(c.Z), ToByte(c.W));
 
     private static Vector4 Shade(Vector4 color, Vector3 at, Vector3 eye, ParticleLights? lights, bool additive) =>
         lights != null ? lights.Shade(color, at, eye, additive) : color;
-
-    private static void Color(Vector4 c) => Rlgl.Color4ub(ToByte(c.X), ToByte(c.Y), ToByte(c.Z), ToByte(c.W));
 
     private static byte ToByte(float v) => (byte)(Math.Clamp(v, 0f, 1f) * 255f + 0.5f);
 }

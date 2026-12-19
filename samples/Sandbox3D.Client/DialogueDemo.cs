@@ -35,7 +35,7 @@ internal static class DialogueDemo
         app.Resources.Get<Localizer>().AddTable(new StringTable("en").Set("speaker.npc", "R-7").Set("speaker.player", "You"));
 
         var interact = app.Resources.Get<InputActions>().Button("interact").Bind(Key.E).Bind(GamepadButton.RightFaceUp);
-        var demo = app.Resources.Insert(new DialogueDemoState { Auto = args.Contains("--smoke") });
+        var demo = app.Resources.Insert(new DialogueDemoState { Auto = args.Contains("--smoke") || args.Contains(Yeti.Samples.SmokeFrames.Flag) });
         var view = app.Resources.Get<CharacterView>();
         view.Follow = true; // the camera follows the hero; WASD walks
         app.OnStartup(a => Spawn(a, demo));
@@ -187,7 +187,7 @@ internal sealed class DialogueDemoHud(DialogueDemoState demo, CharacterView view
     }
 }
 
-/// <summary>With --smoke: talks, reads, and accepts the quest on a fixed timeline (real time), for the screenshot.</summary>
+/// <summary>With --smoke or --smoke-frames: talks, reads, and accepts the quest on a fixed timeline (real time, fixed per frame with --smoke-frames), for the screenshot.</summary>
 internal sealed class DialogueDemoTimeline(DialogueDemoState demo, DialogueBox box) : GameSystem
 {
     private int _step;

@@ -1,24 +1,30 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- M18: compares AnimationTiming with raylib's own clip loader (pointer API). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M19: the raylib backend's internals (input mapping, importers) and the null backend; Yeti.Client hides the raylib
+         backend. No Raylib-cs: its parity tests live in Yeti.Backend.Raylib.Tests (S11). -->
+    <ProjectReference Include="../../src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
     <!-- For the editor SDK-boundary check. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
     <!-- Simulated input for the UI interaction tests. -->
     <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <!-- M19: the golden-screenshot comparer (PNG codec and per-pixel diff). -->
+    <ProjectReference Include="../../tools/compare-shots/CompareShots.csproj" />
     <PackageReference Include="xunit.v3" />
-    <!-- Yeti.Client hides raylib from its consumers; the enum-parity tests need it directly. -->
-    <PackageReference Include="Raylib-cs" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
     <!-- The samples' window-size flag. -->
     <Compile Include="../../samples/Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+    <!-- M19: the samples' golden-screenshot flag. -->
+    <Compile Include="../../samples/Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
+    <!-- M19 S11: the command-stream snapshots (CommandStreamSnapshotTests). -->
+    <None Include="Snapshots/*.txt" CopyToOutputDirectory="PreserveNewest" />
     <!-- The Tiled fixtures, for comparing TileMap2D drawing with Tiled layer drawing. -->
     <None Include="../Yeti.Tiled.Tests/fixtures/**" LinkBase="tiled-fixtures" CopyToOutputDirectory="PreserveNewest" />
     <!-- M18: the CC0 robot and its event sidecar, for server timing against the client's clip loader. -->

@@ -11,6 +11,7 @@ using Yeti.UI;
 //
 //   (no flags)               play: WASD, Shift, Space, left click, E, C, I, T, L, Esc (see the README)
 //   --smoke N                save forest-smoke.png after N seconds and exit
+//   --smoke-frames N         save forest-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --smoke-flow             the scripted check: talk, quest, gear, fight, turn in, save, reload; PASS/FAIL per step
 //   --view overview|forest   start the camera high over the forest, or the player out in the woods (screenshots, --bench)
 //   --bench                  with --smoke N: log the average frame time from second 2 on
@@ -58,6 +59,7 @@ if (options.BuildWorld is { } target)
 }
 
 ForestClient.Add(app, options);
+Yeti.Samples.SmokeFrames.Add(app, args, "forest-smoke.png"); // samples/Shared/SmokeFrames.cs
 app.Run();
 return;
 

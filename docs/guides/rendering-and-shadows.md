@@ -112,7 +112,7 @@ Shadows cost GPU time and a few fixed resources. The numbers, so you can plan:
 - **Depth passes.** Each cascade, each shadowed spot light and each point-light face is one pass over the casters it can see. A shadowed point light is six passes. `RenderStats.ShadowPasses` counts them, and the F1 overlay shows them as "shadow tiles".
 - **Atlases.** The directional cascades share one atlas (texture unit 14). All spot and point shadows share a second atlas (unit 15) of `LocalResolution` tiles: `MaxShadowedSpotLights + 6 × MaxShadowedPointLights` of them. An atlas that would pass 8192 pixels a side shrinks its tiles, and the renderer clamps to what the GPU supports.
 - **Uniform slots.** OpenGL 3.3 guarantees 256 `vec4` uniform slots per shader. The light arrays may take 160 (`Lighting.LightUniformBudget`): 2 per directional light, 3 per point, 5 per spot, 5 more per shadowed spot and 1 more per shadowed point light. The cascades take a fixed 25 on top. The defaults take 63. Raising a limit past the budget throws, so lower another one first.
-- **Texture units.** OpenGL 3.3 guarantees 16. Materials use 0 (the texture) and 1..4 (`MaterialUniforms` textures). **13** is the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables. (The sky borrows 5..10 while it draws, before the scene, and decals bind 0..2 for their own draws.)
+- **Texture units.** OpenGL 3.3 guarantees 16, and they are the contract on every backend (see [the table below](#texture-units)): 0 is the material's texture, 1..4 the `MaterialUniforms` textures, **13** the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables.
 
 ## Instancing
 
@@ -162,6 +162,22 @@ It's a GLSL 330 fragment shader, with an optional vertex shader of the same name
 
 - **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiFog(color, position)` and `yetiFacingNormal(normal)`.
 - **`yeti_vertex.glsl`** (for the `.vert`) declares the matrices and the instancing attributes, and gives you `yetiDeform`, `yetiModelMatrix()`, `yetiNormalMatrix()`, `yetiInstanceColor()` and `yetiClipPosition(position, world)`.
+- **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)` and the `flipFacing` uniform. **Use `yetiFragCoord()` instead of `gl_FragCoord`** for anything that depends on where the pixel is (dithering, screen-space lookups): on the coming Vulkan backend `gl_FragCoord` starts at the top, and only the helper hides that.
+
+### Texture units
+
+A sampler reads the unit the engine binds for its name, the same on every backend (the engine sets each sampler's unit once, when the shader links):
+
+| Unit | Sampler | What |
+|---:|---|---|
+| 0 | `texture0` | the material's texture (`Material.Texture`; white when none) |
+| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them |
+| 5..12 | | free for your own renderables (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
+| 13 | `yetiBones` | the GPU skinning bone texture (`yeti_vertex.glsl`) |
+| 14 | `shadowMap` | the directional shadow atlas (`yeti_lighting.glsl`) |
+| 15 | `localShadowMap` | the spot and point shadow atlas (`yeti_lighting.glsl`) |
+
+Vertex inputs have fixed locations too: `vertexPosition` 0, `vertexTexCoord` 1, `vertexNormal` 2, `vertexColor` 3, `vertexTangent` 4, `vertexTexCoord2` 5, `vertexBoneIndices` 6, `vertexBoneWeights` 7, `instanceTransform` 10..13, `instanceColor` 14, `instanceBoneOffset` 15.
 
 A complete pair, `wavy.frag` and `wavy.vert`, that ripples a surface and still gets the engine's lighting, shadows, fog, instancing and skinning:
 
@@ -283,7 +299,7 @@ Add a `PostProcess` component to a camera entity (2D or 3D). The camera then ren
 
 Each part has an `Enabled` flag, and with nothing enabled it costs nothing. Everything, effects included, is saved in scenes and edited in the Inspector.
 
-A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`. Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
+A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin, on every backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
 
 ```csharp
 app.OnStartup(a =>
@@ -416,7 +432,7 @@ Objects with a `CameraOccluder` dither out when they come between a camera rig a
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
 - Billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
-- The renderer targets OpenGL 3.3 through raylib. There's no Vulkan, Direct3D or Metal backend.
+- The renderer draws through Yeti's GPU device layer; today's only GPU backend is OpenGL 3.3 (on raylib's window and context). A Vulkan backend (SDL3 GPU) is the next milestone; Direct3D and Metal aren't planned yet. See [Extending Yeti](extending-yeti.md#backends).
 
 ## See also
 

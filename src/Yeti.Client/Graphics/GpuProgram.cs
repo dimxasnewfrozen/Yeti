@@ -1,0 +1,202 @@
+using System.Numerics;
+using Yeti.Backend;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// A compiled shader program on the device (M19 S5, D-073): the <see cref="GpuShader"/>, its
+/// <see cref="ShaderReflection"/> (uniforms addressed by member index, samplers on their logical units), and a block to
+/// write uniforms into. Every engine and user shader is compiled through <see cref="Compile(IGpuDevice, string, string, string, string, out string)"/>, which runs
+/// <see cref="ShaderPreprocessor"/> first. Main thread only.
+/// </summary>
+/// <remarks>
+/// <para><b>Uniforms.</b> Look a member up once with <see cref="Find(string)"/> (-1 when the program doesn't have it; writes to
+/// -1 are ignored, as GL ignores location -1), then write with <see cref="Begin"/> + <see cref="Push"/> or the
+/// single-value <c>Set</c> helpers. A push goes on the open frame's command list (<see cref="GpuInterop.Push"/>); one
+/// made between frames (load time) is kept in the block, and goes out with the program's next push in a frame
+/// (<see cref="Begin"/> includes it).</para>
+/// </remarks>
+internal sealed class GpuProgram
+{
+    private readonly byte[] _block;
+    private ulong _deferred;
+    private bool _deferredHigh;
+
+    private GpuProgram(GpuShader handle, ShaderReflection reflection, string name)
+    {
+        Handle = handle;
+        Reflection = reflection;
+        Name = name;
+        _block = new byte[reflection.BlockSize];
+    }
+
+    /// <summary>The device program; null for a <see cref="Fallback"/>.</summary>
+    public GpuShader Handle { get; private set; }
+
+    /// <summary>What the program reads.</summary>
+    public ShaderReflection Reflection { get; }
+
+    /// <summary>A label for logs.</summary>
+    public string Name { get; }
+
+    /// <summary>Whether this is a compiled program (not a fallback, not released).</summary>
+    public bool Ok => !Handle.IsNull;
+
+    /// <summary>The member index of a uniform, or -1.</summary>
+    public int Find(string name) => Reflection.Find(name);
+
+    /// <summary>
+    /// The member index of a uniform declared as <paramref name="type"/>, or -1 when it is missing or declared otherwise.
+    /// For values the engine writes into shaders it didn't write (user surface and screen shaders): a mismatched
+    /// declaration is skipped, as GL skips a mismatched <c>glUniform</c> call.
+    /// </summary>
+    public int Find(string name, UniformType type)
+    {
+        var member = Reflection.Find(name);
+        return member >= 0 && Reflection.Members[member].Type == type ? member : -1;
+    }
+
+    private MeshUniformMembers? _meshUniforms;
+
+    /// <summary>The members a mesh draw sets (<see cref="MeshDraw"/>), looked up once.</summary>
+    public MeshUniformMembers MeshUniforms => _meshUniforms ??= MeshUniformMembers.Of(this);
+
+    /// <summary>The logical texture unit a sampler reads, or -1.</summary>
+    public int FindTexture(string name) => Reflection.FindTexture(name);
+
+    /// <summary>The location of an active vertex input, or -1.</summary>
+    public int FindInput(string name) => Reflection.FindInput(name);
+
+    /// <summary>
+    /// Starts a block of uniform writes; finish with <see cref="Push"/> (or push <see cref="UniformWriter.Done"/> on a
+    /// command list). Inside a frame, members written between frames that weren't pushed yet go out with it.
+    /// </summary>
+    public UniformWriter Begin()
+    {
+        var writer = new UniformWriter(Handle, Reflection, _block);
+        if ((_deferred != 0 || _deferredHigh) && GpuInterop.HasDevice && GpuInterop.Device.FrameCommands != null)
+        {
+            writer.Include(_deferred, _deferredHigh);
+            _deferred = 0;
+            _deferredHigh = false;
+        }
+        return writer;
+    }
+
+    /// <summary>Pushes the members written to <paramref name="writer"/> (nothing for a fallback); between frames they wait for the next push.</summary>
+    public void Push(scoped in UniformWriter writer)
+    {
+        if (!Ok) return;
+        var block = writer.Done();
+        if (GpuInterop.Push(block)) return;
+        _deferred |= block.Dirty;
+        _deferredHigh |= block.DirtyHigh;
+    }
+
+    /// <summary>Sets one <c>float</c>.</summary>
+    public void Set(int member, float value)
+    {
+        if (member < 0 || !Ok) return;
+        var w = Begin();
+        w.Set(member, value);
+        Push(w);
+    }
+
+    /// <summary>Sets one <c>int</c> (or <c>bool</c>).</summary>
+    public void Set(int member, int value)
+    {
+        if (member < 0 || !Ok) return;
+        var w = Begin();
+        w.Set(member, value);
+        Push(w);
+    }
+
+    /// <summary>Sets one <c>vec2</c>.</summary>
+    public void Set(int member, Vector2 value)
+    {
+        if (member < 0 || !Ok) return;
+        var w = Begin();
+        w.Set(member, value);
+        Push(w);
+    }
+
+    /// <summary>Sets one <c>vec3</c>.</summary>
+    public void Set(int member, Vector3 value)
+    {
+        if (member < 0 || !Ok) return;
+        var w = Begin();
+        w.Set(member, value);
+        Push(w);
+    }
+
+    /// <summary>Sets one <c>vec4</c>.</summary>
+    public void Set(int member, Vector4 value)
+    {
+        if (member < 0 || !Ok) return;
+        var w = Begin();
+        w.Set(member, value);
+        Push(w);
+    }
+
+    /// <summary>Sets one <c>mat4</c> (the matrix raylib's <c>SetShaderValueMatrix</c> would take).</summary>
+    public void Set(int member, in Matrix4x4 value)
+    {
+        if (member < 0 || !Ok) return;
+        var w = Begin();
+        w.Set(member, value);
+        Push(w);
+    }
+
+    /// <summary>
+    /// Sets a uniform from a <see cref="MaterialUniform"/>'s numeric value, by its declared kind (textures are not
+    /// values: see <see cref="FindTexture"/>). A kind that doesn't match the GLSL declaration is ignored, as GL ignores a
+    /// mismatched <c>glUniform</c> call.
+    /// </summary>
+    public static void SetValue(ref UniformWriter w, ShaderReflection reflection, int member, MaterialUniformKind kind, Vector4 value)
+    {
+        if (member < 0) return;
+        var type = reflection.Members[member].Type;
+        switch (kind)
+        {
+            case MaterialUniformKind.Float when type == UniformType.Float: w.Set(member, value.X); break;
+            case MaterialUniformKind.Vec2 when type == UniformType.Vec2: w.Set(member, new Vector2(value.X, value.Y)); break;
+            case MaterialUniformKind.Vec3 when type == UniformType.Vec3: w.Set(member, new Vector3(value.X, value.Y, value.Z)); break;
+            case MaterialUniformKind.Vec4 when type == UniformType.Vec4: w.Set(member, value); break;
+            case MaterialUniformKind.Int when type == UniformType.Int: w.Set(member, (int)value.X); break;
+        }
+    }
+
+    /// <summary>The engine's GLSL includes (embedded next to its shaders); null for any other name.</summary>
+    public static string? EngineInclude(string name) =>
+        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? LitShader.ReadResource(name) : null;
+
+    /// <summary>
+    /// Preprocesses (<see cref="ShaderPreprocessor.Prepare"/>, with <paramref name="defines"/> and the engine includes)
+    /// and compiles a vertex + fragment pair on <paramref name="device"/>. Null on failure, with the GLSL log in
+    /// <paramref name="log"/>.
+    /// </summary>
+    public static GpuProgram? Compile(IGpuDevice device, string vertex, string fragment, string defines, string name, out string log)
+    {
+        var conventions = device.Conventions;
+        var result = device.CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, defines, EngineInclude, conventions),
+            ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, defines, EngineInclude, conventions), name));
+        log = result.Log;
+        if (!result.Ok) return null;
+        return new GpuProgram(result.Shader, result.Reflection!, name);
+    }
+
+    /// <summary>Compiles on the attached device (<see cref="GpuInterop.Device"/>); see <see cref="Compile(IGpuDevice, string, string, string, string, out string)"/>.</summary>
+    public static GpuProgram? Compile(string vertex, string fragment, string defines, string name, out string log) =>
+        Compile(GpuInterop.Device, vertex, fragment, defines, name, out log);
+
+    /// <summary>What an engine shader that failed to compile is replaced by: no device program, nothing to set or draw.</summary>
+    public static GpuProgram Fallback(string name) => new(default, ShaderReflection.Empty, name);
+
+    /// <summary>Destroys the device program (deferred to the end of the frame). Idempotent.</summary>
+    public void Release()
+    {
+        if (!Handle.IsNull && GpuInterop.HasDevice) GpuInterop.Device.Destroy(Handle);
+        Handle = default;
+    }
+}

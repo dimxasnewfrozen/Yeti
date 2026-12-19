@@ -82,8 +82,8 @@ internal sealed class TileEditor : IEditorGizmo
         return Data != null && map.TileSet.IsValid && Data.TryGet(map.TileSet, out set!) && set != null;
     }
 
-    /// <summary>The GPU texture of a tileset image (loaded once and kept while the editor runs); id 0 if it can't load.</summary>
-    internal Raylib_cs.Texture2D Image(string path)
+    /// <summary>The device texture of a tileset image (loaded once and kept while the editor runs); empty if it can't load.</summary>
+    internal TextureView Image(string path)
     {
         if (Textures == null || path.Length == 0) return default;
         if (!_images.TryGetValue(path, out var id))
@@ -92,7 +92,7 @@ internal sealed class TileEditor : IEditorGizmo
             catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException) { id = 0; }
             _images[path] = id;
         }
-        return id == 0 ? default : Textures.Resolve(id);
+        return id == 0 ? default : Textures.View(id);
     }
 
     /// <summary>Sets the brush to one tile.</summary>
@@ -436,7 +436,7 @@ internal sealed class TileEditor : IEditorGizmo
     private void DrawStampPreview(TileSet set, TileCoord at, in MapView toScreen)
     {
         var tex = Image(set.Image);
-        if (tex.Id == 0 || tex.Width == 0 || tex.Height == 0) return;
+        if (tex.Handle.IsNull || tex.Width == 0 || tex.Height == 0) return;
         var dl = ImGui.GetBackgroundDrawList();
         var size = new Vector2(tex.Width, tex.Height);
         var tint = EditorGui.ToU32(new Color(255, 255, 255, 150));
@@ -448,7 +448,7 @@ internal sealed class TileEditor : IEditorGizmo
                 var src = set.SourceRect(c.Tile, tex.Width);
                 var a = toScreen.At(new TileCoord(at.X + x, at.Y + y));
                 var b = toScreen.At(new TileCoord(at.X + x + 1, at.Y + y + 1));
-                dl.AddImage((IntPtr)tex.Id, Vector2.Min(a, b), Vector2.Max(a, b), src.Position / size, (src.Position + src.Size) / size, tint);
+                dl.AddImage(ImGuiRenderer.TextureId(tex.Handle), Vector2.Min(a, b), Vector2.Max(a, b), src.Position / size, (src.Position + src.Size) / size, tint);
             }
     }
 

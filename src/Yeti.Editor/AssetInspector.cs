@@ -3,15 +3,11 @@ using System.Numerics;
 using System.Text;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
-using rlImGui_cs;
 using Yeti.Assets;
 using Yeti.Audio;
+using Yeti.Backend;
 using Yeti.Graphics;
 using Yeti.Scenes;
-using Camera3D = Raylib_cs.Camera3D;
-using CameraProjection = Raylib_cs.CameraProjection;
-using Raylib = Raylib_cs.Raylib;
-using Rectangle = Raylib_cs.Rectangle;
 
 namespace Yeti.Editor;
 
@@ -54,6 +50,33 @@ internal sealed class AssetInspector
     private Model _model;
     private RenderTarget _target;
     private float _angle;
+
+    // The turntable (M19 S11): drawn on the device into the target, unlit (raylib's default shader: texture × colour).
+    private readonly MeshDraw _turntable = new();
+    private GpuProgram? _unlit;
+    private bool _unlitTried;
+
+    private const string UnlitVertex = """
+        #version 330
+        in vec3 vertexPosition;
+        in vec2 vertexTexCoord;
+        uniform mat4 mvp;
+        out vec2 fragTexCoord;
+        void main()
+        {
+            fragTexCoord = vertexTexCoord;
+            gl_Position = mvp * vec4(vertexPosition, 1.0);
+        }
+        """;
+
+    private const string UnlitFragment = """
+        #version 330
+        in vec2 fragTexCoord;
+        uniform sampler2D texture0;
+        uniform vec4 colDiffuse;
+        out vec4 finalColor;
+        void main() { finalColor = texture(texture0, fragTexCoord) * colDiffuse; }
+        """;
     private Sound _sound;
     private Voice _voice;
     private string? _text;
@@ -268,16 +291,17 @@ internal sealed class AssetInspector
     private void DrawTexture(float size)
     {
         if (!_app.Resources.TryGet<Textures>(out var textures)) return;
-        var native = textures.Native(_texture.Id);
-        if (native.Id == 0) { Ui.Dim("Loading..."); return; }
-        var w = native.Width;
-        var h = native.Height;
+        var handle = textures.Handle(_texture.Id);
+        if (handle.IsNull || !GpuInterop.HasDevice) { Ui.Dim("Loading..."); return; }
+        var desc = GpuInterop.Device.Describe(handle);
+        var w = desc.Width;
+        var h = desc.Height;
         Ui.Dim($"{w} x {h} px");
         var scale = Math.Min(size / Math.Max(1, w), size / Math.Max(1, h));
         if (scale > 1 && w > 0) scale = MathF.Floor(scale); // pixel art stays crisp
         var shown = new Vector2(w * scale, h * scale);
         var origin = ImGui.GetCursorScreenPos();
-        rlImGui.ImageSize(native, (int)shown.X, (int)shown.Y);
+        ImGui.Image(ImGuiRenderer.TextureId(handle), new Vector2((int)shown.X, (int)shown.Y));
         // Sprite-sheet frames: a grid over the image and the frames cycling below.
         ImGui.SetNextItemWidth(UiScaling.Px(120));
         if (ImGui.InputInt("Columns", ref _columns)) _columns = Math.Clamp(_columns, 1, 256);
@@ -300,14 +324,18 @@ internal sealed class AssetInspector
         var frame = (int)(_app.Time.RealElapsed * 8) % frames; // 8 frames per second
         var fw = (float)w / _columns;
         var fh = (float)h / _rows;
-        var source = new Rectangle(frame % _columns * fw, frame / _columns * fh, fw, fh);
         var fscale = Math.Min(size * 0.5f / fw, size * 0.5f / fh);
-        rlImGui.ImageRect(native, (int)(fw * fscale), (int)(fh * fscale), source);
+        var uv0 = new Vector2(frame % _columns * fw / w, frame / _columns * fh / h);
+        ImGui.Image(ImGuiRenderer.TextureId(handle), new Vector2((int)(fw * fscale), (int)(fh * fscale)), uv0, uv0 + new Vector2(fw / w, fh / h));
         ImGui.SameLine();
         Ui.Dim($"frame {frame + 1}/{frames}");
     }
 
-    /// <summary>Renders the model into the offscreen target, turning it, and shows it. Only while drawn.</summary>
+    /// <summary>
+    /// Renders the model into the offscreen target, turning it, and shows it. Only while drawn. The model draws unlit
+    /// (each mesh's albedo texture times its colour, as raylib's <c>DrawModelEx</c> with its default shader drew it) in a
+    /// device pass on the target (<see cref="MeshDraw"/>, M19 S11), outside the frame's other passes.
+    /// </summary>
     private void DrawModel(float size)
     {
         if (!_app.Resources.TryGet<Models>(out var models) || !_app.Resources.TryGet<RenderTargets>(out var targets)) return;
@@ -320,23 +348,54 @@ internal sealed class AssetInspector
         _angle = (_angle + _turnSpeed * (float)_app.Time.RealDelta) % 360f;
         var radius = Math.Max(asset.Bounds.Radius, 0.001f);
         var center = Vector3.Transform(asset.Bounds.Center, asset.Transform);
-        var camera = new Camera3D
-        {
-            Position = new Vector3(0, radius * 0.9f, radius * 2.6f),
-            Target = Vector3.Zero,
-            Up = Vector3.UnitY,
-            FovY = 45f,
-            Projection = CameraProjection.Perspective,
-        };
-        Raylib.BeginTextureMode(native);
-        Raylib.ClearBackground(new Raylib_cs.Color(48, 52, 60, 255));
-        Raylib.BeginMode3D(camera);
-        Raylib.DrawModelEx(asset.Native, Vector3.Transform(-center, Matrix4x4.CreateRotationY(_angle * MathF.PI / 180f)),
-            Vector3.UnitY, _angle, Vector3.One, Raylib_cs.Color.White);
-        Raylib.EndMode3D();
-        Raylib.EndTextureMode();
-        rlImGui.ImageRenderTexture(native);
+        if (GpuInterop.HasDevice && Unlit() is { } program) RenderTurntable(GpuInterop.Device, program, asset, native, center, radius);
+        // Off-screen images are rendered with row 0 at the top (RenderSurface), so the colour texture shows as it is.
+        if (!native.Color.IsNull) ImGui.Image(ImGuiRenderer.TextureId(native.Color), new Vector2(native.Width, native.Height));
         Ui.Dim($"bounds radius {radius:0.###}");
+    }
+
+    /// <summary>The turntable's unlit program, compiled on first use; null if it failed.</summary>
+    private GpuProgram? Unlit()
+    {
+        if (_unlitTried) return _unlit;
+        _unlitTried = true;
+        _unlit = GpuProgram.Compile(UnlitVertex, UnlitFragment, "", "asset preview", out var log);
+        if (_unlit == null) _log.LogWarning("Editor: the asset preview shader failed to compile; models don't preview. {Log}", log);
+        return _unlit;
+    }
+
+    /// <summary>
+    /// raylib's <c>BeginMode3D</c> (45° perspective, the target's aspect) looking at the model from slightly above, and
+    /// its <c>DrawModelEx</c> turned <see cref="_angle"/> degrees about Y around its bounds' centre, on a grey background.
+    /// </summary>
+    private void RenderTurntable(IGpuDevice device, GpuProgram program, ModelAsset asset, DeviceTarget target, Vector3 center, float radius)
+    {
+        if (device.FrameCommands == null || _turntable.InCamera) return;
+        var whole = new RectI(0, 0, target.Width, target.Height);
+        var view = Matrix4x4.CreateLookAt(new Vector3(0, radius * 0.9f, radius * 2.6f), Vector3.Zero, Vector3.UnitY);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(45f * MathF.PI / 180f, (float)target.Width / Math.Max(1, target.Height), 0.01f, 1000f);
+        var state = ViewState.Create(view, projection, offscreen: true, device.Conventions, whole, null);
+        if (!_turntable.BeginCamera(device, target.Color, target.Depth, whole, state, fullTarget: true, clearColor: new Color(48, 52, 60, 255))) return;
+        try
+        {
+            var turn = Matrix4x4.CreateRotationY(_angle * MathF.PI / 180f);
+            var world = asset.Transform * turn * Matrix4x4.CreateTranslation(Vector3.Transform(-center, turn));
+            var transform = Matrix4x4.Transpose(world); // raylib order
+            var model = asset.Native;
+            Span<TextureBinding> textures = stackalloc TextureBinding[1];
+            for (var i = 0; i < model.MeshCount; i++)
+            {
+                if (model.Meshes[i].Gpu is not { } gpu) continue;
+                var material = ModelRendererKind.MeshMaterial(model, i);
+                var albedo = material.Maps[DrawMaterial.Albedo];
+                textures[0] = new TextureBinding(TextureUnits.Albedo, albedo.Texture.IsNull ? device.White : albedo.Texture);
+                _turntable.Draw(gpu, program, transform, albedo.Color, textures, twoSided: false);
+            }
+        }
+        finally
+        {
+            _turntable.EndCamera();
+        }
     }
 
     private void DrawSound()

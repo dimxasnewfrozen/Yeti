@@ -1,0 +1,331 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using Yeti.Backend;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// The client's GPU resources on the device (M19, D-073): textures, render targets, shadow and decal depth buffers,
+/// mesh, instance and bone buffers are created, uploaded and destroyed through <see cref="IGpuDevice"/>, and the CPU
+/// importers (<see cref="IAssetImporters"/>) that decode what they are made from. Main thread only.
+/// </summary>
+/// <remarks>
+/// <para>The device is process-wide here because the backend's GPU context is: the runner attaches it when the window
+/// opens on a GPU backend and detaches it when it closes. The importers are the backend's (<see cref="ClientBackend"/>),
+/// raylib's by default.</para>
+/// <para><b>Uploads.</b> At load time (between frames) data goes up through the device's <c>Upload*</c> calls; during a
+/// frame (a render system creating a texture, a per-frame bone or instance upload) through the frame's command list,
+/// before any pass reads it (D-073). <see cref="Upload(GpuTexture, in TextureRegion, ReadOnlySpan{byte})"/> and its
+/// overloads pick the path.</para>
+/// </remarks>
+internal static class GpuInterop
+{
+    private static IGpuDevice? _device;
+    private static IAssetImporters? _importers;
+    private static GpuTexture _defaultFont;
+
+    /// <summary>Whether a device is attached (a window is open on a GPU backend).</summary>
+    public static bool HasDevice => _device != null;
+
+    /// <summary>The attached device.</summary>
+    /// <exception cref="InvalidOperationException">No device: the window isn't open, or the backend has no GPU.</exception>
+    public static IGpuDevice Device => _device ?? throw new InvalidOperationException(
+        "GPU resources need the window and its GPU device: create them in app.OnStartup or in a system, not while building the app.");
+
+    /// <summary>
+    /// The CPU importers assets decode with: the backend's (set by <c>ClientPlugin</c>), else the default backend's
+    /// (raylib's), so loaders built without a plugin (tests) decode too.
+    /// </summary>
+    public static IAssetImporters Importers
+    {
+        get => _importers ??= DefaultImporters();
+        set => _importers = value;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)] // an app on another backend never loads the raylib backend's assembly
+    private static IAssetImporters DefaultImporters() => Backend.Raylib.RaylibBackend.Create().CreateImporters()!;
+
+    /// <summary>Attaches the window's device (the runner, once the window is open) and puts the default font's atlas on it.</summary>
+    internal static void Attach(IGpuDevice device)
+    {
+        _device = device;
+        _defaultFont = default;
+        if (Importers.DefaultFont is { } font)
+            _defaultFont = CreateTexture(font.Font.Atlas, new SamplerDesc(Filter.Nearest, Filter.Nearest), "default font");
+    }
+
+    /// <summary>Detaches <paramref name="device"/> if it is the attached one (the runner, before disposing it).</summary>
+    internal static void Detach(IGpuDevice device)
+    {
+        if (!ReferenceEquals(_device, device)) return;
+        if (!_defaultFont.IsNull) device.Destroy(_defaultFont);
+        _device = null;
+        _defaultFont = default;
+    }
+
+    // ---------------------------------------------------------------- the default font and shapes (S6, S11)
+
+    /// <summary>The default font's atlas on the attached device (null without one, or on a backend without a default font).</summary>
+    public static GpuTexture DefaultFontTexture => _defaultFont;
+
+    /// <summary>
+    /// What untextured 2D shapes sample on <paramref name="device"/>: on the attached device, the white rectangle in the
+    /// default font's atlas raylib's <c>InitWindow</c> picked (so shapes and text batch together; its rectangle depends
+    /// on MSAA); elsewhere, or without it, the white texture.
+    /// </summary>
+    public static ShapesTexture ShapesTexture(IGpuDevice device)
+    {
+        if (!ReferenceEquals(device, _device) || _defaultFont.IsNull || Importers.DefaultFont is not { } font || font.ShapesRect.Width <= 0)
+            return new ShapesTexture(device.White, 1, 1, new Rect(0, 0, 1, 1));
+        return new ShapesTexture(_defaultFont, font.Font.Atlas.Width, font.Font.Atlas.Height, font.ShapesRect);
+    }
+
+    // ---------------------------------------------------------------- uploads
+
+    /// <summary>Writes texels: through the frame's command list during a frame, as a load-time upload otherwise.</summary>
+    public static void Upload(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
+    {
+        var device = Device;
+        if (device.FrameCommands is { } commands) commands.UpdateTexture(texture, region, pixels);
+        else device.UploadTexture(texture, region, pixels);
+    }
+
+    /// <summary>Writes buffer bytes: through the frame's command list during a frame, as a load-time upload otherwise.</summary>
+    public static void Upload(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
+    {
+        var device = Device;
+        if (device.FrameCommands is { } commands) commands.UpdateBuffer(buffer, offset, data);
+        else device.UploadBuffer(buffer, offset, data);
+    }
+
+    /// <summary>Fills a texture's mip levels from level 0, on the frame's command list or at load time.</summary>
+    public static void GenerateMipmaps(GpuTexture texture)
+    {
+        var device = Device;
+        if (device.FrameCommands is { } commands) commands.GenerateMipmaps(texture);
+        else device.UploadMipmaps(texture);
+    }
+
+    /// <summary>Copies a region between textures, on the frame's command list or at load time.</summary>
+    public static void Copy(in TextureCopy copy)
+    {
+        var device = Device;
+        if (device.FrameCommands is { } commands) commands.CopyTexture(copy);
+        else device.UploadCopy(copy);
+    }
+
+    // ---------------------------------------------------------------- uniforms
+
+    /// <summary>
+    /// Pushes a program's uniforms on the open frame's command list (the device applies them at the program's next
+    /// draw). False when there is no device or no open frame: the program keeps them for its next push
+    /// (<see cref="GpuProgram"/>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    public static bool Push(UniformBlock block)
+    {
+        if (_device?.FrameCommands is not { } commands) return false;
+        commands.PushUniforms(block);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- textures
+
+    /// <summary>The mip count raylib's <c>GenTextureMipmaps</c> gives a texture: 1 + floor(log2(max(width, height))).</summary>
+    public static int FullMipLevels(int width, int height)
+    {
+        var levels = 1;
+        for (var size = Math.Max(width, height); size > 1; size >>= 1) levels++;
+        return levels;
+    }
+
+    /// <summary>The sampling raylib's <c>SetTextureFilter</c> sets for <paramref name="filter"/>, keeping <paramref name="current"/>'s wrapping.</summary>
+    public static SamplerDesc WithFilter(in SamplerDesc current, TextureFilter filter, int mipLevels)
+    {
+        var f = filter == TextureFilter.Bilinear ? Filter.Linear : Filter.Nearest;
+        return current with { MinFilter = f, MagFilter = f, MipFilter = mipLevels > 1 ? MipFilter.Nearest : MipFilter.None };
+    }
+
+    /// <summary>raylib's trilinear filter (<c>TEXTURE_FILTER_TRILINEAR</c>), keeping <paramref name="current"/>'s wrapping.</summary>
+    public static SamplerDesc Trilinear(in SamplerDesc current, int mipLevels) => current with
+    {
+        MinFilter = Filter.Linear,
+        MagFilter = Filter.Linear,
+        MipFilter = mipLevels > 1 ? MipFilter.Linear : MipFilter.None,
+    };
+
+    /// <summary>Creates a sampled texture and uploads <paramref name="pixels"/> (rows top-down) into level 0 when given.</summary>
+    public static GpuTexture CreateTexture(int width, int height, TextureFormat format, ReadOnlySpan<byte> pixels, in SamplerDesc sampler,
+        int mipLevels = 1, string? name = null)
+    {
+        var device = Device;
+        var texture = device.CreateTexture(new TextureDesc(width, height, format, TextureUsage.Sampled, mipLevels, Name: name));
+        device.SetTextureSampler(texture, sampler);
+        if (!pixels.IsEmpty) Upload(texture, new TextureRegion(0, 0, width, height), pixels);
+        return texture;
+    }
+
+    /// <summary>Uploads a decoded image (level 0) as a new texture.</summary>
+    public static GpuTexture CreateTexture(ImageData image, in SamplerDesc sampler, string? name = null) =>
+        CreateTexture(image.Width, image.Height, image.Format, image.Pixels, sampler, 1, name);
+
+    /// <summary>Sets a texture's filter the way raylib's <c>SetTextureFilter</c> does, keeping its wrapping.</summary>
+    public static void SetFilter(GpuTexture texture, TextureFilter filter)
+    {
+        if (texture.IsNull || _device is not { } device) return;
+        device.SetTextureSampler(texture, WithFilter(device.TextureSampler(texture), filter, device.Describe(texture).MipLevels));
+    }
+
+    /// <summary>Destroys a texture (deferred to the end of the frame); a null handle or no device is a no-op.</summary>
+    public static void Destroy(GpuTexture texture)
+    {
+        if (!texture.IsNull) _device?.Destroy(texture);
+    }
+
+    /// <summary>Destroys a buffer (deferred to the end of the frame); a null handle or no device is a no-op.</summary>
+    public static void Destroy(GpuBuffer buffer)
+    {
+        if (!buffer.IsNull) _device?.Destroy(buffer);
+    }
+
+    // ---------------------------------------------------------------- render targets
+
+    /// <summary>
+    /// Creates an off-screen target on the device (M19 S11: device textures only): a colour texture of
+    /// <paramref name="color"/> (none for <see cref="TextureFormat.None"/>, a depth-only target) with
+    /// <paramref name="colorMips"/> levels, and a depth texture of <paramref name="depth"/> (or none). Free it with
+    /// <see cref="Destroy(in DeviceTarget)"/>.
+    /// </summary>
+    public static DeviceTarget CreateTarget(int width, int height, TextureFormat color, TextureFormat depth, in SamplerDesc colorSampler,
+        int colorMips = 1, string? name = null)
+    {
+        var device = Device;
+        var colorTexture = default(GpuTexture);
+        var depthTexture = default(GpuTexture);
+        if (color != TextureFormat.None)
+        {
+            colorTexture = device.CreateTexture(new TextureDesc(width, height, color, TextureUsage.Sampled | TextureUsage.RenderTarget, colorMips, Name: name));
+            device.SetTextureSampler(colorTexture, colorSampler);
+        }
+        if (depth != TextureFormat.None)
+            depthTexture = device.CreateTexture(new TextureDesc(width, height, depth, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name == null ? null : name + " depth"));
+        return new DeviceTarget(colorTexture, depthTexture, width, height);
+    }
+
+    /// <summary>Frees a target's textures (after the frame). An empty target is ignored.</summary>
+    public static void Destroy(in DeviceTarget target)
+    {
+        Destroy(target.Color);
+        Destroy(target.Depth);
+    }
+
+    /// <summary>
+    /// Generates a target's colour mipmaps and samples it trilinearly (raylib's <c>GenTextureMipmaps</c> plus a
+    /// trilinear filter): the target must have been created with <see cref="FullMipLevels"/> colour levels.
+    /// </summary>
+    public static void MipmapTrilinear(in DeviceTarget target)
+    {
+        if (target.Color.IsNull) return;
+        var device = Device;
+        GenerateMipmaps(target.Color);
+        device.SetTextureSampler(target.Color, Trilinear(device.TextureSampler(target.Color), device.Describe(target.Color).MipLevels));
+    }
+
+    // ---------------------------------------------------------------- meshes
+
+    /// <summary>
+    /// Uploads a mesh's CPU arrays (positions, or <c>AnimVertices</c> when set, texcoords, normals, colours, tangents,
+    /// texcoords2 and 16-bit indices) into device buffers, one stream per attribute, and sets <see cref="MeshData.Gpu"/>.
+    /// Free it with <see cref="Destroy(MeshData)"/>.
+    /// </summary>
+    public static MeshGpu UploadMesh(MeshData mesh, bool dynamic)
+    {
+        if (mesh.Gpu != null) throw new InvalidOperationException("The mesh is already uploaded.");
+        var device = Device;
+        var n = mesh.VertexCount;
+        var gpu = new MeshGpu { VertexCount = n, Dynamic = dynamic };
+        Stream(device, gpu, 0, mesh.AnimVertices ?? mesh.Vertices, n, dynamic);
+        Stream(device, gpu, 1, mesh.TexCoords, n, dynamic);
+        Stream(device, gpu, 2, mesh.AnimNormals ?? mesh.Normals, n, dynamic);
+        Stream(device, gpu, 3, mesh.Colors, n, dynamic);
+        Stream(device, gpu, 4, mesh.Tangents, n, dynamic);
+        Stream(device, gpu, 5, mesh.TexCoords2, n, dynamic);
+        if (mesh.Indices != null)
+        {
+            var count = mesh.TriangleCount * 3;
+            gpu.Indices = device.CreateBuffer(new BufferDesc(count * sizeof(ushort), BufferUsage.Index, dynamic, "mesh indices"),
+                MemoryMarshal.AsBytes(mesh.Indices.AsSpan(0, count)));
+            gpu.IndexCount = count;
+        }
+        mesh.Gpu = gpu;
+        return gpu;
+    }
+
+    private static void Stream<T>(IGpuDevice device, MeshGpu gpu, int slot, T[]? data, int vertices, bool dynamic) where T : unmanaged
+    {
+        if (data == null && slot != 0) return;
+        var bytes = vertices * MeshGpu.SlotFormat(slot).Size();
+        gpu.Streams[slot] = device.CreateBuffer(new BufferDesc(bytes, BufferUsage.Vertex, dynamic, "mesh"),
+            data == null ? default : MemoryMarshal.AsBytes(data.AsSpan())[..bytes]);
+    }
+
+    /// <summary>
+    /// Uploads a mesh with 32-bit indices (more than 65,535 vertices) into device buffers: one stream per attribute
+    /// from <paramref name="positions"/>, <paramref name="normals"/> and <paramref name="uvs"/> (texcoords 0 when
+    /// empty), and a <see cref="IndexFormat.UInt32"/> index buffer, and sets <paramref name="mesh"/>'s
+    /// <see cref="MeshData.Gpu"/>. The CPU arrays of <paramref name="mesh"/> (for picking and bounds) are unindexed
+    /// triangles.
+    /// </summary>
+    public static MeshGpu UploadMesh32(MeshData mesh, ReadOnlySpan<System.Numerics.Vector3> positions, ReadOnlySpan<System.Numerics.Vector3> normals,
+        ReadOnlySpan<System.Numerics.Vector2> uvs, ReadOnlySpan<int> indices)
+    {
+        if (mesh.Gpu != null) throw new InvalidOperationException("The mesh is already uploaded.");
+        var device = Device;
+        var n = positions.Length;
+        var gpu = new MeshGpu { VertexCount = n, IndexCount = indices.Length, IndexFormat = IndexFormat.UInt32 };
+        gpu.Streams[0] = device.CreateBuffer(new BufferDesc(n * 12, BufferUsage.Vertex, Name: "mesh"), MemoryMarshal.AsBytes(positions));
+        // Without uvs the texcoords are 0, as the 16-bit path stores them (a buffer's contents start undefined).
+        var texcoords = uvs.Length == n ? MemoryMarshal.AsBytes(uvs) : new byte[n * 8];
+        gpu.Streams[1] = device.CreateBuffer(new BufferDesc(n * 8, BufferUsage.Vertex, Name: "mesh"), texcoords);
+        gpu.Streams[2] = device.CreateBuffer(new BufferDesc(n * 12, BufferUsage.Vertex, Name: "mesh"), MemoryMarshal.AsBytes(normals));
+        gpu.Indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(int), BufferUsage.Index, Name: "mesh indices (32-bit)"),
+            MemoryMarshal.AsBytes(indices));
+        mesh.Gpu = gpu;
+        return gpu;
+    }
+
+    /// <summary>Destroys a mesh's device buffers (deferred to the end of the frame) and forgets them; the CPU arrays stay.</summary>
+    public static void Destroy(MeshData mesh)
+    {
+        if (mesh.Gpu is not { } gpu) return;
+        foreach (var stream in gpu.Streams) Destroy(stream);
+        Destroy(gpu.Indices);
+        mesh.Gpu = null;
+    }
+
+    /// <summary>
+    /// Writes new vertex data into one of a mesh's streams (raylib's <c>UpdateMeshBuffer</c>), on the frame's command
+    /// list or at load time.
+    /// </summary>
+    public static void UpdateStream(MeshData mesh, int slot, ReadOnlySpan<byte> data, int offset = 0)
+    {
+        if (mesh.Gpu is { } gpu && !gpu.Streams[slot].IsNull) Upload(gpu.Streams[slot], offset, data);
+    }
+}
+
+/// <summary>
+/// An off-screen target on the device (M19 S11): a colour texture (null for a depth-only target) and a depth texture
+/// (null for none), both <see cref="Width"/>×<see cref="Height"/>. Replaces raylib's <c>RenderTexture2D</c>.
+/// </summary>
+/// <param name="Color">The colour texture, or null.</param>
+/// <param name="Depth">The depth texture, or null.</param>
+/// <param name="Width">Width in pixels.</param>
+/// <param name="Height">Height in pixels.</param>
+internal readonly record struct DeviceTarget(GpuTexture Color, GpuTexture Depth, int Width, int Height)
+{
+    /// <summary>Whether the target exists (has a colour or depth texture).</summary>
+    public bool IsValid => !Color.IsNull || !Depth.IsNull;
+
+    /// <summary>The colour texture with its size, for drawing it.</summary>
+    public TextureView Texture => new(Color, Width, Height);
+}

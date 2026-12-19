@@ -1,8 +1,6 @@
 using System.Numerics;
 using Yeti.Graphics;
 using Yeti.UI;
-using RlRenderTexture = Raylib_cs.RenderTexture2D;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Client.Tests;
 
@@ -43,7 +41,7 @@ public class ClientHostTests
                     && app.Resources.Contains<Textures>() && app.Resources.Contains<Fonts>() && app.Resources.Contains<Meshes>()
                     && app.Resources.Contains<Models>() && app.Resources.Contains<Lighting>() && app.Resources.Contains<RenderTargets>()
                     && app.Resources.Contains<Shaders>() && app.Resources.Contains<RenderPipeline>());
-        Assert.IsType<RaylibRunner>(app.Runner);
+        Assert.IsType<ClientRunner>(app.Runner);
     }
 
     [Fact]
@@ -224,9 +222,9 @@ public class ClientHostTests
             {
                 Allocated.Add((w, h));
                 var id = _next++;
-                return new RlRenderTexture { Id = id, Texture = new RlTexture { Id = id + 1000, Width = w, Height = h } };
+                return new DeviceTarget(new Backend.GpuTexture(id + 1000), new Backend.GpuTexture(id), w, h); // the depth stands for the target
             };
-            targets.FreeNative = native => Freed.Add(native.Id);
+            targets.FreeNative = native => Freed.Add(native.Depth.Value);
             return targets;
         }
     }

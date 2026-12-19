@@ -1,7 +1,7 @@
 using System.Numerics;
-using Raylib_cs;
+using System.Runtime.CompilerServices;
+using Yeti.Backend;
 using Yeti.Transforms;
-using RlMaterial = Raylib_cs.Material;
 
 namespace Yeti.Graphics;
 
@@ -80,16 +80,19 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
+        if (!_shader.MeshDraw.Active) return;
         var instancing = _shader.Instancing;
         var stats = _shader.Stats;
         var payloads = Payloads;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
         for (var i = 0; i < run.Length;)
         {
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, false) : i + 1;
             ref readonly var p = ref payloads[run[i].Payload];
-            if (!_meshes.TryGet(p.Mesh, out var mesh, out _))
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out _) || mesh.Gpu is not { } gpu)
             {
                 i = end;
                 continue;
@@ -99,43 +102,62 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows, p.Material.AlphaCutoff);
             var fade = ViewFade(p);
             if (fade != 0) program.SetOccluderFade(fade / 255f); // the whole batch has the same fade and viewers (SameBatch)
-            var twoSided = p.Material.TwoSided;
-            if (twoSided) Renderer3D.SetTwoSided(true);
+            var twoSided = p.Material.TwoSided; // the pipeline's culling
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
                 // One draw for the batch: the albedo of each renderer becomes its instance tint.
-                var material = _shader.Material(program, Raylib_cs.Color.White, texture);
-                var bound = _shader.ApplyUniforms(program, p.Material.Uniforms, ref material);
-                DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, true);
-                if (bound) _shader.ClearUniformTextures();
+                var material = _shader.Material(program, Color.White, texture);
+                _shader.ApplyUniforms(program, p.Material.Uniforms, ref material);
+                var count = MeshDraw.MaterialBindings(material, MeshDraw.InstancedMaps, textures);
+                DrawInstancedOnDevice(gpu, program.Program, textures[..count], twoSided, run[i..end], payloads);
             }
             else
             {
                 for (var k = i; k < end; k++)
                 {
                     ref readonly var q = ref payloads[run[k].Payload];
-                    var material = _shader.Material(program, q.Material.Albedo.ToRaylib(), texture);
-                    var bound = _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
-                    Raylib.DrawMesh(mesh, material, q.Transform);
-                    if (bound) _shader.ClearUniformTextures();
+                    var material = _shader.Material(program, q.Material.Albedo, texture);
+                    _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
+                    var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
+                    _shader.MeshDraw.Draw(gpu, program.Program, q.Transform, q.Material.Albedo, textures[..count], twoSided);
                 }
                 stats.MeshDraws += end - i;
             }
-            if (twoSided) Renderer3D.SetTwoSided(false);
             if (fade != 0) program.SetOccluderFade(0f);
             i = end;
         }
     }
 
-    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth)
+    /// <summary>A batch as one instanced device draw (split by <see cref="Instancing.MaxInstancesPerDraw"/> with <c>firstInstance</c>).</summary>
+    private void DrawInstancedOnDevice(MeshGpu mesh, GpuProgram program, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads)
     {
+        if (_instances.Length < batch.Length) _instances = new InstanceData[Math.Max(batch.Length, _instances.Length * 2)];
+        for (var k = 0; k < batch.Length; k++)
+        {
+            ref readonly var q = ref payloads[batch[k].Payload];
+            _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
+            _instances[k].Color = InstanceData.Pack(q.Material.Albedo);
+            _instances[k].BoneOffset = 0;
+        }
+        var calls = _shader.MeshDraw.DrawInstanced(mesh, program, Color.White, textures, twoSided, _instances.AsSpan(0, batch.Length),
+            _shader.Instancing.MaxInstancesPerDraw);
+        _shader.Stats.InstancedDraws += calls;
+        _shader.Stats.Instances += batch.Length;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run)
+    {
+        if (!_shader.MeshDraw.Active) return; // M19 S7b: the atlas pass on the device
         var instancing = _shader.Instancing;
         var payloads = Payloads;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
         for (var i = 0; i < run.Length;)
         {
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, true) : i + 1;
             ref readonly var p = ref payloads[run[i].Payload];
-            if (!_meshes.TryGet(p.Mesh, out var mesh, out _) || (p.HideShadow && ViewFade(p) != 0))
+            if (!_meshes.TryGet(p.Mesh, out var mesh, out _) || mesh.Gpu is not { } gpu || (p.HideShadow && ViewFade(p) != 0))
             {
                 i = end; // the batch shares HideShadow and viewers (SameBatch)
                 continue;
@@ -145,48 +167,47 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             if (p.Material.AlphaCutoff > 0)
             {
                 var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
-                material = _shader.Depth.CutoutMaterial(ref program, p.Material.AlphaCutoff, texture, p.Material.Albedo.A);
+                material = _shader.Depth.CutoutMaterial(ref program, p.Material.AlphaCutoff, texture.Handle, p.Material.Albedo.A);
             }
-            var twoSided = p.Material.TwoSided;
-            if (twoSided) Renderer3D.SetTwoSided(true);
+            var twoSided = p.Material.TwoSided; // the pipeline's culling
+            var albedo = MeshDraw.Albedo(material);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
-                DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, false);
+                var count = MeshDraw.MaterialBindings(material, MeshDraw.InstancedMaps, textures);
+                DrawDepthInstancedOnDevice(gpu, program.Program, albedo, textures[..count], twoSided, run[i..end], payloads);
             }
             else
             {
-                for (var k = i; k < end; k++) Raylib.DrawMesh(mesh, material, payloads[run[k].Payload].Transform);
+                var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
+                for (var k = i; k < end; k++)
+                    _shader.MeshDraw.Draw(gpu, program.Program, payloads[run[k].Payload].Transform, albedo, textures[..count], twoSided);
                 _shader.Stats.MeshDraws += end - i;
             }
-            if (twoSided) Renderer3D.SetTwoSided(false);
             i = end;
         }
     }
 
-    private void DrawInstanced(in Raylib_cs.Mesh mesh, in RlMaterial material, int instancingLocation, ReadOnlySpan<RenderItem3D> batch,
-        ReadOnlySpan<Item> payloads, bool tint)
+    /// <summary>A shadow-casting batch as one instanced device draw (untinted: the depth shaders ignore the tint).</summary>
+    private void DrawDepthInstancedOnDevice(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures,
+        bool twoSided, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads)
     {
-        var max = _shader.Instancing.MaxInstancesPerDraw;
-        if (_instances.Length < Math.Min(batch.Length, max)) _instances = new InstanceData[Math.Min(Math.Max(batch.Length, _instances.Length * 2), max)];
-        for (var start = 0; start < batch.Length; start += max)
+        if (_instances.Length < batch.Length) _instances = new InstanceData[Math.Max(batch.Length, _instances.Length * 2)];
+        for (var k = 0; k < batch.Length; k++)
         {
-            var n = Math.Min(max, batch.Length - start);
-            for (var k = 0; k < n; k++)
-            {
-                ref readonly var q = ref payloads[batch[start + k].Payload];
-                _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
-                _instances[k].Color = tint ? InstanceData.Pack(q.Material.Albedo) : uint.MaxValue;
-            }
-            _shader.Instancer.Draw(mesh, material, instancingLocation, _instances.AsSpan(0, n));
-            _shader.Stats.InstancedDraws++;
-            _shader.Stats.Instances += n;
+            _instances[k].World = Matrix4x4.Transpose(payloads[batch[k].Payload].Transform); // back to System.Numerics order
+            _instances[k].Color = uint.MaxValue;
+            _instances[k].BoneOffset = 0;
         }
+        _shader.Stats.InstancedDraws += _shader.MeshDraw.DrawInstanced(mesh, program, albedo, textures, twoSided, _instances.AsSpan(0, batch.Length),
+            _shader.Instancing.MaxInstancesPerDraw);
+        _shader.Stats.Instances += batch.Length;
     }
 
     /// <summary>
     /// Where the instancing batch starting at <paramref name="start"/> ends: the following items of
     /// <paramref name="run"/> that are opaque and <see cref="SameBatch"/> as it. A transparent item is a batch of one.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static int BatchEnd(ReadOnlySpan<RenderItem3D> run, ReadOnlySpan<Item> payloads, int start, bool depth)
     {
         var end = start + 1;
@@ -200,6 +221,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// Whether two renderers can share an instanced draw: same mesh, shader and uniforms; for the lit pass also the
     /// same texture, emissive, unlit and shadow receiving (the albedo may differ: it is the instance tint).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static bool SameBatch(in Item a, in Item b, bool depth)
     {
         if (a.Mesh != b.Mesh || a.Material.Shader.Id != b.Material.Shader.Id || !InstanceMath.SameUniforms(a.Material.Uniforms, b.Material.Uniforms)
