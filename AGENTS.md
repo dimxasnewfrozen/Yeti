@@ -79,8 +79,12 @@ dotnet pack -c Release                                   # engine packages build
 **Verification budget:** keep it lean, because the human watches token use.
 - Specialists verify their task with `dotnet build Yeti.slnx` only (0 warnings), unless the brief asks for more.
 - **Tests come with changes** (since M14). Every fix or feature adds or updates tests for what it changes. Use `Yeti.Testing` for gameplay-level tests, keep tests deterministic, and don't sleep or read the wall clock. A milestone's qa pass reviews the code and checks the coverage. Before M14, the human had deferred all tests to one testing milestone.
-- The orchestrator runs the full list above once per integration.
-- Screenshots and benchmarks only when the brief asks for them.
+- Specialists run their own new or changed tests with `dotnet test --filter`, not the full suite.
+- **Each check runs once.** The full list above runs once per milestone, at integration, before the PR. That includes the full test suite, the goldens, the Forest `--smoke-flow`, the device self-test, the editor smoke and pack.
+  - Don't run checks per step or after each merge.
+  - Re-run a check only after it genuinely failed and code changed to fix it, and then re-run only that check.
+  - Never re-capture for known noise, such as the Debug `forest-editor` campfire pixels. Record known noise in `yeti-goldens/README.md` instead.
+- Screenshots and benchmarks only when the brief asks for them: one capture, and one interleaved bench round of at most 8 pairs, on a quiet machine. Don't bench while other agents share the GPU.
 - **Clean up processes.** Stop every process you start (sample servers, login services, clients) before you hand off. Leftover processes lock `bin/` and break the next build.
 
 ## Workflow
