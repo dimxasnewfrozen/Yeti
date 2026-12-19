@@ -473,7 +473,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         for (var k = 0; k < _shadows.CascadeCount; k++)
         {
             ref readonly var c = ref _shadows.Cascades[k];
-            DrawCasters(view, c.View, c.Projection, c.LightViewProjection, k % _shadows.Columns * size, k / _shadows.Columns * size, size, default, 0f);
+            DrawCasters(view, c.View, c.Projection, c.LightViewProjection, ShadowAtlasPass.Tile(k, _shadows.Columns, size), default, 0f);
         }
         EndAtlas();
         _shadows.Active = true;
@@ -490,7 +490,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             var fit = ShadowMath.Spot(light.Position, light.Direction, light.Cone.Y, light.Range, settings.LocalNear, size);
             fit.Tile = i;
             _local.Spots[i] = fit;
-            DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, i % columns * size, i / columns * size, size, light.Position, light.Range);
+            DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, ShadowAtlasPass.Tile(i, columns, size), light.Position, light.Range);
         }
         for (var i = 0; i < _shadowedPoints; i++)
         {
@@ -502,7 +502,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                 fit.Tile = first;
                 if (face == 0) _local.Points[i] = fit;
                 var tile = first + face;
-                DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, tile % columns * size, tile / columns * size, size, light.Position, light.Range);
+                DrawCasters(view, fit.View, fit.Projection, fit.ViewProjection, ShadowAtlasPass.Tile(tile, columns, size), light.Position, light.Range);
             }
         }
         EndAtlas();
@@ -510,28 +510,66 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _local.PointCount = _shadowedPoints;
     }
 
-    private static void BeginAtlas(DepthAtlas atlas)
+    // M19 S7b: the atlas being drawn on the device (ShadowAtlasPass), and raylib's framebuffer for it.
+    private bool _atlasOnDevice;
+    private uint _atlasFramebuffer;
+    private static readonly (int Unit, uint Texture)[] NoTextures = [];
+
+    /// <summary>
+    /// Starts drawing a shadow atlas. raylib is set up first (its framebuffer, depth test), for the casters it still
+    /// draws; then, with a device frame, the atlas opens as one depth-only pass on the device that clears it (S7b), with
+    /// raylib's state declared so the hand-offs read nothing back. Without one, raylib clears and draws it all as before.
+    /// </summary>
+    private void BeginAtlas(DepthAtlas atlas)
     {
         Raylib.BeginTextureMode(atlas.Target);
-        Rlgl.ClearScreenBuffers();
         Rlgl.EnableDepthTest();
+        _atlasOnDevice = false;
+        if (GpuInterop.Gl is { } gl && GpuInterop.TryGetRenderTexture(atlas.Target, out _, out var depth) && !depth.IsNull)
+        {
+            _atlasFramebuffer = atlas.Target.Id;
+            gl.DeclaredRaylibState = AtlasState(new RectI(0, 0, atlas.Width, atlas.Height));
+            _atlasOnDevice = ShadowAtlasPass.Begin(shader.MeshDraw, gl, depth);
+            if (!_atlasOnDevice) gl.DeclaredRaylibState = null;
+        }
+        if (!_atlasOnDevice) Rlgl.ClearScreenBuffers(); // depth (the atlas has no colour)
     }
 
-    private static void EndAtlas()
+    private void EndAtlas()
     {
+        if (_atlasOnDevice)
+        {
+            shader.MeshDraw.EndCamera(); // hands the context back to raylib
+            if (GpuInterop.Gl is { } gl) gl.DeclaredRaylibState = null;
+            _atlasOnDevice = false;
+        }
         Rlgl.DrawRenderBatchActive();
         Rlgl.DisableDepthTest();
         Raylib.EndTextureMode();
     }
 
+    /// <summary>raylib's GL state while it draws into the atlas: its framebuffer, <paramref name="viewport"/>, depth test, back faces culled.</summary>
+    private RaylibGlState AtlasState(RectI viewport) => new(_atlasFramebuffer, viewport, null, DepthTest: true, CullMode.Back, NoTextures);
+
     /// <summary>
     /// Draws one shadow tile: the casters in the light camera's frustum (and, with a <paramref name="rangeRadius"/>,
-    /// within that light's range) into the atlas square at (<paramref name="x"/>, <paramref name="y"/>).
+    /// within that light's range) into the atlas square <paramref name="tile"/>. On the device the tile is a viewport of
+    /// the atlas pass, and kinds that draw through the device do so; the others get the context back first (S7b).
     /// </summary>
     private unsafe void DrawCasters(in CameraView view, in Matrix4x4 lightView, in Matrix4x4 lightProjection, in Matrix4x4 lightViewProjection,
-        int x, int y, int size, Vector3 rangeCenter, float rangeRadius)
+        RectI tile, Vector3 rangeCenter, float rangeRadius)
     {
-        Rlgl.Viewport(x, y, size, size);
+        var meshes = shader.MeshDraw;
+        if (_atlasOnDevice)
+        {
+            ShadowAtlasPass.SetTile(meshes, lightView, lightProjection, tile);
+            // raylib's viewport follows: set now if it has the context, else restored when it gets it back.
+            var gl = GpuInterop.Gl!;
+            if (gl.InRaylib) Rlgl.Viewport(tile.X, tile.Y, tile.Width, tile.Height);
+            gl.RedeclareRaylibState(AtlasState(tile));
+        }
+        else Rlgl.Viewport(tile.X, tile.Y, tile.Width, tile.Height);
+        // raylib's matrix stack (CPU only) gets the light camera too, for the casters it draws.
         var projection = lightProjection;
         var viewMatrix = lightView;
         Rlgl.MatrixMode(MatrixMode.Projection);
@@ -564,7 +602,25 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             for (var i = 1; i <= casters.Length; i++)
             {
                 if (i < casters.Length && casters[i].Kind == casters[start].Kind) continue;
-                _kinds[casters[start].Kind].DrawDepth(casters[start..i], depth);
+                var kind = _kinds[casters[start].Kind];
+                if (!_atlasOnDevice)
+                {
+                    kind.DrawDepth(casters[start..i], depth);
+                    start = i;
+                    continue;
+                }
+                // Kinds not ported yet draw through raylib: give it the context, and keep shared helpers on its path.
+                var device = kind.UsesDevice;
+                if (!device) meshes.Yield();
+                var allowed = meshes.Allow(device);
+                try
+                {
+                    kind.DrawDepth(casters[start..i], depth);
+                }
+                finally
+                {
+                    meshes.Allow(allowed);
+                }
                 start = i;
             }
         }
@@ -726,10 +782,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>
     /// Turns back-face culling off for a two-sided surface (true) or back on after it (false). Every 3D pass draws with
     /// culling on (window views cull back faces, off-screen views front faces, see <see cref="DrawView"/>), so turning it
-    /// back on restores the pass's own mode. Flushes raylib's batch first.
+    /// back on restores the pass's own mode. Hands the context to raylib (if the device has it) and flushes raylib's batch first.
     /// </summary>
     internal static void SetTwoSided(bool twoSided)
     {
+        MeshDraw.ToRaylib(); // the GL state changes below are raylib's
         Rlgl.DrawRenderBatchActive();
         if (twoSided) Rlgl.DisableBackfaceCulling();
         else Rlgl.EnableBackfaceCulling();

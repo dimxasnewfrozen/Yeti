@@ -90,7 +90,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
     /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7a: lit draws through MeshDraw (the shadow pass stays on raylib until S7b)
+    public override bool UsesDevice => true; // M19 S7a: lit draws through MeshDraw; S7b: shadow casters too
 
     public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
     {
@@ -218,18 +218,24 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <summary>
     /// Draws each mesh of <paramref name="model"/> into a shadow map with the depth program its lit draw's shader
     /// implies: the <paramref name="custom"/> shader's shadow variant, the built-in one for a material that brought its
-    /// own shader, else <see cref="Lighting.Shader"/>'s variant or the built-in.
+    /// own shader, else <see cref="Lighting.Shader"/>'s variant or the built-in. In a shadow atlas on the device
+    /// (<see cref="MeshDraw.Active"/>, M19 S7b) the meshes draw through <see cref="MeshDraw"/>; skinned meshes, and any
+    /// whose buffers or textures aren't on the device, through raylib.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static unsafe void DrawModelDepth(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
         Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
         ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0)
     {
         var depth = shader.Depth;
+        var device = shader.MeshDraw.Active;
+        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (info != null && !info.InLod(i, lod)) continue;
             var meshMaterial = MeshMaterial(model, i);
-            var program = DepthProgramFor(shader, meshMaterial, custom, Skinned(skin, boneOffset, i));
+            var skinned = Skinned(skin, boneOffset, i);
+            var program = DepthProgramFor(shader, meshMaterial, custom, skinned);
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             var material = depth.Material(program, uniforms);
             var index = MaterialIndex(model, i);
@@ -240,9 +246,19 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
                 ref readonly var albedo = ref meshMaterial.Maps[(int)MaterialMapIndex.Albedo];
                 material = depth.CutoutMaterial(ref program, meshCutoff, albedo.Texture, albedo.Color.A);
             }
-            if (meshTwoSided) Renderer3D.SetTwoSided(true);
-            Raylib.DrawMesh(meshes[i], material, transform);
-            if (meshTwoSided) Renderer3D.SetTwoSided(false);
+            var gpu = device && !skinned && GpuInterop.TryGet(meshes[i].VaoId, out var g) ? g : null;
+            var count = gpu != null ? MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures) : -1;
+            if (count >= 0)
+            {
+                shader.MeshDraw.Draw(gpu!, program.Program, transform, MeshDraw.Albedo(material), textures[..count], meshTwoSided);
+            }
+            else
+            {
+                if (meshTwoSided) Renderer3D.SetTwoSided(true);
+                if (device) MeshDraw.DrawRaylib(meshes[i], material, transform); // hands the context to raylib first
+                else Raylib.DrawMesh(meshes[i], material, transform); // a kind raylib draws (it has the context)
+                if (meshTwoSided) Renderer3D.SetTwoSided(false);
+            }
             shader.Stats.MeshDraws++;
         }
     }

@@ -156,6 +156,18 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
     }
 
+    /// <summary>
+    /// Declares raylib's state again after the declaring code changed it (M19 S7b: the shadow atlas moves raylib's
+    /// viewport from tile to tile). While raylib has the context, the caller has made the change in GL itself; while
+    /// the device has it, the change is made when the context goes back: the state the device restores then is this
+    /// one (fixed-function state only: the texture units keep what the device took over).
+    /// </summary>
+    public void RedeclareRaylibState(in RaylibGlState state)
+    {
+        DeclaredRaylibState = state;
+        if (!_inRaylib && _raylib.FromDeclaration) _raylib.Redeclare(state);
+    }
+
     /// <summary>Debug devices: hand-offs where the GL state disagreed with <see cref="DeclaredRaylibState"/>.</summary>
     public int DeclarationMismatches { get; private set; }
 
@@ -1823,6 +1835,21 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
         private bool _fromDeclaration;
         private uint[]? _declaredUnits;
+
+        /// <summary>Whether the snapshot came from a declaration (no GL read).</summary>
+        public readonly bool FromDeclaration => _fromDeclaration;
+
+        /// <summary>Takes the framebuffer, viewport, scissor, depth test and culling of a new declaration.</summary>
+        public void Redeclare(in RaylibGlState d)
+        {
+            _drawFbo = _readFbo = (int)d.Framebuffer;
+            _depthTest = d.DepthTest;
+            _cull = d.Cull != CullMode.None;
+            _cullFace = d.Cull == CullMode.Front ? GlApi.Front : GlApi.Back;
+            _scissorTest = d.Scissor.HasValue;
+            _scissorBox = d.Scissor ?? d.Viewport;
+            _viewport = d.Viewport;
+        }
 
         /// <summary>The state a declaration describes: raylib's constants plus what the declaring code set.</summary>
         public static RaylibState Declared(in RaylibGlState d, uint[] units)
