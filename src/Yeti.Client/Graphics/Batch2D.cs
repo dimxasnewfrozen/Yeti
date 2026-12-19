@@ -87,6 +87,9 @@ internal sealed class Batch2D
     /// <summary>RL_DEFAULT_BATCH_MAX_TEXTURE_UNITS: extra screen-shader textures per batch.</summary>
     public const int MaxExtraTextures = 4;
 
+    /// <summary>Extra textures engine passes may bind with their own sampler (the sky's six cube faces, M19 S7d).</summary>
+    public const int MaxEngineTextures = 8;
+
     private const int MaxMatrixStack = 32; // RL_MAX_MATRIX_STACK_SIZE
 
     private const string DefaultVertex = """
@@ -152,7 +155,7 @@ internal sealed class Batch2D
     private RectI? _scissor;
     private BlendState _blend = Blend.Alpha;
     private GpuProgram? _shader; // null: the default shader
-    private readonly (int Unit, GpuTexture Texture)[] _extra = new (int, GpuTexture)[MaxExtraTextures];
+    private readonly (int Unit, GpuTexture Texture, GpuSampler Sampler)[] _extra = new (int, GpuTexture, GpuSampler)[MaxEngineTextures];
     private int _extraCount;
 
     // ---- device resources
@@ -162,7 +165,7 @@ internal sealed class Batch2D
     private readonly GpuPipeline[] _pipelines = new GpuPipeline[3];
     private bool _pipelinesValid;
     private readonly TextureBinding[] _binding = new TextureBinding[1];
-    private readonly TextureBinding[] _extraBindings = new TextureBinding[MaxExtraTextures];
+    private readonly TextureBinding[] _extraBindings = new TextureBinding[MaxEngineTextures];
     private readonly BufferSlice[] _vertexSlice = new BufferSlice[1];
 
     /// <summary>Creates the batch. Without <paramref name="device"/>, it draws on the window's device (<see cref="GpuInterop.Device"/>).</summary>
@@ -317,18 +320,21 @@ internal sealed class Batch2D
 
     /// <summary>
     /// Binds <paramref name="texture"/> on <paramref name="unit"/> for the draws of this batch, until it flushes (raylib's
-    /// <c>SetShaderValueTexture</c> on its batch: at most <see cref="MaxExtraTextures"/> textures).
+    /// <c>SetShaderValueTexture</c> on its batch: at most <see cref="MaxExtraTextures"/> textures), sampled through
+    /// <paramref name="sampler"/> (default: the texture's own sampling). Bindings with a sampler of their own (engine
+    /// passes, not raylib's API) may use up to <see cref="MaxEngineTextures"/>.
     /// </summary>
-    public void SetExtraTexture(int unit, GpuTexture texture)
+    public void SetExtraTexture(int unit, GpuTexture texture, GpuSampler sampler = default)
     {
         if (texture.IsNull || unit < 0) return;
         for (var i = 0; i < _extraCount; i++)
             if (_extra[i].Unit == unit)
             {
                 _extra[i].Texture = texture;
+                _extra[i].Sampler = sampler;
                 return;
             }
-        if (_extraCount < MaxExtraTextures) _extra[_extraCount++] = (unit, texture);
+        if (_extraCount < (sampler.IsNull ? MaxExtraTextures : MaxEngineTextures)) _extra[_extraCount++] = (unit, texture, sampler);
     }
 
     /// <summary>Applies uniform values to their program for the draws that follow (on the frame's command list).</summary>
@@ -359,6 +365,12 @@ internal sealed class Batch2D
 
     /// <summary>rlRotatef (degrees).</summary>
     public void Rotate(float angle, float x, float y, float z) => MultiplyCurrent(RlMath.RotateDegrees(angle, x, y, z));
+
+    /// <summary>rlScalef.</summary>
+    public void Scale(float x, float y, float z) => MultiplyCurrent(RlMath.Scale(x, y, z));
+
+    /// <summary>rlMultMatrixf, with the matrix <c>rlMultMatrixf</c> builds from its float array (<see cref="RlMatrix.FromFloats"/>).</summary>
+    public void MultMatrix(in RlMatrix m) => MultiplyCurrent(m);
 
     private void MultiplyCurrent(in RlMatrix m)
     {
@@ -563,7 +575,7 @@ internal sealed class Batch2D
         PushMatrices(cmd, program);
         if (_extraCount > 0)
         {
-            for (var i = 0; i < _extraCount; i++) _extraBindings[i] = new TextureBinding(_extra[i].Unit, _extra[i].Texture);
+            for (var i = 0; i < _extraCount; i++) _extraBindings[i] = new TextureBinding(_extra[i].Unit, _extra[i].Texture, _extra[i].Sampler);
             cmd.BindTextures(_extraBindings.AsSpan(0, _extraCount));
         }
 

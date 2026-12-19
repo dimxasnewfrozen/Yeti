@@ -268,6 +268,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>Draws a camera's <see cref="Graphics.Sky"/> right after it clears; null for none.</summary>
     internal SkyRenderer? Sky { get; set; }
 
+    /// <summary>The 3D batch for the sky, debug shapes, billboards and ribbons on the device (M19 S7d); null: raylib draws them.</summary>
+    internal Batch3D? Batch3D { get; set; }
+
     /// <summary>Draws decals between the opaque geometry that receives them and the rest; null for none.</summary>
     internal DecalRenderer? Decals { get; set; }
 
@@ -636,7 +639,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (onDevice)
             onDevice = BeginDevicePass(view, surface, pixels, color, depth, framebuffer, shadowed, localShadowed, out viewState);
 
-        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
+        DrawSky(view, viewMatrix, projection, onDevice); // M18: the background, before anything else
 
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
         BeginLights(view, frustum, onDevice ? viewState.FlipY : surface.Offscreen);
@@ -649,8 +652,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades);
             foreach (var kind in _kinds) kind.BeginView(view);
             DrawItems(view, frustum, surface, viewMatrix * projection);
-            meshes.Yield();
-            draw.Execute3D(view.LayerMask);
+            if (onDevice && Batch3D != null) draw.Execute3D(view.LayerMask, Batch3D, meshes); // M19 S7d: in the camera's pass
+            else
+            {
+                meshes.Yield();
+                draw.Execute3D(view.LayerMask);
+            }
             pass.Stage = RenderStage.AfterScene;
             meshes.Yield();
             pipeline.RunPasses(RenderStage.AfterScene, pass);
@@ -736,11 +743,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
-    private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)
+    private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection, bool onDevice)
     {
         if (Sky == null || !view.Entity.IsAlive || !view.Entity.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
         var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
-        Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default);
+        Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default,
+            onDevice ? Batch3D : null, onDevice ? shader.MeshDraw : null);
     }
 
     private static void BindShadowTexture(int unit, uint id)
@@ -821,8 +829,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             opaqueSpan[..split].Sort(new OpaqueComparer());
             opaqueSpan[split..].Sort(new OpaqueComparer());
             DrawRuns(opaqueSpan[..split]);
-            shader.MeshDraw.Yield(); // decals draw through raylib until S7d
-            Decals.Draw(view, surface, viewProjection);
+            Decals.Draw(view, surface, viewProjection); // M19 S7d: on the device, the depth copied between sections
             DrawRuns(opaqueSpan[split..]);
         }
         else

@@ -417,13 +417,108 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
 
     // ---------------------------------------------------------------- draw
 
+    /// <inheritdoc />
+    public override bool UsesDevice => true; // M19 S7d: chunks draw through MeshDraw (the shadow pass stays on raylib until S7b)
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         if (run.IsEmpty) return;
-        Rlgl.DrawRenderBatchActive();
         var custom = Settings.Shader;
         var lit = custom.IsValid && _lit.TryUse(custom, out var own) ? own : _lit.Use(_builtIn!);
+        if (_lit.MeshDraw.Active)
+        {
+            DrawRunOnDevice(run, lit);
+            return;
+        }
+        MeshDraw.ToRaylib(); // transitional: a camera that isn't on the device
+        Rlgl.DrawRenderBatchActive();
         DrawRun(run, lit.Program, depth: false, lit);
+    }
+
+    private static readonly VertexLayout ChunkLayout = new(new VertexStream(3 * sizeof(float), false,
+        new VertexAttribute(AttributeLocations.Position, VertexFormat.Float3, 0)));
+
+    private readonly TextureBinding[] _bindings = new TextureBinding[TextureUnits.Count];
+    private readonly BufferSlice[] _streams = new BufferSlice[1];
+    private int _bindingCount;
+    private bool _collect;
+
+    /// <summary>
+    /// A run of chunks on the device (M19 S7d), in the camera's pass: per terrain data the chunk grid's position stream,
+    /// its 16-bit indices and the height, splat and layer textures (layers through a repeat, trilinear sampler), then one
+    /// indexed draw per chunk over the index range of its level and seams. The uniforms are those of the raylib path.
+    /// </summary>
+    private void DrawRunOnDevice(ReadOnlySpan<RenderItem3D> run, LitProgram lit)
+    {
+        var draws = _lit.MeshDraw;
+        var shader = lit.Program;
+        var program = Program(shader);
+        var camera = _pipeline.Pass.ViewPosition;
+        var payloads = Payloads;
+        var current = -1;
+        TerrainGpu? gpu = null;
+        ICommandList? cmd = null;
+        var origin = Vector3.Zero;
+        var count = 0;
+        var view = shader.Begin();
+        view.Set(program.View, draws.View.View);
+        view.Set(program.Projection, draws.View.Projection);
+        shader.Push(view);
+        foreach (ref readonly var item in run)
+        {
+            ref readonly var p = ref payloads[item.Payload];
+            if (p.Terrain != current)
+            {
+                current = p.Terrain;
+                ref readonly var instance = ref _instances[current];
+                if (!ReferenceEquals(instance.Gpu, gpu))
+                {
+                    gpu = instance.Gpu;
+                    _collect = true;
+                    _bindingCount = 0;
+                    BindTerrain(program, gpu, depth: false);
+                    _collect = false;
+                    var mesh = gpu.Mesh;
+                    cmd = BindChunks(draws, shader, mesh.Vertices, mesh.ChunkSize, mesh.Indices, mesh.Table.Indices.Length, _bindings.AsSpan(0, _bindingCount),
+                        _streams);
+                }
+                origin = instance.Origin;
+                var o = shader.Begin();
+                o.Set(program.Origin, origin);
+                shader.Push(o);
+                lit.SetSurface(0f, false, instance.ReceiveShadows);
+            }
+            var data = gpu!.Data;
+            int cx = p.Chunk % data.ChunksX, cz = p.Chunk / data.ChunksX;
+            var (level, mask) = Level(gpu, origin, camera, cx, cz);
+            DrawChunk(cmd!, shader, program.Chunk, gpu.Mesh.Table, data.ChunkSize, cx, cz, level, mask);
+            count++;
+        }
+        draws.CountDraws(count);
+        _lit.Stats.MeshDraws += count;
+    }
+
+    /// <summary>
+    /// Binds a chunk grid for device draws in the open camera (<see cref="MeshDraw.BindCustom"/>): the lit pipeline with
+    /// the grid's one position stream and the view's culling, its 16-bit indices (every level and seam variant) and the
+    /// textures. <paramref name="streams"/> is a one-slot scratch array.
+    /// </summary>
+    internal static ICommandList BindChunks(MeshDraw draws, GpuProgram shader, GpuBuffer vertices, int chunkSize, GpuBuffer indices, int indexCount,
+        ReadOnlySpan<TextureBinding> textures, BufferSlice[] streams)
+    {
+        streams[0] = new BufferSlice(vertices, 0, (chunkSize + 1) * (chunkSize + 1) * 3 * sizeof(float));
+        return draws.BindCustom(draws.Pipeline(shader.Handle, ChunkLayout, twoSided: false), streams.AsSpan(0, 1),
+            new BufferSlice(indices, 0, indexCount * sizeof(ushort)), IndexFormat.UInt16, textures);
+    }
+
+    /// <summary>One chunk's device draw: its corner (<c>terrainChunk</c>, in samples), then the index range of its level and seams.</summary>
+    internal static void DrawChunk(ICommandList cmd, GpuProgram shader, int chunkMember, TerrainIndexTable table, int chunkSize, int cx, int cz, int level, int mask)
+    {
+        var (offset, indices) = table.Range(level, mask);
+        var c = shader.Begin();
+        c.Set(chunkMember, new Vector2(cx * chunkSize, cz * chunkSize));
+        shader.Push(c);
+        cmd.DrawIndexed(indices, 1, offset);
     }
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth)
@@ -510,6 +605,13 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         return TerrainLod.LevelAndMask(camera, origin, size, cx, cz, data.ChunksX, data.ChunksZ, gpu.MinY, gpu.MaxY, baseDistance, maxLevel);
     }
 
+    /// <summary>A push from <see cref="BindTerrain"/>: to the program current in rlgl on raylib's path, through the device on its own.</summary>
+    private void PushTerrain(GpuProgram shader, scoped in UniformWriter w)
+    {
+        if (_collect) shader.Push(w);
+        else shader.PushCurrent(w);
+    }
+
     private void BindTerrain(TerrainProgram program, TerrainGpu gpu, bool depth)
     {
         var data = gpu.Data;
@@ -520,7 +622,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         Bind(program.Height, HeightUnit, gpu.Height);
         if (depth)
         {
-            shader.PushCurrent(w);
+            PushTerrain(shader, w);
             return;
         }
 
@@ -563,23 +665,33 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         w.Set(program.SplatSize, new Vector2(data.SplatWidth, data.SplatDepth));
         var b = Settings.BaseColor;
         w.Set(program.BaseColor, new Vector3(b.R, b.G, b.B) / 255f);
-        shader.PushCurrent(w);
+        PushTerrain(shader, w);
     }
 
-    /// <summary>Binds <paramref name="texture"/> to <paramref name="unit"/> when the program reads it (its sampler reads that unit already).</summary>
-    private static void Bind(bool read, int unit, uint texture)
+    /// <summary>
+    /// Binds <paramref name="texture"/> to <paramref name="unit"/> when the program reads it (its sampler reads that unit
+    /// already); on the device (M19 S7d) adds the binding to the run's list instead.
+    /// </summary>
+    private void Bind(bool read, int unit, uint texture, bool tiled = false)
     {
         if (!read) return;
+        if (_collect)
+        {
+            var handle = GpuInterop.DeviceTexture(texture);
+            _bindings[_bindingCount++] = new TextureBinding(unit, handle.IsNull ? GpuInterop.Device.White : handle,
+                tiled ? GpuInterop.Device.GetSampler(SamplerDesc.TiledTrilinear) : default);
+            return;
+        }
         Rlgl.ActiveTextureSlot(unit);
         Rlgl.EnableTexture(texture);
     }
 
     /// <summary>Binds a layer texture with the repeat, trilinear sampler (unbound again after the run).</summary>
-    private static void BindTiled(bool read, int unit, uint texture)
+    private void BindTiled(bool read, int unit, uint texture)
     {
         if (!read) return;
-        Bind(read, unit, texture);
-        GlSamplers.Bind(unit, GlSamplers.TiledTrilinear);
+        Bind(read, unit, texture, tiled: true);
+        if (!_collect) GlSamplers.Bind(unit, GlSamplers.TiledTrilinear);
     }
 
     /// <summary>

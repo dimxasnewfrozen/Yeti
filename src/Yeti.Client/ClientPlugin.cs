@@ -50,6 +50,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
+        var batch3D = app.Resources.Insert(new Batch3D(batch2D)); // M19 S7d: billboards, ribbons, the sky and 3D debug shapes (internal)
         var draw = app.Resources.Insert(new Draw(fonts, textures, batch2D));
         app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup (M18)
         var targets = app.Resources.Insert(new RenderTargets(win, textures));
@@ -145,6 +146,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var sky = new SkyRenderer(textures);
         var decalRenderer = new DecalRenderer(decals, lighting, lit);
         renderer3D.Sky = sky;
+        renderer3D.Batch3D = batch3D;
+        impostors.Renderer.Draws = lit.MeshDraw; // M19 S7d: bakes through device passes
         renderer3D.Decals = decalRenderer;
         renderer3D.DecalReceivers = () => decals.ReceiverLayers;
         app.AddSystem(Phase.Update, new DecalAgingSystem(decals), SystemOrder.Late);

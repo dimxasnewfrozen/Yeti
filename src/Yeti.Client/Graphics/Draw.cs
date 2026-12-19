@@ -224,7 +224,58 @@ public sealed class Draw : DrawList
     /// <summary>Whether recorded 3D command <paramref name="index"/> draws through a camera with <paramref name="layerMask"/>.</summary>
     internal bool Visible3D(int index, uint layerMask) => (_commands3D[index].LayerBit & layerMask) != 0;
 
-    /// <summary>Replays the 3D commands on the camera's layers; called inside a 3D camera's mode.</summary>
+    /// <summary>
+    /// Replays the 3D commands on the camera's layers into <paramref name="batch"/> (M19 S7d: raylib's shapes, ported,
+    /// in the camera's pass on the device, depth-tested and written, with the camera's culling).
+    /// </summary>
+    internal void Execute3D(uint layerMask, Batch3D batch, MeshDraw camera)
+    {
+        var started = false;
+        for (var i = 0; i < _count3D; i++)
+        {
+            ref readonly var c = ref _commands3D[i];
+            if ((c.LayerBit & layerMask) == 0) continue;
+            if (!started)
+            {
+                batch.Begin(Batch3DTarget.ForCamera(camera), Backend.DepthState.Default);
+                started = true;
+            }
+            switch (c.Op)
+            {
+                case DrawOp3D.Line:
+                    batch.Line(c.A, c.B, c.Color);
+                    break;
+                case DrawOp3D.Box:
+                case DrawOp3D.BoxWire:
+                    var rotated = !c.Rotation.IsIdentity;
+                    var center = c.A;
+                    if (rotated)
+                    {
+                        var m = Matrix4x4.CreateFromQuaternion(c.Rotation);
+                        m.Translation = c.A;
+                        batch.PushMatrix();
+                        batch.MultMatrix(m); // System.Numerics row-vector memory = rlgl's float layout
+                        center = Vector3.Zero;
+                    }
+                    if (c.Op == DrawOp3D.Box) batch.Cube(center, c.B, c.Color);
+                    else batch.CubeWires(center, c.B, c.Color);
+                    if (rotated) batch.PopMatrix();
+                    break;
+                case DrawOp3D.Sphere:
+                    batch.Sphere(c.A, c.F, 16, 16, c.Color);
+                    break;
+                case DrawOp3D.SphereWire:
+                    batch.SphereWires(c.A, c.F, 12, 16, c.Color);
+                    break;
+                case DrawOp3D.Grid:
+                    batch.Grid(c.I, c.F);
+                    break;
+            }
+        }
+        if (started) batch.End();
+    }
+
+    /// <summary>Replays the 3D commands on the camera's layers through raylib (a camera that isn't on the device; transitional).</summary>
     internal unsafe void Execute3D(uint layerMask)
     {
         for (var i = 0; i < _count3D; i++)

@@ -199,8 +199,9 @@ internal readonly struct ViewState
 /// <para><b>Hand-offs.</b> Before each section the camera declares raylib's GL state to the GL device
 /// (<see cref="Backend.Raylib.GlDevice.DeclaredRaylibState"/>), so taking and returning the context reads nothing back
 /// from GL.</para>
-/// <para><b>Transitional (S7a–S11).</b> Shadow passes (S7b), skinning (S7c), terrain, scatter, LOD, particles, trails,
-/// decals and sky (S7d) still draw through raylib during the camera. Their kinds run with the device path off
+/// <para><b>Transitional (S7a–S11).</b> Shadow passes (S7b) and skinning (S7c) still draw through raylib during the
+/// camera (terrain, scatter, LOD and impostors, particles, decals and the impostor bake draw here since S7d; billboards,
+/// trails, the sky and 3D debug shapes through <see cref="Batch3D"/>). Their kinds run with the device path off
 /// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
 /// instancer) check <see cref="Active"/> and take raylib's path for them. Porting one of them means drawing through
 /// <see cref="Draw"/> / <see cref="DrawInstanced"/> and letting its kind run with the device on.</para>
@@ -278,6 +279,19 @@ internal sealed unsafe class MeshDraw
         // A full-window camera clears the whole target (raylib cleared without a scissor); otherwise just its viewport.
         cmd.ClearRect(fullTarget ? target : view.Viewport, clearColor, 1f);
         return true;
+    }
+
+    /// <summary>
+    /// Replaces the open camera's view (M19 S7d: an impostor bake draws each view into its own tile of one pass): the
+    /// matrices and culling of the draws that follow, and the viewport and scissor, set now when a section is open.
+    /// </summary>
+    public void SetView(in ViewState view)
+    {
+        if (!_inCamera) throw new InvalidOperationException("No camera on the device.");
+        _view = view;
+        if (!_inSection) return;
+        _cmd!.SetViewport(view.Viewport);
+        _cmd.SetScissor(view.Scissor);
     }
 
     /// <summary>The render pass every section of the open camera begins.</summary>
@@ -392,9 +406,20 @@ internal sealed unsafe class MeshDraw
     /// <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided)
+    public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided) =>
+        DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.Layout, twoSided));
+
+    /// <summary>
+    /// <see cref="Draw"/> with the depth
+    /// state and culling given (M19 S7d, decals: no depth test, inner faces).
+    /// </summary>
+    public void DrawWithState(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, DepthState depth, CullMode cull) =>
+        DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.Layout, false) with { Depth = depth, Cull = cull });
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private void DrawWith(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, in PipelineDesc pipeline)
     {
-        var cmd = Begin(program, mesh, mesh.Layout, twoSided, textures, out _);
+        var cmd = Begin(pipeline, mesh, textures, out _);
         var u = program.MeshUniforms;
         var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, _view.Projection, u.Normal >= 0);
         var w = program.Begin();
@@ -423,8 +448,7 @@ internal sealed unsafe class MeshDraw
         ReadOnlySpan<InstanceData> instances, int maxPerDraw)
     {
         if (instances.IsEmpty) return 0;
-        var layout = mesh.InstancedLayout;
-        var cmd = Begin(program, mesh, layout, twoSided, textures, out var streams);
+        var cmd = Begin(Pipeline(program.Handle, mesh.InstancedLayout, twoSided), mesh, textures, out var streams);
         var instanceSlice = cmd.Transient(instances.Length * InstanceStride, BufferUsage.Vertex, out var data);
         System.Runtime.InteropServices.MemoryMarshal.AsBytes(instances).CopyTo(data);
         _slices[0] = instanceSlice;
@@ -458,23 +482,50 @@ internal sealed unsafe class MeshDraw
         return calls;
     }
 
-    /// <summary>Binds the pipeline, the mesh's streams (from slot 0), its indices and the textures; returns the command list and the first free slot.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    private ICommandList Begin(GpuProgram program, MeshGpu mesh, VertexLayout layout, bool twoSided, ReadOnlySpan<TextureBinding> textures, out int nextSlot)
+    /// <summary>
+    /// For geometry that isn't a <see cref="MeshGpu"/> (terrain chunks, M19 S7d): opens a section if needed, binds
+    /// <paramref name="pipeline"/> (see <see cref="Pipeline"/>), <paramref name="streams"/> from slot 0, the indices and
+    /// the textures (with the camera's shadow atlases), and returns the command list for the caller's uniform pushes and
+    /// draws. Count the draws with <see cref="CountDraws"/>. Needs <see cref="Active"/>.
+    /// </summary>
+    public ICommandList BindCustom(in PipelineDesc pipeline, ReadOnlySpan<BufferSlice> streams, BufferSlice indices, IndexFormat format,
+        ReadOnlySpan<TextureBinding> textures)
     {
         if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
         OpenSection();
         var cmd = _cmd!;
-        cmd.BindPipeline(_device!.GetPipeline(Pipeline(program.Handle, layout, twoSided)));
-        nextSlot = mesh.Bind(_slices);
-        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
-        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
-            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
+        cmd.BindPipeline(_device!.GetPipeline(pipeline));
+        cmd.BindVertexBuffers(0, streams);
+        if (!indices.Buffer.IsNull) cmd.BindIndexBuffer(indices, format);
+        BindTextures(cmd, textures);
+        return cmd;
+    }
+
+    /// <summary>Adds draws made through <see cref="BindCustom"/> to <see cref="DeviceDraws"/>.</summary>
+    public void CountDraws(int draws) => DeviceDraws += draws;
+
+    private void BindTextures(ICommandList cmd, ReadOnlySpan<TextureBinding> textures)
+    {
         var n = 0;
         foreach (var t in textures) _bindings[n++] = t;
         if (!_shadowMap.IsNull) _bindings[n++] = new TextureBinding(LitShader.ShadowSlot, _shadowMap);
         if (!_localShadowMap.IsNull) _bindings[n++] = new TextureBinding(LitShader.LocalShadowSlot, _localShadowMap);
         if (n > 0) cmd.BindTextures(_bindings.AsSpan(0, n));
+    }
+
+    /// <summary>Binds the pipeline, the mesh's streams (from slot 0), its indices and the textures; returns the command list and the first free slot.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private ICommandList Begin(in PipelineDesc pipeline, MeshGpu mesh, ReadOnlySpan<TextureBinding> textures, out int nextSlot)
+    {
+        if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
+        OpenSection();
+        var cmd = _cmd!;
+        cmd.BindPipeline(_device!.GetPipeline(pipeline));
+        nextSlot = mesh.Bind(_slices);
+        cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
+        if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
+            cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
+        BindTextures(cmd, textures);
         return cmd;
     }
 

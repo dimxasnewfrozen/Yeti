@@ -52,7 +52,8 @@ internal sealed class ParticleRenderer
     /// Draws <paramref name="pool"/>'s particles as quads spanned by <paramref name="right"/> and <paramref name="up"/>
     /// (world directions of the texture's +u and -v). With <paramref name="sortForward"/> set (alpha-blended 3D),
     /// particles are drawn back to front along it from <paramref name="eye"/>. With <paramref name="batch"/> (2D,
-    /// M19 S6) the quads go into Yeti's 2D batch on the device; without it (3D, until S7d) into raylib's.
+    /// M19 S6; 3D: <see cref="Batch3D.Core"/>, S7d) the quads go into Yeti's batch on the device; without it (a 3D camera
+    /// that isn't on the device, transitional) into raylib's.
     /// </summary>
     public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights = null,
         Batch2D? batch = null)
@@ -139,19 +140,8 @@ internal sealed class ParticleRenderer
 
             if (batch != null)
             {
-                batch.CheckRenderBatchLimit(4);
-                batch.SetTexture(handle); // a flush above resets it
-                batch.BeginPrimitive(Batch2D.Quads);
-                batch.SetColor(ToByte(color.X), ToByte(color.Y), ToByte(color.Z), ToByte(color.W));
-                batch.TexCoord(u0, v0);
-                batch.Vertex3(tl.X, tl.Y, tl.Z);
-                batch.TexCoord(u0, v0 + dv);
-                batch.Vertex3(bl.X, bl.Y, bl.Z);
-                batch.TexCoord(u0 + du, v0 + dv);
-                batch.Vertex3(br.X, br.Y, br.Z);
-                batch.TexCoord(u0 + du, v0);
-                batch.Vertex3(tr.X, tr.Y, tr.Z);
-                batch.EndPrimitive();
+                Batch3D.EmitBillboard(batch, handle, center, ax, ay, new Vector4(u0, v0, du, dv),
+                    ToByte(color.X), ToByte(color.Y), ToByte(color.Z), ToByte(color.W));
                 continue;
             }
             Rlgl.CheckRenderBatchLimit(4);
@@ -246,8 +236,8 @@ internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind
 /// opaque items, depth-tested, without writing depth).
 /// </summary>
 /// <remarks>
-/// The camera's axes come from rlgl's current modelview matrix, which <see cref="Renderer3D"/> sets to the camera's
-/// view matrix for the whole pass, so this kind needs nothing from the camera loop.
+/// The camera's axes come from its view: <see cref="MeshDraw.View"/> on the device (M19 S7d), else rlgl's modelview,
+/// which <see cref="Renderer3D"/> sets to the camera's view matrix for the whole pass.
 /// </remarks>
 internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind3D<ParticleKind3D.Item>
 {
@@ -258,12 +248,16 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
 
     private Particles _particles = null!;
     private ParticleLights _lights = null!;
+    private LitShader _shader = null!;
+    private Batch3D? _batch;
 
     /// <summary>The frame's gathered lights, for <see cref="ParticleLighting.Lit"/> emitters (set by the client plugin).</summary>
     public Renderer3D? Lights { get; set; }
 
     public override void Attach(App app, LitShader shader)
     {
+        _shader = shader;
+        app.Resources.TryGet(out _batch);
         _particles = app.Resources.Get<Particles>();
         _lights = new ParticleLights(app.Resources.Get<Lighting>());
         renderer.Attach(app);
@@ -290,23 +284,38 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
     /// <summary>Particles cast no shadows.</summary>
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) { }
 
+    /// <inheritdoc />
+    public override bool UsesDevice => true; // M19 S7d: billboards through Batch3D
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
-        // rlgl's modelview is the view matrix here, stored transposed relative to System.Numerics: its rows are the
-        // camera's right, up and back axes in world space.
-        var view = Rlgl.GetMatrixModelview();
+        // The camera's view (raylib order), stored transposed relative to System.Numerics: its rows are the camera's
+        // right, up and back axes in world space. On the device: Batch3D in the camera's pass, depth-tested, no depth write.
+        var meshes = _shader.MeshDraw;
+        var device = meshes.Active && _batch != null;
+        var view = device ? meshes.View.View : Rlgl.GetMatrixModelview();
         var right = new Vector3(view.M11, view.M12, view.M13);
         var up = new Vector3(view.M21, view.M22, view.M23);
         var forward = -new Vector3(view.M31, view.M32, view.M33);
         var eye = Matrix4x4.Invert(Matrix4x4.Transpose(view), out var inverse) ? inverse.Translation : Vector3.Zero;
 
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.DisableDepthMask();
+        if (device) _batch!.Begin(Batch3DTarget.ForCamera(meshes), Yeti.Backend.DepthState.ReadOnly);
+        else
+        {
+            MeshDraw.ToRaylib();
+            Rlgl.DrawRenderBatchActive();
+            Rlgl.DisableDepthMask();
+        }
         foreach (ref readonly var item in run)
         {
             var pool = Payload(item.Payload).Pool;
             var lights = pool.Config.Lighting != ParticleLighting.Unlit && _lights.Prepare(pool, Lights, _particles.MaxLightsPerEmitter) ? _lights : null;
-            renderer.Draw(pool, right, up, eye, forward, lights);
+            renderer.Draw(pool, right, up, eye, forward, lights, device ? _batch!.Core : null);
+        }
+        if (device)
+        {
+            _batch!.End();
+            return;
         }
         Rlgl.DrawRenderBatchActive();
         Rlgl.EnableDepthMask();

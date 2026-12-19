@@ -1,6 +1,7 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Backend;
 using Yeti.Transforms;
 using RlMaterial = Raylib_cs.Material;
 using RlMesh = Raylib_cs.Mesh;
@@ -136,6 +137,11 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     public void Draw(in CameraView view, in RenderSurface surface, in Matrix4x4 viewProjection)
     {
         if (_count == 0 || !Ready) return;
+        if (lit.MeshDraw.InCamera)
+        {
+            DrawOnDevice(view, surface, viewProjection);
+            return;
+        }
         Rlgl.DrawRenderBatchActive();
         var active = (uint)Rlgl.GetActiveFramebuffer();
         if (active == 0) return; // the window's depth can't be sampled (RenderSystem renders through a buffer instead)
@@ -191,6 +197,72 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         Rlgl.SetCullFace(surface.Offscreen ? 0 : 1); // back to the camera's culling (see Renderer3D.DrawView)
         Rlgl.EnableDepthMask();
         Rlgl.EnableDepthTest();
+    }
+
+    /// <summary>
+    /// The decals on the device (M19 S7d), in the camera's pass: the open section ends, the target's depth is copied
+    /// between sections (<see cref="ICommandList.CopyTexture"/>, an upload: never inside a pass), and each decal's box then
+    /// draws in a new section with no depth test or write and its inner faces (front faces culled on the window, back
+    /// faces off-screen, where the image is flipped), sampling the copy on unit 2.
+    /// </summary>
+    private void DrawOnDevice(in CameraView view, in RenderSurface surface, in Matrix4x4 viewProjection)
+    {
+        var meshes = lit.MeshDraw;
+        if (!HasSceneDepth(meshes)) return; // the window's depth can't be sampled (RenderSystem renders through a buffer instead)
+        if (!EnsureCopy(surface.PixelWidth, surface.PixelHeight) || !GpuInterop.TryGetRenderTexture(_copy, out _, out var copy) || copy.IsNull
+            || !GpuInterop.TryGet(_cube.VaoId, out var cube))
+            return;
+        var device = GpuInterop.Device;
+        if (!CopyDepth(device, meshes, copy, surface.PixelWidth, surface.PixelHeight)) return;
+
+        var program = lit.Use(_shader); // the scene's lights, shadows and fog for this camera
+        program.SetSurface(0f, false, true);
+        Matrix4x4.Invert(viewProjection, out var inverse);
+        var perView = _shader.Begin();
+        perView.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
+        perView.Set(_locViewport, surface.GlViewport(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
+        perView.Set(_locTexel, new Vector2(1f / _copyWidth, 1f / _copyHeight)); // the copy may be larger than this surface
+        _shader.Push(perView);
+
+        var cull = meshes.View.FlipY ? CullMode.Back : CullMode.Front; // the box's inner faces: each pixel once, camera inside or not
+        Span<TextureBinding> bindings = stackalloc TextureBinding[3];
+        for (var i = 0; i < _count; i++)
+        {
+            ref readonly var d = ref _visible[i];
+            Matrix4x4.Invert(d.World, out var local);
+            var albedo = GpuInterop.HandleOf(_textures.Native(d.Texture.Id).Id);
+            var normal = d.NormalMap.IsValid ? GpuInterop.HandleOf(_textures.Native(d.NormalMap.Id).Id) : default;
+            var each = _shader.Begin();
+            each.Set(_locInverse, Matrix4x4.Transpose(local));
+            each.Set(_locX, Normalized(new Vector3(d.World.M11, d.World.M12, d.World.M13)));
+            each.Set(_locY, Normalized(new Vector3(d.World.M21, d.World.M22, d.World.M23)));
+            each.Set(_locFade, d.AngleFade);
+            each.Set(_locHasNormal, !normal.IsNull ? 1 : 0);
+            _shader.Push(each);
+            var n = 0;
+            bindings[n++] = new TextureBinding(TextureUnits.Albedo, albedo.IsNull ? device.White : albedo);
+            if (!normal.IsNull) bindings[n++] = new TextureBinding(1, normal);
+            bindings[n++] = new TextureBinding(2, copy);
+            meshes.DrawWithState(cube, _shader, Matrix4x4.Transpose(d.World), d.Tint, bindings[..n], DepthState.None, cull);
+            lit.Stats.MeshDraws++;
+        }
+    }
+
+    /// <summary>Whether the open camera draws into a depth texture decals can read (not the window's).</summary>
+    internal static bool HasSceneDepth(MeshDraw camera) => camera.InCamera && !camera.Pass.IsSwapchain && !camera.Pass.Depth.Texture.IsNull;
+
+    /// <summary>
+    /// Copies the open camera's depth (<paramref name="width"/> × <paramref name="height"/> from the origin) into
+    /// <paramref name="copy"/> between two of its sections: ends the open section, so the copy, an upload, is recorded
+    /// outside any render pass; the camera's next draw opens a new section that loads the target. False (nothing
+    /// recorded) without scene depth or a device frame.
+    /// </summary>
+    internal static bool CopyDepth(IGpuDevice device, MeshDraw camera, GpuTexture copy, int width, int height)
+    {
+        if (!HasSceneDepth(camera) || device.FrameCommands is not { } cmd) return false;
+        camera.EndSection();
+        cmd.CopyTexture(new TextureCopy(camera.Pass.Depth.Texture, copy, new RectI(0, 0, width, height)));
+        return true;
     }
 
     private static Vector3 Normalized(Vector3 v) => v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) : Vector3.UnitY;

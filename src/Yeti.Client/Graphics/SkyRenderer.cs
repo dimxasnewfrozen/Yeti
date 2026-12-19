@@ -60,7 +60,13 @@ internal sealed class SkyRenderer(Textures textures)
     /// (direction of travel; color times intensity), used with <see cref="Sky.SunFromLight"/> when
     /// <paramref name="hasSun"/>. Must run inside the camera's viewport, before anything else is drawn.
     /// </summary>
-    public void Draw(in Sky sky, in Matrix4x4 view, in Matrix4x4 projection, bool hasSun, Vector3 sunTravel, Vector3 sunColor)
+    /// <remarks>
+    /// With <paramref name="batch"/> and a camera open on the device (<paramref name="camera"/>, M19 S7d) the quad draws
+    /// through <see cref="Batch3D"/> in the camera's pass (no depth test or write, both faces, the images on their units
+    /// through a clamped sampler); otherwise through raylib.
+    /// </remarks>
+    public void Draw(in Sky sky, in Matrix4x4 view, in Matrix4x4 projection, bool hasSun, Vector3 sunTravel, Vector3 sunColor,
+        Batch3D? batch = null, MeshDraw? camera = null)
     {
         if (!_ok || !sky.Enabled) return;
         var mode = sky.Mode;
@@ -89,7 +95,8 @@ internal sealed class SkyRenderer(Textures textures)
         var sunRgb = sky.SunFromLight && hasSun ? sunColor : LitShader.ToVector(sky.SunColor, 1f);
         var exposure = float.IsFinite(sky.Exposure) && sky.Exposure > 0 ? sky.Exposure : 1f;
 
-        Rlgl.DrawRenderBatchActive(); // whatever was batched before lands first
+        var device = batch != null && camera is { InCamera: true };
+        if (!device) Rlgl.DrawRenderBatchActive(); // whatever was batched before lands first
         var program = _shader!;
         var w = program.Begin();
         w.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
@@ -105,6 +112,20 @@ internal sealed class SkyRenderer(Textures textures)
         w.Set(_locRotation, sky.Rotation * (MathF.PI / 180f));
         w.Set(_locTint, LitShader.ToVector(sky.Tint, exposure));
         program.Push(w);
+
+        if (device)
+        {
+            var b = batch!;
+            b.Begin(Batch3DTarget.ForCamera(camera!), DepthState.None, twoSided: true);
+            b.SetShader(program);
+            var clamped = GpuInterop.Device.GetSampler(SamplerDesc.ClampedLinear);
+            if (mode == SkyMode.Panorama) b.Core.SetExtraTexture(FirstUnit, GpuInterop.HandleOf(panorama.Id), clamped);
+            else if (mode == SkyMode.Cubemap)
+                for (var i = 0; i < 6; i++) b.Core.SetExtraTexture(FirstUnit + i, GpuInterop.HandleOf(faces[i]), clamped);
+            b.ClipQuad();
+            b.End();
+            return;
+        }
 
         if (mode == SkyMode.Panorama) Bind(FirstUnit, Clamped(panorama.Id, sky.Panorama.Id));
         else if (mode == SkyMode.Cubemap)

@@ -105,6 +105,9 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
         return BuildInstances(pool, _instances);
     }
 
+    /// <inheritdoc />
+    public override bool UsesDevice => true; // M19 S7d: instanced through MeshDraw (the shadow pass stays on raylib until S7b)
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         foreach (ref readonly var item in run)
@@ -118,12 +121,13 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
             var texture = m.Texture.IsValid ? _textures.Resolve(m.Texture.Id) : default;
             var program = _shader.Resolve(m.Shader);
             program.SetSurface(m.Emissive, m.Unlit, true, m.AlphaCutoff);
-            if (m.TwoSided) Renderer3D.SetTwoSided(true);
+            var cull = m.TwoSided && !_shader.MeshDraw.Active; // on the device it is the pipeline's culling (M19 S7d)
+            if (cull) Renderer3D.SetTwoSided(true);
             var material = _shader.Material(program, Raylib_cs.Color.White, texture);
             var bound = _shader.ApplyUniforms(program, m.Uniforms, ref material);
-            Instanced(mesh, material, program.Program, program.CanInstance, n);
+            Instanced(mesh, material, program.Program, program.CanInstance, n, m.TwoSided);
             if (bound != 0) _shader.ClearUniformTextures(bound);
-            if (m.TwoSided) Renderer3D.SetTwoSided(false);
+            if (cull) Renderer3D.SetTwoSided(false);
         }
     }
 
@@ -145,14 +149,51 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
                 material = _shader.Depth.CutoutMaterial(ref program, m.AlphaCutoff, texture, m.Albedo.A);
             }
             if (m.TwoSided) Renderer3D.SetTwoSided(true);
-            Instanced(mesh, material, program.Program, program.CanInstance, n);
+            Instanced(mesh, material, program.Program, program.CanInstance, n, false);
             if (m.TwoSided) Renderer3D.SetTwoSided(false);
         }
     }
 
-    private void Instanced(in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance, int count)
+    private void Instanced(in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance, int count, bool twoSided)
     {
         var items = _instances.AsSpan(0, count);
+        var draws = _shader.MeshDraw;
+        if (draws.Active && GpuInterop.TryGet(mesh.VaoId, out var gpu))
+        {
+            // M19 S7d: on the device, as LodDraw.Instanced, but every particle draws (no crossfade) with its full tint.
+            Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
+            var original = material.Maps[(int)MaterialMapIndex.Albedo].Color;
+            var n = MeshDraw.MaterialBindings(material, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
+            if (n >= 0)
+            {
+                if (canInstance)
+                {
+                    _shader.Stats.InstancedDraws += draws.DrawInstanced(gpu, program, new Color(original.R, original.G, original.B, original.A), textures[..n],
+                        twoSided, items, _shader.Instancing.MaxInstancesPerDraw);
+                    _shader.Stats.Instances += count;
+                    return;
+                }
+                foreach (ref readonly var item in items)
+                {
+                    var c = item.Color;
+                    var tint = ModelRendererKind.Multiply(original, new Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), (byte)(c >> 24)));
+                    draws.Draw(gpu, program, Matrix4x4.Transpose(item.World), new Color(tint.R, tint.G, tint.B, tint.A), textures[..n], twoSided);
+                    _shader.Stats.MeshDraws++;
+                }
+                return;
+            }
+            if (twoSided) Renderer3D.SetTwoSided(true); // a texture the device doesn't know: raylib draws it
+            InstancedRaylib(mesh, material, program, canInstance, items);
+            if (twoSided) Renderer3D.SetTwoSided(false);
+            return;
+        }
+        InstancedRaylib(mesh, material, program, canInstance, items);
+    }
+
+    private void InstancedRaylib(in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance, Span<InstanceData> items)
+    {
+        MeshDraw.ToRaylib();
+        var count = items.Length;
         if (canInstance)
         {
             var max = _shader.Instancing.MaxInstancesPerDraw;
