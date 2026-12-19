@@ -1013,3 +1013,8 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 - **Proof:**
   - goldens on the same machine within: ≤ 0.5 % of pixels over 3 LSB, mean ≤ 0.5 LSB, no 8×8 block over 25 %
   - a Linux CI job on lavapipe with validation layers, compared run to run
+- **Addendum (M20 S1):**
+  - Varyings match by name only through Glslang.NET's GLSL I/O mapper (`MapIO(mapper, resolver)`); the plain `MapIO()` maps each stage on its own, in declaration order.
+  - Reflection counts only the samplers and uniform bytes each stage actually uses.
+  - Shaders come from the embedded seed (18 engine programs, `tools/sdl3-shader-seed --verify`) or the per-user disk cache, keyed by both sources, the options, the tool versions and `ShaderAbi`. Otherwise they compile at run time.
+  - Editor shaders are left out of the seed, so they compile on first use.
