@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A dev tool, not shipped or packed: compares golden screenshots per pixel (M19, docs/design/backend-abstraction.md 5.2).
+    No dependencies; PNGs are decoded with System.IO.Compression. Usage at the top of Program.cs.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Yeti.Tools.CompareShots</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Client.Tests" />
+  </ItemGroup>
+</Project>

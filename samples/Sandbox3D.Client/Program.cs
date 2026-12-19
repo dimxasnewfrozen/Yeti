@@ -139,6 +139,9 @@ if (smokeAt >= 0 && smokeAt + 1 < args.Length)
     }));
 }
 
+// --smoke-frames N: a golden screenshot, sandbox3d-smoke.png at frame N with a fixed frame time (samples/Shared/SmokeFrames.cs).
+Yeti.Samples.SmokeFrames.Add(app, args, "sandbox3d-smoke.png");
+
 // --save-load-test (hidden): spawns a ball, then does what F5 and F9 do, at fixed ticks 60 and 61; logs the counts and exits at tick 90.
 if (args.Contains("--save-load-test"))
 {

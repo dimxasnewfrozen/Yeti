@@ -125,4 +125,7 @@ if (smokeAt >= 0 && smokeAt + 1 < args.Length)
     }));
 }
 
+// --smoke-frames N: a golden screenshot, platformer-smoke.png at frame N with a fixed frame time (samples/Shared/SmokeFrames.cs).
+Yeti.Samples.SmokeFrames.Add(app, args, "platformer-smoke.png");
+
 app.Run();

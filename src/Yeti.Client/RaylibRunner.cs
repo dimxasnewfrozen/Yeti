@@ -49,6 +49,9 @@ internal sealed class RaylibRunner : IAppRunner
         if (audio && !Raylib.IsAudioDeviceReady())
             app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         _window.Opened(); // applies fullscreen, monitor and frame cap from the config
+        var fixedDelta = FixedDelta.FromEnvironment();
+        if (fixedDelta > 0)
+            app.Log.LogInformation("YETI_DEBUG_FIXED_DELTA: every frame advances {Delta} s, whatever the real frame time.", fixedDelta);
 
         try
         {
@@ -61,7 +64,7 @@ internal sealed class RaylibRunner : IAppRunner
                 if (asked && _window.ConfirmClose(app.Log)) break;
                 _window.ApplyPending(); // size, fullscreen, vsync, fps and monitor changes, between frames
                 _window.Refresh();
-                app.Update(Raylib.GetFrameTime());
+                app.Update(fixedDelta > 0 ? fixedDelta : Raylib.GetFrameTime());
 
                 Raylib.BeginDrawing();
                 Raylib.ClearBackground((_window.SceneClearColor ?? _config.ClearColor).ToRaylib());
@@ -98,6 +101,25 @@ internal sealed class RaylibRunner : IAppRunner
             Raylib.UnloadImage(image);
         }
     }
+}
+
+/// <summary>
+/// The debug switch <c>YETI_DEBUG_FIXED_DELTA</c> (seconds, e.g. <c>0.0166667</c>): when set to a positive number, the
+/// runner passes it to <see cref="App.Update"/> instead of the measured frame time, so frame N shows the same simulation
+/// and animation state on every run. For golden screenshots (<c>--smoke-frames</c> in the samples); not a game setting.
+/// </summary>
+internal static class FixedDelta
+{
+    /// <summary>The environment variable's name.</summary>
+    public const string Variable = "YETI_DEBUG_FIXED_DELTA";
+
+    /// <summary>The fixed delta from the environment, or 0 when it is unset or not a positive finite number.</summary>
+    public static double FromEnvironment() => Parse(Environment.GetEnvironmentVariable(Variable));
+
+    /// <summary>Parses a value of the variable (invariant culture); 0 when it is missing or not a positive finite number.</summary>
+    public static double Parse(string? value) =>
+        double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)
+        && double.IsFinite(d) && d > 0 ? d : 0;
 }
 
 /// <summary>
