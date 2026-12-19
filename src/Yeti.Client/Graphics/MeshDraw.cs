@@ -211,7 +211,7 @@ internal readonly struct ViewState
 /// <para><b>Shadow atlases (S7b).</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
 /// first section clears the depth, and each tile is a viewport (<see cref="SetView"/>) in the same pass, with depth
 /// pipelines (no colour, no blending). Casters still drawn by raylib end the section like any other hand-off.</para>
-/// <para><b>Transitional (S7a–S11).</b> Skinning (S7c), terrain, scatter, LOD, particles, trails,
+/// <para><b>Transitional (S7a–S11).</b> Skinned shadow casting, terrain, scatter, LOD, particles, trails,
 /// decals and sky (S7d) still draw through raylib, in cameras and atlases alike. Their kinds run with the device path off
 /// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
 /// instancer) check <see cref="Active"/> and take raylib's path for them. Porting one of them means drawing through
@@ -451,13 +451,15 @@ internal sealed unsafe class MeshDraw
 
     /// <summary>
     /// Draws <paramref name="mesh"/> once with <paramref name="program"/> at <paramref name="transform"/> (raylib
-    /// order), tinted <paramref name="albedo"/> (<c>colDiffuse</c>), with <paramref name="textures"/> bound. Needs
-    /// <see cref="Active"/>.
+    /// order), tinted <paramref name="albedo"/> (<c>colDiffuse</c>), with <paramref name="textures"/> bound. With
+    /// <paramref name="skinned"/> the mesh's bone stream (<see cref="MeshGpu.Bones"/>) is bound too, for a skinned
+    /// program (S7c; the caller binds the bone texture and sets its offset). Needs <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided)
+    public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        bool skinned = false)
     {
-        var cmd = Begin(program, mesh, mesh.Layout, twoSided, textures, out _);
+        var cmd = Begin(program, mesh, mesh.LayoutFor(false, skinned), twoSided, textures, skinned, out _);
         var u = program.MeshUniforms;
         var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, _view.Projection, u.Normal >= 0);
         var w = program.Begin();
@@ -479,15 +481,17 @@ internal sealed unsafe class MeshDraw
     /// with <paramref name="program"/>, which must read the instancing attributes (<see cref="InstancedDrawer.Supports"/>).
     /// The instances go into one slice of the transient ring; at most <paramref name="maxPerDraw"/> are drawn per call,
     /// the later calls starting at <c>firstInstance</c>. <paramref name="albedo"/> is <c>colDiffuse</c> (the tints
-    /// multiply it in the shader). Returns the draw calls made. Needs <see cref="Active"/>.
+    /// multiply it in the shader). With <paramref name="skinned"/> the mesh's bone stream is bound before the instance
+    /// stream, and each instance reads its bones from <see cref="InstanceData.BoneOffset"/> (S7c). Returns the draw
+    /// calls made. Needs <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public int DrawInstanced(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
-        ReadOnlySpan<InstanceData> instances, int maxPerDraw)
+        ReadOnlySpan<InstanceData> instances, int maxPerDraw, bool skinned = false)
     {
         if (instances.IsEmpty) return 0;
-        var layout = mesh.InstancedLayout;
-        var cmd = Begin(program, mesh, layout, twoSided, textures, out var streams);
+        var layout = mesh.LayoutFor(true, skinned);
+        var cmd = Begin(program, mesh, layout, twoSided, textures, skinned, out var streams);
         var instanceSlice = cmd.Transient(instances.Length * InstanceStride, BufferUsage.Vertex, out var data);
         System.Runtime.InteropServices.MemoryMarshal.AsBytes(instances).CopyTo(data);
         _slices[0] = instanceSlice;
@@ -521,15 +525,16 @@ internal sealed unsafe class MeshDraw
         return calls;
     }
 
-    /// <summary>Binds the pipeline, the mesh's streams (from slot 0), its indices and the textures; returns the command list and the first free slot.</summary>
+    /// <summary>Binds the pipeline, the mesh's streams (from slot 0; then its bone stream if skinned), its indices and the textures; returns the command list and the first free slot.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    private ICommandList Begin(GpuProgram program, MeshGpu mesh, VertexLayout layout, bool twoSided, ReadOnlySpan<TextureBinding> textures, out int nextSlot)
+    private ICommandList Begin(GpuProgram program, MeshGpu mesh, VertexLayout layout, bool twoSided, ReadOnlySpan<TextureBinding> textures, bool skinned,
+        out int nextSlot)
     {
         if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
         OpenSection();
         var cmd = _cmd!;
         cmd.BindPipeline(_device!.GetPipeline(Pipeline(program.Handle, layout, twoSided)));
-        nextSlot = mesh.Bind(_slices);
+        nextSlot = mesh.Bind(_slices, skinned);
         cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
         if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);

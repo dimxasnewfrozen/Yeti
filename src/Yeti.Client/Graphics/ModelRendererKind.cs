@@ -112,17 +112,18 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// With <paramref name="boneOffset"/> ≥ 0 the meshes <paramref name="skin"/> marks as skinned draw with the skinned
     /// variant of that shader, reading their bones from the bone texture at that offset (GPU skinning, D-056).
     /// <para>Inside a camera pass with the device path on (<see cref="MeshDraw.Active"/>) the meshes draw through
-    /// <see cref="MeshDraw"/>; skinned meshes, and any whose buffers or textures aren't on the device, through raylib
-    /// (S7c ports skinning).</para>
+    /// <see cref="MeshDraw"/>, skinned ones with their bone stream and the bone texture <paramref name="bones"/> (S7c);
+    /// any whose buffers or textures aren't on the device through raylib.</para>
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
         Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
-        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f)
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f,
+        Yeti.Backend.GpuTexture bones = default)
     {
         var draws = shader.MeshDraw;
         var device = draws.Active;
-        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
+        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (info != null && !info.InLod(i, lod)) continue;
@@ -134,7 +135,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
             program.SetSurface(0f, false, receiveShadows, meshCutoff);
-            var gpu = device && !skinned && GpuInterop.TryGet(meshes[i].VaoId, out var g) ? g : null;
+            var gpu = device && GpuInterop.TryGet(meshes[i].VaoId, out var g) && (!skinned || (!g.Bones.IsNull && !bones.IsNull)) ? g : null;
             if (meshTwoSided && gpu == null) Renderer3D.SetTwoSided(true); // on the device it is the pipeline's culling
             material.Shader = program.Shader;
             ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
@@ -149,7 +150,19 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             if (occluderFade > 0f) program.SetOccluderFade(occluderFade);
             var count = gpu != null ? MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures) : -1;
             if (count >= 0)
-                draws.Draw(gpu!, program.Program, transform, new Color(map.Color.R, map.Color.G, map.Color.B, map.Color.A), textures[..count], meshTwoSided);
+            {
+                if (skinned) textures[count++] = new Yeti.Backend.TextureBinding(GpuSkinning.BoneSlot, bones);
+                draws.Draw(gpu!, program.Program, transform, new Color(map.Color.R, map.Color.G, map.Color.B, map.Color.A), textures[..count], meshTwoSided,
+                    skinned);
+            }
+            else if (skinned && device)
+            {
+                // A skinned mesh raylib draws in the middle of the device's: raylib binds the bone texture for it.
+                MeshDraw.ToRaylib();
+                GpuSkinning.BindForRaylib(bones, true);
+                MeshDraw.DrawRaylib(meshes[i], material, transform, meshTwoSided && gpu != null);
+                GpuSkinning.BindForRaylib(bones, false);
+            }
             else MeshDraw.DrawRaylib(meshes[i], material, transform, meshTwoSided && gpu != null);
             if (occluderFade > 0f) program.SetOccluderFade(0f);
             shader.Stats.MeshDraws++;

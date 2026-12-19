@@ -128,6 +128,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimatorSystem(animators), SystemOrder.Late); // poses after gameplay, before PostUpdate
             // IK and skinning after propagation (Engine) and network smoothing (Engine + 1): IK reads RenderMatrix.
             app.AddSystem(Phase.PostUpdate, new AnimatorSkinSystem(animators), SystemOrder.Late);
+            // M19 S7c: the bone texture and CPU-skinned vertices go up first thing in Render, before any pass.
+            app.AddSystem(Phase.Render, new SkinUploadSystem(animators), SystemOrder.Engine);
             // M18: skeleton poses for headless readers and drivers (ragdolls), root motion moving transforms in fixed
             // steps, and animation events toggling named hitboxes (when the game adds CombatPlugin).
             var poses = app.Resources.GetOrInsert(() => new Animation.SkeletonPoses());
