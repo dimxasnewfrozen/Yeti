@@ -14,7 +14,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 | Path | What | Owner |
 |---|---|---|
 | `src/Yeti.Core/` | App, phases, loop, resources, transforms, hierarchy, assets core, scenes, serialization | **core-engineer** |
-| `src/Yeti.Client/` | raylib runner, rendering, cameras, sprites, models, shaders, input, audio | **client-engineer** |
+| `src/Yeti.Client/`, `src/Yeti.Backend*/` | client runner, backend-agnostic rendering on the GPU device, cameras, sprites, models, shaders, input, audio; the backend contracts and the raylib backend (D-073) | **client-engineer** |
 | `src/Yeti.Physics2D/`, `src/Yeti.Physics3D/` | Box2D.NET and BepuPhysics bridges | **physics-engineer** |
 | `src/Yeti.Net/`, `deploy/` | LiteNetLib transport, replication, server hosting (Docker, Linux) | **netcode-engineer** |
 | `src/Yeti.Editor/`, `templates/` | ImGui editor, debug tools, `dotnet new` template | **tools-engineer** |
