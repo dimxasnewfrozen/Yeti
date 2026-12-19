@@ -344,7 +344,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
 ## M20: SDL3 GPU backend (in progress; D-074)
 `Yeti.Backend.Sdl3`: a second backend on the M19 contracts, using SDL3's window, input and GPU API over **Vulkan on Windows and Linux**. Games opt in with `WindowConfig.Backend`, and raylib stays the default until the new backend matches it.
 
-- [ ] **Design spike:** pin the exact libraries and versions, and work out how the native binaries ship (Windows and Linux) and how shaders build (GLSL to SPIR-V at build time, user shaders at load). Map each D-073 convention (Y flip, depth range, bindings, `UByte4`, timestamps), and order the steps.
+- [x] **Design spike** (`docs/design/sdl3-backend.md`): pin the exact libraries and versions, and work out how the native binaries ship (Windows and Linux) and how shaders build (GLSL to SPIR-V at build time, user shaders at load). Map each D-073 convention (Y flip, depth range, bindings, `UByte4`, timestamps), and order the steps.
 - [ ] **Platform:** SDL3 window, DPI, input, gamepads, clipboard and cursor behind `IPlatform`. Audio stays on raylib's raudio, or moves to SDL3 audio if the spike shows that's cleaner.
 - [ ] **GPU device:** `Sdl3GpuDevice` implementing `IGpuDevice`: buffers, textures, samplers, pipelines, render passes, the transient ring as transfer buffers, readback, and a copy pass for load-time uploads.
 - [ ] **Shaders:** compile engine shaders to SPIR-V with glslang at build time, use SPIRV-Cross for reflection, compile user shaders at runtime, and provide the platform include for SDL3's conventions.

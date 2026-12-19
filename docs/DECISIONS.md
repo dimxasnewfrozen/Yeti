@@ -980,4 +980,36 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - `UByte4` bone indices need a uint input or widening on upload
   - no timestamp queries ("GPU n/a")
   - a C# glTF/OBJ importer, and the backend's own default font
+- **Addendum (M20 design spike; the human accepted every recommendation 2026-12-19: the package set, with `Vortice.SPIRV` counted under SPIRV-Cross and Mesa lavapipe and the validation layers counted as CI tools; raylib kept for audio and image/font decoding on SDL3; Q4–Q6 and Q8–Q10).**
 
+- **Packages:**
+  - `SDL3-CS` 3.4.20 + `SDL3-CS.Windows`/`.Linux` 3.4.20 (stable SDL 3.4.20)
+  - `Glslang.NET` 1.2.0
+  - `Vortice.SpirvCross` 1.7.0 (+ `Vortice.SPIRV` 1.0.7)
+  - `SharpGLTF.Core` 1.0.7
+  - A `buildTransitive` target prunes natives to win-x64 and linux-x64.
+- **Conventions (corrects the carried D-073 items):** SDL3 keeps GL's framebuffer layout.
+  - Vertex shaders negate clip Y and get the z fix-up.
+  - Pipelines invert the front face.
+  - The window renders to a back buffer that is blitted to the swapchain with a vertical flip.
+  - `GpuConventions` on SDL3 is `(OffscreenFlipY true, ClipDepthZeroToOne true, FragCoordOriginTopLeft false, FlipClipY true)`; `yeti_platform.glsl` is GL's; raw `gl_FragCoord` works.
+- **Shaders:**
+  - Both stages are linked in one glslang program (relaxed rules), giving one std140 block shared by both stages (vertex set 1 / fragment set 3, slot 0) and name-matched varyings.
+  - Samplers bind by logical unit, ascending per stage; units shared by several samplers alias one binding; sampler arrays are split.
+  - `UByte4`/`UShort4` inputs are `uvec4` with a widening macro.
+  - Uniform blocks are capped at 16 KB.
+  - Compiled at run time with a persistent cache, plus a checked-in, CI-verified seed of the engine's default programs.
+- **Device:**
+  - Commands are recorded and replayed at `EndFrame`: uploads and the transient ring in one leading copy pass; copies, mipmaps and readbacks in place.
+  - Load-time uploads are batched into their own command buffer.
+  - `ClearRect` is a clear-quad pipeline (colour in fragment slot 1), folded into the load op when it covers the target at the start of a pass.
+  - Per-instance streams are offset by `firstInstance`, and SDL gets `first_instance = 0`, so `gl_InstanceID` matches GL.
+  - No timestamps.
+- **Platform and importers:**
+  - SDL3 window and input.
+  - Audio, images and fonts stay on raylib's CPU code through `Yeti.Backend.Raylib`.
+  - glTF and animations through SharpGLTF, OBJ in C#.
+  - The default font and primitive meshes are C# ports, shared in `Yeti.Backend`.
+- **Proof:**
+  - goldens on the same machine within: ≤ 0.5 % of pixels over 3 LSB, mean ≤ 0.5 LSB, no 8×8 block over 25 %
+  - a Linux CI job on lavapipe with validation layers, compared run to run
