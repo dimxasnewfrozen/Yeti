@@ -10,7 +10,7 @@ using Yeti.Transforms;
 /// Writes this fixed tick's <see cref="BounceInput"/>; the engine sends it to the server at the end of the step.
 /// With <paramref name="bot"/> it steers in a slow circle instead (smoke runs exercise prediction under motion).
 /// </summary>
-sealed class SendInputSystem(InputAction push, InputAction brake, NetInput<BounceInput> input, bool bot = false) : GameSystem
+internal sealed class SendInputSystem(InputAction push, InputAction brake, NetInput<BounceInput> input, bool bot = false) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -25,7 +25,7 @@ sealed class SendInputSystem(InputAction push, InputAction brake, NetInput<Bounc
 /// Rings the player ball this client owns (<see cref="LocallyOwned"/>), where it is drawn: its <see cref="RenderMatrix"/>,
 /// which includes render interpolation and any fading prediction correction.
 /// </summary>
-sealed class HighlightOwnBallSystem(Draw draw) : QuerySystem<RenderMatrix, Ball>
+internal sealed class HighlightOwnBallSystem(Draw draw) : QuerySystem<RenderMatrix, Ball>
 {
     protected override void OnAttach() => Query.WithTag<LocallyOwned>();
 
@@ -44,7 +44,7 @@ sealed class HighlightOwnBallSystem(Draw draw) : QuerySystem<RenderMatrix, Ball>
 }
 
 /// <summary>Connection state, round trip, traffic and player count, bottom-left. Text is rebuilt 4 times a second.</summary>
-sealed class NetHudSystem(NetClient client, Time time, Draw draw, Window window) : QuerySystem<NetOwner>
+internal sealed class NetHudSystem(NetClient client, Time time, Draw draw, Window window) : QuerySystem<NetOwner>
 {
     private const string Help = "WASD/arrows/stick: push your ball (ringed)   Space: brake   (pause/speed: offline only)";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)170);
@@ -78,7 +78,7 @@ sealed class NetHudSystem(NetClient client, Time time, Draw draw, Window window)
 }
 
 /// <summary>Host mode: listening port, players, remote clients and upload rate, bottom-left. Text is rebuilt 4 times a second.</summary>
-sealed class HostHudSystem(NetServer server, Time time, Draw draw, Window window) : QuerySystem<NetOwner>
+internal sealed class HostHudSystem(NetServer server, Time time, Draw draw, Window window) : QuerySystem<NetOwner>
 {
     private const string Help = "Hosting: WASD/arrows/stick push your ball (ringed)   Space: brake   others: --connect to this machine";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)170);

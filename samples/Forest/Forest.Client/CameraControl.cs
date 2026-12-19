@@ -14,7 +14,7 @@ using Yeti.Transforms;
 /// while the player is inside it. It draws the procedural sky (following the time of day), fog, SSAO, bloom and tone
 /// mapping, shakes when the player is hit, and is the audio listener.
 /// </summary>
-static class CameraControl
+internal static class CameraControl
 {
     public static void Add(App app, ClientState state)
     {
@@ -47,7 +47,7 @@ static class CameraControl
 }
 
 /// <summary>Points the rig at the player (again after a reload), switches presets, orbits and zooms, shakes on hits, and handles the --view presets.</summary>
-sealed class CameraControlSystem(ForestGame game, ClientState state, InputAction toggle, CombatFeed feed) : GameSystem
+internal sealed class CameraControlSystem(ForestGame game, ClientState state, InputAction toggle, CombatFeed feed) : GameSystem
 {
     private Entity _target;
     private long _seen;
@@ -120,7 +120,7 @@ sealed class CameraControlSystem(ForestGame game, ClientState state, InputAction
 /// The keys and gamepad, turned into the player's <see cref="PlayerInput"/> each fixed step, relative to where the
 /// camera looks. Off while a menu is open or the smoke flow drives the player.
 /// </summary>
-static class Controls
+internal static class Controls
 {
     public static void Add(App app, ClientState state)
     {
@@ -139,10 +139,10 @@ static class Controls
 }
 
 /// <summary>The player's input actions.</summary>
-sealed record PlayerControls(InputAction Move, InputAction Jump, InputAction Walk, InputAction Attack, InputAction Interact, InputAction FastTime);
+internal sealed record PlayerControls(InputAction Move, InputAction Jump, InputAction Walk, InputAction Attack, InputAction Interact, InputAction FastTime);
 
 /// <summary>Writes the player's input from the controls, in camera space (W is away from the camera).</summary>
-sealed class PlayerControlSystem(ForestGame game, ClientState state, PlayerControls controls) : GameSystem
+internal sealed class PlayerControlSystem(ForestGame game, ClientState state, PlayerControls controls) : GameSystem
 {
     protected override void OnUpdate()
     {

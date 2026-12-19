@@ -6,7 +6,7 @@ using Yeti.Persistence;
 /// The player's settings, stored as plain JSON in <c>&lt;DataDirectory&gt;/settings.json</c> by <c>Settings&lt;T&gt;</c>
 /// (<c>app.AddSettings&lt;GameSettings&gt;()</c>). Public fields, so the file is easy to edit by hand.
 /// </summary>
-sealed class GameSettings
+internal sealed class GameSettings
 {
     public float MasterVolume = 1f;
     public float MusicVolume = 0.6f;

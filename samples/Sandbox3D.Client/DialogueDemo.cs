@@ -20,7 +20,7 @@ using Yeti.Transforms;
 /// takes the other branch. Lines with the <c>wave</c> animation hint make the robot wave.
 /// With <c>--smoke</c>, a timeline talks, advances and picks "Sure" on its own, so the screenshot shows the conversation.
 /// </summary>
-static class DialogueDemo
+internal static class DialogueDemo
 {
     public const string AssetPath = "robot.dialogue.data.json";
 
@@ -96,7 +96,7 @@ static class DialogueDemo
 }
 
 /// <summary>The demo's state: the robot, the asset, the running conversation. Game code, not engine.</summary>
-sealed class DialogueDemoState
+internal sealed class DialogueDemoState
 {
     public bool Auto, InteractRequested;
     public Entity Npc;
@@ -110,7 +110,7 @@ sealed class DialogueDemoState
 /// In the fixed step: E (or the timeline) uses the best interactable in reach; if that's R-7, a conversation starts
 /// with the hero as "player" and the robot as "npc", and the hero stops listening to the keys until it ends.
 /// </summary>
-sealed class TalkSystem(DialogueDemoState demo, CharacterView view, InputAction interact, InteractionFinder finder,
+internal sealed class TalkSystem(DialogueDemoState demo, CharacterView view, InputAction interact, InteractionFinder finder,
     DialogueRunner runner, DialogueBox box) : GameSystem
 {
     protected override void OnUpdate()
@@ -136,7 +136,7 @@ sealed class TalkSystem(DialogueDemoState demo, CharacterView view, InputAction 
 }
 
 /// <summary>The talk prompt, the quest flag, and the game's side of the conversation's events and hints.</summary>
-sealed class DialogueDemoHud(DialogueDemoState demo, CharacterView view, DialogueRunner runner, InteractionFinder finder, Draw draw, Window window) : GameSystem
+internal sealed class DialogueDemoHud(DialogueDemoState demo, CharacterView view, DialogueRunner runner, InteractionFinder finder, Draw draw, Window window) : GameSystem
 {
     private string _flags = "";
     private int _version = -1;
@@ -188,7 +188,7 @@ sealed class DialogueDemoHud(DialogueDemoState demo, CharacterView view, Dialogu
 }
 
 /// <summary>With --smoke: talks, reads, and accepts the quest on a fixed timeline (real time), for the screenshot.</summary>
-sealed class DialogueDemoTimeline(DialogueDemoState demo, DialogueBox box) : GameSystem
+internal sealed class DialogueDemoTimeline(DialogueDemoState demo, DialogueBox box) : GameSystem
 {
     private int _step;
 

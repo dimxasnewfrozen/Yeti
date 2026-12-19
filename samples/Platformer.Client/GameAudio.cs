@@ -6,7 +6,7 @@ using Yeti.Audio;
 /// The game's sounds and music. Gameplay sounds play on the Sfx bus (which pauses with the game), menu sounds on the UI
 /// bus and the two tracks on the Music bus, crossfading between menu and levels.
 /// </summary>
-sealed class GameAudio
+internal sealed class GameAudio
 {
     public readonly AudioPlayer Player;
     public readonly Sound Jump, Coin, Land, MenuMove, MenuSelect, LevelComplete;

@@ -141,15 +141,15 @@ string? Arg(string name)
     return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }
 
-record TokenResponse(string Token);
+internal record TokenResponse(string Token);
 
-record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
+internal record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
 
 /// <summary>
 /// Pause, single-step, time scale and click-to-spawn. Buttons go through input actions (so ImGui capture
 /// applies); the spawn point is the cursor mapped into the world by <see cref="Cameras"/>.
 /// </summary>
-sealed class ControlsSystem(Controls c, App app) : GameSystem
+internal sealed class ControlsSystem(Controls c, App app) : GameSystem
 {
     private readonly Random _rng = new(42);
     private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
@@ -168,7 +168,7 @@ sealed class ControlsSystem(Controls c, App app) : GameSystem
 }
 
 /// <summary>Keeps the playfield the size of the window. With no camera entity, world units are screen pixels.</summary>
-sealed class FitArenaToWindowSystem(Arena arena, Window window) : GameSystem
+internal sealed class FitArenaToWindowSystem(Arena arena, Window window) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -182,7 +182,7 @@ sealed class FitArenaToWindowSystem(Arena arena, Window window) : GameSystem
 /// balls. Works the same on local balls and on mirrors the network client creates. The engine's
 /// renderer draws it from <c>RenderMatrix</c>, so interpolated motion stays smooth at any FPS.
 /// </summary>
-sealed class BallVisualsSystem : QuerySystem<Ball>
+internal sealed class BallVisualsSystem : QuerySystem<Ball>
 {
     private CommandBuffer _commands = null!;
 
@@ -212,7 +212,7 @@ sealed class BallVisualsSystem : QuerySystem<Ball>
 }
 
 /// <summary>Offline: controls hint plus pause / time-scale status, bottom-left.</summary>
-sealed class HudSystem(Time time, Draw draw, Window window) : GameSystem
+internal sealed class HudSystem(Time time, Draw draw, Window window) : GameSystem
 {
     private const string Help = "WASD/arrows/stick: push   P: pause   .: step   [ ]: speed   click: spawn";
     private static readonly Color Panel = Color.Black.WithAlpha((byte)170);

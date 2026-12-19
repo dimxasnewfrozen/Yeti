@@ -8,7 +8,7 @@ using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>The client side of the slice: what it adds on top of Forest.Shared, module by module.</summary>
-static class ForestClient
+internal static class ForestClient
 {
     /// <summary>The robots' animation graph and R-7's conversation, relative to the asset root.</summary>
     public const string GraphPath = "robot.animgraph.data.json", DialoguePath = "npc.dialogue.data.json";
@@ -58,7 +58,7 @@ static class ForestClient
 }
 
 /// <summary>Client-only state the modules share.</summary>
-sealed class ClientState
+internal sealed class ClientState
 {
     public ForestOptions Options = null!;
 
@@ -79,7 +79,7 @@ sealed class ClientState
 }
 
 /// <summary><c>--smoke N</c> (screenshot and exit), <c>--view</c> presets and <c>--bench</c> (average frame time).</summary>
-static class Smoke
+internal static class Smoke
 {
     public static void Add(App app, ClientState state)
     {

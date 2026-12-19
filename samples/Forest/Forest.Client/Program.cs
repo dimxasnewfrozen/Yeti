@@ -63,7 +63,7 @@ app.Run();
 return;
 
 /// <summary>The client's command-line flags.</summary>
-sealed class ForestOptions
+internal sealed class ForestOptions
 {
     public string? BuildWorld, Locale, View;
     public float Hour = -1;

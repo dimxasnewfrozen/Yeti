@@ -27,7 +27,7 @@ using Yeti.Transforms;
 /// the editor, its scene is the source and the map stays only as history.
 /// </para>
 /// </remarks>
-static class TiledLevelImport
+internal static class TiledLevelImport
 {
     public const string Flag = "--import-tiled";
 

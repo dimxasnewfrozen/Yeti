@@ -16,7 +16,7 @@ using Yeti.Transforms;
 /// (<see cref="Animators.Skinning"/>, GPU by default). With <c>--bench</c> the frame-time log (ShadowsAndInstancing.cs)
 /// includes how many robots skinned on each path.
 /// </remarks>
-static class Crowd
+internal static class Crowd
 {
     public static void Add(App app, string[] args)
     {

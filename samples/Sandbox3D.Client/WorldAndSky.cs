@@ -22,7 +22,7 @@ using Yeti.Transforms;
 /// <item><c>--ssao-full</c>, <c>--ssao-samples N</c> (hidden, for measuring with <c>--bench</c>): full-resolution SSAO, another sample count.</item>
 /// </list>
 /// </summary>
-static class WorldAndSky
+internal static class WorldAndSky
 {
     public static void Add(App app, string[] args)
     {
@@ -122,7 +122,7 @@ static class WorldAndSky
 }
 
 /// <summary>The sample's own day cycle: a game hour per 20 s, 30 times faster while T is held. The engine only shows the value.</summary>
-sealed class ClockSystem(InputAction fast) : QuerySystem<TimeOfDay>
+internal sealed class ClockSystem(InputAction fast) : QuerySystem<TimeOfDay>
 {
     protected override void OnUpdate()
     {
@@ -134,7 +134,7 @@ sealed class ClockSystem(InputAction fast) : QuerySystem<TimeOfDay>
 }
 
 /// <summary>A ball that hits a static body fast leaves a scorch decal there, facing the ball, at a random angle.</summary>
-sealed class ScorchSystem(Decals decals, Texture scorch, CollisionEvents3D events, PhysicsWorld3D physics) : GameSystem
+internal sealed class ScorchSystem(Decals decals, Texture scorch, CollisionEvents3D events, PhysicsWorld3D physics) : GameSystem
 {
     private const float BallRadius = 0.3f;
     private readonly Random _random = new(11);
@@ -169,7 +169,7 @@ sealed class ScorchSystem(Decals decals, Texture scorch, CollisionEvents3D event
 }
 
 /// <summary>Top-right, under the goal counter: the time of day (--sky) and the streamed cells (--stream).</summary>
-sealed class WorldHudSystem(Draw draw, Window window) : GameSystem
+internal sealed class WorldHudSystem(Draw draw, Window window) : GameSystem
 {
     private string _text = "";
     private int _shownMinutes = -1, _shownLoaded = -1, _shownPending = -1;

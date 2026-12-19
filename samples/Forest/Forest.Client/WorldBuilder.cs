@@ -24,7 +24,7 @@ using Yeti.Transforms;
 /// and the level that places them as linked instances, writes them into the asset folder and exits. Everything it
 /// writes is committed; after that the editor owns the files (open them with <c>--editor</c>).
 /// </summary>
-static class WorldBuilder
+internal static class WorldBuilder
 {
     public const string PlayerPrefab = "player.prefab.json", NpcPrefab = "npc.prefab.json", EnemyPrefab = "enemy.prefab.json",
         HutPrefab = "hut.prefab.json", CampfirePrefab = "campfire.prefab.json", GearPrefab = "gear.prefab.json";
@@ -350,7 +350,7 @@ static class WorldBuilder
 }
 
 /// <summary>Small generated sounds (16-bit mono WAV, CC0), so the slice needs no audio files from elsewhere.</summary>
-static class GeneratedSounds
+internal static class GeneratedSounds
 {
     private const int Rate = 22050;
 

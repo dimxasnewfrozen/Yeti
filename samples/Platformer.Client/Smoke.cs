@@ -16,7 +16,7 @@ using Yeti.UI;
 /// <c>--smoke-menu</c> and <c>--smoke-pause</c> take screenshots; <c>--smoke-flow</c> plays new game → level 1 → goal →
 /// level 2 → Save &amp; Quit → Continue → win, logging and checking each step (exit code 1 on failure).
 /// </summary>
-static class Smoke
+internal static class Smoke
 {
     public static void Run(App app, string[] args, GameFlow flow, GameAudio audio)
     {

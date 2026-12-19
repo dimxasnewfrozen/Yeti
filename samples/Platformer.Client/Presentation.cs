@@ -8,7 +8,7 @@ using Yeti.Physics2D;
 using Yeti.Timing;
 using Yeti.Transforms;
 
-sealed class PlayerArt
+internal sealed class PlayerArt
 {
     public SpriteSheet Sheet;
     public SpriteClip Idle, Run, Jump;
@@ -18,10 +18,10 @@ sealed class PlayerArt
 /// A coin's visual child (in coin.prefab.json) bobs up and down; the coin itself (a static trigger) never moves.
 /// The phase comes from the entity id, so prefab copies don't bob in step.
 /// </summary>
-struct CoinBob : IComponent;
+internal struct CoinBob : IComponent;
 
 /// <summary>A torch flame (in torch.prefab.json) flickers by changing its radius.</summary>
-struct Flicker : IComponent
+internal struct Flicker : IComponent
 {
 #pragma warning disable CS0649 // set from the prefab file
     public float Radius;
@@ -33,7 +33,7 @@ struct Flicker : IComponent
 /// one is collected. Everything a level shows (tiles, the player's sprite, coins, the goal flag, the plank's board, the
 /// torches with their looping spatial sound) comes from the level scene and its prefabs.
 /// </summary>
-sealed class LevelDressing
+internal sealed class LevelDressing
 {
     public LevelDressing(App app, Entity camera)
     {
@@ -61,7 +61,7 @@ sealed class LevelDressing
 /// Starts the player's animation: the player prefab has its <see cref="Sprite"/>, but a <see cref="SpriteAnimator"/>
 /// isn't saved in scenes (clips are registered in code), so it is added here.
 /// </summary>
-sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
+internal sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
 {
     private Query<Player, Sprite> _players = null!;
     private CommandBuffer _commands = null!;
@@ -82,7 +82,7 @@ sealed class AttachVisualsSystem(PlayerArt art) : GameSystem
 }
 
 /// <summary>Idle, run or jump depending on the shared movement state; flips to face the way the player moves.</summary>
-sealed class PlayerAnimationSystem(PlayerArt art, PhysicsWorld2D physics) : QuerySystem<Player, Sprite, SpriteAnimator>
+internal sealed class PlayerAnimationSystem(PlayerArt art, PhysicsWorld2D physics) : QuerySystem<Player, Sprite, SpriteAnimator>
 {
     protected override void OnUpdate()
     {
@@ -97,7 +97,7 @@ sealed class PlayerAnimationSystem(PlayerArt art, PhysicsWorld2D physics) : Quer
     }
 }
 
-sealed class CoinBobSystem(Time time) : QuerySystem<Transform2D, CoinBob>
+internal sealed class CoinBobSystem(Time time) : QuerySystem<Transform2D, CoinBob>
 {
     protected override void OnUpdate()
     {
@@ -107,7 +107,7 @@ sealed class CoinBobSystem(Time time) : QuerySystem<Transform2D, CoinBob>
     }
 }
 
-sealed class FlickerSystem(Time time) : QuerySystem<CircleShape, Flicker>
+internal sealed class FlickerSystem(Time time) : QuerySystem<CircleShape, Flicker>
 {
     protected override void OnUpdate()
     {
@@ -122,7 +122,7 @@ sealed class FlickerSystem(Time time) : QuerySystem<CircleShape, Flicker>
 /// Logs hot reloads (Debug builds): edit tiles.png or player.png in the output's assets folder while the game runs and
 /// the new pixels swap in under the same handle.
 /// </summary>
-sealed class HotReloadLogSystem(AssetServer assets, ILogger log) : GameSystem
+internal sealed class HotReloadLogSystem(AssetServer assets, ILogger log) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -137,7 +137,7 @@ sealed class HotReloadLogSystem(AssetServer assets, ILogger log) : GameSystem
 /// menu) it settles on the origin, where the menu scene's backdrop is.
 /// </summary>
 /// <remarks>Finds the player by query, not <c>Level.Player</c>, so it keeps following after the editor's Stop recreates the entities.</remarks>
-sealed class CameraFollowSystem(Level level, Window window) : QuerySystem<Transform2D, Camera2D>
+internal sealed class CameraFollowSystem(Level level, Window window) : QuerySystem<Transform2D, Camera2D>
 {
     public static readonly Color MenuSky = new(40, 52, 84);
 
