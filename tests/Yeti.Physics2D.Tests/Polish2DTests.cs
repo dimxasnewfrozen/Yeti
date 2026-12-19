@@ -160,7 +160,10 @@ public class Polish2DTests
         // Anchor 20 px along the entity's own +X, a slider along its own +X.
         plank.Add(Joint2D.Prismatic(default, new Vector2(20, 0), new Vector2(20, 0), Vector2.UnitX) with
         {
-            AnchorSpace = AnchorSpace2D.Local, EnableLimit = true, Lower = -1, Upper = 1,
+            AnchorSpace = AnchorSpace2D.Local,
+            EnableLimit = true,
+            Lower = -1,
+            Upper = 1,
         });
         app.Step(60);
 

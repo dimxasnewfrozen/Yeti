@@ -678,8 +678,16 @@ public sealed class DialogueExpression
             var two = _pos + 1 < text.Length ? text.AsSpan(_pos, 2) : default;
             var kind = two switch
             {
-                "&&" => Tok.And, "||" => Tok.Or, "==" => Tok.Eq, "!=" => Tok.Neq, "<=" => Tok.Le, ">=" => Tok.Ge,
-                "+=" => Tok.PlusAssign, "-=" => Tok.MinusAssign, "*=" => Tok.StarAssign, "/=" => Tok.SlashAssign,
+                "&&" => Tok.And,
+                "||" => Tok.Or,
+                "==" => Tok.Eq,
+                "!=" => Tok.Neq,
+                "<=" => Tok.Le,
+                ">=" => Tok.Ge,
+                "+=" => Tok.PlusAssign,
+                "-=" => Tok.MinusAssign,
+                "*=" => Tok.StarAssign,
+                "/=" => Tok.SlashAssign,
                 _ => Tok.End,
             };
             if (kind != Tok.End)
@@ -691,9 +699,20 @@ public sealed class DialogueExpression
             }
             kind = c switch
             {
-                '(' => Tok.LParen, ')' => Tok.RParen, ',' => Tok.Comma, ';' => Tok.Semicolon, '.' => Tok.Dot,
-                '!' => Tok.Not, '=' => Tok.Assign, '<' => Tok.Lt, '>' => Tok.Gt, '+' => Tok.Plus, '-' => Tok.Minus,
-                '*' => Tok.Star, '/' => Tok.Slash, '%' => Tok.Percent,
+                '(' => Tok.LParen,
+                ')' => Tok.RParen,
+                ',' => Tok.Comma,
+                ';' => Tok.Semicolon,
+                '.' => Tok.Dot,
+                '!' => Tok.Not,
+                '=' => Tok.Assign,
+                '<' => Tok.Lt,
+                '>' => Tok.Gt,
+                '+' => Tok.Plus,
+                '-' => Tok.Minus,
+                '*' => Tok.Star,
+                '/' => Tok.Slash,
+                '%' => Tok.Percent,
                 _ => Tok.End,
             };
             if (kind == Tok.End)
@@ -930,9 +949,15 @@ internal static class Evaluator
 
     private static string Symbol(DialogueExpression.Op op) => op switch
     {
-        DialogueExpression.Op.Add => "+", DialogueExpression.Op.Sub => "-", DialogueExpression.Op.Mul => "*",
-        DialogueExpression.Op.Div => "/", DialogueExpression.Op.Mod => "%", DialogueExpression.Op.Lt => "<",
-        DialogueExpression.Op.Le => "<=", DialogueExpression.Op.Gt => ">", _ => ">=",
+        DialogueExpression.Op.Add => "+",
+        DialogueExpression.Op.Sub => "-",
+        DialogueExpression.Op.Mul => "*",
+        DialogueExpression.Op.Div => "/",
+        DialogueExpression.Op.Mod => "%",
+        DialogueExpression.Op.Lt => "<",
+        DialogueExpression.Op.Le => "<=",
+        DialogueExpression.Op.Gt => ">",
+        _ => ">=",
     };
 
     public static bool Binary(DialogueExpression.Op op, DialogueValue a, DialogueValue b, out DialogueValue result, out string? error)
@@ -957,7 +982,10 @@ internal static class Evaluator
                 var c = string.CompareOrdinal(a.AsString, b.AsString);
                 result = DialogueValue.Bool(op switch
                 {
-                    DialogueExpression.Op.Lt => c < 0, DialogueExpression.Op.Le => c <= 0, DialogueExpression.Op.Gt => c > 0, _ => c >= 0,
+                    DialogueExpression.Op.Lt => c < 0,
+                    DialogueExpression.Op.Le => c <= 0,
+                    DialogueExpression.Op.Gt => c > 0,
+                    _ => c >= 0,
                 });
                 return true;
             }

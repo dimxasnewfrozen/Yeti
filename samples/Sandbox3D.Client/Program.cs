@@ -16,7 +16,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
 #if DEBUG
     // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).
     .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { Overlay = new Yeti.Editor.DebugOverlayConfig { StartVisible = args.Contains("--profiler") } }))
-    .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
+    // Editor self-checks, only with an --editor-*test flag.
+    .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>()
     // M18 phase C: Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
     .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? DialogueDemo.AssetPath : null))
 #endif

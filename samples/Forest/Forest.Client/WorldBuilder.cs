@@ -78,10 +78,11 @@ static class WorldBuilder
         roots.Add(sun);
         roots.Add(world.CreateEntity(new TimeOfDay(10.5f) { Profile = app.Resources.Get<DataAssets>().Load<DayCycleProfile>("daycycle.data.json"), Sun = sun }, new Name("Clock")));
         roots.Add(world.CreateEntity(new Transform3D(ForestLayout.TerrainCorner), new Terrain(TerrainAsset.LoadNow(assets, ForestTerrain.Asset)), new Name("Terrain")));
-        var woods = world.CreateEntity(new Transform3D(), new ScatterColliders(ScatterAsset.LoadNow(assets, ForestScatter.Asset),
-                Collider3D.Capsule(0.3f, 7f, new Vector3(0, 3.5f, 0)) with { Category = ForestPlugin.TreeCategory },
-                Collider3D.Sphere(0.8f, new Vector3(0, 0.1f, 0)) with { Category = ForestPlugin.TreeCategory }) { Radius = 40f },
-            new Name("Woods"));
+        var colliders = new ScatterColliders(ScatterAsset.LoadNow(assets, ForestScatter.Asset),
+            Collider3D.Capsule(0.3f, 7f, new Vector3(0, 3.5f, 0)) with { Category = ForestPlugin.TreeCategory },
+            Collider3D.Sphere(0.8f, new Vector3(0, 0.1f, 0)) with { Category = ForestPlugin.TreeCategory });
+        colliders.Radius = 40f;
+        var woods = world.CreateEntity(new Transform3D(), colliders, new Name("Woods"));
         woods.AddTag<Woods>();
         roots.Add(woods);
         var sounds = app.Resources.Get<Sounds>();

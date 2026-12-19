@@ -223,7 +223,7 @@ public sealed class NavMesh3D
     {
         _data = data;
         _rebuild = null; // results for the old mesh are dropped
-                _dirtyTiles.Clear();
+        _dirtyTiles.Clear();
         _obstacles.Clear(); // re-registered (and carved) on the next sync
         if (data == null)
         {

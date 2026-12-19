@@ -571,17 +571,17 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
         var best = default(Entity);
         var bestKey = float.NegativeInfinity;
         foreach (var chunk in _app.World.Query<WorldMatrix>().Chunks)
-        for (var i = 0; i < chunk.Length; i++)
-        {
-            var e = chunk.Entities[i];
-            var is3D = HasComponentNamed(e, "Collider3D");
-            if (!is3D && !HasComponentNamed(e, "Collider2D")) continue;
-            if (!e.TryGet<WorldMatrix>(out var m)) continue;
-            var key = is3D ? m.Value.M42 : -m.Value.M42;
-            if (key <= bestKey) continue;
-            bestKey = key;
-            best = e;
-        }
+            for (var i = 0; i < chunk.Length; i++)
+            {
+                var e = chunk.Entities[i];
+                var is3D = HasComponentNamed(e, "Collider3D");
+                if (!is3D && !HasComponentNamed(e, "Collider2D")) continue;
+                if (!e.TryGet<WorldMatrix>(out var m)) continue;
+                var key = is3D ? m.Value.M42 : -m.Value.M42;
+                if (key <= bestKey) continue;
+                bestKey = key;
+                best = e;
+            }
         return best;
     }
 

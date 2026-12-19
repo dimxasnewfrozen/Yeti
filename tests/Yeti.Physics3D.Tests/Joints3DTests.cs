@@ -208,7 +208,9 @@ public class Joints3DTests
         var wheel = app.Body(Vector3.Zero, Floating, Collider3D.Sphere(0.5f));
         wheel.Add(Joint3D.Hinge(default, Vector3.Zero, Vector3.Zero, Vector3.UnitY, Vector3.UnitY) with
         {
-            EnableMotor = true, MotorSpeed = 2f, MaxMotorForce = 1000f,
+            EnableMotor = true,
+            MotorSpeed = 2f,
+            MaxMotorForce = 1000f,
         });
         app.Step(30);
         Assert.Equal(2f, app.Physics().GetAngularVelocity(wheel).Y, 0.1f);
@@ -226,7 +228,12 @@ public class Joints3DTests
         var door = app.Body(Vector3.Zero, Floating, Collider3D.Box(new Vector3(1, 2, 0.1f)));
         door.Add(Joint3D.Hinge(default, Vector3.Zero, Vector3.Zero, Vector3.UnitY, Vector3.UnitY) with
         {
-            EnableMotor = true, MotorSpeed = 2f, MaxMotorForce = 2f, EnableLimit = true, Lower = -0.5f, Upper = 0.5f,
+            EnableMotor = true,
+            MotorSpeed = 2f,
+            MaxMotorForce = 2f,
+            EnableLimit = true,
+            Lower = -0.5f,
+            Upper = 0.5f,
         });
         app.Step(90);
         Assert.Equal(0.5f, Yaw(door.Rot()), 0.05f);
@@ -250,7 +257,9 @@ public class Joints3DTests
         var a = app.Body(Vector3.Zero, Floating, Collider3D.Sphere(0.5f));
         a.Add(Joint3D.Hinge(b, Vector3.Zero, new Vector3(0, 0, -2), Vector3.UnitY, Vector3.UnitY) with
         {
-            EnableMotor = true, MotorSpeed = 1.5f, MaxMotorForce = 1000f,
+            EnableMotor = true,
+            MotorSpeed = 1.5f,
+            MaxMotorForce = 1000f,
         });
         app.Step(30);
         var relative = app.Physics().GetAngularVelocity(a).Y - app.Physics().GetAngularVelocity(b).Y;

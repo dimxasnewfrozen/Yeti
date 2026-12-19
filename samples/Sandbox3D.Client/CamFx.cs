@@ -239,8 +239,11 @@ sealed class TrailSetupSystem : QuerySystem<Animator, ModelRenderer>
         });
         // A camera-facing streak orbiting the goal.
         var orbiter = World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(2f, 1.5f, 0)),
-            new Trail { Width = 0.3f, Lifetime = 0.8f, Blend = ParticleBlend.Alpha, WidthOverLength = ParticleCurve.Linear(1f, 0f),
-                ColorOverLength = ColorGradient.Linear(new Color(255, 150, 30, 255), new Color(220, 40, 10, 0)), Lighting = ParticleLighting.Fog });
+            new Trail
+            {
+                Width = 0.3f, Lifetime = 0.8f, Blend = ParticleBlend.Alpha, WidthOverLength = ParticleCurve.Linear(1f, 0f),
+                ColorOverLength = ColorGradient.Linear(new Color(255, 150, 30, 255), new Color(220, 40, 10, 0)), Lighting = ParticleLighting.Fog
+            });
         App.AddSystem(Phase.Update, new OrbitSystem(orbiter));
     }
 

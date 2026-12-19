@@ -401,14 +401,14 @@ public sealed class AIPerception
                 for (var k = 0; k < _srcCount; k++) See(e, p, s, eye, forward, cosHalf, range, k, now);
             else
                 for (var x = x0; x <= x1; x++)
-                for (var y = y0; y <= y1; y++)
-                for (var z = z0; z <= z1; z++)
-                    for (var k = _buckets[Bucket(x, y, z)]; k >= 0; k = _srcNext[k])
-                    {
-                        if (_srcStamp[k] == _stamp) continue;
-                        _srcStamp[k] = _stamp;
-                        See(e, p, s, eye, forward, cosHalf, range, k, now);
-                    }
+                    for (var y = y0; y <= y1; y++)
+                        for (var z = z0; z <= z1; z++)
+                            for (var k = _buckets[Bucket(x, y, z)]; k >= 0; k = _srcNext[k])
+                            {
+                                if (_srcStamp[k] == _stamp) continue;
+                                _srcStamp[k] = _stamp;
+                                See(e, p, s, eye, forward, cosHalf, range, k, now);
+                            }
         }
 
         if (p.Enabled && p.HearingRadius > 0)

@@ -125,7 +125,8 @@ public static class MultiAppScenario
                 start.SignalAndWait();
                 try { results[index] = new Result(index, RunOne(index), null); }
                 catch (Exception e) { results[index] = new Result(index, "error", e.ToString()); }
-            }, 16 * 1024 * 1024) { IsBackground = true, Name = $"stress-app-{index}" };
+            }, 16 * 1024 * 1024)
+            { IsBackground = true, Name = $"stress-app-{index}" };
             threads[i].Start();
         }
         foreach (var t in threads) t.Join();

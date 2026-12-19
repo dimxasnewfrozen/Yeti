@@ -152,11 +152,11 @@ public class PerceptionTests
         guard.Get<Perception>().SightRange = 6;
         var near = new List<Entity>();
         for (var x = -20; x <= 20; x += 2)
-        for (var z = -20; z <= 20; z += 2)
-        {
-            var e = Target(t, new Vector3(x, 0, z));
-            if (x * x + z * z <= 36) near.Add(e);
-        }
+            for (var z = -20; z <= 20; z += 2)
+            {
+                var e = Target(t, new Vector3(x, 0, z));
+                if (x * x + z * z <= 36) near.Add(e);
+            }
         t.StepFixed(1);
         var known = t.Get<AIPerception>().GetKnownTargets(guard).ToArray();
         Assert.Equal(Math.Min(near.Count, 8), known.Length); // remembers at most MaxKnownTargets

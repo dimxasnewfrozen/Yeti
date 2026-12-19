@@ -93,8 +93,12 @@ internal sealed class TileMapPanel(TileEditor editor) : IEditorPanel
         {
             var key = tool switch
             {
-                TileTool.Paint => keys.Paint, TileTool.Erase => keys.Erase, TileTool.Rect => keys.RectFill,
-                TileTool.Fill => keys.Fill, TileTool.Pick => keys.Pick, _ => keys.Select,
+                TileTool.Paint => keys.Paint,
+                TileTool.Erase => keys.Erase,
+                TileTool.Rect => keys.RectFill,
+                TileTool.Fill => keys.Fill,
+                TileTool.Pick => keys.Pick,
+                _ => keys.Select,
             };
             if (ImGui.Selectable(label, editor.Tool == tool, ImGuiSelectableFlags.None, new Vector2(ImGui.CalcTextSize(label).X + 8f, 0)))
                 editor.Tool = tool;

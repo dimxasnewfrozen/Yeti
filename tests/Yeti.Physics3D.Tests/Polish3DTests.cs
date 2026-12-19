@@ -90,8 +90,12 @@ public class Polish3DTests
         var door = app.Cube(new Vector3(2, 1, 0));
         door.Add(Joint3D.Hinge(default, new Vector3(-0.5f, 0, 0), new Vector3(1.5f, 1, 0), Vector3.UnitY, Vector3.UnitY) with
         {
-            EnableLimit = true, Lower = -1f, Upper = 1f,
-            EnableMotor = true, MotorSpeed = 0.6f, MaxMotorForce = 1000,
+            EnableLimit = true,
+            Lower = -1f,
+            Upper = 1f,
+            EnableMotor = true,
+            MotorSpeed = 0.6f,
+            MaxMotorForce = 1000,
         });
         var pulled = app.Cube(new Vector3(-3, 0, 0));
         pulled.Add(Joint3D.TargetJoint(new Vector3(-3, 2, 0), 100f));

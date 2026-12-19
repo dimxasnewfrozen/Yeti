@@ -165,13 +165,13 @@ internal sealed class UiRenderSystem(
         Span<float> dx = [r.X, r.X + b.X * s, r.Right - b.Z * s, r.Right];
         Span<float> dy = [r.Y, r.Y + b.Y * s, r.Bottom - b.W * s, r.Bottom];
         for (var row = 0; row < 3; row++)
-        for (var col = 0; col < 3; col++)
-        {
-            var src = new Rectangle(sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]);
-            var dst = new Rectangle(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
-            if (src.Width <= 0 || src.Height <= 0 || dst.Width <= 0 || dst.Height <= 0) continue;
-            Raylib.DrawTexturePro(tex, src, dst, Vector2.Zero, 0, tint);
-        }
+            for (var col = 0; col < 3; col++)
+            {
+                var src = new Rectangle(sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]);
+                var dst = new Rectangle(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
+                if (src.Width <= 0 || src.Height <= 0 || dst.Width <= 0 || dst.Height <= 0) continue;
+                Raylib.DrawTexturePro(tex, src, dst, Vector2.Zero, 0, tint);
+            }
     }
 
     private void DrawImage(in UiImage image, Rect r)
