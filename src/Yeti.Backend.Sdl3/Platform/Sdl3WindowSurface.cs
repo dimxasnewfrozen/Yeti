@@ -95,6 +95,7 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
         _startMaximized = options.Maximized;
         _displaysStale = true;
         _lastFrameEnd = SDL.GetTicksNS();
+        Sdl3Importers.Instance.WindowOpened(options.MsaaSamples > 0); // the built-in font exists from here on, as with raylib
     }
 
     /// <inheritdoc />
@@ -282,6 +283,7 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
         }
         Handle = 0;
         Id = 0;
+        Sdl3Importers.Instance.WindowClosed();
         platform.Shutdown();
     }
 }

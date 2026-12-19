@@ -5,8 +5,8 @@ namespace Yeti.Backend.Sdl3;
 /// <c>WindowConfig.Backend = Sdl3Backend.Create()</c>; raylib stays the default (D-074).
 /// </summary>
 /// <remarks>
-/// Work in progress during M20: the window, input (P1) and GPU device (G1) work; the importers and the samples'
-/// integration land in later M20 steps.
+/// Work in progress during M20: the window and input (P1), the importers (I1) and the GPU device (G1) work; choosing the
+/// backend from the samples' command line lands in E1.
 /// </remarks>
 public static class Sdl3Backend
 {

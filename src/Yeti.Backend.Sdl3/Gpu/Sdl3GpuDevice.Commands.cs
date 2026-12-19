@@ -59,16 +59,21 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     // ------------------------------------------------------------------ uploads (hoisted into the leading copy pass)
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Inside a pass (a contract violation GL tolerates) it is still hoisted, which is right when the region wasn't
+    /// read earlier in the frame (a resource created mid-pass); reported once.
+    /// </remarks>
     public void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
     {
-        RequireOutsidePass("UpdateBuffer");
+        RequireUploadPosition("UpdateBuffer");
         RecordBufferUpload(_frame, buffer, offset, data);
     }
 
     /// <inheritdoc />
+    /// <remarks>Inside a pass it is hoisted and reported once, like <see cref="UpdateBuffer"/>.</remarks>
     public void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
-        RequireOutsidePass("UpdateTexture");
+        RequireUploadPosition("UpdateTexture");
         RecordTextureUpload(_frame, texture, region, pixels);
     }
 
@@ -531,6 +536,21 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         if (!_inPass) throw new InvalidOperationException($"{what} outside a render pass.");
     }
 
+    private bool _reportedUploadInPass;
+
+    /// <summary>Uploads belong between passes; one inside a pass is still hoisted (legal for data nothing read yet) and reported once.</summary>
+    private void RequireUploadPosition(string what)
+    {
+        if (!_inPass)
+        {
+            RequireOutsidePass(what);
+            return;
+        }
+        if (_reportedUploadInPass) return;
+        _reportedUploadInPass = true;
+        Warning?.Invoke($"{what} inside a render pass: SDL3 moves it to the frame's leading copy pass, which is only right if nothing read the region earlier in the frame (upload between passes).");
+    }
+
     private void RequireOutsidePass(string what)
     {
         if (!_inFrame) throw new InvalidOperationException($"{what} on the command list outside a frame (use the device's Upload* calls at load time).");
@@ -595,7 +615,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
                 Location = (uint)input.Location,
                 BufferSlot = (uint)defaultsSlot,
                 Format = integer ? SDL.GPUVertexElementFormat.Uint4 : SDL.GPUVertexElementFormat.Float4,
-                Offset = integer ? 16u : 0u,
+                Offset = integer ? 16u : input.Location == AttributeLocations.Color ? 32u : 0u, // see the defaults buffer
             });
             fed[input.Location] = true;
         }

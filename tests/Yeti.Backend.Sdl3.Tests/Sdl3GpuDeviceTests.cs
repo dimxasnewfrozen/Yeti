@@ -191,7 +191,7 @@ public class Sdl3GpuDeviceTests
         Assert.Equal(2, buffers.Length);
         Assert.Equal((1u, 0u, SDL.GPUVertexInputRate.Vertex), (buffers[1].Slot, buffers[1].Pitch, buffers[1].InputRate));
         var color = Assert.Single(attributes, a => a.Location == AttributeLocations.Color);
-        Assert.Equal((1u, SDL.GPUVertexElementFormat.Float4, 0u), (color.BufferSlot, color.Format, color.Offset));
+        Assert.Equal((1u, SDL.GPUVertexElementFormat.Float4, 32u), (color.BufferSlot, color.Format, color.Offset)); // white, as on GL
         Assert.Equal(SDL.GPUFrontFace.Clockwise, info.RasterizerState.FrontFace); // FrontCcw, inverted for the flipped clip Y
 
         var target = Target(device);

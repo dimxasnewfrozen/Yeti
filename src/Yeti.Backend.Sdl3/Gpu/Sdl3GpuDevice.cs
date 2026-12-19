@@ -20,8 +20,9 @@ namespace Yeti.Backend.Sdl3;
 /// <para><b>Binding:</b> textures bind to logical units 0..15 (<see cref="TextureUnits"/>); at each draw the stage's
 /// sampler slots get the units its program reads (<see cref="Sdl3CompiledStage.SamplerUnits"/>). An unbound unit reads
 /// a 1×1 (0,0,0,1) texture, as an unbound GL unit does. A stale texture handle binds white, with a warning (M19's
-/// policy). Shader inputs no stream feeds read a 32-byte constant buffer with pitch 0: (0,0,0,1) for float inputs
-/// (GL's default current attribute value), zeros for the <c>uvec4</c> bone indices.</para>
+/// policy). Shader inputs no stream feeds read a constant buffer with pitch 0: white for <c>vertexColor</c> (raylib's
+/// <c>DrawMesh</c> default, which the GL device's output matches), zeros for the <c>uvec4</c> bone indices, and
+/// (0,0,0,1) for any other float input (GL's initial current attribute value).</para>
 /// <para><b>Uniforms:</b> one block per program, shared by both stages: pushes merge into the program's CPU copy,
 /// which is pushed (each stage up to the bytes it reads) at the next draw with that program, once per pass.</para>
 /// <para>Main thread only. No timestamp queries (<see cref="GpuCaps.TimestampQueries"/> false).</para>
@@ -102,7 +103,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         UploadTexture(_black, new TextureRegion(0, 0, 1, 1), [0, 0, 0, 255]);
         var defaultsInfo = new SDL.GPUBufferCreateInfo { Usage = SDL.GPUBufferUsageFlags.Vertex, Size = DefaultsBytes };
         _defaults = Check(api.CreateBuffer(defaultsInfo, "vertex defaults"), "the vertex defaults buffer");
-        ReadOnlySpan<float> defaults = [0, 0, 0, 1, 0, 0, 0, 0]; // float inputs: (0,0,0,1); uvec4 inputs: zeros
+        ReadOnlySpan<float> defaults = [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1]; // float inputs (0,0,0,1); uvec4 inputs zeros; vertexColor white
         var record = _load.AddUpload(MemoryMarshal.AsBytes(defaults));
         _load.Add(new Sdl3Command { Op = Sdl3Op.UploadBuffer, Target = _defaults, I0 = 0, Data = record, Length = DefaultsBytes });
     }
@@ -118,7 +119,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         return new Sdl3GpuDevice(SdlGpu.Create(window.Handle, options.Debug), window, options);
     }
 
-    private const int DefaultsBytes = 32;
+    private const int DefaultsBytes = 48;
 
     /// <inheritdoc />
     public string Name { get; }
@@ -174,7 +175,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         var buffer = new GpuBuffer(_buffers.Add(new Sdl3BufferRecord(native, desc)));
         if (!initial.IsEmpty)
         {
-            if (_inFrame) UpdateBuffer(buffer, 0, initial);
+            // A new buffer has no readers yet, so even inside a pass its data can join the frame's hoisted uploads.
+            if (_inFrame) RecordBufferUpload(_frame, buffer, 0, initial);
             else UploadBuffer(buffer, 0, initial);
         }
         return buffer;
