@@ -6,7 +6,6 @@ using Yeti.Terrains;
 using Yeti.Transforms;
 using RlMaterial = Raylib_cs.Material;
 using RlShader = Raylib_cs.Shader;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 

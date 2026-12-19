@@ -8,7 +8,6 @@ using Yeti.Dialogue;
 using Yeti.Graphics;
 using Yeti.Interaction;
 using Yeti.Navigation;
-using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>

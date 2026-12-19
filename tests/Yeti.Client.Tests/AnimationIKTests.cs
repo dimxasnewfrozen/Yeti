@@ -1,5 +1,4 @@
 using System.Numerics;
-using Yeti.Animation;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Transforms;

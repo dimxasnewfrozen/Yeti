@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Text;
-using Yeti.Animation;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Testing;

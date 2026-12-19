@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Numerics;
-using System.Text;
 using Yeti.Assets;
 
 namespace Yeti.Scatter;

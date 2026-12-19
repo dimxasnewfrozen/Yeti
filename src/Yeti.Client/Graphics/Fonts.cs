@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using Raylib_cs;
 using Yeti.Assets;

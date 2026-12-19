@@ -1,6 +1,5 @@
 using System.Numerics;
 using Yeti.Assets;
-using Yeti.Dialogue;
 using Yeti.Dialogue.Editor;
 using static Yeti.Dialogue.Tests.Kit;
 

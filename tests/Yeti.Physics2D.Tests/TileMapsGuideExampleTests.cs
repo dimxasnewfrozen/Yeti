@@ -2,7 +2,6 @@ using System.Numerics;
 using Yeti.Assets;
 using Yeti.Tilemaps;
 using Yeti.Transforms;
-using static Yeti.Physics2D.Tests.Kit2D;
 
 namespace Yeti.Physics2D.Tests;
 

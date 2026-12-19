@@ -2,7 +2,6 @@ using System.Collections;
 using Yeti.Scenes;
 using Yeti.Systems;
 using Yeti.Testing;
-using Yeti.Tests.Authoring;
 using Yeti.Timing;
 using Yeti.Transforms;
 

@@ -12,10 +12,8 @@ using Yeti.Localization;
 using Yeti.Navigation;
 using Yeti.Navigation.Physics3D;
 using Yeti.Physics3D;
-using Yeti.Scatter;
 using Yeti.Scenes;
 using Yeti.Terrains;
-using Yeti.Transforms;
 
 namespace Forest;
 

@@ -1,6 +1,5 @@
 using System.Numerics;
 using Sandbox3D;
-using Yeti.Navigation;
 using Yeti.Testing;
 using Yeti.Transforms;
 using static Yeti.Navigation.Tests.NavKit;

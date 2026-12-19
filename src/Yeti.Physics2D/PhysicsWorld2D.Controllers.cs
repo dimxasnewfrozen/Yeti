@@ -7,7 +7,6 @@ using static Box2D.NET.B2Distances;
 using static Box2D.NET.B2Geometries;
 using static Box2D.NET.B2MathFunction;
 using static Box2D.NET.B2Shapes;
-using static Box2D.NET.B2Types;
 using static Box2D.NET.B2Worlds;
 
 namespace Yeti.Physics2D;

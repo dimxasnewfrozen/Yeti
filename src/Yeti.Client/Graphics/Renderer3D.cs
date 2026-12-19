@@ -1,13 +1,10 @@
 using System.Numerics;
-using System.Reflection;
-using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using Yeti.Transforms;
 using RlCamera3D = Raylib_cs.Camera3D;
 using RlColor = Raylib_cs.Color;
 using RlMaterial = Raylib_cs.Material;
 using RlModel = Raylib_cs.Model;
-using RlShader = Raylib_cs.Shader;
 using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;

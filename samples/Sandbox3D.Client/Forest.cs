@@ -3,7 +3,6 @@ using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Yeti;
 using Yeti.Assets;
-using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.Scatter;

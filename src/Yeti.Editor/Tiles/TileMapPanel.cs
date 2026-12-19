@@ -1,7 +1,6 @@
 using System.Numerics;
 using ImGuiNET;
 using Yeti.Assets;
-using Yeti.Scenes;
 using Yeti.Tiled;
 using Yeti.Tilemaps;
 using Yeti.Transforms;

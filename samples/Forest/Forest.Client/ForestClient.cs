@@ -5,7 +5,6 @@ using Microsoft.Extensions.Logging;
 using Yeti;
 using Yeti.Graphics;
 using Yeti.Physics3D;
-using Yeti.Transforms;
 
 /// <summary>The client side of the slice: what it adds on top of Forest.Shared, module by module.</summary>
 internal static class ForestClient

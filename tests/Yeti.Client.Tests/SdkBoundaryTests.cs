@@ -1,4 +1,3 @@
-using Yeti.Client;
 using Yeti.Testing;
 
 namespace Yeti.Client.Tests;

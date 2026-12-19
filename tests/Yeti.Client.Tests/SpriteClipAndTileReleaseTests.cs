@@ -1,4 +1,3 @@
-using System.Numerics;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Testing;

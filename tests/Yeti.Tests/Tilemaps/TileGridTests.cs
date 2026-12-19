@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Text.Json;
-using Yeti.Assets;
 using Yeti.Testing;
 using Yeti.Tilemaps;
 

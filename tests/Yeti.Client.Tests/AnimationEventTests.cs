@@ -1,9 +1,7 @@
-using System.Numerics;
 using System.Text;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Scripting;
-using Yeti.Transforms;
 
 namespace Yeti.Client.Tests;
 

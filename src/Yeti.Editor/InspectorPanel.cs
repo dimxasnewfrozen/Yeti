@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using ImGuiNET;
 using Yeti.Assets;
-using Yeti.Graphics;
 using Yeti.Scenes;
 using Yeti.Scripting;
 

@@ -1,5 +1,4 @@
 using System.Numerics;
-using Yeti.Assets;
 using Yeti.Scatter;
 using Yeti.Terrains;
 using Yeti.Testing;

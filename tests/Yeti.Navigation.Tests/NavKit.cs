@@ -1,5 +1,4 @@
 using System.Numerics;
-using Yeti.Navigation;
 
 namespace Yeti.Navigation.Tests;
 

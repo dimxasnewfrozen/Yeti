@@ -1,4 +1,3 @@
-using Yeti.Dialogue;
 using Yeti.UI;
 using static Yeti.Dialogue.Tests.Kit;
 

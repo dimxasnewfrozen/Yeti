@@ -1,5 +1,3 @@
-using System.Numerics;
-
 namespace Yeti.Graphics;
 
 /// <summary>What a <see cref="LodGroup"/>'s thresholds measure.</summary>

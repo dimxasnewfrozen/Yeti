@@ -2,7 +2,6 @@ using System.Numerics;
 using Yeti;
 using Yeti.Input;
 using Yeti.Physics3D;
-using Yeti.Transforms;
 
 namespace Sandbox3D;
 

@@ -8,7 +8,6 @@ using Yeti.Input;
 using Yeti.Persistence;
 using Yeti.Physics2D;
 using Yeti.Scenes;
-using Yeti.Timing;
 using Yeti.Transforms;
 using Yeti.UI;
 

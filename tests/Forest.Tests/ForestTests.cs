@@ -1,10 +1,8 @@
 using System.Numerics;
-using Forest;
 using Xunit;
 using Yeti;
 using Yeti.Combat;
 using Yeti.Dialogue;
-using Yeti.Scatter;
 using Yeti.Testing;
 using Yeti.Transforms;
 

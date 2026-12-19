@@ -4,7 +4,6 @@ using Yeti.Graphics;
 using Yeti.Input;
 using RlColor = Raylib_cs.Color;
 using RlFont = Raylib_cs.Font;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.UI;
 

@@ -1,5 +1,4 @@
 using System.Numerics;
-using Yeti.AI;
 
 namespace Yeti.AI.Tests;
 
