@@ -270,7 +270,8 @@ internal sealed unsafe class MeshDraw
     /// depth only. Each section sets the camera's viewport and scissor. False (nothing recorded) when the device has no
     /// open frame.
     /// </summary>
-    public bool BeginCamera(IGpuDevice device, GpuTexture color, GpuTexture depth, RectI target, in ViewState view, bool fullTarget, Color? clearColor)
+    public bool BeginCamera(IGpuDevice device, GpuTexture color, GpuTexture depth, RectI target, in ViewState view, bool fullTarget, Color? clearColor,
+        Color? targetClear = null)
     {
         if (_inCamera) EndCamera(); // a camera that threw before it could end
         if (device.FrameCommands is not { } cmd) return false;
@@ -289,7 +290,20 @@ internal sealed unsafe class MeshDraw
         _cmd = cmd;
         _view = view;
         _inCamera = true;
-        OpenSection();
+        if (targetClear is { } whole)
+        {
+            // The first drawing on the target (a post-processing scene buffer, a render target's first camera this
+            // frame, M19 S8) clears all of it, colour and depth, as the first section's load operation.
+            var load = _pass;
+            _pass = load with
+            {
+                Color0 = load.Color0 with { Load = LoadOp.Clear, ClearColor = whole },
+                Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f },
+            };
+            OpenSection();
+            _pass = load;
+        }
+        else OpenSection();
         // A full-window camera clears the whole target (raylib cleared without a scissor); otherwise just its viewport.
         cmd.ClearRect(fullTarget ? target : view.Viewport, clearColor, 1f);
         return true;

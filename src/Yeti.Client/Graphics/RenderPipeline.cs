@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using Raylib_cs;
 using Yeti.Client;
 
 namespace Yeti.Graphics;
@@ -235,21 +234,19 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 profiling?.End(RenderPassTiming.Shadows);
             }
 
-            // The output: the window, or the camera's target (cleared on its first use this frame).
+            // The output: the window, or the camera's target, cleared on its first use this frame by the first pass
+            // drawn on it (M19 S8: a load operation, not a pass of its own).
             RenderSurface output;
-            RenderTexture2D target = default;
+            Color? firstClear = null;
             if (view.HasTarget)
             {
-                if (!targets.TryGet(view.TargetId, out target)) continue;
-                int w = target.Texture.Width, h = target.Texture.Height;
-                output = RenderSurface.Target(w, h, w, h);
+                if (!targets.TryGet(view.TargetId, out var target)) continue;
+                output = RenderSurface.Target(target, target.Texture.Width, target.Texture.Height);
                 if (Array.IndexOf(_clearedTargets, view.TargetId, 0, cleared) < 0)
                 {
                     if (cleared == _clearedTargets.Length) Array.Resize(ref _clearedTargets, cleared * 2);
                     _clearedTargets[cleared++] = view.TargetId;
-                    output.Begin(target);
-                    Raylib.ClearBackground((view.ClearColor ?? background).ToRaylib());
-                    RenderSurface.End();
+                    firstClear = view.ClearColor ?? background;
                 }
             }
             else
@@ -268,21 +265,21 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             }
             if (processed && post.Begin(output, view.ClearColor ?? background, out var scene))
             {
-                DrawAny(view, scene);
-                ScreenStage(RenderStage.BeforePostProcess, view, scene);
+                DrawAny(view, scene); // its first pass clears the scene buffer
+                ScreenStage(RenderStage.BeforePostProcess, view, scene.WithClear(null));
                 profiling?.Begin(RenderPassTiming.Post);
-                post.End(settings, output, target, view);
+                post.End(settings, output.WithClear(firstClear), view);
                 profiling?.End(RenderPassTiming.Post);
                 if (pipeline.HasPasses(RenderStage.AfterPostProcess))
                 {
-                    if (output.Offscreen) output.Begin(target);
+                    if (output.Offscreen) output.Begin();
                     ScreenStage(RenderStage.AfterPostProcess, view, output);
                     if (output.Offscreen) RenderSurface.End();
                 }
                 continue;
             }
-            if (output.Offscreen) output.Begin(target);
-            DrawAny(view, output);
+            if (output.Offscreen) output.Begin();
+            DrawAny(view, output.WithClear(firstClear));
             ScreenStage(RenderStage.BeforePostProcess, view, output);
             ScreenStage(RenderStage.AfterPostProcess, view, output);
             if (output.Offscreen) RenderSurface.End();

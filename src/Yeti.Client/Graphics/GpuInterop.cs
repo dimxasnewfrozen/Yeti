@@ -74,43 +74,17 @@ internal static unsafe class GpuInterop
     // ---------------------------------------------------------------- 2D (S6)
 
     /// <summary>
-    /// The render pass 2D drawing goes into (transitional, until S8 makes passes explicit): the framebuffer raylib has
-    /// bound (<see cref="GlDevice.RaylibFramebuffer"/>), as a pass that keeps its contents: the window, or a target made
-    /// by <see cref="CreateRenderTexture"/>. The window on devices other than GL.
+    /// The pass for drawing on <paramref name="surface"/> (M19 S8: named by the surface, never discovered): the window,
+    /// or the surface's off-screen target, keeping its contents (or clearing them with the surface's
+    /// <see cref="RenderSurface.Clear"/> when <paramref name="clear"/>). <paramref name="framebuffer"/> is the GL
+    /// framebuffer raylib has bound for it (transitional, for the declared raylib state). False without the GL device,
+    /// or for a target the device doesn't know.
     /// </summary>
-    /// <exception cref="InvalidOperationException">raylib has a framebuffer bound that the device didn't make.</exception>
-    /// <summary>
-    /// The pass for 2D drawing on <paramref name="surface"/> as raylib has it bound (S7a): the window, or the off-screen
-    /// target <see cref="RenderSurface.Begin"/> bound, found without asking GL. <paramref name="framebuffer"/> is the GL
-    /// framebuffer; false (and <see cref="RaylibTargetPass"/>, which asks GL) when the bound target isn't known.
-    /// </summary>
-    public static bool SurfacePass(in RenderSurface surface, out RenderPassDesc pass, out uint framebuffer)
+    public static bool SurfacePass(in RenderSurface surface, out RenderPassDesc pass, out uint framebuffer, bool clear = false)
     {
-        framebuffer = 0;
-        if (!surface.Offscreen || Gl == null)
-        {
-            pass = RenderPassDesc.Swapchain();
-            return Gl != null;
-        }
-        var bound = RenderSurface.Bound;
-        if (bound.Id != 0 && TargetsByFramebuffer.TryGetValue(bound.Id, out var target))
-        {
-            framebuffer = bound.Id;
-            pass = new RenderPassDesc(target.Color.IsNull ? 0 : 1, new ColorAttachment(target.Color), new DepthAttachment(target.Depth), Name: "2d target");
-            return true;
-        }
-        pass = RaylibTargetPass();
-        return false;
-    }
-
-    public static RenderPassDesc RaylibTargetPass()
-    {
-        if (Gl is not { } gl) return RenderPassDesc.Swapchain();
-        var fbo = gl.RaylibFramebuffer();
-        if (fbo == 0) return RenderPassDesc.Swapchain();
-        if (!TargetsByFramebuffer.TryGetValue(fbo, out var target))
-            throw new InvalidOperationException($"2D drawing into framebuffer {fbo}, which the device didn't make.");
-        return new RenderPassDesc(target.Color.IsNull ? 0 : 1, new ColorAttachment(target.Color), new DepthAttachment(target.Depth), Name: "2d target");
+        framebuffer = surface.Framebuffer;
+        pass = surface.Pass(clear);
+        return Gl != null && surface.OnDevice;
     }
 
     /// <summary>

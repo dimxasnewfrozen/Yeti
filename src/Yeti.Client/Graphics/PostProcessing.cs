@@ -1,10 +1,9 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Backend;
-using RlColor = Raylib_cs.Color;
+using Yeti.Backend.Raylib;
+using Raylib = Raylib_cs.Raylib;
 using RlRenderTexture = Raylib_cs.RenderTexture2D;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -284,20 +283,42 @@ public struct PostProcess : IComponent
 /// Runs a camera's <see cref="PostProcess"/> stack: owns the built-in pass shaders and a small pool of HDR buffers keyed
 /// by size (reused across cameras and frames; buffers unused for a few seconds are freed).
 /// </summary>
-internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, Time time)
+/// <remarks>
+/// M19 S8: every pass is a render pass on the GPU device, drawn with <see cref="Batch2D"/> (raylib's rlgl batch, so the
+/// quads, matrices and blending are the ones raylib drew): the SSAO and blur passes, the bloom chain, the composite and
+/// the user effects, each into a buffer or the camera's output named explicitly. Uploads never happen inside them, no
+/// buffer is sampled while attached, and each sampled buffer was written earlier in the chain (or by the camera).
+/// Transitional (S11): the scene buffer is still a raylib framebuffer too, because cameras set raylib up on it.
+/// </remarks>
+internal sealed class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch)
 {
     private const int MaxMips = 6;
     private const int EvictAfterFrames = 300;
 
+    /// <summary>A device colour buffer of the pool and its size.</summary>
+    private struct Buffer
+    {
+        public GpuTexture Texture;
+        public int Width, Height;
+
+        public readonly bool Ok => !Texture.IsNull;
+
+        public readonly TextureView View => new(Texture, Width, Height);
+
+        public readonly RenderSurface Surface => RenderSurface.Target(Texture, default, Width, Height, Width, Height);
+    }
+
     private sealed class Buffers
     {
         public int Width, Height, LastUsed;
-        public RlRenderTexture Scene, Ping, Pong;
-        public readonly RlRenderTexture[] Mips = new RlRenderTexture[MaxMips];
+        public RlRenderTexture Scene; // colour + sampled depth; also raylib's framebuffer for the cameras' setup (S11)
+        public GpuTexture SceneColor, SceneDepth;
+        public Buffer Ping, Pong;
+        public readonly Buffer[] Mips = new Buffer[MaxMips];
         public int MipCount;
 
         // SSAO (M18): the occlusion and the blur's other half, made on first use, at full or half size.
-        public RlRenderTexture AoA, AoB;
+        public Buffer AoA, AoB;
         public bool AoHalf;
     }
 
@@ -309,17 +330,17 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
     private int _failedWidth, _failedHeight;
     private GpuProgram _down = null!, _up = null!, _final = null!, _ssao = null!, _ssaoBlur = null!;
     private bool _ssaoOk;
-    private RlTexture _noise;
-    private Yeti.Backend.GpuTexture _noiseTexture;
+    private GpuTexture _noise;
     private readonly Vector3[] _kernel = new Vector3[SsaoKernel.MaxSamples];
     private int _locAoEnabled, _locSsaoKernel, _locSsaoCount, _locSsaoProjection, _locSsaoInvProjection,
         _locSsaoViewRect, _locSsaoTexel, _locSsaoNoiseScale, _locSsaoRadius, _locSsaoBias, _locSsaoIntensity,
         _locBlurDirection, _locBlurInvProjection, _locBlurViewRect, _locBlurSharpness;
-    private RlTexture _aoComposite; // the occlusion the composite pass multiplies in, while it runs
+    private int _unitBloom, _unitAo, _unitNoise, _unitBlurDepth;
     private RenderSurface _sceneSurface;
     private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locUpTexel, _locUpRadius;
     private int _locBloomEnabled, _locBloomIntensity, _locExposure, _locToneMapper, _locGrading, _locContrast,
         _locSaturation, _locBrightness, _locTint, _locVignette, _locVignetteSmoothness, _locViewRect;
+    private static readonly (int Unit, uint Texture)[] NoTextures = [];
 
     public void Load(ILogger log)
     {
@@ -351,6 +372,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         _locVignetteSmoothness = _final.Find("vignetteSmoothness");
         _locViewRect = _final.Find("viewRect");
         _locAoEnabled = _final.Find("aoEnabled");
+        _unitBloom = _final.FindTexture("bloomTex");
+        _unitAo = _final.FindTexture("aoTex");
         LoadSsao(vert, log);
         _loaded = true;
     }
@@ -387,6 +410,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         _locBlurInvProjection = _ssaoBlur.Find("invProjection");
         _locBlurViewRect = _ssaoBlur.Find("viewRect");
         _locBlurSharpness = _ssaoBlur.Find("sharpness");
+        _unitNoise = _ssao.FindTexture("noiseTex");
+        _unitBlurDepth = _ssaoBlur.FindTexture("depthTex");
 
         SsaoKernel.Generate(_kernel, SsaoKernel.Seed);
         var kernel = _ssao.Begin();
@@ -402,9 +427,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
             pixels[i * 4 + 3] = 255;
         }
         // Point-sampled and repeating, on the device.
-        _noiseTexture = GpuInterop.CreateTexture(SsaoKernel.NoiseSize, SsaoKernel.NoiseSize, Yeti.Backend.TextureFormat.Rgba8, pixels,
-            new Yeti.Backend.SamplerDesc(Yeti.Backend.Filter.Nearest, Yeti.Backend.Filter.Nearest), name: "ssao noise");
-        _noise = GpuInterop.AsRaylib(_noiseTexture);
+        _noise = GpuInterop.CreateTexture(SsaoKernel.NoiseSize, SsaoKernel.NoiseSize, TextureFormat.Rgba8, pixels,
+            new SamplerDesc(Filter.Nearest, Filter.Nearest), name: "ssao noise");
     }
 
     public void Unload()
@@ -419,8 +443,7 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         _ssaoBlur.Release();
         if (_ssaoOk)
         {
-            GpuInterop.Destroy(_noiseTexture);
-            _noiseTexture = default;
+            GpuInterop.Destroy(_noise);
             _noise = default;
             _ssaoOk = false;
         }
@@ -463,8 +486,9 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
     }
 
     /// <summary>
-    /// Starts rendering a camera into the HDR scene buffer for <paramref name="output"/>, cleared to
-    /// <paramref name="background"/>. False if the buffer can't be made (the camera then draws straight to its output).
+    /// Starts rendering a camera into the HDR scene buffer for <paramref name="output"/>: returns the buffer's surface,
+    /// whose first pass clears it to <paramref name="background"/> (and its depth to 1). False if the buffer can't be
+    /// made (the camera then draws straight to its output).
     /// </summary>
     public bool Begin(in RenderSurface output, Color background, out RenderSurface scene)
     {
@@ -472,47 +496,68 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         var buffers = Acquire(output.PixelWidth, output.PixelHeight);
         if (buffers == null) return false;
         _current = buffers;
-        scene = RenderSurface.Target(buffers.Width, buffers.Height, output.Width, output.Height);
+        scene = RenderSurface.Target(buffers.Scene, output.Width, output.Height).WithClear(background);
         _sceneSurface = scene;
-        scene.Begin(buffers.Scene);
-        Raylib.ClearBackground(background.ToRaylib());
+        scene.Begin(); // raylib's side of the camera's setup (transitional)
         return true;
     }
 
     /// <summary>
-    /// Ends <see cref="Begin"/>: runs the passes and writes the camera's viewport into <paramref name="output"/> (the
-    /// window, or <paramref name="outputTarget"/> when off-screen).
+    /// Ends <see cref="Begin"/>: runs the passes on the device and writes the camera's viewport into
+    /// <paramref name="output"/> (the window, or the camera's target; cleared first when it carries a
+    /// <see cref="RenderSurface.Clear"/>).
     /// </summary>
-    public void End(in PostProcess p, in RenderSurface output, in RlRenderTexture outputTarget, in CameraView view)
+    public void End(in PostProcess p, in RenderSurface output, in CameraView view)
     {
-        RenderSurface.End();
+        RenderSurface.End(); // raylib back on the window, in the state declared below
         var b = _current!;
         _current = null;
+        if (!GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd) return; // no frame: nothing was drawn
 
+        // raylib's state now, declared so that taking the context reads nothing back from GL (S7a): the window, its
+        // whole viewport, no scissor or depth test, back faces culled.
+        var gl = GpuInterop.Gl;
+        var previous = gl?.DeclaredRaylibState;
+        if (gl != null && gl.InRaylib)
+            gl.DeclaredRaylibState = new RaylibGlState(0, new RectI(0, 0, Raylib.GetRenderWidth(), Raylib.GetRenderHeight()), null, false, CullMode.Back, NoTextures);
+        try
+        {
+            Run(cmd, p, b, output, view);
+        }
+        finally
+        {
+            batch.End();
+            if (gl != null)
+            {
+                gl.EnterRaylib();
+                gl.DeclaredRaylibState = previous;
+            }
+        }
+    }
+
+    private void Run(ICommandList cmd, in PostProcess p, Buffers b, in RenderSurface output, in CameraView view)
+    {
         // The viewport inside the scene buffer, in pixels and in uv.
         var s = output.Scale;
-        var src = new Rectangle(view.ViewportX * s, view.ViewportY * s, view.ViewportWidth * s, view.ViewportHeight * s);
+        var src = new Rect(view.ViewportX * s, view.ViewportY * s, view.ViewportWidth * s, view.ViewportHeight * s);
         var viewRect = new Vector4(src.X / b.Width, src.Y / b.Height, src.Width / b.Width, src.Height / b.Height);
+        var dest = new Rect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        var scene = new TextureView(b.SceneColor, b.Width, b.Height);
 
-        _aoComposite = view.Is3D && SsaoActive(p.Ssao) ? RunSsao(p.Ssao, b, view, viewRect) : default;
+        var ao = view.Is3D && SsaoActive(p.Ssao) ? RunSsao(cmd, p.Ssao, b, view, viewRect) : default;
         var bloom = p.Bloom.Enabled && p.Bloom.Intensity > 0 && b.MipCount > 0;
-        if (bloom) RunBloom(p.Bloom, b);
+        if (bloom) RunBloom(cmd, p.Bloom, b);
+        var bloomTexture = bloom ? b.Mips[0].Texture : default;
 
         var effects = CountEffects(p.Effects);
         // Composite pass: into the output, or into Ping when user effects follow.
-        Raylib.BeginShaderMode(_final.Native);
-        SetFinalUniforms(p, bloom ? b.Mips[0].Texture : default, viewRect);
+        SetFinalUniforms(p, !bloomTexture.IsNull, !ao.IsNull, viewRect);
         if (effects == 0)
         {
-            ToOutput(b.Scene.Texture, src, output, outputTarget, view, bloomTexture: bloom ? b.Mips[0].Texture : default);
+            Draw(cmd, _final, scene, src, output, dest, Batch2D.Blend.Alpha, clear: true, (_unitBloom, bloomTexture), (_unitAo, ao));
+            return;
         }
-        else
-        {
-            Pass(b.Scene.Texture, b.Ping, bloom ? b.Mips[0].Texture : default);
-        }
-        Raylib.EndShaderMode();
-        _aoComposite = default;
-        if (effects == 0) return;
+        Draw(cmd, _final, scene, Whole(scene), b.Ping.Surface, Whole(b.Ping.View), Batch2D.Blend.None, clear: false, (_unitBloom, bloomTexture), (_unitAo, ao));
 
         // User effects, ping-ponging; the last one writes the output.
         var source = b.Ping;
@@ -522,22 +567,21 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         {
             if (!e.Enabled || !shaders.TryGetProgram(e.Shader.Id, out var program)) continue;
             done++;
-            Raylib.BeginShaderMode(program.Native);
             Apply(program, e.Uniforms, new Vector2(b.Width, b.Height), (float)time.Elapsed);
             if (done == effects)
             {
-                ToOutput(source.Texture, src, output, outputTarget, view, default);
-                Raylib.EndShaderMode();
+                Draw(cmd, program, source.View, Whole(source.View), output, dest, Batch2D.Blend.Alpha, clear: true, default, default, e.Uniforms);
                 break;
             }
-            Pass(source.Texture, spare, default);
-            Raylib.EndShaderMode();
+            Draw(cmd, program, source.View, Whole(source.View), spare.Surface, Whole(spare.View), Batch2D.Blend.None, clear: false, default, default, e.Uniforms);
             (source, spare) = (spare, source);
         }
     }
 
-    /// <summary>Uploads an effect's uniforms plus <c>resolution</c> and <c>time</c> to its program (bound with BeginShaderMode).</summary>
-    private void Apply(GpuProgram program, in MaterialUniforms uniforms, Vector2 resolution, float seconds)
+    private static Rect Whole(in TextureView t) => new(0, 0, t.Width, t.Height);
+
+    /// <summary>Pushes an effect's uniforms plus <c>resolution</c> and <c>time</c> to its program (its textures bind at the draw).</summary>
+    private static void Apply(GpuProgram program, in MaterialUniforms uniforms, Vector2 resolution, float seconds)
     {
         var w = program.Begin();
         w.Set(program.Find("resolution", UniformType.Vec2), resolution);
@@ -549,19 +593,42 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
             GpuProgram.SetValue(ref w, program.Reflection, program.Find(u.Name), u.Kind, u.Value);
         }
         program.Push(w);
+    }
+
+    /// <summary>
+    /// One full-screen pass: a device render pass on <paramref name="target"/> (clearing it first when
+    /// <paramref name="clear"/> and the surface carries a clear), in which the batch draws the <paramref name="sourceRect"/>
+    /// pixels of <paramref name="source"/> into <paramref name="dest"/> with <paramref name="program"/> and
+    /// <paramref name="blend"/>, plus up to two engine textures and an effect's texture uniforms.
+    /// </summary>
+    private void Draw(ICommandList cmd, GpuProgram program, in TextureView source, Rect sourceRect, in RenderSurface target, Rect dest,
+        in BlendState blend, bool clear, (int Unit, GpuTexture Texture) extra1, (int Unit, GpuTexture Texture) extra2,
+        in MaterialUniforms uniforms = default)
+    {
+        var section = Batch2D.ForSurface(clear ? target : target.WithClear(null)) with { ExternalPass = true, Raylib = null };
+        cmd.BeginRenderPass(section.Pass);
+        batch.Begin(section);
+        batch.SetShader(program);
+        batch.SetBlend(blend);
+        if (extra1.Unit >= 0) batch.SetExtraTexture(extra1.Unit, extra1.Texture);
+        if (extra2.Unit >= 0) batch.SetExtraTexture(extra2.Unit, extra2.Texture);
         for (var i = 0; i < MaterialUniforms.Capacity; i++)
         {
             var u = uniforms[i];
             if (string.IsNullOrEmpty(u.Name) || u.Kind != MaterialUniformKind.Texture) continue;
-            GpuInterop.BindBatchTexture(program, u.Name, textures.Resolve(u.Texture.Id)); // bound to a free unit at the draw
+            var unit = program.FindTexture(u.Name);
+            if (unit >= 0) batch.SetExtraTexture(unit, textures.View(u.Texture.Id).Handle);
         }
+        Shapes2D.TexturePro(batch, source, sourceRect, dest, Vector2.Zero, 0f, Color.White);
+        batch.End();
+        cmd.EndRenderPass();
     }
 
-    private void SetFinalUniforms(in PostProcess p, RlTexture bloomTexture, Vector4 viewRect)
+    private void SetFinalUniforms(in PostProcess p, bool bloom, bool ao, Vector4 viewRect)
     {
         ref readonly var g = ref p.ColorGrading;
         var w = _final.Begin();
-        w.Set(_locBloomEnabled, bloomTexture.Id != 0 ? 1 : 0);
+        w.Set(_locBloomEnabled, bloom ? 1 : 0);
         w.Set(_locBloomIntensity, p.Bloom.Intensity);
         w.Set(_locExposure, p.ToneMapping.Exposure > 0 && float.IsFinite(p.ToneMapping.Exposure) ? p.ToneMapping.Exposure : 1f);
         w.Set(_locToneMapper, (int)p.ToneMapping.Mode);
@@ -573,7 +640,7 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         w.Set(_locVignette, Math.Clamp(g.Vignette, 0f, 1f));
         w.Set(_locVignetteSmoothness, Math.Clamp(g.VignetteSmoothness, 0f, 1f));
         w.Set(_locViewRect, viewRect);
-        w.Set(_locAoEnabled, _aoComposite.Id != 0 ? 1 : 0);
+        w.Set(_locAoEnabled, ao ? 1 : 0);
         _final.Push(w);
     }
 
@@ -583,21 +650,20 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
     /// SSAO for the camera drawn into <paramref name="b"/>: the occlusion pass from the scene depth (full or half size),
     /// then the bilateral blur both ways. Returns the occlusion texture, or none if the buffers can't be made.
     /// </summary>
-    private RlTexture RunSsao(in Ssao ssao, Buffers b, in CameraView view, Vector4 viewRect)
+    private GpuTexture RunSsao(ICommandList cmd, in Ssao ssao, Buffers b, in CameraView view, Vector4 viewRect)
     {
-        var depth = b.Scene.Depth;
-        if (depth.Id == 0 || !EnsureAo(b, ssao.HalfResolution)) return default;
+        if (b.SceneDepth.IsNull || !EnsureAo(b, ssao.HalfResolution)) return default;
+        var depth = new TextureView(b.SceneDepth, b.Width, b.Height);
         var projection = _sceneSurface.Projection(view.Projection); // as drawn: Y flipped
         Matrix4x4.Invert(projection, out var inverse);
         var count = Math.Clamp(ssao.Samples, 4, SsaoKernel.MaxSamples);
         var radius = Math.Clamp(ssao.Radius, 0.01f, 100f);
         var bias = float.IsFinite(ssao.Bias) ? MathF.Max(0f, ssao.Bias) : 0.025f;
         var intensity = Math.Clamp(ssao.Intensity, 0f, 4f);
-        int aoWidth = b.AoA.Texture.Width, aoHeight = b.AoA.Texture.Height;
+        int aoWidth = b.AoA.Width, aoHeight = b.AoA.Height;
         var texel = new Vector2(1f / b.Width, 1f / b.Height);
         var noiseScale = new Vector2(aoWidth / (float)SsaoKernel.NoiseSize, aoHeight / (float)SsaoKernel.NoiseSize);
 
-        Raylib.BeginShaderMode(_ssao.Native);
         var w = _ssao.Begin();
         w.Set(_locSsaoProjection, Matrix4x4.Transpose(projection));
         w.Set(_locSsaoInvProjection, Matrix4x4.Transpose(inverse));
@@ -609,11 +675,9 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         w.Set(_locSsaoBias, bias);
         w.Set(_locSsaoIntensity, intensity);
         _ssao.Push(w);
-        PassWith(depth, b.AoA, _ssao, "noiseTex", _noise);
-        Raylib.EndShaderMode();
+        Draw(cmd, _ssao, depth, Whole(depth), b.AoA.Surface, Whole(b.AoA.View), Batch2D.Blend.None, clear: false, (_unitNoise, _noise), default); // the depth is the source (texture0)
         if (!ssao.Blur) return b.AoA.Texture;
 
-        Raylib.BeginShaderMode(_ssaoBlur.Native);
         var sharpness = float.IsFinite(ssao.BlurSharpness) && ssao.BlurSharpness > 0f ? ssao.BlurSharpness : Ssao.DefaultBlurSharpness;
         var blur = _ssaoBlur.Begin();
         blur.Set(_locBlurInvProjection, Matrix4x4.Transpose(inverse));
@@ -621,56 +685,40 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         blur.Set(_locBlurSharpness, sharpness);
         blur.Set(_locBlurDirection, new Vector2(1f / aoWidth, 0f));
         _ssaoBlur.Push(blur);
-        PassWith(b.AoA.Texture, b.AoB, _ssaoBlur, "depthTex", depth);
+        Draw(cmd, _ssaoBlur, b.AoA.View, Whole(b.AoA.View), b.AoB.Surface, Whole(b.AoB.View), Batch2D.Blend.None, clear: false, (_unitBlurDepth, b.SceneDepth), default);
         _ssaoBlur.Set(_locBlurDirection, new Vector2(0f, 1f / aoHeight));
-        PassWith(b.AoB.Texture, b.AoA, _ssaoBlur, "depthTex", depth);
-        Raylib.EndShaderMode();
+        Draw(cmd, _ssaoBlur, b.AoB.View, Whole(b.AoB.View), b.AoA.Surface, Whole(b.AoA.View), Batch2D.Blend.None, clear: false, (_unitBlurDepth, b.SceneDepth), default);
         return b.AoA.Texture;
     }
 
     private static bool EnsureAo(Buffers b, bool half)
     {
-        if (b.AoA.Id != 0 && b.AoHalf == half) return true;
+        if (b.AoA.Ok && b.AoHalf == half) return true;
         FreeAo(b);
         int w = half ? Math.Max(1, b.Width / 2) : b.Width, h = half ? Math.Max(1, b.Height / 2) : b.Height;
-        b.AoA = RenderSurface.CreateBuffer(w, h, hdr: false, depth: false);
-        b.AoB = RenderSurface.CreateBuffer(w, h, hdr: false, depth: false);
+        b.AoA = CreateBuffer(w, h, hdr: false, "ssao");
+        b.AoB = CreateBuffer(w, h, hdr: false, "ssao blur");
         b.AoHalf = half;
-        if (b.AoA.Id != 0 && b.AoB.Id != 0) return true;
+        if (b.AoA.Ok && b.AoB.Ok) return true;
         FreeAo(b);
         return false;
     }
 
     private static void FreeAo(Buffers b)
     {
-        if (b.AoA.Id != 0) GpuInterop.DestroyRenderTexture(b.AoA);
-        if (b.AoB.Id != 0) GpuInterop.DestroyRenderTexture(b.AoB);
+        GpuInterop.Destroy(b.AoA.Texture);
+        GpuInterop.Destroy(b.AoB.Texture);
         b.AoA = b.AoB = default;
     }
 
-    /// <summary>Draws <paramref name="source"/> over <paramref name="target"/> with <paramref name="shader"/> (active) and one extra sampler bound.</summary>
-    private static void PassWith(RlTexture source, in RlRenderTexture target, GpuProgram shader, string sampler, RlTexture extra)
-    {
-        int w = target.Texture.Width, h = target.Texture.Height;
-        var surface = RenderSurface.Target(w, h, w, h);
-        surface.Begin(target);
-        GpuInterop.BindBatchTexture(shader, sampler, extra); // after Begin: its flush resets sampler slots
-        Rlgl.DisableColorBlend();
-        Raylib.DrawTexturePro(source, new Rectangle(0, 0, source.Width, source.Height), new Rectangle(0, 0, w, h), Vector2.Zero, 0f, RlColor.White);
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.EnableColorBlend();
-        RenderSurface.End();
-    }
-
     /// <summary>Dual-filter bloom: a thresholded 13-tap downsample chain, then tent upsamples added back up the chain into mip 0.</summary>
-    private void RunBloom(in Bloom bloom, Buffers b)
+    private void RunBloom(ICommandList cmd, in Bloom bloom, Buffers b)
     {
         var threshold = MathF.Max(0f, bloom.Threshold);
         var knee = MathF.Max(threshold * Math.Clamp(bloom.SoftKnee, 0f, 1f), 1e-5f);
         var radius = Math.Clamp(float.IsFinite(bloom.Radius) ? bloom.Radius : 1f, 0.1f, 8f);
 
-        Raylib.BeginShaderMode(_down.Native);
-        var source = b.Scene.Texture;
+        var source = new TextureView(b.SceneColor, b.Width, b.Height);
         for (var i = 0; i < b.MipCount; i++)
         {
             var w = _down.Begin();
@@ -679,53 +727,19 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
             w.Set(_locDownThreshold, threshold);
             w.Set(_locDownKnee, knee);
             _down.Push(w);
-            Pass(source, b.Mips[i], default);
-            source = b.Mips[i].Texture;
+            Draw(cmd, _down, source, Whole(source), b.Mips[i].Surface, Whole(b.Mips[i].View), Batch2D.Blend.None, clear: false, default, default);
+            source = b.Mips[i].View;
         }
-        Raylib.EndShaderMode();
 
-        Raylib.BeginShaderMode(_up.Native);
         for (var i = b.MipCount - 1; i > 0; i--)
         {
-            var small = b.Mips[i].Texture;
+            var small = b.Mips[i].View;
             var w = _up.Begin();
             w.Set(_locUpTexel, new Vector2(1f / small.Width, 1f / small.Height));
             w.Set(_locUpRadius, radius);
             _up.Push(w);
-            Pass(small, b.Mips[i - 1], default, additive: true);
+            Draw(cmd, _up, small, Whole(small), b.Mips[i - 1].Surface, Whole(b.Mips[i - 1].View), Batch2D.Blend.Additive, clear: false, default, default);
         }
-        Raylib.EndShaderMode();
-    }
-
-    /// <summary>Draws <paramref name="source"/> over the whole of <paramref name="target"/> with the current shader.</summary>
-    private void Pass(RlTexture source, in RlRenderTexture target, RlTexture bloomTexture, bool additive = false)
-    {
-        int w = target.Texture.Width, h = target.Texture.Height;
-        var surface = RenderSurface.Target(w, h, w, h);
-        surface.Begin(target);
-        if (bloomTexture.Id != 0) GpuInterop.BindBatchTexture(_final, "bloomTex", bloomTexture);
-        if (_aoComposite.Id != 0) GpuInterop.BindBatchTexture(_final, "aoTex", _aoComposite);
-        if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
-        else Rlgl.DisableColorBlend();
-        Raylib.DrawTexturePro(source, new Rectangle(0, 0, source.Width, source.Height), new Rectangle(0, 0, w, h),
-            Vector2.Zero, 0f, RlColor.White);
-        Rlgl.DrawRenderBatchActive();
-        if (additive) Raylib.EndBlendMode();
-        else Rlgl.EnableColorBlend();
-        RenderSurface.End();
-    }
-
-    /// <summary>Draws the <paramref name="source"/> rectangle into the camera's viewport on the output, with the current shader.</summary>
-    private void ToOutput(RlTexture source, Rectangle sourceRect, in RenderSurface output, in RlRenderTexture outputTarget,
-        in CameraView view, RlTexture bloomTexture)
-    {
-        if (output.Offscreen) output.Begin(outputTarget);
-        if (bloomTexture.Id != 0) GpuInterop.BindBatchTexture(_final, "bloomTex", bloomTexture);
-        if (_aoComposite.Id != 0) GpuInterop.BindBatchTexture(_final, "aoTex", _aoComposite);
-        Raylib.DrawTexturePro(source, sourceRect,
-            new Rectangle(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight), Vector2.Zero, 0f, RlColor.White);
-        Rlgl.DrawRenderBatchActive();
-        if (output.Offscreen) RenderSurface.End();
     }
 
     private Buffers? Acquire(int width, int height)
@@ -740,19 +754,20 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         }
         var created = new Buffers { Width = width, Height = height, LastUsed = _frame };
         created.Scene = RenderSurface.CreateBuffer(width, height, hdr: true, depth: true, depthTexture: true); // sampled by SSAO and decals
-        created.Ping = RenderSurface.CreateBuffer(width, height, hdr: true, depth: false);
-        created.Pong = RenderSurface.CreateBuffer(width, height, hdr: true, depth: false);
+        GpuInterop.TryGetRenderTexture(created.Scene, out created.SceneColor, out created.SceneDepth);
+        created.Ping = CreateBuffer(width, height, hdr: true, "post ping");
+        created.Pong = CreateBuffer(width, height, hdr: true, "post pong");
         int w = width, h = height;
         for (var i = 0; i < MaxMips; i++)
         {
             w = Math.Max(1, w / 2);
             h = Math.Max(1, h / 2);
             if (Math.Min(w, h) < 4) break;
-            created.Mips[i] = RenderSurface.CreateBuffer(w, h, hdr: true, depth: false);
-            if (created.Mips[i].Id == 0) break;
+            created.Mips[i] = CreateBuffer(w, h, hdr: true, "bloom");
+            if (!created.Mips[i].Ok) break;
             created.MipCount++;
         }
-        if (created.Scene.Id == 0 || created.Ping.Id == 0 || created.Pong.Id == 0)
+        if (created.Scene.Id == 0 || created.SceneColor.IsNull || !created.Ping.Ok || !created.Pong.Ok)
         {
             Free(created);
             // Don't retry this size every frame; another size (e.g. after a resize) gets a fresh attempt.
@@ -764,12 +779,35 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         return created;
     }
 
+    /// <summary>
+    /// A colour buffer on the device: half-float when <paramref name="hdr"/> (else 8-bit), bilinear and clamped, a
+    /// render target that passes sample. None (an empty buffer) if the device refused it.
+    /// </summary>
+    private static Buffer CreateBuffer(int width, int height, bool hdr, string name)
+    {
+        try
+        {
+            var device = GpuInterop.Device;
+            var texture = GpuInterop.Register(device.CreateTexture(new TextureDesc(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
+                TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name)));
+            device.SetTextureSampler(texture, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
+            return new Buffer { Texture = texture, Width = width, Height = height };
+        }
+        catch (InvalidOperationException)
+        {
+            return default;
+        }
+    }
+
     private static void Free(Buffers b)
     {
         if (b.Scene.Id != 0) GpuInterop.DestroyRenderTexture(b.Scene);
-        if (b.Ping.Id != 0) GpuInterop.DestroyRenderTexture(b.Ping);
-        if (b.Pong.Id != 0) GpuInterop.DestroyRenderTexture(b.Pong);
-        for (var i = 0; i < b.MipCount; i++) GpuInterop.DestroyRenderTexture(b.Mips[i]);
+        b.Scene = default;
+        b.SceneColor = b.SceneDepth = default;
+        GpuInterop.Destroy(b.Ping.Texture);
+        GpuInterop.Destroy(b.Pong.Texture);
+        for (var i = 0; i < b.MipCount; i++) GpuInterop.Destroy(b.Mips[i].Texture);
+        b.Ping = b.Pong = default;
         b.MipCount = 0;
         FreeAo(b);
     }

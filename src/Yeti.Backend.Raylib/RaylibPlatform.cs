@@ -74,20 +74,5 @@ internal sealed class RaylibPlatform : IPlatform
     public void EndFrame() => Rl.EndDrawing();
 
     /// <inheritdoc />
-    public bool SaveScreenshot(string fullPath)
-    {
-        Rlgl.DrawRenderBatchActive(); // flush batched draws so the capture includes everything drawn this frame
-        var image = Rl.LoadImageFromScreen();
-        try
-        {
-            return Rl.ExportImage(image, fullPath);
-        }
-        finally
-        {
-            Rl.UnloadImage(image);
-        }
-    }
-
-    /// <inheritdoc />
     public void Dispose() { }
 }

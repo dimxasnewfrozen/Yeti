@@ -71,7 +71,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
-        var post = new PostProcessor(shaders, textures, app.Time);
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D);
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = program => lit.Forget(program);

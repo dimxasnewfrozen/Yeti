@@ -93,7 +93,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private readonly int[] _queryTags = new int[TimerFrames * MaxTimestamps];
     private readonly int[] _queryCount = new int[TimerFrames];
     private readonly long[] _queryFrame = new long[TimerFrames];
-    private GpuTimestamp[] _completed = [];
+    private readonly GpuTimestamp[] _completed = new GpuTimestamp[MaxTimestamps];
+    private int _completedCount;
 
     private GlDevice(in DeviceOptions options)
     {
@@ -135,7 +136,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public long Frame { get; private set; }
 
     /// <inheritdoc />
-    public ReadOnlySpan<GpuTimestamp> CompletedTimestamps => _completed;
+    public ReadOnlySpan<GpuTimestamp> CompletedTimestamps => _completed.AsSpan(0, _completedCount);
 
     /// <summary>
     /// The GL state raylib has right now, as the code that set raylib up declares it (M19 S7a), or null when unknown. While
@@ -733,6 +734,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             var d = _textures.Get(sizeFrom.Value).Desc;
             _passSize = (d.Width, d.Height);
         }
+        // Bind it even when the context holds a pass's framebuffer already: back-to-back device passes (the post chain,
+        // M19 S8) follow each other with no hand-off to raylib in between to reset this.
+        _passFboBound = false;
         BindPassFbo();
         // SDL3 semantics: each pass starts with the whole target as viewport and no scissor.
         SetViewport(new RectI(0, 0, _passSize.Width, _passSize.Height));
@@ -966,7 +970,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public void Timestamp(int query)
     {
         if (!Caps.TimestampQueries) return;
-        Activate();
+        // Transparent like uploads (M19 S9): glQueryCounter depends on no bound state, so the context stays where it
+        // is; only what raylib still has batched must be submitted first, so it lands before the mark.
+        if (_inRaylib) Rlgl.DrawRenderBatchActive();
         if (_queries == null)
         {
             _queries = new uint[TimerFrames * MaxTimestamps];
@@ -1309,14 +1315,13 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         int available;
         GlApi.GetQueryObjectiv(_queries[slot * MaxTimestamps + n - 1], GlApi.QueryResultAvailable, &available);
         if (available == 0) return;
-        var results = new GpuTimestamp[n];
         for (var i = 0; i < n; i++)
         {
             ulong time;
             GlApi.GetQueryObjectui64v(_queries[slot * MaxTimestamps + i], GlApi.QueryResult, &time);
-            results[i] = new GpuTimestamp(_queryFrame[slot], _queryTags[slot * MaxTimestamps + i], time);
+            _completed[i] = new GpuTimestamp(_queryFrame[slot], _queryTags[slot * MaxTimestamps + i], time);
         }
-        _completed = results;
+        _completedCount = n; // reused: no allocation per frame
         _queryCount[slot] = 0;
     }
 

@@ -212,7 +212,7 @@ internal sealed class Batch2D
         var whole = new RectI(0, 0, surface.PixelWidth, surface.PixelHeight);
         var cull = surface.Offscreen ? CullMode.None : CullMode.Back;
         // raylib's 2D state on the surface: its framebuffer and whole viewport, no scissor or depth test, that culling.
-        var known = GpuInterop.SurfacePass(surface, out var pass, out var framebuffer);
+        var known = GpuInterop.SurfacePass(surface, out var pass, out var framebuffer, clear: true);
         return new Batch2DTarget(pass, whole, projection, RlMatrix.Identity, cull, DepthState.None,
             Raylib: known ? new RaylibGlState(framebuffer, whole, null, false, cull, []) : null);
     }
@@ -231,7 +231,7 @@ internal sealed class Batch2D
     {
         var p = surface.Projection(projection);
         var v = view;
-        return new Batch2DTarget(cameraPass ?? GpuInterop.RaylibTargetPass(),
+        return new Batch2DTarget(cameraPass ?? surface.Pass(),
             surface.GlRect((int)viewport.X, (int)viewport.Y, (int)viewport.Width, (int)viewport.Height),
             RlMath.Multiply(RlMatrix.FromFloats(p), RlMatrix.Identity), RlMath.Multiply(RlMatrix.FromFloats(v), RlMatrix.Identity),
             surface.Offscreen ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: cameraPass == null, ExternalPass: cameraPass != null);
@@ -261,6 +261,9 @@ internal sealed class Batch2D
     {
         if (!_active) return;
         Flush();
+        // A section that was to clear its surface but drew nothing still clears it (M19 S8).
+        if (!_passOpen && !_target.ExternalPass && Clears(_target.Pass) && Device is { FrameCommands: { } cmd } device && _default != null)
+            OpenPass(device, cmd);
         ClosePass();
         _active = false;
         _shader = null;
@@ -552,17 +555,7 @@ internal sealed class Batch2D
         var device = Device;
         if (device?.FrameCommands is not { } cmd || _default == null) return; // no frame (a minimized window) or no device: nothing to draw on
         var program = _shader ?? _default!;
-        if (!_passOpen && !_target.ExternalPass)
-        {
-            if (_target.Raylib is { } raylib && device is GlDevice gl)
-            {
-                _previousDeclaration = gl.DeclaredRaylibState;
-                gl.DeclaredRaylibState = raylib;
-                _declared = true;
-            }
-            cmd.BeginRenderPass(_target.Pass);
-            _passOpen = true;
-        }
+        if (!_passOpen && !_target.ExternalPass) OpenPass(device, cmd);
         cmd.SetViewport(_target.Viewport);
         cmd.SetScissor(_scissor);
 
@@ -663,6 +656,34 @@ internal sealed class Batch2D
         }
         return new TargetFormats(colors[0], colors[1], colors[2], colors[3], depth);
     }
+
+    /// <summary>
+    /// Opens the section's pass, declaring raylib's state for the hand-off. A pass that clears (the first drawing on a
+    /// surface, M19 S8) clears once: the section's later passes load what it drew.
+    /// </summary>
+    private void OpenPass(IGpuDevice device, ICommandList cmd)
+    {
+        if (_target.Raylib is { } raylib && device is GlDevice gl)
+        {
+            _previousDeclaration = gl.DeclaredRaylibState;
+            gl.DeclaredRaylibState = raylib;
+            _declared = true;
+        }
+        cmd.BeginRenderPass(_target.Pass);
+        _passOpen = true;
+        if (Clears(_target.Pass)) _target = _target with { Pass = Loading(_target.Pass) };
+    }
+
+    /// <summary>Whether a pass clears any of its attachments.</summary>
+    internal static bool Clears(in RenderPassDesc pass) =>
+        (pass.ColorCount > 0 && pass.Color0.Load == LoadOp.Clear) || pass.Depth.Load == LoadOp.Clear;
+
+    /// <summary><paramref name="pass"/> with every attachment loading its contents instead of clearing them.</summary>
+    internal static RenderPassDesc Loading(in RenderPassDesc pass) => pass with
+    {
+        Color0 = pass.Color0 with { Load = LoadOp.Load },
+        Depth = pass.Depth with { Load = LoadOp.Load },
+    };
 
     private void ClosePass()
     {

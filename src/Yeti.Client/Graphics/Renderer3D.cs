@@ -644,6 +644,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var meshes = shader.MeshDraw;
         var pixels = surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         var onDevice = DeviceTarget(surface, out var color, out var depth, out var framebuffer);
+        if (!onDevice && surface.Clear is { } surfaceClear) Raylib.ClearBackground(surfaceClear.ToRaylib()); // the whole target, unscissored
         if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         if (!onDevice)
         {
@@ -762,7 +763,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                 surface.Offscreen ? CullMode.Front : CullMode.Back, textures);
         }
         var meshes = shader.MeshDraw;
-        var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor);
+        var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
+            surface.Clear);
         if (ok) meshes.SetShadowMaps(shadowed ? AtlasDepth(_shadows.Atlas) : default, localShadowed ? AtlasDepth(_local.Atlas) : default);
         // M19 S7d: the sky and the scene draw on the device next, so the section stays open (no hand-off per camera);
         // the stages that may draw with raylib hand the context back themselves.
@@ -773,17 +775,16 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private readonly (int Unit, uint Texture)[][] _declaredTextures = [[], new (int, uint)[1], new (int, uint)[2]];
 
     /// <summary>
-    /// The device textures and GL framebuffer of the surface the camera draws on (the window, or the off-screen target
-    /// <see cref="RenderSurface.Begin"/> bound); false without a device or for a target the device doesn't know.
+    /// The device textures and GL framebuffer of the surface the camera draws on (the window, or the surface's
+    /// off-screen target, M19 S8); false without a device or for a target the device doesn't know.
     /// </summary>
     private static bool DeviceTarget(in RenderSurface surface, out GpuTexture color, out GpuTexture depth, out uint framebuffer)
     {
-        color = depth = default;
-        framebuffer = 0;
+        color = surface.Color;
+        depth = surface.Depth;
+        framebuffer = surface.Framebuffer;
         if (!GpuInterop.HasDevice) return false;
-        if (!surface.Offscreen) return true;
-        framebuffer = RenderSurface.Bound.Id;
-        return GpuInterop.TryGetRenderTexture(RenderSurface.Bound, out color, out depth) && !color.IsNull;
+        return !surface.Offscreen || !color.IsNull;
     }
 
     /// <summary>The device depth texture of a shadow atlas (null when it isn't on the device).</summary>

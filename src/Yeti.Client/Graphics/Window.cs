@@ -29,8 +29,8 @@ public sealed class Window
     internal Window(string title, int width, int height)
     {
         _title = title;
-        Width = width;
-        Height = height;
+        Width = RenderWidth = width;
+        Height = RenderHeight = height;
     }
 
     /// <summary>Drawable width in pixels.</summary>
@@ -38,6 +38,12 @@ public sealed class Window
 
     /// <summary>Drawable height in pixels.</summary>
     public int Height { get; private set; }
+
+    /// <summary>The framebuffer's size in pixels (larger than <see cref="Width"/> on high-DPI displays), for the device's frame.</summary>
+    internal int RenderWidth { get; private set; }
+
+    /// <summary>The framebuffer's height in pixels.</summary>
+    internal int RenderHeight { get; private set; }
 
     /// <summary><see cref="Width"/> and <see cref="Height"/> as a vector.</summary>
     public Vector2 Size => new(Width, Height);
@@ -251,6 +257,8 @@ public sealed class Window
         var sample = _surface!.Sample();
         Width = sample.Width;
         Height = sample.Height;
+        RenderWidth = sample.RenderWidth > 0 ? sample.RenderWidth : sample.Width;
+        RenderHeight = sample.RenderHeight > 0 ? sample.RenderHeight : sample.Height;
         IsFocused = sample.Focused;
         if (MathF.Abs(sample.ContentScale - ContentScale) > 0.001f)
         {

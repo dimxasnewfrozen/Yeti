@@ -11,7 +11,7 @@ namespace Yeti.Client;
 /// <remarks>
 /// Frame order: events → a close the player asked for (see <see cref="Window.CloseRequested"/>) → apply pending
 /// <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin drawing, clear → <see cref="App.Render"/>
-/// (cameras, then UI and overlays) → flush and take any queued screenshot → present → clear the <see cref="Draw"/>
+/// (cameras, then UI and overlays) → read back any queued screenshot (saved at the device's end of frame) → present → clear the <see cref="Draw"/>
 /// buffers. On a platform without a GPU (the null backend) the render and screenshot steps are skipped.
 /// <para>
 /// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
@@ -92,10 +92,14 @@ internal sealed class ClientRunner : IAppRunner
                 platform.BeginFrame(_window.SceneClearColor ?? _config.ClearColor);
                 if (platform.HasGpu)
                 {
-                    var commands = device?.BeginFrame(_window.Width, _window.Height);
+                    var commands = device?.BeginFrame(_window.RenderWidth, _window.RenderHeight);
                     app.Render();
                     if (_window.TakeScreenshotRequest() is { } path)
-                        SaveScreenshot(app, platform, path);
+                    {
+                        // M19 S8: read back from the device (delivered at EndFrame), encoded here.
+                        if (commands != null) commands.Readback(default, image => SaveScreenshot(app, path, image));
+                        else app.Log.LogWarning("Screenshot {Path} skipped: there is no GPU device frame.", path);
+                    }
                     if (commands != null) device!.EndFrame(commands);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
@@ -177,13 +181,26 @@ internal sealed class ClientRunner : IAppRunner
         if (!passed) Environment.ExitCode = 1;
     }
 
-    private static void SaveScreenshot(App app, IPlatform platform, string path)
+    /// <summary>
+    /// Writes a read-back window image as a PNG. Alpha is forced opaque, as raylib's <c>LoadImageFromScreen</c> did:
+    /// the window's alpha channel is whatever blending left there, not transparency.
+    /// </summary>
+    internal static void SaveScreenshot(App app, string path, ImageData image)
     {
         var full = Path.GetFullPath(path);
-        var dir = Path.GetDirectoryName(full);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        if (!platform.SaveScreenshot(full))
-            app.Log.LogWarning("Could not save screenshot to {Path}", full);
+        try
+        {
+            if (image.Format != TextureFormat.Rgba8) throw new NotSupportedException($"A {image.Format} window can't be saved as a PNG.");
+            var pixels = image.Pixels;
+            for (var i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+            var dir = Path.GetDirectoryName(full);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllBytes(full, PngEncoder.Encode(image.Width, image.Height, pixels));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            app.Log.LogWarning("Could not save screenshot to {Path}: {Error}", full, e.Message);
+        }
     }
 }
 

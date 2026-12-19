@@ -313,11 +313,22 @@ public sealed class RenderTargets
         var sampler = GpuInterop.WithFilter(new SamplerDesc(WrapU: WrapMode.Clamp, WrapV: WrapMode.Clamp), filter, 1);
         var native = GpuInterop.CreateRenderTexture(width, height, TextureFormat.Rgba8, TextureFormat.Depth24, sampler, name: "render target");
         if (native.Id == 0 || native.Texture.Id == 0) throw new InvalidOperationException($"Could not create a {width}x{height} render target.");
-        // Start transparent black rather than whatever the driver hands out.
-        Raylib.BeginTextureMode(native);
-        Raylib.ClearBackground(new Raylib_cs.Color(0, 0, 0, 0));
-        Raylib.EndTextureMode();
+        // Start transparent black rather than whatever the driver hands out (M19 S8: an upload of zeros, at load time or
+        // on the frame's command list; the depth needs nothing, since the first camera drawing on it clears it).
+        if (GpuInterop.TryGetRenderTexture(native, out var color, out _) && !color.IsNull) ClearToTransparent(color, width, height);
         return native;
+    }
+
+    /// <summary>Fills an RGBA8 texture with transparent black, in strips of rows so the zero buffer stays small.</summary>
+    private static void ClearToTransparent(GpuTexture color, int width, int height)
+    {
+        var rows = Math.Max(1, Math.Min(height, (1 << 20) / (width * 4)));
+        var zeros = new byte[width * 4 * rows];
+        for (var y = 0; y < height; y += rows)
+        {
+            var h = Math.Min(rows, height - y);
+            GpuInterop.Upload(color, new TextureRegion(0, y, width, h), zeros.AsSpan(0, width * 4 * h));
+        }
     }
 
     /// <summary>Frees every target. Called at shutdown, before the window closes.</summary>
@@ -373,7 +384,14 @@ public sealed class RenderTargetSettings
 /// textures. That flip reverses triangle winding, so off-screen 2D drawing runs without face culling and 3D drawing
 /// culls front faces (see <see cref="Renderer3D"/>).
 /// </summary>
-/// <remarks>Logical sizes are the camera's pixel space (the window's screen size); <see cref="Scale"/> maps them to framebuffer pixels (high DPI).</remarks>
+/// <remarks>
+/// <para>Logical sizes are the camera's pixel space (the window's screen size); <see cref="Scale"/> maps them to
+/// framebuffer pixels (high DPI).</para>
+/// <para>M19 S8: a surface names its device target explicitly (<see cref="Pass"/>: the swapchain, or the colour and
+/// depth textures of an off-screen target), so device passes never ask raylib or GL which framebuffer is bound. It may
+/// also carry a <see cref="Clear"/> that the first pass drawn on it applies as its load operation. Transitional (until
+/// S11): <see cref="Begin"/> still binds the target in raylib for the raylib-side setup of cameras.</para>
+/// </remarks>
 internal readonly struct RenderSurface
 {
     /// <summary>True for a framebuffer (flipped), false for the window.</summary>
@@ -385,37 +403,82 @@ internal readonly struct RenderSurface
     /// <summary>Logical size: what camera viewports are relative to.</summary>
     public readonly int Width, Height;
 
-    private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height)
+    /// <summary>The colour and depth textures of an off-screen surface on the device (null for the window, or none).</summary>
+    public readonly GpuTexture Color, Depth;
+
+    /// <summary>
+    /// The colour (and depth 1) the first device pass on this surface clears it to, as its load operation; null keeps
+    /// the contents. Set on the surface value handed to the first drawing only (<see cref="WithClear"/>).
+    /// </summary>
+    public readonly Color? Clear;
+
+    private readonly RlRenderTexture _native;
+
+    private RenderSurface(bool offscreen, int pixelWidth, int pixelHeight, int width, int height, GpuTexture color, GpuTexture depth,
+        in RlRenderTexture native, Color? clear)
     {
         Offscreen = offscreen;
         PixelWidth = pixelWidth;
         PixelHeight = pixelHeight;
         Width = width;
         Height = height;
+        Color = color;
+        Depth = depth;
+        _native = native;
+        Clear = clear;
     }
 
     /// <summary>Framebuffer pixels per logical unit.</summary>
     public float Scale => Width > 0 ? (float)PixelWidth / Width : 1f;
 
+    /// <summary>The GL framebuffer raylib binds for an off-screen surface (transitional, for declared raylib state); 0 for the window.</summary>
+    public uint Framebuffer => _native.Id;
+
+    /// <summary>Whether the device knows the surface's target (always for the window; for a target made on the device).</summary>
+    public bool OnDevice => !Offscreen || !Color.IsNull || !Depth.IsNull;
+
     /// <summary>The window, with its logical (screen) size and its render (framebuffer) size.</summary>
     public static RenderSurface Window(int width, int height) =>
-        new(false, Raylib.GetRenderWidth(), Raylib.GetRenderHeight(), width, height);
-
-    /// <summary>An off-screen framebuffer of the given pixel size, addressed in the given logical size.</summary>
-    public static RenderSurface Target(int pixelWidth, int pixelHeight, int width, int height) =>
-        new(true, pixelWidth, pixelHeight, width, height);
+        new(false, Raylib.GetRenderWidth(), Raylib.GetRenderHeight(), width, height, default, default, default, null);
 
     /// <summary>
-    /// The off-screen target <see cref="Begin"/> bound (until <see cref="End"/>), so a 3D camera drawing into it can
-    /// open its device pass on the same textures (M19 S7a, transitional until render targets are passes in S8).
+    /// An off-screen target (made by <see cref="GpuInterop.CreateRenderTexture"/>), addressed in the given logical
+    /// size; its device textures come from the target itself.
     /// </summary>
-    internal static RlRenderTexture Bound { get; private set; }
-
-    /// <summary>Binds <paramref name="target"/> with a flipped top-left-origin projection in logical units and no face culling.</summary>
-    public unsafe void Begin(in RlRenderTexture target)
+    public static RenderSurface Target(in RlRenderTexture target, int width, int height)
     {
-        Bound = target;
-        Raylib.BeginTextureMode(target); // flushes, binds, sets the viewport to the whole framebuffer
+        GpuInterop.TryGetRenderTexture(target, out var color, out var depth);
+        return new(true, target.Texture.Width, target.Texture.Height, width, height, color, depth, target, null);
+    }
+
+    /// <summary>An off-screen target of device textures only (no raylib framebuffer): the post-processing buffers.</summary>
+    public static RenderSurface Target(GpuTexture color, GpuTexture depth, int pixelWidth, int pixelHeight, int width, int height) =>
+        new(true, pixelWidth, pixelHeight, width, height, color, depth, default, null);
+
+    /// <summary>This surface, with <paramref name="clear"/> applied by the first pass drawn on it (null: keep the contents).</summary>
+    public RenderSurface WithClear(Color? clear) =>
+        new(Offscreen, PixelWidth, PixelHeight, Width, Height, Color, Depth, _native, clear);
+
+    /// <summary>
+    /// The device pass that draws on this surface and keeps its contents (or clears them with <see cref="Clear"/> when
+    /// <paramref name="clear"/>): the swapchain, or the target's colour and depth textures.
+    /// </summary>
+    public RenderPassDesc Pass(bool clear = false)
+    {
+        var load = clear && Clear.HasValue ? LoadOp.Clear : LoadOp.Load;
+        var color = Clear ?? default;
+        if (!Offscreen) return RenderPassDesc.Swapchain(load, color);
+        return new RenderPassDesc(Color.IsNull ? 0 : 1, new ColorAttachment(Color, load, StoreOp.Store, color),
+            Depth.IsNull ? default : new DepthAttachment(Depth, load), Name: "target");
+    }
+
+    /// <summary>
+    /// Binds the off-screen target in raylib with a flipped top-left-origin projection in logical units and no face
+    /// culling (transitional: for the raylib-side setup of the cameras drawing on it).
+    /// </summary>
+    public unsafe void Begin()
+    {
+        Raylib.BeginTextureMode(_native); // flushes, binds, sets the viewport to the whole framebuffer
         var ortho = FlippedOrtho(Width, Height);
         Rlgl.MatrixMode(MatrixMode.Projection);
         Rlgl.LoadIdentity();
@@ -452,7 +515,6 @@ internal readonly struct RenderSurface
     /// <summary>Ends <see cref="Begin"/>: flushes, restores culling and the window framebuffer.</summary>
     public static void End()
     {
-        Bound = default;
         Rlgl.DrawRenderBatchActive();
         Rlgl.EnableBackfaceCulling();
         Raylib.EndTextureMode();

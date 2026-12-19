@@ -66,9 +66,6 @@ internal interface IPlatform : IDisposable
 
     /// <summary>Ends the frame: presents it, waits for the frame cap and (raylib) polls input for the next one.</summary>
     void EndFrame();
-
-    /// <summary>Saves what has been drawn so far this frame as a PNG at <paramref name="fullPath"/>. False when it couldn't.</summary>
-    bool SaveScreenshot(string fullPath);
 }
 
 /// <summary>
@@ -148,7 +145,9 @@ internal readonly record struct WindowRequest(WindowMode Mode, int? Monitor, (in
 /// <param name="Focused">Whether it has keyboard focus.</param>
 /// <param name="ContentScale">The display's content scale (1 at 100 %).</param>
 /// <param name="Monitor">The index of the monitor it is on.</param>
-internal readonly record struct WindowSample(int Width, int Height, bool Focused, float ContentScale, int Monitor);
+/// <param name="RenderWidth">The framebuffer's width in pixels (high DPI: larger than <paramref name="Width"/>); 0 = the same.</param>
+/// <param name="RenderHeight">The framebuffer's height in pixels; 0 = the same as <paramref name="Height"/>.</param>
+internal readonly record struct WindowSample(int Width, int Height, bool Focused, float ContentScale, int Monitor, int RenderWidth = 0, int RenderHeight = 0);
 
 /// <summary>A connected monitor.</summary>
 /// <param name="Name">The system's name for it.</param>

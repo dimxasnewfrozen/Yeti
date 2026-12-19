@@ -134,7 +134,7 @@ internal sealed class RaylibWindowSurface : IWindowSurface
         var height = Rl.GetScreenHeight();
         var focused = Rl.IsWindowFocused();
         var scale = DisplayScale.Read();
-        return new WindowSample(width, height, focused, scale, Rl.GetCurrentMonitor());
+        return new WindowSample(width, height, focused, scale, Rl.GetCurrentMonitor(), Rl.GetRenderWidth(), Rl.GetRenderHeight());
     }
 
     /// <inheritdoc />

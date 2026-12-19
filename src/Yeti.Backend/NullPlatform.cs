@@ -121,9 +121,6 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
     public void EndFrame() => FramesEnded++;
 
     /// <inheritdoc />
-    public bool SaveScreenshot(string fullPath) => false;
-
-    /// <inheritdoc />
     public void Dispose() => Disposed = true;
 }
 
