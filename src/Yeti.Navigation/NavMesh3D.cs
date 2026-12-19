@@ -32,7 +32,7 @@ public sealed class NavMesh3D
     private DtNavMeshQuery? _query;
     private NavMeshData? _data;
     private TileBaker? _baker;
-    private long[] _polys;
+    private readonly long[] _polys;
     private DtStraightPath[] _straight = new DtStraightPath[64];
     private NavBakeJob? _bake;
     private AssetServer? _assets;

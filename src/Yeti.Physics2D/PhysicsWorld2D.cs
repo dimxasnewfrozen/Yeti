@@ -57,7 +57,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
     private readonly float _mpp;
     private readonly int _subSteps;
     private B2WorldId _worldId;
-    private B2BodyId _ground; // a shapeless static body at the origin: the "world" side of joints
+    private readonly B2BodyId _ground; // a shapeless static body at the origin: the "world" side of joints
     private bool _disposed;
     private ContactFilter2D? _contactFilter;
 
