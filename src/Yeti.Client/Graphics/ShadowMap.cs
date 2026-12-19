@@ -1,8 +1,7 @@
 using System.Numerics;
-using Raylib_cs;
+using Yeti.Backend;
 using GlLimits = Yeti.Backend.Raylib.GlLimits;
 using RlRenderTexture = Raylib_cs.RenderTexture2D;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -28,45 +27,27 @@ internal sealed class DepthAtlas
     public int Allocate(int columns, int rows, int resolution, int minResolution) =>
         _allocator.Resolve(columns, rows, resolution, minResolution, _create);
 
-    /// <summary>Creates (or recreates at a new size) the framebuffer. False if the driver can't make one.</summary>
+    /// <summary>
+    /// Creates (or recreates at a new size) the framebuffer: a depth-only target on the device (24-bit depth texture,
+    /// nearest, clamped, as raylib's depth textures). False if the driver can't make one.
+    /// </summary>
     private bool Ensure(int width, int height)
     {
         if (Target.Id != 0 && Width == width && Height == height) return true;
         Free();
-        var fbo = Rlgl.LoadFramebuffer();
-        if (fbo == 0) return false;
-        const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100;
-        var depth = Rlgl.LoadTextureDepth(width, height, false);
-        Rlgl.FramebufferAttach(fbo, depth, depthAttachment, texture2D, 0);
-        uint color = 0;
-        if (!Rlgl.FramebufferComplete(fbo))
-        {
-            // Some drivers want a color attachment even when only depth is written.
-            unsafe { color = Rlgl.LoadTexture(null, width, height, PixelFormat.UncompressedR8G8B8A8, 1); }
-            Rlgl.FramebufferAttach(fbo, color, colorChannel0, texture2D, 0);
-        }
-        Target = new RlRenderTexture
-        {
-            Id = fbo,
-            // BeginTextureMode takes the viewport from the color texture's size, so it carries the size even without one.
-            Texture = new RlTexture { Id = color, Width = width, Height = height, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 },
-            Depth = new RlTexture { Id = depth, Width = width, Height = height, Mipmaps = 1, Format = (PixelFormat)19 },
-        };
+        // BeginTextureMode takes the viewport from the colour texture's size, so the target's Texture carries the size
+        // even without one.
+        Target = GpuInterop.CreateRenderTexture(width, height, TextureFormat.None, TextureFormat.Depth24, default, name: "shadow atlas");
+        if (Target.Id == 0) return false;
         Width = width;
         Height = height;
-        if (depth == 0 || !Rlgl.FramebufferComplete(fbo))
-        {
-            Free();
-            return false;
-        }
         return true;
     }
 
     public void Free()
     {
         if (Target.Id == 0) return;
-        if (Target.Texture.Id != 0) Rlgl.UnloadTexture(Target.Texture.Id);
-        Rlgl.UnloadFramebuffer(Target.Id); // also deletes the attached depth texture
+        GpuInterop.DestroyRenderTexture(Target);
         Target = default;
         Width = Height = 0;
     }

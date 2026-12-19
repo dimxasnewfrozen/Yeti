@@ -1,5 +1,7 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Raylib_cs;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -20,14 +22,15 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
 
     private Vector4[] _staging = new Vector4[BoneTextureLayout.MinRows * BoneTextureLayout.Width];
     private int _used;
-    private uint _texture;
+    private GpuTexture _texture;
+    private uint _textureId;
     private int _rows;
     private bool _warnedFull;
 
     public LitShader Lit => lit;
 
-    /// <summary>The bone texture's GL id, 0 before the first upload.</summary>
-    public uint Texture => _texture;
+    /// <summary>The bone texture's GL id, 0 before the first upload (transitional: raylib binds it until S7c).</summary>
+    public uint Texture => _textureId;
 
     /// <summary>The frame counter of the last upload; offsets handed out before it are valid until the next <see cref="Begin"/>.</summary>
     public long Frame { get; private set; } = -1;
@@ -63,32 +66,36 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
         return offset;
     }
 
-    /// <summary>Uploads this frame's bone matrices (the rows in use), growing the texture when needed.</summary>
+    /// <summary>
+    /// Uploads this frame's bone matrices (the rows in use) into the RGBA32F bone texture on the device, growing it when
+    /// needed. Once per frame, before the draws that read it (through the frame's command list).
+    /// </summary>
     public void Upload(long frame)
     {
         Frame = frame;
         if (_used == 0) return;
         var rows = BoneTextureLayout.RowsFor(_used);
-        if (rows > _rows || _texture == 0)
+        if (rows > _rows || _texture.IsNull)
         {
-            if (_texture != 0) Rlgl.UnloadTexture(_texture);
-            _texture = Rlgl.LoadTexture(null, BoneTextureLayout.Width, rows, PixelFormat.UncompressedR32G32B32A32, 1);
-            _rows = _texture != 0 ? rows : 0;
-            if (_texture == 0) return;
+            GpuInterop.Destroy(_texture);
+            // rlLoadTexture's sampling: nearest, repeat (texelFetch ignores it).
+            _texture = GpuInterop.CreateTexture(BoneTextureLayout.Width, rows, TextureFormat.Rgba32F, default,
+                new SamplerDesc(Filter.Nearest, Filter.Nearest), name: "bones");
+            _textureId = GpuInterop.GlId(_texture);
+            _rows = rows;
         }
         var used = BoneTextureLayout.RowsUsed(_used);
         // Whole rows: the tail of the last one is stale data no offset points into.
         var texels = used * BoneTextureLayout.Width;
         if (_staging.Length < texels) Array.Resize(ref _staging, texels);
-        fixed (Vector4* data = _staging)
-            Rlgl.UpdateTexture(_texture, 0, 0, BoneTextureLayout.Width, used, PixelFormat.UncompressedR32G32B32A32, data);
+        GpuInterop.Upload(_texture, new TextureRegion(0, 0, BoneTextureLayout.Width, used), MemoryMarshal.AsBytes(_staging.AsSpan(0, texels)));
     }
 
     /// <summary>Binds the bone texture to <see cref="BoneSlot"/> (or unbinds it).</summary>
     public void Bind(bool on)
     {
         Rlgl.ActiveTextureSlot(BoneSlot);
-        if (on && _texture != 0) Rlgl.EnableTexture(_texture);
+        if (on && _textureId != 0) Rlgl.EnableTexture(_textureId);
         else Rlgl.DisableTexture();
         Rlgl.ActiveTextureSlot(0);
     }
@@ -113,12 +120,23 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
         {
             ref var mesh = ref native.Meshes[i];
             if (mesh.BoneIndices == null || mesh.BoneWeights == null || mesh.VaoId == 0 || mesh.VertexCount <= 0) continue;
-            if (!Rlgl.EnableVertexArray(mesh.VaoId)) continue;
-            var boneIndices = mesh.BoneIndices; // raylib: unsigned char[4] per vertex
-            var indices = Rlgl.LoadVertexBuffer(boneIndices, mesh.VertexCount * 4 * sizeof(byte), false);
+            // Device buffers (raylib: unsigned char[4] indices and float[4] weights per vertex), then pointed at by the
+            // mesh's raylib VAO until the device draws meshes itself (S7c).
+            var device = GpuInterop.Device;
+            var indicesBytes = mesh.VertexCount * 4 * sizeof(byte);
+            var weightsBytes = mesh.VertexCount * 4 * sizeof(float);
+            var indices = device.CreateBuffer(new BufferDesc(indicesBytes, BufferUsage.Vertex, Name: "bone indices"), new ReadOnlySpan<byte>(mesh.BoneIndices, indicesBytes));
+            var weights = device.CreateBuffer(new BufferDesc(weightsBytes, BufferUsage.Vertex, Name: "bone weights"), new ReadOnlySpan<byte>(mesh.BoneWeights, weightsBytes));
+            if (!Rlgl.EnableVertexArray(mesh.VaoId))
+            {
+                GpuInterop.Destroy(indices);
+                GpuInterop.Destroy(weights);
+                continue;
+            }
+            Rlgl.EnableVertexBuffer(GpuInterop.GlId(indices));
             Rlgl.SetVertexAttribute(IndicesLocation, 4, GlUnsignedByte, false, 0, 0);
             Rlgl.EnableVertexAttribute(IndicesLocation);
-            var weights = Rlgl.LoadVertexBuffer(mesh.BoneWeights, mesh.VertexCount * 4 * sizeof(float), false);
+            Rlgl.EnableVertexBuffer(GpuInterop.GlId(weights));
             Rlgl.SetVertexAttribute(WeightsLocation, 4, GlFloat, false, 0, 0);
             Rlgl.EnableVertexAttribute(WeightsLocation);
             Rlgl.DisableVertexBuffer();
@@ -130,8 +148,9 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
     /// <summary>Frees the bone texture. The model buffers go with their models (<see cref="ModelLoader.Unload"/>).</summary>
     public void Unload()
     {
-        if (_texture != 0) Rlgl.UnloadTexture(_texture);
-        _texture = 0;
+        GpuInterop.Destroy(_texture);
+        _texture = default;
+        _textureId = 0;
         _rows = 0;
         _used = 0;
     }

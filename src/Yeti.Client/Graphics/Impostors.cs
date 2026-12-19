@@ -254,7 +254,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         _bakeNormals = Raylib.GetShaderLocation(_bake, "bakeNormals");
         var texture1 = Raylib.GetShaderLocation(_lit, "texture1");
         if (texture1 >= 0) _lit.Locs[(int)ShaderLocationIndex.MapMetalness] = texture1; // raylib binds map 1 there
-        _quad = Raylib.GenMeshPlane(2f, 2f, 1, 1);
+        _quad = Meshes.Generated(Raylib.GenMeshPlane(2f, 2f, 1, 1));
         _material = Raylib.LoadMaterialDefault();
         _bakeMaterial = Raylib.LoadMaterialDefault();
         _state = 1;
@@ -379,8 +379,8 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             Center = bounds.Center,
             Radius = bounds.Radius,
             Cutoff = settings.AlphaCutoff,
-            Albedo = Raylib.LoadRenderTexture(resolution * columns, resolution * rows),
-            Normal = Raylib.LoadRenderTexture(resolution * columns, resolution * rows),
+            Albedo = AtlasTarget(resolution * columns, resolution * rows, "impostor albedo"),
+            Normal = AtlasTarget(resolution * columns, resolution * rows, "impostor normals"),
         };
         if (atlas.Albedo.Id == 0 || atlas.Normal.Id == 0)
         {
@@ -418,9 +418,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             Rlgl.EnableBackfaceCulling();
             Rlgl.DisableDepthTest();
             Raylib.EndTextureMode();
-            var texture = target.Texture;
-            Raylib.GenTextureMipmaps(ref texture);
-            Raylib.SetTextureFilter(texture, Raylib_cs.TextureFilter.Trilinear);
+            var texture = GpuInterop.MipmapTrilinear(target); // raylib's GenTextureMipmaps + trilinear, on the device
             if (pass == 0) atlas.Albedo.Texture = texture;
             else atlas.Normal.Texture = texture;
         }
@@ -512,10 +510,18 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         _atlases.Clear();
     }
 
+    /// <summary>
+    /// One atlas page: raylib's <c>LoadRenderTexture</c> (RGBA8 colour, nearest and repeating until baked, and depth) on
+    /// the device, with room for the mip chain the bake generates.
+    /// </summary>
+    private static RenderTexture2D AtlasTarget(int width, int height, string name) =>
+        GpuInterop.CreateRenderTexture(width, height, Yeti.Backend.TextureFormat.Rgba8, Yeti.Backend.TextureFormat.Depth24,
+            new Yeti.Backend.SamplerDesc(Yeti.Backend.Filter.Nearest, Yeti.Backend.Filter.Nearest), GpuInterop.FullMipLevels(width, height), name);
+
     private static void Free(ImpostorAtlas atlas)
     {
-        if (atlas.Albedo.Id != 0) Raylib.UnloadRenderTexture(atlas.Albedo);
-        if (atlas.Normal.Id != 0) Raylib.UnloadRenderTexture(atlas.Normal);
+        if (atlas.Albedo.Id != 0) GpuInterop.DestroyRenderTexture(atlas.Albedo);
+        if (atlas.Normal.Id != 0) GpuInterop.DestroyRenderTexture(atlas.Normal);
         atlas.Albedo = atlas.Normal = default;
     }
 
@@ -527,7 +533,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             Raylib.UnloadShader(_lit);
             Raylib.UnloadShader(_depth);
             Raylib.UnloadShader(_bake);
-            Raylib.UnloadMesh(_quad);
+            GpuInterop.UnloadMesh(_quad);
             Raylib.MemFree(_material.Maps);
             Raylib.MemFree(_bakeMaterial.Maps);
         }

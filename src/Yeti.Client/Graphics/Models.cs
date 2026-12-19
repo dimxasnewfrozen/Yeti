@@ -301,6 +301,7 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
                 (missing.Count > 0 ? $" Missing: {string.Join(", ", missing)}." : ""));
         }
         asset.Native = native;
+        Adopt(native);
         // raylib stores matrices transposed relative to System.Numerics' row-vector order.
         asset.Transform = Matrix4x4.Transpose(native.Transform);
         var box = Raylib.GetModelBoundingBox(native); // includes the model transform
@@ -339,14 +340,34 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
     public void Unload(ModelAsset asset)
     {
         Unstage(asset);
-        asset.Bones.Release(Rlgl.UnloadVertexBuffer); // GPU skinning's buffers; raylib only frees the ones it made
+        asset.Bones.Release(GpuInterop.Destroy); // GPU skinning's buffers, made on the device
         if (asset.Native.MeshCount != 0) Free(asset.Native);
         asset.Native = default;
     }
 
     /// <summary>
+    /// Puts what raylib's loader uploaded on the device (D-073 S4: raylib imports, the device adopts): every mesh's
+    /// vertex and index buffers and every material texture, so the device owns and frees them. No second upload, no
+    /// readback.
+    /// </summary>
+    private static unsafe void Adopt(RlModel model)
+    {
+        for (var m = 0; m < model.MeshCount; m++)
+            if (model.Meshes[m].VaoId != 0) GpuInterop.AdoptMesh(model.Meshes[m], dynamic: false);
+        var defaultTexture = Rlgl.GetTextureIdDefault();
+        for (var m = 0; m < model.MaterialCount; m++)
+        {
+            var maps = model.Materials[m].Maps;
+            if (maps == null) continue;
+            for (var i = 0; i < Models.MaterialMapCount; i++)
+                if (maps[i].Texture.Id != 0 && maps[i].Texture.Id != defaultTexture) GpuInterop.Adopt(maps[i].Texture);
+        }
+    }
+
+    /// <summary>
     /// raylib's <c>UnloadModel</c> frees meshes and material map arrays but not the textures the loader created, so free
-    /// those first (each once, skipping the shared default texture).
+    /// those first (each once, skipping the shared default texture). Adopted textures and mesh buffers are destroyed on
+    /// the device (after the frame); raylib then deletes only the VAOs and the CPU data.
     /// </summary>
     private static unsafe void Free(RlModel model)
     {
@@ -361,9 +382,13 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
                 var texture = maps[i].Texture;
                 if (texture.Id == 0 || texture.Id == defaultTexture) continue;
                 freed ??= [];
-                if (freed.Add(texture.Id)) Raylib.UnloadTexture(texture);
+                if (!freed.Add(texture.Id)) continue;
+                var handle = GpuInterop.HandleOf(texture.Id);
+                if (!handle.IsNull) GpuInterop.Destroy(handle);
+                else Raylib.UnloadTexture(texture); // never adopted (a load that failed half way)
             }
         }
+        for (var m = 0; m < model.MeshCount; m++) GpuInterop.ForgetBuffers(model.Meshes[m]);
         Raylib.UnloadModel(model);
     }
 

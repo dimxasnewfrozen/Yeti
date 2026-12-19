@@ -16,8 +16,8 @@ namespace Yeti.Client;
 /// <para>
 /// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
 /// <see cref="App.Resources"/>; each rendered frame is bracketed by its <c>BeginFrame</c>/<c>EndFrame</c>, and it is
-/// disposed after the shutdown callbacks, before the window closes. Until the renderers move onto it (S4–S10) it records
-/// nothing in a normal frame.
+/// disposed after the shutdown callbacks, before the window closes. Since S4 the client's GPU resources are created and
+/// uploaded on it (<see cref="GpuInterop"/>); the renderers still draw with raylib until S5–S7.
 /// </para>
 /// </remarks>
 internal sealed class ClientRunner : IAppRunner
@@ -47,10 +47,12 @@ internal sealed class ClientRunner : IAppRunner
         var surface = platform.Window;
         surface.Create(new WindowOptions(_window.Title, _config.Width, _config.Height, _config.Resizable, _config.VSync,
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
-        // M19 S3 (D-073): the GPU device, on the window's context. The renderers don't use it yet (they still draw with
-        // raylib); creating it, and frames in which it isn't used, issue no GL calls that change state.
+        // M19 S3 (D-073): the GPU device, on the window's context. Creating it, and frames in which it isn't used, issue no
+        // GL calls that change state.
         var device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild));
         if (device != null) app.Resources.Insert(device);
+        // S4: GPU resources (textures, targets, meshes, buffers) live on the device; raylib still draws them.
+        if (device != null && platform.HasGpu) GpuInterop.Attach(device);
         else if (platform.HasGpu) app.Log.LogWarning("The {Backend} backend could not create a GPU device; rendering continues on the backend's own path.", platform.Name);
         // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
         // SilentAudio (the null backend) has no device by design, so it isn't warned about.
@@ -107,6 +109,7 @@ internal sealed class ClientRunner : IAppRunner
         {
             app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             _window.Closed();
+            if (device != null) GpuInterop.Detach(device);
             device?.Dispose(); // after the shutdown callbacks (which may still destroy GPU objects), while the context exists
             if (audio) platform.Audio.Shutdown();
             surface.Close();

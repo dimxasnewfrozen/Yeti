@@ -1,7 +1,9 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using Yeti.Assets;
+using Yeti.Backend;
 using Yeti.Terrains;
 using Yeti.Transforms;
 using GlSamplers = Yeti.Backend.Raylib.GlSamplers;
@@ -26,8 +28,6 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     }
 
     private const int UniformFloat = 0, UniformVec2 = 1, UniformVec3 = 2, UniformVec4 = 3, UniformInt = 4, GlFloat = 0x1406;
-    private const int GlTextureMagFilter = 0x2800, GlTextureMinFilter = 0x2801, GlTextureWrapS = 0x2802, GlTextureWrapT = 0x2803;
-    private const int GlLinear = 0x2601, GlClampToEdge = 0x812F;
 
     // Texture units: heights, two splat planes, eight albedo maps (3..10); with at most 4 layers the normal maps take 7..10.
     private const int HeightUnit = 0, Splat0Unit = 1, Splat1Unit = 2, AlbedoUnit = 3, NormalUnit = 7, LastUnit = 10;
@@ -85,7 +85,8 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         public TerrainData Data = null!;
         public int Frame;
-        public uint Height, Splat0, Splat1;
+        public GpuTexture HeightTexture, Splat0Texture, Splat1Texture; // on the device (S4)
+        public uint Height, Splat0, Splat1; // their GL ids, bound by the raylib-era draw below (transitional, S7d)
         public int[] HeightRevisions = [], SplatRevisions = [];
         public int LayersRevision = -1;
         public readonly Texture[] Albedo = new Texture[TerrainData.MaxLayers];
@@ -100,7 +101,8 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     {
         public int ChunkSize;
         public TerrainIndexTable Table = null!;
-        public uint Vao, Vbo, Ebo;
+        public GpuBuffer Vertices, Indices; // the chunk grid's position stream and 16-bit indices, on the device (S4)
+        public uint Vao; // raylib's VAO over them (transitional, S7d)
     }
 
     /// <summary>Uniform locations of one terrain program (lit or depth).</summary>
@@ -242,22 +244,17 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         };
         Array.Fill(gpu.HeightRevisions, -1);
         Array.Fill(gpu.SplatRevisions, -1);
-        fixed (float* h = data.Heights)
-            gpu.Height = Rlgl.LoadTexture(h, data.SamplesX, data.SamplesZ, PixelFormat.UncompressedR32, 1);
-        if (gpu.Height == 0)
-        {
-            _app.Log.LogWarning("A terrain's height texture ({X}x{Z}) could not be created; it isn't drawn.", data.SamplesX, data.SamplesZ);
-            return null;
-        }
-        Parameters(gpu.Height);
+        // Heights (R32F) and the two splat maps (RGBA8), sampled bilinear and clamped.
+        var sampler = SamplerDesc.ClampedLinear;
+        gpu.HeightTexture = GpuInterop.CreateTexture(data.SamplesX, data.SamplesZ, TextureFormat.R32F,
+            MemoryMarshal.AsBytes(data.Heights[..(data.SamplesX * data.SamplesZ)]), sampler, name: "terrain heights");
+        gpu.Height = GpuInterop.GlId(gpu.HeightTexture);
         var plane = data.SplatWidth * data.SplatDepth * 4;
-        fixed (byte* s = data.Splat)
-        {
-            gpu.Splat0 = Rlgl.LoadTexture(s, data.SplatWidth, data.SplatDepth, PixelFormat.UncompressedR8G8B8A8, 1);
-            gpu.Splat1 = Rlgl.LoadTexture(s + plane, data.SplatWidth, data.SplatDepth, PixelFormat.UncompressedR8G8B8A8, 1);
-        }
-        Parameters(gpu.Splat0);
-        Parameters(gpu.Splat1);
+        var splat = data.Splat;
+        gpu.Splat0Texture = GpuInterop.CreateTexture(data.SplatWidth, data.SplatDepth, TextureFormat.Rgba8, splat[..plane], sampler, name: "terrain splat 0");
+        gpu.Splat1Texture = GpuInterop.CreateTexture(data.SplatWidth, data.SplatDepth, TextureFormat.Rgba8, splat.Slice(plane, plane), sampler, name: "terrain splat 1");
+        gpu.Splat0 = GpuInterop.GlId(gpu.Splat0Texture);
+        gpu.Splat1 = GpuInterop.GlId(gpu.Splat1Texture);
         // Everything just went up whole.
         for (var cz = 0; cz < data.ChunksZ; cz++)
             for (var cx = 0; cx < data.ChunksX; cx++)
@@ -266,14 +263,6 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 gpu.SplatRevisions[cz * data.ChunksX + cx] = data.GetChunkSplatRevision(cx, cz);
             }
         return gpu;
-    }
-
-    private static void Parameters(uint texture)
-    {
-        Rlgl.TextureParameters(texture, GlTextureMagFilter, GlLinear);
-        Rlgl.TextureParameters(texture, GlTextureMinFilter, GlLinear);
-        Rlgl.TextureParameters(texture, GlTextureWrapS, GlClampToEdge);
-        Rlgl.TextureParameters(texture, GlTextureWrapT, GlClampToEdge);
     }
 
     /// <summary>Re-uploads the texels of chunks whose heights or splat changed, and (re)loads layer textures.</summary>
@@ -338,8 +327,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         var heights = data.Heights;
         for (var row = 0; row < h; row++)
             heights.Slice((z + row) * data.SamplesX + x, w).CopyTo(_heightScratch.AsSpan(row * w, w));
-        fixed (float* p = _heightScratch)
-            Rlgl.UpdateTexture(gpu.Height, x, z, w, h, PixelFormat.UncompressedR32, p);
+        GpuInterop.Upload(gpu.HeightTexture, new TextureRegion(x, z, w, h), MemoryMarshal.AsBytes(_heightScratch.AsSpan(0, w * h)));
     }
 
     private void UploadSplat(TerrainGpu gpu, int cx, int cz)
@@ -360,8 +348,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         {
             for (var row = 0; row < h; row++)
                 splat.Slice(p * plane + ((z0 + row) * data.SplatWidth + x0) * 4, w * 4).CopyTo(_splatScratch.AsSpan(row * w * 4, w * 4));
-            fixed (byte* s = _splatScratch)
-                Rlgl.UpdateTexture(p == 0 ? gpu.Splat0 : gpu.Splat1, x0, z0, w, h, PixelFormat.UncompressedR8G8B8A8, s);
+            GpuInterop.Upload(p == 0 ? gpu.Splat0Texture : gpu.Splat1Texture, new TextureRegion(x0, z0, w, h), _splatScratch.AsSpan(0, w * h * 4));
         }
     }
 
@@ -378,12 +365,18 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 vertices[v] = x;
                 vertices[v + 2] = z;
             }
+        // One position stream and a 16-bit index buffer on the device; raylib's VAO points at them until the terrain
+        // draws through the device (S7d).
+        var device = GpuInterop.Device;
+        mesh.Vertices = device.CreateBuffer(new BufferDesc(vertices.Length * sizeof(float), BufferUsage.Vertex, Name: "terrain chunk"), MemoryMarshal.AsBytes(vertices.AsSpan()));
+        mesh.Indices = device.CreateBuffer(new BufferDesc(mesh.Table.Indices.Length * sizeof(ushort), BufferUsage.Index, Name: "terrain chunk indices"),
+            MemoryMarshal.AsBytes(mesh.Table.Indices.AsSpan()));
         mesh.Vao = Rlgl.LoadVertexArray();
         Rlgl.EnableVertexArray(mesh.Vao);
-        fixed (float* p = vertices) mesh.Vbo = Rlgl.LoadVertexBuffer(p, vertices.Length * sizeof(float), false);
+        Rlgl.EnableVertexBuffer(GpuInterop.GlId(mesh.Vertices));
         Rlgl.SetVertexAttribute(0, 3, GlFloat, false, 0, 0); // vertexPosition
         Rlgl.EnableVertexAttribute(0);
-        fixed (ushort* i = mesh.Table.Indices) mesh.Ebo = Rlgl.LoadVertexBufferElement(i, mesh.Table.Indices.Length * sizeof(ushort), false);
+        Rlgl.EnableVertexBufferElement(GpuInterop.GlId(mesh.Indices));
         Rlgl.DisableVertexArray();
         _meshes.Add(mesh);
         return mesh;
@@ -591,12 +584,12 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         if (!_prepared.TryGetValue(texture.Id, out var done) || done != revision)
         {
             _prepared[texture.Id] = revision;
-            var t = native;
-            Raylib.GenTextureMipmaps(ref t);
+            native = _textures.EnsureMipmaps(texture.Id); // a device texture's mip count is fixed: this may replace it
             if (!GlSamplers.Available)
             {
-                Raylib.SetTextureFilter(t, Raylib_cs.TextureFilter.Trilinear);
-                Raylib.SetTextureWrap(t, TextureWrap.Repeat);
+                var handle = _textures.Handle(texture.Id);
+                if (!handle.IsNull)
+                    GpuInterop.Device.SetTextureSampler(handle, SamplerDesc.TiledTrilinear);
             }
         }
         return native.Id;
@@ -614,9 +607,9 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     private void Free(int index)
     {
         var gpu = _terrains[index];
-        if (gpu.Height != 0) Rlgl.UnloadTexture(gpu.Height);
-        if (gpu.Splat0 != 0) Rlgl.UnloadTexture(gpu.Splat0);
-        if (gpu.Splat1 != 0) Rlgl.UnloadTexture(gpu.Splat1);
+        GpuInterop.Destroy(gpu.HeightTexture);
+        GpuInterop.Destroy(gpu.Splat0Texture);
+        GpuInterop.Destroy(gpu.Splat1Texture);
         for (var i = 0; i < TerrainData.MaxLayers; i++)
         {
             if (gpu.Albedo[i].IsValid) Release(gpu.Albedo[i]);
@@ -635,8 +628,8 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         foreach (var m in _meshes)
         {
             Rlgl.UnloadVertexArray(m.Vao);
-            Rlgl.UnloadVertexBuffer(m.Vbo);
-            Rlgl.UnloadVertexBuffer(m.Ebo);
+            GpuInterop.Destroy(m.Vertices);
+            GpuInterop.Destroy(m.Indices);
         }
         _meshes.Clear();
         if (_builtIn.Id != 0 && _builtIn.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(_builtIn);

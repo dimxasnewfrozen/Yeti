@@ -38,7 +38,8 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     private Textures _textures = null!;
 
     // The depth copy: a depth-only framebuffer the size of the surface being drawn into.
-    private uint _copyFbo, _copyDepth, _copyColor;
+    private RenderTexture2D _copy; // the depth copy's target, on the device (S4)
+    private uint _copyFbo, _copyDepth;
     private int _copyWidth, _copyHeight;
 
     public bool Ready => _ok && decals.Enabled;
@@ -67,7 +68,7 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         _locTexel = Raylib.GetShaderLocation(_shader, "depthTexel");
         SetInt(Raylib.GetShaderLocation(_shader, "normalMap"), 1);
         SetInt(Raylib.GetShaderLocation(_shader, "depthCopy"), 2);
-        _cube = Raylib.GenMeshCube(1f, 1f, 1f);
+        _cube = Meshes.Generated(Raylib.GenMeshCube(1f, 1f, 1f));
         _material = Raylib.LoadMaterialDefault();
         _material.Shader = _shader;
     }
@@ -76,7 +77,7 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     {
         FreeCopy();
         if (!_ok) return;
-        Raylib.UnloadMesh(_cube);
+        GpuInterop.UnloadMesh(_cube);
         Raylib.MemFree(_material.Maps);
         Raylib.UnloadShader(_shader);
         _material = default;
@@ -214,28 +215,21 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         height = Math.Max(height, _copyHeight);
         FreeCopy();
         if (width <= 0 || height <= 0) return false;
-        _copyFbo = Rlgl.LoadFramebuffer();
-        if (_copyFbo == 0) return false;
-        const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100;
-        _copyDepth = Rlgl.LoadTextureDepth(width, height, false);
-        Rlgl.FramebufferAttach(_copyFbo, _copyDepth, depthAttachment, texture2D, 0);
-        if (!Rlgl.FramebufferComplete(_copyFbo))
-        {
-            _copyColor = Rlgl.LoadTexture(null, width, height, PixelFormat.UncompressedR8G8B8A8, 1);
-            Rlgl.FramebufferAttach(_copyFbo, _copyColor, colorChannel0, texture2D, 0);
-        }
+        // A depth-only target on the device (24-bit, the scene buffers' depth format, so the blit below may copy it).
+        _copy = GpuInterop.CreateRenderTexture(width, height, Yeti.Backend.TextureFormat.None, Yeti.Backend.TextureFormat.Depth24, default, name: "decal depth copy");
+        if (_copy.Id == 0) return false;
+        _copyFbo = _copy.Id;
+        _copyDepth = _copy.Depth.Id;
         (_copyWidth, _copyHeight) = (width, height);
-        if (_copyDepth != 0 && Rlgl.FramebufferComplete(_copyFbo)) return true;
-        FreeCopy();
-        return false;
+        return true;
     }
 
     private void FreeCopy()
     {
         if (_copyFbo == 0) return;
-        if (_copyColor != 0) Rlgl.UnloadTexture(_copyColor);
-        Rlgl.UnloadFramebuffer(_copyFbo); // also deletes the attached depth texture
-        _copyFbo = _copyDepth = _copyColor = 0;
+        GpuInterop.DestroyRenderTexture(_copy); // the depth texture and, after the frame, its framebuffer
+        _copy = default;
+        _copyFbo = _copyDepth = 0;
         _copyWidth = _copyHeight = 0;
     }
 }

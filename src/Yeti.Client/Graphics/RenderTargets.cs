@@ -1,7 +1,7 @@
 using System.Numerics;
 using Raylib_cs;
+using Yeti.Backend;
 using RlRenderTexture = Raylib_cs.RenderTexture2D;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -128,7 +128,7 @@ public sealed class RenderTargets
 
     // The GPU side, replaceable so the bookkeeping can be tested without a window.
     internal Func<int, int, TextureFilter, RlRenderTexture> AllocateNative = Allocate;
-    internal Action<RlRenderTexture> FreeNative = Raylib.UnloadRenderTexture;
+    internal Action<RlRenderTexture> FreeNative = static native => GpuInterop.DestroyRenderTexture(native);
     internal Func<bool> IsWindowOpen;
 
     /// <summary>The number of live targets.</summary>
@@ -309,10 +309,10 @@ public sealed class RenderTargets
 
     private static RlRenderTexture Allocate(int width, int height, TextureFilter filter)
     {
-        var native = Raylib.LoadRenderTexture(width, height);
+        // raylib's LoadRenderTexture (RGBA8 colour, depth) on the device, filtered as asked and clamped.
+        var sampler = GpuInterop.WithFilter(new SamplerDesc(WrapU: WrapMode.Clamp, WrapV: WrapMode.Clamp), filter, 1);
+        var native = GpuInterop.CreateRenderTexture(width, height, TextureFormat.Rgba8, TextureFormat.Depth24, sampler, name: "render target");
         if (native.Id == 0 || native.Texture.Id == 0) throw new InvalidOperationException($"Could not create a {width}x{height} render target.");
-        Textures.ApplyFilter(native.Texture, filter);
-        Raylib.SetTextureWrap(native.Texture, TextureWrap.Clamp);
         // Start transparent black rather than whatever the driver hands out.
         Raylib.BeginTextureMode(native);
         Raylib.ClearBackground(new Raylib_cs.Color(0, 0, 0, 0));
@@ -492,43 +492,16 @@ internal readonly struct RenderSurface
     /// Creates an off-screen framebuffer: half-float color when <paramref name="hdr"/> and supported (else 8-bit), optional
     /// depth: a renderbuffer, or with <paramref name="depthTexture"/> a texture that shaders can sample (SSAO, decals).
     /// </summary>
-    public static unsafe RlRenderTexture CreateBuffer(int width, int height, bool hdr, bool depth, bool depthTexture = false)
+    /// <remarks>
+    /// On the device (M19 S4): the depth buffer is always a depth texture (24-bit, what raylib's renderbuffer got), and
+    /// <paramref name="depthTexture"/> only says that shaders will sample it. Free it with
+    /// <see cref="GpuInterop.DestroyRenderTexture"/>.
+    /// </remarks>
+    public static RlRenderTexture CreateBuffer(int width, int height, bool hdr, bool depth, bool depthTexture = false)
     {
-        var fbo = Rlgl.LoadFramebuffer();
-        if (fbo == 0) return default;
-        var format = PixelFormat.UncompressedR8G8B8A8;
-        uint color = 0;
-        if (hdr)
-        {
-            format = PixelFormat.UncompressedR16G16B16A16;
-            color = Rlgl.LoadTexture(null, width, height, format, 1);
-        }
-        if (color == 0)
-        {
-            format = PixelFormat.UncompressedR8G8B8A8;
-            color = Rlgl.LoadTexture(null, width, height, format, 1);
-        }
-        const int colorChannel0 = 0, depthAttachment = 100, texture2D = 100, renderBuffer = 200;
-        Rlgl.FramebufferAttach(fbo, color, colorChannel0, texture2D, 0);
-        uint depthId = 0;
-        if (depth)
-        {
-            depthId = Rlgl.LoadTextureDepth(width, height, !depthTexture);
-            Rlgl.FramebufferAttach(fbo, depthId, depthAttachment, depthTexture ? texture2D : renderBuffer, 0);
-        }
-        var target = new RlRenderTexture
-        {
-            Id = fbo,
-            Texture = new RlTexture { Id = color, Width = width, Height = height, Mipmaps = 1, Format = format },
-            Depth = new RlTexture { Id = depthId, Width = width, Height = height, Mipmaps = 1, Format = (PixelFormat)19 },
-        };
-        if (color == 0 || !Rlgl.FramebufferComplete(fbo))
-        {
-            Raylib.UnloadRenderTexture(target);
-            return default;
-        }
-        Raylib.SetTextureFilter(target.Texture, Raylib_cs.TextureFilter.Bilinear);
-        Raylib.SetTextureWrap(target.Texture, TextureWrap.Clamp);
-        return target;
+        _ = depthTexture;
+        var sampler = new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp); // bilinear, clamped
+        return GpuInterop.CreateRenderTexture(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
+            depth ? TextureFormat.Depth24 : TextureFormat.None, sampler, name: hdr ? "post buffer (HDR)" : "post buffer");
     }
 }

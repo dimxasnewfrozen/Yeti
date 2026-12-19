@@ -214,9 +214,9 @@ internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
         }
         var native = k.Shape switch
         {
-            MeshShape.Cube => Raylib.GenMeshCube(k.A, k.A, k.A),
-            MeshShape.Sphere => Raylib.GenMeshSphere(k.A, k.I, k.J),
-            MeshShape.Plane => Raylib.GenMeshPlane(k.A, k.B, k.I, k.J),
+            MeshShape.Cube => Meshes.Generated(Raylib.GenMeshCube(k.A, k.A, k.A)),
+            MeshShape.Sphere => Meshes.Generated(Raylib.GenMeshSphere(k.A, k.I, k.J)),
+            MeshShape.Plane => Meshes.Generated(Raylib.GenMeshPlane(k.A, k.B, k.I, k.J)),
             MeshShape.Cylinder => Meshes.CenteredCylinder(k.A, k.B, k.I),
             _ => Meshes.BuildCapsule(k.A, k.B, k.I, k.J),
         };
@@ -237,12 +237,12 @@ internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
             else
             {
                 _shared.Remove(asset.Key);
-                Raylib.UnloadMesh(asset.Native);
+                GpuInterop.UnloadMesh(asset.Native);
             }
         }
         else
         {
-            Raylib.UnloadMesh(asset.Native);
+            GpuInterop.UnloadMesh(asset.Native);
         }
         asset.Native = default;
     }
@@ -379,7 +379,7 @@ public sealed class Meshes
         }
         var index = -mesh.Id;
         if (index <= 0 || index >= _created.Count || _created[index].VaoId == 0) return;
-        Raylib.UnloadMesh(_created[index]);
+        GpuInterop.UnloadMesh(_created[index]);
         _created[index] = default;
         _createdCount--;
     }
@@ -408,7 +408,7 @@ public sealed class Meshes
         _assets.UnloadAll<MeshAsset>();
         _cache.Clear();
         for (var i = 1; i < _created.Count; i++)
-            if (_created[i].VaoId != 0) Raylib.UnloadMesh(_created[i]);
+            if (_created[i].VaoId != 0) GpuInterop.UnloadMesh(_created[i]);
         _created.Clear();
         _created.Add(default);
         _createdBounds.Clear();
@@ -442,11 +442,18 @@ public sealed class Meshes
     /// <summary>raylib's cylinder spans y = 0..height; shift it down so it's centered like the other primitives.</summary>
     internal static unsafe RlMesh CenteredCylinder(float radius, float height, int slices)
     {
-        var mesh = Raylib.GenMeshCylinder(radius, height, slices);
+        var mesh = Generated(Raylib.GenMeshCylinder(radius, height, slices));
         if (mesh.VaoId == 0 || mesh.Vertices == null) return mesh;
         var half = height * 0.5f;
         for (var i = 0; i < mesh.VertexCount; i++) mesh.Vertices[i * 3 + 1] -= half;
-        Raylib.UpdateMeshBuffer(mesh, 0, mesh.Vertices, mesh.VertexCount * 3 * sizeof(float), 0);
+        GpuInterop.UpdateStream(mesh, 0, new ReadOnlySpan<byte>(mesh.Vertices, mesh.VertexCount * 3 * sizeof(float)));
+        return mesh;
+    }
+
+    /// <summary>A mesh from one of raylib's generators (which upload it themselves), put on the device (<see cref="GpuInterop.AdoptMesh"/>).</summary>
+    internal static RlMesh Generated(RlMesh mesh)
+    {
+        if (mesh.VaoId != 0) GpuInterop.AdoptMesh(mesh, dynamic: false);
         return mesh;
     }
 
@@ -505,8 +512,9 @@ public sealed class Meshes
     }
 
     /// <summary>
-    /// Copies the data into raylib-allocated buffers (raylib frees them in <c>UnloadMesh</c>) and uploads it. raylib
-    /// indices are 16-bit, so larger meshes are expanded to unindexed triangles.
+    /// Copies the data into raylib-allocated CPU arrays (raylib frees them in <c>UnloadMesh</c>; picking and bounds read
+    /// them) and uploads it into device buffers. raylib's <c>DrawMesh</c> reads 16-bit indices only, so larger meshes are
+    /// expanded to unindexed triangles until the device draws meshes itself (S7a, 32-bit indices).
     /// </summary>
     private static unsafe RlMesh Upload(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<int> indices)
     {
@@ -542,7 +550,7 @@ public sealed class Meshes
                 outUvs[i] = uvs.Length != 0 ? uvs[src] : default;
             }
         }
-        Raylib.UploadMesh(ref mesh, false);
+        GpuInterop.UploadMesh(ref mesh, dynamic: false); // device buffers, one stream per attribute, and raylib's VAO over them
         return mesh;
     }
 }

@@ -1,6 +1,7 @@
 using System.Numerics;
 using Raylib_cs;
 using Yeti.Assets;
+using Yeti.Backend;
 using RlFont = Raylib_cs.Font;
 
 namespace Yeti.Graphics;
@@ -73,6 +74,7 @@ internal sealed unsafe class FontAsset
     public Rectangle* Recs;
     public int GlyphCount;
     public Image Atlas;
+    public GpuTexture Texture;
     public RlFont Native;
 }
 
@@ -125,18 +127,54 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
             Unload(asset);
             throw new InvalidDataException($"Could not build the glyph atlas for '{full}' ({count} glyphs at {key.Size} px).");
         }
+        // raylib's atlas is grey+alpha (R = 255, G = coverage), uploaded as RG8 with a swizzle that samples (1, 1, 1, G).
+        // The device has no swizzles (SDL3), so it becomes RGBA8 (255, 255, 255, coverage) here: the same texels.
+        asset.Atlas = ExpandGrayAlpha(asset.Atlas);
         return asset;
+    }
+
+    /// <summary>
+    /// A grey+alpha image as RGBA8 with exactly the texels raylib's RG8 swizzle (R, R, R, G) samples, byte for byte
+    /// (raylib's <c>ImageFormat</c> converts through floats and may round). Frees <paramref name="image"/>; other formats
+    /// are returned as they are.
+    /// </summary>
+    internal static Image ExpandGrayAlpha(Image image)
+    {
+        if (image.Format != PixelFormat.UncompressedGrayAlpha) return image;
+        var count = image.Width * image.Height;
+        var rgba = (byte*)Raylib.MemAlloc((uint)(count * 4));
+        ExpandGrayAlpha(new ReadOnlySpan<byte>(image.Data, count * 2), new Span<byte>(rgba, count * 4));
+        Raylib.UnloadImage(image);
+        return new Image { Data = rgba, Width = image.Width, Height = image.Height, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
+    }
+
+    /// <summary>Grey+alpha pairs to RGBA (grey, grey, grey, alpha).</summary>
+    internal static void ExpandGrayAlpha(ReadOnlySpan<byte> grayAlpha, Span<byte> rgba)
+    {
+        for (int i = 0, o = 0; i + 1 < grayAlpha.Length; i += 2, o += 4)
+        {
+            var g = grayAlpha[i];
+            rgba[o] = g;
+            rgba[o + 1] = g;
+            rgba[o + 2] = g;
+            rgba[o + 3] = grayAlpha[i + 1];
+        }
     }
 
     public bool FinishOnMainThread(FontAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Fonts need the window: load them in app.OnStartup or in a system, not while building the app.");
-        var texture = Raylib.LoadTextureFromImage(asset.Atlas);
-        Raylib.UnloadImage(asset.Atlas);
-        asset.Atlas = default;
-        if (texture.Id == 0) throw new InvalidDataException($"Could not upload the font atlas for '{context.Path}'.");
-        Textures.ApplyFilter(texture, asset.Filter);
+        try
+        {
+            asset.Texture = GpuInterop.CreateTexture(asset.Atlas, TextureFormat.Rgba8, GpuInterop.WithFilter(new SamplerDesc(), asset.Filter, 1), context.Path);
+        }
+        finally
+        {
+            Raylib.UnloadImage(asset.Atlas);
+            asset.Atlas = default;
+        }
+        var texture = GpuInterop.AsRaylib(asset.Texture);
         asset.Native = new RlFont
         {
             BaseSize = asset.BaseSize,
@@ -151,16 +189,13 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
 
     public void Unload(FontAsset asset)
     {
-        if (asset.Native.Texture.Id != 0)
-        {
-            Raylib.UnloadFont(asset.Native); // frees the texture, glyph images, glyphs and recs
-        }
-        else
-        {
-            if (asset.Atlas.Data != null) Raylib.UnloadImage(asset.Atlas);
-            if (asset.Glyphs != null) Raylib.UnloadFontData(asset.Glyphs, asset.GlyphCount);
-            if (asset.Recs != null) Raylib.MemFree(asset.Recs);
-        }
+        // What raylib's UnloadFont frees (glyph images, glyphs, recs), with the atlas texture on the device (destroyed
+        // after the frame, so text queued with it this frame still draws).
+        GpuInterop.Destroy(asset.Texture);
+        if (asset.Atlas.Data != null) Raylib.UnloadImage(asset.Atlas);
+        if (asset.Glyphs != null) Raylib.UnloadFontData(asset.Glyphs, asset.GlyphCount);
+        if (asset.Recs != null) Raylib.MemFree(asset.Recs);
+        asset.Texture = default;
         asset.Native = default;
         asset.Atlas = default;
         asset.Glyphs = null;

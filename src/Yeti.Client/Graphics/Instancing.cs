@@ -189,7 +189,8 @@ internal sealed unsafe class InstancedDrawer
     /// <summary>The material maps an instanced draw binds: the albedo texture (0) and the <see cref="MaterialUniforms"/> textures (1..4).</summary>
     private const int Maps = 1 + MaterialUniforms.Capacity;
 
-    private uint _vbo;
+    private Yeti.Backend.GpuBuffer _buffer; // the instance stream, on the device (S4)
+    private uint _vbo; // its GL id, which the raylib-era draw below binds (transitional, S7a)
     private int _capacity, _cursor;
 
     /// <summary>
@@ -294,21 +295,22 @@ internal sealed unsafe class InstancedDrawer
         var n = instances.Length;
         if (n > _capacity)
         {
-            if (_vbo != 0) Rlgl.UnloadVertexBuffer(_vbo);
+            GpuInterop.Destroy(_buffer);
             _capacity = Math.Max(n, Math.Max(4096, _capacity * 2));
-            _vbo = Rlgl.LoadVertexBuffer(null, _capacity * Stride, true);
+            _buffer = GpuInterop.Device.CreateBuffer(new Yeti.Backend.BufferDesc(_capacity * Stride, Yeti.Backend.BufferUsage.Vertex, Dynamic: true, Name: "instances"));
+            _vbo = GpuInterop.GlId(_buffer);
             _cursor = 0;
         }
         if (_cursor + n > _capacity) _cursor = 0; // rewind; the driver keeps earlier draws' data until they are done
         offset = _cursor * Stride;
-        fixed (InstanceData* data = instances)
-            Rlgl.UpdateVertexBuffer(_vbo, data, n * Stride, offset);
+        GpuInterop.Upload(_buffer, offset, System.Runtime.InteropServices.MemoryMarshal.AsBytes(instances));
         _cursor += n;
     }
 
     public void Unload()
     {
-        if (_vbo != 0) Rlgl.UnloadVertexBuffer(_vbo);
+        GpuInterop.Destroy(_buffer);
+        _buffer = default;
         _vbo = 0;
         _capacity = _cursor = 0;
     }

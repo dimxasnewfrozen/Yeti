@@ -320,6 +320,7 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
     private RlShader _down, _up, _final, _ssao, _ssaoBlur;
     private bool _ssaoOk;
     private RlTexture _noise;
+    private Yeti.Backend.GpuTexture _noiseTexture;
     private readonly Vector3[] _kernel = new Vector3[SsaoKernel.MaxSamples];
     private int _locAoTex, _locAoEnabled, _locSsaoNoise, _locSsaoKernel, _locSsaoCount, _locSsaoProjection, _locSsaoInvProjection,
         _locSsaoViewRect, _locSsaoTexel, _locSsaoNoiseScale, _locSsaoRadius, _locSsaoBias, _locSsaoIntensity, _locBlurDepth,
@@ -406,13 +407,10 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
             pixels[i * 4 + 1] = (byte)Math.Clamp((rotations[i].Y * 0.5f + 0.5f) * 255f + 0.5f, 0f, 255f);
             pixels[i * 4 + 3] = 255;
         }
-        fixed (byte* data = pixels)
-        {
-            var id = Rlgl.LoadTexture(data, SsaoKernel.NoiseSize, SsaoKernel.NoiseSize, PixelFormat.UncompressedR8G8B8A8, 1);
-            _noise = new RlTexture { Id = id, Width = SsaoKernel.NoiseSize, Height = SsaoKernel.NoiseSize, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
-        }
-        Raylib.SetTextureFilter(_noise, Raylib_cs.TextureFilter.Point);
-        Raylib.SetTextureWrap(_noise, TextureWrap.Repeat);
+        // Point-sampled and repeating, on the device.
+        _noiseTexture = GpuInterop.CreateTexture(SsaoKernel.NoiseSize, SsaoKernel.NoiseSize, Yeti.Backend.TextureFormat.Rgba8, pixels,
+            new Yeti.Backend.SamplerDesc(Yeti.Backend.Filter.Nearest, Yeti.Backend.Filter.Nearest), name: "ssao noise");
+        _noise = GpuInterop.AsRaylib(_noiseTexture);
     }
 
     public void Unload()
@@ -428,7 +426,9 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
         {
             Raylib.UnloadShader(_ssao);
             Raylib.UnloadShader(_ssaoBlur);
-            Raylib.UnloadTexture(_noise);
+            GpuInterop.Destroy(_noiseTexture);
+            _noiseTexture = default;
+            _noise = default;
             _ssaoOk = false;
         }
         _loaded = false;
@@ -676,8 +676,8 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
 
     private static void FreeAo(Buffers b)
     {
-        if (b.AoA.Id != 0) Raylib.UnloadRenderTexture(b.AoA);
-        if (b.AoB.Id != 0) Raylib.UnloadRenderTexture(b.AoB);
+        if (b.AoA.Id != 0) GpuInterop.DestroyRenderTexture(b.AoA);
+        if (b.AoB.Id != 0) GpuInterop.DestroyRenderTexture(b.AoB);
         b.AoA = b.AoB = default;
     }
 
@@ -798,10 +798,10 @@ internal sealed unsafe class PostProcessor(Shaders shaders, Textures textures, T
 
     private static void Free(Buffers b)
     {
-        if (b.Scene.Id != 0) Raylib.UnloadRenderTexture(b.Scene);
-        if (b.Ping.Id != 0) Raylib.UnloadRenderTexture(b.Ping);
-        if (b.Pong.Id != 0) Raylib.UnloadRenderTexture(b.Pong);
-        for (var i = 0; i < b.MipCount; i++) Raylib.UnloadRenderTexture(b.Mips[i]);
+        if (b.Scene.Id != 0) GpuInterop.DestroyRenderTexture(b.Scene);
+        if (b.Ping.Id != 0) GpuInterop.DestroyRenderTexture(b.Ping);
+        if (b.Pong.Id != 0) GpuInterop.DestroyRenderTexture(b.Pong);
+        for (var i = 0; i < b.MipCount; i++) GpuInterop.DestroyRenderTexture(b.Mips[i]);
         b.MipCount = 0;
         FreeAo(b);
     }

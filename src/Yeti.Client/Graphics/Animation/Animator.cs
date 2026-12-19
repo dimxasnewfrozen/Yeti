@@ -165,7 +165,9 @@ internal sealed unsafe class SkinInstance
                 mesh.AnimNormals = normals;
                 mesh.VaoId = 0;
                 mesh.VboId = null;
-                Raylib.UploadMesh(&mesh, true); // dynamic: positions and normals are rewritten every animated frame
+                // Dynamic: positions and normals are rewritten every animated frame (by raylib's UpdateModelAnimation until
+                // S7c). The device owns the buffers; their data is the source mesh's, so the device uploads it.
+                GpuInterop.UploadMesh(ref mesh, dynamic: true);
                 Owned[i] = true;
             }
             Model.Meshes[i] = mesh;
@@ -259,7 +261,7 @@ internal sealed unsafe class SkinInstance
                 owned.VboId = mesh.VboId;
                 owned.AnimVertices = mesh.AnimVertices;
                 owned.AnimNormals = mesh.AnimNormals;
-                Raylib.UnloadMesh(owned);
+                GpuInterop.UnloadMesh(owned); // the device's buffers (after the frame), then the VAO and the owned arrays
             }
             Raylib.MemFree(Model.Meshes);
             Raylib.MemFree(Model.CurrentPose);

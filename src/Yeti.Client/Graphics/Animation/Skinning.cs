@@ -218,7 +218,7 @@ internal static class BoneTextureLayout
 /// </summary>
 internal sealed class BoneBuffers
 {
-    private readonly List<uint> _buffers = [];
+    private readonly List<Yeti.Backend.GpuBuffer> _buffers = [];
 
     /// <summary>Per mesh of the model: whether it has bone attributes (meshes without them draw with the static shaders).</summary>
     public bool[] Skinned { get; private set; } = [];
@@ -240,8 +240,8 @@ internal sealed class BoneBuffers
         Uploaded = true;
     }
 
-    /// <summary>Records mesh <paramref name="mesh"/>'s two new buffers.</summary>
-    public void Add(int mesh, uint indices, uint weights)
+    /// <summary>Records mesh <paramref name="mesh"/>'s two new device buffers.</summary>
+    public void Add(int mesh, Yeti.Backend.GpuBuffer indices, Yeti.Backend.GpuBuffer weights)
     {
         _buffers.Add(indices);
         _buffers.Add(weights);
@@ -250,12 +250,12 @@ internal sealed class BoneBuffers
     }
 
     /// <summary>Deletes every buffer through <paramref name="delete"/> once, and forgets them. Returns how many.</summary>
-    public int Release(Action<uint> delete)
+    public int Release(Action<Yeti.Backend.GpuBuffer> delete)
     {
         var n = 0;
         foreach (var id in _buffers)
         {
-            if (id == 0) continue;
+            if (id.IsNull) continue;
             delete(id);
             n++;
         }
