@@ -169,23 +169,38 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             for (var level = 0; level < levels; level++)
                 GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, Math.Max(1, desc.Width >> level), Math.Max(1, desc.Height >> level), 0, format, type, null);
             // The texture's own sampling state (used with a default sampler) is raylib's default: nearest, repeat.
-            var depth = desc.Format.IsDepth();
-            GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMinFilter, levels > 1 ? GlApi.NearestMipmapNearest : GlApi.Nearest);
-            GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMagFilter, GlApi.Nearest);
-            GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureWrapS, depth ? GlApi.ClampToEdge : GlApi.Repeat);
-            GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureWrapT, depth ? GlApi.ClampToEdge : GlApi.Repeat);
+            ApplySampler(DefaultSampler(desc));
             GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMaxLevel, levels - 1);
         }
-        return AdoptTexture(id, desc, owned: true);
+        return AdoptTexture(id, desc, owned: true, DefaultSampler(desc));
+    }
+
+    /// <summary>The sampling a new texture starts with: raylib's default (nearest, repeat; nearest mip with mipmaps), depth clamped.</summary>
+    internal static SamplerDesc DefaultSampler(in TextureDesc desc)
+    {
+        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
+        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
+    }
+
+    /// <summary>Sets the bound 2D texture's own sampling parameters.</summary>
+    private static void ApplySampler(in SamplerDesc sampler)
+    {
+        GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMinFilter, GlSamplers.MinFilter(sampler));
+        GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMagFilter, sampler.MagFilter == Filter.Nearest ? GlApi.Nearest : GlApi.Linear);
+        GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureWrapS, GlSamplers.Wrap(sampler.WrapU));
+        GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureWrapT, GlSamplers.Wrap(sampler.WrapV));
+        GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureCompareMode, sampler.Compare == CompareOp.Always ? 0 : GlApi.CompareRefToTexture);
+        if (sampler.Compare != CompareOp.Always) GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureCompareFunc, Compare(sampler.Compare));
     }
 
     /// <summary>
     /// Wraps an existing GL texture in a device handle (raylib's model textures, its default texture). An
-    /// <paramref name="owned"/> texture is deleted when the handle is destroyed.
+    /// <paramref name="owned"/> texture is deleted when the handle is destroyed. <paramref name="sampler"/> records the
+    /// sampling the texture already has (no GL call); null means <see cref="DefaultSampler"/>.
     /// </summary>
-    public GpuTexture AdoptTexture(uint id, in TextureDesc desc, bool owned)
+    public GpuTexture AdoptTexture(uint id, in TextureDesc desc, bool owned, SamplerDesc? sampler = null)
     {
-        var handle = _textures.Add(new GlTexture(id, desc, owned, 0));
+        var handle = _textures.Add(new GlTexture(id, desc, owned, 0) { Sampler = sampler ?? DefaultSampler(desc) });
         _textures.Get(handle).Handle = handle;
         return new GpuTexture(handle);
     }
@@ -262,6 +277,36 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     /// <inheritdoc />
     public ShaderReflection Reflect(GpuShader shader) => _shaders.Get(shader.Value).Reflection;
+
+    /// <inheritdoc />
+    public ICommandList? FrameCommands => _inFrame ? this : null;
+
+    /// <inheritdoc />
+    public void SetTextureSampler(GpuTexture texture, in SamplerDesc sampler)
+    {
+        ref var t = ref _textures.Get(texture.Value);
+        if (t.Sampler == sampler) return;
+        t.Sampler = sampler;
+        if (t.Desc.SampleCount > 1) return; // multisampled textures aren't sampled with filters
+        using var scope = new BindingScope();
+        GlApi.BindTexture(GlApi.Texture2D, t.Id);
+        ApplySampler(sampler);
+    }
+
+    /// <inheritdoc />
+    public SamplerDesc TextureSampler(GpuTexture texture) => _textures.Get(texture.Value).Sampler;
+
+    /// <inheritdoc />
+    public void UploadBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data) => WriteBuffer(buffer, offset, data);
+
+    /// <inheritdoc />
+    public void UploadTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels) => WriteTexture(texture, region, pixels);
+
+    /// <inheritdoc />
+    public void UploadMipmaps(GpuTexture texture) => BuildMipmaps(texture);
+
+    /// <inheritdoc />
+    public void UploadCopy(in TextureCopy copy) => Copy(copy);
 
     /// <inheritdoc />
     public void Destroy(GpuBuffer buffer) => _buffers.Destroy(buffer.Value, Frame);
@@ -400,19 +445,33 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     // ------------------------------------------------------------------ ICommandList: uploads
 
     /// <inheritdoc />
-    public void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
+    public void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data) => WriteBuffer(buffer, offset, data);
+
+    /// <inheritdoc />
+    public void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels) => WriteTexture(texture, region, pixels);
+
+    /// <inheritdoc />
+    public void GenerateMipmaps(GpuTexture texture) => BuildMipmaps(texture);
+
+    /// <inheritdoc />
+    public void CopyTexture(in TextureCopy copy) => Copy(copy);
+
+    // Writes and copies are transparent: they restore every binding they change, so they neither take the context from
+    // raylib (no batch flush, no state snapshot) nor disturb the device's own state cache. They run the same way inside
+    // and outside a frame: the GL backend has no copy queue.
+
+    private void WriteBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
     {
-        Activate();
         ref var b = ref _buffers.Get(buffer.Value);
         if (offset < 0 || offset + data.Length > b.Desc.Size) throw new ArgumentOutOfRangeException(nameof(offset), "The write runs past the buffer.");
+        if (data.IsEmpty) return;
+        using var scope = new BindingScope();
         GlApi.BindBuffer(GlApi.ArrayBuffer, b.GlId);
         fixed (byte* p = data) GlApi.BufferSubData(GlApi.ArrayBuffer, offset, data.Length, p);
     }
 
-    /// <inheritdoc />
-    public void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
+    private void WriteTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
-        Activate();
         ref var t = ref _textures.Get(texture.Value);
         var (_, format, type) = Formats(t.Desc.Format);
         if (pixels.Length < region.Width * region.Height * t.Desc.Format.BytesPerPixel())
@@ -424,29 +483,43 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.TexSubImage2D(GlApi.Texture2D, region.MipLevel, region.X, region.Y, region.Width, region.Height, format, type, p);
     }
 
-    /// <inheritdoc />
-    public void GenerateMipmaps(GpuTexture texture)
+    private void BuildMipmaps(GpuTexture texture)
     {
-        Activate();
         ref var t = ref _textures.Get(texture.Value);
+        if (t.Desc.MipLevels <= 1) throw new InvalidOperationException("GenerateMipmaps on a texture created with one mip level.");
         using var scope = new BindingScope();
         GlApi.BindTexture(GlApi.Texture2D, t.Id);
         GlApi.GenerateMipmap(GlApi.Texture2D);
     }
 
-    /// <inheritdoc />
-    public void CopyTexture(in TextureCopy copy)
+    private void Copy(in TextureCopy copy)
     {
-        Activate();
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
         var depth = source.Desc.Format.IsDepth();
-        GlApi.BindFramebuffer(GlApi.ReadFramebuffer, SingleFbo(copy.Source, source.Desc));
-        GlApi.BindFramebuffer(GlApi.DrawFramebuffer, SingleFbo(copy.Destination, destination.Desc));
+        using var scope = new FramebufferScope();
+        // Both framebuffers first: creating one binds GL_FRAMEBUFFER, which would replace a read binding made before.
+        var read = SingleFbo(copy.Source, source.Desc);
+        var draw = SingleFbo(copy.Destination, destination.Desc);
+        GlApi.BindFramebuffer(GlApi.ReadFramebuffer, read);
+        GlApi.BindFramebuffer(GlApi.DrawFramebuffer, draw);
         var r = copy.Region;
         GlApi.BlitFramebuffer(r.X, r.Y, r.X + r.Width, r.Y + r.Height, r.X, r.Y, r.X + r.Width, r.Y + r.Height,
             depth ? GlApi.DepthBufferBit : GlApi.ColorBufferBit, GlApi.Nearest);
-        _passFboBound = false;
+    }
+
+    /// <summary>
+    /// Transitional (S4, removed in S11): the GL framebuffer with <paramref name="color"/> (or none) and
+    /// <paramref name="depth"/> (or none) attached, for raylib's <c>BeginTextureMode</c> on targets the device owns. It
+    /// is the one a render pass on the same attachments uses, and is deleted with either texture.
+    /// </summary>
+    public uint GlFramebuffer(GpuTexture color, GpuTexture depth)
+    {
+        var key = new FboKey(color.Value, 0, 0, 0, depth.Value);
+        if (_fbos.TryGetValue(key, out var fbo)) return fbo;
+        using var scope = new FramebufferScope();
+        _fbos.Add(key, fbo = CreateFbo(key));
+        return fbo;
     }
 
     /// <inheritdoc />
@@ -513,10 +586,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             var c = _pass.Color(i);
             if (c.Store != StoreOp.Resolve || c.Resolve.IsNull) continue;
             var target = _textures.Get(c.Resolve.Value);
-            BindPassFbo();
+            var resolve = SingleFbo(c.Resolve, target.Desc); // before binding: creating it rebinds GL_FRAMEBUFFER
             GlApi.BindFramebuffer(GlApi.ReadFramebuffer, _passFbo);
             GlApi.ReadBuffer(GlApi.ColorAttachment0 + i);
-            GlApi.BindFramebuffer(GlApi.DrawFramebuffer, SingleFbo(c.Resolve, target.Desc));
+            GlApi.BindFramebuffer(GlApi.DrawFramebuffer, resolve);
             GlApi.BlitFramebuffer(0, 0, _passSize.Width, _passSize.Height, 0, 0, target.Desc.Width, target.Desc.Height, GlApi.ColorBufferBit, GlApi.Nearest);
             _passFboBound = false;
         }
@@ -1169,6 +1242,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public TextureDesc Desc = desc;
         public bool Owned = owned;
         public uint Handle = handle;
+        public SamplerDesc Sampler;
     }
 
     private sealed class Vao(uint id, int streams)
@@ -1297,6 +1371,33 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.BindBuffer(GlApi.ArrayBuffer, (uint)_arrayBuffer);
             GlApi.BindTexture(GlApi.Texture2D, (uint)_texture);
             GlApi.PixelStorei(GlApi.UnpackAlignment, _unpack);
+        }
+    }
+
+    /// <summary>
+    /// Saves and restores the framebuffer bindings and the scissor test around a copy or a framebuffer creation, so
+    /// they never disturb raylib or the device's pass (a blit is clipped by the scissor, so it is off meanwhile).
+    /// </summary>
+    private readonly ref struct FramebufferScope
+    {
+        private readonly int _draw, _read;
+        private readonly bool _scissor;
+
+        public FramebufferScope()
+        {
+            int d, r;
+            GlApi.GetIntegerv(GlApi.FramebufferBinding, &d);
+            GlApi.GetIntegerv(GlApi.ReadFramebufferBinding, &r);
+            (_draw, _read) = (d, r);
+            _scissor = GlApi.IsEnabled(GlApi.ScissorTest) != 0;
+            if (_scissor) GlApi.Disable(GlApi.ScissorTest);
+        }
+
+        public void Dispose()
+        {
+            GlApi.BindFramebuffer(GlApi.DrawFramebuffer, (uint)_draw);
+            GlApi.BindFramebuffer(GlApi.ReadFramebuffer, (uint)_read);
+            if (_scissor) GlApi.Enable(GlApi.ScissorTest);
         }
     }
 

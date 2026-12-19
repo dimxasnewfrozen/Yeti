@@ -74,6 +74,18 @@ internal enum RecordedKind
 
     /// <summary><see cref="ICommandList.PopDebugGroup"/>.</summary>
     PopDebugGroup,
+
+    /// <summary><see cref="IGpuDevice.UploadBuffer"/> (load time, outside frames).</summary>
+    UploadBuffer,
+
+    /// <summary><see cref="IGpuDevice.UploadTexture"/> (load time, outside frames).</summary>
+    UploadTexture,
+
+    /// <summary><see cref="IGpuDevice.UploadMipmaps"/> (load time, outside frames).</summary>
+    UploadMipmaps,
+
+    /// <summary><see cref="IGpuDevice.UploadCopy"/> (load time, outside frames).</summary>
+    UploadCopy,
 }
 
 /// <summary>One recorded call. Which fields mean something depends on <see cref="Kind"/>.</summary>
@@ -154,6 +166,12 @@ internal enum GpuRule
 
     /// <summary>A pass begun inside a pass, ended outside one, or still open at the end of the frame.</summary>
     UnbalancedPass,
+
+    /// <summary>
+    /// A load-time upload (<see cref="IGpuDevice.UploadBuffer"/> and the other <c>Upload*</c> calls) made while a frame is
+    /// open: SDL3 would submit it ahead of the whole frame, so in-frame writes go through the frame's command list.
+    /// </summary>
+    LoadUploadInsideFrame,
 }
 
 /// <summary>One broken rule.</summary>
@@ -173,6 +191,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
 {
     private readonly HandlePool<BufferDesc> _buffers = new();
     private readonly HandlePool<TextureDesc> _textures = new();
+    private readonly Dictionary<uint, SamplerDesc> _textureSamplers = [];
     private readonly HandlePool<ShaderReflection> _shaders = new();
     private readonly Dictionary<SamplerDesc, GpuSampler> _samplers = [];
     private readonly PipelineCache<PipelineDesc> _pipelines = new(d => d);
@@ -279,6 +298,58 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public TextureDesc Describe(GpuTexture texture) => _textures.Get(texture.Value);
 
     /// <inheritdoc />
+    public ICommandList? FrameCommands => _inFrame ? this : null;
+
+    /// <inheritdoc />
+    public void SetTextureSampler(GpuTexture texture, in SamplerDesc sampler)
+    {
+        if (Check(_textures.IsValid(texture.Value), "SetTextureSampler: the texture")) _textureSamplers[texture.Value] = sampler;
+    }
+
+    /// <inheritdoc />
+    public SamplerDesc TextureSampler(GpuTexture texture)
+    {
+        var desc = _textures.Get(texture.Value);
+        if (_textureSamplers.TryGetValue(texture.Value, out var sampler)) return sampler;
+        var wrap = desc.Format.IsDepth() ? WrapMode.Clamp : WrapMode.Repeat;
+        return new SamplerDesc(Filter.Nearest, Filter.Nearest, desc.MipLevels > 1 ? MipFilter.Nearest : MipFilter.None, wrap, wrap);
+    }
+
+    /// <inheritdoc />
+    public void UploadBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
+    {
+        if (_buffers.TryGet(buffer.Value, out var desc) && offset + data.Length > desc.Size)
+            _recordErrors.Add(new(GpuRule.InvalidHandle, Frame, _commands.Count, $"UploadBuffer writes past the end of a {desc.Size}-byte buffer."));
+        Check(_buffers.IsValid(buffer.Value), "UploadBuffer: the buffer");
+        Add(new(RecordedKind.UploadBuffer, Frame) { Handle = buffer.Value, Offset = offset, Size = data.Length, Hash = Fnv(data) });
+    }
+
+    /// <inheritdoc />
+    public void UploadTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
+    {
+        Check(_textures.IsValid(texture.Value), "UploadTexture: the texture");
+        Add(new(RecordedKind.UploadTexture, Frame)
+        {
+            Handle = texture.Value, Rect = new RectI(region.X, region.Y, region.Width, region.Height), Mip = region.MipLevel, Size = pixels.Length, Hash = Fnv(pixels),
+        });
+    }
+
+    /// <inheritdoc />
+    public void UploadMipmaps(GpuTexture texture)
+    {
+        Check(_textures.IsValid(texture.Value), "UploadMipmaps: the texture");
+        Add(new(RecordedKind.UploadMipmaps, Frame) { Handle = texture.Value });
+    }
+
+    /// <inheritdoc />
+    public void UploadCopy(in TextureCopy copy)
+    {
+        Check(_textures.IsValid(copy.Source.Value), "UploadCopy: the source");
+        Check(_textures.IsValid(copy.Destination.Value), "UploadCopy: the destination");
+        Add(new(RecordedKind.UploadCopy, Frame) { Handle = copy.Source.Value, Handle2 = copy.Destination.Value, Rect = copy.Region });
+    }
+
+    /// <inheritdoc />
     public ShaderReflection Reflect(GpuShader shader) => _shaders.Get(shader.Value);
 
     /// <summary>The description of a live pipeline.</summary>
@@ -307,6 +378,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public void Destroy(GpuTexture texture)
     {
         Check(_textures.Destroy(texture.Value, Frame), "Destroy: the texture");
+        _textureSamplers.Remove(texture.Value);
         Add(new(RecordedKind.Destroy, Frame) { Handle = texture.Value, Text = "texture" });
     }
 
@@ -366,6 +438,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     {
         _buffers.Clear();
         _textures.Clear();
+        _textureSamplers.Clear();
         _shaders.Clear();
         _pipelines.Clear();
     }
@@ -519,7 +592,9 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     ///   <item>draws, clears and bindings only inside passes, and bindings don't carry over from one pass to the next
     ///   (<see cref="GpuRule.OutsidePass"/>, <see cref="GpuRule.InvalidHandle"/>);</item>
     ///   <item>every handle is live (<see cref="GpuRule.InvalidHandle"/>, checked as calls are recorded);</item>
-    ///   <item>passes are balanced (<see cref="GpuRule.UnbalancedPass"/>).</item>
+    ///   <item>passes are balanced (<see cref="GpuRule.UnbalancedPass"/>);</item>
+    ///   <item>load-time uploads (<see cref="IGpuDevice.UploadBuffer"/> and the other <c>Upload*</c> calls) only between
+    ///   frames (<see cref="GpuRule.LoadUploadInsideFrame"/>).</item>
     /// </list>
     /// Returns every broken rule; empty when the stream is legal.
     /// </summary>
@@ -537,6 +612,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         private BufferSlice? _index;
         private GpuPipeline _pipeline;
         private RenderPassDesc? _pass;
+        private bool _inFrame;
         private int _at;
         private long _frame;
 
@@ -550,6 +626,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
                 switch (c.Kind)
                 {
                     case RecordedKind.BeginFrame:
+                        _inFrame = true;
                         _bufferAccess.Clear();
                         _textureAccess.Clear();
                         ResetBindings();
@@ -558,6 +635,11 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
                     case RecordedKind.EndFrame:
                         if (_pass != null) Error(GpuRule.UnbalancedPass, "The frame ended inside a render pass.");
                         _pass = null;
+                        _inFrame = false;
+                        break;
+                    case RecordedKind.UploadBuffer or RecordedKind.UploadTexture or RecordedKind.UploadMipmaps or RecordedKind.UploadCopy:
+                        if (_inFrame)
+                            Error(GpuRule.LoadUploadInsideFrame, $"{c.Kind} while frame {c.Frame} is open; write through the frame's command list (IGpuDevice.FrameCommands).");
                         break;
                     case RecordedKind.UpdateBuffer:
                         Upload("UpdateBuffer");

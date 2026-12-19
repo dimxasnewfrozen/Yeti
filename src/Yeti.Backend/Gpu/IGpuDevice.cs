@@ -53,6 +53,41 @@ internal interface IGpuDevice : IDisposable
     /// <summary>The description of a live texture.</summary>
     TextureDesc Describe(GpuTexture texture);
 
+    /// <summary>
+    /// The open frame's command list (between <see cref="BeginFrame"/> and <see cref="EndFrame"/>), or null between
+    /// frames. Code that may run either at load time or during a frame picks its upload path with it: the command list
+    /// inside a frame, the <c>Upload*</c> calls below outside one.
+    /// </summary>
+    ICommandList? FrameCommands { get; }
+
+    /// <summary>
+    /// Sets the sampling a texture gets when it is bound with a default sampler (<see cref="TextureBinding.Sampler"/>
+    /// unset), and by code that samples it outside the device (raylib, until S11). New textures start nearest, repeat,
+    /// no mipmaps (raylib's default); depth textures clamp. GL: the texture's own parameters; SDL3: the sampler the
+    /// backend binds for it. Allowed at any time, also inside a frame: it is state, not an upload.
+    /// </summary>
+    void SetTextureSampler(GpuTexture texture, in SamplerDesc sampler);
+
+    /// <summary>The sampling set by <see cref="SetTextureSampler"/> (or the default) for a live texture.</summary>
+    SamplerDesc TextureSampler(GpuTexture texture);
+
+    /// <summary>
+    /// A load-time write into a buffer: <see cref="ICommandList.UpdateBuffer"/> for use <b>outside a frame</b> (asset
+    /// loading, startup). GL runs it at once; SDL3 submits its own copy command buffer. Inside a frame, write through
+    /// <see cref="FrameCommands"/> instead, before the passes that read the data (<see cref="RecordingDevice.Validate"/>
+    /// reports a load-time upload made while a frame is open).
+    /// </summary>
+    void UploadBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data);
+
+    /// <summary>A load-time <see cref="ICommandList.UpdateTexture"/> (outside a frame only; see <see cref="UploadBuffer"/>).</summary>
+    void UploadTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels);
+
+    /// <summary>A load-time <see cref="ICommandList.GenerateMipmaps"/> (outside a frame only; see <see cref="UploadBuffer"/>).</summary>
+    void UploadMipmaps(GpuTexture texture);
+
+    /// <summary>A load-time <see cref="ICommandList.CopyTexture"/> (outside a frame only; see <see cref="UploadBuffer"/>).</summary>
+    void UploadCopy(in TextureCopy copy);
+
     /// <summary>The reflection of a live shader.</summary>
     ShaderReflection Reflect(GpuShader shader);
 
