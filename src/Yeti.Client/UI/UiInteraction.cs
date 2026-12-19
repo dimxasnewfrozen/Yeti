@@ -184,7 +184,7 @@ internal sealed class UiInteractionSystem(
         }
     }
 
-    private void Pointer(Span<UiNode> nodes)
+    private void Pointer(ReadOnlySpan<UiNode> nodes)
     {
         if (capture.BaseMouse)
         {
@@ -342,7 +342,7 @@ internal sealed class UiInteractionSystem(
         return fire;
     }
 
-    private void Navigate(Span<UiNode> nodes, float dt)
+    private void Navigate(ReadOnlySpan<UiNode> nodes, float dt)
     {
         var dir = Direction();
         if (_gamepadUsed && !focus.Focused.IsAlive) FocusFirst(nodes);
@@ -363,14 +363,14 @@ internal sealed class UiInteractionSystem(
     }
 
     /// <summary>The topmost canvas (in draw order) that has an enabled widget, or -1. Navigation stays inside it.</summary>
-    private static int TopCanvas(Span<UiNode> nodes)
+    private static int TopCanvas(ReadOnlySpan<UiNode> nodes)
     {
         for (var i = nodes.Length - 1; i >= 0; i--)
             if (nodes[i].Selectable) return nodes[i].Canvas;
         return -1;
     }
 
-    private void FocusFirst(Span<UiNode> nodes)
+    private void FocusFirst(ReadOnlySpan<UiNode> nodes)
     {
         var top = TopCanvas(nodes);
         foreach (ref readonly var n in nodes)
@@ -383,7 +383,7 @@ internal sealed class UiInteractionSystem(
         }
     }
 
-    private void Move(Span<UiNode> nodes, Vector2 dir)
+    private void Move(ReadOnlySpan<UiNode> nodes, Vector2 dir)
     {
         var current = focus.Focused;
         var fi = frame.IndexOf(current);

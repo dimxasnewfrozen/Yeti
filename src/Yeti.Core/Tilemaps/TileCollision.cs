@@ -66,7 +66,7 @@ public static class TileCollision
         }
     }
 
-    private static bool RowOpen(Span<bool> open, int w, int y, int x0, int x1)
+    private static bool RowOpen(ReadOnlySpan<bool> open, int w, int y, int x0, int x1)
     {
         for (var x = x0; x < x1; x++)
             if (!open[y * w + x]) return false;

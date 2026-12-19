@@ -67,6 +67,8 @@ internal sealed class EditorPreferences
         return prefs;
     }
 
+    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
     /// <summary>Writes the preferences, unless the file is turned off. Failures are logged, not thrown.</summary>
     public void Save()
     {
@@ -76,7 +78,7 @@ internal sealed class EditorPreferences
             var dir = Path.GetDirectoryName(Path.GetFullPath(_path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             var json = new Dictionary<string, object> { ["uiZoom"] = MathF.Round(UiZoom * 100f) / 100f, ["recent"] = _recent };
-            File.WriteAllText(_path, JsonSerializer.Serialize(json, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            File.WriteAllText(_path, JsonSerializer.Serialize(json, IndentedJson) + "\n");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

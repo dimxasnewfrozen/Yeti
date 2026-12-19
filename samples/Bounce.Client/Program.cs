@@ -141,9 +141,9 @@ string? Arg(string name)
     return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
 }
 
-internal record TokenResponse(string Token);
+internal sealed record TokenResponse(string Token);
 
-internal record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
+internal sealed record Controls(InputAction Pause, InputAction Slower, InputAction Faster, InputAction Step, InputAction Spawn);
 
 /// <summary>
 /// Pause, single-step, time scale and click-to-spawn. Buttons go through input actions (so ImGui capture

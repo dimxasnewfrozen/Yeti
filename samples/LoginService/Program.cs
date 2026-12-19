@@ -87,4 +87,4 @@ static string DevKeyPath()
     return Path.Combine(dir, "dev-net-key.txt");
 }
 
-internal record LoginRequest(string? Username, string? Password);
+internal sealed record LoginRequest(string? Username, string? Password);
