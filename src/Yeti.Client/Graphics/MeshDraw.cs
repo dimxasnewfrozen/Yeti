@@ -169,6 +169,15 @@ internal readonly struct ViewState
         return new ViewState(RaylibMath.Load(view), RaylibMath.Load(flip ? Flipped(projection) : projection), offscreen, flip, viewport, scissor);
     }
 
+    /// <summary>
+    /// A shadow tile's view (M19 S7b): the light camera's System.Numerics <paramref name="view"/> and GL-clip-space
+    /// <paramref name="projection"/> drawing into <paramref name="tile"/> of a shadow atlas. An atlas is never flipped on
+    /// any backend: the lit shaders read it through <c>yetiNdcToUv</c>, which each backend defines for the images it
+    /// renders. So it culls back faces, and the depth range (and with it the bias values) stays GL's.
+    /// </summary>
+    public static ViewState Shadow(in Matrix4x4 view, in Matrix4x4 projection, RectI tile) =>
+        new(RaylibMath.Load(view), RaylibMath.Load(projection), offscreen: true, flipY: false, tile, null);
+
     /// <summary>A projection with Y flipped (row 0 at the top), as <see cref="RenderSurface.Projection"/> flips it.</summary>
     public static Matrix4x4 Flipped(in Matrix4x4 projection)
     {
@@ -199,9 +208,13 @@ internal readonly struct ViewState
 /// <para><b>Hand-offs.</b> Before each section the camera declares raylib's GL state to the GL device
 /// (<see cref="Backend.Raylib.GlDevice.DeclaredRaylibState"/>), so taking and returning the context reads nothing back
 /// from GL.</para>
-/// <para><b>Transitional (S7a–S11).</b> Shadow passes (S7b) and skinning (S7c) still draw through raylib during the
-/// camera (terrain, scatter, LOD and impostors, particles, decals and the impostor bake draw here since S7d; billboards,
-/// trails, the sky and 3D debug shapes through <see cref="Batch3D"/>). Their kinds run with the device path off
+/// <para><b>Shadow atlases (S7b).</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
+/// first section clears the depth, and each tile is a viewport (<see cref="SetView"/>) in the same pass, with depth
+/// pipelines (no colour, no blending). Every caster kind draws there since S7d (terrain, scatter, LOD, impostors, mesh
+/// particles, skinned models); a raylib fallback ends the section like any other hand-off.</para>
+/// <para><b>Transitional (S7a–S11).</b> Every renderer draws here or through <see cref="Batch3D"/> (billboards, trails,
+/// the sky and 3D debug shapes, S7d); only fallbacks (a texture or mesh the device doesn't know, a camera that isn't on
+/// the device) still draw through raylib. Such code runs with the device path off
 /// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
 /// instancer) check <see cref="Active"/> and take raylib's path for them. Porting one of them means drawing through
 /// <see cref="Draw"/> / <see cref="DrawInstanced"/> and letting its kind run with the device on.</para>
@@ -226,7 +239,7 @@ internal sealed unsafe class MeshDraw
 
     private IGpuDevice? _device;
     private ICommandList? _cmd;
-    private bool _inCamera, _inSection, _allowed = true;
+    private bool _inCamera, _inSection, _allowed = true, _depthOnly;
     private RenderPassDesc _pass;
     private ViewState _view;
     private TargetFormats _targets;
@@ -261,6 +274,7 @@ internal sealed unsafe class MeshDraw
     {
         if (_inCamera) EndCamera(); // a camera that threw before it could end
         if (device.FrameCommands is not { } cmd) return false;
+        _depthOnly = false;
         if (color.IsNull)
         {
             _pass = RenderPassDesc.Swapchain();
@@ -282,8 +296,34 @@ internal sealed unsafe class MeshDraw
     }
 
     /// <summary>
-    /// Replaces the open camera's view (M19 S7d: an impostor bake draws each view into its own tile of one pass): the
-    /// matrices and culling of the draws that follow, and the viewport and scissor, set now when a section is open.
+    /// Starts drawing into the depth-only target <paramref name="depth"/> (a shadow atlas, M19 S7b) with
+    /// <paramref name="view"/>: opens its first section, a render pass that clears the depth to 1 (later sections load
+    /// it). Draws use depth pipelines (<see cref="Pipeline"/>) and bind no shadow maps. Change tiles with
+    /// <see cref="SetView"/>; end with <see cref="EndCamera"/>. False (nothing recorded) when the device has no open frame.
+    /// </summary>
+    public bool BeginDepthTarget(IGpuDevice device, GpuTexture depth, in ViewState view)
+    {
+        if (_inCamera) EndCamera();
+        if (device.FrameCommands is not { } cmd) return false;
+        _pass = new RenderPassDesc(0, default, new DepthAttachment(depth), Name: "shadow atlas");
+        _targets = new TargetFormats(TextureFormat.None, Depth: device.Describe(depth).Format);
+        _depthOnly = true;
+        _device = device;
+        _cmd = cmd;
+        _view = view;
+        _inCamera = true;
+        _shadowMap = _localShadowMap = default;
+        var load = _pass;
+        _pass = load with { Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f } };
+        OpenSection();
+        _pass = load;
+        return true;
+    }
+
+    /// <summary>
+    /// Changes the open camera's view: the matrices for the draws that follow, and the viewport and scissor, set now if
+    /// a section is open (else when the next one opens). For the tiles of a shadow atlas or an impostor bake (S7d), all in
+    /// one pass.
     /// </summary>
     public void SetView(in ViewState view)
     {
@@ -293,6 +333,9 @@ internal sealed unsafe class MeshDraw
         _cmd!.SetViewport(view.Viewport);
         _cmd.SetScissor(view.Scissor);
     }
+
+    /// <summary>Whether the open camera draws depth only (a shadow atlas, <see cref="BeginDepthTarget"/>).</summary>
+    public bool DepthOnly => _inCamera && _depthOnly;
 
     /// <summary>The render pass every section of the open camera begins.</summary>
     public RenderPassDesc Pass => _pass;
@@ -346,6 +389,7 @@ internal sealed unsafe class MeshDraw
         if (!_inCamera) return;
         Yield();
         _inCamera = false;
+        _depthOnly = false;
         _shadowMap = _localShadowMap = default;
     }
 
@@ -373,11 +417,12 @@ internal sealed unsafe class MeshDraw
 
     /// <summary>
     /// The pipeline for a lit mesh draw: raylib's 3D state (alpha blending, depth test and write with LessEqual,
-    /// counter-clockwise front faces) with the view's culling, none for a two-sided surface.
+    /// counter-clockwise front faces) with the view's culling, none for a two-sided surface. On a depth-only target
+    /// (<see cref="BeginDepthTarget"/>), a depth pipeline: the same depth test and culling, no colour writes or blending.
     /// </summary>
     public PipelineDesc Pipeline(GpuShader shader, VertexLayout layout, bool twoSided) =>
-        new(shader, layout, Primitive.Triangles, RaylibAlpha, DepthState.Default, twoSided ? CullMode.None : _view.Cull, FrontCcw: true,
-            ColorMask.All, _targets, 1);
+        new(shader, layout, Primitive.Triangles, _depthOnly ? BlendState.None : RaylibAlpha, DepthState.Default,
+            twoSided ? CullMode.None : _view.Cull, FrontCcw: true, _depthOnly ? ColorMask.None : ColorMask.All, _targets, 1);
 
     /// <summary>
     /// Fills <paramref name="bindings"/> with a raylib material's textures, map <c>i</c> on unit <c>i</c> as
@@ -400,26 +445,36 @@ internal sealed unsafe class MeshDraw
         return n;
     }
 
+    /// <summary>A raylib material's albedo colour (map 0): the <c>colDiffuse</c> its <c>DrawMesh</c> set.</summary>
+    public static unsafe Color Albedo(in RlMaterial material)
+    {
+        var c = material.Maps[0].Color;
+        return new Color(c.R, c.G, c.B, c.A);
+    }
+
     /// <summary>
     /// Draws <paramref name="mesh"/> once with <paramref name="program"/> at <paramref name="transform"/> (raylib
-    /// order), tinted <paramref name="albedo"/> (<c>colDiffuse</c>), with <paramref name="textures"/> bound. Needs
-    /// <see cref="Active"/>.
+    /// order), tinted <paramref name="albedo"/> (<c>colDiffuse</c>), with <paramref name="textures"/> bound. With
+    /// <paramref name="skinned"/> the mesh's bone stream (<see cref="MeshGpu.Bones"/>) is bound too, for a skinned
+    /// program (S7c; the caller binds the bone texture and sets its offset). Needs <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided) =>
-        DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.Layout, twoSided));
+    public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        bool skinned = false) =>
+        DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.LayoutFor(false, skinned), twoSided), skinned);
 
     /// <summary>
-    /// <see cref="Draw"/> with the depth
-    /// state and culling given (M19 S7d, decals: no depth test, inner faces).
+    /// <see cref="Draw"/> with the depth state and culling given (M19 S7d, decals: no depth test, inner faces).
     /// </summary>
-    public void DrawWithState(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, DepthState depth, CullMode cull) =>
-        DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.Layout, false) with { Depth = depth, Cull = cull });
+    public void DrawWithState(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, DepthState depth,
+        CullMode cull) =>
+        DrawWith(mesh, program, transform, albedo, textures, Pipeline(program.Handle, mesh.LayoutFor(false, false), false) with { Depth = depth, Cull = cull }, false);
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    private void DrawWith(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, in PipelineDesc pipeline)
+    private void DrawWith(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, in PipelineDesc pipeline,
+        bool skinned)
     {
-        var cmd = Begin(pipeline, mesh, textures, out _);
+        var cmd = Begin(pipeline, mesh, textures, skinned, out _);
         var u = program.MeshUniforms;
         var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, _view.View, _view.Projection, u.Normal >= 0);
         var w = program.Begin();
@@ -441,14 +496,16 @@ internal sealed unsafe class MeshDraw
     /// with <paramref name="program"/>, which must read the instancing attributes (<see cref="InstancedDrawer.Supports"/>).
     /// The instances go into one slice of the transient ring; at most <paramref name="maxPerDraw"/> are drawn per call,
     /// the later calls starting at <c>firstInstance</c>. <paramref name="albedo"/> is <c>colDiffuse</c> (the tints
-    /// multiply it in the shader). Returns the draw calls made. Needs <see cref="Active"/>.
+    /// multiply it in the shader). With <paramref name="skinned"/> the mesh's bone stream is bound before the instance
+    /// stream, and each instance reads its bones from <see cref="InstanceData.BoneOffset"/> (S7c). Returns the draw
+    /// calls made. Needs <see cref="Active"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public int DrawInstanced(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
-        ReadOnlySpan<InstanceData> instances, int maxPerDraw)
+        ReadOnlySpan<InstanceData> instances, int maxPerDraw, bool skinned = false)
     {
         if (instances.IsEmpty) return 0;
-        var cmd = Begin(Pipeline(program.Handle, mesh.InstancedLayout, twoSided), mesh, textures, out var streams);
+        var cmd = Begin(Pipeline(program.Handle, mesh.LayoutFor(true, skinned), twoSided), mesh, textures, skinned, out var streams);
         var instanceSlice = cmd.Transient(instances.Length * InstanceStride, BufferUsage.Vertex, out var data);
         System.Runtime.InteropServices.MemoryMarshal.AsBytes(instances).CopyTo(data);
         _slices[0] = instanceSlice;
@@ -504,6 +561,7 @@ internal sealed unsafe class MeshDraw
     /// <summary>Adds draws made through <see cref="BindCustom"/> to <see cref="DeviceDraws"/>.</summary>
     public void CountDraws(int draws) => DeviceDraws += draws;
 
+    /// <summary>Binds <paramref name="textures"/> and the camera's shadow atlases (none on a depth-only target, whose atlas is the target).</summary>
     private void BindTextures(ICommandList cmd, ReadOnlySpan<TextureBinding> textures)
     {
         var n = 0;
@@ -513,15 +571,15 @@ internal sealed unsafe class MeshDraw
         if (n > 0) cmd.BindTextures(_bindings.AsSpan(0, n));
     }
 
-    /// <summary>Binds the pipeline, the mesh's streams (from slot 0), its indices and the textures; returns the command list and the first free slot.</summary>
+    /// <summary>Binds the pipeline, the mesh's streams (from slot 0; then its bone stream if skinned), its indices and the textures; returns the command list and the first free slot.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    private ICommandList Begin(in PipelineDesc pipeline, MeshGpu mesh, ReadOnlySpan<TextureBinding> textures, out int nextSlot)
+    private ICommandList Begin(in PipelineDesc pipeline, MeshGpu mesh, ReadOnlySpan<TextureBinding> textures, bool skinned, out int nextSlot)
     {
         if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
         OpenSection();
         var cmd = _cmd!;
         cmd.BindPipeline(_device!.GetPipeline(pipeline));
-        nextSlot = mesh.Bind(_slices);
+        nextSlot = mesh.Bind(_slices, skinned);
         cmd.BindVertexBuffers(0, _slices.AsSpan(0, nextSlot));
         if (mesh.IndexCount > 0 && !mesh.Indices.IsNull)
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
@@ -548,8 +606,8 @@ internal sealed unsafe class MeshDraw
     /// <summary>
     /// raylib 6.0's <c>DrawMesh</c> (its VAO path), step for step through rlgl, for a mesh whose 32-bit indices rlgl's
     /// <c>rlDrawVertexArrayElements</c> can't draw: the same uniforms through <c>shader.locs</c>, the same texture
-    /// units, then <c>glDrawElements</c> with <c>GL_UNSIGNED_INT</c>. Transitional: only the raylib-era passes
-    /// (shadows until S7b) draw such meshes this way.
+    /// units, then <c>glDrawElements</c> with <c>GL_UNSIGNED_INT</c>. Transitional: only raylib fallbacks (a camera or
+    /// atlas that isn't on the device, a texture the device doesn't know) draw such meshes this way.
     /// </summary>
     private static void DrawMesh32(in RlMesh mesh, MeshGpu gpu, in RlMaterial material, in Matrix4x4 transform)
     {

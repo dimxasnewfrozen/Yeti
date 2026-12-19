@@ -11,15 +11,23 @@ namespace Yeti.Editor;
 /// </summary>
 /// <remarks>
 /// Dear ImGui has one global context, so this is static. <see cref="Apply"/> runs between frames (before
-/// <c>rlImGui.Begin</c>), only when the scale changes; it allocates then, never per frame.
+/// <c>ImGui.NewFrame</c>), only when the scale changes; it allocates then, never per frame. The fonts are ImGui's
+/// default font with Font Awesome 6 Free Solid merged in (embedded in this assembly, SIL OFL 1.1, D-073; the same
+/// file and glyph range rlImGui-cs used), and the atlas is uploaded by <see cref="ImGuiRenderer"/>.
 /// </remarks>
 internal static unsafe class UiScaling
 {
     /// <summary>ImGui's built-in font (ProggyClean) is designed for 13 px.</summary>
     private const float BaseFontPixels = 13f;
 
-    /// <summary>The size rlImGui merges its Font Awesome icons in at, at scale 1.</summary>
+    /// <summary>The size the Font Awesome icons are merged in at, at scale 1 (rlImGui's).</summary>
     private const float BaseIconPixels = 11f;
+
+    /// <summary>The icon glyph range: Font Awesome 6's private-use code points.</summary>
+    public const ushort IconMin = 0xe005, IconMax = 0xf8ff;
+
+    /// <summary>The embedded icon font's resource name.</summary>
+    internal const string IconFontResource = "Yeti.Editor.Fonts.fa-solid-900.ttf";
 
     /// <summary>The smallest and largest scale applied.</summary>
     public const float Min = 0.25f, Max = 8f;
@@ -28,12 +36,30 @@ internal static unsafe class UiScaling
     private static bool _haveBase;
     private static byte[]? _iconFont;
     private static ushort* _iconRanges;
+    private static ImGuiRenderer? _renderer;
 
     /// <summary>The scale in effect: content scale × the overlay's and editor's UI scale × the editor zoom. 1 until applied.</summary>
     public static float Current { get; private set; } = 1f;
 
     /// <summary><paramref name="pixels"/> (a size at 100%) times <see cref="Current"/>.</summary>
     public static float Px(float pixels) => pixels * Current;
+
+    /// <summary>
+    /// Adds the fonts at scale 1 (ImGui's default font and the icons) and uploads the atlas with
+    /// <paramref name="renderer"/> (null without a GPU: the atlas is built but not uploaded). Called once, right after
+    /// the ImGui context is made.
+    /// </summary>
+    public static void Setup(ImGuiRenderer? renderer)
+    {
+        _renderer = renderer;
+        var fonts = ImGui.GetIO().Fonts;
+        fonts.AddFontDefault();
+        AddIcons(fonts, BaseIconPixels);
+        Upload(fonts);
+    }
+
+    /// <summary>Forgets the renderer (at shutdown).</summary>
+    public static void Shutdown() => _renderer = null;
 
     /// <summary>Saves the unscaled style. Called once, right after the ImGui context is set up.</summary>
     public static void CaptureBaseStyle()
@@ -48,7 +74,7 @@ internal static unsafe class UiScaling
 
     /// <summary>
     /// Scales the style and rebuilds the fonts for <paramref name="scale"/>. Call between frames, outside
-    /// <c>NewFrame</c>/<c>Render</c>, with the raylib window open.
+    /// <c>NewFrame</c>/<c>Render</c> (inside a device frame, outside its passes: the atlas upload is recorded there).
     /// </summary>
     public static void Apply(float scale)
     {
@@ -71,35 +97,48 @@ internal static unsafe class UiScaling
         fonts.AddFontDefault(config);
         ImGuiNative.ImFontConfig_destroy(config);
         AddIcons(fonts, MathF.Round(BaseIconPixels * scale));
-        rlImGui_cs.rlImGui.ReloadFonts(); // builds the atlas, uploads it and frees the old texture
+        Upload(fonts);
     }
 
-    /// <summary>Merges rlImGui's Font Awesome icons into the default font, as <c>rlImGui.Setup</c> does.</summary>
+    /// <summary>Builds the atlas and uploads it (replacing the old texture), or just builds it without a renderer.</summary>
+    private static void Upload(ImFontAtlasPtr fonts)
+    {
+        if (_renderer != null) _renderer.RebuildFontAtlas();
+        else fonts.Build();
+    }
+
+    /// <summary>Whether the current context's first font (the default one, icons merged in) has a glyph for <paramref name="c"/>.</summary>
+    internal static bool HasGlyph(ushort c) => ImGui.GetIO().Fonts.Fonts[0].FindGlyphNoFallback(c).NativePtr != null;
+
+    /// <summary>The embedded Font Awesome font's bytes (read once).</summary>
+    internal static byte[] IconFont()
+    {
+        if (_iconFont != null) return _iconFont;
+        using var stream = typeof(UiScaling).Assembly.GetManifestResourceStream(IconFontResource)
+            ?? throw new InvalidOperationException($"The editor's icon font ({IconFontResource}) isn't embedded.");
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return _iconFont = bytes;
+    }
+
+    /// <summary>Merges the Font Awesome icons into the default font, as rlImGui-cs's <c>Setup</c> did.</summary>
     private static void AddIcons(ImFontAtlasPtr fonts, float pixels)
     {
-        if (!rlImGui_cs.rlImGui.LoadFontAwesome) return;
-        if (_iconFont == null)
-        {
-            // rlImGui keeps the font internal; read it once. If a future rlImGui moves it, the icons are just left out.
-            var field = typeof(IconFonts.FontAwesome6).GetField("IconFontData",
-                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
-            _iconFont = field?.GetValue(null) is string base64 ? Convert.FromBase64String(base64) : [];
-        }
-        if (_iconFont.Length == 0) return;
+        var font = IconFont();
         if (_iconRanges == null)
         {
-            _iconRanges = (ushort*)NativeMemory.Alloc(3, sizeof(ushort)); // lives as long as the atlas may use it
-            _iconRanges[0] = (ushort)IconFonts.FontAwesome6.IconMin;
-            _iconRanges[1] = (ushort)IconFonts.FontAwesome6.IconMax16;
+            _iconRanges = (ushort*)NativeMemory.Alloc(3, sizeof(ushort)); // lives as long as any atlas may use it
+            _iconRanges[0] = IconMin;
+            _iconRanges[1] = IconMax;
             _iconRanges[2] = 0;
         }
-        var data = ImGui.MemAlloc((uint)_iconFont.Length); // the atlas owns and frees it (ImGui's allocator)
-        Marshal.Copy(_iconFont, 0, data, _iconFont.Length);
+        var data = ImGui.MemAlloc((uint)font.Length); // the atlas owns and frees it (ImGui's allocator)
+        Marshal.Copy(font, 0, data, font.Length);
         var config = ImGuiNative.ImFontConfig_ImFontConfig();
         config->MergeMode = 1;
         config->PixelSnapH = 1;
         config->FontDataOwnedByAtlas = 1;
-        fonts.AddFontFromMemoryTTF(data, _iconFont.Length, pixels, config, (IntPtr)_iconRanges);
+        fonts.AddFontFromMemoryTTF(data, font.Length, pixels, config, (IntPtr)_iconRanges);
         ImGuiNative.ImFontConfig_destroy(config);
     }
 }

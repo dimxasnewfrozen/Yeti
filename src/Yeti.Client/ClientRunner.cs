@@ -150,6 +150,11 @@ internal sealed class ClientRunner : IAppRunner
             passed &= matrices == null;
             report += (matrices == null ? "  PASS " : "  FAIL ") + "mesh draw matrices and colour match raylib's DrawMesh bit for bit"
                 + (matrices == null ? "" : ": " + matrices) + "\n";
+            // S7c: CPU skinning (the fallback) matches raylib's UpdateModelAnimation bit for bit.
+            var skinning = CpuSkinningSelfTest.Run(meshDevice);
+            passed &= skinning == null;
+            report += (skinning == null ? "  PASS " : "  FAIL ") + "CPU skinning matches raylib's UpdateModelAnimation bit for bit"
+                + (skinning == null ? "" : ": " + skinning) + "\n";
         }
         if (device is Yeti.Backend.Raylib.GlDevice glDevice)
         {

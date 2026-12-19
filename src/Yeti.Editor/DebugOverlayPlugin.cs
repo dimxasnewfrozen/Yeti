@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using ImGuiNET;
-using rlImGui_cs;
+using Yeti.Backend;
 using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
@@ -10,8 +10,9 @@ using Yeti.Input;
 namespace Yeti.Editor;
 
 /// <summary>
-/// Sets up Dear ImGui on the raylib window and shows a stats overlay (toggled with <see cref="DebugOverlayConfig.ToggleKey"/>,
-/// F1 by default). Requires <see cref="ClientPlugin"/>; add it after.
+/// Sets up Dear ImGui on the window, drawn on Yeti's GPU device by the editor's own renderer and platform code, and
+/// shows a stats overlay (toggled with <see cref="DebugOverlayConfig.ToggleKey"/>, F1 by default). Requires
+/// <see cref="ClientPlugin"/>; add it after.
 /// </summary>
 /// <remarks>
 /// Each frame it reports ImGui's mouse/keyboard capture to <see cref="InputDevices.MouseCapturedByUI"/> and
@@ -41,16 +42,29 @@ public sealed class DebugOverlayPlugin : IPlugin
 
         var layers = app.Resources.GetOrInsert(() => new ImGuiLayers());
         var iniPath = IntPtr.Zero;
+        ImGuiRenderer? renderer = null;
         app.OnStartup(a =>
         {
-            rlImGui.Setup(darkTheme: Config.DarkTheme, enableDocking: true);
+            ImGui.CreateContext();
+            if (Config.DarkTheme) ImGui.StyleColorsDark();
+            else ImGui.StyleColorsLight();
+            ImGui.GetIO().ConfigFlags |= ImGuiConfigFlags.DockingEnable;
+            // Without a GPU (the null platform) the frame system never runs: fonts are built, nothing is uploaded.
+            renderer = GpuInterop.HasDevice ? new ImGuiRenderer(GpuInterop.Device) : null;
+            var platform = new ImGuiPlatform(a.Resources.Get<InputDevices>(), a.Resources.TryGet<IPlatform>(out var p) ? p : null);
+            UiScaling.Setup(renderer);
+            platform.Install();
             UiScaling.CaptureBaseStyle();
             iniPath = SetLayoutFile(Config.LayoutFile);
-            a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a, layers, Config), SystemOrder.Final); // after the client's screen pass
+            a.AddSystem(Phase.RenderUI, new ImGuiFrameSystem(a, layers, Config, platform, renderer), SystemOrder.Final); // after the client's screen pass
         });
         app.OnShutdown(_ =>
         {
-            rlImGui.Shutdown(); // saves the layout file, so the path is freed after
+            renderer?.Dispose();
+            renderer = null;
+            UiScaling.Shutdown();
+            ImGui.DestroyContext(); // saves the layout file, so the path is freed after
+            ImGuiPlatform.Shutdown();
             if (iniPath != IntPtr.Zero) Marshal.FreeCoTaskMem(iniPath);
         });
     }
@@ -70,8 +84,11 @@ public sealed class DebugOverlayPlugin : IPlugin
         return native;
     }
 
-    private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers, DebugOverlayConfig config) : GameSystem
+    private sealed class ImGuiFrameSystem(App app, ImGuiLayers layers, DebugOverlayConfig config, ImGuiPlatform platform, ImGuiRenderer? renderer)
+        : GameSystem
     {
+        private readonly ImGuiIoEvents _events = new();
+        private readonly WindowPass _pass = new();
         private readonly InputDevices _devices = app.Resources.Get<InputDevices>();
         private readonly Window _window = app.Resources.Get<Window>();
         private readonly StatsView _stats = new(app);
@@ -81,22 +98,17 @@ public sealed class DebugOverlayPlugin : IPlugin
 
         protected override void OnUpdate()
         {
-            // The raylib input backend drains raylib's char queue in First (into InputDevices.Text), so rlImGui's own
-            // GetCharPressed loop in Begin finds it empty: hand ImGui the typed characters here instead (no doubling).
-            var typed = _devices.Text;
-            if (!typed.IsEmpty)
-            {
-                var input = ImGui.GetIO();
-                for (var i = 0; i < typed.Length; i++)
-                    input.AddInputCharacterUTF16(typed[i]);
-            }
-
             // Display scale × the overlay's and the editor's UI scale; fonts and style are rebuilt only when it changes.
             var scale = _window.ContentScale * config.UiScale * layers.Scale;
             if (UiScaling.Differs(scale)) UiScaling.Apply(scale);
 
-            rlImGui.Begin();
             var io = ImGui.GetIO();
+            var surface = RenderSurface.Window(_window.Width, _window.Height);
+            var framebufferScale = new System.Numerics.Vector2(
+                _window.Width > 0 ? (float)surface.PixelWidth / _window.Width : 1f, _window.Height > 0 ? (float)surface.PixelHeight / _window.Height : 1f);
+            _events.Io = io;
+            platform.NewFrame(io, _window, (float)app.Time.RealDelta, framebufferScale, _events);
+            ImGui.NewFrame();
             if (config.ToggleKey != Key.None && _devices.WasKeyPressed(config.ToggleKey) && !io.WantTextInput)
                 _visible = !_visible;
 
@@ -109,7 +121,18 @@ public sealed class DebugOverlayPlugin : IPlugin
             _devices.KeyboardCapturedByUI = io.WantCaptureKeyboard || layers.CaptureInput;
             _devices.GamepadCapturedByUI = layers.CaptureInput; // ImGui doesn't navigate with pads; only the edit view takes them
 
-            rlImGui.End();
+            ImGui.Render();
+            Draw(surface);
+        }
+
+        /// <summary>Draws the frame's ImGui output on the window, in a device pass of its own (on top of everything).</summary>
+        private void Draw(in RenderSurface surface)
+        {
+            var data = ImGui.GetDrawData();
+            if (renderer == null || data.CmdListsCount == 0 || data.TotalVtxCount == 0) return;
+            if (_pass.Begin(surface, out var pass, out var viewport) is not { } cmd) return;
+            renderer.Render(data, cmd, pass, viewport);
+            _pass.End();
         }
 
         private void DrawOverlay()

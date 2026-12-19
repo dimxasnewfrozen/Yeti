@@ -7,7 +7,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 - **What it is:** Yeti, a C# game engine using an entity component system (ECS), shipped as NuGet packages. The architecture is in `docs/DESIGN.md`, the plan in `docs/ROADMAP.md`, and settled choices in `docs/DECISIONS.md`.
 - **Platform:** .NET 10 (`net10.0`). This machine's SDK may be newer; `global.json` rolls forward. Tests run on xUnit v3 via Microsoft.Testing.Platform.
 - **Targets:** Windows and Linux. Dedicated servers run headless on Linux.
-- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET with rlImGui-cs, System.Numerics, System.Text.Json, Box2D.NET, DotTiled, BepuPhysics v2 (D-020) and LiteNetLib (D-023). The full list is the stack table in `docs/DESIGN.md`.
+- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET (with Yeti's own ImGui renderer, D-073), System.Numerics, System.Text.Json, Box2D.NET, DotTiled, BepuPhysics v2 (D-020) and LiteNetLib (D-023). The full list is the stack table in `docs/DESIGN.md`.
 
 ## Where things go
 

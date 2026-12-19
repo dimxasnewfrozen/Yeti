@@ -214,6 +214,7 @@ public sealed unsafe class RenderPass
         {
             // M19 S7a: with the 3D camera on the device, 2D in its world-space stages draws inside the camera's section.
             RenderPassDesc? cameraPass = null;
+            if (_shadow) _lit?.MeshDraw.Yield(); // S7b: the atlas pass ends before the batch opens its own
             if (Is3D && !IsScreenSpace && !_shadow && _lit?.MeshDraw is { InCamera: true } meshes)
             {
                 meshes.EnsureSection();
@@ -434,20 +435,23 @@ public sealed unsafe class RenderPass
         var lit = _lit!;
         lit.Stats.MeshDraws++;
         var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
+        MeshGpu? gpu = null;
         if (_shadow)
         {
             var depth = lit.Depth.Resolve(material.Shader);
             var dm = lit.Depth.Material(depth, material.Uniforms);
             if (material.AlphaCutoff > 0) dm = lit.Depth.CutoutMaterial(ref depth, material.AlphaCutoff, texture, material.Albedo.A);
-            MeshDraw.DrawRaylib(native, dm, transform, material.TwoSided); // shadow passes draw through raylib until S7b
+            // M19 S7b: the shadow atlas pass is on the device too.
+            var depthCount = lit.MeshDraw.Active && GpuInterop.TryGet(native.VaoId, out gpu) ? MeshDraw.MaterialBindings(dm, MeshDraw.MaterialMaps, textures) : -1;
+            if (depthCount >= 0) lit.MeshDraw.Draw(gpu!, depth.Program, transform, MeshDraw.Albedo(dm), textures[..depthCount], material.TwoSided);
+            else MeshDraw.DrawRaylib(native, dm, transform, material.TwoSided);
             return;
         }
         var program = lit.Resolve(material.Shader);
         program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
         var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
         var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
-        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
-        MeshGpu? gpu = null;
         var count = lit.MeshDraw.Active && GpuInterop.TryGet(native.VaoId, out gpu) ? MeshDraw.MaterialBindings(m, MeshDraw.MaterialMaps, textures) : -1;
         if (count >= 0) lit.MeshDraw.Draw(gpu!, program.Program, transform, material.Albedo, textures[..count], material.TwoSided);
         else MeshDraw.DrawRaylib(native, m, transform, material.TwoSided);
@@ -507,10 +511,11 @@ public sealed unsafe class RenderPass
             canInstance = program.CanInstance;
         }
 
-        // M19 S7a: lit instances go through the device, in one transient slice drawn with firstInstance per chunk.
+        // M19 S7a: lit instances go through the device, in one transient slice drawn with firstInstance per chunk (and
+        // S7b: shadow casters, in the atlas pass).
         Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
         MeshGpu? meshGpu = null;
-        var count = !_shadow && lit.MeshDraw.Active && GpuInterop.TryGet(native.VaoId, out meshGpu)
+        var count = lit.MeshDraw.Active && GpuInterop.TryGet(native.VaoId, out meshGpu)
             ? MeshDraw.MaterialBindings(m, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures) : -1;
         if (count >= 0)
         {

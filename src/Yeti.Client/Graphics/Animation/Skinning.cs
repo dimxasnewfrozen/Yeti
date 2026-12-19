@@ -213,8 +213,8 @@ internal static class BoneTextureLayout
 }
 
 /// <summary>
-/// Bookkeeping for the vertex buffers GPU skinning adds to a shared model's meshes (bone indices and weights at
-/// attribute locations 6 and 7): uploaded once per model, freed exactly once when the model unloads or hot reloads.
+/// Bookkeeping for the vertex buffers GPU skinning adds to a shared model's meshes (one per mesh: bone indices and
+/// weights at attribute locations 6 and 7, interleaved): uploaded once per model, freed exactly once when the model unloads or hot reloads.
 /// </summary>
 internal sealed class BoneBuffers
 {
@@ -240,11 +240,10 @@ internal sealed class BoneBuffers
         Uploaded = true;
     }
 
-    /// <summary>Records mesh <paramref name="mesh"/>'s two new device buffers.</summary>
-    public void Add(int mesh, Yeti.Backend.GpuBuffer indices, Yeti.Backend.GpuBuffer weights)
+    /// <summary>Records mesh <paramref name="mesh"/>'s new bone stream (indices and weights, interleaved: <see cref="MeshGpu.BoneStream"/>).</summary>
+    public void Add(int mesh, Yeti.Backend.GpuBuffer bones)
     {
-        _buffers.Add(indices);
-        _buffers.Add(weights);
+        _buffers.Add(bones);
         Skinned[mesh] = true;
         Any = true;
     }

@@ -1,6 +1,5 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Animation;
 using Yeti.Transforms;
 
@@ -39,6 +38,8 @@ public sealed partial class Animators : ISkeletonPoseSource
     private readonly List<SkinInstance> _instances = [];
     private readonly Dictionary<int, List<(string Clip, ClipEventDef Event)>> _codeEvents = new();
     private readonly List<int> _hits = [];
+    private readonly List<SkinInstance> _cpuPending = [];
+    private Matrix4x4[] _normalMatrices = [];
     private AnimationEvent[] _events = new AnimationEvent[16];
     private int _eventCount, _eventsVersion, _maxEvents = 64, _maxGpuBones = SkinningPolicy.MaxBones;
     private long _frame;
@@ -329,7 +330,7 @@ public sealed partial class Animators : ISkeletonPoseSource
             if (instance.Mode == SkinningMode.Gpu) gpu++;
             else cpu++;
         }
-        Gpu?.Upload(_frame);
+        Gpu?.Stage(_frame); // uploaded by Upload, before the frame's first pass
         GpuSkinnedCount = gpu;
         CpuSkinnedCount = cpu;
 
@@ -403,13 +404,51 @@ public sealed partial class Animators : ISkeletonPoseSource
             if (instance.Dirty) SkinningMath.SkinRows(instance.Bind, instance.Pose, instance.Rows);
             instance.BoneOffset = Gpu?.Add(instance.Rows) ?? -1; // no bone texture (tests): drawn in the bind pose
         }
-        else if (instance.Dirty && instance.PoseClip.KeyframePoses != null)
+        else if (instance.Dirty && instance.Model.Meshes != null)
         {
-            // raylib skins the meshes from a one-keyframe clip that is the pose (the layouts match: BonePose).
-            instance.Pose.AsSpan().CopyTo(new Span<BonePose>(instance.PoseClip.KeyframePoses[0], instance.Pose.Length));
-            Raylib.UpdateModelAnimation(instance.Model, instance.PoseClip, 0f);
+            // raylib's skinning of a one-keyframe clip that is the pose, on the CPU; the device buffers are written in
+            // Upload, at the start of the frame's rendering (S7c).
+            if (_normalMatrices.Length < instance.Pose.Length) _normalMatrices = new Matrix4x4[instance.Pose.Length];
+            if (CpuSkinning.PoseBones(instance.Model, instance.Pose, _normalMatrices))
+            {
+                var bones = Math.Min(instance.Model.Skeleton.BoneCount, instance.Pose.Length);
+                for (var m = 0; m < instance.Owned.Length; m++)
+                    if (instance.Owned[m] && CpuSkinning.SkinMesh(instance.Model.Meshes[m], instance.Model.BoneMatrices, _normalMatrices, bones))
+                        instance.Skinned[m] = true;
+                if (!instance.UploadPending)
+                {
+                    instance.UploadPending = true;
+                    _cpuPending.Add(instance);
+                }
+            }
         }
         instance.Dirty = false;
+    }
+
+    /// <summary>
+    /// Sends this frame's skinning to the device (M19 S7c, D-073), once at the start of the frame's rendering, before its
+    /// first render pass: the bone texture (<see cref="GpuSkinning.Flush"/>), and the positions and normals CPU skinning
+    /// changed into each such mesh's dynamic buffers, through the frame's command list. A CPU pose skinned in a frame
+    /// that didn't render goes up in the next one that does.
+    /// </summary>
+    internal unsafe void Upload()
+    {
+        Gpu?.Flush();
+        foreach (var instance in _cpuPending)
+        {
+            instance.UploadPending = false;
+            if (instance.Mode != SkinningMode.Cpu || !instance.IsValid) continue; // freed or rebuilt since
+            for (var m = 0; m < instance.Skinned.Length; m++)
+            {
+                if (!instance.Skinned[m]) continue;
+                instance.Skinned[m] = false;
+                var mesh = instance.Model.Meshes[m];
+                var bytes = mesh.VertexCount * 3 * sizeof(float);
+                GpuInterop.UpdateStream(mesh, 0, new ReadOnlySpan<byte>(mesh.AnimVertices, bytes));
+                if (mesh.Normals != null) GpuInterop.UpdateStream(mesh, 2, new ReadOnlySpan<byte>(mesh.AnimNormals, bytes));
+            }
+        }
+        _cpuPending.Clear();
     }
 
     private void Animate(SkinInstance instance, Entity entity, ref Animator animator, float dt)
@@ -622,6 +661,7 @@ public sealed partial class Animators : ISkeletonPoseSource
         foreach (var instance in _instances) instance.Free();
         _instances.Clear();
         _byEntity.Clear();
+        _cpuPending.Clear();
         Gpu?.Unload();
     }
 }
@@ -674,4 +714,13 @@ internal sealed class AnimatorSkinSystem(Animators animators) : GameSystem
     }
 
     protected override void OnUpdate() => animators.Finish(_twoBone, _lookAt);
+}
+
+/// <summary>
+/// Uploads the frame's skinning (<see cref="Animators.Upload"/>: the bone texture and CPU-skinned vertices) at the start
+/// of <see cref="Phase.Render"/>, inside the device's frame and before any render pass (M19 S7c).
+/// </summary>
+internal sealed class SkinUploadSystem(Animators animators) : GameSystem
+{
+    protected override void OnUpdate() => animators.Upload();
 }
