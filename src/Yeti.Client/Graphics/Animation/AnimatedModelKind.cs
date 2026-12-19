@@ -1,0 +1,236 @@
+using System.Numerics;
+using Raylib_cs;
+using Yeti.Transforms;
+
+namespace Yeti.Graphics;
+
+/// <summary>
+/// Gathers and draws <see cref="ModelRenderer"/>s that have an <see cref="Animator"/>. GPU-skinned entities draw the
+/// shared model with the skinned shader variants, batched into one instanced draw per mesh when they share a model,
+/// shader, uniforms and shadow receiving; CPU-skinned ones draw their own posed meshes; either draws the shared model in
+/// its bind pose until its first pose exists. <see cref="ModelRendererKind"/> skips them.
+/// </summary>
+internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Item>
+{
+    /// <summary>Animated limbs leave the bind pose's bounds; cull with a looser sphere.</summary>
+    private const float BoundsSlack = 1.5f;
+
+    internal struct Item
+    {
+        public Matrix4x4 Transform;
+        public int Model;
+        public Color Tint;
+        public bool ReceiveShadows;
+        public Shader Shader;
+        public MaterialUniforms Uniforms;
+
+        /// <summary>The entity's first bone in this frame's bone texture (GPU skinned), else -1.</summary>
+        public int BoneOffset;
+
+        /// <summary>The CPU-skinned copy to draw, if any.</summary>
+        public SkinInstance? Cpu;
+    }
+
+    private Models _models = null!;
+    private Animators _animators = null!;
+    private LitShader _shader = null!;
+    private GpuSkinning? _gpu;
+    private Query<RenderMatrix, ModelRenderer, Animator> _plain = null!;
+    private Query<RenderMatrix, ModelRenderer, Animator, DrawOrder> _ordered = null!;
+    private InstanceData[] _instances = new InstanceData[256];
+
+    public override void Attach(App app, LitShader shader)
+    {
+        _models = app.Resources.Get<Models>();
+        _animators = app.Resources.Get<Animators>();
+        _shader = shader;
+        _gpu = _animators.Gpu;
+        _plain = app.World.Query<RenderMatrix, ModelRenderer, Animator>().Without<DrawOrder>();
+        _ordered = app.World.Query<RenderMatrix, ModelRenderer, Animator, DrawOrder>();
+    }
+
+    public override void Gather(RenderQueue3D queue)
+    {
+        ClearPayload();
+        foreach (var chunk in _plain.Chunks)
+        {
+            var ms = chunk.Span1; var rs = chunk.Span2;
+            for (var i = 0; i < ms.Length; i++)
+                Add(queue, ms[i].Value, rs[i], chunk.Entities[i], 0);
+        }
+        foreach (var chunk in _ordered.Chunks)
+        {
+            var ms = chunk.Span1; var rs = chunk.Span2; var os = chunk.Span4;
+            for (var i = 0; i < ms.Length; i++)
+                Add(queue, ms[i].Value, rs[i], chunk.Entities[i], os[i].Layer);
+        }
+    }
+
+    private void Add(RenderQueue3D queue, in Matrix4x4 m, in ModelRenderer r, Entity entity, int layer)
+    {
+        var id = r.Model.Id;
+        if (r.Tint.A == 0 || !_models.TryGet(id, out var model)) return;
+        var bounds = model.Bounds;
+        var instance = _animators.Find(entity, model);
+        var offset = instance != null ? _animators.GpuOffset(instance) : -1;
+        var payload = AddPayload(new Item
+        {
+            Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
+            Shader = r.Shader, Uniforms = r.Uniforms, BoneOffset = offset,
+            Cpu = instance is { Mode: SkinningMode.Cpu } ? instance : null,
+        });
+        // GPU-skinned entities of one model and shader sort next to each other, so they batch.
+        var batch = ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((offset >= 0 ? 0UL : 1UL) << 55)
+                    | ((ulong)((uint)r.Shader.Id & 0x7F) << 48) | ((ulong)((uint)id & 0xFFFFF) << 16);
+        queue.Add(Id, payload, layer, batch, r.IsTransparent,
+            Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
+    }
+
+    public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
+
+    /// <summary>The shadow passes: GPU-skinned entities with the skinned depth variants, CPU-skinned ones with their posed meshes.</summary>
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) => DrawRun(run, true);
+
+    private unsafe void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
+    {
+        var payloads = Payloads;
+        var instancing = _shader.Instancing;
+        var bound = false;
+        for (var i = 0; i < run.Length;)
+        {
+            ref readonly var p = ref payloads[run[i].Payload];
+            if (!_models.TryGet(p.Model, out var asset))
+            {
+                i++;
+                continue;
+            }
+            if (p.BoneOffset < 0)
+            {
+                var meshes = p.Cpu is { IsValid: true } cpu && ReferenceEquals(cpu.Source, asset) ? cpu.Model.Meshes : asset.Native.Meshes;
+                if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, meshes, p.Transform, p.Shader, p.Uniforms);
+                else ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
+                i++;
+                continue;
+            }
+            if (!bound && _gpu != null)
+            {
+                _gpu.Bind(true);
+                bound = true;
+            }
+            var end = instancing.Enabled ? BatchEnd(run, payloads, i, depth) : i + 1;
+            if (end - i >= instancing.MinBatchSize) DrawInstanced(asset, run[i..end], payloads, depth);
+            else
+                for (var k = i; k < end; k++)
+                {
+                    ref readonly var q = ref payloads[run[k].Payload];
+                    if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset);
+                    else ModelRendererKind.DrawModel(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Tint, q.ReceiveShadows, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset);
+                }
+            i = end;
+        }
+        if (bound) _gpu!.Bind(false);
+    }
+
+    /// <summary>
+    /// Where the GPU-skinned batch starting at <paramref name="start"/> ends: the following opaque, GPU-skinned items with
+    /// the same model, shader and uniforms (and, for the lit pass, shadow receiving). Their tints may differ.
+    /// </summary>
+    internal static int BatchEnd(ReadOnlySpan<RenderItem3D> run, ReadOnlySpan<Item> payloads, int start, bool depth)
+    {
+        var end = start + 1;
+        if (run[start].Transparent) return end;
+        ref readonly var first = ref payloads[run[start].Payload];
+        while (end < run.Length && !run[end].Transparent && SameBatch(first, payloads[run[end].Payload], depth)) end++;
+        return end;
+    }
+
+    internal static bool SameBatch(in Item a, in Item b, bool depth) =>
+        a.BoneOffset >= 0 && b.BoneOffset >= 0 && a.Model == b.Model && a.Shader.Id == b.Shader.Id
+        && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms) && (depth || a.ReceiveShadows == b.ReceiveShadows);
+
+    /// <summary>One instanced draw per mesh of the model for the whole batch, each instance with its own bones and tint.</summary>
+    private unsafe void DrawInstanced(ModelAsset asset, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads, bool depth)
+    {
+        var model = asset.Native;
+        ref readonly var first = ref payloads[batch[0].Payload];
+        var max = _shader.Instancing.MaxInstancesPerDraw;
+        if (_instances.Length < Math.Min(batch.Length, max)) _instances = new InstanceData[Math.Min(Math.Max(batch.Length, _instances.Length * 2), max)];
+        var stats = _shader.Stats;
+        for (var m = 0; m < model.MeshCount; m++)
+        {
+            var material = ModelRendererKind.MeshMaterial(model, m);
+            var skinned = ModelRendererKind.Skinned(asset.Bones, first.BoneOffset, m);
+            int instancingLocation;
+            bool canInstance;
+            Raylib_cs.Material drawMaterial;
+            var saved = default(ModelRendererKind.SavedMaps);
+            var restore = false;
+            Raylib_cs.Color original = default;
+            if (depth)
+            {
+                var program = ModelRendererKind.DepthProgramFor(_shader, material, first.Shader, skinned);
+                canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
+                instancingLocation = program.Instancing;
+                drawMaterial = _shader.Depth.Material(program, first.Uniforms);
+                if (!canInstance)
+                {
+                    foreach (ref readonly var item in batch)
+                    {
+                        ref readonly var q = ref payloads[item.Payload];
+                        program.SetBoneOffset(q.BoneOffset);
+                        Raylib.DrawMesh(model.Meshes[m], drawMaterial, q.Transform);
+                    }
+                    stats.MeshDraws += batch.Length;
+                    continue;
+                }
+            }
+            else
+            {
+                var program = ModelRendererKind.LitProgramFor(_shader, material, first.Shader, skinned);
+                canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
+                instancingLocation = program.Instancing;
+                program.SetSurface(0f, false, first.ReceiveShadows);
+                material.Shader = program.Shader;
+                if (!first.Uniforms.IsEmpty)
+                {
+                    for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
+                    restore = _shader.ApplyUniforms(program, first.Uniforms, ref material);
+                }
+                drawMaterial = material;
+                if (!canInstance)
+                {
+                    ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
+                    original = map.Color;
+                    foreach (ref readonly var item in batch)
+                    {
+                        ref readonly var q = ref payloads[item.Payload];
+                        program.SetBoneOffset(q.BoneOffset);
+                        map.Color = ModelRendererKind.Multiply(original, q.Tint);
+                        Raylib.DrawMesh(model.Meshes[m], material, q.Transform);
+                    }
+                    map.Color = original;
+                    stats.MeshDraws += batch.Length;
+                    if (restore)
+                        for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
+                    continue;
+                }
+            }
+            for (var start = 0; start < batch.Length; start += max)
+            {
+                var n = Math.Min(max, batch.Length - start);
+                for (var k = 0; k < n; k++)
+                {
+                    ref readonly var q = ref payloads[batch[start + k].Payload];
+                    _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
+                    _instances[k].Color = depth ? uint.MaxValue : InstanceData.Pack(q.Tint);
+                    _instances[k].BoneOffset = q.BoneOffset;
+                }
+                _shader.Instancer.Draw(model.Meshes[m], drawMaterial, instancingLocation, _instances.AsSpan(0, n));
+                stats.InstancedDraws++;
+                stats.Instances += n;
+            }
+            if (restore)
+                for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
+        }
+    }
+}
