@@ -49,7 +49,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var textures = app.Resources.Insert(new Textures(win, assets));
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
-        var draw = app.Resources.Insert(new Draw(fonts, textures));
+        var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
+        var draw = app.Resources.Insert(new Draw(fonts, textures, batch2D));
         app.Resources.Insert(draw.Markup); // RichText: icons, colors and font variants for inline markup (M18)
         var targets = app.Resources.Insert(new RenderTargets(win, textures));
         var lighting = app.Resources.Insert(new Lighting());
@@ -68,6 +69,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var impostors = app.Resources.Insert(new Impostors());
         impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
+        pass.SetBatch(batch2D);
         var post = new PostProcessor(shaders, textures, app.Time);
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
@@ -160,9 +162,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
                 post.Load(a.Log);
                 sky.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
-                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler), SystemOrder.Final);
+                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D), SystemOrder.Final);
             }
-            a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
+            a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw, batch2D, win), SystemOrder.Final);
         });
         // After the startup callback above: UI draws after Draw.Screen, below editor overlays.
         if ((features & ClientFeatures.UI) != 0) app.AddPlugin(new UiPlugin());

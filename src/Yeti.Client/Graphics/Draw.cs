@@ -14,14 +14,16 @@ public abstract class DrawList
     private readonly Fonts _fonts;
     private readonly Textures _textures;
     private readonly RichText _rich;
+    private readonly Batch2D _batch;
     private DrawCommand[] _commands = new DrawCommand[64];
     private int _count;
 
-    private protected DrawList(Fonts fonts, Textures textures, RichText rich)
+    private protected DrawList(Fonts fonts, Textures textures, RichText rich, Batch2D batch)
     {
         _fonts = fonts;
         _textures = textures;
         _rich = rich;
+        _batch = batch;
     }
 
     /// <summary>The number of commands recorded this frame.</summary>
@@ -101,43 +103,43 @@ public abstract class DrawList
         _commands[_count++] = command;
     }
 
-    /// <summary>Replays the recorded commands with the current backend transform.</summary>
+    /// <summary>Replays the recorded commands into the open 2D section (<see cref="Batch2D"/>), in its current transform.</summary>
     internal void Execute()
     {
+        var b = _batch;
         for (var i = 0; i < _count; i++)
         {
             ref readonly var c = ref _commands[i];
-            var color = c.Color.ToRaylib();
+            var color = c.Color;
             switch (c.Op)
             {
                 case DrawOp.Line:
-                    Raylib.DrawLineEx(c.A, c.B, c.F, color);
+                    Shapes2D.LineEx(b, c.A, c.B, c.F, color);
                     break;
                 case DrawOp.Circle:
-                    Raylib.DrawCircleV(c.A, c.F, color);
+                    Shapes2D.CircleV(b, c.A, c.F, color);
                     break;
                 case DrawOp.CircleOutline:
-                    if (c.G <= 1f) Raylib.DrawCircleLinesV(c.A, c.F, color);
-                    else Raylib.DrawRing(c.A, MathF.Max(0f, c.F - c.G), c.F, 0f, 360f, 48, color);
+                    if (c.G <= 1f) Shapes2D.CircleLinesV(b, c.A, c.F, color);
+                    else Shapes2D.Ring(b, c.A, MathF.Max(0f, c.F - c.G), c.F, 0f, 360f, 48, color);
                     break;
                 case DrawOp.Rect:
-                    Raylib.DrawRectangleV(c.A, c.B, color);
+                    Shapes2D.RectangleV(b, c.A, c.B, color);
                     break;
                 case DrawOp.RectOutline:
-                    Raylib.DrawRectangleLinesEx(new Rectangle(c.A.X, c.A.Y, c.B.X, c.B.Y), c.F, color);
+                    Shapes2D.RectangleLinesEx(b, new Rect(c.A.X, c.A.Y, c.B.X, c.B.Y), c.F, color);
                     break;
                 case DrawOp.Text:
-                    var font = _fonts.Native(c.Font);
-                    Raylib.DrawTextEx(font, c.Text!, c.A, c.F, Fonts.Spacing(c.Font, c.F), color);
+                    TextRenderer.Draw(b, _fonts.Glyphs(c.Font), c.Text, c.A, c.F, Fonts.Spacing(c.Font, c.F), color);
                     break;
                 case DrawOp.RichText:
                     if (c.F > 0) _rich.Draw(c.Text!, c.Font, c.F, 1f, c.Color, c.A, c.G, 0, 0f, 1f, null);
                     break;
                 case DrawOp.Texture:
-                    var texture = _textures.Resolve(c.TextureId);
-                    if (texture.Id == 0) break;
-                    Raylib.DrawTexturePro(texture, new Rectangle(0, 0, texture.Width, texture.Height),
-                        new Rectangle(c.A.X, c.A.Y, c.B.X, c.B.Y), Vector2.Zero, 0f, color);
+                    var texture = _textures.View(c.TextureId);
+                    if (!texture.IsValid) break;
+                    Shapes2D.TexturePro(b, texture, new Rect(0, 0, texture.Width, texture.Height),
+                        new Rect(c.A.X, c.A.Y, c.B.X, c.B.Y), Vector2.Zero, 0f, color);
                     break;
             }
         }
@@ -264,13 +266,13 @@ public sealed class Draw : DrawList
         }
     }
 
-    internal Draw(Fonts fonts, Textures textures) : this(fonts, textures, new RichText(fonts, textures)) { }
+    internal Draw(Fonts fonts, Textures textures, Batch2D batch) : this(fonts, textures, new RichText(fonts, textures, batch), batch) { }
 
-    private Draw(Fonts fonts, Textures textures, RichText rich) : base(fonts, textures, rich)
+    private Draw(Fonts fonts, Textures textures, RichText rich, Batch2D batch) : base(fonts, textures, rich, batch)
     {
         _fonts = fonts;
         Markup = rich;
-        Screen = new ScreenDraw(fonts, textures, rich);
+        Screen = new ScreenDraw(fonts, textures, rich, batch);
     }
 
     /// <summary>The markup registry (icons, colors, font variants) these lists draw rich text with; the <see cref="Graphics.RichText"/> resource.</summary>
@@ -304,7 +306,7 @@ public sealed class Draw : DrawList
 /// <summary>Screen-space immediate drawing, in pixels from the window's top-left corner. Get it from <see cref="Draw.Screen"/>.</summary>
 public sealed class ScreenDraw : DrawList
 {
-    internal ScreenDraw(Fonts fonts, Textures textures, RichText rich) : base(fonts, textures, rich) { }
+    internal ScreenDraw(Fonts fonts, Textures textures, RichText rich, Batch2D batch) : base(fonts, textures, rich, batch) { }
 }
 
 internal enum DrawOp : byte { Line, Circle, CircleOutline, Rect, RectOutline, Text, Texture, RichText }

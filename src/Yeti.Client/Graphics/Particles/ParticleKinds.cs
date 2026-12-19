@@ -51,13 +51,16 @@ internal sealed class ParticleRenderer
     /// <summary>
     /// Draws <paramref name="pool"/>'s particles as quads spanned by <paramref name="right"/> and <paramref name="up"/>
     /// (world directions of the texture's +u and -v). With <paramref name="sortForward"/> set (alpha-blended 3D),
-    /// particles are drawn back to front along it from <paramref name="eye"/>.
+    /// particles are drawn back to front along it from <paramref name="eye"/>. With <paramref name="batch"/> (2D,
+    /// M19 S6) the quads go into Yeti's 2D batch on the device; without it (3D, until S7d) into raylib's.
     /// </summary>
-    public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights = null)
+    public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights = null,
+        Batch2D? batch = null)
     {
         ref readonly var config = ref pool.Config;
         var texture = TextureFor(config);
         if (texture.Id == 0 || pool.Count == 0) return;
+        var handle = batch != null ? GpuInterop.HandleOf(texture.Id) : default;
 
         var local = config.Space == ParticleSpace.Local;
         ref readonly var m = ref pool.Matrix;
@@ -94,9 +97,18 @@ internal sealed class ParticleRenderer
         // face culling the pass set up, including the flipped winding of off-screen 3D surfaces.
         var shaded = lights is { Active: true };
         var additive = config.Blend == ParticleBlend.Additive;
-        Rlgl.DrawRenderBatchActive();
-        if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
-        Rlgl.SetTexture(texture.Id);
+        if (batch != null)
+        {
+            batch.Flush();
+            if (additive) batch.SetBlend(Batch2D.Blend.Additive);
+            batch.SetTexture(handle);
+        }
+        else
+        {
+            Rlgl.DrawRenderBatchActive();
+            if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
+            Rlgl.SetTexture(texture.Id);
+        }
         for (var k = 0; k < count; k++)
         {
             ref readonly var p = ref pool.Items[sorted ? _order[k] : k];
@@ -125,6 +137,23 @@ internal sealed class ParticleRenderer
             var br = center + ax - ay;
             var tr = center + ax + ay;
 
+            if (batch != null)
+            {
+                batch.CheckRenderBatchLimit(4);
+                batch.SetTexture(handle); // a flush above resets it
+                batch.BeginPrimitive(Batch2D.Quads);
+                batch.SetColor(ToByte(color.X), ToByte(color.Y), ToByte(color.Z), ToByte(color.W));
+                batch.TexCoord(u0, v0);
+                batch.Vertex3(tl.X, tl.Y, tl.Z);
+                batch.TexCoord(u0, v0 + dv);
+                batch.Vertex3(bl.X, bl.Y, bl.Z);
+                batch.TexCoord(u0 + du, v0 + dv);
+                batch.Vertex3(br.X, br.Y, br.Z);
+                batch.TexCoord(u0 + du, v0);
+                batch.Vertex3(tr.X, tr.Y, tr.Z);
+                batch.EndPrimitive();
+                continue;
+            }
             Rlgl.CheckRenderBatchLimit(4);
             Rlgl.SetTexture(texture.Id); // a flush above resets it
             Rlgl.Begin(Quads);
@@ -138,6 +167,13 @@ internal sealed class ParticleRenderer
             Rlgl.TexCoord2f(u0 + du, v0);
             Rlgl.Vertex3f(tr.X, tr.Y, tr.Z);
             Rlgl.End();
+        }
+        if (batch != null)
+        {
+            batch.SetTexture(default);
+            batch.Flush();
+            if (additive) batch.SetBlend(Batch2D.Blend.Alpha);
+            return;
         }
         Rlgl.SetTexture(0);
         Rlgl.DrawRenderBatchActive();
@@ -156,10 +192,12 @@ internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind
     }
 
     private Particles _particles = null!;
+    private Batch2D _batch = null!;
 
     public override void Attach(App app)
     {
         _particles = app.Resources.Get<Particles>();
+        _batch = app.Resources.Get<Batch2D>();
         renderer.Attach(app);
     }
 
@@ -199,7 +237,7 @@ internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind
     {
         // 2D is y-down: the texture's top (-v) is towards -Y.
         foreach (ref readonly var item in run)
-            renderer.Draw(Payload(item.Payload).Pool, Vector3.UnitX, -Vector3.UnitY, Vector3.Zero, null);
+            renderer.Draw(Payload(item.Payload).Pool, Vector3.UnitX, -Vector3.UnitY, Vector3.Zero, null, batch: _batch);
     }
 }
 

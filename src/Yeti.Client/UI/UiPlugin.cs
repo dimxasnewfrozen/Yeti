@@ -104,13 +104,14 @@ public sealed class UiPlugin : IPlugin
             var window = a.Resources.Get<Window>();
             var fonts = a.Resources.Get<Fonts>();
             var textures = a.Resources.Get<Textures>();
-            var rich = a.Resources.TryGet<RichText>(out var r) ? r : new RichText(fonts, textures);
+            var batch = a.Resources.TryGet<Batch2D>(out var b) ? b : a.Resources.Insert(new Batch2D()); // M19 S6: 2D on the device
+            var rich = a.Resources.TryGet<RichText>(out var r) ? r : new RichText(fonts, textures, batch);
             a.Resources.TryGet<Cameras>(out var cameras);
             a.Resources.TryGet<Yeti.Localization.Localizer>(out var localizer); // optional: LocalizationPlugin
             a.AddSystem(Phase.PostUpdate, new UiLayoutSystem(frame, window, new FontTextMeasure(fonts, rich), cameras, worldSpace, localizer), SystemOrder.Final);
-            var floatingRenderer = cameras != null ? new FloatingTextRenderer(floating, cameras, fonts, rich, window) : null;
+            var floatingRenderer = cameras != null ? new FloatingTextRenderer(floating, cameras, fonts, rich, window, batch) : null;
             a.AddSystem(Phase.RenderUI, new UiRenderSystem(frame, focus, theme, fade, capture, devices,
-                textures, fonts, window, keyboard, rich, grids, links, tooltip, floatingRenderer), SystemOrder.Final);
+                textures, fonts, window, keyboard, rich, grids, links, tooltip, floatingRenderer, batch), SystemOrder.Final);
         });
     }
 }
