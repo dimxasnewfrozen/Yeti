@@ -112,7 +112,7 @@ internal static class BehaviourTreeEdit
     /// <summary>Whether <paramref name="ancestor"/> is <paramref name="id"/> or above it.</summary>
     public static bool IsAncestor(BehaviourTree tree, string ancestor, string id)
     {
-        string? at = id;
+        var at = id;
         for (var guard = 0; at != null && guard < 10000; guard++, at = ParentOf(tree, at))
             if (at == ancestor) return true;
         return false;

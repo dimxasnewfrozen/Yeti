@@ -76,7 +76,7 @@ internal static class EventTiming
         // Looping: every event recurs at e + k * duration. The span is [a, b) with a = start and b = end unwrapped by
         // whole passes, so the next step's start is exactly this step's end.
         double D = duration, a = start;
-        double b = end + Math.Round(((double)start + delta - end) / D) * D;
+        var b = end + Math.Round(((double)start + delta - end) / D) * D;
         if (delta > 0)
         {
             var first = Math.Floor((a - D) / D);

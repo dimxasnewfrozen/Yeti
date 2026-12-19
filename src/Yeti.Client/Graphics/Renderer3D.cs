@@ -79,14 +79,14 @@ internal sealed class RenderQueue3D
     public static float MaxScale(in Matrix4x4 m)
     {
         // B = M·Mᵀ (symmetric); |v·M|² = v·B·vᵀ, so the max stretch is sqrt(λmax(B)).
-        double b11 = (double)m.M11 * m.M11 + (double)m.M12 * m.M12 + (double)m.M13 * m.M13;
-        double b22 = (double)m.M21 * m.M21 + (double)m.M22 * m.M22 + (double)m.M23 * m.M23;
-        double b33 = (double)m.M31 * m.M31 + (double)m.M32 * m.M32 + (double)m.M33 * m.M33;
-        double b12 = (double)m.M11 * m.M21 + (double)m.M12 * m.M22 + (double)m.M13 * m.M23;
-        double b13 = (double)m.M11 * m.M31 + (double)m.M12 * m.M32 + (double)m.M13 * m.M33;
-        double b23 = (double)m.M21 * m.M31 + (double)m.M22 * m.M32 + (double)m.M23 * m.M33;
+        var b11 = (double)m.M11 * m.M11 + (double)m.M12 * m.M12 + (double)m.M13 * m.M13;
+        var b22 = (double)m.M21 * m.M21 + (double)m.M22 * m.M22 + (double)m.M23 * m.M23;
+        var b33 = (double)m.M31 * m.M31 + (double)m.M32 * m.M32 + (double)m.M33 * m.M33;
+        var b12 = (double)m.M11 * m.M21 + (double)m.M12 * m.M22 + (double)m.M13 * m.M23;
+        var b13 = (double)m.M11 * m.M31 + (double)m.M12 * m.M32 + (double)m.M13 * m.M33;
+        var b23 = (double)m.M21 * m.M31 + (double)m.M22 * m.M32 + (double)m.M23 * m.M33;
 
-        double p1 = b12 * b12 + b13 * b13 + b23 * b23;
+        var p1 = b12 * b12 + b13 * b13 + b23 * b23;
         double lambda;
         if (p1 <= 1e-12 * (b11 * b11 + b22 * b22 + b33 * b33))
         {
@@ -94,13 +94,13 @@ internal sealed class RenderQueue3D
         }
         else
         {
-            double q = (b11 + b22 + b33) / 3;
-            double p2 = (b11 - q) * (b11 - q) + (b22 - q) * (b22 - q) + (b33 - q) * (b33 - q) + 2 * p1;
-            double p = Math.Sqrt(p2 / 6);
+            var q = (b11 + b22 + b33) / 3;
+            var p2 = (b11 - q) * (b11 - q) + (b22 - q) * (b22 - q) + (b33 - q) * (b33 - q) + 2 * p1;
+            var p = Math.Sqrt(p2 / 6);
             double c11 = (b11 - q) / p, c22 = (b22 - q) / p, c33 = (b33 - q) / p;
             double c12 = b12 / p, c13 = b13 / p, c23 = b23 / p;
-            double det = c11 * (c22 * c33 - c23 * c23) - c12 * (c12 * c33 - c23 * c13) + c13 * (c12 * c23 - c22 * c13);
-            double phi = Math.Acos(Math.Clamp(det / 2, -1, 1)) / 3;
+            var det = c11 * (c22 * c33 - c23 * c23) - c12 * (c12 * c33 - c23 * c13) + c13 * (c12 * c23 - c22 * c13);
+            var phi = Math.Acos(Math.Clamp(det / 2, -1, 1)) / 3;
             lambda = q + 2 * p * Math.Cos(phi);
         }
         // A hair of margin so float rounding never shrinks a culling sphere.

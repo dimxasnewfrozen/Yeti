@@ -114,7 +114,7 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
             ref var mesh = ref native.Meshes[i];
             if (mesh.BoneIndices == null || mesh.BoneWeights == null || mesh.VaoId == 0 || mesh.VertexCount <= 0) continue;
             if (!Rlgl.EnableVertexArray(mesh.VaoId)) continue;
-            byte* boneIndices = mesh.BoneIndices; // raylib: unsigned char[4] per vertex
+            var boneIndices = mesh.BoneIndices; // raylib: unsigned char[4] per vertex
             var indices = Rlgl.LoadVertexBuffer(boneIndices, mesh.VertexCount * 4 * sizeof(byte), false);
             Rlgl.SetVertexAttribute(IndicesLocation, 4, GlUnsignedByte, false, 0, 0);
             Rlgl.EnableVertexAttribute(IndicesLocation);

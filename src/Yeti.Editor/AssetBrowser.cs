@@ -283,7 +283,7 @@ internal sealed class AssetBrowser
             if (_dialogError.Length > 0) ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.4f, 1f), _dialogError);
             if (ImGui.Button("Create") || enter)
             {
-                string? error = "Pick a type.";
+                var error = "Pick a type.";
                 if (_createType != null && CreateDataAsset(_createType, _createPath.Trim(), out error)) ImGui.CloseCurrentPopup();
                 else _dialogError = error ?? "";
             }

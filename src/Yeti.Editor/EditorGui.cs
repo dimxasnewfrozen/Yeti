@@ -307,7 +307,7 @@ public sealed class EditorGui
         }
         var box = HandleCache<T>.Box; // reused: no allocation per frame
         Unsafe.Unbox<T>(box) = handle;
-        object? value = box;
+        var value = box;
         if (!_fields.DrawAssetHandle(label, meta, ref value) || value is not T changed) return false;
         handle = changed;
         return true;

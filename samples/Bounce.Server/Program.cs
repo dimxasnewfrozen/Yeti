@@ -11,7 +11,7 @@ using Yeti.Net;
 // list and shell history, so the server warns. --public host:port is the address tokens must name
 // (default 127.0.0.1:<port>; repeat for several). --relevance R sends each client only the balls within R pixels of
 // its player ball (interest management demo; every player ball is always sent).
-long maxTicks = long.MaxValue;
+var maxTicks = long.MaxValue;
 var port = BounceNet.DefaultPort;
 string? keySource = null;
 var publicAddresses = new List<string>();

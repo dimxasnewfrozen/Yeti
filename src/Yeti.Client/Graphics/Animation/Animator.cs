@@ -865,8 +865,8 @@ public sealed partial class Animators : ISkeletonPoseSource
         if (code != null)
             foreach (var (c, _) in code)
                 if (clips.Find(c) == clip) count++;
-        float[] times = count == 0 ? [] : new float[count];
-        string[] names = count == 0 ? [] : new string[count];
+        var times = count == 0 ? [] : new float[count];
+        var names = count == 0 ? [] : new string[count];
         var n = 0;
         foreach (var e in file) Put(e);
         if (code != null)

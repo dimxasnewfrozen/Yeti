@@ -585,7 +585,7 @@ public sealed class DialogueSession : IDialogueScope
         _textVersion = _runner.Localizer?.Version ?? 0;
         if ((uint)_lineNode >= (uint)Asset.Nodes!.Length) return;
         ref readonly var n = ref Asset.Nodes[_lineNode];
-        string? actor = n.Speaker;
+        var actor = n.Speaker;
         Entity entity = default;
         if (Participants.TryFind(n.Speaker, out var p))
         {
