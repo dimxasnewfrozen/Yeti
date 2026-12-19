@@ -6,14 +6,18 @@ namespace Yeti.Backend.Sdl3.Tests;
 public class Sdl3BackendTests
 {
     [Fact]
-    public void Create_returns_a_non_raylib_backend_whose_platform_names_the_missing_step()
+    public void Create_returns_a_non_raylib_backend_whose_gpu_device_names_the_missing_step()
     {
         var backend = Sdl3Backend.Create();
 
         Assert.Equal("sdl3", backend.Name);
         Assert.False(backend.IsRaylib);       // the client adds the neutral InputBackendPlugin
-        var e = Assert.Throws<NotImplementedException>(backend.CreatePlatform);
-        Assert.Contains("M20 step", e.Message, StringComparison.Ordinal);
+        using var platform = backend.CreatePlatform(); // P1: no SDL call until the window is created
+        Assert.Equal("sdl3", platform.Name);
+        Assert.True(platform.HasGpu);
+        Assert.Null(platform.GetClipboard());
+        var e = Assert.Throws<NotImplementedException>(() => platform.CreateDevice(new DeviceOptions()));
+        Assert.Contains("M20 step G1", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]
