@@ -145,6 +145,100 @@ jobs:
             samples/*/editor-*.png
           retention-days: 14
 
+  # The SDL3 backend (M20, D-074; docs/design/sdl3-backend.md 6.2) on the real device with no GPU: Mesa's software Vulkan
+  # driver (lavapipe) and the Khronos validation layers from apt (CI tools, not shipped), headless through SDL's offscreen
+  # video driver (no X server). Debug builds ask SDL for the validation layers. Runs the shader-seed check on Linux, the
+  # device self-test and a short Sandbox3D capture, and fails on any validation error. The capture is compared with the
+  # previous green run's on main (lavapipe against lavapipe, the cross-backend tolerance), never with the Windows goldens.
+  sdl3-lavapipe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read # the previous green run's capture
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+      VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+      # The layer also writes what it reports to a file of its own, whatever SDL does with its messages.
+      VK_KHRONOS_VALIDATION_DEBUG_ACTION: VK_DBG_LAYER_ACTION_LOG_MSG
+      VK_KHRONOS_VALIDATION_REPORT_FLAGS: error,warn
+      VK_KHRONOS_VALIDATION_LOG_FILENAME: ${{ github.workspace }}/artifacts/sdl3/validation.log
+      YETI_DEBUG_NO_AUDIO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
+          restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      - name: Install lavapipe and the Vulkan validation layers
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mesa-vulkan-drivers vulkan-validationlayers libvulkan1 vulkan-tools libx11-6
+          ls /usr/share/vulkan/icd.d/ /usr/share/vulkan/explicit_layer.d/
+          VK_INSTANCE_LAYERS= vulkaninfo --summary | head -40
+          mkdir -p artifacts/sdl3
+      - name: Build (Debug, so validation is on)
+        run: dotnet build samples/Sandbox3D.Client -c Debug
+      - name: Linux natives pruned (one libSDL3.so; no other RIDs)
+        run: |
+          bin=samples/Sandbox3D.Client/bin/Debug/net10.0/runtimes
+          test -f "$bin/linux-x64/native/libSDL3.so"
+          if ls "$bin"/linux-x64/native/libSDL3.so.* "$bin"/linux-arm64/native/libSDL3.so "$bin"/android-* 2>/dev/null; then
+            echo "::error::Natives the SDL3 backend's buildTransitive target should have pruned (above)."; exit 1
+          fi
+          ldd "$bin/linux-x64/native/libSDL3.so"
+      - name: Shader seed on Linux (sdl3-shader-seed --verify)
+        run: dotnet run --project tools/sdl3-shader-seed -c Release -- --verify
+      - name: Device self-test on SDL3 (lavapipe, validation)
+        shell: bash
+        run: |
+          cd artifacts/sdl3
+          timeout 300 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --device-selftest 2>&1 | tee selftest.log
+          grep -q "Device self-test .*PASS" selftest.log
+      - name: Sandbox3D smoke on SDL3 (lavapipe, validation)
+        shell: bash
+        run: |
+          cd artifacts/sdl3
+          timeout 900 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --window 640x360 --smoke-frames 60 2>&1 | tee smoke.log
+          test -f sandbox3d-smoke.png
+      - name: No validation errors
+        shell: bash
+        run: |
+          cd artifacts/sdl3
+          if grep -i "validation layers\? not found\|VK_LAYER_KHRONOS_validation.*not" selftest.log smoke.log; then
+            echo "::error::The Vulkan validation layers did not load."; exit 1
+          fi
+          if grep -h "Validation Error" selftest.log smoke.log validation.log 2>/dev/null; then
+            echo "::error::Vulkan validation errors (above)."; exit 1
+          fi
+          echo "No validation errors."
+      - name: Previous green capture (main)
+        id: previous
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --status success --limit 1 --json databaseId -q '.[0].databaseId')
+          test -n "$id"
+          gh run download "$id" --repo "$GITHUB_REPOSITORY" -n sdl3-lavapipe -D artifacts/previous
+          test -f artifacts/previous/sandbox3d-smoke.png && echo "found=true" >> "$GITHUB_OUTPUT"
+      - name: Compare with the previous green capture (cross-backend tolerance)
+        if: steps.previous.outputs.found == 'true'
+        run: dotnet run --project tools/compare-shots -c Release -- artifacts/previous/sandbox3d-smoke.png artifacts/sdl3/sandbox3d-smoke.png --tolerance --diff artifacts/sdl3/diff
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdl3-lavapipe
+          path: artifacts/sdl3/
+          retention-days: 30
+          if-no-files-found: ignore
+
   # The Forest slice's scripted end-to-end check (samples/Forest, --smoke-flow): talk, quest, gear, fight, turn in, save,
   # reload, with PASS/FAIL per step and a non-zero exit on failure. Optional and manual (Run workflow): it takes about a
   # minute on a GPU, but a 512 m forest with shadows, SSAO and impostors under llvmpipe is far slower than the 2-minute
