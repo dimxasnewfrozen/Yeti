@@ -20,10 +20,14 @@
     href: scenes-and-prefabs.md
   - name: The editor
     href: editor.md
+  - name: Painting tools
+    href: painting-tools.md
 - name: Features
   items:
   - name: Rendering and shadows
     href: rendering-and-shadows.md
+  - name: Tile maps
+    href: tile-maps.md
   - name: Large scenes (LOD, impostors, scatter)
     href: large-scenes.md
   - name: Animation
