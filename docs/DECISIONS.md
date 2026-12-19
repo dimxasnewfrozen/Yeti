@@ -950,3 +950,9 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 - **Addendum (S7c):** skinning data is uploaded in `Phase.Render` at `SystemOrder.Engine`, before any pass, once per frame. Bone indices and weights share one interleaved stream per mesh (locations 6/7, stride 20), because there are at most 8 vertex streams. The CPU fallback (`CpuSkinning`) is a C# port of raylib's `UpdateModelAnimation`, which the self-test checks bit for bit. For M20: `UByte4` needs a uint input or must be widened on upload.
 - **Addendum (S10):** the editor draws ImGui on the device with its own `ImGuiRenderer` and `ImGuiPlatform`, and rlImGui-cs is removed. An `ImTextureID` is a `GpuTexture` handle value. Font Awesome 6 Free Solid is embedded under OFL and its licence ships in the package. One raylib site remains in the editor, the AssetInspector model preview, and it moves in S11.
 - **Addendum (S7d):** `Batch3D` is the rlgl batch with 3D positions, with raylib's rmodels shapes ported. The decal depth copy is a `CopyTexture` between camera sections, and the impostor bake uses camera-style device passes with `SetView` per tile. All shadow casters (terrain, scatter, LOD and impostors, mesh particles, skinned) draw in the device atlas pass, and raylib keeps only fallbacks.
+- **Addendum (S8/S9):**
+  - Surfaces name their pass, and a first-use clear is a load op.
+  - The post chain is device passes drawn with `Batch2D`.
+  - Screenshots come back through `Readback` and are encoded in C# (`PngEncoder`).
+  - GPU timers use `Timestamp`, and GL timestamps don't take the context from raylib.
+  - `BeginRenderPass` always binds its framebuffer.
