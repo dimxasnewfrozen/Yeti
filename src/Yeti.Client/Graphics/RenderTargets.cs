@@ -496,13 +496,6 @@ internal readonly struct RenderSurface
         return p;
     }
 
-    /// <summary>A logical rectangle in framebuffer pixels (GL window coordinates), as <see cref="SetViewport"/> and <see cref="BeginScissor"/> set it.</summary>
-    public RectI PixelRect(int x, int y, int width, int height)
-    {
-        Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
-        return new RectI(px, py, pw, ph);
-    }
-
     /// <summary>A logical rectangle as the GL viewport <see cref="SetViewport"/> sets: x, y, width, height in framebuffer pixels.</summary>
     public Vector4 GlViewport(int x, int y, int width, int height)
     {

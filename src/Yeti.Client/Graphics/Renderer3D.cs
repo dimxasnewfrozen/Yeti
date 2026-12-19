@@ -1,6 +1,7 @@
 using System.Numerics;
 using Raylib_cs;
 using Yeti.Backend;
+using Yeti.Backend.Raylib;
 using Yeti.Transforms;
 using RlCamera3D = Raylib_cs.Camera3D;
 using RlMaterial = Raylib_cs.Material;
@@ -578,11 +579,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
 
         Rlgl.DrawRenderBatchActive(); // earlier cameras' batched 2D must land before this camera clears
-        // M19 S7a: the camera is a render pass on the device, with its view in a ViewState (no matrix stack). It loads
-        // the target and clears the viewport with a scissored ClearRect (color + depth, or depth only).
+        // M19 S7a: the camera draws in render passes on the device, with its view in a ViewState (no matrix stack). They
+        // load the target, and the first clears the viewport with a scissored ClearRect (color + depth, or depth only).
+        // raylib is set up first (for what still draws through it), so its state can be declared to the device.
         var meshes = shader.MeshDraw;
-        var pixels = surface.PixelRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
-        var onDevice = BeginDevicePass(view, surface, pixels, out var viewState);
+        var pixels = surface.GlRect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
+        var onDevice = DeviceTarget(surface, out var color, out var depth, out var framebuffer);
         if (!view.FullWindow) surface.BeginScissor(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
         if (!onDevice)
         {
@@ -626,15 +628,18 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             Rlgl.SetCullFace(0); // RL_CULL_FACE_FRONT
         }
 
-        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
-
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
-        var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
-        BeginLights(view, frustum, onDevice ? viewState.FlipY : surface.Offscreen);
         if (shadowed) BindShadowTexture(LitShader.ShadowSlot, _shadows.Atlas.Target.Depth.Id);
         if (localShadowed) BindShadowTexture(LitShader.LocalShadowSlot, _local.Atlas.Target.Depth.Id);
-        if (onDevice) meshes.SetShadowMaps(shadowed ? AtlasDepth(_shadows.Atlas) : default, localShadowed ? AtlasDepth(_local.Atlas) : default);
+        var viewState = default(ViewState);
+        if (onDevice)
+            onDevice = BeginDevicePass(view, surface, pixels, color, depth, framebuffer, shadowed, localShadowed, out viewState);
+
+        DrawSky(view, viewMatrix, projection); // M18: the background, before anything else
+
+        var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
+        BeginLights(view, frustum, onDevice ? viewState.FlipY : surface.Offscreen);
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
@@ -655,6 +660,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             // Also when a custom renderable throws: don't leave the pass active or 3D mode open for the next camera.
             pass.End();
             meshes.Yield();
+            if (GpuInterop.Gl is { } gl) gl.DeclaredRaylibState = null; // raylib leaves the camera's state from here
 
             Raylib.EndMode3D();
             if (shadowed) BindShadowTexture(LitShader.ShadowSlot, 0);
@@ -675,17 +681,43 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// surface has bound, and hands the context back to raylib for the transitional setup that follows. False when
     /// there is no GPU device frame or the target isn't on the device: the camera then draws through raylib as before.
     /// </summary>
-    private bool BeginDevicePass(in CameraView view, in RenderSurface surface, RectI pixels, out ViewState state)
+    private bool BeginDevicePass(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth, uint framebuffer,
+        bool shadowed, bool localShadowed, out ViewState state)
     {
-        state = default;
-        if (!GpuInterop.HasDevice) return false;
         var device = GpuInterop.Device;
-        GpuTexture color = default, depth = default;
-        if (surface.Offscreen && (!GpuInterop.TryGetRenderTexture(RenderSurface.Bound, out color, out depth) || color.IsNull)) return false;
         state = ViewState.Create(view.View, view.Projection, surface.Offscreen, device.Conventions, pixels, view.FullWindow ? null : pixels);
-        var ok = shader.MeshDraw.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor);
-        shader.MeshDraw.Yield();
+        if (GpuInterop.Gl is { } gl)
+        {
+            // What raylib has now (set up above): declared, so the hand-offs read nothing back from GL (S7a).
+            var textures = _declaredTextures[(shadowed ? 1 : 0) + (localShadowed ? 1 : 0)];
+            var n = 0;
+            if (shadowed) textures[n++] = (LitShader.ShadowSlot, _shadows.Atlas.Target.Depth.Id);
+            if (localShadowed) textures[n] = (LitShader.LocalShadowSlot, _local.Atlas.Target.Depth.Id);
+            gl.DeclaredRaylibState = new RaylibGlState(framebuffer, pixels, view.FullWindow ? null : pixels, DepthTest: true,
+                surface.Offscreen ? CullMode.Front : CullMode.Back, textures);
+        }
+        var meshes = shader.MeshDraw;
+        var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor);
+        if (ok) meshes.SetShadowMaps(shadowed ? AtlasDepth(_shadows.Atlas) : default, localShadowed ? AtlasDepth(_local.Atlas) : default);
+        meshes.Yield();
         return ok;
+    }
+
+    /// <summary>The bound-texture lists the camera declares (none, one or both shadow atlases), reused every frame.</summary>
+    private readonly (int Unit, uint Texture)[][] _declaredTextures = [[], new (int, uint)[1], new (int, uint)[2]];
+
+    /// <summary>
+    /// The device textures and GL framebuffer of the surface the camera draws on (the window, or the off-screen target
+    /// <see cref="RenderSurface.Begin"/> bound); false without a device or for a target the device doesn't know.
+    /// </summary>
+    private static bool DeviceTarget(in RenderSurface surface, out GpuTexture color, out GpuTexture depth, out uint framebuffer)
+    {
+        color = depth = default;
+        framebuffer = 0;
+        if (!GpuInterop.HasDevice) return false;
+        if (!surface.Offscreen) return true;
+        framebuffer = RenderSurface.Bound.Id;
+        return GpuInterop.TryGetRenderTexture(RenderSurface.Bound, out color, out depth) && !color.IsNull;
     }
 
     /// <summary>The device depth texture of a shadow atlas (null when it isn't on the device).</summary>

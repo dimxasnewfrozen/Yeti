@@ -85,6 +85,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private bool _inRaylib = true;
     private int _raylibEpoch;
     private RaylibState _raylib;
+    private RaylibGlState? _declared;
+    private readonly uint[] _declaredUnits = new uint[MaxUnits];
 
     // Timestamps.
     private uint[]? _queries;
@@ -134,6 +136,31 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     /// <inheritdoc />
     public ReadOnlySpan<GpuTimestamp> CompletedTimestamps => _completed;
+
+    /// <summary>
+    /// The GL state raylib has right now, as the code that set raylib up declares it (M19 S7a), or null when unknown. While
+    /// declared, taking the context from raylib reads nothing back from GL (a <c>glGet</c> waits for the driver to drain
+    /// its queue: hundreds of microseconds once a frame's work is queued) and handing it back restores the declared
+    /// state. Declare it only where raylib's state is exactly that: a 3D camera after its raylib setup, a 2D section on a
+    /// surface. A Debug device still reads the state back and counts disagreements (<see cref="DeclarationMismatches"/>).
+    /// </summary>
+    public RaylibGlState? DeclaredRaylibState
+    {
+        get => _declared;
+        set
+        {
+            _declared = value;
+            Array.Clear(_declaredUnits);
+            if (value is { } d)
+                foreach (var (unit, texture) in d.Textures) _declaredUnits[unit] = texture;
+        }
+    }
+
+    /// <summary>Debug devices: hand-offs where the GL state disagreed with <see cref="DeclaredRaylibState"/>.</summary>
+    public int DeclarationMismatches { get; private set; }
+
+    /// <summary>Debug devices: the first disagreement found (for the log), or null.</summary>
+    public string? FirstDeclarationMismatch { get; private set; }
 
     /// <summary>Whether raylib owns the context right now (between <see cref="EnterRaylib"/> and the device's next call).</summary>
     public bool InRaylib => _inRaylib;
@@ -276,6 +303,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public GpuPipeline GetPipeline(in PipelineDesc desc)
     {
         if (!_shaders.IsValid(desc.Shader.Value)) throw new ArgumentException("The pipeline's shader is not a live handle.", nameof(desc));
@@ -298,9 +326,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (t.Sampler == sampler) return;
         t.Sampler = sampler;
         if (t.Desc.SampleCount > 1) return; // multisampled textures aren't sampled with filters
-        using var scope = new BindingScope();
-        GlApi.BindTexture(GlApi.Texture2D, t.Id);
+        BindScratch(t.Id);
         ApplySampler(sampler);
+        EndScratch();
     }
 
     /// <inheritdoc />
@@ -381,6 +409,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// material samplers); for the same reason the values are not trusted by the device's own diffing later (see
     /// <see cref="PushUniforms"/>).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void ApplyForRaylib(UniformBlock block, bool current = false)
     {
         EnterRaylib();
@@ -410,6 +439,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// mask, the texture units and samplers the device touched, pixel alignment). Nothing to do when raylib already
     /// owns it.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void EnterRaylib()
     {
         if (_inRaylib) return;
@@ -463,12 +493,18 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// Takes the context from raylib: flushes raylib's batch (<c>rlDrawRenderBatchActive</c>), snapshots the GL state
     /// raylib left and invalidates the device's state cache. Every device command calls this itself when needed.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void LeaveRaylib()
     {
         if (!_inRaylib) return;
         Transitions++;
         Rlgl.DrawRenderBatchActive();
-        _raylib = RaylibState.Capture();
+        if (_declared is { } declared)
+        {
+            if (_debug) Verify(declared, RaylibState.Capture());
+            _raylib = RaylibState.Declared(declared, _declaredUnits);
+        }
+        else _raylib = RaylibState.Capture();
         CheckErrors();
         _applied = null;
         _pipelineCurrent = false;
@@ -483,6 +519,15 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         // so nothing the device applied before is trusted any more: a new epoch.
         _raylibEpoch++;
         _inRaylib = false;
+    }
+
+    /// <summary>Debug: compares a declaration with the state read back from GL (only what raylib relies on).</summary>
+    private void Verify(in RaylibGlState declared, in RaylibState actual)
+    {
+        var expected = RaylibState.Declared(declared, _declaredUnits);
+        if (expected.Differs(actual) is not { } difference) return;
+        DeclarationMismatches++;
+        FirstDeclarationMismatch ??= difference;
     }
 
     // ------------------------------------------------------------------ frames
@@ -579,7 +624,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         ref var b = ref _buffers.Get(buffer.Value);
         if (offset < 0 || offset + data.Length > b.Desc.Size) throw new ArgumentOutOfRangeException(nameof(offset), "The write runs past the buffer.");
         if (data.IsEmpty) return;
-        using var scope = new BindingScope();
+        // No save and restore (a glGet stalls on the driver): GL_ARRAY_BUFFER isn't VAO state, and both raylib and the
+        // device bind a buffer before each use.
         GlApi.BindBuffer(GlApi.ArrayBuffer, b.GlId);
         fixed (byte* p = data) GlApi.BufferSubData(GlApi.ArrayBuffer, offset, data.Length, p);
     }
@@ -590,20 +636,20 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         var (_, format, type) = Formats(t.Desc.Format);
         if (pixels.Length < region.Width * region.Height * t.Desc.Format.BytesPerPixel())
             throw new ArgumentException("Fewer pixels than the region holds.", nameof(pixels));
-        using var scope = new BindingScope();
-        GlApi.BindTexture(GlApi.Texture2D, t.Id);
-        GlApi.PixelStorei(GlApi.UnpackAlignment, 1);
+        BindScratch(t.Id);
+        GlApi.PixelStorei(GlApi.UnpackAlignment, 1); // left at 1: rlgl sets it itself before its own uploads
         fixed (byte* p = pixels)
             GlApi.TexSubImage2D(GlApi.Texture2D, region.MipLevel, region.X, region.Y, region.Width, region.Height, format, type, p);
+        EndScratch();
     }
 
     private void BuildMipmaps(GpuTexture texture)
     {
         ref var t = ref _textures.Get(texture.Value);
         if (t.Desc.MipLevels <= 1) throw new InvalidOperationException("GenerateMipmaps on a texture created with one mip level.");
-        using var scope = new BindingScope();
-        GlApi.BindTexture(GlApi.Texture2D, t.Id);
+        BindScratch(t.Id);
         GlApi.GenerateMipmap(GlApi.Texture2D);
+        EndScratch();
     }
 
     private void Copy(in TextureCopy copy)
@@ -611,7 +657,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
         var depth = source.Desc.Format.IsDepth();
-        using var scope = new FramebufferScope();
+        using var scope = KnownFramebuffers();
         // Both framebuffers first: creating one binds GL_FRAMEBUFFER, which would replace a read binding made before.
         var read = SingleFbo(copy.Source, source.Desc);
         var draw = SingleFbo(copy.Destination, destination.Desc);
@@ -631,7 +677,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         var key = new FboKey(color.Value, 0, 0, 0, depth.Value);
         if (_fbos.TryGetValue(key, out var fbo)) return fbo;
-        using var scope = new FramebufferScope();
+        using var scope = KnownFramebuffers();
         _fbos.Add(key, fbo = CreateFbo(key));
         return fbo;
     }
@@ -766,6 +812,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     // ------------------------------------------------------------------ ICommandList: bindings and draws
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void BindPipeline(GpuPipeline pipeline)
     {
         RequirePass("BindPipeline");
@@ -791,6 +838,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void BindTextures(ReadOnlySpan<TextureBinding> textures)
     {
         Activate();
@@ -815,6 +863,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void PushUniforms(UniformBlock block)
     {
         var program = _shaders.Get(block.Shader.Value);
@@ -852,6 +901,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0)
     {
         PrepareDraw(indexed: false, firstInstance);
@@ -859,6 +909,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0)
     {
         PrepareDraw(indexed: true, firstInstance);
@@ -942,6 +993,37 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     // ------------------------------------------------------------------ internals
 
+    /// <summary>
+    /// A texture unit nothing samples from (past the logical units 0..15), for binding a texture to change it without
+    /// disturbing the bindings raylib or the device rely on, and without reading them back.
+    /// </summary>
+    private const int ScratchUnit = 31;
+
+    private void BindScratch(uint texture)
+    {
+        GlApi.ActiveTexture(GlApi.Texture0 + ScratchUnit);
+        GlApi.BindTexture(GlApi.Texture2D, texture);
+    }
+
+    /// <summary>Unbinds the scratch unit and makes unit 0 active (rlgl's resting state; the device's cache follows).</summary>
+    private void EndScratch()
+    {
+        GlApi.BindTexture(GlApi.Texture2D, 0);
+        GlApi.ActiveTexture(GlApi.Texture0);
+        if (!_inRaylib) _activeUnit = 0;
+    }
+
+    /// <summary>
+    /// A framebuffer scope that puts back the bindings and scissor the context is known to hold (the device's pass, or
+    /// the declared raylib state) without reading them, else one that reads them back.
+    /// </summary>
+    private FramebufferScope KnownFramebuffers()
+    {
+        if (!_inRaylib && _inPass) return new FramebufferScope(_passFbo, _scissorKnown ? _scissor : null, _scissorKnown);
+        if (_inRaylib && _declared is { } d) return new FramebufferScope(d.Framebuffer, d.Scissor, true);
+        return new FramebufferScope();
+    }
+
     private void Activate()
     {
         if (_inRaylib) LeaveRaylib();
@@ -959,6 +1041,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _passFboBound = true;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void Apply(in PipelineDesc desc)
     {
         var changes = PipelineDiff.Compute(_applied, desc);
@@ -993,6 +1076,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// <summary>Every state group touched so far (for tests and stats).</summary>
     internal PipelineChanges AppliedChanges { get; private set; }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void PrepareDraw(bool indexed, int firstInstance)
     {
         RequirePass(indexed ? "DrawIndexed" : "Draw");
@@ -1057,6 +1141,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void FlushRing(BufferSlice slice)
     {
         if (!_ringPending.Remove((slice.Buffer.Value, slice.Offset))) return;
@@ -1564,6 +1649,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
 
         /// <summary>Issues <c>glUniform*</c> for the pending members whose value changed or isn't trusted in <paramref name="epoch"/>. The program must be current.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
         public void Flush(int epoch)
         {
             if (_pending == 0 && !_pendingHigh) return;
@@ -1587,12 +1673,29 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         /// Applies every member set in <paramref name="block"/> at once, unconditionally (raylib's <c>SetShaderValue</c>),
         /// and leaves the values untrusted. The program must be current.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
         public void ApplyNow(UniformBlock block)
         {
             var members = Reflection.Members;
+            // Only the members set: a push usually sets a few of a lit program's dozens (S7a).
+            var low = block.Dirty;
+            var high = block.DirtyHigh;
             for (var i = 0; i < members.Count; i++)
             {
-                if (!block.IsSet(i)) continue;
+                if (i < 64)
+                {
+                    if (low == 0)
+                    {
+                        if (!high) break;
+                        i = 63;
+                        continue;
+                    }
+                    var next = System.Numerics.BitOperations.TrailingZeroCount(low);
+                    if (next >= members.Count) break;
+                    i = next;
+                    low &= low - 1;
+                }
+                else if (!high) break;
                 var m = members[i];
                 var data = block.Data.Slice(m.Offset, m.Size);
                 data.CopyTo(Wanted.AsSpan(m.Offset, m.Size));
@@ -1602,6 +1705,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             }
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
         private static void Upload(int location, in UniformMember m, ReadOnlySpan<byte> data)
         {
             if (location < 0) return;
@@ -1618,6 +1722,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             else Call(location, m.Type, count, data);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
         private static void Call(int location, UniformType type, int count, ReadOnlySpan<byte> data)
         {
             fixed (byte* p = data)
@@ -1677,6 +1782,14 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         private readonly int _draw, _read;
         private readonly bool _scissor;
 
+        /// <summary>A scope over known state: <paramref name="framebuffer"/> for both bindings, <paramref name="scissor"/> (if <paramref name="known"/>).</summary>
+        public FramebufferScope(uint framebuffer, RectI? scissor, bool known)
+        {
+            (_draw, _read) = ((int)framebuffer, (int)framebuffer);
+            _scissor = known ? scissor.HasValue : GlApi.IsEnabled(GlApi.ScissorTest) != 0;
+            if (_scissor) GlApi.Disable(GlApi.ScissorTest);
+        }
+
         public FramebufferScope()
         {
             int d, r;
@@ -1707,6 +1820,50 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         private bool[] _captured;
 
         public readonly int DrawFramebuffer => _drawFbo;
+
+        private bool _fromDeclaration;
+        private uint[]? _declaredUnits;
+
+        /// <summary>The state a declaration describes: raylib's constants plus what the declaring code set.</summary>
+        public static RaylibState Declared(in RaylibGlState d, uint[] units)
+        {
+            var s = new RaylibState { _units = SharedUnits, _captured = SharedCaptured, _fromDeclaration = true, _declaredUnits = units };
+            Array.Clear(s._captured);
+            s._drawFbo = s._readFbo = (int)d.Framebuffer;
+            s._activeTexture = GlApi.Texture0;
+            s._blend = true;
+            (s._blendSrcRgb, s._blendDstRgb, s._blendSrcA, s._blendDstA) = (GlApi.SrcAlpha, GlApi.OneMinusSrcAlpha, GlApi.SrcAlpha, GlApi.OneMinusSrcAlpha);
+            (s._blendEqRgb, s._blendEqA) = (GlApi.FuncAdd, GlApi.FuncAdd);
+            s._depthTest = d.DepthTest;
+            s._depthFunc = GlApi.LEqual;
+            s._depthMask = true;
+            s._cull = d.Cull != CullMode.None;
+            s._cullFace = d.Cull == CullMode.Front ? GlApi.Front : GlApi.Back;
+            s._frontFace = GlApi.Ccw;
+            s._colorMask = new ColorMaskBytes { R = 1, G = 1, B = 1, A = 1 };
+            s._scissorTest = d.Scissor.HasValue;
+            s._scissorBox = d.Scissor ?? d.Viewport;
+            s._viewport = d.Viewport;
+            return s;
+        }
+
+        /// <summary>The first difference from <paramref name="actual"/> in what raylib relies on, or null.</summary>
+        public readonly string? Differs(in RaylibState actual)
+        {
+            if (_drawFbo != actual._drawFbo) return $"framebuffer {_drawFbo} declared, {actual._drawFbo} bound";
+            if (_viewport != actual._viewport) return $"viewport {_viewport} declared, {actual._viewport} set";
+            if (_scissorTest != actual._scissorTest || (_scissorTest && _scissorBox != actual._scissorBox))
+                return $"scissor {(_scissorTest ? _scissorBox.ToString() : "off")} declared, {(actual._scissorTest ? actual._scissorBox.ToString() : "off")} set";
+            if (_depthTest != actual._depthTest) return $"depth test {_depthTest} declared";
+            if (_depthMask != actual._depthMask || _depthFunc != actual._depthFunc) return "depth mask or function differs";
+            if (_cull != actual._cull || (_cull && _cullFace != actual._cullFace) || _frontFace != actual._frontFace)
+                return $"culling {_cull}/{_cullFace:X} declared, {actual._cull}/{actual._cullFace:X} set";
+            if (_blend != actual._blend || (_blend && (_blendSrcRgb, _blendDstRgb, _blendSrcA, _blendDstA, _blendEqRgb, _blendEqA)
+                != (actual._blendSrcRgb, actual._blendDstRgb, actual._blendSrcA, actual._blendDstA, actual._blendEqRgb, actual._blendEqA)))
+                return "blending differs from raylib's BLEND_ALPHA";
+            if (!_colorMask.Equals(actual._colorMask)) return "colour mask differs";
+            return null;
+        }
 
         public static RaylibState Capture()
         {
@@ -1748,6 +1905,12 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public readonly bool CaptureUnit(int unit)
         {
             if (_captured == null || _captured[unit]) return false;
+            if (_fromDeclaration)
+            {
+                _units[unit] = (int)_declaredUnits![unit]; // what the declaring code bound there, else nothing
+                _captured[unit] = true;
+                return false;
+            }
             GlApi.ActiveTexture(GlApi.Texture0 + unit);
             _units[unit] = Int(GlApi.TextureBinding2D);
             _captured[unit] = true;
@@ -1771,8 +1934,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.BindBuffer(GlApi.ArrayBuffer, (uint)_arrayBuffer);
             GlApi.BindFramebuffer(GlApi.DrawFramebuffer, (uint)_drawFbo);
             GlApi.BindFramebuffer(GlApi.ReadFramebuffer, (uint)_readFbo);
-            GlApi.PixelStorei(GlApi.PackAlignment, _pack);
-            GlApi.PixelStorei(GlApi.UnpackAlignment, _unpack);
+            if (!_fromDeclaration) // declared: the device leaves both at 1, and rlgl sets them before its own transfers
+            {
+                GlApi.PixelStorei(GlApi.PackAlignment, _pack);
+                GlApi.PixelStorei(GlApi.UnpackAlignment, _unpack);
+            }
             Toggle(GlApi.Blend, _blend);
             GlApi.BlendFuncSeparate(_blendSrcRgb, _blendDstRgb, _blendSrcA, _blendDstA);
             GlApi.BlendEquationSeparate(_blendEqRgb, _blendEqA);
@@ -1814,3 +1980,17 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public byte R, G, B, A;
     }
 }
+
+/// <summary>
+/// The GL state raylib has at a point in the frame, declared by the code that set raylib up there (transitional, M19
+/// S7a; removed in S11), so the GL device can hand the context back and forth without reading GL state back. The rest
+/// is raylib's constant state: <c>BLEND_ALPHA</c> on, depth function <c>LEQUAL</c> and writes on, counter-clockwise
+/// front faces, all colour channels, no program, VAO or array buffer bound, unit 0 active.
+/// </summary>
+/// <param name="Framebuffer">The bound framebuffer (0: the window).</param>
+/// <param name="Viewport">The viewport.</param>
+/// <param name="Scissor">The scissor rectangle, or null when the scissor test is off.</param>
+/// <param name="DepthTest">Whether depth testing is on (raylib's 3D mode).</param>
+/// <param name="Cull">Face culling: none (off), back or front.</param>
+/// <param name="Textures">Textures raylib-side code has bound on logical units (unit, GL id); other units hold nothing raylib relies on.</param>
+internal readonly record struct RaylibGlState(uint Framebuffer, RectI Viewport, RectI? Scissor, bool DepthTest, CullMode Cull, (int Unit, uint Texture)[] Textures);

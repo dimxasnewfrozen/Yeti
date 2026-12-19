@@ -317,6 +317,42 @@ public class MeshDrawTests
     }
 
     [Fact]
+    public void Two_d_in_a_3D_stage_draws_inside_the_cameras_section()
+    {
+        using var s = new Scene();
+        var batch = new Batch2D(s.Device);
+        var frame = s.Frame();
+        s.Draws.BeginCamera(s.Device, default, default, Target, View(), true, null);
+        s.Draws.Draw(s.Mesh, s.Program, Matrix4x4.Identity, Color.White, [], false);
+        // What RenderPass's 2D calls do with the camera on the device: join its section instead of opening a pass.
+        s.Draws.EnsureSection();
+        batch.Begin(new Batch2DTarget(s.Draws.Pass, Target, RlMatrix.Identity, RlMatrix.Identity, CullMode.Back, DepthState.Default,
+            ExternalPass: true));
+        Shapes2D.Rectangle(batch, 10, 10, 50, 20, Color.Red);
+        batch.End(); // flushes into the section, and leaves it open
+        Assert.True(s.Draws.InSection);
+        s.Draws.Draw(s.Mesh, s.Program, Matrix4x4.Identity, Color.White, [], false);
+        s.Draws.EndCamera();
+        s.Device.EndFrame(frame);
+
+        Assert.Single(s.Of(RecordedKind.BeginPass)); // one pass for the meshes and the 2D between them
+        Assert.Single(s.Of(RecordedKind.EndPass));
+        Assert.Equal(3, s.Of(RecordedKind.DrawIndexed).Count()); // mesh, the 2D quad, mesh
+        Assert.Empty(s.Device.Validate()); // the 2D pipelines match the camera's targets
+    }
+
+    [Fact]
+    public void Blending_is_raylibs_BLEND_ALPHA_for_colour_and_alpha()
+    {
+        // rlgl: glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA), so alpha uses the colour factors (not One for alpha).
+        var alpha = BlendState.Alpha;
+        Assert.Equal((BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha), (alpha.SrcRgb, alpha.DstRgb));
+        Assert.Equal((BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha), (alpha.SrcAlpha, alpha.DstAlpha));
+        Assert.Equal(alpha, MeshDraw.RaylibAlpha); // opaque and transparent 3D
+        Assert.Equal(alpha, Batch2D.Blend.Alpha); // 2D, also inside 3D stages
+    }
+
+    [Fact]
     public void Draws_need_an_open_camera_and_a_kind_that_allows_the_device()
     {
         using var s = new Scene();

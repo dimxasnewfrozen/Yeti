@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Raylib_cs;
 using Yeti.Transforms;
 using RlColor = Raylib_cs.Color;
@@ -114,6 +115,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <see cref="MeshDraw"/>; skinned meshes, and any whose buffers or textures aren't on the device, through raylib
     /// (S7c ports skinning).</para>
     /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
         Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
         ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f)

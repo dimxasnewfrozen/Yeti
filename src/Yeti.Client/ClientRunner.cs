@@ -108,6 +108,9 @@ internal sealed class ClientRunner : IAppRunner
         }
         finally
         {
+            if (device is Yeti.Backend.Raylib.GlDevice { DeclarationMismatches: > 0 } checkedGl) // Debug devices check them (S7a)
+                app.Log.LogWarning("The GL state declared for raylib disagreed with GL {Count} times; first: {First}",
+                    checkedGl.DeclarationMismatches, checkedGl.FirstDeclarationMismatch);
             app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             _window.Closed();
             if (device != null) GpuInterop.Detach(device);

@@ -212,7 +212,14 @@ public sealed unsafe class RenderPass
         opened = !b.Active;
         if (opened)
         {
-            b.Begin(Batch2D.For3D(_surface, View, Projection, Viewport));
+            // M19 S7a: with the 3D camera on the device, 2D in its world-space stages draws inside the camera's section.
+            RenderPassDesc? cameraPass = null;
+            if (Is3D && !IsScreenSpace && !_shadow && _lit?.MeshDraw is { InCamera: true } meshes)
+            {
+                meshes.EnsureSection();
+                cameraPass = meshes.Pass;
+            }
+            b.Begin(Batch2D.For3D(_surface, View, Projection, Viewport, cameraPass));
             if (!_fullWindow) b.SetScissor(_surface.GlRect((int)Viewport.X, (int)Viewport.Y, (int)Viewport.Width, (int)Viewport.Height));
         }
         return b;
@@ -445,7 +452,6 @@ public sealed unsafe class RenderPass
         if (count >= 0) lit.MeshDraw.Draw(gpu!, program.Program, transform, material.Albedo, textures[..count], material.TwoSided);
         else MeshDraw.DrawRaylib(native, m, transform, material.TwoSided);
         if (bound != 0) lit.ClearUniformTextures(bound);
-        lit.MeshDraw.EndSection(); // the hook may draw 2D next, in a pass of its own
     }
 
     /// <summary>
@@ -510,7 +516,6 @@ public sealed unsafe class RenderPass
         {
             DrawInstancedOnDevice(lit, meshGpu!, m, gpu, canInstance, textures[..count], material.TwoSided, worlds, tints, albedo, bounds, cull, max);
             if (bound != 0) lit.ClearUniformTextures(bound);
-            lit.MeshDraw.EndSection(); // the hook may draw 2D next, in a pass of its own
             return;
         }
 
@@ -591,7 +596,6 @@ public sealed unsafe class RenderPass
             return;
         }
         ModelRendererKind.DrawModel(_lit!, native, native.Meshes, transform, tint, true, default, default);
-        _lit!.MeshDraw.EndSection(); // the hook may draw 2D next, in a pass of its own
     }
 
     /// <summary>Draws a 3D line segment (not lit; skipped in the shadow pass).</summary>
@@ -608,6 +612,7 @@ public sealed unsafe class RenderPass
     {
         Check();
         _batch?.Flush();
+        MeshDraw.ToRaylib();
         Rlgl.DrawRenderBatchActive(); // raylib's own batch: 3D lines, until S7d
     }
 

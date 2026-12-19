@@ -45,8 +45,17 @@ internal struct Vertex2D
 /// End the device pass after every flush and hand the context back to raylib (transitional: other code draws with raylib
 /// between this section's flushes, as inside a 3D camera's world-space stages).
 /// </param>
+/// <param name="ExternalPass">
+/// <see cref="Pass"/> is already open and owned by someone else (a 3D camera's section, <see cref="MeshDraw"/>, M19
+/// S7a): the batch draws into it and never begins or ends a pass, or hands the context back to raylib.
+/// </param>
+/// <param name="Raylib">
+/// The GL state raylib has while the section runs (S7a): declared to the GL device for the section's hand-offs, so
+/// they read nothing back from GL. Null when it isn't known.
+/// </param>
 internal readonly record struct Batch2DTarget(
-    RenderPassDesc Pass, RectI Viewport, RlMatrix Projection, RlMatrix Modelview, CullMode Cull, DepthState Depth, bool CloseAfterFlush = false);
+    RenderPassDesc Pass, RectI Viewport, RlMatrix Projection, RlMatrix Modelview, CullMode Cull, DepthState Depth, bool CloseAfterFlush = false,
+    bool ExternalPass = false, RaylibGlState? Raylib = null);
 
 /// <summary>
 /// Yeti's 2D batcher on the GPU device (docs/design/backend-abstraction.md 2.6, D-073): raylib's rlgl batch ported line
@@ -138,7 +147,8 @@ internal sealed class Batch2D
 
     // ---- section state
     private Batch2DTarget _target;
-    private bool _active, _passOpen;
+    private bool _active, _passOpen, _declared;
+    private RaylibGlState? _previousDeclaration;
     private RectI? _scissor;
     private BlendState _blend = Blend.Alpha;
     private GpuProgram? _shader; // null: the default shader
@@ -196,8 +206,12 @@ internal sealed class Batch2D
         var projection = surface.Offscreen
             ? RlMath.Multiply(RlMatrix.FromFloats(RenderSurface.FlippedOrtho(surface.Width, surface.Height)), RlMatrix.Identity)
             : RlMath.Multiply(RlMatrix.Identity, RlMath.Ortho(0, surface.PixelWidth, surface.PixelHeight, 0, 0.0f, 1.0f));
-        return new Batch2DTarget(GpuInterop.RaylibTargetPass(), new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), projection,
-            RlMatrix.Identity, surface.Offscreen ? CullMode.None : CullMode.Back, DepthState.None);
+        var whole = new RectI(0, 0, surface.PixelWidth, surface.PixelHeight);
+        var cull = surface.Offscreen ? CullMode.None : CullMode.Back;
+        // raylib's 2D state on the surface: its framebuffer and whole viewport, no scissor or depth test, that culling.
+        var known = GpuInterop.SurfacePass(surface, out var pass, out var framebuffer);
+        return new Batch2DTarget(pass, whole, projection, RlMatrix.Identity, cull, DepthState.None,
+            Raylib: known ? new RaylibGlState(framebuffer, whole, null, false, cull, []) : null);
     }
 
     /// <summary>
@@ -206,14 +220,18 @@ internal sealed class Batch2D
     /// tested and written, back faces culled (front faces off-screen). The device pass closes after every flush, since
     /// raylib draws the 3D items in between (transitional, until the 3D passes are on the device).
     /// </summary>
-    public static Batch2DTarget For3D(in RenderSurface surface, in Matrix4x4 view, in Matrix4x4 projection, Rect viewport)
+    /// <remarks>
+    /// With <paramref name="cameraPass"/> (the camera's open section on the device, S7a) the batch draws into that pass
+    /// instead of opening and closing its own around each flush.
+    /// </remarks>
+    public static Batch2DTarget For3D(in RenderSurface surface, in Matrix4x4 view, in Matrix4x4 projection, Rect viewport, RenderPassDesc? cameraPass = null)
     {
         var p = surface.Projection(projection);
         var v = view;
-        return new Batch2DTarget(GpuInterop.RaylibTargetPass(),
+        return new Batch2DTarget(cameraPass ?? GpuInterop.RaylibTargetPass(),
             surface.GlRect((int)viewport.X, (int)viewport.Y, (int)viewport.Width, (int)viewport.Height),
             RlMath.Multiply(RlMatrix.FromFloats(p), RlMatrix.Identity), RlMath.Multiply(RlMatrix.FromFloats(v), RlMatrix.Identity),
-            surface.Offscreen ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: true);
+            surface.Offscreen ? CullMode.Front : CullMode.Back, DepthState.Default, CloseAfterFlush: cameraPass == null, ExternalPass: cameraPass != null);
     }
 
     /// <summary>Opens a section on <paramref name="target"/> (ending one that is open), with raylib's default state.</summary>
@@ -522,8 +540,14 @@ internal sealed class Batch2D
         var device = Device;
         if (device?.FrameCommands is not { } cmd || _default == null) return; // no frame (a minimized window) or no device: nothing to draw on
         var program = _shader ?? _default!;
-        if (!_passOpen)
+        if (!_passOpen && !_target.ExternalPass)
         {
+            if (_target.Raylib is { } raylib && device is GlDevice gl)
+            {
+                _previousDeclaration = gl.DeclaredRaylibState;
+                gl.DeclaredRaylibState = raylib;
+                _declared = true;
+            }
             cmd.BeginRenderPass(_target.Pass);
             _passOpen = true;
         }
@@ -634,6 +658,8 @@ internal sealed class Batch2D
         _passOpen = false;
         if (Device?.FrameCommands is { } cmd) cmd.EndRenderPass();
         (Device as GlDevice)?.EnterRaylib(); // transitional: raylib draws next
+        if (_declared && Device is GlDevice gl) gl.DeclaredRaylibState = _previousDeclaration;
+        _declared = false;
     }
 
     // ------------------------------------------------------------------ device
@@ -682,8 +708,7 @@ internal sealed class Batch2D
     public static class Blend
     {
         /// <summary>BLEND_ALPHA: glBlendFunc(SRC_ALPHA, ONE_MINUS_SRC_ALPHA), equation add.</summary>
-        public static readonly BlendState Alpha = new(true, BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add,
-            BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
+        public static readonly BlendState Alpha = BlendState.Alpha;
 
         /// <summary>BLEND_ADDITIVE: glBlendFunc(SRC_ALPHA, ONE).</summary>
         public static readonly BlendState Additive = new(true, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add,

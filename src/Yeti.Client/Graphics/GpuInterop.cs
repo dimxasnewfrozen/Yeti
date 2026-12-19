@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Raylib_cs;
 using Yeti.Backend;
 using Yeti.Backend.Raylib;
@@ -78,6 +79,30 @@ internal static unsafe class GpuInterop
     /// by <see cref="CreateRenderTexture"/>. The window on devices other than GL.
     /// </summary>
     /// <exception cref="InvalidOperationException">raylib has a framebuffer bound that the device didn't make.</exception>
+    /// <summary>
+    /// The pass for 2D drawing on <paramref name="surface"/> as raylib has it bound (S7a): the window, or the off-screen
+    /// target <see cref="RenderSurface.Begin"/> bound, found without asking GL. <paramref name="framebuffer"/> is the GL
+    /// framebuffer; false (and <see cref="RaylibTargetPass"/>, which asks GL) when the bound target isn't known.
+    /// </summary>
+    public static bool SurfacePass(in RenderSurface surface, out RenderPassDesc pass, out uint framebuffer)
+    {
+        framebuffer = 0;
+        if (!surface.Offscreen || Gl == null)
+        {
+            pass = RenderPassDesc.Swapchain();
+            return Gl != null;
+        }
+        var bound = RenderSurface.Bound;
+        if (bound.Id != 0 && TargetsByFramebuffer.TryGetValue(bound.Id, out var target))
+        {
+            framebuffer = bound.Id;
+            pass = new RenderPassDesc(target.Color.IsNull ? 0 : 1, new ColorAttachment(target.Color), new DepthAttachment(target.Depth), Name: "2d target");
+            return true;
+        }
+        pass = RaylibTargetPass();
+        return false;
+    }
+
     public static RenderPassDesc RaylibTargetPass()
     {
         if (Gl is not { } gl) return RenderPassDesc.Swapchain();
@@ -166,6 +191,7 @@ internal static unsafe class GpuInterop
     /// with raw rlgl next; the GL device then doesn't bind it again (what <c>rlSetUniform</c> did, as opposed to
     /// <c>SetShaderValue</c>), so the GL call stream stays the one raylib issued.
     /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public static void Push(UniformBlock block, bool current = false)
     {
         if (_device is GlDevice gl)

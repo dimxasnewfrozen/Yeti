@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Yeti.Transforms;
 using RlMaterial = Raylib_cs.Material;
 
@@ -82,6 +83,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// <inheritdoc />
     public override bool UsesDevice => true; // M19 S7a: lit draws through MeshDraw (the shadow pass stays on raylib until S7b)
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         var instancing = _shader.Instancing;
@@ -218,6 +220,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// Where the instancing batch starting at <paramref name="start"/> ends: the following items of
     /// <paramref name="run"/> that are opaque and <see cref="SameBatch"/> as it. A transparent item is a batch of one.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static int BatchEnd(ReadOnlySpan<RenderItem3D> run, ReadOnlySpan<Item> payloads, int start, bool depth)
     {
         var end = start + 1;
@@ -231,6 +234,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// Whether two renderers can share an instanced draw: same mesh, shader and uniforms; for the lit pass also the
     /// same texture, emissive, unlit and shadow receiving (the albedo may differ: it is the instance tint).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static bool SameBatch(in Item a, in Item b, bool depth)
     {
         if (a.Mesh != b.Mesh || a.Material.Shader.Id != b.Material.Shader.Id || !InstanceMath.SameUniforms(a.Material.Uniforms, b.Material.Uniforms)

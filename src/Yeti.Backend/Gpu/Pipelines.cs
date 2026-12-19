@@ -221,8 +221,8 @@ internal readonly record struct BlendState(
     /// <summary>No blending.</summary>
     public static BlendState None => default;
 
-    /// <summary>raylib's <c>BLEND_ALPHA</c>: src·a + dst·(1-a) for RGB; alpha src + dst·(1-a).</summary>
-    public static BlendState Alpha => new(true, BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
+    /// <summary>raylib's <c>BLEND_ALPHA</c>: <c>glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)</c>, the same factors for colour and alpha.</summary>
+    public static BlendState Alpha => new(true, BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add, BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
 
     /// <summary>raylib's <c>BLEND_ADDITIVE</c>: src·a + dst.</summary>
     public static BlendState Additive => new(true, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add, BlendFactor.SrcAlpha, BlendFactor.One, BlendOp.Add);

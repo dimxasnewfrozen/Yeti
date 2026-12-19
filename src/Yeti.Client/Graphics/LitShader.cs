@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
 using Yeti.Backend;
@@ -118,6 +119,7 @@ internal sealed class LitProgram
     /// unchanged values. Draw paths that set it to a non-zero value set it back to 0 after the draw, so the program never
     /// keeps an occluder's fade for the next surface.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void SetOccluderFade(float fade)
     {
         if (!(fade > 0)) fade = 0;
@@ -130,6 +132,7 @@ internal sealed class LitProgram
     /// Sets the alpha cutout threshold (0 off) and whether the instance alpha is a LOD crossfade code (lit.frag),
     /// skipping unchanged values. Every draw path sets both, so a program never keeps another surface's.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void SetCutout(float cutoff, bool fade)
     {
         if (!(cutoff > 0)) cutoff = 0;
@@ -152,6 +155,7 @@ internal sealed class LitProgram
     }
 
     /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void SetSurface(float emissive, bool unlit, bool receiveShadows, float cutoff = 0f, bool fade = false)
     {
         SetCutout(cutoff, fade);
@@ -313,6 +317,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         ShaderPreprocessor.ExpandIncludes(source, name => Array.IndexOf(Includes, name) >= 0 ? read(name) : null);
 
     /// <summary>The program for a surface: its own shader if loaded, else <see cref="Lighting.Shader"/> if loaded, else the built-in.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public LitProgram Resolve(Shader shader)
     {
         if (shader.IsValid && shaders.TryGetProgram(shader.Id, out var own)) return Use(own);
@@ -403,6 +408,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     }
 
     /// <summary>The shared material, set up for one mesh draw with <paramref name="program"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public RlMaterial Material(LitProgram program, RlColor albedo, RlTexture texture)
     {
         _material.Shader = program.Shader;
@@ -419,6 +425,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// (bit i for map i), to empty with <see cref="ClearUniformTextures(ref RlMaterial, int)"/> after the draw; 0 when
     /// none.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public int ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref RlMaterial material)
     {
         if (uniforms.IsEmpty) return 0;
@@ -523,6 +530,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         _legacyVP = Matrix4x4.Transpose(map.Cascades[0].LightViewProjection * tile);
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void Upload(LitProgram p)
     {
         p.Stamp = _stamp;

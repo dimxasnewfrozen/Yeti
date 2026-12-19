@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Raylib_cs;
 using Yeti.Backend;
@@ -217,6 +218,7 @@ internal sealed unsafe class InstancedDrawer
     /// maps 0..4, each on its own unit), in the current rlgl view and projection, with <paramref name="program"/> (the
     /// device program behind the material's shader).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void Draw(in RlMesh mesh, in RlMaterial material, GpuProgram program, ReadOnlySpan<InstanceData> instances)
     {
         if (instances.IsEmpty || mesh.VaoId == 0 || GpuInterop.Gl is not { } gl) return;

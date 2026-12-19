@@ -192,10 +192,13 @@ internal readonly struct ViewState
 /// </summary>
 /// <remarks>
 /// <para><b>Sections.</b> A camera's device work is split into sections, each one render pass on the camera's target
-/// that keeps its contents: the first opens with the camera's clear, later ones at the next device draw. A section
-/// ends when code that doesn't draw through it runs (<see cref="Yield"/>, <see cref="EndSection"/>): raylib's draws,
-/// and other device passes on the same target (2D sections, S6) in game hooks. The view, culling and shadow maps stay
-/// for the whole camera.</para>
+/// that keeps its contents: the first opens with the camera's clear, later ones at the next device draw. 2D calls in
+/// the camera's world-space stages draw inside the open section (<see cref="EnsureSection"/>, <see cref="Batch2D"/>
+/// with an external pass). A section ends when raylib draws (<see cref="Yield"/>) or another pass needs the target
+/// (<see cref="EndSection"/>). The view, culling and shadow maps stay for the whole camera.</para>
+/// <para><b>Hand-offs.</b> Before each section the camera declares raylib's GL state to the GL device
+/// (<see cref="Backend.Raylib.GlDevice.DeclaredRaylibState"/>), so taking and returning the context reads nothing back
+/// from GL.</para>
 /// <para><b>Transitional (S7a–S11).</b> Shadow passes (S7b), skinning (S7c), terrain, scatter, LOD, particles, trails,
 /// decals and sky (S7d) still draw through raylib during the camera. Their kinds run with the device path off
 /// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
@@ -212,8 +215,7 @@ internal sealed unsafe class MeshDraw
     /// raylib's blending for everything it draws in 3D: <c>glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)</c>, the
     /// same factors for colour and alpha (rlgl's default <c>BLEND_ALPHA</c>, which stays on during 3D mode).
     /// </summary>
-    public static readonly BlendState RaylibAlpha = new(true, BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add,
-        BlendFactor.SrcAlpha, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
+    public static readonly BlendState RaylibAlpha = BlendState.Alpha;
 
     /// <summary>The material maps raylib's <c>DrawMesh</c> binds (<c>MAX_MATERIAL_MAPS</c>); maps 7..9 are cubemaps.</summary>
     public const int MaterialMaps = 12;
@@ -278,6 +280,20 @@ internal sealed unsafe class MeshDraw
         return true;
     }
 
+    /// <summary>The render pass every section of the open camera begins.</summary>
+    public RenderPassDesc Pass => _pass;
+
+    /// <summary>
+    /// Opens a section of the camera (a render pass that keeps the target's contents) if none is open: for other device
+    /// drawing that joins the camera's pass (2D calls in its world-space stages, <see cref="Batch2D"/>). Needs
+    /// <see cref="InCamera"/>.
+    /// </summary>
+    public void EnsureSection()
+    {
+        if (!_inCamera) throw new InvalidOperationException("No camera on the device.");
+        OpenSection();
+    }
+
     /// <summary>Opens a section of the camera (a render pass that keeps the target's contents) if none is open.</summary>
     private void OpenSection()
     {
@@ -291,7 +307,7 @@ internal sealed unsafe class MeshDraw
 
     /// <summary>
     /// Ends the open section, if any, without handing the context to raylib: for device passes that follow on the
-    /// same target (a game hook's 2D drawing). The next device draw of the camera opens a new section.
+    /// same target. The next device draw of the camera opens a new section.
     /// </summary>
     public void EndSection()
     {
@@ -354,6 +370,7 @@ internal sealed unsafe class MeshDraw
     /// <c>DrawMesh</c> binds them (maps 0..<paramref name="maps"/>-1 with a texture), and returns how many; -1 when one
     /// isn't a device texture or is a cubemap map (raylib's path then draws it).
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public static int MaterialBindings(in RlMaterial material, int maps, Span<TextureBinding> bindings)
     {
         var n = 0;
@@ -374,6 +391,7 @@ internal sealed unsafe class MeshDraw
     /// order), tinted <paramref name="albedo"/> (<c>colDiffuse</c>), with <paramref name="textures"/> bound. Needs
     /// <see cref="Active"/>.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void Draw(MeshGpu mesh, GpuProgram program, in Matrix4x4 transform, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided)
     {
         var cmd = Begin(program, mesh, mesh.Layout, twoSided, textures, out _);
@@ -400,6 +418,7 @@ internal sealed unsafe class MeshDraw
     /// the later calls starting at <c>firstInstance</c>. <paramref name="albedo"/> is <c>colDiffuse</c> (the tints
     /// multiply it in the shader). Returns the draw calls made. Needs <see cref="Active"/>.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public int DrawInstanced(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
         ReadOnlySpan<InstanceData> instances, int maxPerDraw)
     {
@@ -440,6 +459,7 @@ internal sealed unsafe class MeshDraw
     }
 
     /// <summary>Binds the pipeline, the mesh's streams (from slot 0), its indices and the textures; returns the command list and the first free slot.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private ICommandList Begin(GpuProgram program, MeshGpu mesh, VertexLayout layout, bool twoSided, ReadOnlySpan<TextureBinding> textures, out int nextSlot)
     {
         if (!Active) throw new InvalidOperationException("MeshDraw needs a camera on the device (MeshDraw.Active).");
