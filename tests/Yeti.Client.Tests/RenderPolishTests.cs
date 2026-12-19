@@ -1,7 +1,6 @@
 using System.Numerics;
 using Yeti.Graphics;
 using Yeti.Transforms;
-using Rectangle = Raylib_cs.Rectangle;
 
 namespace Yeti.Client.Tests;
 
@@ -106,7 +105,7 @@ public class RenderPolishTests
     // ---------------------------------------------------------------- rotated tile layers
 
     private static readonly Vector2 Cell = new(16, 16);
-    private static readonly Rectangle Tile = new(0, 0, 16, 16);
+    private static readonly Rect Tile = new(0, 0, 16, 16);
 
     [Fact]
     public void An_unrotated_layer_places_tiles_exactly_as_before()

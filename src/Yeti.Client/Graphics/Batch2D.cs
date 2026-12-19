@@ -18,7 +18,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Yeti.Backend;
-using Yeti.Backend.Raylib;
 
 namespace Yeti.Graphics;
 
@@ -42,20 +41,16 @@ internal struct Vertex2D
 /// <param name="Cull">Face culling (raylib's GL state: on for the window, off off-screen).</param>
 /// <param name="Depth">Depth test (off in 2D; on for 2D calls inside a 3D camera).</param>
 /// <param name="CloseAfterFlush">
-/// End the device pass after every flush and hand the context back to raylib (transitional: other code draws with raylib
-/// between this section's flushes, as inside a 3D camera's world-space stages).
+/// End the device pass after every flush (other passes on the same target come between this section's flushes, as when
+/// 2D runs in a 3D camera's world-space stage outside the camera's pass).
 /// </param>
 /// <param name="ExternalPass">
 /// <see cref="Pass"/> is already open and owned by someone else (a 3D camera's section, <see cref="MeshDraw"/>, M19
-/// S7a): the batch draws into it and never begins or ends a pass, or hands the context back to raylib.
-/// </param>
-/// <param name="Raylib">
-/// The GL state raylib has while the section runs (S7a): declared to the GL device for the section's hand-offs, so
-/// they read nothing back from GL. Null when it isn't known.
+/// S7a): the batch draws into it and never begins or ends a pass.
 /// </param>
 internal readonly record struct Batch2DTarget(
     RenderPassDesc Pass, RectI Viewport, RlMatrix Projection, RlMatrix Modelview, CullMode Cull, DepthState Depth, bool CloseAfterFlush = false,
-    bool ExternalPass = false, RaylibGlState? Raylib = null);
+    bool ExternalPass = false);
 
 /// <summary>
 /// Yeti's 2D batcher on the GPU device (docs/design/backend-abstraction.md 2.6, D-073): raylib's rlgl batch ported line
@@ -69,9 +64,6 @@ internal readonly record struct Batch2DTarget(
 /// <para><b>Sections.</b> Drawing happens between <see cref="Begin"/> (a <see cref="Batch2DTarget"/>: a render pass,
 /// viewport, matrices) and <see cref="End"/>. The device pass is opened at the first flush and stays open until
 /// <see cref="End"/>, so a section is one pass however often it flushes.</para>
-/// <para><b>Transition (until S11).</b> raylib still draws 3D and post-processing in the same GL context. On the GL
-/// device, ending a section hands the context back to raylib (<see cref="GlDevice.EnterRaylib"/>), so code that draws
-/// with raylib between sections keeps working, in order.</para>
 /// </remarks>
 internal sealed class Batch2D
 {
@@ -150,8 +142,7 @@ internal sealed class Batch2D
 
     // ---- section state
     private Batch2DTarget _target;
-    private bool _active, _passOpen, _declared;
-    private RaylibGlState? _previousDeclaration;
+    private bool _active, _passOpen;
     private RectI? _scissor;
     private BlendState _blend = Blend.Alpha;
     private GpuProgram? _shader; // null: the default shader
@@ -202,7 +193,7 @@ internal sealed class Batch2D
     /// The target for 2D drawing on <paramref name="surface"/>: the surface's own pass (M19 S8: the window or its
     /// off-screen target, clearing it when the surface carries a <see cref="RenderSurface.Clear"/>), the whole
     /// framebuffer as viewport, an identity modelview and the surface's 2D projection (raylib's window ortho, or
-    /// <see cref="RenderSurface.Begin"/>'s flipped one off-screen); culling on for the window, off off-screen; no depth
+    /// the flipped one off-screen, <see cref="RenderSurface.FlippedOrtho"/>); culling on for the window, off off-screen; no depth
     /// test.
     /// </summary>
     public static Batch2DTarget ForSurface(in RenderSurface surface)
@@ -212,17 +203,14 @@ internal sealed class Batch2D
             : RlMath.Multiply(RlMatrix.Identity, RlMath.Ortho(0, surface.PixelWidth, surface.PixelHeight, 0, 0.0f, 1.0f));
         var whole = new RectI(0, 0, surface.PixelWidth, surface.PixelHeight);
         var cull = surface.Offscreen ? CullMode.None : CullMode.Back;
-        // raylib's 2D state on the surface: its framebuffer and whole viewport, no scissor or depth test, that culling.
-        var known = GpuInterop.SurfacePass(surface, out var pass, out var framebuffer, clear: true);
-        return new Batch2DTarget(pass, whole, projection, RlMatrix.Identity, cull, DepthState.None,
-            Raylib: known ? new RaylibGlState(framebuffer, whole, null, false, cull, []) : null);
+        // raylib's 2D state on the surface: its whole viewport, no scissor or depth test, that culling.
+        return new Batch2DTarget(surface.Pass(clear: true), whole, projection, RlMatrix.Identity, cull, DepthState.None);
     }
 
     /// <summary>
-    /// The target for 2D calls inside a 3D camera's world-space stage, as <see cref="Renderer3D"/> sets raylib up: the
+    /// The target for 2D calls inside a 3D camera's world-space stage, as <see cref="Renderer3D"/> draws the camera: the
     /// camera's view and (surface-flipped) projection, its viewport (and scissor when it isn't the full window), depth
-    /// tested and written, back faces culled (front faces off-screen). The device pass closes after every flush, since
-    /// raylib draws the 3D items in between (transitional, until the 3D passes are on the device).
+    /// tested and written, back faces culled (front faces off-screen). The device pass closes after every flush.
     /// </summary>
     /// <remarks>
     /// With <paramref name="cameraPass"/> (the camera's open section on the device, S7a) the batch draws into that pass
@@ -257,7 +245,7 @@ internal sealed class Batch2D
         _pipelinesValid = false;
     }
 
-    /// <summary>Draws what is batched and closes the section (on GL, handing the context back to raylib).</summary>
+    /// <summary>Draws what is batched and closes the section.</summary>
     public void End()
     {
         if (!_active) return;
@@ -659,17 +647,12 @@ internal sealed class Batch2D
     }
 
     /// <summary>
-    /// Opens the section's pass, declaring raylib's state for the hand-off. A pass that clears (the first drawing on a
-    /// surface, M19 S8) clears once: the section's later passes load what it drew.
+    /// Opens the section's pass. A pass that clears (the first drawing on a surface, M19 S8) clears once: the section's
+    /// later passes load what it drew.
     /// </summary>
     private void OpenPass(IGpuDevice device, ICommandList cmd)
     {
-        if (_target.Raylib is { } raylib && device is GlDevice gl)
-        {
-            _previousDeclaration = gl.DeclaredRaylibState;
-            gl.DeclaredRaylibState = raylib;
-            _declared = true;
-        }
+        _ = device;
         cmd.BeginRenderPass(_target.Pass);
         _passOpen = true;
         if (Clears(_target.Pass)) _target = _target with { Pass = Loading(_target.Pass) };
@@ -691,9 +674,6 @@ internal sealed class Batch2D
         if (!_passOpen) return;
         _passOpen = false;
         if (Device?.FrameCommands is { } cmd) cmd.EndRenderPass();
-        (Device as GlDevice)?.EnterRaylib(); // transitional: raylib draws next
-        if (_declared && Device is GlDevice gl) gl.DeclaredRaylibState = _previousDeclaration;
-        _declared = false;
     }
 
     // ------------------------------------------------------------------ device
@@ -723,7 +703,7 @@ internal sealed class Batch2D
         _indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(uint), BufferUsage.Index, Name: "batch2d indices"),
             MemoryMarshal.AsBytes(indices.AsSpan()));
         DefaultTexture = device.White;
-        Shapes = GpuInterop.RaylibShapesTexture(device);
+        Shapes = GpuInterop.ShapesTexture(device);
         _currentTexture = DefaultTexture;
         ResetDraws();
     }

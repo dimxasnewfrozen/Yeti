@@ -1,9 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using Raylib_cs;
 using Yeti.Backend;
-using RlMaterial = Raylib_cs.Material;
-using RlMesh = Raylib_cs.Mesh;
 
 namespace Yeti.Graphics;
 
@@ -17,8 +14,8 @@ namespace Yeti.Graphics;
 /// </summary>
 /// <remarks>
 /// raylib 6.0's raymath sums each product left to right (its optional SSE path, off by default, does too), and C# float
-/// arithmetic doesn't contract into FMA, so these give the same bits. The device self-test checks them against the
-/// uniforms raylib's own <c>DrawMesh</c> uploads.
+/// arithmetic doesn't contract into FMA, so these give the same bits (the goldens of M19 S7a proved it against raylib's
+/// own <c>DrawMesh</c>).
 /// </remarks>
 internal static class RaylibMath
 {
@@ -203,27 +200,19 @@ internal readonly struct ViewState
 /// <para><b>Sections.</b> A camera's device work is split into sections, each one render pass on the camera's target
 /// that keeps its contents: the first opens with the camera's clear, later ones at the next device draw. 2D calls in
 /// the camera's world-space stages draw inside the open section (<see cref="EnsureSection"/>, <see cref="Batch2D"/>
-/// with an external pass). A section ends when raylib draws (<see cref="Yield"/>) or another pass needs the target
-/// (<see cref="EndSection"/>). The view, culling and shadow maps stay for the whole camera.</para>
-/// <para><b>Hand-offs.</b> Before each section the camera declares raylib's GL state to the GL device
-/// (<see cref="Backend.Raylib.GlDevice.DeclaredRaylibState"/>), so taking and returning the context reads nothing back
-/// from GL.</para>
+/// with an external pass). A section ends when another pass needs the target (<see cref="EndSection"/>: a copy of the
+/// depth for decals, a game hook's own 2D section). The view, culling and shadow maps stay for the whole camera.</para>
 /// <para><b>Shadow atlases (S7b).</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
 /// first section clears the depth, and each tile is a viewport (<see cref="SetView"/>) in the same pass, with depth
-/// pipelines (no colour, no blending). Every caster kind draws there since S7d (terrain, scatter, LOD, impostors, mesh
-/// particles, skinned models); a raylib fallback ends the section like any other hand-off.</para>
-/// <para><b>Transitional (S7a–S11).</b> Every renderer draws here or through <see cref="Batch3D"/> (billboards, trails,
-/// the sky and 3D debug shapes, S7d); only fallbacks (a texture or mesh the device doesn't know, a camera that isn't on
-/// the device) still draw through raylib. Such code runs with the device path off
-/// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
-/// instancer) check <see cref="Active"/> and take raylib's path for them. Porting one of them means drawing through
-/// <see cref="Draw"/> / <see cref="DrawInstanced"/> and letting its kind run with the device on.</para>
-/// <para>Main thread only; allocates nothing per draw.</para>
+/// pipelines (no colour, no blending). Every caster kind draws there (terrain, scatter, LOD, impostors, mesh
+/// particles, skinned models).</para>
+/// <para>Every 3D renderer draws here or through <see cref="Batch3D"/> (billboards, trails, the sky and 3D debug shapes);
+/// nothing draws outside a camera on the device (<see cref="Active"/>). Main thread only; allocates nothing per draw.</para>
 /// </remarks>
-internal sealed unsafe class MeshDraw
+internal sealed class MeshDraw
 {
-    /// <summary>The stride of one instance in the per-instance stream (<see cref="InstanceData"/>).</summary>
-    public static readonly int InstanceStride = sizeof(InstanceData);
+    /// <summary>The stride of one instance in the per-instance stream (<see cref="InstanceData"/>, <see cref="MeshGpu.InstanceStride"/>).</summary>
+    public const int InstanceStride = MeshGpu.InstanceStride;
 
     /// <summary>
     /// raylib's blending for everything it draws in 3D: <c>glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)</c>, the
@@ -239,7 +228,7 @@ internal sealed unsafe class MeshDraw
 
     private IGpuDevice? _device;
     private ICommandList? _cmd;
-    private bool _inCamera, _inSection, _allowed = true, _depthOnly;
+    private bool _inCamera, _inSection, _depthOnly;
     private RenderPassDesc _pass;
     private ViewState _view;
     private TargetFormats _targets;
@@ -247,8 +236,8 @@ internal sealed unsafe class MeshDraw
     private readonly TextureBinding[] _bindings = new TextureBinding[16];
     private readonly BufferSlice[] _slices = new BufferSlice[VertexLayout.MaxStreams];
 
-    /// <summary>Whether mesh draws go through the device now: a camera is being drawn on it and the current kind allows it.</summary>
-    public bool Active => _inCamera && _allowed;
+    /// <summary>Whether mesh draws can happen now: a camera (or a shadow atlas) is being drawn on the device.</summary>
+    public bool Active => _inCamera;
 
     /// <summary>Whether a camera is being drawn on the device (between <see cref="BeginCamera"/> and <see cref="EndCamera"/>).</summary>
     public bool InCamera => _inCamera;
@@ -377,8 +366,8 @@ internal sealed unsafe class MeshDraw
     }
 
     /// <summary>
-    /// Ends the open section, if any, without handing the context to raylib: for device passes that follow on the
-    /// same target. The next device draw of the camera opens a new section.
+    /// Ends the open section, if any: for passes that follow on the same target (a depth copy, a hook's own 2D
+    /// section). The next device draw of the camera opens a new section.
     /// </summary>
     public void EndSection()
     {
@@ -387,40 +376,15 @@ internal sealed unsafe class MeshDraw
         _inSection = false;
     }
 
-    /// <summary>
-    /// Ends the open section and gives the GL context back to raylib (transitional): before code that draws with raylib
-    /// during the camera, or anything that isn't a <see cref="MeshDraw"/> draw.
-    /// </summary>
-    public void Yield()
-    {
-        EndSection();
-        ToRaylib();
-    }
-
-    /// <summary>Ends the camera on the device and gives the context back to raylib.</summary>
+    /// <summary>Ends the camera on the device (its open section, if any).</summary>
     public void EndCamera()
     {
         if (!_inCamera) return;
-        Yield();
+        EndSection();
         _inCamera = false;
         _depthOnly = false;
         _shadowMap = _localShadowMap = default;
     }
-
-    /// <summary>Lets the device path run (true) or not (false) for the code that follows; returns the previous setting.</summary>
-    public bool Allow(bool allowed)
-    {
-        var previous = _allowed;
-        _allowed = allowed;
-        return previous;
-    }
-
-    /// <summary>
-    /// Transitional: hands the GL context back to raylib before raylib draws (no-op when it has it, or on another
-    /// device), leaving the section open: for a single raylib draw in the middle of the device's (a fallback). Raylib
-    /// draws into the section's target, and the device's next draw continues the section.
-    /// </summary>
-    public static void ToRaylib() => GpuInterop.EnterRaylib();
 
     /// <summary>The shadow atlases the lit shaders sample (units 14 and 15), or default for none.</summary>
     public void SetShadowMaps(GpuTexture directional, GpuTexture local)
@@ -439,32 +403,25 @@ internal sealed unsafe class MeshDraw
             twoSided ? CullMode.None : _view.Cull, FrontCcw: true, _depthOnly ? ColorMask.None : ColorMask.All, _targets, 1);
 
     /// <summary>
-    /// Fills <paramref name="bindings"/> with a raylib material's textures, map <c>i</c> on unit <c>i</c> as
-    /// <c>DrawMesh</c> binds them (maps 0..<paramref name="maps"/>-1 with a texture), and returns how many; -1 when one
-    /// isn't a device texture or is a cubemap map (raylib's path then draws it).
+    /// Fills <paramref name="bindings"/> with a material's textures, map <c>i</c> on unit <c>i</c> as raylib's
+    /// <c>DrawMesh</c> bound them (maps 0..<paramref name="maps"/>-1 with a texture; raylib's cubemap maps are never
+    /// 2D textures and are skipped), and returns how many.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public static int MaterialBindings(in RlMaterial material, int maps, Span<TextureBinding> bindings)
+    public static int MaterialBindings(in DrawMaterial material, int maps, Span<TextureBinding> bindings)
     {
         var n = 0;
         for (var i = 0; i < maps; i++)
         {
-            var id = material.Maps[i].Texture.Id;
-            if (id == 0) continue;
-            if (i is (int)MaterialMapIndex.Irradiance or (int)MaterialMapIndex.Prefilter or (int)MaterialMapIndex.Cubemap) return -1;
-            var texture = GpuInterop.DeviceTexture(id);
-            if (texture.IsNull) return -1;
+            var texture = material.Maps[i].Texture;
+            if (texture.IsNull || DrawMaterial.IsCubemap(i)) continue;
             bindings[n++] = new TextureBinding(i, texture);
         }
         return n;
     }
 
-    /// <summary>A raylib material's albedo colour (map 0): the <c>colDiffuse</c> its <c>DrawMesh</c> set.</summary>
-    public static unsafe Color Albedo(in RlMaterial material)
-    {
-        var c = material.Maps[0].Color;
-        return new Color(c.R, c.G, c.B, c.A);
-    }
+    /// <summary>A material's albedo colour (map 0): the <c>colDiffuse</c> a draw sets.</summary>
+    public static Color Albedo(in DrawMaterial material) => material.AlbedoColor;
 
     /// <summary>
     /// Draws <paramref name="mesh"/> once with <paramref name="program"/> at <paramref name="transform"/> (raylib
@@ -548,7 +505,7 @@ internal sealed unsafe class MeshDraw
         DeviceDraws += calls;
 
         var off = program.Begin();
-        off.Set(u.Instancing, 0); // raylib's draws with the program (they don't set it) must see a plain draw again
+        off.Set(u.Instancing, 0); // the program's plain draws (which don't set it) must see a plain draw again
         cmd.PushUniforms(off.Done());
         return calls;
     }
@@ -599,186 +556,6 @@ internal sealed unsafe class MeshDraw
             cmd.BindIndexBuffer(new BufferSlice(mesh.Indices, 0, mesh.IndexCount * (mesh.IndexFormat == IndexFormat.UInt16 ? 2 : 4)), mesh.IndexFormat);
         BindTextures(cmd, textures);
         return cmd;
-    }
-
-    // ------------------------------------------------------------------ raylib's path (transitional)
-
-    /// <summary>
-    /// Draws through raylib (<c>DrawMesh</c>, in rlgl's current view), handing the context back first: for draws the
-    /// device path doesn't take yet. A mesh with 32-bit indices, which <c>DrawMesh</c> can't draw, goes through
-    /// <see cref="DrawMesh32"/>. With <paramref name="twoSided"/> culling is off around the draw.
-    /// </summary>
-    public static void DrawRaylib(in RlMesh mesh, in RlMaterial material, in Matrix4x4 transform, bool twoSided = false)
-    {
-        ToRaylib();
-        if (twoSided) Renderer3D.SetTwoSided(true);
-        if (GpuInterop.TryGet(mesh.VaoId, out var gpu) && gpu.IndexFormat == IndexFormat.UInt32) DrawMesh32(mesh, gpu, material, transform);
-        else Raylib.DrawMesh(mesh, material, transform);
-        if (twoSided) Renderer3D.SetTwoSided(false);
-    }
-
-    /// <summary>
-    /// raylib 6.0's <c>DrawMesh</c> (its VAO path), step for step through rlgl, for a mesh whose 32-bit indices rlgl's
-    /// <c>rlDrawVertexArrayElements</c> can't draw: the same uniforms through <c>shader.locs</c>, the same texture
-    /// units, then <c>glDrawElements</c> with <c>GL_UNSIGNED_INT</c>. Transitional: only raylib fallbacks (a camera or
-    /// atlas that isn't on the device, a texture the device doesn't know) draw such meshes this way.
-    /// </summary>
-    private static void DrawMesh32(in RlMesh mesh, MeshGpu gpu, in RlMaterial material, in Matrix4x4 transform)
-    {
-        var gl = GpuInterop.Gl;
-        var shader = material.Shader;
-        if (gl == null || shader.Locs == null) return;
-        Rlgl.EnableShader(shader.Id);
-        var locs = shader.Locs;
-        var color = material.Maps[(int)MaterialMapIndex.Albedo].Color;
-        if (locs[(int)ShaderLocationIndex.ColorDiffuse] != -1)
-        {
-            var v = new Vector4(color.R / 255.0f, color.G / 255.0f, color.B / 255.0f, color.A / 255.0f);
-            Rlgl.SetUniform(locs[(int)ShaderLocationIndex.ColorDiffuse], &v, (int)ShaderUniformDataType.Vec4, 1);
-        }
-        if (locs[(int)ShaderLocationIndex.ColorSpecular] != -1)
-        {
-            var s = material.Maps[(int)MaterialMapIndex.Specular].Color;
-            var v = new Vector4(s.R / 255.0f, s.G / 255.0f, s.B / 255.0f, s.A / 255.0f);
-            Rlgl.SetUniform(locs[(int)ShaderLocationIndex.ColorSpecular], &v, (int)ShaderUniformDataType.Vec4, 1);
-        }
-        var view = Rlgl.GetMatrixModelview();
-        var projection = Rlgl.GetMatrixProjection();
-        if (locs[(int)ShaderLocationIndex.MatrixView] != -1) Rlgl.SetUniformMatrix(locs[(int)ShaderLocationIndex.MatrixView], view);
-        if (locs[(int)ShaderLocationIndex.MatrixProjection] != -1) Rlgl.SetUniformMatrix(locs[(int)ShaderLocationIndex.MatrixProjection], projection);
-        var model = RaylibMath.Multiply(transform, Rlgl.GetMatrixTransform());
-        if (locs[(int)ShaderLocationIndex.MatrixModel] != -1) Rlgl.SetUniformMatrix(locs[(int)ShaderLocationIndex.MatrixModel], model);
-        var modelView = RaylibMath.Multiply(model, view);
-        if (locs[(int)ShaderLocationIndex.MatrixNormal] != -1)
-            Rlgl.SetUniformMatrix(locs[(int)ShaderLocationIndex.MatrixNormal], Matrix4x4.Transpose(RaylibMath.Invert(model)));
-        for (var i = 0; i < MaterialMaps; i++)
-        {
-            var id = material.Maps[i].Texture.Id;
-            if (id == 0) continue;
-            Rlgl.ActiveTextureSlot(i);
-            if (i is (int)MaterialMapIndex.Irradiance or (int)MaterialMapIndex.Prefilter or (int)MaterialMapIndex.Cubemap) Rlgl.EnableTextureCubemap(id);
-            else Rlgl.EnableTexture(id);
-            var unit = i;
-            Rlgl.SetUniform(locs[(int)ShaderLocationIndex.MapAlbedo + i], &unit, (int)ShaderUniformDataType.Int, 1);
-        }
-        Rlgl.EnableVertexArray(mesh.VaoId);
-        Rlgl.SetUniformMatrix(locs[(int)ShaderLocationIndex.MatrixMvp], RaylibMath.Multiply(modelView, projection));
-        gl.DrawElementsForRaylib(gpu.IndexCount, IndexFormat.UInt32);
-        for (var i = 0; i < MaterialMaps; i++)
-        {
-            if (material.Maps[i].Texture.Id == 0) continue;
-            Rlgl.ActiveTextureSlot(i);
-            if (i is (int)MaterialMapIndex.Irradiance or (int)MaterialMapIndex.Prefilter or (int)MaterialMapIndex.Cubemap) Rlgl.DisableTextureCubemap();
-            else Rlgl.DisableTexture();
-        }
-        Rlgl.DisableVertexArray();
-        Rlgl.DisableVertexBuffer();
-        Rlgl.DisableVertexBufferElement();
-        Rlgl.DisableShader(); // (raylib then restores the stack's matrices, which this didn't change)
-    }
-}
-
-/// <summary>
-/// The device self-test's check that <see cref="MeshDraw"/> uploads what raylib's <c>DrawMesh</c> uploads (GL only,
-/// transitional): draws a cube with raylib under awkward matrices (rotated, scaled, off-screen-flipped perspective),
-/// reads the uniforms back (<c>glGetUniformfv</c>) and compares them bit for bit with <see cref="RaylibMath"/>.
-/// </summary>
-internal static unsafe class MeshDrawSelfTest
-{
-    private const string Vertex = """
-        #version 330
-        in vec3 vertexPosition;
-        in vec3 vertexNormal;
-        uniform mat4 mvp;
-        uniform mat4 matModel;
-        uniform mat4 matNormal;
-        uniform mat4 matView;
-        uniform mat4 matProjection;
-        out vec3 fragNormal;
-        void main()
-        {
-            fragNormal = mat3(matNormal) * vertexNormal + (matModel * vec4(vertexPosition, 1.0)).xyz * 1e-6;
-            gl_Position = mvp * vec4(vertexPosition, 1.0) + matProjection * (matView * vec4(vertexPosition, 1.0)) * 1e-6;
-        }
-        """;
-
-    private const string Fragment = """
-        #version 330
-        in vec3 fragNormal;
-        uniform vec4 colDiffuse;
-        out vec4 finalColor;
-        void main() { finalColor = colDiffuse * vec4(fragNormal, 1.0); }
-        """;
-
-    /// <summary>Null when every uniform matches, else the first difference.</summary>
-    public static string? Run(Backend.Raylib.GlDevice gl)
-    {
-        var program = GpuProgram.Compile(gl, Vertex, Fragment, "", "mesh draw self-test", out var log);
-        if (program == null) return "the test shader didn't compile: " + log;
-        gl.EnterRaylib();
-        var savedProjection = Rlgl.GetMatrixProjection();
-        var savedView = Rlgl.GetMatrixModelview();
-        var mesh = Raylib.GenMeshCube(1f, 2f, 3f);
-        var material = Raylib.LoadMaterialDefault();
-        try
-        {
-            var view = Matrix4x4.CreateLookAt(new Vector3(3.1f, 2.7f, -5.3f), new Vector3(0.2f, 0.4f, 0.1f), Vector3.UnitY);
-            var projection = ViewState.Flipped(Matrix4x4.CreatePerspectiveFieldOfView(1.1f, 16f / 9f, 0.07f, 913f));
-            var world = Matrix4x4.CreateScale(1.3f, 0.7f, 2.1f) * Matrix4x4.CreateFromYawPitchRoll(0.7f, -0.3f, 0.21f) * Matrix4x4.CreateTranslation(1.7f, -0.6f, 2.9f);
-            var transform = Matrix4x4.Transpose(world);
-            Rlgl.MatrixMode(MatrixMode.Projection);
-            Rlgl.LoadIdentity();
-            Rlgl.MultMatrixf((float*)&projection);
-            Rlgl.MatrixMode(MatrixMode.ModelView);
-            Rlgl.LoadIdentity();
-            Rlgl.MultMatrixf((float*)&view);
-            material.Shader = program.Native;
-            material.Maps[0].Color = new Raylib_cs.Color(201, 97, 13, 255);
-            Raylib.DrawMesh(mesh, material, transform);
-            Rlgl.DrawRenderBatchActive();
-
-            // What MeshDraw computes for the same camera off-screen (ViewState flips the projection itself, as
-            // RenderSurface.Projection flipped it for raylib above).
-            var state = ViewState.Create(view, Matrix4x4.CreatePerspectiveFieldOfView(1.1f, 16f / 9f, 0.07f, 913f), offscreen: true,
-                Backend.GpuConventions.OpenGl, default, null);
-            var (model, mvp, normal) = RaylibMath.MeshMatrices(transform, state.View, state.Projection, normal: true);
-            var id = gl.GlId(program.Handle);
-            return Compare(gl, id, program, "matView", state.View)
-                ?? Compare(gl, id, program, "matProjection", state.Projection)
-                ?? Compare(gl, id, program, "matModel", model)
-                ?? Compare(gl, id, program, "matNormal", normal)
-                ?? Compare(gl, id, program, "mvp", mvp)
-                ?? CompareColor(gl, id, program);
-        }
-        finally
-        {
-            Raylib.UnloadMesh(mesh);
-            Raylib.MemFree(material.Maps); // not UnloadMaterial: the shader is the device's
-            Rlgl.SetMatrixProjection(savedProjection);
-            Rlgl.SetMatrixModelView(savedView);
-            program.Release();
-        }
-    }
-
-    private static string? Compare(Backend.Raylib.GlDevice gl, uint id, GpuProgram program, string name, in Matrix4x4 expected)
-    {
-        var raylib = gl.ReadUniform(id, program.GlLocation(gl, name), 16);
-        if (raylib.Length == 0) return $"{name}: no location (or no glGetUniformfv)";
-        // glUniformMatrix4fv(transpose = false) takes raylib's m0..m15: Matrix4x4.Transpose(expected) in memory order.
-        var t = Matrix4x4.Transpose(expected);
-        var ours = new ReadOnlySpan<float>(&t, 16);
-        for (var i = 0; i < 16; i++)
-            if (BitConverter.SingleToInt32Bits(raylib[i]) != BitConverter.SingleToInt32Bits(ours[i]) && !(raylib[i] == 0 && ours[i] == 0))
-                return $"{name}[{i}] is {ours[i]:R}; raylib's DrawMesh set {raylib[i]:R}";
-        return null;
-    }
-
-    private static string? CompareColor(Backend.Raylib.GlDevice gl, uint id, GpuProgram program)
-    {
-        var raylib = gl.ReadUniform(id, program.GlLocation(gl, "colDiffuse"), 4);
-        Vector4 ours = new(201 / 255f, 97 / 255f, 13 / 255f, 1f);
-        return raylib.Length == 4 && raylib[0] == ours.X && raylib[1] == ours.Y && raylib[2] == ours.Z && raylib[3] == ours.W
-            ? null : "colDiffuse differs from raylib's";
     }
 }
 

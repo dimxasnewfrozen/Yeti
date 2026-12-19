@@ -1,8 +1,6 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Backend;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -86,15 +84,14 @@ public enum TextureFilter
 /// <summary>A texture asset: decoded pixels on a worker, then the GPU texture once finished on the main thread.</summary>
 internal sealed class TextureAsset
 {
-    /// <summary>The decoded image (converted to <see cref="CpuFormat"/> on the worker) until it is uploaded.</summary>
-    public Image Cpu;
-    public TextureFormat CpuFormat;
+    /// <summary>The decoded image (RGBA8 or float, rows top-down) until it is uploaded.</summary>
+    public ImageData? Cpu;
 
     /// <summary>The device texture (M19 S4); null for a render-target asset, whose texture <see cref="RenderTargets"/> owns.</summary>
     public GpuTexture Handle;
 
-    /// <summary>The raylib view of the texture for code that still draws with raylib (transitional, S11).</summary>
-    public RlTexture Gpu;
+    /// <summary>The texture to draw and its size: <see cref="Handle"/>, or a render-target asset's colour texture.</summary>
+    public TextureView Gpu;
 
     /// <summary>For a render-target asset: its settings (read on the worker) and its <see cref="RenderTargets"/> entry (0 once freed).</summary>
     public RenderTargetSettings? Target;
@@ -106,8 +103,8 @@ internal sealed class TextureAsset
 /// Also loads render-target assets (<c>.rendertarget.data.json</c>, <see cref="RenderTargetSettings"/>) as textures
 /// backed by a <see cref="RenderTargets"/> framebuffer, so every texture field can show them and scenes save them by path.
 /// </remarks>
-internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor, Func<RenderTargets?> targets, Microsoft.Extensions.Logging.ILogger log)
-    : IAssetLoader<TextureAsset>
+internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor, Func<RenderTargets?> targets, Microsoft.Extensions.Logging.ILogger log,
+    IAssetImporters importers) : IAssetLoader<TextureAsset>
 {
     public IReadOnlyList<string> Extensions { get; } =
         [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm", ".json"];
@@ -125,22 +122,12 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             return new TextureAsset { Target = settings };
         }
         var bytes = context.ReadAllBytes();
-        var image = Raylib.LoadImageFromMemory(Path.GetExtension(context.Path).ToLowerInvariant(), bytes);
-        if (!Raylib.IsImageValid(image))
-        {
-            if (image.Width != 0 || image.Height != 0) Raylib.UnloadImage(image);
-            throw new InvalidDataException($"Could not decode the image '{context.Path}'.");
-        }
-        try
-        {
-            var format = GpuInterop.ToDeviceFormat(ref image); // RGBA8 (or float) on the worker: the device has no swizzles
-            return new TextureAsset { Cpu = image, CpuFormat = format };
-        }
-        catch
-        {
-            Raylib.UnloadImage(image);
-            throw;
-        }
+        // RGBA8 (or float) on the worker: the device has no swizzles.
+        if (!importers.TryDecodeImage(bytes, Path.GetExtension(context.Path).ToLowerInvariant(), out var image, out var error))
+            throw error != null && error.Contains("format", StringComparison.Ordinal)
+                ? new NotSupportedException($"Could not decode the image '{context.Path}': {error}")
+                : new InvalidDataException($"Could not decode the image '{context.Path}'.");
+        return new TextureAsset { Cpu = image };
     }
 
     public bool FinishOnMainThread(TextureAsset asset, AssetLoadContext context)
@@ -154,16 +141,10 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
         if (!window.IsOpen)
             throw new InvalidOperationException("Textures need the window: load them in app.OnStartup or in a system, not while building the app.");
         var sampler = GpuInterop.WithFilter(new SamplerDesc(), filterFor(AssetServer.ToKey(context.Path)), 1);
-        try
-        {
-            asset.Handle = GpuInterop.CreateTexture(asset.Cpu, asset.CpuFormat, sampler, context.Path);
-        }
-        finally
-        {
-            Raylib.UnloadImage(asset.Cpu);
-            asset.Cpu = default;
-        }
-        asset.Gpu = GpuInterop.AsRaylib(asset.Handle);
+        var image = asset.Cpu ?? throw new InvalidOperationException($"'{context.Path}' has no decoded image.");
+        asset.Cpu = null;
+        asset.Handle = GpuInterop.CreateTexture(image, sampler, context.Path);
+        asset.Gpu = new TextureView(asset.Handle, image.Width, image.Height);
         return true;
     }
 
@@ -174,9 +155,8 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             if (targets() is { } owner) owner.FreeForAsset(asset); // the framebuffer owns the color texture
             return;
         }
-        if (asset.Cpu.Width != 0 || asset.Cpu.Height != 0) Raylib.UnloadImage(asset.Cpu);
         GpuInterop.Destroy(asset.Handle); // deferred to the end of the frame: a hot reload's old texture may still be drawn
-        asset.Cpu = default;
+        asset.Cpu = null;
         asset.Handle = default;
         asset.Gpu = default;
     }
@@ -202,18 +182,17 @@ public sealed class Textures
     private readonly AssetServer _assets;
     private readonly HashSet<int> _ids = [];
     private readonly Dictionary<string, TextureFilter> _filters = new(AssetServer.PathComparer); // non-default, by path key
-    private readonly List<RlTexture> _created = [default]; // procedural textures; index = -Id
-    private readonly List<GpuTexture> _createdHandles = [default]; // their device textures (null for external entries)
+    private readonly List<TextureView> _created = [default]; // procedural textures and render-target views; index = -Id
     private readonly List<bool> _external = [false]; // created entries owned elsewhere (render target views)
     private int _createdCount;
-    private GpuTexture _missingHandle;
-    private RlTexture _missing;
+    private TextureView _missing;
 
     internal Textures(Window window, AssetServer assets)
     {
         _window = window;
         _assets = assets;
-        assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter, () => Targets, assets.Log));
+        assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter, () => Targets, assets.Log,
+            GpuInterop.Importers));
     }
 
     /// <summary>The render targets that render-target texture assets live in; set by <see cref="RenderTargets"/>.</summary>
@@ -295,25 +274,22 @@ public sealed class Textures
             throw new ArgumentException($"Expected {width * height} pixels for {width}x{height}, got {pixels.Length}.", nameof(pixels));
         EnsureWindow();
         var handle = Upload(width, height, pixels);
-        var native = GpuInterop.AsRaylib(handle);
-        _created.Add(native);
-        _createdHandles.Add(handle);
+        _created.Add(new TextureView(handle, width, height));
         _external.Add(false);
         _createdCount++;
-        return new Texture(-(_created.Count - 1), native.Width, native.Height);
+        return new Texture(-(_created.Count - 1), width, height);
     }
 
     /// <summary>Registers a texture owned elsewhere (a render target's color buffer) and returns its (negative) id.</summary>
-    internal int AddExternal(RlTexture native)
+    internal int AddExternal(TextureView native)
     {
         _created.Add(native);
-        _createdHandles.Add(default);
         _external.Add(true);
         return -(_created.Count - 1);
     }
 
     /// <summary>Points an external entry at a new texture (after a render target resize), or clears it with <c>default</c>.</summary>
-    internal void SetExternal(int id, RlTexture native)
+    internal void SetExternal(int id, TextureView native)
     {
         var index = -id;
         if (index > 0 && index < _created.Count && _external[index]) _created[index] = native;
@@ -330,11 +306,11 @@ public sealed class Textures
             _filters[key] = filter;
         }
         var native = Native(texture.Id);
-        if (native.Id != 0) ApplyFilter(native, filter);
+        if (native.IsValid) GpuInterop.SetFilter(native.Handle, filter);
     }
 
     /// <summary>Whether <paramref name="texture"/> is valid and loaded.</summary>
-    public bool IsLoaded(Texture texture) => Native(texture.Id).Id != 0;
+    public bool IsLoaded(Texture texture) => Native(texture.Id).IsValid;
 
     /// <summary>Drops a reference added by <see cref="Load"/> or <see cref="LoadAsync"/>; the texture is unloaded when none are left. Created textures are unloaded at once.</summary>
     public void Release(Texture texture)
@@ -358,15 +334,14 @@ public sealed class Textures
             return;
         }
         var index = -texture.Id;
-        if (index <= 0 || index >= _created.Count || _created[index].Id == 0 || _external[index]) return;
-        GpuInterop.Destroy(_createdHandles[index]);
+        if (index <= 0 || index >= _created.Count || !_created[index].IsValid || _external[index]) return;
+        GpuInterop.Destroy(_created[index].Handle);
         _created[index] = default;
-        _createdHandles[index] = default;
         _createdCount--;
     }
 
-    /// <summary>The backend texture if loaded or created; an empty one (id 0) otherwise.</summary>
-    internal RlTexture Native(int id)
+    /// <summary>The device texture and its size if loaded or created; an empty one otherwise.</summary>
+    internal TextureView Native(int id)
     {
         if (id > 0) return _assets.TryGet<TextureAsset>(id, out var asset) ? asset.Gpu : default;
         var index = -id;
@@ -377,22 +352,18 @@ public sealed class Textures
     /// What to draw for <paramref name="id"/>: the texture if loaded or created, the missing texture while it is
     /// loading or failed, and an empty one (id 0, draw nothing) for invalid or unloaded handles.
     /// </summary>
-    internal RlTexture Resolve(int id)
+    internal TextureView Resolve(int id)
     {
         var native = Native(id);
-        if (native.Id != 0 || id <= 0) return native;
+        if (native.IsValid || id <= 0) return native;
         return _assets.GetState(id) is LoadState.Loading or LoadState.Failed ? Missing() : default;
     }
 
     /// <summary>
-    /// <see cref="Resolve"/> as a device texture and its size, for drawing on the device (M19 S6): the texture if loaded
-    /// or created, the missing texture while it is loading or failed, default (draw nothing) otherwise.
+    /// <see cref="Resolve"/>, for drawing on the device (M19 S6): the texture if loaded or created, the missing texture
+    /// while it is loading or failed, default (draw nothing) otherwise.
     /// </summary>
-    internal TextureView View(int id)
-    {
-        var native = Resolve(id);
-        return native.Id == 0 ? default : new TextureView(GpuInterop.HandleOf(native.Id), native.Width, native.Height);
-    }
+    internal TextureView View(int id) => Resolve(id);
 
     /// <summary>The asset server the textures are loaded through.</summary>
     internal AssetServer Assets => _assets;
@@ -403,30 +374,18 @@ public sealed class Textures
         _assets.UnloadAll<TextureAsset>();
         _ids.Clear();
         for (var i = 1; i < _created.Count; i++)
-            if (_created[i].Id != 0 && !_external[i]) GpuInterop.Destroy(_createdHandles[i]);
+            if (_created[i].IsValid && !_external[i]) GpuInterop.Destroy(_created[i].Handle);
         _created.Clear();
         _created.Add(default);
-        _createdHandles.Clear();
-        _createdHandles.Add(default);
         _external.Clear();
         _external.Add(false);
         _createdCount = 0;
-        GpuInterop.Destroy(_missingHandle);
-        _missingHandle = default;
+        GpuInterop.Destroy(_missing.Handle);
         _missing = default;
     }
 
-    /// <summary>Sets the filter of a texture the device knows by its raylib view (render-target colour buffers included).</summary>
-    internal static void ApplyFilter(RlTexture texture, TextureFilter filter) => GpuInterop.SetFilter(GpuInterop.HandleOf(texture.Id), filter);
-
     /// <summary>The device texture behind a loaded or created texture; null while it isn't loaded.</summary>
-    internal GpuTexture Handle(int id)
-    {
-        if (id > 0) return _assets.TryGet<TextureAsset>(id, out var asset) ? (asset.Handle.IsNull ? GpuInterop.HandleOf(asset.Gpu.Id) : asset.Handle) : default;
-        var index = -id;
-        if (index <= 0 || index >= _created.Count) return default;
-        return _external[index] ? GpuInterop.HandleOf(_created[index].Id) : _createdHandles[index];
-    }
+    internal GpuTexture Handle(int id) => Native(id).Handle;
 
     /// <summary>
     /// Makes sure a loaded or created texture has a full mip chain (raylib's <c>GenTextureMipmaps</c>), and returns its
@@ -434,46 +393,41 @@ public sealed class Textures
     /// a copy with every level (the old one is destroyed after the frame, as a hot reload does); the copy keeps the
     /// texture's own sampling. Render-target textures are returned unchanged.
     /// </summary>
-    internal RlTexture EnsureMipmaps(int id)
+    internal TextureView EnsureMipmaps(int id)
     {
-        var handle = Handle(id);
         var native = Native(id);
+        var handle = native.Handle;
         if (handle.IsNull || !GpuInterop.HasDevice) return native;
         var device = GpuInterop.Device;
         var desc = device.Describe(handle);
         if (desc.MipLevels > 1 || (desc.Usage & TextureUsage.RenderTarget) != 0) return native;
         var levels = GpuInterop.FullMipLevels(desc.Width, desc.Height);
         if (levels <= 1) return native;
-        var copy = GpuInterop.Register(device.CreateTexture(desc with { MipLevels = levels, Usage = desc.Usage | TextureUsage.RenderTarget }));
+        var copy = device.CreateTexture(desc with { MipLevels = levels, Usage = desc.Usage | TextureUsage.RenderTarget });
         device.SetTextureSampler(copy, device.TextureSampler(handle)); // as raylib: new levels, the texture's own filter unchanged
         GpuInterop.Copy(new TextureCopy(handle, copy, new Backend.RectI(0, 0, desc.Width, desc.Height)));
         GpuInterop.GenerateMipmaps(copy);
-        var replaced = GpuInterop.AsRaylib(copy);
+        var replaced = new TextureView(copy, desc.Width, desc.Height);
         if (id > 0 && _assets.TryGet<TextureAsset>(id, out var asset))
         {
             asset.Handle = copy;
             asset.Gpu = replaced;
         }
-        else
-        {
-            _createdHandles[-id] = copy;
-            _created[-id] = replaced;
-        }
+        else _created[-id] = replaced;
         GpuInterop.Destroy(handle);
         return replaced;
     }
 
     /// <summary>The built-in missing texture: a 16x16 magenta and black checker of 8-pixel squares, made on first use.</summary>
-    private RlTexture Missing()
+    private TextureView Missing()
     {
-        if (_missing.Id != 0 || !_window.IsOpen) return _missing;
+        if (_missing.IsValid || !_window.IsOpen || !GpuInterop.HasDevice) return _missing;
         Span<Color> pixels = stackalloc Color[16 * 16];
         var magenta = new Color(255, 0, 255);
         for (var y = 0; y < 16; y++)
             for (var x = 0; x < 16; x++)
                 pixels[y * 16 + x] = ((x >> 3) ^ (y >> 3)) == 0 ? magenta : Color.Black;
-        _missingHandle = Upload(16, 16, pixels);
-        _missing = GpuInterop.AsRaylib(_missingHandle);
+        _missing = new TextureView(Upload(16, 16, pixels), 16, 16);
         return _missing;
     }
 

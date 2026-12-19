@@ -10,8 +10,8 @@ namespace Yeti.Backend;
 /// editor's clipboard, the stats overlay) can reach it.
 /// </summary>
 /// <remarks>
-/// The members under "transitional" exist until the GPU device (S3–S8) takes them over: the renderers still draw with
-/// raylib in between, so presenting a frame and taking a screenshot go through the platform.
+/// Each frame the runner starts the window's frame (<see cref="IWindowSurface.BeginFrame"/>), clears and draws it on the
+/// GPU device, and presents it (<see cref="IWindowSurface.Present"/>).
 /// </remarks>
 internal interface IPlatform : IDisposable
 {
@@ -27,8 +27,7 @@ internal interface IPlatform : IDisposable
     /// <summary>
     /// Creates the GPU device on the window's context (S3, D-073). Called by the runner once, right after
     /// <see cref="IWindowSurface.Create"/>; the runner disposes it before closing the window. Null when the platform
-    /// can't make one (a GL context without the 3.3 entry points). Creating it must not change any state the renderers
-    /// rely on: until S11 they still draw with raylib.
+    /// can't make one (a GL context without the 3.3 entry points).
     /// </summary>
     IGpuDevice? CreateDevice(in DeviceOptions options);
 
@@ -56,16 +55,8 @@ internal interface IPlatform : IDisposable
     /// <summary>Frames per second, averaged by the platform, for stats displays.</summary>
     int Fps { get; }
 
-    /// <summary>Processes window and input events. Called at the start of each frame (raylib polls inside <see cref="EndFrame"/>).</summary>
+    /// <summary>Processes window and input events. Called at the start of each frame (raylib polls inside <see cref="IWindowSurface.Present"/>).</summary>
     void PumpEvents();
-
-    // ---------------------------------------------------------------- transitional (S1 until the device)
-
-    /// <summary>Starts drawing a frame and clears it to <paramref name="clear"/>.</summary>
-    void BeginFrame(Color clear);
-
-    /// <summary>Ends the frame: presents it, waits for the frame cap and (raylib) polls input for the next one.</summary>
-    void EndFrame();
 }
 
 /// <summary>
@@ -94,6 +85,15 @@ internal interface IWindowSurface
 
     /// <summary>Sets the title bar text.</summary>
     void SetTitle(string title);
+
+    /// <summary>
+    /// Starts a frame on the window (raylib: <c>BeginDrawing</c>, which times the frame for the cap). It draws nothing:
+    /// the runner clears the window as the GPU device's first pass of the frame.
+    /// </summary>
+    void BeginFrame();
+
+    /// <summary>Presents the frame the GPU device drew, waits for the frame cap and (raylib) polls input for the next one.</summary>
+    void Present();
 
     /// <summary>The number of connected monitors.</summary>
     int MonitorCount { get; }

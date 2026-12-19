@@ -84,11 +84,11 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
     /// <summary>The scripted input source.</summary>
     public NullInputSource ScriptedInput => _input;
 
-    /// <summary>Frames started (<see cref="BeginFrame"/> calls).</summary>
-    public int FramesBegun { get; private set; }
+    /// <summary>Frames started (<see cref="NullWindowSurface.BeginFrame"/> calls).</summary>
+    public int FramesBegun => _window.FramesBegun;
 
-    /// <summary>Frames ended (<see cref="EndFrame"/> calls).</summary>
-    public int FramesEnded { get; private set; }
+    /// <summary>Frames presented (<see cref="NullWindowSurface.Present"/> calls).</summary>
+    public int FramesEnded => _window.FramesPresented;
 
     /// <summary>The last cursor shape set.</summary>
     public CursorShape Cursor { get; private set; }
@@ -113,12 +113,6 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 
     /// <inheritdoc />
     public void PumpEvents() => _pumps++;
-
-    /// <inheritdoc />
-    public void BeginFrame(Color clear) => FramesBegun++;
-
-    /// <inheritdoc />
-    public void EndFrame() => FramesEnded++;
 
     /// <inheritdoc />
     public void Dispose() => Disposed = true;
@@ -187,6 +181,18 @@ internal sealed class NullWindowSurface(NullPlatformOptions options) : IWindowSu
 
     /// <inheritdoc />
     public void SetTitle(string title) => Title = title;
+
+    /// <summary>Frames started.</summary>
+    public int FramesBegun { get; private set; }
+
+    /// <summary>Frames presented.</summary>
+    public int FramesPresented { get; private set; }
+
+    /// <inheritdoc />
+    public void BeginFrame() => FramesBegun++;
+
+    /// <inheritdoc />
+    public void Present() => FramesPresented++;
 
     /// <inheritdoc />
     public int MonitorCount => options.Monitors.Count;

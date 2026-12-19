@@ -30,6 +30,7 @@ internal sealed class RaylibWindowSurface : IWindowSurface
         Rl.SetTraceLogLevel(TraceLogLevel.Warning);
 
         Rl.InitWindow(options.Width, options.Height, options.Title);
+        RaylibImporters.CaptureDefaultFont(); // before the GPU device exists: reading its atlas back is a GL call
         if (options.MsaaSamples is > 0 and not 4)
             log.LogWarning("WindowConfig.MsaaSamples is {Samples}, but the raylib backend only supports 4x MSAA; using 4.", options.MsaaSamples);
         if (!options.ExitOnEscape) Rl.SetExitKey(KeyboardKey.Null);
@@ -141,6 +142,17 @@ internal sealed class RaylibWindowSurface : IWindowSurface
     public void SetTitle(string title) => Rl.SetWindowTitle(title);
 
     /// <inheritdoc />
+    /// <remarks>raylib's <c>BeginDrawing</c>: frame timing and its (CPU) matrix stack; no GL call.</remarks>
+    public void BeginFrame() => Rl.BeginDrawing();
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// raylib's <c>EndDrawing</c>: its batch is empty (nothing draws through it), so it only swaps the buffers, waits for
+    /// the frame cap and polls input.
+    /// </remarks>
+    public void Present() => Rl.EndDrawing();
+
+    /// <inheritdoc />
     public int MonitorCount => Rl.GetMonitorCount();
 
     /// <inheritdoc />
@@ -151,5 +163,9 @@ internal sealed class RaylibWindowSurface : IWindowSurface
         System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)Rl.GetMonitorName(index)) ?? "";
 
     /// <inheritdoc />
-    public void Close() => Rl.CloseWindow();
+    public void Close()
+    {
+        RaylibImporters.ForgetDefaultFont();
+        Rl.CloseWindow();
+    }
 }

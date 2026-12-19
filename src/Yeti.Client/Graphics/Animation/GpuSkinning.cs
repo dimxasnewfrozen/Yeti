@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using Raylib_cs;
 using Yeti.Backend;
 
 namespace Yeti.Graphics;
@@ -13,27 +12,21 @@ namespace Yeti.Graphics;
 /// M19 S7c (D-073): the bone matrices are gathered in PostUpdate (<see cref="Add"/>, <see cref="Stage"/>) and uploaded
 /// once per frame in <see cref="Flush"/>, through the frame's command list before its first render pass.
 /// </remarks>
-internal sealed unsafe class GpuSkinning(LitShader lit)
+internal sealed class GpuSkinning(LitShader lit)
 {
     /// <summary>The texture unit of the bone texture: the last one below the shadow atlases (14, 15).</summary>
     public const int BoneSlot = 13;
 
     /// <summary>raylib's attribute locations for bone indices and weights (<c>shader-location = 6/7</c>).</summary>
-    public const uint IndicesLocation = 6, WeightsLocation = 7;
-
-    private const int GlFloat = 0x1406, GlUnsignedByte = 0x1401;
+    public const uint IndicesLocation = AttributeLocations.BoneIndices, WeightsLocation = AttributeLocations.BoneWeights;
 
     private Vector4[] _staging = new Vector4[BoneTextureLayout.MinRows * BoneTextureLayout.Width];
     private int _used;
     private GpuTexture _texture;
-    private uint _textureId;
     private int _rows;
     private bool _warnedFull, _pending;
 
     public LitShader Lit => lit;
-
-    /// <summary>The bone texture's GL id, 0 before the first upload (transitional: raylib's shadow passes bind it).</summary>
-    public uint Texture => _textureId;
 
     /// <summary>The bone texture on the device (null before the first upload); device draws bind it to <see cref="BoneSlot"/>.</summary>
     public GpuTexture Handle => _texture;
@@ -101,7 +94,6 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
             // rlLoadTexture's sampling: nearest, repeat (texelFetch ignores it).
             _texture = GpuInterop.CreateTexture(BoneTextureLayout.Width, rows, TextureFormat.Rgba32F, default,
                 new SamplerDesc(Filter.Nearest, Filter.Nearest), name: "bones");
-            _textureId = GpuInterop.GlId(_texture);
             _rows = rows;
         }
         var used = BoneTextureLayout.RowsUsed(_used);
@@ -111,28 +103,12 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
         GpuInterop.Upload(_texture, new TextureRegion(0, 0, BoneTextureLayout.Width, used), MemoryMarshal.AsBytes(_staging.AsSpan(0, texels)));
     }
 
-    /// <summary>Binds the bone texture to <see cref="BoneSlot"/> for raylib's draws (or unbinds it).</summary>
-    public void Bind(bool on) => BindForRaylib(_texture, on);
-
-    /// <summary>
-    /// Binds <paramref name="bones"/> to <see cref="BoneSlot"/> through rlgl (or unbinds it), for a skinned draw that
-    /// goes through raylib (fallbacks). Only while raylib holds the GL context.
-    /// </summary>
-    public static void BindForRaylib(GpuTexture bones, bool on)
-    {
-        var id = GpuInterop.GlId(bones);
-        Rlgl.ActiveTextureSlot(BoneSlot);
-        if (on && id != 0) Rlgl.EnableTexture(id);
-        else Rlgl.DisableTexture();
-        Rlgl.ActiveTextureSlot(0);
-    }
-
     /// <summary>
     /// Adds a bone stream (<see cref="MeshGpu.BoneStream"/>: u8×4 indices at location <see cref="IndicesLocation"/>,
     /// float×4 weights at <see cref="WeightsLocation"/>, interleaved) to each of <paramref name="model"/>'s meshes that has
     /// bone data, once per model, at load time. The shared vertex positions stay the bind pose; the vertex shader deforms
-    /// them. Device draws bind the stream through <see cref="MeshGpu.Bones"/>; the mesh's raylib VAO points at it too,
-    /// for the draws still on raylib (fallbacks).
+    /// them. Draws bind the stream through <see cref="MeshGpu.Bones"/>. (A model file never brings a shader of its own:
+    /// the importer gives every material the default one, so <see cref="BoneBuffers.OwnShaders"/> stays off.)
     /// </summary>
     public static void EnsureBoneAttributes(ModelAsset model)
     {
@@ -140,33 +116,14 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
         if (buffers.Uploaded) return;
         var native = model.Native;
         buffers.Begin(native.MeshCount);
-        var defaultShader = Rlgl.GetShaderIdDefault();
-        for (var m = 0; m < native.MaterialCount; m++)
-        {
-            var id = native.Materials[m].Shader.Id;
-            if (id != 0 && id != defaultShader) buffers.OwnShaders = true;
-        }
         for (var i = 0; i < native.MeshCount; i++)
         {
-            ref var mesh = ref native.Meshes[i];
-            if (mesh.BoneIndices == null || mesh.BoneWeights == null || mesh.VaoId == 0 || mesh.VertexCount <= 0) continue;
+            var mesh = native.Meshes[i];
+            if (mesh.BoneIndices == null || mesh.BoneWeights == null || mesh.Gpu is not { } gpu || mesh.VertexCount <= 0) continue;
             // raylib's streams (unsigned char[4] indices, float[4] weights per vertex), interleaved into one buffer.
-            var data = Interleave(new ReadOnlySpan<byte>(mesh.BoneIndices, mesh.VertexCount * 4),
-                new ReadOnlySpan<float>(mesh.BoneWeights, mesh.VertexCount * 4));
+            var data = Interleave(mesh.BoneIndices.AsSpan(0, mesh.VertexCount * 4), mesh.BoneWeights.AsSpan(0, mesh.VertexCount * 4));
             var bones = GpuInterop.Device.CreateBuffer(new BufferDesc(data.Length, BufferUsage.Vertex, Name: "bones"), data);
-            if (!Rlgl.EnableVertexArray(mesh.VaoId))
-            {
-                GpuInterop.Destroy(bones);
-                continue;
-            }
-            Rlgl.EnableVertexBuffer(GpuInterop.GlId(bones));
-            Rlgl.SetVertexAttribute(IndicesLocation, 4, GlUnsignedByte, false, MeshGpu.BoneStride, 0);
-            Rlgl.EnableVertexAttribute(IndicesLocation);
-            Rlgl.SetVertexAttribute(WeightsLocation, 4, GlFloat, false, MeshGpu.BoneStride, 4);
-            Rlgl.EnableVertexAttribute(WeightsLocation);
-            Rlgl.DisableVertexBuffer();
-            Rlgl.DisableVertexArray();
-            if (GpuInterop.TryGet(mesh.VaoId, out var gpu)) gpu.Bones = bones;
+            gpu.Bones = bones;
             buffers.Add(i, bones);
         }
     }
@@ -194,7 +151,6 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
     {
         GpuInterop.Destroy(_texture);
         _texture = default;
-        _textureId = 0;
         _rows = 0;
         _used = 0;
         _pending = false;

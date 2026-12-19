@@ -6,7 +6,7 @@ namespace Yeti.Backend.Raylib;
 /// <summary>
 /// raylib's platform services: the GLFW window (<see cref="RaylibWindowSurface"/>), input
 /// (<see cref="RaylibInputSource"/>), audio (<see cref="RaylibAudio"/>), clipboard, cursor and time. raylib polls
-/// events inside <c>EndDrawing</c>, so <see cref="PumpEvents"/> has nothing to do.
+/// events inside <c>EndDrawing</c> (<see cref="RaylibWindowSurface.Present"/>), so <see cref="PumpEvents"/> has nothing to do.
 /// </summary>
 internal sealed class RaylibPlatform : IPlatform
 {
@@ -62,16 +62,6 @@ internal sealed class RaylibPlatform : IPlatform
 
     /// <inheritdoc />
     public void PumpEvents() { }
-
-    /// <inheritdoc />
-    public void BeginFrame(Color clear)
-    {
-        Rl.BeginDrawing();
-        Rl.ClearBackground(new Raylib_cs.Color(clear.R, clear.G, clear.B, clear.A));
-    }
-
-    /// <inheritdoc />
-    public void EndFrame() => Rl.EndDrawing();
 
     /// <inheritdoc />
     public void Dispose() { }

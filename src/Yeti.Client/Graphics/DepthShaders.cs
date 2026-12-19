@@ -1,8 +1,5 @@
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Backend;
-using RlMaterial = Raylib_cs.Material;
-using RlShader = Raylib_cs.Shader;
 
 namespace Yeti.Graphics;
 
@@ -27,9 +24,6 @@ internal sealed class DepthProgram
         // yetiBones reads unit 13 from the device's unit table.
     }
 
-    /// <summary>The raylib view of the program (transitional: raylib materials and DrawMesh).</summary>
-    public RlShader Shader => Program.Native;
-
     /// <summary>Sets a skinned variant's first bone in the bone texture (non-instanced draws), skipping unchanged values.</summary>
     public void SetBoneOffset(int offset)
     {
@@ -44,15 +38,15 @@ internal sealed class DepthProgram
 /// shader, its shadow variant (compiled by <see cref="ShaderLoader"/> with <c>SHADOW_PASS</c>), so vertex animation
 /// casts matching shadows. Uploads <c>time</c> and a material's numeric uniforms to the variants.
 /// </summary>
-internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Time time)
+internal sealed class DepthShaders(Lighting lighting, Shaders shaders, Time time)
 {
     private readonly Dictionary<GpuProgram, DepthProgram> _programs = [];
     private DepthProgram? _builtIn, _builtInSkinned, _cutout;
-    private RlMaterial _cutoutMaterial;
+    private DrawMaterial _cutoutMaterial;
     private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
     private string _defines = "";
     private ILogger? _log;
-    private RlMaterial _material;
+    private DrawMaterial _material;
     private bool _loaded;
     private int _stamp;
 
@@ -69,13 +63,13 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
         Ok = shader != null;
         if (!Ok) log.LogWarning("The built-in shadow depth shader failed to compile; shadows are off. {Log}", glsl);
         _builtIn = new DepthProgram(shader ?? GpuProgram.Fallback("shadow"));
-        _material = Raylib.LoadMaterialDefault();
-        _material.Shader = _builtIn.Shader;
+        var white = GpuInterop.HasDevice ? GpuInterop.Device.White : default;
+        _material = DrawMaterial.Default(white); // raylib's LoadMaterialDefault: the white texture on map 0
         var cutout = GpuProgram.Compile(LitShader.ReadResource("shadow.vert"), LitShader.ReadResource("shadow_cutout.frag"), _defines, "shadow cutout", out glsl);
         if (cutout == null)
             log.LogWarning("The alpha-cutout shadow shader failed to compile; cutout surfaces cast solid shadows. {Log}", glsl);
         else _cutout = new DepthProgram(cutout);
-        _cutoutMaterial = Raylib.LoadMaterialDefault();
+        _cutoutMaterial = DrawMaterial.Default(white);
         _loaded = true;
     }
 
@@ -87,27 +81,18 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
     /// shader: the cutout program, with the surface's texture and albedo alpha in the material. Falls back to
     /// <paramref name="program"/> (solid) when the cutout program is missing or the surface has its own shadow variant.
     /// </summary>
-    public RlMaterial CutoutMaterial(ref DepthProgram program, float cutoff, Raylib_cs.Texture2D texture, byte alpha)
+    public DrawMaterial CutoutMaterial(ref DepthProgram program, float cutoff, GpuTexture texture, byte alpha)
     {
         if (!(cutoff > 0) || _cutout == null || (program != _builtIn)) return _material;
         program = _cutout;
         _cutout.Program.Set(_cutout.AlphaCutoff, cutoff);
-        _cutoutMaterial.Shader = _cutout.Shader;
-        if (texture.Id == 0) texture = new Raylib_cs.Texture2D { Id = Rlgl.GetTextureIdDefault(), Width = 1, Height = 1, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
-        _cutoutMaterial.Maps[0].Texture = texture;
-        _cutoutMaterial.Maps[0].Color = new Raylib_cs.Color((byte)255, (byte)255, (byte)255, alpha);
+        _cutoutMaterial.Maps[DrawMaterial.Albedo].Texture = texture.IsNull && GpuInterop.HasDevice ? GpuInterop.Device.White : texture;
+        _cutoutMaterial.Maps[DrawMaterial.Albedo].Color = new Color(255, 255, 255, alpha);
         return _cutoutMaterial;
     }
 
-    /// <summary>The built-in depth material (what <see cref="RenderableKind3D.DrawDepth"/> receives).</summary>
-    public RlMaterial Default
-    {
-        get
-        {
-            _material.Shader = _builtIn!.Shader;
-            return _material;
-        }
-    }
+    /// <summary>The built-in depth material: raylib's default material (the white texture on map 0).</summary>
+    public DrawMaterial Default => _material;
 
     /// <summary>Starts a shadow tile: per-program values (time) are uploaded again on first use.</summary>
     public void BeginPass() => _stamp++;
@@ -173,10 +158,9 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
         return program;
     }
 
-    /// <summary>The shared depth material set up for <paramref name="program"/>, with a material's numeric uniforms uploaded to a variant.</summary>
-    public RlMaterial Material(DepthProgram program, in MaterialUniforms uniforms)
+    /// <summary>The depth material for <paramref name="program"/>, with a material's numeric uniforms uploaded to a variant.</summary>
+    public DrawMaterial Material(DepthProgram program, in MaterialUniforms uniforms)
     {
-        _material.Shader = program.Shader;
         if (program == _builtIn || program == _builtInSkinned || uniforms.IsEmpty) return _material;
         var gpu = program.Program;
         var w = gpu.Begin();
@@ -200,9 +184,7 @@ internal sealed unsafe class DepthShaders(Lighting lighting, Shaders shaders, Ti
     public void Unload()
     {
         if (!_loaded) return;
-        Raylib.MemFree(_material.Maps);
         _material = default;
-        Raylib.MemFree(_cutoutMaterial.Maps);
         _cutoutMaterial = default;
         _cutout?.Program.Release();
         _cutout = null;

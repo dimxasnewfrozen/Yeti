@@ -28,7 +28,7 @@ internal sealed class UiRenderSystem(
         capture.Restore(devices);
 
         // One 2D section on the window (M19 S6: Batch2D on the device).
-        var surface = RenderSurface.Window(window.Width, window.Height);
+        var surface = RenderSurface.Window(window);
         _fboHeight = surface.PixelHeight;
         _b.Begin(Batch2D.ForSurface(surface));
         try

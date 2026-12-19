@@ -1,5 +1,4 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Tiled;
@@ -60,7 +59,7 @@ public sealed class TileRenderTests : IDisposable
                     if (t.IsEmpty || map.Tilesets[t.TilesetIndex].ImagePath.Length == 0) continue; // image collections aren't imported
                     var tileset = map.Tilesets[t.TilesetIndex];
                     var r = tileset.SourceRect(t.LocalId);
-                    expected.Add((l, x, y, TileLayerKind.Place(new Rectangle(r.X, r.Y, r.Width, r.Height), t.FlipH, t.FlipV, t.FlipD,
+                    expected.Add((l, x, y, TileLayerKind.Place(new Rect(r.X, r.Y, r.Width, r.Height), t.FlipH, t.FlipV, t.FlipD,
                         tileset.TileOffset, layerPosition, s, x, y, new Vector2(map.TileWidth, map.TileHeight))));
                 }
         }
@@ -105,11 +104,11 @@ public sealed class TileRenderTests : IDisposable
     public void Source_rects_step_by_tile_size_spacing_and_margin()
     {
         var set = new TileSet { TileWidth = 16, TileHeight = 16, Margin = 2, Spacing = 1 };
-        Assert.Equal(new Rectangle(2, 2, 16, 16), TileMap2DKind.SourceRect(set, 0, 3));
-        Assert.Equal(new Rectangle(36, 2, 16, 16), TileMap2DKind.SourceRect(set, 2, 3));
-        Assert.Equal(new Rectangle(19, 19, 16, 16), TileMap2DKind.SourceRect(set, 4, 3));
+        Assert.Equal(new Rect(2, 2, 16, 16), TileMap2DKind.SourceRect(set, 0, 3));
+        Assert.Equal(new Rect(36, 2, 16, 16), TileMap2DKind.SourceRect(set, 2, 3));
+        Assert.Equal(new Rect(19, 19, 16, 16), TileMap2DKind.SourceRect(set, 4, 3));
         var r = set.SourceRect(4, ImageWidth); // Core's own computation agrees
-        Assert.Equal(new Rectangle(r.X, r.Y, r.Width, r.Height), TileMap2DKind.SourceRect(set, 4, set.ColumnsFor(ImageWidth)));
+        Assert.Equal(new Rect(r.X, r.Y, r.Width, r.Height), TileMap2DKind.SourceRect(set, 4, set.ColumnsFor(ImageWidth)));
     }
 
     [Fact]
@@ -117,21 +116,21 @@ public sealed class TileRenderTests : IDisposable
     {
         var cell = new Vector2(16, 16);
         // A plain 16 px tile at cell (2, 1): covers 32..48 x 16..32, centered.
-        var p = TileLayerKind.Place(new Rectangle(0, 0, 16, 16), false, false, false, Vector2.Zero, Vector2.Zero, Vector2.One, 2, 1, cell);
-        Assert.Equal(new TilePlacement(new Rectangle(0, 0, 16, 16), new Rectangle(40, 24, 16, 16), new Vector2(8, 8), 0), p);
+        var p = TileLayerKind.Place(new Rect(0, 0, 16, 16), false, false, false, Vector2.Zero, Vector2.Zero, Vector2.One, 2, 1, cell);
+        Assert.Equal(new TilePlacement(new Rect(0, 0, 16, 16), new Rect(40, 24, 16, 16), new Vector2(8, 8), 0), p);
 
         // An oversized 32 x 48 tile reaches up and right from the cell's bottom-left; the tile offset moves it.
-        p = TileLayerKind.Place(new Rectangle(0, 0, 32, 48), false, false, false, new Vector2(1, -2), new Vector2(100, 0), Vector2.One, 0, 0, cell);
-        Assert.Equal(new Rectangle(100 + 16 + 1, 16 - 24 - 2, 32, 48), p.Dest);
+        p = TileLayerKind.Place(new Rect(0, 0, 32, 48), false, false, false, new Vector2(1, -2), new Vector2(100, 0), Vector2.One, 0, 0, cell);
+        Assert.Equal(new Rect(100 + 16 + 1, 16 - 24 - 2, 32, 48), p.Dest);
 
         // Flips: H and V mirror the source; D turns the image 90 degrees and swaps the footprint.
-        Assert.Equal(-16f, TileLayerKind.Place(new Rectangle(0, 0, 16, 16), true, false, false, default, default, Vector2.One, 0, 0, cell).Source.Width);
-        Assert.Equal(-16f, TileLayerKind.Place(new Rectangle(0, 0, 16, 16), false, true, false, default, default, Vector2.One, 0, 0, cell).Source.Height);
-        var d = TileLayerKind.Place(new Rectangle(0, 0, 16, 32), false, false, true, default, default, Vector2.One, 0, 0, cell);
+        Assert.Equal(-16f, TileLayerKind.Place(new Rect(0, 0, 16, 16), true, false, false, default, default, Vector2.One, 0, 0, cell).Source.Width);
+        Assert.Equal(-16f, TileLayerKind.Place(new Rect(0, 0, 16, 16), false, true, false, default, default, Vector2.One, 0, 0, cell).Source.Height);
+        var d = TileLayerKind.Place(new Rect(0, 0, 16, 32), false, false, true, default, default, Vector2.One, 0, 0, cell);
         Assert.Equal((90f, -32f), (d.Rotation, d.Source.Height));
         Assert.Equal(new Vector2(16, 8), new Vector2(d.Dest.X, d.Dest.Y)); // the center of its 32 x 16 footprint
-        Assert.Equal(270f, TileLayerKind.Place(new Rectangle(0, 0, 16, 16), false, true, true, default, default, Vector2.One, 0, 0, cell).Rotation);
-        var dhv = TileLayerKind.Place(new Rectangle(0, 0, 16, 16), true, true, true, default, default, Vector2.One, 0, 0, cell);
+        Assert.Equal(270f, TileLayerKind.Place(new Rect(0, 0, 16, 16), false, true, true, default, default, Vector2.One, 0, 0, cell).Rotation);
+        var dhv = TileLayerKind.Place(new Rect(0, 0, 16, 16), true, true, true, default, default, Vector2.One, 0, 0, cell);
         Assert.Equal((90f, -16f, 16f), (dhv.Rotation, dhv.Source.Width, dhv.Source.Height));
     }
 }

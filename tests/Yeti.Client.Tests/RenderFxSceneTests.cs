@@ -3,8 +3,6 @@ using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Testing;
 using Yeti.Transforms;
-using RenderTexture2D = Raylib_cs.RenderTexture2D;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Client.Tests;
 
@@ -96,9 +94,9 @@ public sealed class RenderFxSceneTests
             AllocateNative = (w, h, _) =>
             {
                 var id = gpu.Next++;
-                return new RenderTexture2D { Id = id, Texture = new RlTexture { Id = id, Width = w, Height = h } };
+                return new DeviceTarget(new Backend.GpuTexture(id), new Backend.GpuTexture(id), w, h);
             },
-            FreeNative = native => gpu.Freed.Add(native.Id),
+            FreeNative = native => gpu.Freed.Add(native.Depth.Value),
             IsWindowOpen = () => true,
         };
         test.Assets.Register(new FakeShaderLoader());

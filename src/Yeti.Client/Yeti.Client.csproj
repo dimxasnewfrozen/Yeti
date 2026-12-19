@@ -12,8 +12,6 @@
          raylib, which games don't see (it is picked when WindowConfig.Backend is null). -->
     <ProjectReference Include="../Yeti.Backend/Yeti.Backend.csproj" />
     <ProjectReference Include="../Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" PrivateAssets="compile" />
-    <!-- Until S11 the renderers still call raylib directly. -->
-    <PackageReference Include="Raylib-cs" PrivateAssets="compile" />
   </ItemGroup>
   <ItemGroup>
     <!-- Built-in shaders, loaded with GetManifestResourceStream("Yeti.Graphics.Shaders.<file>"). -->
@@ -21,6 +19,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
+    <!-- The raylib parity tests compare the client's GL matrices with raymath's. -->
+    <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
     <!-- The editor renders through its own camera (Cameras.Override) and picks with the renderers' bounds. -->
     <InternalsVisibleTo Include="Yeti.Editor" />
   </ItemGroup>

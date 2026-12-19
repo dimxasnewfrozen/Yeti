@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M19 S11 (D-073): the raylib backend's parity tests, the only test project that references Raylib-cs: Core's input
+       enums and the client's GL matrices against raylib's own. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <ProjectReference Include="../../src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Raylib-cs" />
+  </ItemGroup>
+</Project>

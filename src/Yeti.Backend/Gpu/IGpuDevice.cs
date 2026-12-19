@@ -62,7 +62,7 @@ internal interface IGpuDevice : IDisposable
 
     /// <summary>
     /// Sets the sampling a texture gets when it is bound with a default sampler (<see cref="TextureBinding.Sampler"/>
-    /// unset), and by code that samples it outside the device (raylib, until S11). New textures start nearest, repeat,
+    /// unset). New textures start nearest, repeat,
     /// no mipmaps (raylib's default); depth textures clamp. GL: the texture's own parameters; SDL3: the sampler the
     /// backend binds for it. Allowed at any time, also inside a frame: it is state, not an upload.
     /// </summary>
@@ -108,7 +108,7 @@ internal interface IGpuDevice : IDisposable
 
     /// <summary>
     /// Submits the frame: completes due readbacks and timestamps and frees objects destroyed in frames the GPU has
-    /// finished. (GL during M19: presenting stays with the platform, which still drives raylib's <c>EndDrawing</c>.)
+    /// finished. Presenting is the window's (<see cref="IWindowSurface.Present"/>).
     /// </summary>
     void EndFrame(ICommandList commands);
 }

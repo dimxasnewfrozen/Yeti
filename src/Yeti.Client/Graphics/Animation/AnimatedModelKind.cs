@@ -1,5 +1,5 @@
 using System.Numerics;
-using Raylib_cs;
+using Yeti.Backend;
 using Yeti.Transforms;
 
 namespace Yeti.Graphics;
@@ -91,23 +91,17 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 
-    /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7c: lit draws through MeshDraw; S7d: shadow casters too
-
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
     /// <summary>The shadow passes: GPU-skinned entities with the skinned depth variants, CPU-skinned ones with their posed meshes.</summary>
-    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) => DrawRun(run, true);
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
 
-    private unsafe void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
+    private void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
     {
+        if (!_shader.MeshDraw.Active) return;
         var payloads = Payloads;
         var instancing = _shader.Instancing;
-        var bound = false;
-        // On the device (the lit pass, or a shadow atlas since S7d) the draws bind the bone texture themselves; raylib's
-        // draws need it on its unit.
-        var device = _shader.MeshDraw.Active;
-        var bones = _gpu?.Handle ?? default;
+        var bones = _gpu?.Handle ?? default; // the draws bind the bone texture themselves
         for (var i = 0; i < run.Length;)
         {
             ref readonly var p = ref payloads[run[i].Payload];
@@ -118,19 +112,14 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             }
             if (p.BoneOffset < 0)
             {
-                var meshes = p.Cpu is { IsValid: true } cpu && ReferenceEquals(cpu.Source, asset) ? cpu.Model.Meshes : asset.Native.Meshes;
+                var meshes = p.Cpu is { IsValid: true } cpu && ReferenceEquals(cpu.Source, asset) ? cpu.Meshes : asset.Native.Meshes;
                 if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, meshes, p.Transform, p.Shader, p.Uniforms);
                 else ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
                 i++;
                 continue;
             }
-            if (!bound && !device && _gpu != null)
-            {
-                _gpu.Bind(true);
-                bound = true;
-            }
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, depth) : i + 1;
-            if (end - i >= instancing.MinBatchSize) DrawInstanced(asset, run[i..end], payloads, depth, device, bones);
+            if (end - i >= instancing.MinBatchSize) DrawInstanced(asset, run[i..end], payloads, depth, bones);
             else
                 for (var k = i; k < end; k++)
                 {
@@ -143,7 +132,6 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 }
             i = end;
         }
-        if (bound) _gpu!.Bind(false);
     }
 
     /// <summary>
@@ -164,124 +152,39 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         && InstanceMath.SameUniforms(a.Uniforms, b.Uniforms) && (depth || a.ReceiveShadows == b.ReceiveShadows);
 
     /// <summary>
-    /// One instanced draw per mesh of the model for the whole batch, each instance with its own bones and tint. With
-    /// <paramref name="device"/> (the lit pass on the device) the meshes draw through <see cref="MeshDraw"/>, reading
-    /// <paramref name="bones"/>; the rest, and the shadow passes, through raylib.
+    /// One instanced draw per mesh of the model for the whole batch, each instance with its own bones and tint, through
+    /// <see cref="MeshDraw"/> reading the bone texture <paramref name="bones"/> (the lit pass and the shadow atlases).
     /// </summary>
-    private unsafe void DrawInstanced(ModelAsset asset, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads, bool depth, bool device,
-        Yeti.Backend.GpuTexture bones)
+    private void DrawInstanced(ModelAsset asset, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads, bool depth, GpuTexture bones)
     {
         var model = asset.Native;
         ref readonly var first = ref payloads[batch[0].Payload];
-        var max = _shader.Instancing.MaxInstancesPerDraw;
-        var capacity = device ? batch.Length : Math.Min(batch.Length, max); // the device draws the batch from one slice
-        if (_instances.Length < capacity) _instances = new InstanceData[Math.Max(capacity, _instances.Length * 2)];
-        var stats = _shader.Stats;
-        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
+        if (_instances.Length < batch.Length) _instances = new InstanceData[Math.Max(batch.Length, _instances.Length * 2)];
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
         for (var m = 0; m < model.MeshCount; m++)
         {
-            var material = ModelRendererKind.MeshMaterial(model, m);
             var skinned = ModelRendererKind.Skinned(asset.Bones, first.BoneOffset, m);
-            GpuProgram instancingProgram;
-            bool canInstance;
-            Raylib_cs.Material drawMaterial;
-            var saved = default(ModelRendererKind.SavedMaps);
-            var restore = 0;
-            Raylib_cs.Color original = default;
-            var raylib = false; // a mesh of the device's lit pass that raylib draws: it gets the context and the bone texture
+            if (model.Meshes[m].Gpu is not { } gpu || (skinned && (gpu.Bones.IsNull || bones.IsNull))) continue;
             if (depth)
             {
-                var program = ModelRendererKind.DepthProgramFor(_shader, material, first.Shader, skinned);
-                canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                instancingProgram = program.Program;
-                drawMaterial = _shader.Depth.Material(program, first.Uniforms);
-                var gpu = device && GpuInterop.TryGet(model.Meshes[m].VaoId, out var g) && (!skinned || (!g.Bones.IsNull && !bones.IsNull)) ? g : null;
-                var count = gpu != null ? MeshDraw.MaterialBindings(drawMaterial, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures) : -1;
-                if (count >= 0)
-                {
-                    // M19 S7d: the shadow atlas pass on the device, like the lit pass.
-                    if (skinned) textures[count++] = new Yeti.Backend.TextureBinding(GpuSkinning.BoneSlot, bones);
-                    DrawDepthOnDevice(gpu!, program, canInstance, MeshDraw.Albedo(drawMaterial), textures[..count], skinned, batch, payloads);
-                    continue;
-                }
-                if (device)
-                {
-                    raylib = true;
-                    MeshDraw.ToRaylib();
-                    GpuSkinning.BindForRaylib(bones, true);
-                }
-                if (!canInstance)
-                {
-                    foreach (ref readonly var item in batch)
-                    {
-                        ref readonly var q = ref payloads[item.Payload];
-                        program.SetBoneOffset(q.BoneOffset);
-                        Raylib.DrawMesh(model.Meshes[m], drawMaterial, q.Transform);
-                    }
-                    stats.MeshDraws += batch.Length;
-                    if (raylib) GpuSkinning.BindForRaylib(bones, false);
-                    continue;
-                }
+                var program = ModelRendererKind.DepthProgramFor(_shader, first.Shader, skinned);
+                var canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
+                var drawMaterial = _shader.Depth.Material(program, first.Uniforms);
+                var count = MeshDraw.MaterialBindings(drawMaterial, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
+                if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
+                DrawDepthOnDevice(gpu, program, canInstance, MeshDraw.Albedo(drawMaterial), textures[..count], skinned, batch, payloads);
             }
             else
             {
-                var program = ModelRendererKind.LitProgramFor(_shader, material, first.Shader, skinned);
-                canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                instancingProgram = program.Program;
+                var material = ModelRendererKind.MeshMaterial(model, m);
+                var program = ModelRendererKind.LitProgramFor(_shader, first.Shader, skinned);
+                var canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
                 program.SetSurface(0f, false, first.ReceiveShadows);
-                material.Shader = program.Shader;
-                if (!first.Uniforms.IsEmpty)
-                {
-                    for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
-                    restore = _shader.ApplyUniforms(program, first.Uniforms, ref material);
-                }
-                drawMaterial = material;
-                var gpu = device && GpuInterop.TryGet(model.Meshes[m].VaoId, out var g) && (!skinned || (!g.Bones.IsNull && !bones.IsNull)) ? g : null;
-                var count = gpu != null ? MeshDraw.MaterialBindings(material, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures) : -1;
-                if (count >= 0)
-                {
-                    if (skinned) textures[count++] = new Yeti.Backend.TextureBinding(GpuSkinning.BoneSlot, bones);
-                    DrawOnDevice(gpu!, program, canInstance, material.Maps[(int)MaterialMapIndex.Albedo].Color, textures[..count], skinned, batch, payloads);
-                    if (restore != 0)
-                        for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
-                    continue;
-                }
-                if (device)
-                {
-                    raylib = true;
-                    MeshDraw.ToRaylib();
-                    GpuSkinning.BindForRaylib(bones, true);
-                }
-                if (!canInstance)
-                {
-                    ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
-                    original = map.Color;
-                    foreach (ref readonly var item in batch)
-                    {
-                        ref readonly var q = ref payloads[item.Payload];
-                        program.SetBoneOffset(q.BoneOffset);
-                        map.Color = ModelRendererKind.Multiply(original, q.Tint);
-                        Raylib.DrawMesh(model.Meshes[m], material, q.Transform);
-                    }
-                    map.Color = original;
-                    stats.MeshDraws += batch.Length;
-                    if (restore != 0)
-                        for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
-                    if (raylib) GpuSkinning.BindForRaylib(bones, false);
-                    continue;
-                }
+                if (!first.Uniforms.IsEmpty) _shader.ApplyUniforms(program, first.Uniforms, ref material);
+                var count = MeshDraw.MaterialBindings(material, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
+                if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
+                DrawOnDevice(gpu, program, canInstance, material.AlbedoColor, textures[..count], skinned, batch, payloads);
             }
-            for (var start = 0; start < batch.Length; start += max)
-            {
-                var n = Math.Min(max, batch.Length - start);
-                FillInstances(batch.Slice(start, n), payloads, _instances, depth);
-                _shader.Instancer.Draw(model.Meshes[m], drawMaterial, instancingProgram, _instances.AsSpan(0, n));
-                stats.InstancedDraws++;
-                stats.Instances += n;
-            }
-            if (raylib) GpuSkinning.BindForRaylib(bones, false);
-            if (restore != 0)
-                for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
         }
     }
 
@@ -289,7 +192,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
     /// A batch's shadow-caster draws of one mesh in a device atlas (M19 S7d): one instanced draw when the depth program
     /// instances, else one draw per entity with its bone offset. Untinted (the depth shaders ignore the tint).
     /// </summary>
-    private void DrawDepthOnDevice(MeshGpu mesh, DepthProgram program, bool instanced, Color albedo, ReadOnlySpan<Yeti.Backend.TextureBinding> textures,
+    private void DrawDepthOnDevice(MeshGpu mesh, DepthProgram program, bool instanced, Color albedo, ReadOnlySpan<TextureBinding> textures,
         bool skinned, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads)
     {
         var draws = _shader.MeshDraw;
@@ -316,7 +219,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
     /// <c>firstInstance</c>) when the program instances, else one draw per entity with its bone offset and tint.
     /// <paramref name="albedo"/> is the material's colour, which the tints multiply.
     /// </summary>
-    private void DrawOnDevice(MeshGpu mesh, LitProgram program, bool instanced, Raylib_cs.Color albedo, ReadOnlySpan<Yeti.Backend.TextureBinding> textures,
+    private void DrawOnDevice(MeshGpu mesh, LitProgram program, bool instanced, Color albedo, ReadOnlySpan<TextureBinding> textures,
         bool skinned, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads)
     {
         var draws = _shader.MeshDraw;
@@ -324,7 +227,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         if (instanced)
         {
             FillInstances(batch, payloads, _instances, depth: false);
-            var calls = draws.DrawInstanced(mesh, program.Program, new Color(albedo.R, albedo.G, albedo.B, albedo.A), textures, false,
+            var calls = draws.DrawInstanced(mesh, program.Program, albedo, textures, false,
                 _instances.AsSpan(0, batch.Length), _shader.Instancing.MaxInstancesPerDraw, skinned);
             stats.InstancedDraws += calls;
             stats.Instances += batch.Length;
@@ -334,8 +237,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         {
             ref readonly var q = ref payloads[item.Payload];
             program.SetBoneOffset(q.BoneOffset);
-            var tinted = ModelRendererKind.Multiply(albedo, q.Tint);
-            draws.Draw(mesh, program.Program, q.Transform, new Color(tinted.R, tinted.G, tinted.B, tinted.A), textures, false, skinned);
+            draws.Draw(mesh, program.Program, q.Transform, ModelRendererKind.Multiply(albedo, q.Tint), textures, false, skinned);
         }
         stats.MeshDraws += batch.Length;
     }

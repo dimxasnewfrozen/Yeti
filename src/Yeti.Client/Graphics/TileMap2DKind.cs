@@ -1,6 +1,5 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Tilemaps;
 using Yeti.Transforms;
@@ -201,7 +200,7 @@ internal sealed class TileMap2DKind : RenderableKind<TileMap2DKind.Item>
         new(entity.ToWorld(layerOffset + new Vector2(gridOrigin.X, gridOrigin.Y) * cell), entity.Scale, entity.Degrees);
 
     /// <summary>Tile <paramref name="tile"/>'s rectangle in the tileset image of <paramref name="columns"/> columns.</summary>
-    internal static Rectangle SourceRect(TileSet set, int tile, int columns) => new(
+    internal static Rect SourceRect(TileSet set, int tile, int columns) => new(
         set.Margin + tile % columns * (set.TileWidth + set.Spacing),
         set.Margin + tile / columns * (set.TileHeight + set.Spacing),
         set.TileWidth, set.TileHeight);

@@ -26,7 +26,7 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
 
 ## Engine rules
 
-1. **Core stays headless.** `Yeti.Core`, physics, networking, and any game's `*.Shared` project must never reference raylib, ImGui or any graphics type. Only `Yeti.Client` and `Yeti.Editor` may. A server build that pulls in raylib counts as a bug.
+1. **Core stays headless.** `Yeti.Core`, physics, networking, and any game's `*.Shared` project must never reference raylib, ImGui or any graphics type. Only `Yeti.Client`, `Yeti.Editor` and the client backends (`Yeti.Backend*`) may, and of those only `Yeti.Backend.Raylib` references Raylib-cs (D-073). A server build that pulls in raylib counts as a bug.
 2. **Yeti is an SDK (D-012, D-013).** Public Yeti signatures never expose third-party types: raylib, ImGui, Box2D, Box3D, LiteNetLib, DotTiled, or Friflo (other than the base interface behind `Yeti.IComponent`). Wrap them in Yeti types. Engine packages reference backend libraries with `PrivateAssets="compile"`. Samples and games use only `Yeti.*`, System.Numerics and the BCL.
 3. **The engine is a library.** Engine features are `IPlugin`s that use the same public API games use. Don't add *behaviour* that only engine code can reach. The one sanctioned exception: engine packages may access the backing libraries, including Friflo's `EntityStore`, through `InternalsVisibleTo`, in order to implement Yeti's public API.
 4. **Public API is deliberate.** Types are `internal` unless they are meant for games. Every public member has XML docs, because the build treats warnings as errors. If you change a public signature another package uses, list it under "Contracts changed" in your hand-off.

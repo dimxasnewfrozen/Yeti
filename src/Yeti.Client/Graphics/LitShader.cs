@@ -1,11 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Backend;
-using RlColor = Raylib_cs.Color;
-using RlMaterial = Raylib_cs.Material;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -98,9 +94,6 @@ internal sealed class LitProgram
         CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(program);
         // The samplers (yetiBones 13, shadowMap 14, localShadowMap 15) read their units from the device's table.
     }
-
-    /// <summary>The raylib view of the program (transitional: raylib materials and DrawMesh).</summary>
-    public Raylib_cs.Shader Shader => Program.Native;
 
     /// <summary>Sets a skinned variant's first bone in the bone texture (non-instanced draws), skipping unchanged values.</summary>
     public void SetBoneOffset(int offset)
@@ -214,8 +207,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
     private string _defines = "";
     private ILogger? _log;
-    private RlMaterial _material;
-    private RlTexture _white;
+    private DrawMaterial _material;
     private int _stamp;
 
     // The current camera pass's data, uploaded lazily per program.
@@ -273,16 +265,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         if (program == null)
             log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit. {Log}", glsl);
         _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
-        _material = Raylib.LoadMaterialDefault();
-        _material.Shader = _builtIn.Shader;
-        _white = new RlTexture
-        {
-            Id = Rlgl.GetTextureIdDefault(),
-            Width = 1,
-            Height = 1,
-            Mipmaps = 1,
-            Format = PixelFormat.UncompressedR8G8B8A8,
-        };
+        _material = DrawMaterial.Default(White); // raylib's LoadMaterialDefault
         Depth.Load(log);
         Loaded = true;
     }
@@ -407,26 +390,29 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         Depth.Forget(program);
     }
 
-    /// <summary>The shared material, set up for one mesh draw with <paramref name="program"/>.</summary>
+    /// <summary>The device's white texture (raylib's default texture: what an untextured map samples), or null without a device.</summary>
+    private static GpuTexture White => GpuInterop.HasDevice ? GpuInterop.Device.White : default;
+
+    /// <summary>The material of one mesh draw: <paramref name="albedo"/> and <paramref name="texture"/> (white for none) on map 0.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public RlMaterial Material(LitProgram program, RlColor albedo, RlTexture texture)
+    public DrawMaterial Material(LitProgram program, Color albedo, TextureView texture)
     {
-        _material.Shader = program.Shader;
-        ref var map = ref _material.Maps[(int)MaterialMapIndex.Albedo];
+        _ = program;
+        var material = _material;
+        ref var map = ref material.Maps[DrawMaterial.Albedo];
         map.Color = albedo;
-        map.Texture = texture.Id != 0 ? texture : _white;
-        return _material;
+        map.Texture = texture.IsValid ? texture.Handle : White;
+        return material;
     }
 
     /// <summary>
     /// Uploads a material's named uniforms to <paramref name="program"/> and puts its textures in
     /// <paramref name="material"/>'s maps at the units their samplers read (<see cref="TextureUnits"/>: the
     /// program's table puts material samplers on units 1..4; raylib binds map i to unit i). Returns the maps it filled
-    /// (bit i for map i), to empty with <see cref="ClearUniformTextures(ref RlMaterial, int)"/> after the draw; 0 when
-    /// none.
+    /// (bit i for map i); 0 when none. The material is a value: nothing needs emptying after the draw.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public int ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref RlMaterial material)
+    public int ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref DrawMaterial material)
     {
         if (uniforms.IsEmpty) return 0;
         var gpu = program.Program;
@@ -442,7 +428,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
                 var unit = gpu.FindTexture(u.Name);
                 if (unit < FirstUniformTextureMap || unit > LastUniformTextureMap) continue;
                 var texture = textures.Resolve(u.Texture.Id);
-                material.Maps[unit].Texture = texture.Id != 0 ? texture : _white;
+                material.Maps[unit].Texture = texture.IsValid ? texture.Handle : White;
                 bound |= 1 << unit;
                 continue;
             }
@@ -454,16 +440,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         if (values) gpu.Push(w);
         return bound;
     }
-
-    /// <summary>Empties the maps <see cref="ApplyUniforms"/> filled (<paramref name="maps"/>), so later draws bind nothing there.</summary>
-    public static void ClearUniformTextures(ref RlMaterial material, int maps)
-    {
-        for (var unit = FirstUniformTextureMap; unit <= LastUniformTextureMap; unit++)
-            if ((maps & (1 << unit)) != 0) material.Maps[unit].Texture = default;
-    }
-
-    /// <summary>Clears the shared material's uniform texture maps (after a draw with <see cref="Material"/>).</summary>
-    public void ClearUniformTextures(int maps) => ClearUniformTextures(ref _material, maps);
 
     /// <summary>
     /// Starts a camera pass: stores the camera, light, fog and shadow data that every program used in it receives.
@@ -616,7 +592,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     public void Unload()
     {
         if (!Loaded) return;
-        Raylib.MemFree(_material.Maps);
         _material = default;
         _builtIn!.Program.Release();
         _builtIn = null;

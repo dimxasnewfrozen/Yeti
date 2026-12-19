@@ -15,7 +15,39 @@ internal static class SdkBoundary
 {
     /// <summary>Third-party namespaces games must never see in a Yeti signature.</summary>
     public static readonly string[] ForbiddenNamespaces =
-        ["Friflo", "Raylib_cs", "Box2D", "Box3D", "DotTiled", "ImGuiNET", "rlImGui_cs", "BepuPhysics", "BepuUtilities", "LiteNetLib", "DotRecast"];
+        ["Friflo", "Raylib_cs", "Box2D", "Box3D", "DotTiled", "ImGuiNET", "BepuPhysics", "BepuUtilities", "LiteNetLib", "DotRecast"];
+
+    /// <summary>
+    /// The only projects that may reference the Raylib-cs package (D-073, M19 S11): the raylib backend and its parity
+    /// tests. The same rule as <c>tools/check-sdk-boundary.ps1</c>.
+    /// </summary>
+    public static readonly string[] RaylibAllowed = ["Yeti.Backend.Raylib.csproj", "Yeti.Backend.Raylib.Tests.csproj"];
+
+    /// <summary>
+    /// Every project under <paramref name="root"/> (bin/ and obj/ skipped) that references Raylib-cs but isn't in
+    /// <see cref="RaylibAllowed"/>, as paths relative to the root.
+    /// </summary>
+    public static List<string> FindRaylibReferences(string root)
+    {
+        var reference = new System.Text.RegularExpressions.Regex(@"<PackageReference\s+Include\s*=\s*""Raylib-cs""");
+        var found = new List<string>();
+        foreach (var project in Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(root, project);
+            var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (parts.Contains("bin") || parts.Contains("obj") || RaylibAllowed.Contains(Path.GetFileName(project))) continue;
+            if (reference.IsMatch(File.ReadAllText(project))) found.Add(relative);
+        }
+        return found;
+    }
+
+    /// <summary>The repository root: the first folder above <paramref name="start"/> that holds <c>Yeti.slnx</c>; null if none.</summary>
+    public static string? FindRepoRoot(string start)
+    {
+        for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Yeti.slnx"))) return dir.FullName;
+        return null;
+    }
 
     /// <summary>
     /// The only sanctioned leaks: the storage marker interfaces that <c>Yeti.IComponent</c> and <c>Yeti.ITag</c> derive

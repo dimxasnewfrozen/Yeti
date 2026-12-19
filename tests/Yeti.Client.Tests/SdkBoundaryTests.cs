@@ -40,7 +40,30 @@ public class BackendSdkBoundaryTests
     }
 }
 
-/// <summary>Yeti.Editor hides ImGui, rlImGui and raylib from games the same way (D-012).</summary>
+/// <summary>
+/// M19 S11 (D-073): only the raylib backend (and its parity tests) references Raylib-cs, the rule
+/// <c>tools/check-sdk-boundary.ps1</c> enforces in CI.
+/// </summary>
+public class RaylibReferenceTests
+{
+    [Fact]
+    public void Only_the_raylib_backend_references_raylib()
+    {
+        var root = SdkBoundary.FindRepoRoot(AppContext.BaseDirectory);
+        Assert.True(root != null, "Yeti.slnx not found above " + AppContext.BaseDirectory);
+        var violations = SdkBoundary.FindRaylibReferences(root!);
+        Assert.True(violations.Count == 0, "Projects that reference Raylib-cs outside the raylib backend:\n" + string.Join("\n", violations));
+    }
+
+    [Fact]
+    public void Yeti_Client_and_Yeti_Editor_compile_without_raylib()
+    {
+        foreach (var assembly in new[] { typeof(ClientPlugin).Assembly, typeof(Yeti.Editor.DebugOverlayPlugin).Assembly })
+            Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name == "Raylib-cs");
+    }
+}
+
+/// <summary>Yeti.Editor hides ImGui and raylib from games the same way (D-012).</summary>
 public class EditorSdkBoundaryTests
 {
     [Fact]

@@ -240,7 +240,7 @@ internal sealed class BoneBuffers
         Uploaded = true;
     }
 
-    /// <summary>Records mesh <paramref name="mesh"/>'s new bone stream (indices and weights, interleaved: <see cref="MeshGpu.BoneStream"/>).</summary>
+    /// <summary>Records mesh <paramref name="mesh"/>'s new bone stream (indices and weights, interleaved: <see cref="Backend.MeshGpu.BoneStream"/>).</summary>
     public void Add(int mesh, Yeti.Backend.GpuBuffer bones)
     {
         _buffers.Add(bones);

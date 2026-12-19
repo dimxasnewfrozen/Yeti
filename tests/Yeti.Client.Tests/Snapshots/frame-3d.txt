@@ -1,0 +1,60 @@
+frame 640x480
+pass "shadow atlas" depth=t1:Clear
+  viewport 0,0 1024x512
+  scissor off
+  viewport 0,0 512x512
+  scissor off
+  pipeline s1 [0:Float3 | 2:Float3] Triangles blend off depth LessEqual+write cull Back colour None targets None/Depth24
+  vertex buffers @0: b1+0:288, b2+0:288
+  index buffer b3+0:72 UInt16
+  textures 0=t2
+  uniforms s1: mvp matModel matNormal matView matProjection instancing colDiffuse
+  draw indexed 36 x1 first 0 base 0 instance 0
+  viewport 512,0 512x512
+  scissor off
+  pipeline s1 [0:Float3 | 2:Float3] Triangles blend off depth LessEqual+write cull Back colour None targets None/Depth24
+  vertex buffers @0: b1+0:288, b2+0:288
+  index buffer b3+0:72 UInt16
+  textures 0=t2
+  uniforms s1: mvp matModel matNormal matView matProjection instancing colDiffuse
+  draw indexed 36 x1 first 0 base 0 instance 0
+end pass
+pass "camera" color0=t3:Clear(#000000FF) depth=t4:Clear
+  viewport 0,0 640x480
+  scissor off
+  clear 0,0 640x480 color #0A141EFF depth 1
+  pipeline s1 [0:Float3 | 2:Float3] Triangles blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull None colour All targets Rgba16F/Depth24
+  vertex buffers @0: b1+0:288, b2+0:288
+  index buffer b3+0:72 UInt16
+  textures 0=t2, 14=t1
+  uniforms s1: mvp matModel matNormal matView matProjection instancing colDiffuse
+  draw indexed 36 x1 first 0 base 0 instance 0
+  pipeline s1 [0:Float3 | 2:Float3 | instance 10:Float4,11:Float4,12:Float4,13:Float4,14:UByte4Norm,15:Float] Triangles blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull Front colour All targets Rgba16F/Depth24
+  vertex buffers @0: b1+0:288, b2+0:288
+  index buffer b3+0:72 UInt16
+  textures 0=t2, 14=t1
+  transient 216 bytes
+  vertex buffers @2: b4+0:216
+  uniforms s1: mvp matModel matNormal matView matProjection instancing colDiffuse
+  draw indexed 36 x2 first 0 base 0 instance 0
+  draw indexed 36 x1 first 0 base 0 instance 2
+  uniforms s1: instancing
+end pass
+copy t4 -> t5 0,0 640x480
+pass "camera" color0=t3:Load depth=t4:Load
+  viewport 0,0 640x480
+  scissor off
+  viewport 0,0 640x480
+  scissor off
+  transient 1440 bytes
+  vertex buffers @0: b4+224:1440
+  index buffer b5+0:196608 UInt32
+  uniforms s2: mvp colDiffuse
+  pipeline s2 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Lines blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull Front colour All targets Rgba16F/Depth24
+  textures 0=t2
+  draw 2 x1 first 0 instance 0
+  pipeline s2 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Triangles blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull Front colour All targets Rgba16F/Depth24
+  textures 0=t2
+  draw 36 x1 first 4 instance 0
+end pass
+end frame

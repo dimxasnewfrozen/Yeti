@@ -4,7 +4,7 @@ using Raylib_cs;
 namespace Yeti.Backend.Raylib;
 
 /// <summary>
-/// The raw OpenGL 3.3 entry points the device and the transitional helpers use, resolved from the current context
+/// The raw OpenGL 3.3 entry points the device uses, resolved from the current context
 /// through rlgl's loader (falling back to GLFW's, which also finds the GL 1.x functions <c>wglGetProcAddress</c>
 /// doesn't). Loaded once, on first use, which is always after the window exists. Also holds the timer-query
 /// entry points the render profiler uses (moved here from <c>RenderProfiling</c> in S3).

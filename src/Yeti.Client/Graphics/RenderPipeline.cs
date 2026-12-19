@@ -230,7 +230,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                     gathered3D = true;
                 }
                 profiling?.Begin(RenderPassTiming.Shadows);
-                renderer3D.RenderShadows(view); // its own framebuffer: before any surface is bound
+                renderer3D.RenderShadows(view); // its own atlas passes: before the camera's
                 profiling?.End(RenderPassTiming.Shadows);
             }
 
@@ -241,7 +241,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             if (view.HasTarget)
             {
                 if (!targets.TryGet(view.TargetId, out var target)) continue;
-                output = RenderSurface.Target(target, target.Texture.Width, target.Texture.Height);
+                output = RenderSurface.Target(target, target.Width, target.Height);
                 if (Array.IndexOf(_clearedTargets, view.TargetId, 0, cleared) < 0)
                 {
                     if (cleared == _clearedTargets.Length) Array.Resize(ref _clearedTargets, cleared * 2);
@@ -251,7 +251,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
             }
             else
             {
-                output = RenderSurface.Window(window.Width, window.Height);
+                output = RenderSurface.Window(window);
             }
 
             var settings = default(PostProcess);
@@ -270,19 +270,12 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 profiling?.Begin(RenderPassTiming.Post);
                 post.End(settings, output.WithClear(firstClear), view);
                 profiling?.End(RenderPassTiming.Post);
-                if (pipeline.HasPasses(RenderStage.AfterPostProcess))
-                {
-                    if (output.Offscreen) output.Begin();
-                    ScreenStage(RenderStage.AfterPostProcess, view, output);
-                    if (output.Offscreen) RenderSurface.End();
-                }
+                if (pipeline.HasPasses(RenderStage.AfterPostProcess)) ScreenStage(RenderStage.AfterPostProcess, view, output);
                 continue;
             }
-            if (output.Offscreen) output.Begin();
             DrawAny(view, output.WithClear(firstClear));
             ScreenStage(RenderStage.BeforePostProcess, view, output);
             ScreenStage(RenderStage.AfterPostProcess, view, output);
-            if (output.Offscreen) RenderSurface.End();
         }
     }
 
@@ -379,7 +372,7 @@ internal sealed class ScreenDrawSystem(Draw draw, Batch2D batch, Window window) 
     protected override void OnUpdate()
     {
         if (draw.SuppressScreen || draw.Screen.Count == 0) return;
-        batch.Begin(Batch2D.ForSurface(RenderSurface.Window(window.Width, window.Height)));
+        batch.Begin(Batch2D.ForSurface(RenderSurface.Window(window)));
         try
         {
             draw.Screen.Execute();
