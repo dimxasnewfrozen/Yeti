@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Yeti.Assets;
 using Yeti.Scenes;
 using Yeti.Transforms;
@@ -255,7 +254,6 @@ public sealed class WorldStreamer
     private readonly SceneManager _manager;
     private readonly World _world;
     private readonly AssetServer? _assets;
-    private readonly ILogger _log;
     private readonly Dictionary<int, int> _byInstance = new();
     private readonly Dictionary<StreamingCell, int> _byCell = new();
     private readonly List<Entity> _roots = [];
@@ -281,7 +279,6 @@ public sealed class WorldStreamer
         _world = world;
         _manager = manager;
         _assets = assets;
-        _log = log ?? NullLogger.Instance;
     }
 
     /// <summary>The world being streamed, or null before <see cref="Use"/>.</summary>

@@ -31,7 +31,6 @@ public sealed class AudioPlayer
 {
     private const float LoopRetrySeconds = 0.5f;
 
-    private readonly World _world;
     private readonly Time _time;
     private readonly AssetServer _assets;
 
@@ -66,7 +65,6 @@ public sealed class AudioPlayer
     internal AudioPlayer(World world, Time time, AssetServer assets, Scenes.ActiveSceneSettings? sceneSettings = null)
     {
         _sceneSettings = sceneSettings;
-        _world = world;
         _time = time;
         _assets = assets;
         AddBus("Master", 0, pauses: false);

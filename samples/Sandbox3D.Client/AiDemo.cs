@@ -80,10 +80,10 @@ internal struct Guard : IComponent
 /// A game action: picks one of <see cref="Walkers.PatrolPoints"/> at random (the agent's seeded generator) into the
 /// Vector3 key <see cref="Key"/>. Always succeeds.
 /// </summary>
-public sealed class PickPatrolPoint : IBehaviourAction
+internal sealed class PickPatrolPoint : IBehaviourAction
 {
-    /// <summary>Where the point goes.</summary>
-    public BlackboardKeyRef Key;
+    /// <summary>Where the point goes (set from the tree's params by the behaviour registry).</summary>
+    public BlackboardKeyRef Key = default;
 
     public BtStatus OnTick(AIContext context)
     {

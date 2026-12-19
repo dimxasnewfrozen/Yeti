@@ -364,4 +364,5 @@ dotnet_diagnostic.CA1063.severity = none   # test fixtures implement IDisposable
 dotnet_diagnostic.CA1816.severity = none   # same
 dotnet_diagnostic.CA1001.severity = none   # test classes own disposables that xUnit disposes
 dotnet_diagnostic.CA2000.severity = none   # tests let scope end
+dotnet_diagnostic.CA2263.severity = none   # tests exercise the System.Type overloads on purpose
 dotnet_naming_rule.async_methods_suffix.severity = none  # xUnit test methods are named for the behaviour
