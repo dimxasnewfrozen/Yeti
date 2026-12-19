@@ -109,6 +109,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         {
             particles = app.Resources.Insert(new Particles());
             var particleRenderer = new ParticleRenderer();
+            app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame (M20 E1)
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
             kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced

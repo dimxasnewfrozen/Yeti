@@ -152,6 +152,7 @@ internal sealed class Batch2D
     // ---- device resources
     private GpuProgram? _default;
     private GpuBuffer _indices;
+    private GpuBuffer _ownIndices;
     private readonly Dictionary<GpuShader, ProgramSlots> _slots = [];
     private readonly GpuPipeline[] _pipelines = new GpuPipeline[3];
     private bool _pipelinesValid;
@@ -159,10 +160,14 @@ internal sealed class Batch2D
     private readonly TextureBinding[] _extraBindings = new TextureBinding[MaxEngineTextures];
     private readonly BufferSlice[] _vertexSlice = new BufferSlice[1];
 
-    /// <summary>Creates the batch. Without <paramref name="device"/>, it draws on the window's device (<see cref="GpuInterop.Device"/>).</summary>
+    /// <summary>
+    /// Creates the batch. Without <paramref name="device"/>, it draws on the window's device (<see cref="GpuInterop.Device"/>).
+    /// With one, its quad index buffer is created now, so create the batch outside render passes.
+    /// </summary>
     public Batch2D(IGpuDevice? device = null)
     {
         _fixedDevice = device;
+        if (device != null) _ownIndices = GpuInterop.CreateQuadIndices(device);
         ResetDraws();
     }
 
@@ -690,18 +695,11 @@ internal sealed class Batch2D
         _pipelinesValid = false;
         _default = GpuProgram.Compile(device, DefaultVertex, DefaultFragment, "", "batch2d", out var log)
             ?? throw new InvalidOperationException("raylib's default shader failed to compile: " + log);
-        var indices = new uint[BufferElements * 6];
-        for (uint i = 0, k = 0; i < BufferElements * 6; i += 6, k++)
-        {
-            indices[i] = 4 * k;
-            indices[i + 1] = 4 * k + 1;
-            indices[i + 2] = 4 * k + 2;
-            indices[i + 3] = 4 * k;
-            indices[i + 4] = 4 * k + 2;
-            indices[i + 5] = 4 * k + 3;
-        }
-        _indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(uint), BufferUsage.Index, Name: "batch2d indices"),
-            MemoryMarshal.AsBytes(indices.AsSpan()));
+        // The quad indices exist before any pass (M20 E1: SDL3 can't upload inside one): this batch's own for a fixed
+        // device, made in the constructor; the window's, made when the device was attached.
+        _indices = ReferenceEquals(device, _fixedDevice) ? _ownIndices
+            : !GpuInterop.QuadIndices.IsNull ? GpuInterop.QuadIndices
+            : _ownIndices = GpuInterop.CreateQuadIndices(device);
         DefaultTexture = device.White;
         Shapes = GpuInterop.ShapesTexture(device);
         _currentTexture = DefaultTexture;

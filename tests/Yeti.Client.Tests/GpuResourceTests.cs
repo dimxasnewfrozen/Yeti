@@ -107,6 +107,46 @@ public class GpuResourceTests
     }
 
     [Fact]
+    public void The_window_batch_and_particle_looks_upload_before_any_pass()
+    {
+        // M20 E1: SDL3 can't upload inside a render pass. The 2D batch's quad indices are made when the device is
+        // attached, and the particle looks at startup, so drawing the first 2D or particle quad inside a camera's open
+        // pass uploads nothing there.
+        using var device = new RecordingDevice();
+        GpuInterop.Attach(device);
+        try
+        {
+            Assert.False(GpuInterop.QuadIndices.IsNull);
+            var window = new Window("t", 64, 64);
+            window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
+            var textures = new Textures(window, Yeti.Testing.TestApp.Create().Assets);
+            var before = device.LiveTextures;
+            new ParticleRenderer().CreateLooks(textures);
+            Assert.Equal(before + 2, device.LiveTextures);
+
+            var color = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget));
+            var frame = device.BeginFrame(64, 64)!;
+            var pass = new RenderPassDesc(1, new ColorAttachment(color, LoadOp.Clear), Name: "camera");
+            frame.BeginRenderPass(pass);
+            var batch = new Batch2D(); // the window's batch, first used inside the open pass
+            batch.Begin(new Batch2DTarget(pass, new RectI(0, 0, 64, 64), RlMatrix.Identity, RlMatrix.Identity, CullMode.None, DepthState.None,
+                CloseAfterFlush: false, ExternalPass: true));
+            Shapes2D.Rectangle(batch, 1, 1, 8, 8, Color.White);
+            batch.End();
+            frame.EndRenderPass();
+            device.EndFrame(frame);
+
+            Assert.Empty(device.Validate());
+            Assert.Contains(device.Commands, c => c.Kind == RecordedKind.DrawIndexed);
+            Assert.DoesNotContain(device.Commands, c => c.Kind is RecordedKind.UpdateTexture or RecordedKind.UpdateBuffer);
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
+    [Fact]
     public void Interop_destroys_are_deferred_and_harmless_without_a_device()
     {
         GpuInterop.Destroy(new GpuTexture(5)); // no device attached: nothing happens

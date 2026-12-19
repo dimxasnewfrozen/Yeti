@@ -41,8 +41,12 @@ public class WorldEffectsDeviceTests
         public readonly Batch3D Batch;
         public readonly GpuTexture Color, Depth;
 
-        public Scene(bool offscreen = false, Vector3? eye = null)
+        /// <param name="offscreen">Draw into an off-screen colour + depth target instead of the window.</param>
+        /// <param name="eye">The camera's position (default 0,0,10).</param>
+        /// <param name="attach">Attach the device to <see cref="GpuInterop"/> first, at load time as the runner does.</param>
+        public Scene(bool offscreen = false, Vector3? eye = null, bool attach = false)
         {
+            if (attach) GpuInterop.Attach(Device);
             Batch = new Batch3D(new Batch2D(Device));
             if (offscreen)
             {
@@ -254,8 +258,7 @@ public class WorldEffectsDeviceTests
     [Fact]
     public void Terrain_chunks_bind_the_grid_once_and_draw_each_chunks_index_range()
     {
-        using var s = new Scene();
-        GpuInterop.Attach(s.Device);
+        using var s = new Scene(attach: true);
         try
         {
             var program = GpuProgram.Compile(s.Device, Vertex, Fragment, "", "terrain test", out var log) ?? throw new InvalidOperationException(log);

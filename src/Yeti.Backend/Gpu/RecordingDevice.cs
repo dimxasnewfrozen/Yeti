@@ -146,7 +146,10 @@ internal sealed record RecordedCommand(RecordedKind Kind, long Frame)
 /// <summary>The SDL3-shaped rules <see cref="RecordingDevice.Validate"/> checks.</summary>
 internal enum GpuRule
 {
-    /// <summary>An upload, copy, mipmap generation or readback inside a render pass.</summary>
+    /// <summary>
+    /// An upload, copy, mipmap generation or readback inside a render pass, including a buffer created with initial data
+    /// while a pass is open (checked as it is recorded).
+    /// </summary>
     UploadInsidePass,
 
     /// <summary>A region written after something earlier in the frame read, rendered or wrote it.</summary>
@@ -205,6 +208,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     private GpuTimestamp[] _completedTimestamps = [];
     private (int Width, int Height) _frameSize;
     private bool _inFrame;
+    private string? _openPass; // the open pass's name ("" unnamed), for record-time checks; null outside passes
 
     /// <summary>Creates a recording device.</summary>
     public RecordingDevice(DeviceOptions options = default)
@@ -268,6 +272,10 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public GpuBuffer CreateBuffer(in BufferDesc desc, ReadOnlySpan<byte> initial = default)
     {
         if (initial.Length > desc.Size) throw new ArgumentException("More initial data than the buffer holds.", nameof(initial));
+        // Initial data is an upload: SDL3 can't copy inside a render pass (M20 E1: create such buffers before the pass).
+        if (!initial.IsEmpty && _openPass != null)
+            _recordErrors.Add(new(GpuRule.UploadInsidePass, Frame, _commands.Count,
+                $"CreateBuffer '{desc.Name}' with initial data inside render pass '{_openPass}'."));
         return new GpuBuffer(_buffers.Add(desc));
     }
 
@@ -433,6 +441,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
         _inFrame = false;
+        _openPass = null;
         Frame++;
     }
 
@@ -502,11 +511,16 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
             if (!c.Resolve.IsNull) Check(_textures.IsValid(c.Resolve.Value), $"BeginRenderPass: resolve target {i}");
         }
         if (!pass.Depth.Texture.IsNull) Check(_textures.IsValid(pass.Depth.Texture.Value), "BeginRenderPass: the depth attachment");
+        _openPass = pass.Name ?? "";
         Add(new(RecordedKind.BeginPass, Frame) { Pass = pass, Text = pass.Name });
     }
 
     /// <inheritdoc />
-    public void EndRenderPass() => Add(new(RecordedKind.EndPass, Frame));
+    public void EndRenderPass()
+    {
+        _openPass = null;
+        Add(new(RecordedKind.EndPass, Frame));
+    }
 
     /// <inheritdoc />
     public void SetViewport(in RectI viewport, float minDepth = 0, float maxDepth = 1) => Add(new(RecordedKind.Viewport, Frame) { Rect = viewport });

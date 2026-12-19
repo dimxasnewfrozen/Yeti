@@ -370,6 +370,20 @@ public class GpuDeviceTests
     }
 
     [Fact]
+    public void A_buffer_created_with_data_inside_a_pass_is_rejected()
+    {
+        using var s = new Scene();
+        s.Device.CreateBuffer(new BufferDesc(16, BufferUsage.Index, Name: "between passes"), new byte[16]); // fine: no pass open
+        s.Cmd.BeginRenderPass(s.Pass);
+        s.Device.CreateBuffer(new BufferDesc(16, BufferUsage.Vertex, Name: "empty")); // fine: no data to upload
+        s.Device.CreateBuffer(new BufferDesc(16, BufferUsage.Index, Name: "mid-pass"), new byte[16]);
+        s.Cmd.EndRenderPass();
+        var error = Assert.Single(s.Validate());
+        Assert.Equal(GpuRule.UploadInsidePass, error.Rule);
+        Assert.Contains("mid-pass", error.Message);
+    }
+
+    [Fact]
     public void A_readback_or_copy_inside_a_pass_is_rejected()
     {
         using var s = new Scene();
