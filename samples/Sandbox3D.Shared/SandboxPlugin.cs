@@ -13,7 +13,11 @@ using Yeti.Transforms;
 namespace Sandbox3D;
 
 /// <summary>A dynamic body the sandbox owns: deleted on reset, respawned when it falls off. Palette picks its color.</summary>
-public struct Prop : IComponent { public int Palette; }
+public struct Prop : IComponent
+{
+    /// <summary>The color index, below <see cref="SandboxPlugin.PaletteSize"/>.</summary>
+    public int Palette;
+}
 
 /// <summary>Marks the goal zone (the static trigger box in <c>goal-zone.scene.json</c>).</summary>
 public struct GoalZone : ITag;
@@ -22,10 +26,18 @@ public struct GoalZone : ITag;
 public struct SandboxGround : ITag;
 
 /// <summary>How many bodies are inside the goal zone. A resource kept up to date from trigger events.</summary>
-public sealed class GoalCount { public int Value; }
+public sealed class GoalCount
+{
+    /// <summary>The number of bodies in the zone.</summary>
+    public int Value;
+}
 
 /// <summary>Prefabs loaded at startup. A resource; on a server the render components in them are skipped.</summary>
-public sealed class Prefabs { public SceneHandle Ball; }
+public sealed class Prefabs
+{
+    /// <summary>The ball prefab.</summary>
+    public SceneHandle Ball;
+}
 
 /// <summary>
 /// The 3D physics sandbox: a ground box, a 30-box pyramid, a few spheres and capsules, and a goal zone that counts
@@ -36,6 +48,7 @@ public sealed class Prefabs { public SceneHandle Ball; }
 /// </summary>
 public sealed class SandboxPlugin : IPlugin
 {
+    /// <summary>The seed of the sandbox's random generators (rule 9), and the number of prop colors.</summary>
     public const int Seed = 1234, PaletteSize = 5;
 
     /// <summary>The collision category of the hero and walkers (foot placement's rays skip it).</summary>
@@ -66,8 +79,11 @@ public sealed class SandboxPlugin : IPlugin
 
     /// <summary>The streamed world: cells around the sandbox, each a copy of <c>streamcell.scene.json</c> placed at its cell.</summary>
     public const string StreamingWorldAsset = "stream.streaming.data.json";
+    /// <summary>Prop sizes in meters, and the height below which a fallen body respawns.</summary>
     public const float BoxSize = 1f, SphereRadius = 0.5f, CapsuleRadius = 0.3f, CapsuleHeight = 1.4f, KillY = -20f;
+    /// <summary>The goal zone's center and size.</summary>
     public static readonly Vector3 GoalCenter = new(7f, 1f, 0f), GoalSize = new(4f, 2f, 4f);
+    /// <summary>The ground box's size.</summary>
     public static readonly Vector3 GroundSize = new(30f, 1f, 30f);
 
     /// <summary>The ball prefab, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
@@ -79,6 +95,7 @@ public sealed class SandboxPlugin : IPlugin
     /// <summary>Where F5 saves the props: the working directory, not the asset root, so saving never triggers a hot reload.</summary>
     public static string SavePath => Path.GetFullPath("sandbox-save.scene.json");
 
+    /// <inheritdoc/>
     public void Build(App app)
     {
         var actions = app.Resources.Get<InputActions>();
@@ -209,8 +226,10 @@ public sealed class ResetSystem(InputAction reset, Random rng) : QuerySystem<Pro
 {
     private CommandBuffer _commands = null!;
 
+    /// <inheritdoc/>
     protected override void OnAttach() => _commands = World.CreateCommandBuffer();
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         if (!reset.WasPressedFixed) return;
@@ -230,8 +249,10 @@ public sealed class SaveLoadSystem(InputAction save, InputAction load, Scenes sc
 {
     private CommandBuffer _commands = null!;
 
+    /// <inheritdoc/>
     protected override void OnAttach() => _commands = World.CreateCommandBuffer();
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         if (save.WasPressedFixed) Save(World, scenes);
@@ -284,18 +305,21 @@ public sealed class GoalZoneCounter : Script, IScriptHandler<TriggerEnter3D>, IS
     // The props inside, by entity id: only props count (M17: the hero and walkers have kinematic bodies too).
     private readonly HashSet<int> _inside = [];
 
+    /// <inheritdoc/>
     public void OnEvent(in TriggerEnter3D e)
     {
         if (!e.SelfIsTrigger || !e.Other.IsAlive || !e.Other.Has<Prop>() || !_inside.Add(e.Other.Id)) return;
         GetResource<GoalCount>().Value++;
     }
 
+    /// <inheritdoc/>
     public void OnEvent(in TriggerExit3D e)
     {
         if (!e.SelfIsTrigger || !_inside.Remove(e.Other.Id)) return; // deleted bodies still report their exit
         GetResource<GoalCount>().Value--;
     }
 
+    /// <inheritdoc/>
     public override void OnDestroy()
     {
         GetResource<GoalCount>().Value -= _inside.Count;
@@ -306,6 +330,7 @@ public sealed class GoalZoneCounter : Script, IScriptHandler<TriggerEnter3D>, IS
 /// <summary>A prop that falls below <see cref="SandboxPlugin.KillY"/> drops back in above the pyramid, at rest.</summary>
 public sealed class FallRespawnSystem(PhysicsWorld3D physics, Random rng) : QuerySystem<Transform3D, Prop>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)

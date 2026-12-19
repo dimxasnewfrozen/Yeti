@@ -26,6 +26,7 @@ public struct Walker : IComponent
 /// <summary>The walking robots: spawning them, the patrol points, and sending them somewhere.</summary>
 public static class Walkers
 {
+    /// <summary>How many walkers spawn.</summary>
     public const int Count = 8;
 
     /// <summary>
@@ -33,6 +34,7 @@ public static class Walkers
     /// navmesh takes to bake or load: their seeded choices then line up step for step on both sides (rule 9).
     /// </summary>
     public const long PatrolStartTick = 120;
+    /// <summary>Patrol and ordered walking speeds and gravity (meters per second), and the walker capsule's radius and height (meters).</summary>
     public const float PatrolSpeed = 1.6f, OrderSpeed = 4f, Gravity = 20f, Radius = 0.35f, Height = 1.5f;
 
     /// <summary>
@@ -107,6 +109,7 @@ public static class Walkers
 /// </summary>
 public sealed class WalkerBrainSystem(NavMesh3D mesh, Random rng) : QuerySystem<NavAgent, Walker>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         if (App.Time.FixedTick < Walkers.PatrolStartTick) return;
@@ -135,6 +138,7 @@ public sealed class WalkerBrainSystem(NavMesh3D mesh, Random rng) : QuerySystem<
 /// </summary>
 public sealed class WalkerMoveSystem(PhysicsWorld3D physics) : QuerySystem<Transform3D, NavAgent, Walker>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)

@@ -6,6 +6,7 @@ namespace Platformer;
 /// <summary>Per-player movement state, updated by <see cref="PlayerMovementSystem"/>.</summary>
 public struct Player : IComponent
 {
+    /// <summary>Whether the player stood on the ground after the last fixed step.</summary>
     public bool Grounded;
     /// <summary>Seconds left in which a jump still counts as from the ground (coyote time).</summary>
     public float Coyote;
@@ -31,6 +32,7 @@ public struct Plank : ITag;
 /// </summary>
 public struct LevelDef : IComponent
 {
+    /// <summary>The level's number, from 1.</summary>
     public int Number;
     /// <summary>The next level's scene, or empty for the last level.</summary>
     public string Next;
@@ -50,14 +52,22 @@ public sealed class Score
 /// <summary>The current level. A resource, filled by <see cref="LevelStartSystem"/> when a level scene switches in.</summary>
 public sealed class Level
 {
-    public bool Active;   // false in the menu
+    /// <summary>Whether a level is being played; false in the menu.</summary>
+    public bool Active;
+    /// <summary>The level's number, from 1.</summary>
     public int Number;
+    /// <summary>The level scene's asset path.</summary>
     public string ScenePath = "";
+    /// <summary>The next level's scene, or empty for the last level.</summary>
     public string Next = "";
+    /// <summary>The background color.</summary>
     public Color Sky = Color.Black;
-    public Vector2 Size;  // the tile map's extent in pixels
-    public Vector2 Spawn; // the player's starting point, in world pixels
-    public Entity Map;    // the level's root: the TileMap2D with the LevelDef
+    /// <summary>The tile map's extent, in pixels.</summary>
+    public Vector2 Size;
+    /// <summary>The player's starting point, in world pixels.</summary>
+    public Vector2 Spawn;
+    /// <summary>The level's root: the <c>TileMap2D</c> with the <see cref="LevelDef"/>.</summary>
+    public Entity Map;
     /// <summary>The player entity. <see cref="PlayerTrackSystem"/> finds it again when a reload of the player prefab recreates it.</summary>
     public Entity Player;
     /// <summary>Set when the player reaches the goal; movement input is ignored from then on.</summary>
@@ -70,7 +80,9 @@ public sealed class Level
 /// </summary>
 public sealed class GameEvents
 {
+    /// <summary>The player jumped, landed, or reached the goal.</summary>
     public event Action? Jumped, Landed, GoalReached;
+    /// <summary>A coin was collected, at this world position.</summary>
     public event Action<Vector2>? CoinCollected;
     /// <summary>A level scene switched in and started.</summary>
     public event Action<Level>? LevelStarted;

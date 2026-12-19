@@ -24,6 +24,7 @@ public sealed class PlatformerPlugin : IPlugin
     /// <summary>The first level's scene, relative to <c>AssetServer.Root</c> (<c>&lt;bin&gt;/assets</c>).</summary>
     public const string Level1 = "level1.scene.json";
 
+    /// <inheritdoc/>
     public void Build(App app)
     {
         var actions = app.Resources.Get<InputActions>();
@@ -56,6 +57,7 @@ public sealed class LevelStartSystem(App app, Level level, Score score, GameEven
     private Query<Player> _players = null!;
     private Query<Transform2D> _coins = null!;
 
+    /// <inheritdoc/>
     protected override void OnAttach()
     {
         _manager = app.Resources.Get<SceneManager>();
@@ -64,6 +66,7 @@ public sealed class LevelStartSystem(App app, Level level, Score score, GameEven
         _coins = World.Query<Transform2D>().WithTag<Coin>();
     }
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var ev in _manager.Events)
@@ -135,6 +138,7 @@ public sealed class LevelStartSystem(App app, Level level, Score score, GameEven
 /// </summary>
 public sealed class PlayerTrackSystem(Level level) : QuerySystem<Player>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         if (!level.Active || level.Player.IsAlive) return;
@@ -151,8 +155,11 @@ public sealed class PlayerTrackSystem(Level level) : QuerySystem<Player>
 public sealed class PlayerMovementSystem(InputAction move, InputAction jump, PhysicsWorld2D physics, Level level, GameEvents events)
     : QuerySystem<Transform2D, Player>
 {
+    /// <summary>Top run speed (pixels per second) and the acceleration toward it on the ground and in the air.</summary>
     public const float RunSpeed = 120f, GroundAccel = 1400f, AirAccel = 800f;
+    /// <summary>Jump launch speed, the upward speed a released jump is cut to (pixels per second), and the coyote and jump-buffer windows (seconds).</summary>
     public const float JumpSpeed = 450f, JumpCutSpeed = 160f, CoyoteTime = 0.1f, JumpBufferTime = 0.12f;
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)
@@ -200,6 +207,7 @@ public sealed class PlayerMovementSystem(InputAction move, InputAction jump, Phy
 /// <summary>Falling below the map puts the player back at the spawn point, without interpolation smear.</summary>
 public sealed class FallRespawnSystem(Level level, PhysicsWorld2D physics) : QuerySystem<Transform2D, Player>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         if (!level.Active) return; // e.g. a level opened in the editor and played there: no bounds known

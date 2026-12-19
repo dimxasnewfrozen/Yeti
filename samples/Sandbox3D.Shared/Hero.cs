@@ -84,6 +84,7 @@ public struct MovingPlatform : IComponent
 /// </summary>
 public sealed class PlatformSystem(PhysicsWorld3D physics) : QuerySystem<Transform3D, MovingPlatform>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         var next = (App.Time.FixedTick + 1) * App.Time.FixedDelta;
@@ -138,10 +139,14 @@ public struct Hero : IComponent
 /// </summary>
 public sealed class HeroSystem(PhysicsWorld3D physics) : QuerySystem<Transform3D, Hero, HeroInput>
 {
+    /// <summary>Run and walk speeds (meters per second) and the acceleration toward them on the ground and in the air.</summary>
     public const float RunSpeed = 4.5f, WalkSpeed = 1.6f, GroundAccel = 30f, AirAccel = 8f;
+    /// <summary>Gravity, jump launch speed and terminal fall speed (meters per second), and how fast the hero turns to face its movement (per second).</summary>
     public const float Gravity = 20f, JumpSpeed = 7.5f, MaxFall = 25f, TurnRate = 12f;
+    /// <summary>How long a wave lasts, and how long its animation layer takes to fade in and out, in seconds.</summary>
     public const float WaveSeconds = 1.8f, WaveFade = 0.25f;
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)

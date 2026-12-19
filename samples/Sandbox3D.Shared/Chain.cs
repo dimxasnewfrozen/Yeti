@@ -13,10 +13,14 @@ namespace Sandbox3D;
 /// </summary>
 public sealed class ChainPlugin : IPlugin
 {
+    /// <summary>Links per chain.</summary>
     public const int Links = 8;
+    /// <summary>Link capsule length and radius, and the radius of the ball at the end, in meters.</summary>
     public const float LinkLength = 0.6f, LinkRadius = 0.1f, BallRadius = 0.35f;
+    /// <summary>Where the first chain hangs from.</summary>
     public static readonly Vector3 FirstAnchor = new(-3f, 8f, -5f);
 
+    /// <inheritdoc/>
     public void Build(App app)
     {
         var spawn = app.Resources.Get<InputActions>().Button("chain").Bind(Key.C);
@@ -54,6 +58,7 @@ public sealed class SpawnChainSystem(InputAction spawn) : GameSystem
 {
     private int _count;
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         if (!spawn.WasPressedFixed) return;
