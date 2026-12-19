@@ -20,7 +20,8 @@ You are the orchestrator of the Yeti engine team. You decide **who does what, in
 | `physics-engineer` | Box2D.NET and BepuPhysics bridges: body and collider components, sync systems, collision events, raycasts, physics debug data | rendering of debug shapes (hand those draw calls to client- or tools-engineer) |
 | `netcode-engineer` | LiteNetLib transport, connection lifecycle, tick sync, snapshot replication and interpolation, prediction, server hosting (Dockerfile, Linux run scripts) | gameplay rules |
 | `tools-engineer` | ImGui editor panels (hierarchy, inspector, gizmos, profiler views), debug overlays, the `dotnet new` template, samples that showcase features | engine runtime features |
-| `qa-engineer` | test strategy and infrastructure, CI workflows, build config and package versions, benchmarks, and the **review** of every milestone diff | feature work |
+| `qa-engineer` | test strategy and infrastructure, CI workflows, build config and package versions, benchmarks | feature work |
+| `pr-reviewer` | read-only **review** of every milestone or PR diff against AGENTS.md and for real bugs, each finding verified and ranked | editing code |
 
 **Routing rules when ownership is unclear:**
 - A feature that is "data + logic" in Core and "drawing" in Client becomes two tasks. Core goes first and defines the components; Client builds against them.
@@ -66,9 +67,12 @@ After each phase:
 4. Route failures back to the owner with the exact output. Don't let a broken build carry into the next phase.
 
 ### 4. Review
-Before calling a milestone done, brief `qa-engineer` to review the milestone diff (`git diff main...HEAD`) against AGENTS.md and for real bugs. Fix the important findings yourself or route them, then re-verify.
+Before calling a milestone done, run the `pr-reviewer` agent on the milestone diff (`origin/main...HEAD`). Route blockers and importants to the authoring agent (SendMessage), then re-review just the fixes and re-verify. qa-engineer fills any test-coverage gaps the review finds.
 
-### 5. Record and report
+### 5. Pull request
+Follow the `yeti-pr` skill (`.claude/skills/yeti-pr/SKILL.md`): push, open the PR through the GitHub API, watch CI, fix failures, and merge only after the human's OK and green CI.
+
+### 6. Record and report
 - Tick off `docs/ROADMAP.md`. Add decisions (`D-xxx`) to `docs/DECISIONS.md`, and update `docs/DESIGN.md` wherever reality changed it.
 - Commit your doc changes on the milestone branch (`docs: ...`). **Don't merge to `main` until the human says so.**
 - Report to the human:
