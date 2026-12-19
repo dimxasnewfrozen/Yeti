@@ -332,6 +332,15 @@ Engine mechanisms and optional packages for big outdoor 3D games such as a third
 - [x] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
 - [x] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
 
+## M19: Render backend abstraction (in progress; D-073)
+Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) without forking the engine. Games see no API change and nothing looks different: today's raylib/OpenGL code moves behind interfaces and keeps working.
+
+- [ ] **Design spike:** the abstraction's shape (a GPU device layer shaped like modern APIs, plus platform services for window, input, audio and asset decoding), the package split, the shader strategy, and the test strategy. Reviewed and recorded as D-073 before code moves.
+- [ ] **Package split:** a backend-agnostic `Yeti.Client` (renderers, sprites, models, UI, particles) and `Yeti.Backend.Raylib` (today's code). A game picks its backend with one plugin; raylib stays the default.
+- [ ] **Renderer port:** every feature (2D, 3D lighting and shadows, instancing, skinning, LOD and impostors, terrain, scatter, particles, trails, decals, sky, SSAO, post-processing, render targets, GPU timers) draws through the abstraction.
+- [ ] **Editor:** `Yeti.Editor` and its ImGui renderer go through the same layer, so the editor runs on any backend.
+- [ ] **Proof:** a headless recording backend for render tests; all samples, smoke screenshots and the Forest smoke flow match before and after; docs and guides updated; review pass, then a PR merged only on green CI.
+
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
 
