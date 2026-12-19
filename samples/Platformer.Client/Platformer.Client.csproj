@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../Platformer.Shared/Platformer.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M20 (D-074): the SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- Only for the level importer (TiledLevelImport.cs, the hidden import-tiled flag): reads the Tiled maps. -->
     <ProjectReference Include="../../src/Yeti.Tiled/Yeti.Tiled.csproj" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
@@ -21,4 +23,7 @@
     <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <Compile Include="../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
   </ItemGroup>
+  <!-- A Yeti.Backend.Sdl3 package brings this target through buildTransitive; a project reference has to import it:
+       it keeps only the win-x64 and linux-x64 natives in bin/ (docs/design/sdl3-backend.md 6.1). -->
+  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
 </Project>

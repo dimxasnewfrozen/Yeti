@@ -8,6 +8,8 @@
     <!-- M19: the raylib backend's internals (input mapping, importers) and the null backend; Yeti.Client hides the raylib
          backend. No Raylib-cs: its parity tests live in Yeti.Backend.Raylib.Tests (S11). -->
     <ProjectReference Include="../../src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
+    <!-- M20: the samples' backend flag (WindowArgs) picks the SDL3 backend. -->
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- For the editor SDK-boundary check. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
     <!-- Simulated input for the UI interaction tests. -->
@@ -19,7 +21,7 @@
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
-    <!-- The samples' window-size flag. -->
+    <!-- The samples' window-size and backend flags. -->
     <Compile Include="../../samples/Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <!-- M19: the samples' golden-screenshot flag. -->
     <Compile Include="../../samples/Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
@@ -34,4 +36,6 @@
     <!-- Shared "cleanest of N windows" allocation check. -->
     <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
   </ItemGroup>
+  <!-- The SDL3 backend's native pruning (win-x64 and linux-x64 only), which a project reference must import. -->
+  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
 </Project>

@@ -36,7 +36,7 @@ var actions = app.Resources.Get<InputActions>();
 actions.Button(UiPlugin.Submit).Bind(Key.Enter).Bind(Key.KeypadEnter).Bind(GamepadButton.RightFaceDown);
 var pause = actions.Button("pause").Bind(Key.Escape).Bind(GamepadButton.MiddleRight);
 
-app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH
+app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH, --backend raylib|sdl3
 #if DEBUG
     .AddPlugin<Yeti.Editor.EditorPlugin>() // F2: edit mode; --editor starts in it
     .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag

@@ -29,7 +29,7 @@ if (login is not null)
     connect = token.ServerAddresses[0];
 }
 var app = new App(new AppConfig { Name = "Bounce" })
-    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH
+    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720 }, args))) // --window WxH, --backend raylib|sdl3
 #if DEBUG
     .AddPlugin(new Yeti.Editor.DebugOverlayPlugin(new Yeti.Editor.DebugOverlayConfig { StartVisible = true })) // the stats up from the start (F1 hides them)
 #endif

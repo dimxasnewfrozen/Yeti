@@ -384,4 +384,17 @@ public class UiPolishTests
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--window"]));
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--window", "big"]));
     }
+
+    [Fact]
+    public void The_backend_flag_picks_raylib_or_sdl3()
+    {
+        var config = new WindowConfig { Width = 1280, Height = 720 };
+        Assert.Null(WindowArgs.ParseBackend(["--smoke", "3"]));
+        Assert.Null(WindowArgs.Apply(config, ["--backend", "raylib"]).Backend); // null is raylib, the default
+        Assert.Equal("sdl3", WindowArgs.Apply(config, ["--backend", "SDL3"]).Backend?.Name);
+        var both = WindowArgs.Apply(config, ["--backend", "sdl3", "--window", "800x600"]);
+        Assert.Equal(("sdl3", 800, 600), (both.Backend?.Name, both.Width, both.Height));
+        Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend"]));
+        Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend", "vulkan"]));
+    }
 }

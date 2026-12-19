@@ -14,12 +14,9 @@ using Yeti.Transforms;
 // back, logs "Device self-test ... PASS" (or FAIL, exit code 1) and exits (the engine's YETI_DEBUG_DEVICE_SELFTEST switch).
 if (args.Contains("--device-selftest")) Environment.SetEnvironmentVariable("YETI_DEBUG_DEVICE_SELFTEST", "1");
 
-// YETI_DEBUG_BACKEND=sdl3 (hidden, temporary for M20 G1 checks): run on the SDL3 backend. E1 replaces it with --backend.
-var backend = Environment.GetEnvironmentVariable("YETI_DEBUG_BACKEND") == "sdl3" ? Yeti.Backend.Sdl3.Sdl3Backend.Create() : null;
-
 var app = new App(new AppConfig { Name = "Sandbox3D" })
-    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
-    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized"), Backend = backend }, args)))
+    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels. --backend raylib|sdl3.
+    .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
 #if DEBUG
     // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).
     .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { Overlay = new Yeti.Editor.DebugOverlayConfig { StartVisible = args.Contains("--profiler") } }))

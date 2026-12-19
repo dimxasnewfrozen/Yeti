@@ -123,6 +123,7 @@ internal static class ProjectSession
                 Width = session is { Width: > 0 } ? session.Width : 1600,
                 Height = session is { Height: > 0 } ? session.Height : 900,
                 ScaleWithDpi = session is not { Width: > 0 }, // a restored size is already in physical pixels
+                Backend = options.CreateBackend(), // --backend (M20)
             }));
             app.AddPlugin(plugin);
             app.AddPlugin(new EditorPlugin(new EditorConfig
