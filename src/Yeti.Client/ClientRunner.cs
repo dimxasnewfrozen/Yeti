@@ -17,8 +17,10 @@ namespace Yeti.Client;
 /// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
 /// <see cref="App.Resources"/>; each rendered frame is bracketed by its <c>BeginFrame</c>/<c>EndFrame</c>, and it is
 /// disposed after the shutdown callbacks, before the window closes. Since S4 the client's GPU resources are created and
-/// uploaded on it (<see cref="GpuInterop"/>); since S7a 3D cameras are render passes on it and lit meshes draw through
-/// it (<see cref="MeshDraw"/>), while the rest still draws with raylib until S6–S8.
+/// uploaded on it (<see cref="GpuInterop"/>); 2D (S6), 3D cameras, shadows, skinning and the world (S7) draw in render
+/// passes on it, and so do post-processing and render-target clears (S8). Screenshots are read back from it
+/// (<see cref="ICommandList.Readback"/>) and encoded as PNG here; pass timings use its timestamps (S9). On GL the window
+/// is still cleared and presented by the platform (raylib's <c>BeginDrawing</c>/<c>EndDrawing</c>) until S11.
 /// </para>
 /// </remarks>
 internal sealed class ClientRunner : IAppRunner

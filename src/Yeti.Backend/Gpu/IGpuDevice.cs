@@ -191,7 +191,12 @@ internal interface ICommandList
     /// </summary>
     void Readback(GpuTexture source, Action<ImageData> done);
 
-    /// <summary>Records a GPU timestamp under <paramref name="query"/>; results arrive in <see cref="IGpuDevice.CompletedTimestamps"/>.</summary>
+    /// <summary>
+    /// Records a GPU timestamp under <paramref name="query"/>; results arrive in <see cref="IGpuDevice.CompletedTimestamps"/>
+    /// a few frames later (the latest completed frame's, kept until a newer one is in). Allowed inside and outside passes;
+    /// a no-op without <see cref="GpuCaps.TimestampQueries"/>. GL (M19 S9): it takes nothing from raylib, only submits
+    /// raylib's batch first.
+    /// </summary>
     void Timestamp(int query);
 
     /// <summary>Opens a labelled group for capture tools (RenderDoc).</summary>
