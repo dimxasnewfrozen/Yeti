@@ -41,7 +41,7 @@ public sealed class TemplateTests
         var eval = Run.Dotnet(game, timeout, ["msbuild", Path.Combine(game, "Esc.Client", "Esc.Client.csproj"), "-getProperty:YetiSource", "-getProperty:YetiVersion", "-nologo"]);
         Assert.True(eval.ExitCode == 0, eval.ToString());
         var json = eval.Output[eval.Output.IndexOf('{')..];
-        var properties = JsonDocument.Parse(json).RootElement.GetProperty("Properties");
+        var properties = JsonElement.Parse(json).GetProperty("Properties");
         Assert.Equal(source, properties.GetProperty("YetiSource").GetString());
         Assert.Equal(version, properties.GetProperty("YetiVersion").GetString());
     }

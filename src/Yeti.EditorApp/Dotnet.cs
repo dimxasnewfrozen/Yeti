@@ -129,7 +129,8 @@ internal static class Dotnet
         }
         catch (OperationCanceledException)
         {
-            await Task.WhenAny(p.WaitForExitAsync(CancellationToken.None), Task.Delay(CancelWait)).ConfigureAwait(false);
+            try { await p.WaitForExitAsync(CancellationToken.None).WaitAsync(CancelWait).ConfigureAwait(false); }
+            catch (TimeoutException) { } // it didn't exit in time; report the cancel anyway
             log.Add("Cancelled.", OutputKind.Warning);
             return -1;
         }

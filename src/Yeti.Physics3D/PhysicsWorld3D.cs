@@ -1292,7 +1292,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
 
     private void ThrowIfDisposed()
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(PhysicsWorld3D));
+        ObjectDisposedException.ThrowIf(_disposed, this);
     }
 
     /// <summary>A unit quaternion; identity for a zero or non-finite one.</summary>

@@ -455,7 +455,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
 
     private B2BodyId BodyOf(Entity entity)
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(PhysicsWorld2D));
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (!entity.IsAlive)
             throw new InvalidOperationException("The entity is not alive.");
         var index = FindRecord(entity);

@@ -829,7 +829,7 @@ internal sealed partial class EditorUi : IImGuiLayer
     private void BuildDefaultLayout(uint id, Vector2 size)
     {
         DockBuilder.RemoveNode(id);
-        DockBuilder.AddNode(id, DockBuilder.DockSpaceFlag | (int)ImGuiDockNodeFlags.PassthruCentralNode);
+        _ = DockBuilder.AddNode(id, DockBuilder.DockSpaceFlag | (int)ImGuiDockNodeFlags.PassthruCentralNode);
         DockBuilder.SetNodeSize(id, size);
         DockBuilder.SplitNode(id, DockBuilder.DirLeft, 0.22f, out var left, out var rest);
         DockBuilder.SplitNode(rest, DockBuilder.DirRight, 0.32f, out var right, out _);

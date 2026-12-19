@@ -114,7 +114,7 @@ public class TileGridTests
             Assert.Throws<InvalidOperationException>(() => grid.Set(int.MaxValue, int.MaxValue, T1));
 
             var tooBig = """{ "size": [11, 10], "rows": [] }""";
-            Assert.Throws<FormatException>(() => new TileGridConverter().Read(JsonDocument.Parse(tooBig).RootElement));
+            Assert.Throws<FormatException>(() => new TileGridConverter().Read(JsonElement.Parse(tooBig)));
         }
         finally
         {
@@ -130,7 +130,7 @@ public class TileGridTests
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream)) converter.Write(writer, grid);
         json = System.Text.Encoding.UTF8.GetString(stream.ToArray());
-        return converter.Read(JsonDocument.Parse(json).RootElement)!;
+        return converter.Read(JsonElement.Parse(json))!;
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public class TileGridTests
         var empty = RoundTrip(new TileGrid(), out json);
         Assert.Equal(0, empty.Width);
         Assert.DoesNotContain("origin", json);
-        Assert.Equal(0, new TileGridConverter().Read(JsonDocument.Parse("null").RootElement)!.Width);
+        Assert.Equal(0, new TileGridConverter().Read(JsonElement.Parse("null"))!.Width);
         Assert.Null(new TileGridConverter().Copy(null));
     }
 

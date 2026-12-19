@@ -82,7 +82,7 @@ public class BlackboardTests
         var a = new Blackboard { Shared = group };
         var b = new Blackboard { Shared = group };
         new BehaviourTreeInstance(raise, new AIContext(default, a)).Tick(0);
-        new BehaviourTreeInstance(Tree("w", keys, new BtNode("w", BtNodeKind.Wait)), new AIContext(default, b));
+        _ = new BehaviourTreeInstance(Tree("w", keys, new BtNode("w", BtNodeKind.Wait)), new AIContext(default, b)); // binds b to the shared keys
         Assert.True(b.GetBool("alarm"));
     }
 }

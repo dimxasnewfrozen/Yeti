@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using BepuPhysics;
@@ -41,6 +42,7 @@ internal struct PairInfo
 }
 
 /// <summary>State shared by the Bepu callbacks and <see cref="PhysicsWorld3D"/>.</summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "PhysicsWorld3D owns the state and disposes Info in its Dispose.")]
 internal sealed class BepuState
 {
     /// <summary>A solid pair starts touching when its separation drops to this (meters). <see cref="Physics3DConfig.ContactBeginDistance"/>.</summary>

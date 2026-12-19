@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using DotRecast.Detour;
 using DotRecast.Recast;
@@ -732,6 +733,7 @@ public struct NavDebugEdge
 /// A background bake started by <see cref="NavMesh3D.BakeAsync()"/>. Poll it, or wait on <see cref="Task"/> from tools
 /// and tests; the navmesh picks up the result in its next <see cref="NavMesh3D.Update"/>.
 /// </summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "A CancellationTokenSource without timers holds no unmanaged resources; the job is a handle, not an owner.")]
 public sealed class NavBakeJob
 {
     private readonly CancellationTokenSource _cancel = new();

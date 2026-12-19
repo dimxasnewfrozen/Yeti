@@ -532,13 +532,13 @@ internal sealed class ComponentCodec<T> where T : struct
         public bool IsExact => Step == 0 && AngleBits == 0 && QuatBits == 0;
     }
 
-    private ComponentCodec(NetPrecision p)
+    private ComponentCodec(NetPrecision precision)
     {
-        var key = p.Key; // the wire precision only: tolerances are the client's business, not the handshake's
-        if (p.Fields != null)
-            foreach (var name in p.Fields.Keys)
+        var key = precision.Key; // the wire precision only: tolerances are the client's business, not the handshake's
+        if (precision.Fields != null)
+            foreach (var name in precision.Fields.Keys)
                 if (!Meta.ByName.ContainsKey(name))
-                    throw new ArgumentException($"NetPrecision.Fields names '{name}', which isn't a replicated field of {typeof(T).Name}.", "precision");
+                    throw new ArgumentException($"NetPrecision.Fields names '{name}', which isn't a replicated field of {typeof(T).Name}.", nameof(precision));
         var atoms = new List<Atom>();
         var flat = true;
 
@@ -555,7 +555,7 @@ internal sealed class ComponentCodec<T> where T : struct
 
         foreach (var f in Meta.Fields)
         {
-            var q = QuantFor(f, p);
+            var q = QuantFor(f, precision);
             writes.Add(WriteValue(f.Value, q, Expression.Field(value, f.Field), writer, atoms, ref flat));
             reads.Add(Expression.Assign(Expression.Field(target, f.Field), ReadValue(f.Value, q, reader)));
             near = Expression.AndAlso(near, NearValue(f.Value, q, Expression.Field(a, f.Field), Expression.Field(b, f.Field), tol));
