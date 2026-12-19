@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Raylib_cs;
 using Yeti.Graphics;
@@ -370,7 +371,7 @@ internal sealed class UiRenderSystem(
             var image = new UiImage(c.Icon, preserveAspect: true) { Source = c.Source, Tint = c.Tint.A == 0 && c.Tint.R == 0 ? Color.White : c.Tint };
             DrawImage(in image, inner);
         }
-        if ((c.Count > 1 || c.ShowCount) && c.Count.TryFormat(_count, out var written))
+        if ((c.Count > 1 || c.ShowCount) && c.Count.TryFormat(_count, out var written, provider: CultureInfo.InvariantCulture))
         {
             var size = g.CountSize * scale;
             if (size <= 0) return;

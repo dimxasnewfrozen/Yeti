@@ -1,3 +1,4 @@
+using System.Globalization;
 using Yeti.Scripting;
 using static Yeti.Dialogue.Tests.Kit;
 
@@ -45,7 +46,7 @@ public class RunnerTests
         var events = runner.Events.ToArray();
         Assert.Equal([DialogueEventKind.Event, DialogueEventKind.LineShown], events.Select(e => e.Kind));
         Assert.Equal("give_quest", events[0].Name);
-        Assert.Equal(["gear", "2"], events[0].Parameters.ToArray().Select(p => p.ToString()));
+        Assert.Equal(["gear", "2"], events[0].Parameters.ToArray().Select(p => p.ToString(CultureInfo.InvariantCulture)));
         Assert.Equal("Thank you!", s.Line.Text);
 
         s.Advance();                                             // -> end

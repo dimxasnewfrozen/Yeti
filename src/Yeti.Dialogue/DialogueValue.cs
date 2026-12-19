@@ -137,7 +137,7 @@ public readonly struct DialogueValue : IEquatable<DialogueValue>
         DialogueValueType.String => Quote(_string!),
         DialogueValueType.Float => FloatText(_float),
         DialogueValueType.None => "none",
-        _ => ToString(),
+        _ => ToString(CultureInfo.InvariantCulture),
     };
 
     internal static string Quote(string s) => "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n") + "\"";

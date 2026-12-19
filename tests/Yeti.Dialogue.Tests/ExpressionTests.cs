@@ -200,6 +200,8 @@ public class ExpressionTests
         Assert.Equal(DialogueValue.None, DialogueValue.String(null));
         Assert.Equal("2.0", DialogueValue.Float(2f).ToLiteral());
         Assert.Equal("\"a\\\"b\"", DialogueValue.String("a\"b").ToLiteral());
+#pragma warning disable CA1305 // the parameterless ToString (invariant) is what this asserts
         Assert.Equal("true", DialogueValue.Bool(true).ToString());
+#pragma warning restore CA1305
     }
 }

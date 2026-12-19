@@ -1,3 +1,4 @@
+using System.Globalization;
 namespace Yeti.Client.Tests;
 
 /// <summary>
@@ -45,18 +46,18 @@ public class RaylibEnumParityTests
         var failures = new List<string>();
         foreach (var name in Enum.GetNames<TCore>())
         {
-            var coreValue = Convert.ToInt32(Enum.Parse<TCore>(name));
+            var coreValue = Convert.ToInt32(Enum.Parse<TCore>(name), CultureInfo.InvariantCulture);
             var rlName = raylibName?.Invoke(name) ?? name;
             if (!Enum.TryParse<TRaylib>(rlName, ignoreCase: false, out var rlValue) || !Enum.IsDefined(rlValue))
                 failures.Add($"{typeof(TCore).Name}.{name} has no {typeof(TRaylib).Name}.{rlName}");
-            else if (Convert.ToInt32(rlValue) != coreValue)
-                failures.Add($"{typeof(TCore).Name}.{name}={coreValue} but {typeof(TRaylib).Name}.{rlName}={Convert.ToInt32(rlValue)}");
+            else if (Convert.ToInt32(rlValue, CultureInfo.InvariantCulture) != coreValue)
+                failures.Add($"{typeof(TCore).Name}.{name}={coreValue} but {typeof(TRaylib).Name}.{rlName}={Convert.ToInt32(rlValue, CultureInfo.InvariantCulture)}");
         }
 
-        var coreValues = Enum.GetValues<TCore>().Select(v => Convert.ToInt32(v)).ToHashSet();
+        var coreValues = Enum.GetValues<TCore>().Select(v => Convert.ToInt32(v, CultureInfo.InvariantCulture)).ToHashSet();
         foreach (var rl in Enum.GetValues<TRaylib>())
-            if (!raylibOnly.Contains(rl.ToString()) && !coreValues.Contains(Convert.ToInt32(rl)))
-                failures.Add($"{typeof(TRaylib).Name}.{rl}={Convert.ToInt32(rl)} has no {typeof(TCore).Name} value");
+            if (!raylibOnly.Contains(rl.ToString()) && !coreValues.Contains(Convert.ToInt32(rl, CultureInfo.InvariantCulture)))
+                failures.Add($"{typeof(TRaylib).Name}.{rl}={Convert.ToInt32(rl, CultureInfo.InvariantCulture)} has no {typeof(TCore).Name} value");
 
         Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
     }

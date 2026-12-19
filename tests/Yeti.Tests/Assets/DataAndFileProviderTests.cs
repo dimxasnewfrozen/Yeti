@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
@@ -242,7 +243,7 @@ public class DataAndFileProviderTests
             ("level.scene.json", """{ "version": 1, "entities": [ { "id": 1, "components": { "m14.n": { "N": 6 } } } ] }"""),
             ("bad.scene.json", "{ \"version\": 1, \"entities\": [ { \"id\": "));
         // Corrupt one entry's compressed bytes in place: the archive opens, the entry fails to read.
-        var noise = string.Concat(Enumerable.Range(0, 200).Select(i => new Random(i).Next().ToString("x8")));
+        var noise = string.Concat(Enumerable.Range(0, 200).Select(i => new Random(i).Next().ToString("x8", CultureInfo.InvariantCulture)));
         var corrupt = CorruptEntry(Zip(("broken.data.json", noise)), "broken.data.json");
         var log = new ListLogger();
         using var server = new AssetServer(new AssetConfig

@@ -82,7 +82,7 @@ public class ScriptEvents2DTests
         Assert.Equal(1f, bEnter.Normal.Y, 1e-3f); // from the box (above) down to the ground
         Assert.Equal(-1f, gEnter.Normal.Y, 1e-3f);
         // Within the pair, A receives first.
-        var first = log.FindIndex(l => l.StartsWith("begin:"));
+        var first = log.FindIndex(l => l.StartsWith("begin:", StringComparison.Ordinal));
         Assert.Equal(begin.A == box ? "begin:box" : "begin:ground", log[first]);
 
         log.Clear();
@@ -105,7 +105,7 @@ public class ScriptEvents2DTests
         app.Physics().SetVelocity(mover, new Vector2(0, 300));
         app.Step(90);
 
-        Assert.Equal(["enter:trigger", "enter:mover", "exit:trigger", "exit:mover"], log.Where(l => !l.StartsWith("fixed")));
+        Assert.Equal(["enter:trigger", "enter:mover", "exit:trigger", "exit:mover"], log.Where(l => !l.StartsWith("fixed", StringComparison.Ordinal)));
         Assert.True(Assert.Single(t.TriggerEnters).SelfIsTrigger);
         Assert.False(Assert.Single(m.TriggerEnters).SelfIsTrigger);
         Assert.Equal(trigger, m.TriggerEnters[0].Other);
@@ -132,11 +132,11 @@ public class ScriptEvents2DTests
         app.Box(new Vector2(100, 85));
         app.Step();
 
-        var events = log.Where(l => !l.StartsWith("fixed")).Select(l => l.Split(':')[0]).ToList();
+        var events = log.Where(l => !l.StartsWith("fixed", StringComparison.Ordinal)).Select(l => l.Split(':')[0]).ToList();
         string[] order = ["begin", "end", "enter", "exit", "broken"];
         Assert.Equal(order, events.Distinct());
         // Handlers run inside the physics step, before any fixed update of the same step.
-        Assert.True(log.FindLastIndex(l => !l.StartsWith("fixed")) < log.FindIndex(l => l.StartsWith("fixed")),
+        Assert.True(log.FindLastIndex(l => !l.StartsWith("fixed", StringComparison.Ordinal)) < log.FindIndex(l => l.StartsWith("fixed", StringComparison.Ordinal)),
             string.Join(", ", log));
     }
 

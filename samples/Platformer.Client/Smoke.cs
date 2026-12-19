@@ -144,9 +144,10 @@ internal static class Smoke
         level.Player.TeleportToWorld(goal.WorldPosition2D());
         yield return MenuShown(flow);
         var message = flow.MessageText.Get<UiText>().Text ?? "";
-        Check(message.StartsWith("You win, Tester!") && !saves.Exists(GameFlow.SaveSlot), $"9. back at the menu: \"{message}\", save cleared");
+        Check(message.StartsWith("You win, Tester!", StringComparison.Ordinal) && !saves.Exists(GameFlow.SaveSlot), $"9. back at the menu: \"{message}\", save cleared");
 
-        log.LogInformation(failures.Count == 0 ? "smoke: FLOW PASSED" : "smoke: FLOW FAILED ({Count} checks)", failures.Count);
+        if (failures.Count == 0) log.LogInformation("smoke: FLOW PASSED");
+        else log.LogInformation("smoke: FLOW FAILED ({Count} checks)", failures.Count);
         if (failures.Count > 0) Environment.ExitCode = 1;
         app.RequestExit();
     }

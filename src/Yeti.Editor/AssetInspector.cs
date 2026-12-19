@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using ImGuiNET;
@@ -366,8 +367,8 @@ internal sealed class AssetInspector
                 if (c.Meta.Type == typeof(SceneLink)) links++;
             }
         var sb = new StringBuilder();
-        sb.Append($"{scene.EntityCount} entities, {scene.RootCount} at the top level");
-        if (links > 0) sb.Append($", {links} linked scene instance(s)");
+        sb.Append(CultureInfo.InvariantCulture, $"{scene.EntityCount} entities, {scene.RootCount} at the top level");
+        if (links > 0) sb.Append(CultureInfo.InvariantCulture, $", {links} linked scene instance(s)");
         sb.Append(".\nComponents: ");
         var first = true;
         foreach (var (name, n) in counts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))

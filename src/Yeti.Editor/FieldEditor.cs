@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Reflection;
 using ImGuiNET;
@@ -157,7 +158,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             }
             case ValueKind.Byte or ValueKind.SByte or ValueKind.Int16 or ValueKind.UInt16 or ValueKind.UInt32 or ValueKind.Int64:
             {
-                var v = Convert.ToInt64(value);
+                var v = Convert.ToInt64(value, CultureInfo.InvariantCulture);
                 if (!ImGui.DragScalar(label, ImGuiDataType.S64, (IntPtr)(&v), 0.2f)) return false;
                 return TryConvert(v, meta.Type, ref value);
             }
@@ -183,7 +184,7 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
             }
             case ValueKind.Double or ValueKind.Decimal:
             {
-                var v = Convert.ToDouble(value);
+                var v = Convert.ToDouble(value, CultureInfo.InvariantCulture);
                 if (!ImGui.DragScalar(label, ImGuiDataType.Double, (IntPtr)(&v), 0.1f)) return false;
                 return TryConvert(v, meta.Type, ref value);
             }

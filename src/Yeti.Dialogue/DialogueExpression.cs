@@ -974,7 +974,7 @@ internal static class Evaluator
                 return true;
             case DialogueExpression.Op.Add when a.Type == DialogueValueType.String || b.Type == DialogueValueType.String:
                 if (a.IsNone || b.IsNone) break;
-                result = DialogueValue.String(string.Concat(a.ToString(), b.ToString()));
+                result = DialogueValue.String(string.Concat(a.ToString(CultureInfo.InvariantCulture), b.ToString(CultureInfo.InvariantCulture)));
                 return true;
             case DialogueExpression.Op.Lt or DialogueExpression.Op.Le or DialogueExpression.Op.Gt or DialogueExpression.Op.Ge
                 when a.Type == DialogueValueType.String && b.Type == DialogueValueType.String:

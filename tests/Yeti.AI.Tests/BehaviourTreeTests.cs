@@ -220,7 +220,7 @@ public class BehaviourTreeTests
         {
             var bt = Run(tree, seed);
             bt.Tick(0);
-            return string.Join("", Journal.Lines.Where(l => l.StartsWith("enter ")).Select(l => l[^1]));
+            return string.Join("", Journal.Lines.Where(l => l.StartsWith("enter ", StringComparison.Ordinal)).Select(l => l[^1]));
         }
         Assert.Equal(Order(7), Order(7));
         var firsts = Enumerable.Range(1, 40).Select(s => Order((ulong)s)[0]).ToList();

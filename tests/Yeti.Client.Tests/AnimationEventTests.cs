@@ -255,7 +255,7 @@ public sealed class AnimationEventTests
         Frame(0.2);  // [0.5, 2.5): frame 2
         Frame(0.2);  // [2.5, 4.5): wraps to frame 0
         Assert.Equal(["step@0", "step@2", "step@0"], seen);
-        Assert.Equal(["sprite:step@0", "sprite:step@2", "sprite:step@0"], listener.Got.Where(g => g.StartsWith("sprite")));
+        Assert.Equal(["sprite:step@0", "sprite:step@2", "sprite:step@0"], listener.Got.Where(g => g.StartsWith("sprite", StringComparison.Ordinal)));
 
         seen.Clear();
         entity.Get<SpriteAnimator>().Time = 0.35f; // jump past frame 2: silent
