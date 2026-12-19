@@ -162,6 +162,7 @@ It's a GLSL 330 fragment shader, with an optional vertex shader of the same name
 
 - **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiFog(color, position)` and `yetiFacingNormal(normal)`.
 - **`yeti_vertex.glsl`** (for the `.vert`) declares the matrices and the instancing attributes, and gives you `yetiDeform`, `yetiModelMatrix()`, `yetiNormalMatrix()`, `yetiInstanceColor()` and `yetiClipPosition(position, world)`.
+- **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)` and the `flipFacing` uniform. **Use `yetiFragCoord()` instead of `gl_FragCoord`** for anything that depends on where the pixel is (dithering, screen-space lookups): on the coming Vulkan backend `gl_FragCoord` starts at the top, and only the helper hides that.
 
 A complete pair, `wavy.frag` and `wavy.vert`, that ripples a surface and still gets the engine's lighting, shadows, fog, instancing and skinning:
 
@@ -283,7 +284,7 @@ Add a `PostProcess` component to a camera entity (2D or 3D). The camera then ren
 
 Each part has an `Enabled` flag, and with nothing enabled it costs nothing. Everything, effects included, is saved in scenes and edited in the Inspector.
 
-A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`. Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
+A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin, on every backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
 
 ```csharp
 app.OnStartup(a =>

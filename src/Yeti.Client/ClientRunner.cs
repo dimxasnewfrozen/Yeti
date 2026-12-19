@@ -134,10 +134,23 @@ internal sealed class ClientRunner : IAppRunner
 
     private void RunDeviceSelfTest(App app, IGpuDevice device)
     {
-        var result = DeviceSelfTest.Run(device, _window.Width, _window.Height);
+        // On GL during the transition, also check uniforms raylib changes behind the device's back (M19 S5).
+        var behind = device is Yeti.Backend.Raylib.GlDevice gl ? gl.SetUniformAsRaylib : (Action<GpuShader, string, System.Numerics.Vector4>?)null;
+        var result = DeviceSelfTest.Run(device, _window.Width, _window.Height, behind);
+        var passed = result.Passed;
+        var report = result.Report;
+        if (device is Yeti.Backend.Raylib.GlDevice glDevice)
+        {
+            // The transitional raylib view of a device program must carry raylib's own location table (S5).
+            var vertex = LitShader.InjectDefines(LitShader.ReadResource("lit.vert"), LitShader.SkinningDefine);
+            var difference = GpuProgram.CompareWithRaylib(glDevice, vertex, LitShader.ReadResource("lit.frag"));
+            passed &= difference == null;
+            report += (difference == null ? "  PASS " : "  FAIL ") + "the raylib view of a device program has raylib's location table"
+                + (difference == null ? "" : ": " + difference) + "\n";
+        }
         app.Log.LogInformation("Device self-test on {Device} ({Caps}): {Verdict}\n{Report}",
-            device.Name, device.Caps, result.Passed ? "PASS" : "FAIL", result.Report);
-        if (!result.Passed) Environment.ExitCode = 1;
+            device.Name, device.Caps, passed ? "PASS" : "FAIL", report);
+        if (!passed) Environment.ExitCode = 1;
     }
 
     private static void SaveScreenshot(App app, IPlatform platform, string path)

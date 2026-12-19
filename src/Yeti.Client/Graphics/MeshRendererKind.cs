@@ -106,8 +106,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 // One draw for the batch: the albedo of each renderer becomes its instance tint.
                 var material = _shader.Material(program, Raylib_cs.Color.White, texture);
                 var bound = _shader.ApplyUniforms(program, p.Material.Uniforms, ref material);
-                DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, true);
-                if (bound) _shader.ClearUniformTextures();
+                DrawInstanced(mesh, material, program.Program, run[i..end], payloads, true);
+                if (bound != 0) _shader.ClearUniformTextures(bound);
             }
             else
             {
@@ -117,7 +117,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                     var material = _shader.Material(program, q.Material.Albedo.ToRaylib(), texture);
                     var bound = _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
                     Raylib.DrawMesh(mesh, material, q.Transform);
-                    if (bound) _shader.ClearUniformTextures();
+                    if (bound != 0) _shader.ClearUniformTextures(bound);
                 }
                 stats.MeshDraws += end - i;
             }
@@ -151,7 +151,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             if (twoSided) Renderer3D.SetTwoSided(true);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
-                DrawInstanced(mesh, material, program.Instancing, run[i..end], payloads, false);
+                DrawInstanced(mesh, material, program.Program, run[i..end], payloads, false);
             }
             else
             {
@@ -163,7 +163,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         }
     }
 
-    private void DrawInstanced(in Raylib_cs.Mesh mesh, in RlMaterial material, int instancingLocation, ReadOnlySpan<RenderItem3D> batch,
+    private void DrawInstanced(in Raylib_cs.Mesh mesh, in RlMaterial material, GpuProgram program, ReadOnlySpan<RenderItem3D> batch,
         ReadOnlySpan<Item> payloads, bool tint)
     {
         var max = _shader.Instancing.MaxInstancesPerDraw;
@@ -177,7 +177,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
                 _instances[k].Color = tint ? InstanceData.Pack(q.Material.Albedo) : uint.MaxValue;
             }
-            _shader.Instancer.Draw(mesh, material, instancingLocation, _instances.AsSpan(0, n));
+            _shader.Instancer.Draw(mesh, material, program, _instances.AsSpan(0, n));
             _shader.Stats.InstancedDraws++;
             _shader.Stats.Instances += n;
         }

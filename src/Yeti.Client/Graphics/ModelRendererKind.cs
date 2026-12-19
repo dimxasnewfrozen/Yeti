@@ -132,13 +132,13 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var hasUniforms = !uniforms.IsEmpty;
             if (hasUniforms)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
-            var bound = hasUniforms && shader.ApplyUniforms(program, uniforms, ref material);
+            var bound = hasUniforms ? shader.ApplyUniforms(program, uniforms, ref material) : 0;
             if (occluderFade > 0f) program.SetOccluderFade(occluderFade);
             Raylib.DrawMesh(meshes[i], material, transform);
             if (occluderFade > 0f) program.SetOccluderFade(0f);
             shader.Stats.MeshDraws++;
             if (meshTwoSided) Renderer3D.SetTwoSided(false);
-            if (bound)
+            if (bound != 0)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             map.Color = original;
         }
@@ -159,28 +159,27 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         boneOffset >= 0 && skin != null && (uint)mesh < (uint)skin.Skinned.Length && skin.Skinned[mesh];
 
     /// <summary>
-    /// The lit program of a model mesh: the <paramref name="custom"/> shader if loaded, else the material's own if the
-    /// model file brought one (raylib's default shader doesn't count), else the default; the skinned variant when
-    /// <paramref name="skinned"/> and it has one.
+    /// The lit program of a model mesh: the <paramref name="custom"/> shader if loaded, else the default; the skinned
+    /// variant when <paramref name="skinned"/> and it has one. (A model file never brings a shader of its own: raylib's
+    /// loader gives every material its default shader, which doesn't count. <paramref name="material"/> is kept for the
+    /// importer of M20.)
     /// </summary>
     internal static LitProgram LitProgramFor(LitShader shader, in RlMaterial material, Shader custom, bool skinned)
     {
+        _ = material;
         if (skinned && shader.ResolveSkinned(custom) is { } program) return program;
         if (shader.TryUse(custom, out program)) return program;
-        var own = material.Shader.Id;
-        return own != 0 && own != Rlgl.GetShaderIdDefault()
-            ? shader.Use(material.Shader) // the model's own (never overwritten)
-            : shader.Resolve(default); // Lighting.Shader or the built-in
+        return shader.Resolve(default); // Lighting.Shader or the built-in
     }
 
     /// <summary>The depth program of a model mesh, matching <see cref="LitProgramFor"/>.</summary>
     internal static DepthProgram DepthProgramFor(LitShader shader, in RlMaterial material, Shader custom, bool skinned)
     {
+        _ = material;
         var depth = shader.Depth;
         if (skinned && depth.ResolveSkinned(custom) is { } program) return program;
         if (custom.IsValid) return depth.Resolve(custom);
-        var own = material.Shader.Id;
-        return own != 0 && own != Rlgl.GetShaderIdDefault() ? depth.BuiltIn : depth.Resolve(default);
+        return depth.Resolve(default);
     }
 
     [System.Runtime.CompilerServices.InlineArray(MaterialUniforms.Capacity)]

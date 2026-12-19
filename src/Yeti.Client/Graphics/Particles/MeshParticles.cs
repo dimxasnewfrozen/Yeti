@@ -121,8 +121,8 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
             if (m.TwoSided) Renderer3D.SetTwoSided(true);
             var material = _shader.Material(program, Raylib_cs.Color.White, texture);
             var bound = _shader.ApplyUniforms(program, m.Uniforms, ref material);
-            Instanced(mesh, material, program.Instancing, program.CanInstance, n);
-            if (bound) _shader.ClearUniformTextures();
+            Instanced(mesh, material, program.Program, program.CanInstance, n);
+            if (bound != 0) _shader.ClearUniformTextures(bound);
             if (m.TwoSided) Renderer3D.SetTwoSided(false);
         }
     }
@@ -145,12 +145,12 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
                 material = _shader.Depth.CutoutMaterial(ref program, m.AlphaCutoff, texture, m.Albedo.A);
             }
             if (m.TwoSided) Renderer3D.SetTwoSided(true);
-            Instanced(mesh, material, program.Instancing, program.CanInstance, n);
+            Instanced(mesh, material, program.Program, program.CanInstance, n);
             if (m.TwoSided) Renderer3D.SetTwoSided(false);
         }
     }
 
-    private void Instanced(in Raylib_cs.Mesh mesh, RlMaterial material, int instancing, bool canInstance, int count)
+    private void Instanced(in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance, int count)
     {
         var items = _instances.AsSpan(0, count);
         if (canInstance)
@@ -159,7 +159,7 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
             for (var start = 0; start < count; start += max)
             {
                 var slice = items.Slice(start, Math.Min(max, count - start));
-                _shader.Instancer.Draw(mesh, material, instancing, slice);
+                _shader.Instancer.Draw(mesh, material, program, slice);
                 _shader.Stats.InstancedDraws++;
                 _shader.Stats.Instances += slice.Length;
             }

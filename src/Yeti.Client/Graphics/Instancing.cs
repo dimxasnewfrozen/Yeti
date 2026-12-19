@@ -1,9 +1,9 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Raylib_cs;
+using Yeti.Backend;
 using RlMaterial = Raylib_cs.Material;
 using RlMesh = Raylib_cs.Mesh;
-using RlShader = Raylib_cs.Shader;
 
 namespace Yeti.Graphics;
 
@@ -182,25 +182,22 @@ internal sealed unsafe class InstancedDrawer
     public const uint TransformLocation = 10, ColorLocation = 14, BoneOffsetLocation = 15;
     private static readonly int Stride = sizeof(InstanceData);
 
-    // raylib's shader location indices (SHADER_LOC_*), stable since raylib 3.
-    private const int LocMvp = 6, LocView = 7, LocProjection = 8, LocModel = 9, LocNormal = 10, LocColorDiffuse = 12, LocMapAlbedo = 15;
-    private const int UniformVec4 = 3, UniformInt = 4, GlFloat = 0x1406, GlUnsignedByte = 0x1401;
+    private const int GlFloat = 0x1406, GlUnsignedByte = 0x1401;
 
     /// <summary>The material maps an instanced draw binds: the albedo texture (0) and the <see cref="MaterialUniforms"/> textures (1..4).</summary>
-    private const int Maps = 1 + MaterialUniforms.Capacity;
+    private const int Maps = LitShader.LastUniformTextureMap + 1;
 
     private Yeti.Backend.GpuBuffer _buffer; // the instance stream, on the device (S4)
     private uint _vbo; // its GL id, which the raylib-era draw below binds (transitional, S7a)
     private int _capacity, _cursor;
 
     /// <summary>
-    /// Whether <paramref name="shader"/> declares the instancing attributes where <see cref="InstancedDrawer"/> puts them
+    /// Whether <paramref name="program"/> declares the instancing attributes where <see cref="InstancedDrawer"/> puts them
     /// and positions instances through them (see <see cref="SupportsLocations"/>).
     /// </summary>
-    public static bool Supports(RlShader shader) =>
-        shader.Id != 0 && SupportsLocations(Raylib.GetShaderLocationAttrib(shader, "instanceTransform"),
-            Raylib.GetShaderLocation(shader, "instancing"), Raylib.GetShaderLocation(shader, "matView"),
-            Raylib.GetShaderLocation(shader, "matProjection"));
+    public static bool Supports(GpuProgram program) =>
+        program.Ok && SupportsLocations(program.FindInput("instanceTransform"), program.Find("instancing"), program.Find("matView"),
+            program.Find("matProjection"));
 
     /// <summary>
     /// The instancing check on a program's active locations: <c>instanceTransform</c> at <see cref="TransformLocation"/>,
@@ -213,34 +210,35 @@ internal sealed unsafe class InstancedDrawer
         instanceTransform == TransformLocation && instancing >= 0 && matView >= 0 && matProjection >= 0;
 
     /// <summary>Whether a skinned variant also reads the per-instance bone offset where <see cref="InstancedDrawer"/> puts it.</summary>
-    public static bool SupportsSkinned(RlShader shader) =>
-        shader.Id != 0 && Raylib.GetShaderLocationAttrib(shader, "instanceBoneOffset") == BoneOffsetLocation;
+    public static bool SupportsSkinned(GpuProgram program) =>
+        program.Ok && program.FindInput("instanceBoneOffset") == BoneOffsetLocation;
 
     /// <summary>
     /// Draws <paramref name="mesh"/> once per instance with <paramref name="material"/> (its shader, albedo color and
-    /// maps 0..4), in the current rlgl view and projection. <paramref name="instancing"/> is the shader's
-    /// <c>instancing</c> uniform location.
+    /// maps 0..4, each on its own unit), in the current rlgl view and projection, with <paramref name="program"/> (the
+    /// device program behind the material's shader).
     /// </summary>
-    public void Draw(in RlMesh mesh, in RlMaterial material, int instancing, ReadOnlySpan<InstanceData> instances)
+    public void Draw(in RlMesh mesh, in RlMaterial material, GpuProgram program, ReadOnlySpan<InstanceData> instances)
     {
         if (instances.IsEmpty || mesh.VaoId == 0) return;
         var shader = material.Shader;
-        var locs = shader.Locs;
         Upload(instances, out var offset);
 
-        Rlgl.EnableShader(shader.Id);
+        // What raylib's DrawMesh sets through shader.locs, by the same names; the samplers read their units already.
         var color = material.Maps[0].Color;
-        var diffuse = new Vector4(color.R, color.G, color.B, color.A) / 255f;
-        if (locs[LocColorDiffuse] >= 0) Rlgl.SetUniform(locs[LocColorDiffuse], &diffuse, UniformVec4, 1);
         var view = Rlgl.GetMatrixModelview();
         var projection = Rlgl.GetMatrixProjection();
-        if (locs[LocView] >= 0) Rlgl.SetUniformMatrix(locs[LocView], view);
-        if (locs[LocProjection] >= 0) Rlgl.SetUniformMatrix(locs[LocProjection], projection);
-        if (locs[LocMvp] >= 0) Rlgl.SetUniformMatrix(locs[LocMvp], Raymath.MatrixMultiply(view, projection));
-        if (locs[LocModel] >= 0) Rlgl.SetUniformMatrix(locs[LocModel], Matrix4x4.Identity);
-        if (locs[LocNormal] >= 0) Rlgl.SetUniformMatrix(locs[LocNormal], Matrix4x4.Identity);
-        var on = 1;
-        Rlgl.SetUniform(instancing, &on, UniformInt, 1);
+        var instancing = program.Find("instancing", UniformType.Int);
+        var w = program.Begin();
+        w.Set(program.Find("colDiffuse", UniformType.Vec4), new Vector4(color.R, color.G, color.B, color.A) / 255f);
+        w.Set(program.Find("matView", UniformType.Mat4), view);
+        w.Set(program.Find("matProjection", UniformType.Mat4), projection);
+        w.Set(program.Find("mvp", UniformType.Mat4), Raymath.MatrixMultiply(view, projection));
+        w.Set(program.Find("matModel", UniformType.Mat4), Matrix4x4.Identity);
+        w.Set(program.Find("matNormal", UniformType.Mat4), Matrix4x4.Identity);
+        w.Set(instancing, 1);
+        Rlgl.EnableShader(shader.Id);
+        program.PushCurrent(w);
 
         for (var i = 0; i < Maps; i++)
         {
@@ -248,8 +246,6 @@ internal sealed unsafe class InstancedDrawer
             if (id == 0) continue;
             Rlgl.ActiveTextureSlot(i);
             Rlgl.EnableTexture(id);
-            var unit = i;
-            if (locs[LocMapAlbedo + i] >= 0) Rlgl.SetUniform(locs[LocMapAlbedo + i], &unit, UniformInt, 1);
         }
 
         Rlgl.EnableVertexArray(mesh.VaoId);
@@ -285,8 +281,9 @@ internal sealed unsafe class InstancedDrawer
             Rlgl.DisableTexture();
         }
         Rlgl.ActiveTextureSlot(0);
-        var off = 0;
-        Rlgl.SetUniform(instancing, &off, UniformInt, 1); // the program's next plain DrawMesh uses matModel again
+        var off = program.Begin();
+        off.Set(instancing, 0); // the program's next plain DrawMesh uses matModel again
+        program.PushCurrent(off);
         Rlgl.DisableShader();
     }
 

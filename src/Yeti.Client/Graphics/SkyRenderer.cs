@@ -1,8 +1,8 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Backend;
 using GlSamplers = Yeti.Backend.Raylib.GlSamplers;
-using RlShader = Raylib_cs.Shader;
 using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
@@ -11,12 +11,12 @@ namespace Yeti.Graphics;
 /// Draws a camera's <see cref="Sky"/> as a full-viewport quad at the far plane, right after the camera clears (called by
 /// <see cref="Renderer3D.DrawView"/>), with depth test and writes off so the scene draws over it.
 /// </summary>
-internal sealed unsafe class SkyRenderer(Textures textures)
+internal sealed class SkyRenderer(Textures textures)
 {
     /// <summary>The first texture unit the sky's images use (5..10: free for custom renderables while the scene draws).</summary>
-    public const int FirstUnit = 5;
+    public const int FirstUnit = TextureUnits.FirstFree;
 
-    private RlShader _shader;
+    private GpuProgram? _shader;
     private bool _ok;
     private int _locInvViewProj, _locMode, _locZenith, _locHorizon, _locGround, _locCurve, _locSunDir, _locSunColor, _locSunCos,
         _locSunGlow, _locRotation, _locTint;
@@ -24,53 +24,34 @@ internal sealed unsafe class SkyRenderer(Textures textures)
 
     public void Load(ILogger log)
     {
-        _shader = Raylib.LoadShaderFromMemory(LitShader.ReadResource("sky.vert"), LitShader.ReadResource("sky.frag"));
-        _ok = _shader.Id != 0 && _shader.Id != Rlgl.GetShaderIdDefault();
+        _shader = GpuProgram.Compile(LitShader.ReadResource("sky.vert"), LitShader.ReadResource("sky.frag"), "", "sky", out var glsl);
+        _ok = _shader != null;
         if (!_ok)
         {
-            log.LogWarning("The built-in sky shader failed to compile; Sky components are ignored.");
+            log.LogWarning("The built-in sky shader failed to compile; Sky components are ignored. {Log}", glsl);
             return;
         }
-        _locInvViewProj = Location("invViewProj");
-        _locMode = Location("mode");
-        _locZenith = Location("zenith");
-        _locHorizon = Location("horizon");
-        _locGround = Location("ground");
-        _locCurve = Location("horizonCurve");
-        _locSunDir = Location("sunDir");
-        _locSunColor = Location("sunColor");
-        _locSunCos = Location("sunCos");
-        _locSunGlow = Location("sunGlow");
-        _locRotation = Location("rotation");
-        _locTint = Location("tint");
-        var unit = FirstUnit;
-        SetInt(Location("panorama"), unit);
-        for (var i = 0; i < 6; i++) SetInt(Location($"faces[{i}]"), FirstUnit + i);
+        _locInvViewProj = _shader!.Find("invViewProj");
+        _locMode = _shader.Find("mode");
+        _locZenith = _shader.Find("zenith");
+        _locHorizon = _shader.Find("horizon");
+        _locGround = _shader.Find("ground");
+        _locCurve = _shader.Find("horizonCurve");
+        _locSunDir = _shader.Find("sunDir");
+        _locSunColor = _shader.Find("sunColor");
+        _locSunCos = _shader.Find("sunCos");
+        _locSunGlow = _shader.Find("sunGlow");
+        _locRotation = _shader.Find("rotation");
+        _locTint = _shader.Find("tint");
+        // panorama and faces[0..5] read units 5 and 5..10 from the device's table (TextureUnits).
     }
 
     public void Unload()
     {
-        if (_ok) Raylib.UnloadShader(_shader);
+        _shader?.Release();
         _ok = false;
-        _shader = default;
+        _shader = null;
         _clamped.Clear();
-    }
-
-    private int Location(string name) => Raylib.GetShaderLocation(_shader, name);
-
-    private void SetInt(int location, int value)
-    {
-        if (location >= 0) Raylib.SetShaderValue(_shader, location, &value, ShaderUniformDataType.Int);
-    }
-
-    private void SetFloat(int location, float value)
-    {
-        if (location >= 0) Raylib.SetShaderValue(_shader, location, &value, ShaderUniformDataType.Float);
-    }
-
-    private void SetVec3(int location, Vector3 value)
-    {
-        if (location >= 0) Raylib.SetShaderValue(_shader, location, &value, ShaderUniformDataType.Vec3);
     }
 
     /// <summary>
@@ -109,18 +90,21 @@ internal sealed unsafe class SkyRenderer(Textures textures)
         var exposure = float.IsFinite(sky.Exposure) && sky.Exposure > 0 ? sky.Exposure : 1f;
 
         Rlgl.DrawRenderBatchActive(); // whatever was batched before lands first
-        Raylib.SetShaderValueMatrix(_shader, _locInvViewProj, Matrix4x4.Transpose(inverse));
-        SetInt(_locMode, (int)mode);
-        SetVec3(_locZenith, LitShader.ToVector(sky.Zenith, 1f));
-        SetVec3(_locHorizon, LitShader.ToVector(sky.Horizon, 1f));
-        SetVec3(_locGround, LitShader.ToVector(sky.Ground, 1f));
-        SetFloat(_locCurve, Math.Clamp(float.IsFinite(sky.HorizonCurve) ? sky.HorizonCurve : 0.5f, 0.1f, 4f));
-        SetVec3(_locSunDir, sunDir);
-        SetVec3(_locSunColor, sunRgb);
-        SetFloat(_locSunCos, sky.SunDisk ? SkyMath.SunCos(sky.SunSize) : 2f);
-        SetFloat(_locSunGlow, Math.Clamp(sky.SunGlow, 0f, 4f));
-        SetFloat(_locRotation, sky.Rotation * (MathF.PI / 180f));
-        SetVec3(_locTint, LitShader.ToVector(sky.Tint, exposure));
+        var program = _shader!;
+        var w = program.Begin();
+        w.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
+        w.Set(_locMode, (int)mode);
+        w.Set(_locZenith, LitShader.ToVector(sky.Zenith, 1f));
+        w.Set(_locHorizon, LitShader.ToVector(sky.Horizon, 1f));
+        w.Set(_locGround, LitShader.ToVector(sky.Ground, 1f));
+        w.Set(_locCurve, Math.Clamp(float.IsFinite(sky.HorizonCurve) ? sky.HorizonCurve : 0.5f, 0.1f, 4f));
+        w.Set(_locSunDir, sunDir);
+        w.Set(_locSunColor, sunRgb);
+        w.Set(_locSunCos, sky.SunDisk ? SkyMath.SunCos(sky.SunSize) : 2f);
+        w.Set(_locSunGlow, Math.Clamp(sky.SunGlow, 0f, 4f));
+        w.Set(_locRotation, sky.Rotation * (MathF.PI / 180f));
+        w.Set(_locTint, LitShader.ToVector(sky.Tint, exposure));
+        program.Push(w);
 
         if (mode == SkyMode.Panorama) Bind(FirstUnit, Clamped(panorama.Id, sky.Panorama.Id));
         else if (mode == SkyMode.Cubemap)
@@ -137,7 +121,7 @@ internal sealed unsafe class SkyRenderer(Textures textures)
         Rlgl.DisableDepthTest();
         Rlgl.DisableDepthMask();
         Rlgl.DisableBackfaceCulling();
-        Raylib.BeginShaderMode(_shader);
+        Raylib.BeginShaderMode(program.Native);
         Rlgl.Begin(DrawMode.Quads);
         Rlgl.Color4ub(255, 255, 255, 255);
         Rlgl.Vertex3f(-1f, -1f, 0f);

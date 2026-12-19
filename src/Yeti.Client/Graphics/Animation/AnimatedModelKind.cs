@@ -160,17 +160,17 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         {
             var material = ModelRendererKind.MeshMaterial(model, m);
             var skinned = ModelRendererKind.Skinned(asset.Bones, first.BoneOffset, m);
-            int instancingLocation;
+            GpuProgram instancingProgram;
             bool canInstance;
             Raylib_cs.Material drawMaterial;
             var saved = default(ModelRendererKind.SavedMaps);
-            var restore = false;
+            var restore = 0;
             Raylib_cs.Color original = default;
             if (depth)
             {
                 var program = ModelRendererKind.DepthProgramFor(_shader, material, first.Shader, skinned);
                 canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                instancingLocation = program.Instancing;
+                instancingProgram = program.Program;
                 drawMaterial = _shader.Depth.Material(program, first.Uniforms);
                 if (!canInstance)
                 {
@@ -188,7 +188,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             {
                 var program = ModelRendererKind.LitProgramFor(_shader, material, first.Shader, skinned);
                 canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                instancingLocation = program.Instancing;
+                instancingProgram = program.Program;
                 program.SetSurface(0f, false, first.ReceiveShadows);
                 material.Shader = program.Shader;
                 if (!first.Uniforms.IsEmpty)
@@ -210,7 +210,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                     }
                     map.Color = original;
                     stats.MeshDraws += batch.Length;
-                    if (restore)
+                    if (restore != 0)
                         for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
                     continue;
                 }
@@ -225,11 +225,11 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                     _instances[k].Color = depth ? uint.MaxValue : InstanceData.Pack(q.Tint);
                     _instances[k].BoneOffset = q.BoneOffset;
                 }
-                _shader.Instancer.Draw(model.Meshes[m], drawMaterial, instancingLocation, _instances.AsSpan(0, n));
+                _shader.Instancer.Draw(model.Meshes[m], drawMaterial, instancingProgram, _instances.AsSpan(0, n));
                 stats.InstancedDraws++;
                 stats.Instances += n;
             }
-            if (restore)
+            if (restore != 0)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
         }
     }

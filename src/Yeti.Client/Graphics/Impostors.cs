@@ -4,7 +4,6 @@ using Raylib_cs;
 using GlLimits = Yeti.Backend.Raylib.GlLimits;
 using RlMaterial = Raylib_cs.Material;
 using RlMesh = Raylib_cs.Mesh;
-using RlShader = Raylib_cs.Shader;
 
 namespace Yeti.Graphics;
 
@@ -197,8 +196,8 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
     private long _frame = -1;
     private int _bakesThisFrame;
     private int _state; // 0 not loaded, 1 ready, -1 failed
-    private RlShader _lit, _depth, _bake;
-    private int _depthInstancing, _depthCutoff, _depthCenter, _depthRadius, _depthViews, _depthGrid;
+    private GpuProgram? _lit, _depth, _bake;
+    private int _depthCutoff, _depthCenter, _depthRadius, _depthViews, _depthGrid;
     private int _litCenter, _litRadius, _litViews, _litGrid;
     private int _bakeCutoff, _bakeNormals;
     private RlMesh _quad;
@@ -231,29 +230,31 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         _state = -1;
         var defines = lighting.FreezeDefines();
         var vert = LitShader.ReadResource("impostor.vert");
-        _lit = Raylib.LoadShaderFromMemory(LitShader.Preprocess(vert, defines), LitShader.Preprocess(LitShader.ReadResource("impostor.frag"), defines));
-        _depth = Raylib.LoadShaderFromMemory(LitShader.Preprocess(vert, defines + "#define SHADOW_PASS 1\n"), LitShader.ReadResource("impostor_depth.frag"));
-        _bake = Raylib.LoadShaderFromMemory(LitShader.ReadResource("impostor_bake.vert"), LitShader.ReadResource("impostor_bake.frag"));
-        var fallback = Rlgl.GetShaderIdDefault();
-        if (_lit.Id == 0 || _lit.Id == fallback || _depth.Id == 0 || _depth.Id == fallback || _bake.Id == 0 || _bake.Id == fallback)
+        _lit = GpuProgram.Compile(vert, LitShader.ReadResource("impostor.frag"), defines, "impostor", out var litLog);
+        _depth = GpuProgram.Compile(LitShader.InjectDefines(vert, "#define SHADOW_PASS 1\n"), LitShader.ReadResource("impostor_depth.frag"), defines,
+            "impostor depth", out var depthLog);
+        _bake = GpuProgram.Compile(LitShader.ReadResource("impostor_bake.vert"), LitShader.ReadResource("impostor_bake.frag"), "", "impostor bake", out var bakeLog);
+        if (_lit == null || _depth == null || _bake == null)
         {
-            log.LogWarning("The impostor shaders failed to compile; impostor levels draw nothing.");
+            log.LogWarning("The impostor shaders failed to compile; impostor levels draw nothing. {Log}", litLog + depthLog + bakeLog);
+            _lit?.Release();
+            _depth?.Release();
+            _bake?.Release();
+            _lit = _depth = _bake = null;
             return;
         }
-        _litCenter = Raylib.GetShaderLocation(_lit, "impostorCenter");
-        _litRadius = Raylib.GetShaderLocation(_lit, "impostorRadius");
-        _litViews = Raylib.GetShaderLocation(_lit, "impostorViews");
-        _litGrid = Raylib.GetShaderLocation(_lit, "impostorGrid");
-        _depthInstancing = Raylib.GetShaderLocation(_depth, "instancing");
-        _depthCutoff = Raylib.GetShaderLocation(_depth, "alphaCutoff");
-        _depthCenter = Raylib.GetShaderLocation(_depth, "impostorCenter");
-        _depthRadius = Raylib.GetShaderLocation(_depth, "impostorRadius");
-        _depthViews = Raylib.GetShaderLocation(_depth, "impostorViews");
-        _depthGrid = Raylib.GetShaderLocation(_depth, "impostorGrid");
-        _bakeCutoff = Raylib.GetShaderLocation(_bake, "alphaCutoff");
-        _bakeNormals = Raylib.GetShaderLocation(_bake, "bakeNormals");
-        var texture1 = Raylib.GetShaderLocation(_lit, "texture1");
-        if (texture1 >= 0) _lit.Locs[(int)ShaderLocationIndex.MapMetalness] = texture1; // raylib binds map 1 there
+        _litCenter = _lit.Find("impostorCenter");
+        _litRadius = _lit.Find("impostorRadius");
+        _litViews = _lit.Find("impostorViews");
+        _litGrid = _lit.Find("impostorGrid");
+        _depthCutoff = _depth.Find("alphaCutoff");
+        _depthCenter = _depth.Find("impostorCenter");
+        _depthRadius = _depth.Find("impostorRadius");
+        _depthViews = _depth.Find("impostorViews");
+        _depthGrid = _depth.Find("impostorGrid");
+        _bakeCutoff = _bake.Find("alphaCutoff");
+        _bakeNormals = _bake.Find("bakeNormals");
+        // texture1 (the normal atlas) is raylib's map 1, as the raylib view's location table already says.
         _quad = Meshes.Generated(Raylib.GenMeshPlane(2f, 2f, 1, 1));
         _material = Raylib.LoadMaterialDefault();
         _bakeMaterial = Raylib.LoadMaterialDefault();
@@ -397,8 +398,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             Rlgl.ClearScreenBuffers();
             Rlgl.EnableDepthTest();
             Rlgl.DisableBackfaceCulling();
-            var normals = pass;
-            Raylib.SetShaderValue(_bake, _bakeNormals, &normals, ShaderUniformDataType.Int);
+            _bake!.Set(_bakeNormals, pass);
             var projection = ImpostorMath.BakeProjection(bounds.Radius);
             for (var v = 0; v < views; v++)
             {
@@ -433,18 +433,16 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         {
             if (!asset.InLod(i, 0)) continue;
             var material = ModelRendererKind.MeshMaterial(native, i);
-            var cutoff = asset.Cutoff(ModelRendererKind.MaterialIndex(native, i));
-            Raylib.SetShaderValue(_bake, _bakeCutoff, &cutoff, ShaderUniformDataType.Float);
-            material.Shader = _bake;
+            _bake!.Set(_bakeCutoff, asset.Cutoff(ModelRendererKind.MaterialIndex(native, i)));
+            material.Shader = _bake.Native;
             Raylib.DrawMesh(native.Meshes[i], material, transform);
         }
     }
 
     private void BakeMesh(in Raylib_cs.Mesh mesh, in ImpostorSource source)
     {
-        var cutoff = source.Cutoff;
-        Raylib.SetShaderValue(_bake, _bakeCutoff, &cutoff, ShaderUniformDataType.Float);
-        _bakeMaterial.Shader = _bake;
+        _bake!.Set(_bakeCutoff, source.Cutoff);
+        _bakeMaterial.Shader = _bake.Native;
         var texture = source.Texture != 0 ? textures.Resolve(source.Texture) : default;
         _bakeMaterial.Maps[0].Texture = texture.Id != 0 ? texture : DefaultTexture();
         _bakeMaterial.Maps[0].Color = source.Albedo.ToRaylib() with { A = 255 };
@@ -465,27 +463,31 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         var radius = atlas.Radius;
         var views = atlas.Views;
         var cutoff = atlas.Cutoff;
-        int instancing;
+        GpuProgram program;
         if (depth)
         {
-            _material.Shader = _depth;
-            instancing = _depthInstancing;
-            Raylib.SetShaderValue(_depth, _depthCenter, &center, ShaderUniformDataType.Vec3);
-            Raylib.SetShaderValue(_depth, _depthRadius, &radius, ShaderUniformDataType.Float);
-            Raylib.SetShaderValue(_depth, _depthViews, &views, ShaderUniformDataType.Int);
-            Raylib.SetShaderValue(_depth, _depthGrid, &grid, ShaderUniformDataType.Vec4);
-            Raylib.SetShaderValue(_depth, _depthCutoff, &cutoff, ShaderUniformDataType.Float);
+            program = _depth!;
+            _material.Shader = program.Native;
+            var w = program.Begin();
+            w.Set(_depthCenter, center);
+            w.Set(_depthRadius, radius);
+            w.Set(_depthViews, views);
+            w.Set(_depthGrid, grid);
+            w.Set(_depthCutoff, cutoff);
+            program.Push(w);
         }
         else
         {
-            var program = lit.Use(_lit); // this camera's lights, shadows and fog
-            program.SetSurface(0f, false, receiveShadows, cutoff, fade: true);
-            _material.Shader = _lit;
-            instancing = program.Instancing;
-            Raylib.SetShaderValue(_lit, _litCenter, &center, ShaderUniformDataType.Vec3);
-            Raylib.SetShaderValue(_lit, _litRadius, &radius, ShaderUniformDataType.Float);
-            Raylib.SetShaderValue(_lit, _litViews, &views, ShaderUniformDataType.Int);
-            Raylib.SetShaderValue(_lit, _litGrid, &grid, ShaderUniformDataType.Vec4);
+            program = _lit!;
+            var litProgram = lit.Use(program); // this camera's lights, shadows and fog
+            litProgram.SetSurface(0f, false, receiveShadows, cutoff, fade: true);
+            _material.Shader = program.Native;
+            var w = program.Begin();
+            w.Set(_litCenter, center);
+            w.Set(_litRadius, radius);
+            w.Set(_litViews, views);
+            w.Set(_litGrid, grid);
+            program.Push(w);
         }
         _material.Maps[0].Texture = atlas.Albedo.Texture;
         _material.Maps[0].Color = Raylib_cs.Color.White;
@@ -495,7 +497,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         for (var start = 0; start < instances.Length; start += max)
         {
             var slice = instances.Slice(start, Math.Min(max, instances.Length - start));
-            lit.Instancer.Draw(_quad, _material, instancing, slice);
+            lit.Instancer.Draw(_quad, _material, program, slice);
             lit.Stats.InstancedDraws++;
             lit.Stats.Instances += slice.Length;
         }
@@ -530,9 +532,10 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         Clear();
         if (_state > 0)
         {
-            Raylib.UnloadShader(_lit);
-            Raylib.UnloadShader(_depth);
-            Raylib.UnloadShader(_bake);
+            _lit?.Release();
+            _depth?.Release();
+            _bake?.Release();
+            _lit = _depth = _bake = null;
             GpuInterop.UnloadMesh(_quad);
             Raylib.MemFree(_material.Maps);
             Raylib.MemFree(_bakeMaterial.Maps);

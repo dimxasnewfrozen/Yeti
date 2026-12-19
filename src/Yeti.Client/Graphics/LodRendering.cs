@@ -93,7 +93,7 @@ internal static unsafe class LodDraw
             var program = lit.Depth.Resolve(material.Shader);
             var m = lit.Depth.Material(program, material.Uniforms);
             if (material.AlphaCutoff > 0) m = lit.Depth.CutoutMaterial(ref program, material.AlphaCutoff, texture, material.Albedo.A);
-            Instanced(lit, native, m, program.Instancing, program.CanInstance, items);
+            Instanced(lit, native, m, program.Program, program.CanInstance, items);
         }
         else
         {
@@ -102,8 +102,8 @@ internal static unsafe class LodDraw
             // The instance alpha is the crossfade code, so a translucent material's alpha rides on the material colour.
             var m = lit.Material(program, new Raylib_cs.Color(255, 255, 255, (int)material.Albedo.A), texture);
             var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
-            Instanced(lit, native, m, program.Instancing, program.CanInstance, items);
-            if (bound) lit.ClearUniformTextures();
+            Instanced(lit, native, m, program.Program, program.CanInstance, items);
+            if (bound != 0) lit.ClearUniformTextures(bound);
         }
         if (material.TwoSided) Renderer3D.SetTwoSided(false);
     }
@@ -134,7 +134,7 @@ internal static unsafe class LodDraw
                     ref readonly var albedo = ref material.Maps[(int)MaterialMapIndex.Albedo];
                     m = lit.Depth.CutoutMaterial(ref program, meshCutoff, albedo.Texture, albedo.Color.A);
                 }
-                Instanced(lit, model.Meshes[i], m, program.Instancing, program.CanInstance, items);
+                Instanced(lit, model.Meshes[i], m, program.Program, program.CanInstance, items);
             }
             else
             {
@@ -145,21 +145,21 @@ internal static unsafe class LodDraw
                 var hasUniforms = !uniforms.IsEmpty;
                 if (hasUniforms)
                     for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
-                var bound = hasUniforms && lit.ApplyUniforms(program, uniforms, ref material);
+                var bound = hasUniforms ? lit.ApplyUniforms(program, uniforms, ref material) : 0;
                 // The tint's alpha (a translucent model): the instance alpha is the crossfade code, so it goes on the material.
                 ref var albedoMap = ref material.Maps[(int)MaterialMapIndex.Albedo];
                 var original = albedoMap.Color;
                 if (alpha != 255) albedoMap.Color = original with { A = (byte)(original.A * alpha / 255) };
-                Instanced(lit, model.Meshes[i], material, program.Instancing, program.CanInstance, items);
+                Instanced(lit, model.Meshes[i], material, program.Program, program.CanInstance, items);
                 albedoMap.Color = original;
-                if (bound)
+                if (bound != 0)
                     for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             }
             if (meshTwoSided) Renderer3D.SetTwoSided(false);
         }
     }
 
-    private static void Instanced(LitShader lit, in Raylib_cs.Mesh mesh, RlMaterial material, int instancing, bool canInstance, ReadOnlySpan<InstanceData> items)
+    private static void Instanced(LitShader lit, in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance, ReadOnlySpan<InstanceData> items)
     {
         if (canInstance)
         {
@@ -167,7 +167,7 @@ internal static unsafe class LodDraw
             for (var start = 0; start < items.Length; start += max)
             {
                 var slice = items.Slice(start, Math.Min(max, items.Length - start));
-                lit.Instancer.Draw(mesh, material, instancing, slice);
+                lit.Instancer.Draw(mesh, material, program, slice);
                 lit.Stats.InstancedDraws++;
                 lit.Stats.Instances += slice.Length;
             }

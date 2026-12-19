@@ -1,8 +1,8 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Backend;
 using RlMaterial = Raylib_cs.Material;
-using RlShader = Raylib_cs.Shader;
 
 namespace Yeti.Graphics;
 
@@ -60,7 +60,6 @@ public sealed unsafe class RenderPass
     private Frustum _frustum;
     private InstanceData[] _instances = new InstanceData[256];
     private bool _shadow, _active, _inShader;
-    private readonly Dictionary<(uint, string), int> _locations = [];
 
     internal RenderPass(Textures textures, Fonts fonts, Meshes meshes, Models models, Shaders shaders, Time time)
     {
@@ -264,12 +263,10 @@ public sealed unsafe class RenderPass
     {
         Check();
         if (_inShader) EndShader();
-        if (!_shaders.TryGetNative(shader.Id, out var native)) return;
-        Raylib.BeginShaderMode(native);
+        if (!_shaders.TryGetProgram(shader.Id, out var program)) return;
+        Raylib.BeginShaderMode(program.Native);
         _inShader = true;
-        var t = (float)_time.Elapsed;
-        var location = Location(native, "time");
-        if (location >= 0) Raylib.SetShaderValue(native, location, &t, ShaderUniformDataType.Float);
+        program.Set(program.Find("time", UniformType.Float), (float)_time.Elapsed);
     }
 
     /// <summary>Ends <see cref="BeginShader"/>: flushes and returns to the default shader.</summary>
@@ -281,68 +278,64 @@ public sealed unsafe class RenderPass
     }
 
     /// <summary>
-    /// Sets a <c>float</c> uniform on a loaded shader. Names the shader doesn't use are ignored. Like every
-    /// <c>SetUniform</c>, it first flushes the pending 2D batch, so draws made before it keep the old value.
+    /// Sets a <c>float</c> uniform on a loaded shader. Names the shader doesn't use are ignored (so are names declared
+    /// with another type). Like every <c>SetUniform</c>, it first flushes the pending 2D batch, so draws made before it
+    /// keep the old value.
     /// </summary>
-    public void SetUniform(Shader shader, string name, float value) => SetValue(shader, name, &value, ShaderUniformDataType.Float);
+    public void SetUniform(Shader shader, string name, float value)
+    {
+        if (Member(shader, name, UniformType.Float, out var program) is var m and >= 0) program.Set(m, value);
+    }
 
     /// <summary>Sets a <c>vec2</c> uniform.</summary>
-    public void SetUniform(Shader shader, string name, Vector2 value) => SetValue(shader, name, &value, ShaderUniformDataType.Vec2);
+    public void SetUniform(Shader shader, string name, Vector2 value)
+    {
+        if (Member(shader, name, UniformType.Vec2, out var program) is var m and >= 0) program.Set(m, value);
+    }
 
     /// <summary>Sets a <c>vec3</c> uniform.</summary>
-    public void SetUniform(Shader shader, string name, Vector3 value) => SetValue(shader, name, &value, ShaderUniformDataType.Vec3);
+    public void SetUniform(Shader shader, string name, Vector3 value)
+    {
+        if (Member(shader, name, UniformType.Vec3, out var program) is var m and >= 0) program.Set(m, value);
+    }
 
     /// <summary>Sets a <c>vec4</c> uniform.</summary>
-    public void SetUniform(Shader shader, string name, Vector4 value) => SetValue(shader, name, &value, ShaderUniformDataType.Vec4);
+    public void SetUniform(Shader shader, string name, Vector4 value)
+    {
+        if (Member(shader, name, UniformType.Vec4, out var program) is var m and >= 0) program.Set(m, value);
+    }
 
     /// <summary>Sets a <c>vec4</c> uniform to a color, channels 0..1.</summary>
     public void SetUniform(Shader shader, string name, Color value) =>
         SetUniform(shader, name, new Vector4(value.R, value.G, value.B, value.A) / 255f);
 
     /// <summary>Sets an <c>int</c> uniform.</summary>
-    public void SetUniform(Shader shader, string name, int value) => SetValue(shader, name, &value, ShaderUniformDataType.Int);
+    public void SetUniform(Shader shader, string name, int value)
+    {
+        if (Member(shader, name, UniformType.Int, out var program) is var m and >= 0) program.Set(m, value);
+    }
 
     /// <summary>Binds a texture to a <c>sampler2D</c> uniform for the 2D draws that follow (until the batch flushes).</summary>
     public void SetUniform(Shader shader, string name, Texture value)
     {
         Check();
-        if (!_shaders.TryGetNative(shader.Id, out var native)) return;
-        var location = Location(native, name);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (!_shaders.TryGetProgram(shader.Id, out var program) || program.FindTexture(name) < 0) return;
         var texture = _textures.Resolve(value.Id);
-        if (location < 0 || texture.Id == 0) return;
+        if (texture.Id == 0) return;
         Rlgl.DrawRenderBatchActive(); // draws already batched keep the texture they were made with
-        Raylib.SetShaderValueTexture(native, location, texture);
+        GpuInterop.BindBatchTexture(program, name, texture);
     }
 
-    private void SetValue(Shader shader, string name, void* value, ShaderUniformDataType type)
+    /// <summary>The member to set, after flushing the 2D batch; -1 (and no flush) when there is nothing to set.</summary>
+    private int Member(Shader shader, string name, UniformType type, out GpuProgram program)
     {
         Check();
-        if (!_shaders.TryGetNative(shader.Id, out var native)) return;
-        var location = Location(native, name);
-        if (location < 0) return;
-        Rlgl.DrawRenderBatchActive(); // draws already batched keep the value they were made with
-        Raylib.SetShaderValue(native, location, value, type);
-    }
-
-    private int Location(RlShader native, string name)
-    {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        if (!_locations.TryGetValue((native.Id, name), out var location))
-        {
-            location = Raylib.GetShaderLocation(native, name);
-            _locations[(native.Id, name)] = location;
-        }
-        return location;
-    }
-
-    /// <summary>Forgets cached uniform locations of a freed shader.</summary>
-    internal void Forget(uint id)
-    {
-        List<(uint, string)>? stale = null;
-        foreach (var key in _locations.Keys)
-            if (key.Item1 == id) (stale ??= []).Add(key);
-        if (stale != null)
-            foreach (var key in stale) _locations.Remove(key);
+        if (!_shaders.TryGetProgram(shader.Id, out program)) return -1;
+        var member = program.Find(name, type);
+        if (member >= 0) Rlgl.DrawRenderBatchActive(); // draws already batched keep the value they were made with
+        return member;
     }
 
     // ---- 3D ----
@@ -375,7 +368,7 @@ public sealed unsafe class RenderPass
             var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
             var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
             Raylib.DrawMesh(native, m, transform);
-            if (bound) lit.ClearUniformTextures();
+            if (bound != 0) lit.ClearUniformTextures(bound);
         }
         if (material.TwoSided) Renderer3D.SetTwoSided(false);
     }
@@ -411,15 +404,16 @@ public sealed unsafe class RenderPass
         var albedo = _shadow ? Color.White : material.Albedo;
 
         RlMaterial m;
-        int instancing;
-        bool canInstance, bound = false;
+        GpuProgram gpu;
+        bool canInstance;
+        var bound = 0;
         var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
         if (_shadow)
         {
             var depth = lit.Depth.Resolve(material.Shader);
             m = lit.Depth.Material(depth, material.Uniforms);
             if (material.AlphaCutoff > 0) m = lit.Depth.CutoutMaterial(ref depth, material.AlphaCutoff, texture, material.Albedo.A);
-            instancing = depth.Instancing;
+            gpu = depth.Program;
             canInstance = depth.CanInstance;
         }
         else
@@ -428,7 +422,7 @@ public sealed unsafe class RenderPass
             program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
             m = lit.Material(program, Raylib_cs.Color.White, texture);
             bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
-            instancing = program.Instancing;
+            gpu = program.Program;
             canInstance = program.CanInstance;
         }
 
@@ -441,7 +435,7 @@ public sealed unsafe class RenderPass
             if (n == 0) continue;
             if (canInstance)
             {
-                lit.Instancer.Draw(native, m, instancing, _instances.AsSpan(0, n));
+                lit.Instancer.Draw(native, m, gpu, _instances.AsSpan(0, n));
                 lit.Stats.InstancedDraws++;
                 lit.Stats.Instances += n;
                 continue;
@@ -456,7 +450,7 @@ public sealed unsafe class RenderPass
             lit.Stats.MeshDraws += n;
         }
         if (material.TwoSided) Renderer3D.SetTwoSided(false);
-        if (bound) lit.ClearUniformTextures();
+        if (bound != 0) lit.ClearUniformTextures(bound);
     }
 
     /// <summary>Draws a model at <paramref name="world"/>, tinted, as a <see cref="ModelRenderer"/> would (depth only in the shadow pass).</summary>

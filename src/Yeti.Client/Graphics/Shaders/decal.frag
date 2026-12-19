@@ -22,8 +22,8 @@ out vec4 finalColor;
 
 void main()
 {
-    float depth = texture(depthCopy, gl_FragCoord.xy * depthTexel).r;
-    vec2 ndc = (gl_FragCoord.xy - viewportPx.xy) / viewportPx.zw * 2.0 - 1.0;
+    float depth = texture(depthCopy, yetiFragCoord().xy * depthTexel).r;
+    vec2 ndc = (yetiFragCoord().xy - viewportPx.xy) / viewportPx.zw * 2.0 - 1.0;
     vec4 w = invViewProj * vec4(ndc, depth * 2.0 - 1.0, 1.0);
     vec3 world = w.xyz / w.w;
     // The surface normal from the depth's slope (before any discard, so the derivatives are defined), facing the camera.

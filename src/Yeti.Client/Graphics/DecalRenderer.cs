@@ -4,7 +4,6 @@ using Raylib_cs;
 using Yeti.Transforms;
 using RlMaterial = Raylib_cs.Material;
 using RlMesh = Raylib_cs.Mesh;
-using RlShader = Raylib_cs.Shader;
 using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
@@ -26,7 +25,7 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
 
     private const uint ReadFramebuffer = 0x8CA8, DrawFramebuffer = 0x8CA9, Framebuffer = 0x8D40, DepthBufferBit = 0x100;
 
-    private RlShader _shader;
+    private GpuProgram _shader = null!;
     private bool _ok;
     private RlMesh _cube;
     private RlMaterial _material;
@@ -50,27 +49,26 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         _plain = app.World.Query<RenderMatrix, Decal>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, Decal, DrawOrder>();
         var defines = lighting.FreezeDefines();
-        _shader = Raylib.LoadShaderFromMemory(LitShader.Preprocess(LitShader.ReadResource("decal.vert"), defines),
-            LitShader.Preprocess(LitShader.ReadResource("decal.frag"), defines));
-        _ok = _shader.Id != 0 && _shader.Id != Rlgl.GetShaderIdDefault();
-        if (!_ok)
+        var shader = GpuProgram.Compile(LitShader.ReadResource("decal.vert"), LitShader.ReadResource("decal.frag"), defines, "decal", out var glsl);
+        _ok = shader != null;
+        if (shader == null)
         {
-            log.LogWarning("The built-in decal shader failed to compile; decals are ignored.");
+            log.LogWarning("The built-in decal shader failed to compile; decals are ignored. {Log}", glsl);
             return;
         }
-        _locInverse = Raylib.GetShaderLocation(_shader, "decalInverse");
-        _locX = Raylib.GetShaderLocation(_shader, "decalX");
-        _locY = Raylib.GetShaderLocation(_shader, "decalY");
-        _locFade = Raylib.GetShaderLocation(_shader, "angleFade");
-        _locInvViewProj = Raylib.GetShaderLocation(_shader, "invViewProj");
-        _locViewport = Raylib.GetShaderLocation(_shader, "viewportPx");
-        _locHasNormal = Raylib.GetShaderLocation(_shader, "hasNormalMap");
-        _locTexel = Raylib.GetShaderLocation(_shader, "depthTexel");
-        SetInt(Raylib.GetShaderLocation(_shader, "normalMap"), 1);
-        SetInt(Raylib.GetShaderLocation(_shader, "depthCopy"), 2);
+        _shader = shader;
+        _locInverse = shader.Find("decalInverse");
+        _locX = shader.Find("decalX");
+        _locY = shader.Find("decalY");
+        _locFade = shader.Find("angleFade");
+        _locInvViewProj = shader.Find("invViewProj");
+        _locViewport = shader.Find("viewportPx");
+        _locHasNormal = shader.Find("hasNormalMap");
+        _locTexel = shader.Find("depthTexel");
+        // normalMap and depthCopy read units 1 and 2 from the device's table (TextureUnits): raylib's maps 1 and 2.
         _cube = Meshes.Generated(Raylib.GenMeshCube(1f, 1f, 1f));
         _material = Raylib.LoadMaterialDefault();
-        _material.Shader = _shader;
+        _material.Shader = shader.Native;
     }
 
     public void Unload()
@@ -79,14 +77,9 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         if (!_ok) return;
         GpuInterop.UnloadMesh(_cube);
         Raylib.MemFree(_material.Maps);
-        Raylib.UnloadShader(_shader);
+        _shader.Release();
         _material = default;
         _ok = false;
-    }
-
-    private void SetInt(int location, int value)
-    {
-        if (location >= 0) Raylib.SetShaderValue(_shader, location, &value, ShaderUniformDataType.Int);
     }
 
     /// <summary>Whether any decal exists (pooled or component), so window cameras need a depth texture this frame.</summary>
@@ -160,11 +153,11 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         var program = lit.Use(_shader); // the scene's lights, shadows and fog for this camera
         program.SetSurface(0f, false, true);
         Matrix4x4.Invert(viewProjection, out var inverse);
-        Raylib.SetShaderValueMatrix(_shader, _locInvViewProj, Matrix4x4.Transpose(inverse));
-        var viewport = surface.GlViewport(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
-        if (_locViewport >= 0) Raylib.SetShaderValue(_shader, _locViewport, &viewport, ShaderUniformDataType.Vec4);
-        var texel = new Vector2(1f / _copyWidth, 1f / _copyHeight); // the copy may be larger than this surface
-        if (_locTexel >= 0) Raylib.SetShaderValue(_shader, _locTexel, &texel, ShaderUniformDataType.Vec2);
+        var perView = _shader.Begin();
+        perView.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
+        perView.Set(_locViewport, surface.GlViewport(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
+        perView.Set(_locTexel, new Vector2(1f / _copyWidth, 1f / _copyHeight)); // the copy may be larger than this surface
+        _shader.Push(perView);
 
         Rlgl.DisableDepthTest();
         Rlgl.DisableDepthMask();
@@ -176,16 +169,15 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         {
             ref readonly var d = ref _visible[i];
             Matrix4x4.Invert(d.World, out var local);
-            Raylib.SetShaderValueMatrix(_shader, _locInverse, Matrix4x4.Transpose(local));
-            var axisX = Normalized(new Vector3(d.World.M11, d.World.M12, d.World.M13));
-            var axisY = Normalized(new Vector3(d.World.M21, d.World.M22, d.World.M23));
-            var fade = d.AngleFade;
-            if (_locX >= 0) Raylib.SetShaderValue(_shader, _locX, &axisX, ShaderUniformDataType.Vec3);
-            if (_locY >= 0) Raylib.SetShaderValue(_shader, _locY, &axisY, ShaderUniformDataType.Vec3);
-            if (_locFade >= 0) Raylib.SetShaderValue(_shader, _locFade, &fade, ShaderUniformDataType.Vec2);
             var albedo = _textures.Native(d.Texture.Id);
             var normal = d.NormalMap.IsValid ? _textures.Native(d.NormalMap.Id) : default;
-            SetInt(_locHasNormal, normal.Id != 0 ? 1 : 0);
+            var each = _shader.Begin();
+            each.Set(_locInverse, Matrix4x4.Transpose(local));
+            each.Set(_locX, Normalized(new Vector3(d.World.M11, d.World.M12, d.World.M13)));
+            each.Set(_locY, Normalized(new Vector3(d.World.M21, d.World.M22, d.World.M23)));
+            each.Set(_locFade, d.AngleFade);
+            each.Set(_locHasNormal, normal.Id != 0 ? 1 : 0);
+            _shader.Push(each);
             _material.Maps[0].Texture = albedo.Id != 0 ? albedo : white;
             _material.Maps[0].Color = d.Tint.ToRaylib();
             _material.Maps[1].Texture = normal;

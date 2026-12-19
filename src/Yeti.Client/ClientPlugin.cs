@@ -71,12 +71,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var post = new PostProcessor(shaders, textures, app.Time);
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
-        shaders.Unloaded = id =>
-        {
-            lit.Forget(id);
-            pass.Forget(id);
-            post.Forget(id);
-        };
+        shaders.Unloaded = program => lit.Forget(program);
         app.Runner = new ClientRunner(config, win, draw, platform);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);

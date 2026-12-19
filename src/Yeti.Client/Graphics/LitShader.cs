@@ -1,33 +1,30 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Backend;
 using RlColor = Raylib_cs.Color;
 using RlMaterial = Raylib_cs.Material;
-using RlShader = Raylib_cs.Shader;
 using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The uniform locations of one lit-compatible shader program (the built-in lit shader, a custom surface shader, or a
-/// model's own), plus which camera pass its per-view uniforms were last uploaded for.
+/// The uniform members of one lit-compatible shader program (the built-in lit shader, a custom surface shader, or one
+/// of the engine's lit effects), plus which camera pass its per-view uniforms were last uploaded for.
 /// </summary>
-internal sealed unsafe class LitProgram
+internal sealed class LitProgram
 {
-    public readonly RlShader Shader;
+    public readonly GpuProgram Program;
     public int Stamp = -1;
     public float Emissive = float.NaN;
     public int Unlit = -1, Receive = -1;
     public readonly int ViewPos, Ambient, AmbientGround, Time, DirCount, DirDirection, DirColor, PointCount, PointPosition, PointColor,
         PointRange, SpotCount, SpotPosition, SpotDirection, SpotColor, SpotRange, SpotCone, LocEmissive, LocUnlit,
-        FogEnabled, FogColor, FogStart, FogEnd, FlipFacing, ShadowLight, ReceiveShadows, ShadowMap, LightVP, ShadowTexel,
+        FogEnabled, FogColor, FogStart, FogEnd, FlipFacing, ShadowLight, ReceiveShadows, LightVP, ShadowTexel,
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
-        ViewDir, ShadowCascades, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
-        LocalShadowMap, LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowParams,
+        ViewDir, ShadowCascades, CascadeVP, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
+        LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowVP, SpotShadowParams,
         PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade;
-
-    /// <summary>Locations of <c>cascadeVP[i]</c> and <c>spotShadowVP[i]</c> (matrix array elements are set one by one).</summary>
-    public readonly int[] CascadeVP, SpotShadowVP;
 
     /// <summary>Whether the program's vertex shader takes the instancing attributes (yeti_vertex.glsl).</summary>
     public readonly bool CanInstance;
@@ -37,110 +34,79 @@ internal sealed unsafe class LitProgram
 
     private int _boneOffset = int.MinValue;
 
-    private readonly Dictionary<string, int> _named = new(StringComparer.Ordinal);
-
-    public LitProgram(RlShader shader, int spotShadowSlots)
+    public LitProgram(GpuProgram program)
     {
-        Shader = shader;
-        ViewPos = Location("viewPos");
-        Ambient = Location("ambient");
-        AmbientGround = Location("ambientGround"); // M18: hemispheric ambient
-        Time = Location("time");
-        DirCount = Location("dirCount");
-        DirDirection = Location("dirDirection");
-        DirColor = Location("dirColor");
-        PointCount = Location("pointCount");
-        PointPosition = Location("pointPosition");
-        PointColor = Location("pointColor");
-        PointRange = Location("pointRange");
-        SpotCount = Location("spotCount");
-        SpotPosition = Location("spotPosition");
-        SpotDirection = Location("spotDirection");
-        SpotColor = Location("spotColor");
-        SpotRange = Location("spotRange");
-        SpotCone = Location("spotCone");
-        LocEmissive = Location("emissive");
-        LocUnlit = Location("unlit");
-        FogEnabled = Location("fogEnabled");
-        FogColor = Location("fogColor");
-        FogStart = Location("fogStart");
-        FogEnd = Location("fogEnd");
-        FlipFacing = Location("flipFacing");
-        ShadowLight = Location("shadowLight");
-        ReceiveShadows = Location("receiveShadows");
-        ShadowMap = Location("shadowMap");
-        LightVP = Location("lightVP");
-        ShadowTexel = Location("shadowTexel");
-        ShadowDepthBias = Location("shadowDepthBias");
-        ShadowNormalBias = Location("shadowNormalBias");
-        ShadowStrength = Location("shadowStrength");
-        ShadowDistance = Location("shadowDistance");
-        ShadowKernel = Location("shadowKernel");
-        ViewDir = Location("viewDir");
-        ShadowCascades = Location("shadowCascades");
-        CascadeSplits = Location("cascadeSplits");
-        CascadeRect = Location("cascadeRect");
-        CascadeBias = Location("cascadeBias");
-        ShadowAtlasTexel = Location("shadowAtlasTexel");
-        ShadowBlend = Location("shadowBlend");
-        ShadowDebug = Location("shadowDebug");
-        LocalShadowMap = Location("localShadowMap");
-        LocalShadowGrid = Location("localShadowGrid");
-        LocalShadowTexel = Location("localShadowTexel");
-        LocalShadowBias = Location("localShadowBias");
-        SpotShadowCount = Location("spotShadowCount");
-        SpotShadowParams = Location("spotShadowParams");
-        PointShadowCount = Location("pointShadowCount");
-        PointShadowParams = Location("pointShadowParams");
-        PointShadowScale = Location("pointShadowScale");
-        Instancing = Location("instancing");
-        AlphaCutoff = Location("alphaCutoff");
-        LodFade = Location("lodFade");
-        OccluderFade = Location("occluderFade"); // M18 phase B: camera occluder dither (lit.frag)
-        CascadeVP = new int[ShadowSettings.MaxCascades];
-        for (var i = 0; i < CascadeVP.Length; i++) CascadeVP[i] = Location($"cascadeVP[{i}]");
-        SpotShadowVP = new int[Math.Max(1, spotShadowSlots)];
-        for (var i = 0; i < SpotShadowVP.Length; i++) SpotShadowVP[i] = Location($"spotShadowVP[{i}]");
-        CanInstance = InstancedDrawer.Supports(shader);
-        BoneOffset = Location("yetiBoneOffset");
-        CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(shader);
-        var bones = GpuSkinning.BoneSlot;
-        Set(Location("yetiBones"), &bones, ShaderUniformDataType.Int);
-        var slot = LitShader.ShadowSlot;
-        Set(ShadowMap, &slot, ShaderUniformDataType.Int);
-        var local = LitShader.LocalShadowSlot;
-        Set(LocalShadowMap, &local, ShaderUniformDataType.Int);
+        Program = program;
+        ViewPos = program.Find("viewPos", UniformType.Vec3);
+        Ambient = program.Find("ambient", UniformType.Vec3);
+        AmbientGround = program.Find("ambientGround", UniformType.Vec3); // M18: hemispheric ambient
+        Time = program.Find("time", UniformType.Float);
+        DirCount = program.Find("dirCount", UniformType.Int);
+        DirDirection = program.Find("dirDirection", UniformType.Vec3);
+        DirColor = program.Find("dirColor", UniformType.Vec3);
+        PointCount = program.Find("pointCount", UniformType.Int);
+        PointPosition = program.Find("pointPosition", UniformType.Vec3);
+        PointColor = program.Find("pointColor", UniformType.Vec3);
+        PointRange = program.Find("pointRange", UniformType.Float);
+        SpotCount = program.Find("spotCount", UniformType.Int);
+        SpotPosition = program.Find("spotPosition", UniformType.Vec3);
+        SpotDirection = program.Find("spotDirection", UniformType.Vec3);
+        SpotColor = program.Find("spotColor", UniformType.Vec3);
+        SpotRange = program.Find("spotRange", UniformType.Float);
+        SpotCone = program.Find("spotCone", UniformType.Vec2);
+        LocEmissive = program.Find("emissive", UniformType.Float);
+        LocUnlit = program.Find("unlit", UniformType.Int);
+        FogEnabled = program.Find("fogEnabled", UniformType.Int);
+        FogColor = program.Find("fogColor", UniformType.Vec3);
+        FogStart = program.Find("fogStart", UniformType.Float);
+        FogEnd = program.Find("fogEnd", UniformType.Float);
+        FlipFacing = program.Find("flipFacing", UniformType.Int);
+        ShadowLight = program.Find("shadowLight", UniformType.Int);
+        ReceiveShadows = program.Find("receiveShadows", UniformType.Int);
+        LightVP = program.Find("lightVP", UniformType.Mat4);
+        ShadowTexel = program.Find("shadowTexel", UniformType.Float);
+        ShadowDepthBias = program.Find("shadowDepthBias", UniformType.Float);
+        ShadowNormalBias = program.Find("shadowNormalBias", UniformType.Float);
+        ShadowStrength = program.Find("shadowStrength", UniformType.Float);
+        ShadowDistance = program.Find("shadowDistance", UniformType.Float);
+        ShadowKernel = program.Find("shadowKernel", UniformType.Int);
+        ViewDir = program.Find("viewDir", UniformType.Vec3);
+        ShadowCascades = program.Find("shadowCascades", UniformType.Int);
+        CascadeVP = program.Find("cascadeVP", UniformType.Mat4);
+        CascadeSplits = program.Find("cascadeSplits", UniformType.Vec4);
+        CascadeRect = program.Find("cascadeRect", UniformType.Vec4);
+        CascadeBias = program.Find("cascadeBias", UniformType.Vec4);
+        ShadowAtlasTexel = program.Find("shadowAtlasTexel", UniformType.Vec2);
+        ShadowBlend = program.Find("shadowBlend", UniformType.Float);
+        ShadowDebug = program.Find("shadowDebug", UniformType.Int);
+        LocalShadowGrid = program.Find("localShadowGrid", UniformType.Vec4);
+        LocalShadowTexel = program.Find("localShadowTexel", UniformType.Vec2);
+        LocalShadowBias = program.Find("localShadowBias", UniformType.Vec4);
+        SpotShadowCount = program.Find("spotShadowCount", UniformType.Int);
+        SpotShadowVP = program.Find("spotShadowVP", UniformType.Mat4);
+        SpotShadowParams = program.Find("spotShadowParams", UniformType.Vec4);
+        PointShadowCount = program.Find("pointShadowCount", UniformType.Int);
+        PointShadowParams = program.Find("pointShadowParams", UniformType.Vec4);
+        PointShadowScale = program.Find("pointShadowScale", UniformType.Float);
+        Instancing = program.Find("instancing", UniformType.Int);
+        AlphaCutoff = program.Find("alphaCutoff", UniformType.Float);
+        LodFade = program.Find("lodFade", UniformType.Int);
+        OccluderFade = program.Find("occluderFade", UniformType.Float); // M18 phase B: camera occluder dither (lit.frag)
+        CanInstance = InstancedDrawer.Supports(program);
+        BoneOffset = program.Find("yetiBoneOffset", UniformType.Int);
+        CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(program);
+        // The samplers (yetiBones 13, shadowMap 14, localShadowMap 15) read their units from the device's table.
     }
 
-    private int Location(string name) => Raylib.GetShaderLocation(Shader, name);
-
-    /// <summary>A material uniform's location, looked up once per name.</summary>
-    public int Named(string name)
-    {
-        if (!_named.TryGetValue(name, out var location))
-        {
-            location = Location(name);
-            _named[name] = location;
-        }
-        return location;
-    }
-
-    public void Set(int location, void* value, ShaderUniformDataType type)
-    {
-        if (location >= 0) Raylib.SetShaderValue(Shader, location, value, type);
-    }
-
-    public void SetArray(int location, void* value, ShaderUniformDataType type, int count)
-    {
-        if (location >= 0 && count > 0) Raylib.SetShaderValueV(Shader, location, value, type, count);
-    }
+    /// <summary>The raylib view of the program (transitional: raylib materials and DrawMesh).</summary>
+    public Raylib_cs.Shader Shader => Program.Native;
 
     /// <summary>Sets a skinned variant's first bone in the bone texture (non-instanced draws), skipping unchanged values.</summary>
     public void SetBoneOffset(int offset)
     {
         if (offset == _boneOffset) return;
         _boneOffset = offset;
-        Set(BoneOffset, &offset, ShaderUniformDataType.Int);
+        Program.Set(BoneOffset, offset);
     }
 
     private float _cutoff;
@@ -157,7 +123,7 @@ internal sealed unsafe class LitProgram
         if (!(fade > 0)) fade = 0;
         if (fade == _occluder) return;
         _occluder = fade;
-        Set(OccluderFade, &fade, ShaderUniformDataType.Float);
+        Program.Set(OccluderFade, fade);
     }
 
     /// <summary>
@@ -167,40 +133,51 @@ internal sealed unsafe class LitProgram
     public void SetCutout(float cutoff, bool fade)
     {
         if (!(cutoff > 0)) cutoff = 0;
+        var w = Program.Begin();
+        var any = false;
         if (cutoff != _cutoff)
         {
             _cutoff = cutoff;
-            Set(AlphaCutoff, &cutoff, ShaderUniformDataType.Float);
+            w.Set(AlphaCutoff, cutoff);
+            any = AlphaCutoff >= 0;
         }
         var f = fade ? 1 : 0;
         if (f != _fade)
         {
             _fade = f;
-            Set(LodFade, &f, ShaderUniformDataType.Int);
+            w.Set(LodFade, f);
+            any |= LodFade >= 0;
         }
+        if (any) Program.Push(w);
     }
 
     /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
     public void SetSurface(float emissive, bool unlit, bool receiveShadows, float cutoff = 0f, bool fade = false)
     {
         SetCutout(cutoff, fade);
+        var w = Program.Begin();
+        var any = false;
         var r = receiveShadows ? 1 : 0;
         if (r != Receive)
         {
             Receive = r;
-            Set(ReceiveShadows, &r, ShaderUniformDataType.Int);
+            w.Set(ReceiveShadows, r);
+            any = ReceiveShadows >= 0;
         }
         if (emissive != Emissive)
         {
             Emissive = emissive;
-            Set(LocEmissive, &emissive, ShaderUniformDataType.Float);
+            w.Set(LocEmissive, emissive);
+            any |= LocEmissive >= 0;
         }
         var u = unlit ? 1 : 0;
         if (u != Unlit)
         {
             Unlit = u;
-            Set(LocUnlit, &u, ShaderUniformDataType.Int);
+            w.Set(LocUnlit, u);
+            any |= LocUnlit >= 0;
         }
+        if (any) Program.Push(w);
     }
 }
 
@@ -213,18 +190,22 @@ internal sealed unsafe class LitProgram
 internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textures textures, Time time, Instancing instancing, RenderStats stats)
 {
     /// <summary>The texture unit the directional shadow atlas is bound to: above raylib's material maps (0..11) and batch units (1..4).</summary>
-    public const int ShadowSlot = 14;
+    public const int ShadowSlot = TextureUnits.ShadowMap;
 
     /// <summary>The texture unit the spot/point shadow atlas is bound to.</summary>
-    public const int LocalShadowSlot = 15;
+    public const int LocalShadowSlot = TextureUnits.LocalShadowMap;
 
-    /// <summary>The first texture unit (material map index) used for <see cref="MaterialUniforms"/> textures.</summary>
-    private const int FirstUniformTextureMap = 1;
+    /// <summary>
+    /// The material maps (= texture units) a <see cref="MaterialUniforms"/> texture may use: 1..4 (the documented
+    /// contract). The device's unit table gives a program's own samplers the lowest free units, so a surface shader's
+    /// material samplers read units 1..4; a sampler outside that range isn't bound.
+    /// </summary>
+    internal const int FirstUniformTextureMap = TextureUnits.FirstMaterial, LastUniformTextureMap = TextureUnits.LastMaterial;
 
     /// <summary>The engine's GLSL includes (embedded next to the shaders).</summary>
     private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl"];
 
-    private readonly Dictionary<uint, LitProgram> _programs = [];
+    private readonly Dictionary<GpuProgram, LitProgram> _programs = [];
     private LitProgram? _builtIn, _builtInSkinned;
     private int _skinnedState; // 0 not compiled yet, 1 compiled, -1 failed
     private string _defines = "";
@@ -256,12 +237,12 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private Matrix4x4 _legacyVP;
     private Matrix4x4[] _spotShadowVP = [];
     private Vector4[] _spotShadowParams = [], _pointShadowParams = [];
-    private int _spotShadows, _pointShadows, _spotShadowSlots = 1;
+    private int _spotShadows, _pointShadows;
 
     public bool Loaded { get; private set; }
 
-    /// <summary>The built-in program's native shader (for code that needs a shader before any pass).</summary>
-    public RlShader BuiltIn => _builtIn?.Shader ?? default;
+    /// <summary>The built-in program (for code that needs a shader before any pass).</summary>
+    public GpuProgram? BuiltIn => _builtIn?.Program;
 
     /// <summary>The shadow passes' programs.</summary>
     public DepthShaders Depth { get; } = new(lighting, shaders, time);
@@ -278,16 +259,15 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         var defines = lighting.FreezeDefines();
         _defines = defines;
         _log = log;
-        _spotShadowSlots = Math.Max(1, lighting.MaxShadowedSpotLights);
         _spotShadowVP = new Matrix4x4[lighting.MaxShadowedSpotLights];
         _spotShadowParams = new Vector4[lighting.MaxShadowedSpotLights];
         _pointShadowParams = new Vector4[lighting.MaxShadowedPointLights];
-        var shader = Raylib.LoadShaderFromMemory(Preprocess(ReadResource("lit.vert"), defines), Preprocess(ReadResource("lit.frag"), defines));
-        if (shader.Id == 0 || shader.Id == Rlgl.GetShaderIdDefault())
-            log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit.");
-        _builtIn = new LitProgram(shader, _spotShadowSlots);
+        var program = GpuProgram.Compile(ReadResource("lit.vert"), ReadResource("lit.frag"), defines, "lit", out var glsl);
+        if (program == null)
+            log.LogWarning("The built-in 3D lighting shader failed to compile; 3D meshes draw unlit. {Log}", glsl);
+        _builtIn = new LitProgram(program ?? GpuProgram.Fallback("lit"));
         _material = Raylib.LoadMaterialDefault();
-        _material.Shader = shader;
+        _material.Shader = _builtIn.Shader;
         _white = new RlTexture
         {
             Id = Rlgl.GetTextureIdDefault(),
@@ -310,89 +290,31 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     }
 
     /// <summary>Inserts <paramref name="defines"/> after the <c>#version</c> line (or at the start if there is none).</summary>
-    internal static string InjectDefines(string source, string defines)
-    {
-        var v = source.IndexOf("#version", StringComparison.Ordinal);
-        if (v < 0) return defines + source;
-        var end = source.IndexOf('\n', v);
-        return end < 0 ? source + "\n" + defines : source[..(end + 1)] + defines + source[(end + 1)..];
-    }
+    internal static string InjectDefines(string source, string defines) => ShaderPreprocessor.InjectDefines(source, defines);
 
     /// <summary>
-    /// Prepares GLSL for compiling: <paramref name="defines"/> after the <c>#version</c> line, and each line
-    /// <c>#include "yeti_vertex.glsl"</c> / <c>"yeti_lighting.glsl"</c> replaced by that embedded file (other includes are
-    /// left for the GLSL compiler to reject).
+    /// <paramref name="defines"/> after the <c>#version</c> line and the engine's <c>#include</c>s expanded (with GL's
+    /// <c>yeti_platform.glsl</c>): the source as the device compiles it, minus the stage define, the vertex input
+    /// locations and the <c>main</c> wrapper (<see cref="ShaderPreprocessor.Prepare"/> adds those).
     /// </summary>
-    internal static string Preprocess(string source, string defines) => ExpandIncludes(InjectDefines(source, defines), ReadResource);
+    internal static string Preprocess(string source, string defines) =>
+        ShaderPreprocessor.ExpandIncludes(InjectDefines(source, defines),
+            name => name == ShaderPreprocessor.PlatformInclude ? ShaderPreprocessor.PlatformSource(GpuConventions.OpenGl) : GpuProgram.EngineInclude(name));
 
     /// <summary>
-    /// Replaces the engine's <c>#include "name"</c> lines with <paramref name="read"/>(name), the first of each only
-    /// (repeats become empty lines). Only real directive lines count: the trimmed line starts with <c>#include</c>, and
-    /// it is outside a <c>/* */</c> block comment. An include in a comment is left as written.
+    /// Replaces the engine's <c>#include "name"</c> lines (yeti_vertex.glsl, yeti_lighting.glsl) with
+    /// <paramref name="read"/>(name), the first of each only (repeats become empty lines); other includes are left as
+    /// written. Only real directive lines count (see <see cref="ShaderPreprocessor.ExpandIncludes"/>).
     /// </summary>
-    internal static string ExpandIncludes(string source, Func<string, string> read)
-    {
-        if (!source.Contains("#include", StringComparison.Ordinal)) return source;
-        var output = new System.Text.StringBuilder(source.Length);
-        Span<bool> done = stackalloc bool[Includes.Length];
-        var inBlock = false;
-        var pos = 0;
-        while (pos < source.Length)
-        {
-            var newline = source.IndexOf('\n', pos);
-            var end = newline < 0 ? source.Length : newline;
-            var line = source.AsSpan(pos, end - pos);
-            var directive = inBlock ? -1 : IncludeOn(line);
-            if (directive < 0) output.Append(line);
-            else if (!done[directive])
-            {
-                done[directive] = true;
-                output.Append(read(Includes[directive])).Append('\n');
-            }
-            inBlock = EndsInBlockComment(line, inBlock);
-            if (newline >= 0) output.Append('\n');
-            pos = end + 1;
-        }
-        return output.ToString();
-    }
-
-    /// <summary>Which of <see cref="Includes"/> the directive line <paramref name="line"/> includes, or -1.</summary>
-    private static int IncludeOn(ReadOnlySpan<char> line)
-    {
-        var t = line.Trim();
-        if (!t.StartsWith("#include", StringComparison.Ordinal)) return -1;
-        t = t["#include".Length..].TrimStart();
-        for (var i = 0; i < Includes.Length; i++)
-        {
-            var quoted = $"\"{Includes[i]}\"";
-            if (!t.StartsWith(quoted, StringComparison.Ordinal)) continue;
-            var rest = t[quoted.Length..].Trim();
-            if (rest.IsEmpty || rest.StartsWith("//", StringComparison.Ordinal)) return i;
-        }
-        return -1;
-    }
-
-    /// <summary>Whether a <c>/* */</c> comment is still open after <paramref name="line"/>, given whether one was open before it.</summary>
-    private static bool EndsInBlockComment(ReadOnlySpan<char> line, bool inBlock)
-    {
-        for (var i = 0; i < line.Length - 1; i++)
-        {
-            if (inBlock)
-            {
-                if (line[i] == '*' && line[i + 1] == '/') { inBlock = false; i++; }
-            }
-            else if (line[i] == '/' && line[i + 1] == '/') return false; // the rest is a line comment
-            else if (line[i] == '/' && line[i + 1] == '*') { inBlock = true; i++; }
-        }
-        return inBlock;
-    }
+    internal static string ExpandIncludes(string source, Func<string, string> read) =>
+        ShaderPreprocessor.ExpandIncludes(source, name => Array.IndexOf(Includes, name) >= 0 ? read(name) : null);
 
     /// <summary>The program for a surface: its own shader if loaded, else <see cref="Lighting.Shader"/> if loaded, else the built-in.</summary>
     public LitProgram Resolve(Shader shader)
     {
-        if (shader.IsValid && shaders.TryGetNative(shader.Id, out var own)) return Use(own);
-        if (lighting.Shader.IsValid && shaders.TryGetNative(lighting.Shader.Id, out var swapped)) return Use(swapped);
-        return Use(_builtIn!.Shader);
+        if (shader.IsValid && shaders.TryGetProgram(shader.Id, out var own)) return Use(own);
+        if (lighting.Shader.IsValid && shaders.TryGetProgram(lighting.Shader.Id, out var swapped)) return Use(swapped);
+        return Fresh(_builtIn!);
     }
 
     /// <summary>The <c>#define</c> that selects a shader's skinned variant (see yeti_vertex.glsl).</summary>
@@ -403,16 +325,16 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     {
         if (_skinnedState == 0 && Loaded)
         {
-            var shader = Raylib.LoadShaderFromMemory(Preprocess(ReadResource("lit.vert"), _defines + SkinningDefine), Preprocess(ReadResource("lit.frag"), _defines));
-            if (shader.Id == 0 || shader.Id == Rlgl.GetShaderIdDefault())
+            var program = GpuProgram.Compile(InjectDefines(ReadResource("lit.vert"), SkinningDefine), ReadResource("lit.frag"), _defines, "lit (skinned)", out var glsl);
+            if (program == null)
             {
                 _skinnedState = -1;
-                _log?.LogWarning("The built-in skinned lit shader failed to compile; animated models skin on the CPU.");
+                _log?.LogWarning("The built-in skinned lit shader failed to compile; animated models skin on the CPU. {Log}", glsl);
             }
             else
             {
                 _skinnedState = 1;
-                _builtInSkinned = new LitProgram(shader, _spotShadowSlots);
+                _builtInSkinned = new LitProgram(program);
             }
         }
         return _builtInSkinned;
@@ -424,17 +346,17 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// </summary>
     public bool CanSkin(Shader custom)
     {
-        if (custom.IsValid && shaders.TryGetNative(custom.Id, out _)) return shaders.TryGetSkinned(custom.Id, out _);
-        if (lighting.Shader.IsValid && shaders.TryGetNative(lighting.Shader.Id, out _)) return shaders.TryGetSkinned(lighting.Shader.Id, out _);
+        if (custom.IsValid && shaders.TryGetProgram(custom.Id, out _)) return shaders.TryGetSkinned(custom.Id, out _);
+        if (lighting.Shader.IsValid && shaders.TryGetProgram(lighting.Shader.Id, out _)) return shaders.TryGetSkinned(lighting.Shader.Id, out _);
         return BuiltInSkinned() != null && Depth.BuiltInSkinned() != null;
     }
 
     /// <summary>The skinned variant of the program <see cref="Resolve"/> picks for <paramref name="custom"/>; null if it has none.</summary>
     public LitProgram? ResolveSkinned(Shader custom)
     {
-        if (custom.IsValid && shaders.TryGetNative(custom.Id, out _))
+        if (custom.IsValid && shaders.TryGetProgram(custom.Id, out _))
             return shaders.TryGetSkinned(custom.Id, out var own) ? Use(own) : null;
-        if (lighting.Shader.IsValid && shaders.TryGetNative(lighting.Shader.Id, out _))
+        if (lighting.Shader.IsValid && shaders.TryGetProgram(lighting.Shader.Id, out _))
             return shaders.TryGetSkinned(lighting.Shader.Id, out var swapped) ? Use(swapped) : null;
         return BuiltInSkinned() is { } builtIn ? Fresh(builtIn) : null;
     }
@@ -442,7 +364,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// <summary>The program for <paramref name="shader"/> if it is valid and loaded.</summary>
     public bool TryUse(Shader shader, out LitProgram program)
     {
-        if (shader.IsValid && shaders.TryGetNative(shader.Id, out var native))
+        if (shader.IsValid && shaders.TryGetProgram(shader.Id, out var native))
         {
             program = Use(native);
             return true;
@@ -451,15 +373,15 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         return false;
     }
 
-    /// <summary>The program for any native shader, with this pass's view uniforms uploaded.</summary>
-    public LitProgram Use(RlShader native)
+    /// <summary>The lit program for any compiled program, with this pass's view uniforms uploaded.</summary>
+    public LitProgram Use(GpuProgram native)
     {
-        if (_builtIn != null && native.Id == _builtIn.Shader.Id) return Fresh(_builtIn);
-        if (_builtInSkinned != null && native.Id == _builtInSkinned.Shader.Id) return Fresh(_builtInSkinned);
-        if (!_programs.TryGetValue(native.Id, out var program) || program.Shader.Locs != native.Locs)
+        if (_builtIn != null && native == _builtIn.Program) return Fresh(_builtIn);
+        if (_builtInSkinned != null && native == _builtInSkinned.Program) return Fresh(_builtInSkinned);
+        if (!_programs.TryGetValue(native, out var program))
         {
-            program = new LitProgram(native, _spotShadowSlots); // first use, or a hot reload recompiled the shader under a reused GL id
-            _programs[native.Id] = program;
+            program = new LitProgram(native); // first use (a hot reload compiles a new program)
+            _programs[native] = program;
         }
         return Fresh(program);
     }
@@ -470,11 +392,11 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         return program;
     }
 
-    /// <summary>Forgets a shader's cached locations (it was unloaded).</summary>
-    public void Forget(uint id)
+    /// <summary>Forgets what was cached for a program (it is being freed).</summary>
+    public void Forget(GpuProgram program)
     {
-        _programs.Remove(id);
-        Depth.Forget(id);
+        _programs.Remove(program);
+        Depth.Forget(program);
     }
 
     /// <summary>The shared material, set up for one mesh draw with <paramref name="program"/>.</summary>
@@ -489,51 +411,49 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
 
     /// <summary>
     /// Uploads a material's named uniforms to <paramref name="program"/> and puts its textures in
-    /// <paramref name="material"/>'s maps 1..4 (raylib binds them to those units). Call <see cref="ClearUniformTextures()"/>
-    /// after the draw when this returned true.
+    /// <paramref name="material"/>'s maps at the units their samplers read (<see cref="TextureUnits"/>: the
+    /// program's table puts material samplers on units 1..4; raylib binds map i to unit i). Returns the maps it filled
+    /// (bit i for map i), to empty with <see cref="ClearUniformTextures(ref RlMaterial, int)"/> after the draw; 0 when
+    /// none.
     /// </summary>
-    public bool ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref RlMaterial material)
+    public int ApplyUniforms(LitProgram program, in MaterialUniforms uniforms, ref RlMaterial material)
     {
-        if (uniforms.IsEmpty) return false;
-        var bound = false;
+        if (uniforms.IsEmpty) return 0;
+        var gpu = program.Program;
+        var w = gpu.Begin();
+        var values = false;
+        var bound = 0;
         for (var i = 0; i < MaterialUniforms.Capacity; i++)
         {
             var u = uniforms[i];
             if (string.IsNullOrEmpty(u.Name) || u.Kind == MaterialUniformKind.None) continue;
-            var location = program.Named(u.Name);
-            if (location < 0) continue;
-            var value = u.Value;
-            switch (u.Kind)
+            if (u.Kind == MaterialUniformKind.Texture)
             {
-                case MaterialUniformKind.Float: program.Set(location, &value, ShaderUniformDataType.Float); break;
-                case MaterialUniformKind.Vec2: program.Set(location, &value, ShaderUniformDataType.Vec2); break;
-                case MaterialUniformKind.Vec3: program.Set(location, &value, ShaderUniformDataType.Vec3); break;
-                case MaterialUniformKind.Vec4: program.Set(location, &value, ShaderUniformDataType.Vec4); break;
-                case MaterialUniformKind.Int:
-                    var n = (int)value.X;
-                    program.Set(location, &n, ShaderUniformDataType.Int);
-                    break;
-                case MaterialUniformKind.Texture:
-                    var unit = FirstUniformTextureMap + i;
-                    var texture = textures.Resolve(u.Texture.Id);
-                    material.Maps[unit].Texture = texture.Id != 0 ? texture : _white;
-                    program.Set(location, &unit, ShaderUniformDataType.Int);
-                    bound = true;
-                    break;
+                var unit = gpu.FindTexture(u.Name);
+                if (unit < FirstUniformTextureMap || unit > LastUniformTextureMap) continue;
+                var texture = textures.Resolve(u.Texture.Id);
+                material.Maps[unit].Texture = texture.Id != 0 ? texture : _white;
+                bound |= 1 << unit;
+                continue;
             }
+            var member = gpu.Find(u.Name);
+            if (member < 0) continue;
+            GpuProgram.SetValue(ref w, gpu.Reflection, member, u.Kind, u.Value);
+            values = true;
         }
+        if (values) gpu.Push(w);
         return bound;
     }
 
-    /// <summary>Empties the maps <see cref="ApplyUniforms"/> filled, so later draws bind nothing there.</summary>
-    public void ClearUniformTextures(ref RlMaterial material)
+    /// <summary>Empties the maps <see cref="ApplyUniforms"/> filled (<paramref name="maps"/>), so later draws bind nothing there.</summary>
+    public static void ClearUniformTextures(ref RlMaterial material, int maps)
     {
-        for (var i = 0; i < MaterialUniforms.Capacity; i++)
-            material.Maps[FirstUniformTextureMap + i].Texture = default;
+        for (var unit = FirstUniformTextureMap; unit <= LastUniformTextureMap; unit++)
+            if ((maps & (1 << unit)) != 0) material.Maps[unit].Texture = default;
     }
 
     /// <summary>Clears the shared material's uniform texture maps (after a draw with <see cref="Material"/>).</summary>
-    public void ClearUniformTextures() => ClearUniformTextures(ref _material);
+    public void ClearUniformTextures(int maps) => ClearUniformTextures(ref _material, maps);
 
     /// <summary>
     /// Starts a camera pass: stores the camera, light, fog and shadow data that every program used in it receives.
@@ -603,100 +523,80 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private void Upload(LitProgram p)
     {
         p.Stamp = _stamp;
-        var viewPos = _viewPos;
-        var viewDir = _viewDir;
-        var ambient = _ambient;
-        var t = (float)time.Elapsed;
-        p.Set(p.ViewPos, &viewPos, ShaderUniformDataType.Vec3);
-        p.Set(p.ViewDir, &viewDir, ShaderUniformDataType.Vec3);
-        p.Set(p.Ambient, &ambient, ShaderUniformDataType.Vec3);
-        var ambientGround = _ambientGround;
-        p.Set(p.AmbientGround, &ambientGround, ShaderUniformDataType.Vec3);
-        p.Set(p.Time, &t, ShaderUniformDataType.Float);
+        var w = p.Program.Begin();
+        w.Set(p.ViewPos, _viewPos);
+        w.Set(p.ViewDir, _viewDir);
+        w.Set(p.Ambient, _ambient);
+        w.Set(p.AmbientGround, _ambientGround);
+        w.Set(p.Time, (float)time.Elapsed);
 
-        var dirCount = _dirCount;
-        p.Set(p.DirCount, &dirCount, ShaderUniformDataType.Int);
-        fixed (Vector3* d = _dirDirection) p.SetArray(p.DirDirection, d, ShaderUniformDataType.Vec3, dirCount);
-        fixed (Vector3* c = _dirColor) p.SetArray(p.DirColor, c, ShaderUniformDataType.Vec3, dirCount);
+        w.Set(p.DirCount, _dirCount);
+        w.SetArray(p.DirDirection, _dirDirection.AsSpan(0, Math.Min(_dirCount, _dirDirection.Length)));
+        w.SetArray(p.DirColor, _dirColor.AsSpan(0, Math.Min(_dirCount, _dirColor.Length)));
 
-        var pointCount = _pointCount;
-        p.Set(p.PointCount, &pointCount, ShaderUniformDataType.Int);
-        fixed (Vector3* pp = _pointPosition) p.SetArray(p.PointPosition, pp, ShaderUniformDataType.Vec3, pointCount);
-        fixed (Vector3* c = _pointColor) p.SetArray(p.PointColor, c, ShaderUniformDataType.Vec3, pointCount);
-        fixed (float* r = _pointRange) p.SetArray(p.PointRange, r, ShaderUniformDataType.Float, pointCount);
+        w.Set(p.PointCount, _pointCount);
+        w.SetArray(p.PointPosition, _pointPosition.AsSpan(0, Math.Min(_pointCount, _pointPosition.Length)));
+        w.SetArray(p.PointColor, _pointColor.AsSpan(0, Math.Min(_pointCount, _pointColor.Length)));
+        w.SetArray(p.PointRange, _pointRange.AsSpan(0, Math.Min(_pointCount, _pointRange.Length)));
 
-        var spotCount = _spotCount;
-        p.Set(p.SpotCount, &spotCount, ShaderUniformDataType.Int);
-        fixed (Vector3* sp = _spotPosition) p.SetArray(p.SpotPosition, sp, ShaderUniformDataType.Vec3, spotCount);
-        fixed (Vector3* sd = _spotDirection) p.SetArray(p.SpotDirection, sd, ShaderUniformDataType.Vec3, spotCount);
-        fixed (Vector3* c = _spotColor) p.SetArray(p.SpotColor, c, ShaderUniformDataType.Vec3, spotCount);
-        fixed (float* r = _spotRange) p.SetArray(p.SpotRange, r, ShaderUniformDataType.Float, spotCount);
-        fixed (Vector2* cone = _spotCone) p.SetArray(p.SpotCone, cone, ShaderUniformDataType.Vec2, spotCount);
+        w.Set(p.SpotCount, _spotCount);
+        w.SetArray(p.SpotPosition, _spotPosition.AsSpan(0, Math.Min(_spotCount, _spotPosition.Length)));
+        w.SetArray(p.SpotDirection, _spotDirection.AsSpan(0, Math.Min(_spotCount, _spotDirection.Length)));
+        w.SetArray(p.SpotColor, _spotColor.AsSpan(0, Math.Min(_spotCount, _spotColor.Length)));
+        w.SetArray(p.SpotRange, _spotRange.AsSpan(0, Math.Min(_spotCount, _spotRange.Length)));
+        w.SetArray(p.SpotCone, _spotCone.AsSpan(0, Math.Min(_spotCount, _spotCone.Length)));
 
-        var fogEnabled = _fog.HasValue ? 1 : 0;
-        p.Set(p.FogEnabled, &fogEnabled, ShaderUniformDataType.Int);
+        w.Set(p.FogEnabled, _fog.HasValue ? 1 : 0);
         if (_fog is { } f)
         {
-            var color = ToVector(f.Color, 1f);
-            var start = f.Start;
-            var end = f.End;
-            p.Set(p.FogColor, &color, ShaderUniformDataType.Vec3);
-            p.Set(p.FogStart, &start, ShaderUniformDataType.Float);
-            p.Set(p.FogEnd, &end, ShaderUniformDataType.Float);
+            w.Set(p.FogColor, ToVector(f.Color, 1f));
+            w.Set(p.FogStart, f.Start);
+            w.Set(p.FogEnd, f.End);
         }
 
-        var flip = _flip;
-        p.Set(p.FlipFacing, &flip, ShaderUniformDataType.Int);
-        UploadLocalShadows(p);
+        w.Set(p.FlipFacing, _flip);
+        UploadLocalShadows(p, ref w);
         var light = _shadowLight;
-        p.Set(p.ShadowLight, &light, ShaderUniformDataType.Int);
-        if (light < 0 || _shadowMap == null) return;
-        var map = _shadowMap;
-        var cascades = map.CascadeCount;
-        p.Set(p.ShadowCascades, &cascades, ShaderUniformDataType.Int);
-        for (var k = 0; k < cascades; k++)
-            if (p.CascadeVP[k] >= 0) Raylib.SetShaderValueMatrix(p.Shader, p.CascadeVP[k], _cascadeVP[k]);
-        fixed (Vector4* r = _cascadeRect) p.SetArray(p.CascadeRect, r, ShaderUniformDataType.Vec4, cascades);
-        fixed (Vector4* b = _cascadeBias) p.SetArray(p.CascadeBias, b, ShaderUniformDataType.Vec4, cascades);
-        var splits = map.Splits;
-        var atlasTexel = new Vector2(1f / map.Atlas.Width, 1f / map.Atlas.Height);
-        float blend = map.Blend, strength = map.Strength, distance = map.Distance;
-        int kernel = map.Kernel, debug = map.Debug ? 1 : 0;
-        p.Set(p.CascadeSplits, &splits, ShaderUniformDataType.Vec4);
-        p.Set(p.ShadowAtlasTexel, &atlasTexel, ShaderUniformDataType.Vec2);
-        p.Set(p.ShadowBlend, &blend, ShaderUniformDataType.Float);
-        p.Set(p.ShadowDebug, &debug, ShaderUniformDataType.Int);
-        p.Set(p.ShadowStrength, &strength, ShaderUniformDataType.Float);
-        p.Set(p.ShadowDistance, &distance, ShaderUniformDataType.Float);
-        p.Set(p.ShadowKernel, &kernel, ShaderUniformDataType.Int);
+        w.Set(p.ShadowLight, light);
+        if (light >= 0 && _shadowMap != null)
+        {
+            var map = _shadowMap;
+            var cascades = map.CascadeCount;
+            w.Set(p.ShadowCascades, cascades);
+            w.SetArray(p.CascadeVP, _cascadeVP.AsSpan(0, cascades));
+            w.SetArray(p.CascadeRect, _cascadeRect.AsSpan(0, cascades));
+            w.SetArray(p.CascadeBias, _cascadeBias.AsSpan(0, cascades));
+            w.Set(p.CascadeSplits, map.Splits);
+            w.Set(p.ShadowAtlasTexel, new Vector2(1f / map.Atlas.Width, 1f / map.Atlas.Height));
+            w.Set(p.ShadowBlend, map.Blend);
+            w.Set(p.ShadowDebug, map.Debug ? 1 : 0);
+            w.Set(p.ShadowStrength, map.Strength);
+            w.Set(p.ShadowDistance, map.Distance);
+            w.Set(p.ShadowKernel, map.Kernel);
 
-        // The pre-cascade single-map uniforms, for surface shaders written against them.
-        if (p.LightVP >= 0) Raylib.SetShaderValueMatrix(p.Shader, p.LightVP, _legacyVP);
-        float texel = 1f / Math.Max(map.Atlas.Width, map.Atlas.Height), depthBias = map.Cascades[0].DepthBias, normalBias = map.Cascades[0].NormalBias;
-        p.Set(p.ShadowTexel, &texel, ShaderUniformDataType.Float);
-        p.Set(p.ShadowDepthBias, &depthBias, ShaderUniformDataType.Float);
-        p.Set(p.ShadowNormalBias, &normalBias, ShaderUniformDataType.Float);
+            // The pre-cascade single-map uniforms, for surface shaders written against them.
+            w.Set(p.LightVP, _legacyVP);
+            w.Set(p.ShadowTexel, 1f / Math.Max(map.Atlas.Width, map.Atlas.Height));
+            w.Set(p.ShadowDepthBias, map.Cascades[0].DepthBias);
+            w.Set(p.ShadowNormalBias, map.Cascades[0].NormalBias);
+        }
+        p.Program.Push(w);
     }
 
-    private void UploadLocalShadows(LitProgram p)
+    private void UploadLocalShadows(LitProgram p, ref UniformWriter w)
     {
         int spots = _spotShadows, points = _pointShadows;
-        p.Set(p.SpotShadowCount, &spots, ShaderUniformDataType.Int);
-        p.Set(p.PointShadowCount, &points, ShaderUniformDataType.Int);
+        w.Set(p.SpotShadowCount, spots);
+        w.Set(p.PointShadowCount, points);
         if ((spots == 0 && points == 0) || _local == null) return;
         var local = _local;
-        var grid = new Vector4(local.Columns, local.Rows, 1f / local.Columns, 1f / local.Rows);
-        var texel = new Vector2(1f / local.Atlas.Width, 1f / local.Atlas.Height);
-        var bias = new Vector4(local.DepthBias, local.NormalBias, local.Strength, local.Kernel);
-        var scale = ShadowMath.PointScale(local.TileResolution);
-        p.Set(p.LocalShadowGrid, &grid, ShaderUniformDataType.Vec4);
-        p.Set(p.LocalShadowTexel, &texel, ShaderUniformDataType.Vec2);
-        p.Set(p.LocalShadowBias, &bias, ShaderUniformDataType.Vec4);
-        p.Set(p.PointShadowScale, &scale, ShaderUniformDataType.Float);
-        for (var i = 0; i < spots && i < p.SpotShadowVP.Length; i++)
-            if (p.SpotShadowVP[i] >= 0) Raylib.SetShaderValueMatrix(p.Shader, p.SpotShadowVP[i], _spotShadowVP[i]);
-        fixed (Vector4* s = _spotShadowParams) p.SetArray(p.SpotShadowParams, s, ShaderUniformDataType.Vec4, spots);
-        fixed (Vector4* q = _pointShadowParams) p.SetArray(p.PointShadowParams, q, ShaderUniformDataType.Vec4, points);
+        w.Set(p.LocalShadowGrid, new Vector4(local.Columns, local.Rows, 1f / local.Columns, 1f / local.Rows));
+        w.Set(p.LocalShadowTexel, new Vector2(1f / local.Atlas.Width, 1f / local.Atlas.Height));
+        w.Set(p.LocalShadowBias, new Vector4(local.DepthBias, local.NormalBias, local.Strength, local.Kernel));
+        w.Set(p.PointShadowScale, ShadowMath.PointScale(local.TileResolution));
+        w.SetArray(p.SpotShadowVP, _spotShadowVP.AsSpan(0, spots));
+        w.SetArray(p.SpotShadowParams, _spotShadowParams.AsSpan(0, spots));
+        w.SetArray(p.PointShadowParams, _pointShadowParams.AsSpan(0, points));
     }
 
     public static Vector3 ToVector(Color c, float intensity) => new Vector3(c.R, c.G, c.B) * (intensity / 255f);
@@ -707,10 +607,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         if (!Loaded) return;
         Raylib.MemFree(_material.Maps);
         _material = default;
-        var shader = _builtIn!.Shader;
-        if (shader.Id != 0 && shader.Id != Rlgl.GetShaderIdDefault()) Raylib.UnloadShader(shader);
+        _builtIn!.Program.Release();
         _builtIn = null;
-        if (_builtInSkinned != null) Raylib.UnloadShader(_builtInSkinned.Shader);
+        _builtInSkinned?.Program.Release();
         _builtInSkinned = null;
         _skinnedState = 0;
         _programs.Clear();

@@ -100,6 +100,37 @@ internal static unsafe class GpuInterop
         else device.UploadCopy(copy);
     }
 
+    // ---------------------------------------------------------------- uniforms
+
+    /// <summary>
+    /// Applies a program's uniforms (M19 S5). Until the renderers draw on the device (S6–S8), raylib draws next, so on
+    /// GL they are applied at once (<see cref="GlDevice.ApplyForRaylib"/>, what raylib's <c>SetShaderValue</c> did);
+    /// on other devices they are pushed on the open frame's command list. No device or no frame: nothing to do.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="current"/>: the caller made the program current itself (<c>Rlgl.EnableShader</c>) and draws
+    /// with raw rlgl next; the GL device then doesn't bind it again (what <c>rlSetUniform</c> did, as opposed to
+    /// <c>SetShaderValue</c>), so the GL call stream stays the one raylib issued.
+    /// </remarks>
+    public static void Push(UniformBlock block, bool current = false)
+    {
+        if (_device is GlDevice gl) gl.ApplyForRaylib(block, current);
+        else _device?.FrameCommands?.PushUniforms(block);
+    }
+
+    /// <summary>
+    /// Binds <paramref name="texture"/> to a screen shader's sampler for the 2D draws that follow, through raylib's
+    /// batch (<c>SetShaderValueTexture</c>: a free batch unit, the sampler pointed at it, until the batch flushes).
+    /// Transitional until <c>Batch2D</c> (S6); the GL device re-points the sampler at its logical unit before it next
+    /// draws with the program itself.
+    /// </summary>
+    public static void BindBatchTexture(GpuProgram program, string sampler, in RlTexture texture)
+    {
+        if (!program.Ok || texture.Id == 0 || Gl is not { } gl) return;
+        var location = program.GlLocation(gl, sampler);
+        if (location >= 0) Raylib.SetShaderValueTexture(program.Native, location, texture);
+    }
+
     // ---------------------------------------------------------------- textures
 
     /// <summary>The mip count raylib's <c>GenTextureMipmaps</c> gives a texture: 1 + floor(log2(max(width, height))).</summary>

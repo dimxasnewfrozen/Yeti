@@ -238,7 +238,8 @@ public struct MaterialUniform
 /// </summary>
 /// <remarks>
 /// Need more values? Pack them (four floats in one <c>vec4</c>, a lookup texture), or give the shader its own uniform
-/// buffer from a custom renderable (<see cref="Renderable3D"/>). Textures are bound to units 1..4 in slot order.
+/// buffer from a custom renderable (<see cref="Renderable3D"/>). Textures are bound to units 1..4: each to the unit its
+/// sampler reads (a shader's own samplers get the lowest free units after <c>texture0</c>).
 /// </remarks>
 public struct MaterialUniforms
 {
@@ -645,7 +646,10 @@ public struct Fog
 /// <item><c>#define YETI_SURFACE 1</c> and the light limits.</item>
 /// </list>
 /// <para><b>Includes.</b> Instead of declaring all that, a surface shader can <c>#include "yeti_lighting.glsl"</c> (the
-/// uniforms above plus <c>yetiLight</c>, <c>yetiFog</c> and <c>yetiFacingNormal</c>), and its <c>.vert</c> can
+/// uniforms above plus <c>yetiLight</c>, <c>yetiFog</c> and <c>yetiFacingNormal</c>; it includes
+/// <c>yeti_platform.glsl</c>, which declares <c>flipFacing</c> and gives <c>vec4 yetiFragCoord()</c>, the fragment's
+/// window position with a lower-left origin on every backend (use it instead of <c>gl_FragCoord</c>),
+/// <c>bool yetiFrontFacing()</c> (corrected off-screen) and <c>vec2 yetiNdcToUv(vec2)</c>), and its <c>.vert</c> can
 /// <c>#include "yeti_vertex.glsl"</c> (instancing, the model and normal matrices and the skinning hook, which must be
 /// called on the object-space position and normal before the model matrix). A <c>.vert</c> without
 /// <c>instanceTransform</c> still works: its draws just aren't instanced. The shadow passes compile a surface
