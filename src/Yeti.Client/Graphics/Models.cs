@@ -2,9 +2,8 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
-using Raylib_cs;
 using Yeti.Assets;
-using RlModel = Raylib_cs.Model;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -54,7 +53,8 @@ public readonly struct Model : IEquatable<Model>, IAssetHandle<Model>
 /// <summary>A loaded model with its bounds and root transform.</summary>
 internal sealed class ModelAsset
 {
-    public RlModel Native;
+    /// <summary>The imported model (meshes with their device side, materials, skeleton); empty until loaded.</summary>
+    public ModelData Native = new();
     public BoundingSphere Bounds;
     /// <summary>The model's own root transform, in System.Numerics order.</summary>
     public Matrix4x4 Transform = Matrix4x4.Identity;
@@ -82,6 +82,12 @@ internal sealed class ModelAsset
 
     /// <summary>The highest LOD level a mesh is tagged with (0 without tags).</summary>
     public int MaxLod;
+
+    /// <summary>The skeleton's bone count (0 for a static model).</summary>
+    public int BoneCount => Native.Bones.Length;
+
+    /// <summary>The skeleton's bind pose, read in place as <see cref="BonePose"/>s (the same layout).</summary>
+    public ReadOnlySpan<BonePose> BindPose => System.Runtime.InteropServices.MemoryMarshal.Cast<PoseData, BonePose>(Native.BindPose.AsSpan());
 
     /// <summary>The alpha cutout of material <paramref name="material"/> (0 for none).</summary>
     public float Cutoff(int material) => (uint)material < (uint)MaterialCutoff.Length ? MaterialCutoff[material] : 0f;
@@ -175,10 +181,10 @@ internal sealed class GltfExtras
 }
 
 /// <summary>
-/// Loads model files. raylib parses and uploads a model in one call, so the worker only reads the file to find the
-/// textures and buffers it references (declared as dependencies for hot reload); the model itself loads on the main
-/// thread, with raylib's file reads (the model and every side file) routed to the asset server's
-/// <see cref="IFileProvider"/> through <see cref="RaylibFiles"/>, so models load from packed archives too.
+/// Loads model files. The backend's importer (raylib's <c>LoadModel</c>) parses a model on the main thread, so the worker
+/// only reads the file to find the textures and buffers it references (declared as dependencies for hot reload). The
+/// importer reads the model and every side file through the asset server's <see cref="IFileProvider"/>, so models load
+/// from packed archives too; the meshes are then uploaded to the device.
 /// </summary>
 internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
 {
@@ -271,41 +277,27 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         asset.StagedDirectory = asset.StagedPath = null;
     }
 
-    public unsafe bool FinishOnMainThread(ModelAsset asset, AssetLoadContext context)
+    public bool FinishOnMainThread(ModelAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Models need the window: load them in app.OnStartup or in a system, not while building the app.");
-        RlModel native;
-        IReadOnlyList<string> missing = []; // only a routed load records missing files
-        if (asset.StagedPath != null)
+        ModelData native;
+        try
         {
-            try
-            {
-                native = Raylib.LoadModel(asset.StagedPath); // a staged OBJ: raylib reads the copies on disk
-            }
-            finally
-            {
-                Unstage(asset);
-            }
+            // The backend's importer (raylib: LoadModel, reading side files through the asset server's provider, or a
+            // staged OBJ's copies on disk); its material textures are on the device already.
+            native = GpuInterop.Importers.ImportModel(context, asset.StagedPath, GpuInterop.Device);
         }
-        else
+        finally
         {
-            using (RaylibFiles.Route(context))
-                native = Raylib.LoadModel(context.Path);
-            missing = RaylibFiles.Missing;
+            Unstage(asset);
         }
-        if (native.MeshCount == 0 || native.Meshes == null)
-        {
-            if (native.MeshCount != 0 || native.MaterialCount != 0) Free(native);
-            throw new InvalidDataException($"Could not load model '{context.Path}'." +
-                (missing.Count > 0 ? $" Missing: {string.Join(", ", missing)}." : ""));
-        }
+        foreach (var mesh in native.Meshes)
+            if (mesh.VertexCount > 0 && mesh.Vertices != null) GpuInterop.UploadMesh(mesh, dynamic: false);
         asset.Native = native;
-        Adopt(native);
-        // raylib stores matrices transposed relative to System.Numerics' row-vector order.
+        // The importer keeps raylib's (column-vector) order; System.Numerics is row-vector.
         asset.Transform = Matrix4x4.Transpose(native.Transform);
-        var box = Raylib.GetModelBoundingBox(native); // includes the model transform
-        asset.Bounds = BoundingSphere.FromBox(box.Min, box.Max);
+        asset.Bounds = BoundingSphere.FromBox(native.BoundsMin, native.BoundsMax); // includes the model transform
         ApplyGltf(asset);
         return true;
     }
@@ -341,55 +333,28 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
     {
         Unstage(asset);
         asset.Bones.Release(GpuInterop.Destroy); // GPU skinning's buffers, made on the device
-        if (asset.Native.MeshCount != 0) Free(asset.Native);
-        asset.Native = default;
+        Free(asset.Native);
+        asset.Native = new ModelData();
     }
 
     /// <summary>
-    /// Puts what raylib's loader uploaded on the device (D-073 S4: raylib imports, the device adopts): every mesh's
-    /// vertex and index buffers and every material texture, so the device owns and frees them. No second upload, no
-    /// readback.
+    /// Destroys a model's device side (after the frame): every mesh's buffers and every material texture the importer
+    /// made, each once (the device's white texture is shared and stays).
     /// </summary>
-    private static unsafe void Adopt(RlModel model)
+    private static void Free(ModelData model)
     {
-        for (var m = 0; m < model.MeshCount; m++)
-            if (model.Meshes[m].VaoId != 0) GpuInterop.AdoptMesh(model.Meshes[m], dynamic: false);
-        var defaultTexture = Rlgl.GetTextureIdDefault();
+        foreach (var mesh in model.Meshes) GpuInterop.Destroy(mesh);
+        if (!GpuInterop.HasDevice) return;
+        var white = GpuInterop.Device.White;
+        HashSet<GpuTexture>? freed = null;
         for (var m = 0; m < model.MaterialCount; m++)
-        {
-            var maps = model.Materials[m].Maps;
-            if (maps == null) continue;
-            for (var i = 0; i < Models.MaterialMapCount; i++)
-                if (maps[i].Texture.Id != 0 && maps[i].Texture.Id != defaultTexture) GpuInterop.Adopt(maps[i].Texture);
-        }
-    }
-
-    /// <summary>
-    /// raylib's <c>UnloadModel</c> frees meshes and material map arrays but not the textures the loader created, so free
-    /// those first (each once, skipping the shared default texture). Adopted textures and mesh buffers are destroyed on
-    /// the device (after the frame); raylib then deletes only the VAOs and the CPU data.
-    /// </summary>
-    private static unsafe void Free(RlModel model)
-    {
-        var defaultTexture = Rlgl.GetTextureIdDefault();
-        HashSet<uint>? freed = null;
-        for (var m = 0; m < model.MaterialCount; m++)
-        {
-            var maps = model.Materials[m].Maps;
-            if (maps == null) continue;
-            for (var i = 0; i < Models.MaterialMapCount; i++)
+            for (var i = 0; i < MaterialMaps.Count; i++)
             {
-                var texture = maps[i].Texture;
-                if (texture.Id == 0 || texture.Id == defaultTexture) continue;
+                var texture = model.Materials[m].Maps[i].Texture;
+                if (texture.IsNull || texture == white) continue;
                 freed ??= [];
-                if (!freed.Add(texture.Id)) continue;
-                var handle = GpuInterop.HandleOf(texture.Id);
-                if (!handle.IsNull) GpuInterop.Destroy(handle);
-                else Raylib.UnloadTexture(texture); // never adopted (a load that failed half way)
+                if (freed.Add(texture)) GpuInterop.Destroy(texture);
             }
-        }
-        for (var m = 0; m < model.MeshCount; m++) GpuInterop.ForgetBuffers(model.Meshes[m]);
-        Raylib.UnloadModel(model);
     }
 
     /// <summary>
@@ -569,5 +534,5 @@ public sealed partial class Models
     }
 
     /// <summary>raylib's <c>MAX_MATERIAL_MAPS</c>.</summary>
-    internal const int MaterialMapCount = 12;
+    internal const int MaterialMapCount = MaterialMaps.Count;
 }

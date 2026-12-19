@@ -1,10 +1,6 @@
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using Raylib_cs;
 using Yeti.Backend;
-using RlMaterial = Raylib_cs.Material;
-using RlMesh = Raylib_cs.Mesh;
 
 namespace Yeti.Graphics;
 
@@ -173,23 +169,13 @@ internal static class InstanceMath
 }
 
 /// <summary>
-/// Draws one mesh many times with a per-instance stream, through rlgl (raylib's <c>DrawMeshInstanced</c> creates and
-/// deletes a buffer each call and has no per-instance color): the raylib-era path, for the passes that still draw
-/// through raylib (shadows, skinning, LOD, particles, impostors: S7b–S7d). Lit draws in a camera pass go through
-/// <see cref="MeshDraw.DrawInstanced"/> instead. The instances go into the frame's transient ring (M19 S7a), the same
-/// per-instance stream the device path binds; the attributes sit at fixed locations 10..15 that no mesh uses, and are
-/// switched off again after each draw so the mesh's vertex array object stays as raylib expects.
+/// Which programs instance: the per-instance stream (<see cref="InstanceData"/>, drawn by
+/// <see cref="MeshDraw.DrawInstanced"/>) sits at fixed locations 10..15 that no mesh uses (<see cref="MeshGpu.InstanceStream"/>).
 /// </summary>
-internal sealed unsafe class InstancedDrawer
+internal sealed class InstancedDrawer
 {
-    public const uint TransformLocation = 10, ColorLocation = 14, BoneOffsetLocation = 15;
-    private static readonly int Stride = sizeof(InstanceData);
-
-    private const int GlFloat = 0x1406, GlUnsignedByte = 0x1401;
-
-    /// <summary>The material maps an instanced draw binds: the albedo texture (0) and the <see cref="MaterialUniforms"/> textures (1..4).</summary>
-    private const int Maps = LitShader.LastUniformTextureMap + 1;
-
+    public const uint TransformLocation = AttributeLocations.InstanceTransform, ColorLocation = AttributeLocations.InstanceColor,
+        BoneOffsetLocation = AttributeLocations.InstanceBoneOffset;
 
     /// <summary>
     /// Whether <paramref name="program"/> declares the instancing attributes where <see cref="InstancedDrawer"/> puts them
@@ -212,98 +198,6 @@ internal sealed unsafe class InstancedDrawer
     /// <summary>Whether a skinned variant also reads the per-instance bone offset where <see cref="InstancedDrawer"/> puts it.</summary>
     public static bool SupportsSkinned(GpuProgram program) =>
         program.Ok && program.FindInput("instanceBoneOffset") == BoneOffsetLocation;
-
-    /// <summary>
-    /// Draws <paramref name="mesh"/> once per instance with <paramref name="material"/> (its shader, albedo color and
-    /// maps 0..4, each on its own unit), in the current rlgl view and projection, with <paramref name="program"/> (the
-    /// device program behind the material's shader).
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public void Draw(in RlMesh mesh, in RlMaterial material, GpuProgram program, ReadOnlySpan<InstanceData> instances)
-    {
-        if (instances.IsEmpty || mesh.VaoId == 0 || GpuInterop.Gl is not { } gl) return;
-        gl.EnterRaylib(); // rlgl draws next (a no-op unless a device pass handed the context over)
-        var shader = material.Shader;
-        var vbo = Upload(gl, instances, out var offset);
-
-        // What raylib's DrawMesh sets through shader.locs, by the same names; the samplers read their units already.
-        var color = material.Maps[0].Color;
-        var view = Rlgl.GetMatrixModelview();
-        var projection = Rlgl.GetMatrixProjection();
-        var instancing = program.Find("instancing", UniformType.Int);
-        var w = program.Begin();
-        w.Set(program.Find("colDiffuse", UniformType.Vec4), new Vector4(color.R, color.G, color.B, color.A) / 255f);
-        w.Set(program.Find("matView", UniformType.Mat4), view);
-        w.Set(program.Find("matProjection", UniformType.Mat4), projection);
-        w.Set(program.Find("mvp", UniformType.Mat4), Raymath.MatrixMultiply(view, projection));
-        w.Set(program.Find("matModel", UniformType.Mat4), Matrix4x4.Identity);
-        w.Set(program.Find("matNormal", UniformType.Mat4), Matrix4x4.Identity);
-        w.Set(instancing, 1);
-        Rlgl.EnableShader(shader.Id);
-        program.PushCurrent(w);
-
-        for (var i = 0; i < Maps; i++)
-        {
-            var id = material.Maps[i].Texture.Id;
-            if (id == 0) continue;
-            Rlgl.ActiveTextureSlot(i);
-            Rlgl.EnableTexture(id);
-        }
-
-        Rlgl.EnableVertexArray(mesh.VaoId);
-        Rlgl.EnableVertexBuffer(vbo);
-        for (uint c = 0; c < 4; c++)
-        {
-            Rlgl.SetVertexAttribute(TransformLocation + c, 4, GlFloat, false, Stride, offset + (int)c * 16);
-            Rlgl.EnableVertexAttribute(TransformLocation + c);
-            Rlgl.SetVertexAttributeDivisor(TransformLocation + c, 1);
-        }
-        Rlgl.SetVertexAttribute(ColorLocation, 4, GlUnsignedByte, true, Stride, offset + 64);
-        Rlgl.EnableVertexAttribute(ColorLocation);
-        Rlgl.SetVertexAttributeDivisor(ColorLocation, 1);
-        Rlgl.SetVertexAttribute(BoneOffsetLocation, 1, GlFloat, false, Stride, offset + 68);
-        Rlgl.EnableVertexAttribute(BoneOffsetLocation);
-        Rlgl.SetVertexAttributeDivisor(BoneOffsetLocation, 1);
-
-        if (GpuInterop.TryGet(mesh.VaoId, out var gpu) && gpu.IndexFormat == IndexFormat.UInt32)
-            gl.DrawElementsForRaylib(gpu.IndexCount, IndexFormat.UInt32, instances.Length); // rlgl draws 16-bit indices only
-        else if (mesh.Indices != null) Rlgl.DrawVertexArrayElementsInstanced(0, mesh.TriangleCount * 3, null, instances.Length);
-        else Rlgl.DrawVertexArrayInstanced(0, mesh.VertexCount, instances.Length);
-
-        // Leave the mesh's vertex array object as raylib set it up.
-        for (uint c = 0; c <= 5; c++) // 10..15
-        {
-            Rlgl.SetVertexAttributeDivisor(TransformLocation + c, 0);
-            Rlgl.DisableVertexAttribute(TransformLocation + c);
-        }
-        Rlgl.DisableVertexBuffer();
-        Rlgl.DisableVertexArray();
-        for (var i = 0; i < Maps; i++)
-        {
-            if (material.Maps[i].Texture.Id == 0) continue;
-            Rlgl.ActiveTextureSlot(i);
-            Rlgl.DisableTexture();
-        }
-        Rlgl.ActiveTextureSlot(0);
-        var off = program.Begin();
-        off.Set(instancing, 0); // the program's next plain DrawMesh uses matModel again
-        program.PushCurrent(off);
-        Rlgl.DisableShader();
-    }
-
-    /// <summary>
-    /// Writes the instances into a slice of the frame's transient ring and makes them reach its GL buffer now (raylib
-    /// binds that buffer itself); returns the buffer's GL id and the slice's offset in it.
-    /// </summary>
-    private static uint Upload(Yeti.Backend.Raylib.GlDevice gl, ReadOnlySpan<InstanceData> instances, out int offset)
-    {
-        var commands = gl.FrameCommands ?? throw new InvalidOperationException("Instanced draws happen inside a frame.");
-        var slice = commands.Transient(instances.Length * Stride, BufferUsage.Vertex, out var data);
-        MemoryMarshal.AsBytes(instances).CopyTo(data);
-        gl.FlushTransientForRaylib(slice);
-        offset = slice.Offset;
-        return gl.GlId(slice.Buffer);
-    }
 
     /// <summary>Nothing to free: the instance data lives in the frame's transient ring.</summary>
     public void Unload() { }

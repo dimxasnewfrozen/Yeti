@@ -1,9 +1,6 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Yeti.Backend;
-using Yeti.Backend.Raylib;
-using Raylib = Raylib_cs.Raylib;
-using RlRenderTexture = Raylib_cs.RenderTexture2D;
 
 namespace Yeti.Graphics;
 
@@ -287,8 +284,8 @@ public struct PostProcess : IComponent
 /// M19 S8: every pass is a render pass on the GPU device, drawn with <see cref="Batch2D"/> (raylib's rlgl batch, so the
 /// quads, matrices and blending are the ones raylib drew): the SSAO and blur passes, the bloom chain, the composite and
 /// the user effects, each into a buffer or the camera's output named explicitly. Uploads never happen inside them, no
-/// buffer is sampled while attached, and each sampled buffer was written earlier in the chain (or by the camera).
-/// Transitional (S11): the scene buffer is still a raylib framebuffer too, because cameras set raylib up on it.
+/// buffer is sampled while attached, and each sampled buffer was written earlier in the chain (or by the camera). The
+/// scene buffer is two device textures (colour and a sampled depth, S11), like every other buffer.
 /// </remarks>
 internal sealed class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch)
 {
@@ -311,8 +308,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     private sealed class Buffers
     {
         public int Width, Height, LastUsed;
-        public RlRenderTexture Scene; // colour + sampled depth; also raylib's framebuffer for the cameras' setup (S11)
-        public GpuTexture SceneColor, SceneDepth;
+        public GpuTexture SceneColor, SceneDepth; // colour + sampled depth
         public Buffer Ping, Pong;
         public readonly Buffer[] Mips = new Buffer[MaxMips];
         public int MipCount;
@@ -340,7 +336,6 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locUpTexel, _locUpRadius;
     private int _locBloomEnabled, _locBloomIntensity, _locExposure, _locToneMapper, _locGrading, _locContrast,
         _locSaturation, _locBrightness, _locTint, _locVignette, _locVignetteSmoothness, _locViewRect;
-    private static readonly (int Unit, uint Texture)[] NoTextures = [];
 
     public void Load(ILogger log)
     {
@@ -496,11 +491,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         var buffers = Acquire(output.PixelWidth, output.PixelHeight);
         if (buffers == null) return false;
         _current = buffers;
-        scene = (buffers.Scene.Id != 0
-            ? RenderSurface.Target(buffers.Scene, output.Width, output.Height)
-            : RenderSurface.Target(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height)).WithClear(background);
+        scene = RenderSurface.Target(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height).WithClear(background);
         _sceneSurface = scene;
-        if (buffers.Scene.Id != 0) scene.Begin(); // raylib's side of the camera's setup (transitional)
         return true;
     }
 
@@ -512,16 +504,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     public void End(in PostProcess p, in RenderSurface output, in CameraView view)
     {
         var b = _current!;
-        if (b.Scene.Id != 0) RenderSurface.End(); // raylib back on the window, in the state declared below
         _current = null;
         if (!GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd) return; // no frame: nothing was drawn
-
-        // raylib's state now, declared so that taking the context reads nothing back from GL (S7a): the window, its
-        // whole viewport, no scissor or depth test, back faces culled.
-        var gl = GpuInterop.Gl;
-        var previous = gl?.DeclaredRaylibState;
-        if (gl != null && gl.InRaylib)
-            gl.DeclaredRaylibState = new RaylibGlState(0, new RectI(0, 0, Raylib.GetRenderWidth(), Raylib.GetRenderHeight()), null, false, CullMode.Back, NoTextures);
         try
         {
             Run(cmd, p, b, output, view);
@@ -529,11 +513,6 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         finally
         {
             batch.End();
-            if (gl != null)
-            {
-                gl.EnterRaylib();
-                gl.DeclaredRaylibState = previous;
-            }
         }
     }
 
@@ -607,7 +586,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         in BlendState blend, bool clear, (int Unit, GpuTexture Texture) extra1, (int Unit, GpuTexture Texture) extra2,
         in MaterialUniforms uniforms = default)
     {
-        var section = Batch2D.ForSurface(clear ? target : target.WithClear(null)) with { ExternalPass = true, Raylib = null };
+        var section = Batch2D.ForSurface(clear ? target : target.WithClear(null)) with { ExternalPass = true };
         cmd.BeginRenderPass(section.Pass);
         batch.Begin(section);
         batch.SetShader(program);
@@ -755,17 +734,9 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
             return b;
         }
         var created = new Buffers { Width = width, Height = height, LastUsed = _frame };
-        if (GpuInterop.Gl != null)
-        {
-            created.Scene = RenderSurface.CreateBuffer(width, height, hdr: true, depth: true, depthTexture: true); // sampled by SSAO and decals
-            GpuInterop.TryGetRenderTexture(created.Scene, out created.SceneColor, out created.SceneDepth);
-        }
-        else
-        {
-            // Other devices: device textures only (no raylib to set up).
-            created.SceneColor = CreateBuffer(width, height, hdr: true, "post scene").Texture;
-            created.SceneDepth = CreateDepth(width, height);
-        }
+        // The scene: half-float colour and a depth texture SSAO and decals sample (M19 S11: device textures, no framebuffer).
+        created.SceneColor = CreateBuffer(width, height, hdr: true, "post scene").Texture;
+        created.SceneDepth = CreateDepth(width, height);
         created.Ping = CreateBuffer(width, height, hdr: true, "post ping");
         created.Pong = CreateBuffer(width, height, hdr: true, "post pong");
         int w = width, h = height;
@@ -799,8 +770,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         try
         {
             var device = GpuInterop.Device;
-            var texture = GpuInterop.Register(device.CreateTexture(new TextureDesc(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
-                TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name)));
+            var texture = device.CreateTexture(new TextureDesc(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
+                TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name));
             device.SetTextureSampler(texture, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
             return new Buffer { Texture = texture, Width = width, Height = height };
         }
@@ -810,7 +781,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         }
     }
 
-    /// <summary>The scene buffer's depth on devices without raylib: 24-bit, sampled by SSAO and decals; none if refused.</summary>
+    /// <summary>The scene buffer's depth: 24-bit, sampled by SSAO and decals; none if refused.</summary>
     private static GpuTexture CreateDepth(int width, int height)
     {
         try
@@ -826,13 +797,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
 
     private static void Free(Buffers b)
     {
-        if (b.Scene.Id != 0) GpuInterop.DestroyRenderTexture(b.Scene);
-        else
-        {
-            GpuInterop.Destroy(b.SceneColor);
-            GpuInterop.Destroy(b.SceneDepth);
-        }
-        b.Scene = default;
+        GpuInterop.Destroy(b.SceneColor);
+        GpuInterop.Destroy(b.SceneDepth);
         b.SceneColor = b.SceneDepth = default;
         GpuInterop.Destroy(b.Ping.Texture);
         GpuInterop.Destroy(b.Pong.Texture);

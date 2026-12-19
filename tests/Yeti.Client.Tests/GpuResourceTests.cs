@@ -169,16 +169,6 @@ public class GpuResourceTests
     public void Full_mip_chains_match_raylibs_count(int width, int height, int levels) =>
         Assert.Equal(levels, GpuInterop.FullMipLevels(width, height));
 
-    [Fact]
-    public void Device_formats_map_back_to_raylibs_pixel_formats()
-    {
-        Assert.Equal(Raylib_cs.PixelFormat.UncompressedR8G8B8A8, GpuInterop.RaylibFormat(TextureFormat.Rgba8));
-        Assert.Equal(Raylib_cs.PixelFormat.UncompressedR16G16B16A16, GpuInterop.RaylibFormat(TextureFormat.Rgba16F));
-        Assert.Equal(Raylib_cs.PixelFormat.UncompressedR32G32B32A32, GpuInterop.RaylibFormat(TextureFormat.Rgba32F));
-        Assert.Equal(Raylib_cs.PixelFormat.UncompressedR32, GpuInterop.RaylibFormat(TextureFormat.R32F));
-        Assert.Equal((Raylib_cs.PixelFormat)19, GpuInterop.RaylibFormat(TextureFormat.Depth24));
-    }
-
     // ------------------------------------------------------------------ fonts
 
     [Fact]
@@ -187,7 +177,7 @@ public class GpuResourceTests
         // raylib's grey+alpha atlas: R = 255, G = coverage, sampled through RG8 with the swizzle (R, R, R, G).
         ReadOnlySpan<byte> grayAlpha = [255, 0, 255, 1, 255, 128, 255, 254, 255, 255, 7, 9];
         var rgba = new byte[grayAlpha.Length * 2];
-        FontLoader.ExpandGrayAlpha(grayAlpha, rgba);
+        Yeti.Backend.Raylib.RaylibImporters.ExpandGrayAlpha(grayAlpha, rgba);
         for (var i = 0; i < grayAlpha.Length / 2; i++)
         {
             var (r, g) = (grayAlpha[i * 2], grayAlpha[i * 2 + 1]);

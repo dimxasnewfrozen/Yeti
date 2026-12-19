@@ -5,7 +5,6 @@ using Yeti.Backend;
 using Yeti.Client.Input;
 using Yeti.Graphics;
 using Yeti.UI;
-using GlSamplers = Yeti.Backend.Raylib.GlSamplers;
 
 namespace Yeti.Client;
 
@@ -43,6 +42,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
         var backend = config.Backend ?? DefaultBackend();
         var platform = app.Resources.Insert(backend.CreatePlatform());
+        if (backend.CreateImporters() is { } importers) GpuInterop.Importers = importers; // images, fonts, models: the backend's decoders
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
@@ -71,6 +71,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         impostors.Renderer = new ImpostorRenderer(impostors, lighting, models, meshes, textures, app.CreateLogger<Impostors>(), assets);
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
+        pass.SetBatch3D(batch3D);
         var post = new PostProcessor(shaders, textures, app.Time, batch2D);
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
@@ -183,7 +184,6 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
             impostors.Renderer?.Unload(); // M18
-            GlSamplers.Unload(); // terrain and sky sampler objects
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();
             targets.UnloadAll();

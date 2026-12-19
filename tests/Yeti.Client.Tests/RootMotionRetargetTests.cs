@@ -527,24 +527,18 @@ public sealed class RootMotionRetargetTests : IDisposable
     // ---------------------------------------------------------------- timing data vs the client's loader
 
     [Fact]
-    public unsafe void Timing_data_reads_the_same_clip_names_and_lengths_as_the_client_loader()
+    public void Timing_data_reads_the_same_clip_names_and_lengths_as_the_client_loader()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "m18-fixtures", "robot.glb");
         var timing = AnimationTiming.Read(File.ReadAllBytes(path), File.ReadAllBytes(Path.ChangeExtension(path, null) + ".anim.data.json"));
-        var count = 0;
-        var native = Raylib_cs.Raylib.LoadModelAnimations(path, ref count);
-        try
+        // The client's loader: the default backend's importer (raylib's LoadModelAnimations), which needs no window.
+        var clips = new AnimationClipsAsset();
+        clips.Set(GpuInterop.Importers.ImportAnimations(new Assets.AssetLoadContext(path, isReload: false)));
+        Assert.Equal(clips.Count, timing.ClipCount);
+        for (var i = 0; i < clips.Count; i++)
         {
-            Assert.Equal(count, timing.ClipCount);
-            for (var i = 0; i < count; i++)
-            {
-                Assert.Equal(native[i].NameToString(), timing.ClipName(i));
-                Assert.Equal(Math.Max(native[i].KeyFrameCount - 1, 0) / AnimationClipsAsset.FramesPerSecond, timing.Duration(i));
-            }
-        }
-        finally
-        {
-            Raylib_cs.Raylib.UnloadModelAnimations(native, count);
+            Assert.Equal(clips.Names[i], timing.ClipName(i));
+            Assert.Equal(clips.Duration(i), timing.Duration(i));
         }
         var walk = timing.FindClip("Robot_Walking");
         Assert.Equal(2, timing.EventTimes(walk).Length); // the sidecar's footsteps

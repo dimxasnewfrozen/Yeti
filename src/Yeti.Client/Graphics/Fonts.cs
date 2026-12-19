@@ -1,5 +1,4 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Backend;
 
@@ -65,14 +64,13 @@ public readonly struct Font : IEquatable<Font>, IAssetHandle<Font>
 }
 
 /// <summary>A font asset: glyphs and atlas image rasterized on a worker, then the atlas texture once finished.</summary>
-internal sealed unsafe class FontAsset
+internal sealed class FontAsset
 {
     public int BaseSize;
     public TextureFilter Filter;
-    public GlyphInfo* RaylibGlyphs;
-    public Rectangle* Recs;
-    public int GlyphCount;
-    public Image Atlas;
+
+    /// <summary>What the importer rasterized (the atlas until it is uploaded).</summary>
+    public FontData? Data;
     public GpuTexture Texture;
 
     /// <summary>The glyphs as text is laid out and drawn with (M19 S6), once the atlas is on the device.</summary>
@@ -83,7 +81,7 @@ internal sealed unsafe class FontAsset
 /// Rasterizes TTF/OTF fonts on a worker and uploads the atlas on the main thread. The path may end in a query naming
 /// the pixel size, the glyphs and the filter (see <see cref="FontKey"/>); the defaults are 32 px, ASCII, bilinear.
 /// </summary>
-internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
+internal sealed class FontLoader(Window window, IAssetImporters importers) : IAssetLoader<FontAsset>
 {
     public const int DefaultSize = FontOptions.DefaultSize;
     private const int Padding = 4; // raylib's FONT_TTF_DEFAULT_CHARS_PADDING
@@ -111,89 +109,31 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
         var full = context.Dependency(file); // the real file, so editing it hot-reloads every size
         var bytes = context.ReadAllBytes(full);
         var codepoints = FontKey.Codepoints(key.Glyphs);
-
-        var asset = new FontAsset { BaseSize = key.Size, Filter = key.Filter };
-        int count;
-        fixed (byte* data = bytes)
-        fixed (int* cps = codepoints)
-            asset.RaylibGlyphs = Raylib.LoadFontData(data, bytes.Length, key.Size, cps, codepoints.Length, FontType.Default, &count);
-        asset.GlyphCount = count;
-        if (asset.RaylibGlyphs == null || count == 0)
-            throw new InvalidDataException($"Could not load font '{full}'.");
-        Rectangle* recs = null;
-        asset.Atlas = Raylib.GenImageFontAtlas(asset.RaylibGlyphs, &recs, count, key.Size, Padding, 0);
-        asset.Recs = recs;
-        if (asset.Atlas.Data == null)
-        {
-            Unload(asset);
-            throw new InvalidDataException($"Could not build the glyph atlas for '{full}' ({count} glyphs at {key.Size} px).");
-        }
-        // raylib's atlas is grey+alpha (R = 255, G = coverage), uploaded as RG8 with a swizzle that samples (1, 1, 1, G).
-        // The device has no swizzles (SDL3), so it becomes RGBA8 (255, 255, 255, coverage) here: the same texels.
-        asset.Atlas = ExpandGrayAlpha(asset.Atlas);
-        return asset;
-    }
-
-    /// <summary>
-    /// A grey+alpha image as RGBA8 with exactly the texels raylib's RG8 swizzle (R, R, R, G) samples, byte for byte
-    /// (raylib's <c>ImageFormat</c> converts through floats and may round). Frees <paramref name="image"/>; other formats
-    /// are returned as they are.
-    /// </summary>
-    internal static Image ExpandGrayAlpha(Image image)
-    {
-        if (image.Format != PixelFormat.UncompressedGrayAlpha) return image;
-        var count = image.Width * image.Height;
-        var rgba = (byte*)Raylib.MemAlloc((uint)(count * 4));
-        ExpandGrayAlpha(new ReadOnlySpan<byte>(image.Data, count * 2), new Span<byte>(rgba, count * 4));
-        Raylib.UnloadImage(image);
-        return new Image { Data = rgba, Width = image.Width, Height = image.Height, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
-    }
-
-    /// <summary>Grey+alpha pairs to RGBA (grey, grey, grey, alpha).</summary>
-    internal static void ExpandGrayAlpha(ReadOnlySpan<byte> grayAlpha, Span<byte> rgba)
-    {
-        for (int i = 0, o = 0; i + 1 < grayAlpha.Length; i += 2, o += 4)
-        {
-            var g = grayAlpha[i];
-            rgba[o] = g;
-            rgba[o + 1] = g;
-            rgba[o + 2] = g;
-            rgba[o + 3] = grayAlpha[i + 1];
-        }
+        // The importer's atlas is RGBA8 (255, 255, 255, coverage): the texels raylib's grey+alpha atlas sampled through
+        // its swizzle (the device has none, SDL3).
+        var data = importers.RasterizeFont(bytes, key.Size, codepoints, Padding)
+            ?? throw new InvalidDataException($"Could not load font '{full}'.");
+        return new FontAsset { BaseSize = key.Size, Filter = key.Filter, Data = data };
     }
 
     public bool FinishOnMainThread(FontAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
             throw new InvalidOperationException("Fonts need the window: load them in app.OnStartup or in a system, not while building the app.");
-        try
-        {
-            asset.Texture = GpuInterop.CreateTexture(asset.Atlas, TextureFormat.Rgba8, GpuInterop.WithFilter(new SamplerDesc(), asset.Filter, 1), context.Path);
-        }
-        finally
-        {
-            Raylib.UnloadImage(asset.Atlas);
-            asset.Atlas = default;
-        }
-        var desc = GpuInterop.Device.Describe(asset.Texture);
-        asset.Glyphs = TextRenderer.FromRaylib(asset.BaseSize, Padding, asset.GlyphCount, asset.RaylibGlyphs, asset.Recs,
-            new TextureView(asset.Texture, desc.Width, desc.Height));
+        var data = asset.Data ?? throw new InvalidOperationException($"'{context.Path}' has no rasterized glyphs.");
+        asset.Texture = GpuInterop.CreateTexture(data.Atlas, GpuInterop.WithFilter(new SamplerDesc(), asset.Filter, 1), context.Path);
+        asset.Glyphs = TextRenderer.FromData(data, new TextureView(asset.Texture, data.Atlas.Width, data.Atlas.Height));
+        asset.Data = null; // the atlas is on the device; the glyphs live in Glyphs
         return true;
     }
 
     public void Unload(FontAsset asset)
     {
-        // What raylib's UnloadFont frees (glyph images, glyphs, recs), with the atlas texture on the device (destroyed
-        // after the frame, so text queued with it this frame still draws).
+        // The atlas texture is destroyed after the frame, so text queued with it this frame still draws.
         GpuInterop.Destroy(asset.Texture);
-        if (asset.Atlas.Data != null) Raylib.UnloadImage(asset.Atlas);
-        if (asset.RaylibGlyphs != null) Raylib.UnloadFontData(asset.RaylibGlyphs, asset.GlyphCount);
-        if (asset.Recs != null) Raylib.MemFree(asset.Recs);
         asset.Texture = default;
         asset.Glyphs = null;
-        asset.Atlas = default;
-        asset.RaylibGlyphs = null;
-        asset.Recs = null;
+        asset.Data = null;
     }
 }
 
@@ -212,13 +152,13 @@ public sealed class Fonts
     private readonly Window _window;
     private readonly AssetServer _assets;
     private FontGlyphs? _default;
-    private object? _defaultDevice;
+    private GpuTexture _defaultTexture;
 
     internal Fonts(Window window, AssetServer assets)
     {
         _window = window;
         _assets = assets;
-        assets.Register(new FontLoader(window));
+        assets.Register(new FontLoader(window, GpuInterop.Importers));
     }
 
     /// <summary>The built-in default font (a small pixel font). Same as <c>default(Font)</c>.</summary>
@@ -309,19 +249,16 @@ public sealed class Fonts
         font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) && asset.Glyphs != null ? asset.Glyphs : DefaultGlyphs();
 
     /// <summary>
-    /// The built-in default font: raylib's, which <c>InitWindow</c> made (its glyphs copied, its atlas adopted on the
-    /// device); empty without the window's GL device. Transitional until S11, when the default font becomes Yeti's.
+    /// The built-in default font: the backend's (raylib's small pixel font, copied when the window opened), its atlas
+    /// on the device (<see cref="GpuInterop.DefaultFontTexture"/>); empty without a device or a default font.
     /// </summary>
-    internal unsafe FontGlyphs DefaultGlyphs()
+    internal FontGlyphs DefaultGlyphs()
     {
-        var device = GpuInterop.Gl;
-        if (device == null) return FontGlyphs.Empty;
-        if (_default != null && ReferenceEquals(_defaultDevice, device)) return _default;
-        var font = Raylib.GetFontDefault();
-        if (font.Texture.Id == 0) return FontGlyphs.Empty;
-        _default = TextRenderer.FromRaylib(font.BaseSize, font.GlyphPadding, font.GlyphCount, font.Glyphs, font.Recs,
-            new TextureView(GpuInterop.RaylibDefaultFontTexture(), font.Texture.Width, font.Texture.Height));
-        _defaultDevice = device;
+        var texture = GpuInterop.DefaultFontTexture;
+        if (texture.IsNull || GpuInterop.Importers.DefaultFont is not { } font) return FontGlyphs.Empty;
+        if (_default != null && _defaultTexture == texture) return _default;
+        _default = TextRenderer.FromData(font.Font, new TextureView(texture, font.Font.Atlas.Width, font.Font.Atlas.Height));
+        _defaultTexture = texture;
         return _default;
     }
 

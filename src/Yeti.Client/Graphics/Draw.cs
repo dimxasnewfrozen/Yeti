@@ -1,6 +1,4 @@
 using System.Numerics;
-using Raylib_cs;
-using RlColor = Raylib_cs.Color;
 
 namespace Yeti.Graphics;
 
@@ -275,48 +273,6 @@ public sealed class Draw : DrawList
         if (started) batch.End();
     }
 
-    /// <summary>Replays the 3D commands on the camera's layers through raylib (a camera that isn't on the device; transitional).</summary>
-    internal unsafe void Execute3D(uint layerMask)
-    {
-        for (var i = 0; i < _count3D; i++)
-        {
-            ref readonly var c = ref _commands3D[i];
-            if ((c.LayerBit & layerMask) == 0) continue;
-            var color = c.Color.ToRaylib();
-            switch (c.Op)
-            {
-                case DrawOp3D.Line:
-                    Raylib.DrawLine3D(c.A, c.B, color);
-                    break;
-                case DrawOp3D.Box:
-                case DrawOp3D.BoxWire:
-                    var rotated = !c.Rotation.IsIdentity;
-                    var center = c.A;
-                    if (rotated)
-                    {
-                        var m = Matrix4x4.CreateFromQuaternion(c.Rotation);
-                        m.Translation = c.A;
-                        Rlgl.PushMatrix();
-                        Rlgl.MultMatrixf((float*)&m); // System.Numerics row-vector memory = rlgl's float layout
-                        center = Vector3.Zero;
-                    }
-                    if (c.Op == DrawOp3D.Box) Raylib.DrawCubeV(center, c.B, color);
-                    else Raylib.DrawCubeWiresV(center, c.B, color);
-                    if (rotated) Rlgl.PopMatrix();
-                    break;
-                case DrawOp3D.Sphere:
-                    Raylib.DrawSphereEx(c.A, c.F, 16, 16, color);
-                    break;
-                case DrawOp3D.SphereWire:
-                    Raylib.DrawSphereWires(c.A, c.F, 12, 16, color);
-                    break;
-                case DrawOp3D.Grid:
-                    Raylib.DrawGrid(c.I, c.F);
-                    break;
-            }
-        }
-    }
-
     internal Draw(Fonts fonts, Textures textures, Batch2D batch) : this(fonts, textures, new RichText(fonts, textures, batch), batch) { }
 
     private Draw(Fonts fonts, Textures textures, RichText rich, Batch2D batch) : base(fonts, textures, rich, batch)
@@ -386,9 +342,4 @@ internal struct DrawCommand3D
 
     /// <summary><c>1u &lt;&lt; layer</c>, tested against the camera's layer mask.</summary>
     public uint LayerBit;
-}
-
-internal static class GraphicsConversions
-{
-    public static RlColor ToRaylib(this Color c) => new(c.R, c.G, c.B, c.A);
 }

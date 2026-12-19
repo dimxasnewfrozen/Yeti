@@ -198,7 +198,7 @@ public class ShadowAtlasPassTests
         var (view, projection) = Cascade(0);
         ShadowAtlasPass.SetTile(s.Draws, view, projection, ShadowAtlasPass.Tile(0, 2, Tile));
         s.Draws.Draw(s.Mesh, s.Program, Matrix4x4.Identity, Color.White, [], twoSided: false);
-        s.Draws.Yield(); // a kind raylib still draws (skinned, terrain, scatter)
+        s.Draws.EndSection(); // a pass of its own on the target (a hook's 2D section) between tiles
         ShadowAtlasPass.SetTile(s.Draws, view, projection, ShadowAtlasPass.Tile(1, 2, Tile)); // no section: set when it opens
         Assert.False(s.Draws.InSection);
         s.Draws.Draw(s.Mesh, s.Program, Matrix4x4.Identity, Color.White, [], twoSided: true);

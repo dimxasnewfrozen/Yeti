@@ -16,6 +16,7 @@
 //     3. This notice may not be removed or altered from any source distribution.
 
 using System.Numerics;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -243,20 +244,17 @@ internal static class TextRenderer
         Shapes2D.TexturePro(b, font.Texture, srcRec, dstRec, new Vector2(0, 0), 0.0f, tint);
     }
 
-    /// <summary>
-    /// Builds a font from raylib's glyph and rectangle arrays (copied: the result owns managed copies), for fonts
-    /// raylib rasterized and for its default font.
-    /// </summary>
-    public static unsafe FontGlyphs FromRaylib(int baseSize, int padding, int count, Raylib_cs.GlyphInfo* glyphs, Raylib_cs.Rectangle* recs, TextureView texture)
+    /// <summary>Builds a font from what an importer rasterized (<see cref="FontData"/>), drawn from <paramref name="texture"/>.</summary>
+    public static FontGlyphs FromData(FontData data, TextureView texture)
     {
-        if (count <= 0 || glyphs == null || recs == null) return FontGlyphs.Empty;
+        var count = data.Glyphs.Length;
+        if (count <= 0 || data.Recs.Length != count) return FontGlyphs.Empty;
         var g = new GlyphMetrics[count];
-        var r = new Rect[count];
         for (var i = 0; i < count; i++)
         {
-            g[i] = new GlyphMetrics(glyphs[i].Value, glyphs[i].OffsetX, glyphs[i].OffsetY, glyphs[i].AdvanceX);
-            r[i] = new Rect(recs[i].X, recs[i].Y, recs[i].Width, recs[i].Height);
+            var glyph = data.Glyphs[i];
+            g[i] = new GlyphMetrics(glyph.Value, glyph.OffsetX, glyph.OffsetY, glyph.AdvanceX);
         }
-        return new FontGlyphs(baseSize, padding, g, r, texture);
+        return new FontGlyphs(data.BaseSize, data.Padding, g, (Rect[])data.Recs.Clone(), texture);
     }
 }

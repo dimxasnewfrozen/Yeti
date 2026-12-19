@@ -1,8 +1,7 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Animation;
 using Yeti.Assets;
-using RlModelAnimation = Raylib_cs.ModelAnimation;
 
 namespace Yeti.Graphics;
 
@@ -49,13 +48,12 @@ public readonly struct ModelAnimations : IEquatable<ModelAnimations>, IAssetHand
     public override string ToString() => IsValid ? $"ModelAnimations({Id})" : "ModelAnimations(invalid)";
 }
 
-/// <summary>The clips raylib loaded from one file (CPU-side keyframe poses only; nothing on the GPU).</summary>
-internal sealed unsafe class AnimationClipsAsset
+/// <summary>The clips the importer loaded from one file (CPU-side keyframe poses only; nothing on the GPU).</summary>
+internal sealed class AnimationClipsAsset
 {
     /// <summary>raylib samples glTF clips at a fixed 60 keyframes per second (<c>GLTF_FRAMERATE</c>).</summary>
     public const float FramesPerSecond = 60f;
 
-    public RlModelAnimation* Clips;
     public int Count;
     public string[] Names = [];
 
@@ -72,18 +70,13 @@ internal sealed unsafe class AnimationClipsAsset
     public List<ClipEventDef>[]? GltfEvents;
     public List<(string Clip, ClipEventDef Event)>? TableEvents;
 
-    /// <summary>
-    /// Keyframe poses held in managed memory instead of <see cref="Clips"/> ([clip][keyframe][bone], model space): clips
-    /// built in code, and tests. Used when <see cref="Clips"/> is null.
-    /// </summary>
+    /// <summary>Keyframe poses ([clip][keyframe][bone], model space): imported, built in code, or made by tests.</summary>
     public BonePose[][][]? Managed;
 
     /// <summary>The graph runtime's resolved events per clip (seconds, sorted), for <see cref="EventsVersion"/> of the code events.</summary>
     public float[]?[] EventTimes = [];
     public string[]?[] EventNames = [];
     public int EventsVersion = -1;
-
-    public ref RlModelAnimation this[int index] => ref Clips[index];
 
     /// <summary>
     /// Clip <paramref name="clip"/>'s pose at <paramref name="seconds"/> (clamped to the clip), interpolated between the
@@ -96,15 +89,6 @@ internal sealed unsafe class AnimationClipsAsset
     public bool SampleFrame(int clip, float frame, Span<BonePose> pose)
     {
         if ((uint)clip >= (uint)Count || clip >= BoneCounts.Length || BoneCounts[clip] != pose.Length) return false;
-        if (Clips != null)
-        {
-            ref readonly var native = ref Clips[clip];
-            if (native.KeyFrameCount <= 0 || native.KeyframePoses == null) return false;
-            SkinningMath.Keyframes(frame, native.KeyFrameCount, out var first, out var second, out var t);
-            SkinningMath.Lerp(new ReadOnlySpan<BonePose>(native.KeyframePoses[first], pose.Length),
-                new ReadOnlySpan<BonePose>(native.KeyframePoses[second], pose.Length), t, pose);
-            return true;
-        }
         if (Managed == null || clip >= Managed.Length || Managed[clip] is not { Length: > 0 } frames) return false;
         SkinningMath.Keyframes(frame, frames.Length, out var a, out var b, out var w);
         SkinningMath.Lerp(frames[a], frames[b], w, pose);
@@ -119,14 +103,6 @@ internal sealed unsafe class AnimationClipsAsset
     {
         pose = default;
         if ((uint)clip >= (uint)Count || clip >= BoneCounts.Length || BoneCounts[clip] != bones || (uint)bone >= (uint)bones) return false;
-        if (Clips != null)
-        {
-            ref readonly var native = ref Clips[clip];
-            if (native.KeyFrameCount <= 0 || native.KeyframePoses == null) return false;
-            SkinningMath.Keyframes(seconds * FramesPerSecond, native.KeyFrameCount, out var first, out var second, out var t);
-            pose = SkinningMath.Lerp(((BonePose*)native.KeyframePoses[first])[bone], ((BonePose*)native.KeyframePoses[second])[bone], t);
-            return true;
-        }
         if (Managed == null || clip >= Managed.Length || Managed[clip] is not { Length: > 0 } frames) return false;
         SkinningMath.Keyframes(seconds * FramesPerSecond, frames.Length, out var a, out var b, out var w);
         pose = SkinningMath.Lerp(frames[a][bone], frames[b][bone], w);
@@ -136,15 +112,32 @@ internal sealed unsafe class AnimationClipsAsset
     /// <summary>A clip's length in seconds: keyframes are 1/60 s apart, the last one ends the clip.</summary>
     public float Duration(int index) => Durations[index];
 
-    /// <summary>Fills <see cref="Durations"/>, <see cref="BoneCounts"/> and <see cref="FileEvents"/> from the native clips and the staged events.</summary>
-    public void Index()
+    /// <summary>The number of keyframes of clip <paramref name="clip"/>.</summary>
+    public int FrameCount(int clip) => Managed != null && (uint)clip < (uint)Managed.Length ? Managed[clip].Length : 0;
+
+    /// <summary>
+    /// Takes the importer's clips: names, keyframe poses (read in place as <see cref="BonePose"/>s, the same layout),
+    /// <see cref="Durations"/>, <see cref="BoneCounts"/>, and matches the staged events to them.
+    /// </summary>
+    public void Set(Backend.AnimationData[] clips)
     {
+        Count = clips.Length;
+        Names = new string[Count];
+        Managed = new BonePose[Count][][];
+        for (var i = 0; i < Count; i++)
+        {
+            Names[i] = clips[i].Name;
+            var frames = clips[i].Frames;
+            var poses = new BonePose[frames.Length][];
+            for (var k = 0; k < frames.Length; k++) poses[k] = MemoryMarshal.Cast<Backend.PoseData, BonePose>(frames[k]).ToArray();
+            Managed[i] = poses;
+        }
         Durations = new float[Count];
         BoneCounts = new int[Count];
         for (var i = 0; i < Count; i++)
         {
-            Durations[i] = Math.Max(Clips[i].KeyFrameCount - 1, 0) / FramesPerSecond;
-            BoneCounts[i] = Clips[i].BoneCount;
+            Durations[i] = Math.Max(Managed[i].Length - 1, 0) / FramesPerSecond;
+            BoneCounts[i] = clips[i].BoneCount;
         }
         MatchEvents();
     }
@@ -177,8 +170,8 @@ internal sealed unsafe class AnimationClipsAsset
 }
 
 /// <summary>
-/// Loads animation clips from glTF/GLB files. The worker finds referenced buffers (dependencies for hot reload); raylib
-/// parses the clips on the main thread, like models.
+/// Loads animation clips from glTF/GLB files. The worker finds referenced buffers (dependencies for hot reload); the
+/// backend's importer (raylib's <c>LoadModelAnimations</c>) parses the clips on the main thread, like models.
 /// </summary>
 /// <remarks>
 /// Events come along: the sidecar <see cref="AnimationEventTable"/> (<c>&lt;name&gt;.anim.data.json</c>, a dependency
@@ -223,31 +216,17 @@ internal sealed class AnimationClipsLoader(Window window, ILogger log) : IAssetL
         return asset;
     }
 
-    public unsafe bool FinishOnMainThread(AnimationClipsAsset asset, AssetLoadContext context)
+    public bool FinishOnMainThread(AnimationClipsAsset asset, AssetLoadContext context)
     {
         if (!window.IsOpen)
-            throw new InvalidOperationException("Animations load with raylib: load them in app.OnStartup or in a system, not while building the app.");
-        var count = 0;
-        RlModelAnimation* clips;
-        using (RaylibFiles.Route(context)) // the file and its buffers come from the asset server's file provider
-            clips = Raylib.LoadModelAnimations(context.Path, ref count);
-        if (clips == null || count <= 0)
-        {
-            if (clips != null) Raylib.UnloadModelAnimations(clips, count);
-            throw new InvalidDataException($"No skeletal animations in '{context.Path}'.");
-        }
-        asset.Clips = clips;
-        asset.Count = count;
-        asset.Names = new string[count];
-        for (var i = 0; i < count; i++) asset.Names[i] = clips[i].NameToString();
-        asset.Index();
+            throw new InvalidOperationException("Animations load with the window: load them in app.OnStartup or in a system, not while building the app.");
+        asset.Set(GpuInterop.Importers.ImportAnimations(context)); // the file and its buffers come from the asset server's file provider
         return true;
     }
 
-    public unsafe void Unload(AnimationClipsAsset asset)
+    public void Unload(AnimationClipsAsset asset)
     {
-        if (asset.Clips != null) Raylib.UnloadModelAnimations(asset.Clips, asset.Count);
-        asset.Clips = null;
+        asset.Managed = null;
         asset.Count = 0;
     }
 }
@@ -267,7 +246,7 @@ public sealed partial class Models
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         if (!_window.IsOpen)
-            throw new InvalidOperationException("Animations load with raylib: load them in app.OnStartup or in a system, not while building the app.");
+            throw new InvalidOperationException("Animations load with the window: load them in app.OnStartup or in a system, not while building the app.");
         return new ModelAnimations(_assets.LoadNow<AnimationClipsAsset>(path));
     }
 
@@ -304,8 +283,8 @@ public sealed partial class Models
         _assets.TryGet<AnimationClipsAsset>(animations.Id, out var asset) && (uint)index < (uint)asset.Count ? asset.Duration(index) : 0f;
 
     /// <summary>Clip <paramref name="index"/>'s number of keyframes (60 per second), or 0.</summary>
-    public unsafe int ClipFrameCount(ModelAnimations animations, int index) =>
-        _assets.TryGet<AnimationClipsAsset>(animations.Id, out var asset) && (uint)index < (uint)asset.Count ? asset[index].KeyFrameCount : 0;
+    public int ClipFrameCount(ModelAnimations animations, int index) =>
+        _assets.TryGet<AnimationClipsAsset>(animations.Id, out var asset) && (uint)index < (uint)asset.Count ? asset.FrameCount(index) : 0;
 
     /// <summary>The loaded clips behind <paramref name="id"/>, resolved per frame so hot reloads apply.</summary>
     internal bool TryGetAnimations(int id, out AnimationClipsAsset asset) => _assets.TryGet(id, out asset!);

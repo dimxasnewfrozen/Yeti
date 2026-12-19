@@ -258,18 +258,14 @@ public class SkinningDeviceTests
         float[] weights = [0.75f, 0.25f, 0, 0, 1, 0, 0, 0];
         var outV = new float[6];
         var outN = new float[6];
-        var bones = stackalloc Matrix4x4[2];
+        Span<Matrix4x4> bones = stackalloc Matrix4x4[2];
         bones[0] = Matrix4x4.Identity;
         bones[1] = Matrix4x4.Identity;
         bones[1].M14 = 4; // translate x by 4
         bones[1].M22 = 2; // and scale y by 2
         Span<Matrix4x4> normalMatrices = [Matrix4x4.Transpose(RaylibMath.Invert(bones[0])), Matrix4x4.Transpose(RaylibMath.Invert(bones[1]))];
-        fixed (float* v = vertices, n = normals, av = outV, an = outN, w = weights)
-        fixed (byte* b = ids)
-        {
-            var mesh = new Raylib_cs.Mesh { VertexCount = 2, Vertices = v, Normals = n, AnimVertices = av, AnimNormals = an, BoneWeights = w, BoneIndices = b };
-            Assert.True(CpuSkinning.SkinMesh(mesh, bones, normalMatrices, 2));
-        }
+        var mesh = new MeshData { VertexCount = 2, Vertices = vertices, Normals = normals, AnimVertices = outV, AnimNormals = outN, BoneWeights = weights, BoneIndices = ids };
+        Assert.True(CpuSkinning.SkinMesh(mesh, bones, normalMatrices, 2));
         Assert.Equal([0.75f * 1 + 0.25f * 5, 0, 0, 4, 2, 0], outV);
         Assert.Equal([0, 0.75f + 0.25f * 0.5f, 0, 0, 0, 1], outN);
     }

@@ -1,6 +1,5 @@
 using System.Numerics;
 using Yeti.Transforms;
-using RlCamera2D = Raylib_cs.Camera2D;
 
 namespace Yeti.Graphics;
 
@@ -513,13 +512,4 @@ internal struct CameraView
         min = Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d));
         max = Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d));
     }
-
-    /// <summary>The backend camera. Raylib applies: translate(-target), rotate, scale(zoom), translate(offset).</summary>
-    public readonly RlCamera2D ToRaylib() => new()
-    {
-        Offset = Offset,
-        Target = Target,
-        Rotation = Rotation * (180f / MathF.PI),
-        Zoom = Zoom,
-    };
 }

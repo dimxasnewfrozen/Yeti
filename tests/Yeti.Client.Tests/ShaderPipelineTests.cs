@@ -308,7 +308,6 @@ public class ShaderPipelineTests
         Assert.Equal(0, program.FindTexture("texture0"));
         Assert.Equal(1, program.FindTexture("lut"));
         Assert.Equal(AttributeLocations.Position, program.FindInput("vertexPosition")); // post.vert, with its locations
-        Assert.False(program.Native.Id != 0);                                           // no raylib view off GL
     }
 
     [Fact]

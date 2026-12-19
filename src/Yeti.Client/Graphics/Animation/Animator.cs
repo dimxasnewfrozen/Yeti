@@ -1,9 +1,6 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Animation;
-using RlMesh = Raylib_cs.Mesh;
-using RlModel = Raylib_cs.Model;
-using RlTransform = Raylib_cs.Transform;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -69,14 +66,20 @@ public struct Animator : IComponent
 /// its own mesh structs whose skinned meshes have their own position and normal arrays and GPU buffers, plus its own
 /// pose and bone matrices; everything else (static vertex data, materials, skeleton) is shared with the source model.
 /// </summary>
-internal sealed unsafe class SkinInstance
+internal sealed class SkinInstance
 {
     /// <summary>The entity incarnation that owns the instance. Ids are reused, so lookups compare the full handle.</summary>
     public Entity Owner;
     public long Stamp;
     public ModelAsset? Source;
     public SkinningMode Mode;
-    public RlModel Model;
+
+    /// <summary>CPU skinning: per mesh of the source, its own skinned copy (<see cref="Owned"/>) or the shared mesh.</summary>
+    public MeshData[] Meshes = [];
+
+    /// <summary>CPU skinning: raylib's <c>model.currentPose</c> and <c>model.boneMatrices</c> (raylib order), per bone.</summary>
+    public BonePose[] CurrentPose = [];
+    public Matrix4x4[] BoneMatrices = [];
     public bool[] Owned = [];
     public string[] BoneNames = [];
 
@@ -139,7 +142,7 @@ internal sealed unsafe class SkinInstance
     public int LastIndex = -1, LastPreviousIndex = -1;
     public bool WarnedSkeleton;
 
-    public bool IsValid => Source != null && (Mode == SkinningMode.Gpu ? Pose.Length > 0 : Model.Meshes != null);
+    public bool IsValid => Source != null && (Mode == SkinningMode.Gpu ? Pose.Length > 0 : Meshes.Length > 0);
 
     /// <summary>Sets up CPU skinning: copies the skinned meshes' positions and normals and gives them their own buffers.</summary>
     public void Build(ModelAsset source)
@@ -147,58 +150,48 @@ internal sealed unsafe class SkinInstance
         var src = source.Native;
         Source = source;
         Mode = SkinningMode.Cpu;
-        Model = src;
-        var boneCount = src.Skeleton.BoneCount;
-        Model.Meshes = (RlMesh*)Raylib.MemAlloc((uint)(sizeof(RlMesh) * src.MeshCount));
+        var boneCount = source.BoneCount;
+        Meshes = new MeshData[src.MeshCount];
         Owned = new bool[src.MeshCount];
         for (var i = 0; i < src.MeshCount; i++)
         {
             var mesh = src.Meshes[i];
             if (mesh.BoneWeights != null && mesh.BoneIndices != null && mesh.Vertices != null)
             {
-                var bytes = (uint)(mesh.VertexCount * 3 * sizeof(float));
-                var positions = (float*)Raylib.MemAlloc(bytes);
-                Buffer.MemoryCopy(mesh.Vertices, positions, bytes, bytes);
-                var normals = (float*)Raylib.MemAlloc(bytes);
-                if (mesh.Normals != null) Buffer.MemoryCopy(mesh.Normals, normals, bytes, bytes);
-                else new Span<byte>(normals, (int)bytes).Clear();
-                mesh.AnimVertices = positions;
-                mesh.AnimNormals = normals;
-                mesh.VaoId = 0;
-                mesh.VboId = null;
+                var values = mesh.VertexCount * 3;
+                var copy = mesh.Copy(); // the shared arrays, its own skinned ones and buffers
+                copy.AnimVertices = mesh.Vertices.AsSpan(0, values).ToArray();
+                copy.AnimNormals = mesh.Normals != null ? mesh.Normals.AsSpan(0, values).ToArray() : new float[values];
                 // Dynamic: positions and normals are rewritten every animated frame (CpuSkinning, uploaded through the
-                // frame's command list). The device owns the buffers; their data is the source mesh's, so the device uploads it.
-                GpuInterop.UploadMesh(ref mesh, dynamic: true);
+                // frame's command list). They start as the bind pose (the skinned arrays are copies of the shared ones).
+                GpuInterop.UploadMesh(copy, dynamic: true);
+                Meshes[i] = copy;
                 Owned[i] = true;
             }
-            Model.Meshes[i] = mesh;
+            else Meshes[i] = mesh;
         }
-        Model.CurrentPose = (RlTransform*)Raylib.MemAlloc((uint)(sizeof(RlTransform) * Math.Max(boneCount, 1)));
-        Model.BoneMatrices = (Matrix4x4*)Raylib.MemAlloc((uint)(sizeof(Matrix4x4) * Math.Max(boneCount, 1)));
-        for (var b = 0; b < boneCount; b++)
-        {
-            Model.CurrentPose[b] = src.Skeleton.BindPose[b];
-            Model.BoneMatrices[b] = Matrix4x4.Identity;
-        }
+        CurrentPose = source.BindPose.ToArray();
+        if (CurrentPose.Length == 0) CurrentPose = new BonePose[1];
+        BoneMatrices = new Matrix4x4[Math.Max(boneCount, 1)];
+        for (var b = 0; b < boneCount; b++) BoneMatrices[b] = Matrix4x4.Identity;
         Skinned = new bool[src.MeshCount];
-        InitSkeleton(src);
+        InitSkeleton(source);
         ResetClips();
     }
 
     /// <summary>The bind pose, the pose, parents and names, shared by both skinning paths.</summary>
-    private void InitSkeleton(RlModel src)
+    private void InitSkeleton(ModelAsset source)
     {
-        var boneCount = src.Skeleton.BoneCount;
-        Bind = new BonePose[boneCount];
-        new ReadOnlySpan<BonePose>(src.Skeleton.BindPose, boneCount).CopyTo(Bind);
+        var bones = source.Native.Bones;
+        Bind = source.BindPose.ToArray();
         Pose = (BonePose[])Bind.Clone();
-        Scratch = new BonePose[boneCount];
-        Parents = new int[boneCount];
-        BoneNames = new string[boneCount];
-        for (var b = 0; b < boneCount; b++)
+        Scratch = new BonePose[Bind.Length];
+        Parents = new int[Bind.Length];
+        BoneNames = new string[Bind.Length];
+        for (var b = 0; b < Bind.Length; b++)
         {
-            Parents[b] = src.Skeleton.Bones[b].Parent;
-            BoneNames[b] = src.Skeleton.Bones[b].NameToString();
+            Parents[b] = bones[b].Parent;
+            BoneNames[b] = bones[b].Name;
         }
         Partners = null;
         _bones = null;
@@ -222,11 +215,10 @@ internal sealed unsafe class SkinInstance
     /// <summary>Sets up GPU skinning: only the pose arrays; the entity draws the shared model's buffers.</summary>
     public void BuildGpu(ModelAsset source)
     {
-        var src = source.Native;
         Source = source;
         Mode = SkinningMode.Gpu;
-        Model = default;
-        InitSkeleton(src);
+        Meshes = [];
+        InitSkeleton(source);
         Rows = new Vector4[Bind.Length * SkinningMath.RowsPerBone];
         SkinningMath.IdentityRows(Rows);
         BoneOffset = -1;
@@ -240,30 +232,14 @@ internal sealed unsafe class SkinInstance
         LastFrame = LastPreviousFrame = LastBlend = float.NaN;
     }
 
-    /// <summary>Frees what this instance owns (never the shared model data). Needs the GL context for CPU skinning.</summary>
+    /// <summary>Frees what this instance owns (never the shared model data): its skinned meshes' device buffers.</summary>
     public void Free()
     {
-        if (Model.Meshes != null)
-        {
-            for (var i = 0; i < Owned.Length; i++)
-            {
-                if (!Owned[i]) continue;
-                // Let raylib free what UploadMesh allocated, so the VBO count always matches the native build's
-                // MAX_MESH_VERTEX_BUFFERS (7, or more with GPU skinning). Only the buffers this instance owns are set;
-                // every shared pointer stays null, which UnloadMesh skips.
-                var mesh = Model.Meshes[i];
-                var owned = default(RlMesh);
-                owned.VaoId = mesh.VaoId;
-                owned.VboId = mesh.VboId;
-                owned.AnimVertices = mesh.AnimVertices;
-                owned.AnimNormals = mesh.AnimNormals;
-                GpuInterop.UnloadMesh(owned); // the device's buffers (after the frame), then the VAO and the owned arrays
-            }
-            Raylib.MemFree(Model.Meshes);
-            Raylib.MemFree(Model.CurrentPose);
-            Raylib.MemFree(Model.BoneMatrices);
-        }
-        Model = default;
+        for (var i = 0; i < Owned.Length && i < Meshes.Length; i++)
+            if (Owned[i]) GpuInterop.Destroy(Meshes[i]); // after the frame
+        Meshes = [];
+        CurrentPose = [];
+        BoneMatrices = [];
         Skinned = [];
         Owned = [];
         Bind = Pose = Scratch = [];

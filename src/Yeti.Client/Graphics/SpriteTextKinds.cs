@@ -129,7 +129,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
     {
         if (sprite.Tint.A == 0) return;
         var texture = _textures.Resolve(sprite.Texture.Id);
-        if (texture.Id == 0) return;
+        if (!texture.IsValid) return;
 
         var src = sprite.Source.IsEmpty ? new Rect(0, 0, texture.Width, texture.Height) : sprite.Source;
         var local = sprite.Size.X > 0 && sprite.Size.Y > 0 ? sprite.Size : src.Size;
@@ -139,7 +139,7 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
 
         var payload = AddPayload(new Item
         {
-            Texture = new TextureView(GpuInterop.HandleOf(texture.Id), texture.Width, texture.Height),
+            Texture = texture,
             // A negative source size mirrors the image (DrawTexturePro).
             Source = new Rect(src.X, src.Y, sprite.FlipX ? -src.Width : src.Width, sprite.FlipY ? -src.Height : src.Height),
             Dest = new Rect(m.M41, m.M42, size.X, size.Y),
@@ -147,7 +147,8 @@ internal sealed class SpriteKind : RenderableKind<SpriteKind.Item>
             RotationDegrees = RenderMath.RotationDegrees(m),
             Tint = sprite.Tint,
         });
-        queue.Add(Id, payload, order, texture.Id, min, max); // batch by GPU texture (the missing texture batches too)
+        // Batch by GPU texture (the missing texture batches too): its slot, in creation order like GL's texture names.
+        queue.Add(Id, payload, order, (uint)Backend.GpuHandle.Index(texture.Handle.Value), min, max);
     }
 
     public override void Draw(ReadOnlySpan<RenderItem> run, in RenderContext context)

@@ -10,17 +10,18 @@ namespace Yeti.Client;
 /// </summary>
 /// <remarks>
 /// Frame order: events → a close the player asked for (see <see cref="Window.CloseRequested"/>) → apply pending
-/// <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin drawing, clear → <see cref="App.Render"/>
-/// (cameras, then UI and overlays) → read back any queued screenshot (saved at the device's end of frame) → present → clear the <see cref="Draw"/>
-/// buffers. On a platform without a GPU (the null backend) the render and screenshot steps are skipped.
+/// <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin the window's frame, clear it on the GPU
+/// device → <see cref="App.Render"/> (cameras, then UI and overlays) → read back any queued screenshot (saved at the
+/// device's end of frame) → present → clear the <see cref="Draw"/> buffers. On a platform without a GPU (the null
+/// backend) the render and screenshot steps are skipped.
 /// <para>
 /// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
 /// <see cref="App.Resources"/>; each rendered frame is bracketed by its <c>BeginFrame</c>/<c>EndFrame</c>, and it is
 /// disposed after the shutdown callbacks, before the window closes. Since S4 the client's GPU resources are created and
 /// uploaded on it (<see cref="GpuInterop"/>); 2D (S6), 3D cameras, shadows, skinning and the world (S7) draw in render
 /// passes on it, and so do post-processing and render-target clears (S8). Screenshots are read back from it
-/// (<see cref="ICommandList.Readback"/>) and encoded as PNG here; pass timings use its timestamps (S9). On GL the window
-/// is still cleared and presented by the platform (raylib's <c>BeginDrawing</c>/<c>EndDrawing</c>) until S11.
+/// (<see cref="ICommandList.Readback"/>) and encoded as PNG here; pass timings use its timestamps (S9). Since S11 the
+/// window is cleared as the frame's first device pass and presented by the window (<see cref="IWindowSurface.Present"/>).
 /// </para>
 /// </remarks>
 internal sealed class ClientRunner : IAppRunner
@@ -50,11 +51,10 @@ internal sealed class ClientRunner : IAppRunner
         var surface = platform.Window;
         surface.Create(new WindowOptions(_window.Title, _config.Width, _config.Height, _config.Resizable, _config.VSync,
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
-        // M19 S3 (D-073): the GPU device, on the window's context. Creating it, and frames in which it isn't used, issue no
-        // GL calls that change state.
+        // M19 S3 (D-073): the GPU device, on the window's context.
         var device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild));
         if (device != null) app.Resources.Insert(device);
-        // S4: GPU resources (textures, targets, meshes, buffers) live on the device; raylib still draws them.
+        // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
         if (device != null && platform.HasGpu) GpuInterop.Attach(device);
         else if (platform.HasGpu) app.Log.LogWarning("The {Backend} backend could not create a GPU device; rendering continues on the backend's own path.", platform.Name);
         // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
@@ -91,10 +91,11 @@ internal sealed class ClientRunner : IAppRunner
                 last = now;
                 app.Update(fixedDelta > 0 ? fixedDelta : delta);
 
-                platform.BeginFrame(_window.SceneClearColor ?? _config.ClearColor);
+                surface.BeginFrame();
                 if (platform.HasGpu)
                 {
                     var commands = device?.BeginFrame(_window.RenderWidth, _window.RenderHeight);
+                    if (commands != null) ClearWindow(commands, _window.SceneClearColor ?? _config.ClearColor);
                     app.Render();
                     if (_window.TakeScreenshotRequest() is { } path)
                     {
@@ -108,15 +109,12 @@ internal sealed class ClientRunner : IAppRunner
                 {
                     app.Log.LogWarning("Screenshot {Path} skipped: the {Backend} backend has no GPU.", path, platform.Name);
                 }
-                platform.EndFrame();
+                surface.Present();
                 _draw.EndFrame();
             }
         }
         finally
         {
-            if (device is Yeti.Backend.Raylib.GlDevice { DeclarationMismatches: > 0 } checkedGl) // Debug devices check them (S7a)
-                app.Log.LogWarning("The GL state declared for raylib disagreed with GL {Count} times; first: {First}",
-                    checkedGl.DeclarationMismatches, checkedGl.FirstDeclarationMismatch);
             app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             _window.Closed();
             if (device != null) GpuInterop.Detach(device);
@@ -144,43 +142,20 @@ internal sealed class ClientRunner : IAppRunner
 
     private void RunDeviceSelfTest(App app, IGpuDevice device)
     {
-        // On GL during the transition, also check uniforms raylib changes behind the device's back (M19 S5).
-        var behind = device is Yeti.Backend.Raylib.GlDevice gl ? gl.SetUniformAsRaylib : (Action<GpuShader, string, System.Numerics.Vector4>?)null;
-        var result = DeviceSelfTest.Run(device, _window.Width, _window.Height, behind);
-        var passed = result.Passed;
-        var report = result.Report;
-        if (device is Yeti.Backend.Raylib.GlDevice meshDevice)
-        {
-            // S7a: MeshDraw's uniforms are bit-identical to those raylib's DrawMesh uploads.
-            var matrices = MeshDrawSelfTest.Run(meshDevice);
-            passed &= matrices == null;
-            report += (matrices == null ? "  PASS " : "  FAIL ") + "mesh draw matrices and colour match raylib's DrawMesh bit for bit"
-                + (matrices == null ? "" : ": " + matrices) + "\n";
-            // S7c: CPU skinning (the fallback) matches raylib's UpdateModelAnimation bit for bit.
-            var skinning = CpuSkinningSelfTest.Run(meshDevice);
-            passed &= skinning == null;
-            report += (skinning == null ? "  PASS " : "  FAIL ") + "CPU skinning matches raylib's UpdateModelAnimation bit for bit"
-                + (skinning == null ? "" : ": " + skinning) + "\n";
-        }
-        if (device is Yeti.Backend.Raylib.GlDevice glDevice)
-        {
-            // The transitional raylib view of a device program must carry raylib's own location table (S5).
-            var vertex = LitShader.InjectDefines(LitShader.ReadResource("lit.vert"), LitShader.SkinningDefine);
-            var difference = GpuProgram.CompareWithRaylib(glDevice, vertex, LitShader.ReadResource("lit.frag"));
-            passed &= difference == null;
-            report += (difference == null ? "  PASS " : "  FAIL ") + "the raylib view of a device program has raylib's location table"
-                + (difference == null ? "" : ": " + difference) + "\n";
-            // M19 S6: the 2D batch and text renderer against raylib's immediate mode, pixel for pixel.
-            if (app.Resources.TryGet<Fonts>(out var fonts))
-            {
-                var lines = new System.Text.StringBuilder();
-                passed &= Batch2DSelfTest.Run(glDevice, fonts, lines);
-                report += lines.ToString();
-            }
-        }
+        var result = DeviceSelfTest.Run(device, _window.Width, _window.Height);
         app.Log.LogInformation("Device self-test on {Device} ({Caps}): {Verdict}\n{Report}",
-            device.Name, device.Caps, passed ? "PASS" : "FAIL", report);
-        if (!passed) Environment.ExitCode = 1;
+            device.Name, device.Caps, result.Passed ? "PASS" : "FAIL", result.Report);
+        if (!result.Passed) Environment.ExitCode = 1;
+    }
+
+    /// <summary>
+    /// Clears the window (colour and depth 1) as the frame's first device pass, as raylib's <c>ClearBackground</c> did
+    /// at <c>BeginDrawing</c>: every later pass on the window loads what is there.
+    /// </summary>
+    internal static void ClearWindow(ICommandList commands, Color color)
+    {
+        commands.BeginRenderPass(RenderPassDesc.Swapchain(LoadOp.Clear, color) with { Name = "window clear" });
+        commands.EndRenderPass();
     }
 
     /// <summary>

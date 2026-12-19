@@ -1,11 +1,7 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Backend;
 using Yeti.Transforms;
-using RlMaterial = Raylib_cs.Material;
-using RlMesh = Raylib_cs.Mesh;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
@@ -14,7 +10,7 @@ namespace Yeti.Graphics;
 /// that receives decals and the rest (<see cref="Renderer3D"/> splits its opaque pass around it): copies the depth of the
 /// framebuffer being drawn into, then draws each visible decal's box with <c>decal.frag</c>.
 /// </summary>
-internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, LitShader lit)
+internal sealed class DecalRenderer(Decals decals, Lighting lighting, LitShader lit)
 {
     private struct Visible
     {
@@ -24,12 +20,9 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         public Vector2 AngleFade;
     }
 
-    private const uint ReadFramebuffer = 0x8CA8, DrawFramebuffer = 0x8CA9, Framebuffer = 0x8D40, DepthBufferBit = 0x100;
-
     private GpuProgram _shader = null!;
     private bool _ok;
-    private RlMesh _cube;
-    private RlMaterial _material;
+    private MeshData? _cube;
     private int _locInverse, _locX, _locY, _locFade, _locInvViewProj, _locViewport, _locHasNormal, _locTexel;
     private Query<RenderMatrix, Decal> _plain = null!;
     private Query<RenderMatrix, Decal, DrawOrder> _ordered = null!;
@@ -37,9 +30,8 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     private int _count;
     private Textures _textures = null!;
 
-    // The depth copy: a depth-only framebuffer the size of the surface being drawn into.
-    private RenderTexture2D _copy; // the depth copy's target, on the device (S4)
-    private uint _copyFbo, _copyDepth;
+    // The depth copy: a depth-only target on the device, at least the size of the surface being drawn into.
+    private DeviceTarget _copy;
     private int _copyWidth, _copyHeight;
 
     public bool Ready => _ok && decals.Enabled;
@@ -67,19 +59,16 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         _locHasNormal = shader.Find("hasNormalMap");
         _locTexel = shader.Find("depthTexel");
         // normalMap and depthCopy read units 1 and 2 from the device's table (TextureUnits): raylib's maps 1 and 2.
-        _cube = Meshes.Generated(Raylib.GenMeshCube(1f, 1f, 1f));
-        _material = Raylib.LoadMaterialDefault();
-        _material.Shader = shader.Native;
+        _cube = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Cube, 1f, 1f, 1f, 0, 0));
     }
 
     public void Unload()
     {
         FreeCopy();
         if (!_ok) return;
-        GpuInterop.UnloadMesh(_cube);
-        Raylib.MemFree(_material.Maps);
+        if (_cube != null) GpuInterop.Destroy(_cube);
+        _cube = null;
         _shader.Release();
-        _material = default;
         _ok = false;
     }
 
@@ -136,67 +125,8 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     /// </summary>
     public void Draw(in CameraView view, in RenderSurface surface, in Matrix4x4 viewProjection)
     {
-        if (_count == 0 || !Ready) return;
-        if (lit.MeshDraw.InCamera)
-        {
-            DrawOnDevice(view, surface, viewProjection);
-            return;
-        }
-        Rlgl.DrawRenderBatchActive();
-        var active = (uint)Rlgl.GetActiveFramebuffer();
-        if (active == 0) return; // the window's depth can't be sampled (RenderSystem renders through a buffer instead)
-        if (!EnsureCopy(surface.PixelWidth, surface.PixelHeight))
-        {
-            Rlgl.BindFramebuffer(Framebuffer, active);
-            return;
-        }
-        int w = surface.PixelWidth, h = surface.PixelHeight;
-        Rlgl.BindFramebuffer(ReadFramebuffer, active);
-        Rlgl.BindFramebuffer(DrawFramebuffer, _copyFbo);
-        Rlgl.BlitFramebuffer(0, 0, w, h, 0, 0, w, h, (int)DepthBufferBit);
-        Rlgl.BindFramebuffer(Framebuffer, active);
-
-        var program = lit.Use(_shader); // the scene's lights, shadows and fog for this camera
-        program.SetSurface(0f, false, true);
-        Matrix4x4.Invert(viewProjection, out var inverse);
-        var perView = _shader.Begin();
-        perView.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
-        perView.Set(_locViewport, surface.GlViewport(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight));
-        perView.Set(_locTexel, new Vector2(1f / _copyWidth, 1f / _copyHeight)); // the copy may be larger than this surface
-        _shader.Push(perView);
-
-        Rlgl.DisableDepthTest();
-        Rlgl.DisableDepthMask();
-        Rlgl.EnableBackfaceCulling();
-        Rlgl.SetCullFace(surface.Offscreen ? 1 : 0); // draw the box's inner faces: each pixel once, camera inside or not
-        var white = new RlTexture { Id = Rlgl.GetTextureIdDefault(), Width = 1, Height = 1, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
-        var depthTexture = new RlTexture { Id = _copyDepth, Width = _copyWidth, Height = _copyHeight, Mipmaps = 1, Format = (PixelFormat)19 };
-        for (var i = 0; i < _count; i++)
-        {
-            ref readonly var d = ref _visible[i];
-            Matrix4x4.Invert(d.World, out var local);
-            var albedo = _textures.Native(d.Texture.Id);
-            var normal = d.NormalMap.IsValid ? _textures.Native(d.NormalMap.Id) : default;
-            var each = _shader.Begin();
-            each.Set(_locInverse, Matrix4x4.Transpose(local));
-            each.Set(_locX, Normalized(new Vector3(d.World.M11, d.World.M12, d.World.M13)));
-            each.Set(_locY, Normalized(new Vector3(d.World.M21, d.World.M22, d.World.M23)));
-            each.Set(_locFade, d.AngleFade);
-            each.Set(_locHasNormal, normal.Id != 0 ? 1 : 0);
-            _shader.Push(each);
-            _material.Maps[0].Texture = albedo.Id != 0 ? albedo : white;
-            _material.Maps[0].Color = d.Tint.ToRaylib();
-            _material.Maps[1].Texture = normal;
-            _material.Maps[2].Texture = depthTexture;
-            Raylib.DrawMesh(_cube, _material, Matrix4x4.Transpose(d.World));
-            lit.Stats.MeshDraws++;
-        }
-        _material.Maps[0].Texture = default;
-        _material.Maps[1].Texture = default;
-        _material.Maps[2].Texture = default;
-        Rlgl.SetCullFace(surface.Offscreen ? 0 : 1); // back to the camera's culling (see Renderer3D.DrawView)
-        Rlgl.EnableDepthMask();
-        Rlgl.EnableDepthTest();
+        if (_count == 0 || !Ready || !lit.MeshDraw.InCamera) return;
+        DrawOnDevice(view, surface, viewProjection);
     }
 
     /// <summary>
@@ -209,9 +139,8 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     {
         var meshes = lit.MeshDraw;
         if (!HasSceneDepth(meshes)) return; // the window's depth can't be sampled (RenderSystem renders through a buffer instead)
-        if (!EnsureCopy(surface.PixelWidth, surface.PixelHeight) || !GpuInterop.TryGetRenderTexture(_copy, out _, out var copy) || copy.IsNull
-            || !GpuInterop.TryGet(_cube.VaoId, out var cube))
-            return;
+        if (!EnsureCopy(surface.PixelWidth, surface.PixelHeight) || _cube?.Gpu is not { } cube) return;
+        var copy = _copy.Depth;
         var device = GpuInterop.Device;
         if (!CopyDepth(device, meshes, copy, surface.PixelWidth, surface.PixelHeight)) return;
 
@@ -230,8 +159,8 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
         {
             ref readonly var d = ref _visible[i];
             Matrix4x4.Invert(d.World, out var local);
-            var albedo = GpuInterop.HandleOf(_textures.Native(d.Texture.Id).Id);
-            var normal = d.NormalMap.IsValid ? GpuInterop.HandleOf(_textures.Native(d.NormalMap.Id).Id) : default;
+            var albedo = _textures.Native(d.Texture.Id).Handle;
+            var normal = d.NormalMap.IsValid ? _textures.Native(d.NormalMap.Id).Handle : default;
             var each = _shader.Begin();
             each.Set(_locInverse, Matrix4x4.Transpose(local));
             each.Set(_locX, Normalized(new Vector3(d.World.M11, d.World.M12, d.World.M13)));
@@ -268,32 +197,28 @@ internal sealed unsafe class DecalRenderer(Decals decals, Lighting lighting, Lit
     private static Vector3 Normalized(Vector3 v) => v.LengthSquared() > 1e-12f ? Vector3.Normalize(v) : Vector3.UnitY;
 
     /// <summary>
-    /// Makes sure the depth-copy framebuffer is at least <paramref name="width"/> × <paramref name="height"/>: it only
-    /// grows, so cameras of different sizes (the window, a minimap) share it without reallocating every frame. Growing
-    /// rebinds the default framebuffer: rebind the target after.
+    /// Makes sure the depth copy is at least <paramref name="width"/> × <paramref name="height"/>: it only grows, so
+    /// cameras of different sizes (the window, a minimap) share it without reallocating every frame.
     /// </summary>
     private bool EnsureCopy(int width, int height)
     {
-        if (_copyFbo != 0 && _copyWidth >= width && _copyHeight >= height) return true;
+        if (_copy.IsValid && _copyWidth >= width && _copyHeight >= height) return true;
         width = Math.Max(width, _copyWidth);
         height = Math.Max(height, _copyHeight);
         FreeCopy();
-        if (width <= 0 || height <= 0) return false;
-        // A depth-only target on the device (24-bit, the scene buffers' depth format, so the blit below may copy it).
-        _copy = GpuInterop.CreateRenderTexture(width, height, Yeti.Backend.TextureFormat.None, Yeti.Backend.TextureFormat.Depth24, default, name: "decal depth copy");
-        if (_copy.Id == 0) return false;
-        _copyFbo = _copy.Id;
-        _copyDepth = _copy.Depth.Id;
+        if (width <= 0 || height <= 0 || !GpuInterop.HasDevice) return false;
+        // A depth-only target on the device (24-bit, the scene buffers' depth format, so the copy may take it).
+        _copy = GpuInterop.CreateTarget(width, height, TextureFormat.None, TextureFormat.Depth24, default, name: "decal depth copy");
+        if (!_copy.IsValid) return false;
         (_copyWidth, _copyHeight) = (width, height);
         return true;
     }
 
     private void FreeCopy()
     {
-        if (_copyFbo == 0) return;
-        GpuInterop.DestroyRenderTexture(_copy); // the depth texture and, after the frame, its framebuffer
+        if (!_copy.IsValid) return;
+        GpuInterop.Destroy(_copy); // after the frame
         _copy = default;
-        _copyFbo = _copyDepth = 0;
         _copyWidth = _copyHeight = 0;
     }
 }

@@ -299,7 +299,6 @@ public class MeshDrawTests
         s.Device.BeginRenderPass(RenderPassDesc.Swapchain());
         s.Device.EndRenderPass();
         s.Draws.Draw(s.Mesh, s.Program, Matrix4x4.Identity, Color.White, [], false); // opens a new section
-        s.Draws.Yield();
         s.Draws.EndCamera();
         s.Device.EndFrame(frame);
 
@@ -353,7 +352,7 @@ public class MeshDrawTests
     }
 
     [Fact]
-    public void Draws_need_an_open_camera_and_a_kind_that_allows_the_device()
+    public void Draws_need_an_open_camera()
     {
         using var s = new Scene();
         Assert.False(s.Draws.BeginCamera(s.Device, default, default, Target, View(), true, null)); // no frame
@@ -361,10 +360,6 @@ public class MeshDrawTests
         var frame = s.Frame();
         s.Draws.BeginCamera(s.Device, default, default, Target, View(), true, null);
         Assert.True(s.Draws.Active);
-        var previous = s.Draws.Allow(false); // a kind still on raylib's path (S7b–S7d)
-        Assert.True(previous);
-        Assert.False(s.Draws.Active);
-        s.Draws.Allow(previous);
         s.Draws.EndCamera();
         Assert.False(s.Draws.Active);
         s.Device.EndFrame(frame);

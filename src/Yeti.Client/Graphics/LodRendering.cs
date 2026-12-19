@@ -1,7 +1,6 @@
 using System.Numerics;
-using Raylib_cs;
+using Yeti.Backend;
 using Yeti.Transforms;
-using RlMaterial = Raylib_cs.Material;
 
 namespace Yeti.Graphics;
 
@@ -69,7 +68,7 @@ internal sealed class LodBatches
 }
 
 /// <summary>Draws LOD batches: a mesh with a material, a model level, instanced, lit or depth-only. Shared by entity LOD and scatter.</summary>
-internal static unsafe class LodDraw
+internal static class LodDraw
 {
     /// <summary>A packed RGBA8 colour with its alpha replaced by a crossfade code.</summary>
     public static uint WithCode(Color c, byte code) => InstanceData.Pack(new Color(c.R, c.G, c.B, code));
@@ -82,19 +81,16 @@ internal static unsafe class LodDraw
         return keep >= 64;
     }
 
-    public static void Mesh(LitShader lit, Textures textures, in Raylib_cs.Mesh native, in Material material, bool receiveShadows,
+    public static void Mesh(LitShader lit, Textures textures, MeshData native, in Material material, bool receiveShadows,
         ReadOnlySpan<InstanceData> items, bool depth)
     {
         if (items.IsEmpty) return;
         var texture = material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
-        var device = lit.MeshDraw.Active; // M19 S7d: lit draws and shadow casters on the device
-        var cull = material.TwoSided && !device; // on the device it is the pipeline's culling
-        if (cull) Renderer3D.SetTwoSided(true);
         if (depth)
         {
             var program = lit.Depth.Resolve(material.Shader);
             var m = lit.Depth.Material(program, material.Uniforms);
-            if (material.AlphaCutoff > 0) m = lit.Depth.CutoutMaterial(ref program, material.AlphaCutoff, texture, material.Albedo.A);
+            if (material.AlphaCutoff > 0) m = lit.Depth.CutoutMaterial(ref program, material.AlphaCutoff, texture.Handle, material.Albedo.A);
             Instanced(lit, native, m, program.Program, program.CanInstance, items, material.TwoSided);
         }
         else
@@ -102,12 +98,10 @@ internal static unsafe class LodDraw
             var program = lit.Resolve(material.Shader);
             program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff, fade: program.CanInstance);
             // The instance alpha is the crossfade code, so a translucent material's alpha rides on the material colour.
-            var m = lit.Material(program, new Raylib_cs.Color(255, 255, 255, (int)material.Albedo.A), texture);
-            var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
+            var m = lit.Material(program, new Color(255, 255, 255, material.Albedo.A), texture);
+            lit.ApplyUniforms(program, material.Uniforms, ref m);
             Instanced(lit, native, m, program.Program, program.CanInstance, items, material.TwoSided);
-            if (bound != 0) lit.ClearUniformTextures(bound);
         }
-        if (cull) Renderer3D.SetTwoSided(false);
     }
 
     /// <summary>
@@ -126,123 +120,60 @@ internal static unsafe class LodDraw
             var index = ModelRendererKind.MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : asset.Cutoff(index);
             var meshTwoSided = twoSided || asset.TwoSided(index);
-            var cull = meshTwoSided && !lit.MeshDraw.Active; // on the device it is the pipeline's culling (M19 S7d)
-            if (cull) Renderer3D.SetTwoSided(true);
             if (depth)
             {
-                var program = ModelRendererKind.DepthProgramFor(lit, material, custom, false);
+                var program = ModelRendererKind.DepthProgramFor(lit, custom, false);
                 var m = lit.Depth.Material(program, uniforms);
                 if (meshCutoff > 0)
                 {
-                    ref readonly var albedo = ref material.Maps[(int)MaterialMapIndex.Albedo];
+                    ref readonly var albedo = ref material.Maps[DrawMaterial.Albedo];
                     m = lit.Depth.CutoutMaterial(ref program, meshCutoff, albedo.Texture, albedo.Color.A);
                 }
                 Instanced(lit, model.Meshes[i], m, program.Program, program.CanInstance, items, meshTwoSided);
             }
             else
             {
-                var program = ModelRendererKind.LitProgramFor(lit, material, custom, false);
+                var program = ModelRendererKind.LitProgramFor(lit, custom, false);
                 program.SetSurface(0f, false, receiveShadows, meshCutoff, fade: program.CanInstance);
-                material.Shader = program.Shader;
-                var saved = default(ModelRendererKind.SavedMaps);
-                var hasUniforms = !uniforms.IsEmpty;
-                if (hasUniforms)
-                    for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
-                var bound = hasUniforms ? lit.ApplyUniforms(program, uniforms, ref material) : 0;
+                if (!uniforms.IsEmpty) lit.ApplyUniforms(program, uniforms, ref material);
                 // The tint's alpha (a translucent model): the instance alpha is the crossfade code, so it goes on the material.
-                ref var albedoMap = ref material.Maps[(int)MaterialMapIndex.Albedo];
-                var original = albedoMap.Color;
-                if (alpha != 255) albedoMap.Color = original with { A = (byte)(original.A * alpha / 255) };
+                ref var albedoMap = ref material.Maps[DrawMaterial.Albedo];
+                if (alpha != 255) albedoMap.Color = albedoMap.Color with { A = (byte)(albedoMap.Color.A * alpha / 255) };
                 Instanced(lit, model.Meshes[i], material, program.Program, program.CanInstance, items, meshTwoSided);
-                albedoMap.Color = original;
-                if (bound != 0)
-                    for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             }
-            if (cull) Renderer3D.SetTwoSided(false);
         }
     }
 
     /// <summary>
-    /// Draws <paramref name="mesh"/> once per item with <paramref name="material"/>: instanced when the program can,
-    /// else one draw per item. Inside a camera or shadow atlas on the device (<see cref="MeshDraw.Active"/>, M19 S7d) through
-    /// <see cref="MeshDraw"/>, with the culling of <paramref name="twoSided"/> in the pipeline; otherwise (a pass that is
-    /// on raylib, or a mesh or texture the device doesn't know) through raylib, the caller having set the culling.
-    /// Shared by LOD, scatter, impostors and mesh particles.
+    /// Draws <paramref name="mesh"/> once per item with <paramref name="material"/>, through <see cref="MeshDraw"/> inside a
+    /// camera or shadow atlas on the device (<see cref="MeshDraw.Active"/>, M19 S7d; nothing otherwise), with the culling
+    /// of <paramref name="twoSided"/> in the pipeline: instanced when the program can, else one draw per item (no
+    /// crossfade: the dominant level only). Shared by LOD, scatter, impostors and mesh particles.
     /// </summary>
-    internal static void Instanced(LitShader lit, in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance,
+    internal static void Instanced(LitShader lit, MeshData mesh, in DrawMaterial material, GpuProgram program, bool canInstance,
         ReadOnlySpan<InstanceData> items, bool twoSided)
     {
         var draws = lit.MeshDraw;
-        if (draws.Active && GpuInterop.TryGet(mesh.VaoId, out var gpu))
-        {
-            Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
-            ref readonly var albedo = ref material.Maps[(int)MaterialMapIndex.Albedo];
-            if (canInstance)
-            {
-                // raylib's instanced draw bound maps 0..4 (InstancedDrawer); colDiffuse is the material colour.
-                var count = MeshDraw.MaterialBindings(material, MeshDraw.InstancedMaps, textures);
-                if (count >= 0)
-                {
-                    var calls = draws.DrawInstanced(gpu, program, new Color(albedo.Color.R, albedo.Color.G, albedo.Color.B, albedo.Color.A),
-                        textures[..count], twoSided, items, lit.Instancing.MaxInstancesPerDraw);
-                    lit.Stats.InstancedDraws += calls;
-                    lit.Stats.Instances += items.Length;
-                    return;
-                }
-            }
-            else
-            {
-                var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
-                if (count >= 0)
-                {
-                    var original = albedo.Color;
-                    foreach (ref readonly var item in items)
-                    {
-                        if (!Dominant(item.Color)) continue;
-                        var c = item.Color;
-                        var tint = ModelRendererKind.Multiply(original, new Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), 255));
-                        draws.Draw(gpu, program, Matrix4x4.Transpose(item.World), new Color(tint.R, tint.G, tint.B, tint.A), textures[..count], twoSided);
-                        lit.Stats.MeshDraws++;
-                    }
-                    return;
-                }
-            }
-            // A texture the device doesn't know: raylib draws it, with the culling set around it.
-            if (twoSided) Renderer3D.SetTwoSided(true);
-            InstancedRaylib(lit, mesh, material, program, canInstance, items);
-            if (twoSided) Renderer3D.SetTwoSided(false);
-            return;
-        }
-        InstancedRaylib(lit, mesh, material, program, canInstance, items);
-    }
-
-    private static void InstancedRaylib(LitShader lit, in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance, ReadOnlySpan<InstanceData> items)
-    {
-        MeshDraw.ToRaylib();
+        if (!draws.Active || mesh.Gpu is not { } gpu) return;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
+        var albedo = material.AlbedoColor;
         if (canInstance)
         {
-            var max = lit.Instancing.MaxInstancesPerDraw;
-            for (var start = 0; start < items.Length; start += max)
-            {
-                var slice = items.Slice(start, Math.Min(max, items.Length - start));
-                lit.Instancer.Draw(mesh, material, program, slice);
-                lit.Stats.InstancedDraws++;
-                lit.Stats.Instances += slice.Length;
-            }
+            // raylib's instanced draw bound maps 0..4 (InstancedDrawer); colDiffuse is the material colour.
+            var count = MeshDraw.MaterialBindings(material, MeshDraw.InstancedMaps, textures);
+            lit.Stats.InstancedDraws += draws.DrawInstanced(gpu, program, albedo, textures[..count], twoSided, items, lit.Instancing.MaxInstancesPerDraw);
+            lit.Stats.Instances += items.Length;
             return;
         }
-        // A custom shader without the instancing attributes: one draw each, no crossfade (the dominant level only).
-        ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
-        var original = map.Color;
+        var bound = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
         foreach (ref readonly var item in items)
         {
             if (!Dominant(item.Color)) continue;
             var c = item.Color;
-            map.Color = ModelRendererKind.Multiply(original, new Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), 255));
-            Raylib.DrawMesh(mesh, material, Matrix4x4.Transpose(item.World));
+            var tint = ModelRendererKind.Multiply(albedo, new Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), 255));
+            draws.Draw(gpu, program, Matrix4x4.Transpose(item.World), tint, textures[..bound], twoSided);
             lit.Stats.MeshDraws++;
         }
-        map.Color = original;
     }
 }
 
@@ -448,12 +379,9 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
-    /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: LodDraw and impostors draw through MeshDraw, lit and in shadow atlases
-
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
-    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth) => DrawRun(run, true);
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
 
     private void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
     {

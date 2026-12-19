@@ -1,17 +1,13 @@
 using System.Numerics;
-using Raylib_cs;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Draws one emitter's particles as textured quads through raylib's batched immediate mode (one draw call per emitter
-/// and texture). Shared by the 2D and 3D particle kinds.
+/// Draws one emitter's particles as textured quads through Yeti's batch on the device (one draw call per emitter and
+/// texture). Shared by the 2D and 3D particle kinds.
 /// </summary>
 internal sealed class ParticleRenderer
 {
-    private const int Quads = 0x0007; // RL_QUADS
-
     private Textures _textures = null!;
     private Texture _circle, _soft;
     private float[] _depth = new float[64];
@@ -19,10 +15,10 @@ internal sealed class ParticleRenderer
 
     public void Attach(App app) => _textures = app.Resources.Get<Textures>();
 
-    private RlTexture Look(ParticleLook look)
+    private TextureView Look(ParticleLook look)
     {
         if (look == ParticleLook.Square)
-            return new RlTexture { Id = Rlgl.GetTextureIdDefault(), Width = 1, Height = 1, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
+            return GpuInterop.HasDevice ? new TextureView(GpuInterop.Device.White, 1, 1) : default; // raylib's default (white) texture
         ref var texture = ref look == ParticleLook.Circle ? ref _circle : ref _soft;
         if (!texture.IsValid)
         {
@@ -44,24 +40,22 @@ internal sealed class ParticleRenderer
         return _textures.Resolve(texture.Id);
     }
 
-    /// <summary>The texture an emitter draws with; id 0 while a loaded texture isn't ready.</summary>
-    public RlTexture TextureFor(in ParticleEmitter config) =>
+    /// <summary>The texture an emitter draws with; invalid while a loaded texture isn't ready.</summary>
+    public TextureView TextureFor(in ParticleEmitter config) =>
         config.Texture.IsValid ? _textures.Resolve(config.Texture.Id) : Look(config.Look);
 
     /// <summary>
     /// Draws <paramref name="pool"/>'s particles as quads spanned by <paramref name="right"/> and <paramref name="up"/>
     /// (world directions of the texture's +u and -v). With <paramref name="sortForward"/> set (alpha-blended 3D),
-    /// particles are drawn back to front along it from <paramref name="eye"/>. With <paramref name="batch"/> (2D,
-    /// M19 S6; 3D: <see cref="Batch3D.Core"/>, S7d) the quads go into Yeti's batch on the device; without it (a 3D camera
-    /// that isn't on the device, transitional) into raylib's.
+    /// particles are drawn back to front along it from <paramref name="eye"/>. The quads go into <paramref name="batch"/>
+    /// on the device (2D, M19 S6; 3D: <see cref="Batch3D.Core"/>, S7d).
     /// </summary>
-    public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights = null,
-        Batch2D? batch = null)
+    public void Draw(ParticlePool pool, Vector3 right, Vector3 up, Vector3 eye, Vector3? sortForward, ParticleLights? lights, Batch2D batch)
     {
         ref readonly var config = ref pool.Config;
         var texture = TextureFor(config);
-        if (texture.Id == 0 || pool.Count == 0) return;
-        var handle = batch != null ? GpuInterop.HandleOf(texture.Id) : default;
+        if (!texture.IsValid || pool.Count == 0) return;
+        var handle = texture.Handle;
 
         var local = config.Space == ParticleSpace.Local;
         ref readonly var m = ref pool.Matrix;
@@ -98,18 +92,9 @@ internal sealed class ParticleRenderer
         // face culling the pass set up, including the flipped winding of off-screen 3D surfaces.
         var shaded = lights is { Active: true };
         var additive = config.Blend == ParticleBlend.Additive;
-        if (batch != null)
-        {
-            batch.Flush();
-            if (additive) batch.SetBlend(Batch2D.Blend.Additive);
-            batch.SetTexture(handle);
-        }
-        else
-        {
-            Rlgl.DrawRenderBatchActive();
-            if (additive) Raylib.BeginBlendMode(BlendMode.Additive);
-            Rlgl.SetTexture(texture.Id);
-        }
+        batch.Flush();
+        if (additive) batch.SetBlend(Batch2D.Blend.Additive);
+        batch.SetTexture(handle);
         for (var k = 0; k < count; k++)
         {
             ref readonly var p = ref pool.Items[sorted ? _order[k] : k];
@@ -133,41 +118,12 @@ internal sealed class ParticleRenderer
             var (s, c) = MathF.SinCos(p.Rotation);
             var ax = (right * c + up * s) * half;
             var ay = (up * c - right * s) * half;
-            var tl = center - ax + ay;
-            var bl = center - ax - ay;
-            var br = center + ax - ay;
-            var tr = center + ax + ay;
-
-            if (batch != null)
-            {
-                Batch3D.EmitBillboard(batch, handle, center, ax, ay, new Vector4(u0, v0, du, dv),
-                    ToByte(color.X), ToByte(color.Y), ToByte(color.Z), ToByte(color.W));
-                continue;
-            }
-            Rlgl.CheckRenderBatchLimit(4);
-            Rlgl.SetTexture(texture.Id); // a flush above resets it
-            Rlgl.Begin(Quads);
-            Rlgl.Color4ub(ToByte(color.X), ToByte(color.Y), ToByte(color.Z), ToByte(color.W));
-            Rlgl.TexCoord2f(u0, v0);
-            Rlgl.Vertex3f(tl.X, tl.Y, tl.Z);
-            Rlgl.TexCoord2f(u0, v0 + dv);
-            Rlgl.Vertex3f(bl.X, bl.Y, bl.Z);
-            Rlgl.TexCoord2f(u0 + du, v0 + dv);
-            Rlgl.Vertex3f(br.X, br.Y, br.Z);
-            Rlgl.TexCoord2f(u0 + du, v0);
-            Rlgl.Vertex3f(tr.X, tr.Y, tr.Z);
-            Rlgl.End();
+            Batch3D.EmitBillboard(batch, handle, center, ax, ay, new Vector4(u0, v0, du, dv),
+                ToByte(color.X), ToByte(color.Y), ToByte(color.Z), ToByte(color.W));
         }
-        if (batch != null)
-        {
-            batch.SetTexture(default);
-            batch.Flush();
-            if (additive) batch.SetBlend(Batch2D.Blend.Alpha);
-            return;
-        }
-        Rlgl.SetTexture(0);
-        Rlgl.DrawRenderBatchActive();
-        if (additive) Raylib.EndBlendMode();
+        batch.SetTexture(default);
+        batch.Flush();
+        if (additive) batch.SetBlend(Batch2D.Blend.Alpha);
     }
 
     private static byte ToByte(float v) => (byte)(Math.Clamp(v, 0f, 1f) * 255f + 0.5f);
@@ -227,7 +183,7 @@ internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind
     {
         // 2D is y-down: the texture's top (-v) is towards -Y.
         foreach (ref readonly var item in run)
-            renderer.Draw(Payload(item.Payload).Pool, Vector3.UnitX, -Vector3.UnitY, Vector3.Zero, null, batch: _batch);
+            renderer.Draw(Payload(item.Payload).Pool, Vector3.UnitX, -Vector3.UnitY, Vector3.Zero, null, null, _batch);
     }
 }
 
@@ -282,43 +238,28 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
     }
 
     /// <summary>Particles cast no shadows.</summary>
-    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, Raylib_cs.Material depth) { }
-
-    /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: billboards through Batch3D
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) { }
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         // The camera's view (raylib order), stored transposed relative to System.Numerics: its rows are the camera's
-        // right, up and back axes in world space. On the device: Batch3D in the camera's pass, depth-tested, no depth write.
+        // right, up and back axes in world space. Batch3D in the camera's pass, depth-tested, no depth write.
         var meshes = _shader.MeshDraw;
-        var device = meshes.Active && _batch != null;
-        var view = device ? meshes.View.View : Rlgl.GetMatrixModelview();
+        if (!meshes.Active || _batch == null) return;
+        var view = meshes.View.View;
         var right = new Vector3(view.M11, view.M12, view.M13);
         var up = new Vector3(view.M21, view.M22, view.M23);
         var forward = -new Vector3(view.M31, view.M32, view.M33);
         var eye = Matrix4x4.Invert(Matrix4x4.Transpose(view), out var inverse) ? inverse.Translation : Vector3.Zero;
 
-        if (device) _batch!.Begin(Batch3DTarget.ForCamera(meshes), Yeti.Backend.DepthState.ReadOnly);
-        else
-        {
-            MeshDraw.ToRaylib();
-            Rlgl.DrawRenderBatchActive();
-            Rlgl.DisableDepthMask();
-        }
+        _batch.Begin(Batch3DTarget.ForCamera(meshes), Yeti.Backend.DepthState.ReadOnly);
         foreach (ref readonly var item in run)
         {
             var pool = Payload(item.Payload).Pool;
             var lights = pool.Config.Lighting != ParticleLighting.Unlit && _lights.Prepare(pool, Lights, _particles.MaxLightsPerEmitter) ? _lights : null;
-            renderer.Draw(pool, right, up, eye, forward, lights, device ? _batch!.Core : null);
+            renderer.Draw(pool, right, up, eye, forward, lights, _batch.Core);
         }
-        if (device)
-        {
-            _batch!.End();
-            return;
-        }
-        Rlgl.DrawRenderBatchActive();
-        Rlgl.EnableDepthMask();
+        _batch.End();
     }
 }
 

@@ -1,8 +1,7 @@
 using System.Globalization;
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Assets;
-using RlMesh = Raylib_cs.Mesh;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -65,7 +64,9 @@ internal readonly record struct BoundingSphere(Vector3 Center, float Radius)
 internal sealed class MeshAsset
 {
     public MeshKey Key;
-    public RlMesh Native;
+
+    /// <summary>The CPU data (picking, bounds) with its device side (<see cref="MeshData.Gpu"/>); null until built.</summary>
+    public MeshData? Native;
     public BoundingSphere Bounds;
 }
 
@@ -194,7 +195,7 @@ internal readonly record struct MeshKey(MeshShape Shape, float A, float B, int I
 /// </summary>
 internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
 {
-    private readonly Dictionary<MeshKey, (RlMesh Native, BoundingSphere Bounds, int Users)> _shared = []; // main thread only
+    private readonly Dictionary<MeshKey, (MeshData Native, BoundingSphere Bounds, int Users)> _shared = []; // main thread only
 
     public IReadOnlyList<string> Extensions => [];
 
@@ -212,15 +213,16 @@ internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
             asset.Bounds = shared.Bounds;
             return true;
         }
+        var importers = GpuInterop.Importers;
         var native = k.Shape switch
         {
-            MeshShape.Cube => Meshes.Generated(Raylib.GenMeshCube(k.A, k.A, k.A)),
-            MeshShape.Sphere => Meshes.Generated(Raylib.GenMeshSphere(k.A, k.I, k.J)),
-            MeshShape.Plane => Meshes.Generated(Raylib.GenMeshPlane(k.A, k.B, k.I, k.J)),
+            MeshShape.Cube => Meshes.Generated(importers.GenerateMesh(MeshPrimitive.Cube, k.A, k.A, k.A, 0, 0)),
+            MeshShape.Sphere => Meshes.Generated(importers.GenerateMesh(MeshPrimitive.Sphere, k.A, 0, 0, k.I, k.J)),
+            MeshShape.Plane => Meshes.Generated(importers.GenerateMesh(MeshPrimitive.Plane, k.A, k.B, 0, k.I, k.J)),
             MeshShape.Cylinder => Meshes.CenteredCylinder(k.A, k.B, k.I),
             _ => Meshes.BuildCapsule(k.A, k.B, k.I, k.J),
         };
-        if (native.VaoId == 0) throw new InvalidOperationException($"Could not create the mesh '{context.Path}'.");
+        if (native.Gpu == null) throw new InvalidOperationException($"Could not create the mesh '{context.Path}'.");
         asset.Native = native;
         asset.Bounds = Meshes.ComputeBounds(native);
         _shared[k] = (native, asset.Bounds, 1);
@@ -229,22 +231,22 @@ internal sealed class MeshLoader(Window window) : IAssetLoader<MeshAsset>
 
     public void Unload(MeshAsset asset)
     {
-        if (asset.Native.VaoId == 0) return; // never finished: nothing uploaded, nothing shared
-        if (_shared.TryGetValue(asset.Key, out var shared) && shared.Native.VaoId == asset.Native.VaoId)
+        if (asset.Native is not { } native) return; // never finished: nothing uploaded, nothing shared
+        if (_shared.TryGetValue(asset.Key, out var shared) && ReferenceEquals(shared.Native, native))
         {
             if (shared.Users > 1)
                 _shared[asset.Key] = shared with { Users = shared.Users - 1 };
             else
             {
                 _shared.Remove(asset.Key);
-                GpuInterop.UnloadMesh(asset.Native);
+                GpuInterop.Destroy(native);
             }
         }
         else
         {
-            GpuInterop.UnloadMesh(asset.Native);
+            GpuInterop.Destroy(native);
         }
-        asset.Native = default;
+        asset.Native = null;
     }
 }
 
@@ -270,7 +272,7 @@ public sealed class Meshes
     private readonly Window _window;
     private readonly AssetServer _assets;
     private readonly Dictionary<MeshKey, Mesh> _cache = [];
-    private readonly List<RlMesh> _created = [default]; // index = -Id
+    private readonly List<MeshData?> _created = [null]; // index = -Id
     private readonly List<BoundingSphere> _createdBounds = [default];
     private int _createdCount;
 
@@ -346,7 +348,7 @@ public sealed class Meshes
             normals = computed;
         }
         var native = Upload(positions, normals, uvs, indices);
-        if (native.VaoId == 0) throw new InvalidOperationException("Could not create the mesh.");
+        if (native.Gpu == null) throw new InvalidOperationException("Could not create the mesh.");
         _created.Add(native);
         _createdBounds.Add(ComputeBounds(native));
         _createdCount++;
@@ -378,27 +380,27 @@ public sealed class Meshes
             return;
         }
         var index = -mesh.Id;
-        if (index <= 0 || index >= _created.Count || _created[index].VaoId == 0) return;
-        GpuInterop.UnloadMesh(_created[index]);
-        _created[index] = default;
+        if (index <= 0 || index >= _created.Count || _created[index] is not { } created) return;
+        GpuInterop.Destroy(created);
+        _created[index] = null;
         _createdCount--;
     }
 
-    /// <summary>The backend mesh and its local bounds, if loaded. Resolved per draw so reloads apply.</summary>
-    internal bool TryGet(int id, out RlMesh native, out BoundingSphere bounds)
+    /// <summary>The mesh (CPU data and device side) and its local bounds, if loaded. Resolved per draw so reloads apply.</summary>
+    internal bool TryGet(int id, out MeshData native, out BoundingSphere bounds)
     {
-        if (id > 0 && _assets.TryGet<MeshAsset>(id, out var asset))
+        if (id > 0 && _assets.TryGet<MeshAsset>(id, out var asset) && asset.Native is { Gpu: not null } loaded)
         {
-            (native, bounds) = (asset.Native, asset.Bounds);
-            return native.VaoId != 0;
-        }
-        var index = -id;
-        if (index > 0 && index < _created.Count && _created[index].VaoId != 0)
-        {
-            (native, bounds) = (_created[index], _createdBounds[index]);
+            (native, bounds) = (loaded, asset.Bounds);
             return true;
         }
-        (native, bounds) = (default, default);
+        var index = -id;
+        if (index > 0 && index < _created.Count && _created[index] is { Gpu: not null } created)
+        {
+            (native, bounds) = (created, _createdBounds[index]);
+            return true;
+        }
+        (native, bounds) = (null!, default);
         return false;
     }
 
@@ -408,9 +410,9 @@ public sealed class Meshes
         _assets.UnloadAll<MeshAsset>();
         _cache.Clear();
         for (var i = 1; i < _created.Count; i++)
-            if (_created[i].VaoId != 0) GpuInterop.UnloadMesh(_created[i]);
+            if (_created[i] is { } created) GpuInterop.Destroy(created);
         _created.Clear();
-        _created.Add(default);
+        _created.Add(null);
         _createdBounds.Clear();
         _createdBounds.Add(default);
         _createdCount = 0;
@@ -427,10 +429,10 @@ public sealed class Meshes
         return mesh;
     }
 
-    internal static BoundingSphere ComputeBounds(RlMesh native)
+    internal static BoundingSphere ComputeBounds(MeshData native)
     {
-        var box = Raylib.GetMeshBoundingBox(native);
-        return BoundingSphere.FromBox(box.Min, box.Max);
+        var (min, max) = native.Bounds(); // raylib's GetMeshBoundingBox
+        return BoundingSphere.FromBox(min, max);
     }
 
     private void EnsureWindow()
@@ -440,24 +442,25 @@ public sealed class Meshes
     }
 
     /// <summary>raylib's cylinder spans y = 0..height; shift it down so it's centered like the other primitives.</summary>
-    internal static unsafe RlMesh CenteredCylinder(float radius, float height, int slices)
+    internal static MeshData CenteredCylinder(float radius, float height, int slices)
     {
-        var mesh = Generated(Raylib.GenMeshCylinder(radius, height, slices));
-        if (mesh.VaoId == 0 || mesh.Vertices == null) return mesh;
-        var half = height * 0.5f;
-        for (var i = 0; i < mesh.VertexCount; i++) mesh.Vertices[i * 3 + 1] -= half;
-        GpuInterop.UpdateStream(mesh, 0, new ReadOnlySpan<byte>(mesh.Vertices, mesh.VertexCount * 3 * sizeof(float)));
+        var mesh = GpuInterop.Importers.GenerateMesh(MeshPrimitive.Cylinder, radius, height, 0, slices, 0);
+        if (mesh.Vertices != null)
+        {
+            var half = height * 0.5f;
+            for (var i = 0; i < mesh.VertexCount; i++) mesh.Vertices[i * 3 + 1] -= half;
+        }
+        return Generated(mesh);
+    }
+
+    /// <summary>A generated mesh (the backend's <see cref="IAssetImporters.GenerateMesh"/>), uploaded to the device.</summary>
+    internal static MeshData Generated(MeshData mesh)
+    {
+        if (mesh.VertexCount > 0 && mesh.Vertices != null) GpuInterop.UploadMesh(mesh, dynamic: false);
         return mesh;
     }
 
-    /// <summary>A mesh from one of raylib's generators (which upload it themselves), put on the device (<see cref="GpuInterop.AdoptMesh"/>).</summary>
-    internal static RlMesh Generated(RlMesh mesh)
-    {
-        if (mesh.VaoId != 0) GpuInterop.AdoptMesh(mesh, dynamic: false);
-        return mesh;
-    }
-
-    internal static RlMesh BuildCapsule(float radius, float height, int rings, int slices)
+    internal static MeshData BuildCapsule(float radius, float height, int rings, int slices)
     {
         // Two hemispheres of (rings + 1) rows each; the band between their equators is the cylinder.
         var halfCylinder = height * 0.5f - radius;
@@ -512,33 +515,31 @@ public sealed class Meshes
     }
 
     /// <summary>
-    /// Copies the data into raylib-allocated CPU arrays (raylib frees them in <c>UnloadMesh</c>; picking and bounds read
-    /// them) and uploads it into device buffers. A mesh of more than 65,535 vertices uploads with 32-bit indices (S7a,
-    /// <see cref="GpuInterop.UploadMesh32"/>); its CPU arrays are unindexed triangles, which is what raylib's picking
-    /// (<c>GetRayCollisionMesh</c>) reads without 16-bit indices.
+    /// Copies the data into the mesh's CPU arrays (picking and bounds read them) and uploads it into device buffers. A
+    /// mesh of more than 65,535 vertices uploads with 32-bit indices (S7a, <see cref="GpuInterop.UploadMesh32"/>); its CPU
+    /// arrays are unindexed triangles, which is what picking (<see cref="MeshRaycast"/>) reads without 16-bit indices.
     /// </summary>
-    private static unsafe RlMesh Upload(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<int> indices)
+    private static MeshData Upload(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<int> indices)
     {
         var indexed = positions.Length <= ushort.MaxValue;
         var vertexCount = indexed ? positions.Length : indices.Length;
-        var mesh = new RlMesh
+        var mesh = new MeshData
         {
             VertexCount = vertexCount,
             TriangleCount = indices.Length / 3,
-            Vertices = (float*)Raylib.MemAlloc((uint)(vertexCount * 3 * sizeof(float))),
-            Normals = (float*)Raylib.MemAlloc((uint)(vertexCount * 3 * sizeof(float))),
-            TexCoords = (float*)Raylib.MemAlloc((uint)(vertexCount * 2 * sizeof(float))),
+            Vertices = new float[vertexCount * 3],
+            Normals = new float[vertexCount * 3],
+            TexCoords = new float[vertexCount * 2],
         };
-        var vertices = new Span<Vector3>(mesh.Vertices, vertexCount);
-        var outNormals = new Span<Vector3>(mesh.Normals, vertexCount);
-        var outUvs = new Span<Vector2>(mesh.TexCoords, vertexCount);
+        var vertices = System.Runtime.InteropServices.MemoryMarshal.Cast<float, Vector3>(mesh.Vertices.AsSpan());
+        var outNormals = System.Runtime.InteropServices.MemoryMarshal.Cast<float, Vector3>(mesh.Normals.AsSpan());
+        var outUvs = System.Runtime.InteropServices.MemoryMarshal.Cast<float, Vector2>(mesh.TexCoords.AsSpan());
         if (indexed)
         {
             positions.CopyTo(vertices);
             normals.CopyTo(outNormals);
             if (uvs.Length != 0) uvs.CopyTo(outUvs);
-            else outUvs.Clear();
-            mesh.Indices = (ushort*)Raylib.MemAlloc((uint)(indices.Length * sizeof(ushort)));
+            mesh.Indices = new ushort[indices.Length];
             for (var i = 0; i < indices.Length; i++) mesh.Indices[i] = (ushort)indices[i];
         }
         else
@@ -550,10 +551,10 @@ public sealed class Meshes
                 outNormals[i] = normals[src];
                 outUvs[i] = uvs.Length != 0 ? uvs[src] : default;
             }
-            GpuInterop.UploadMesh32(ref mesh, positions, normals, uvs, indices); // indexed on the GPU
+            GpuInterop.UploadMesh32(mesh, positions, normals, uvs, indices); // indexed on the GPU
             return mesh;
         }
-        GpuInterop.UploadMesh(ref mesh, dynamic: false); // device buffers, one stream per attribute, and raylib's VAO over them
+        GpuInterop.UploadMesh(mesh, dynamic: false); // device buffers, one stream per attribute
         return mesh;
     }
 }

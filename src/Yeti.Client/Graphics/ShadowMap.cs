@@ -1,11 +1,9 @@
 using System.Numerics;
 using Yeti.Backend;
-using GlLimits = Yeti.Backend.Raylib.GlLimits;
-using RlRenderTexture = Raylib_cs.RenderTexture2D;
 
 namespace Yeti.Graphics;
 
-/// <summary>A depth-only framebuffer used as a shadow atlas: its depth texture is what the lit shaders sample.</summary>
+/// <summary>A depth-only target used as a shadow atlas: its depth texture is what the lit shaders sample.</summary>
 internal sealed class DepthAtlas
 {
     private readonly AtlasAllocator _allocator = new();
@@ -13,7 +11,7 @@ internal sealed class DepthAtlas
 
     public DepthAtlas() => _create = Ensure;
 
-    public RlRenderTexture Target { get; private set; }
+    public DeviceTarget Target { get; private set; }
 
     public int Width { get; private set; }
 
@@ -28,17 +26,16 @@ internal sealed class DepthAtlas
         _allocator.Resolve(columns, rows, resolution, minResolution, _create);
 
     /// <summary>
-    /// Creates (or recreates at a new size) the framebuffer: a depth-only target on the device (24-bit depth texture,
-    /// nearest, clamped, as raylib's depth textures). False if the driver can't make one.
+    /// Creates (or recreates at a new size) the atlas: a depth-only target on the device (24-bit depth texture, nearest,
+    /// clamped, as raylib's depth textures). False if the device can't make one.
     /// </summary>
     private bool Ensure(int width, int height)
     {
-        if (Target.Id != 0 && Width == width && Height == height) return true;
+        if (Target.IsValid && Width == width && Height == height) return true;
         Free();
-        // BeginTextureMode takes the viewport from the colour texture's size, so the target's Texture carries the size
-        // even without one.
-        Target = GpuInterop.CreateRenderTexture(width, height, TextureFormat.None, TextureFormat.Depth24, default, name: "shadow atlas");
-        if (Target.Id == 0) return false;
+        if (!GpuInterop.HasDevice) return false;
+        Target = GpuInterop.CreateTarget(width, height, TextureFormat.None, TextureFormat.Depth24, default, name: "shadow atlas");
+        if (!Target.IsValid) return false;
         Width = width;
         Height = height;
         return true;
@@ -46,8 +43,8 @@ internal sealed class DepthAtlas
 
     public void Free()
     {
-        if (Target.Id == 0) return;
-        GpuInterop.DestroyRenderTexture(Target);
+        if (!Target.IsValid) return;
+        GpuInterop.Destroy(Target);
         Target = default;
         Width = Height = 0;
     }
@@ -85,7 +82,7 @@ internal sealed class ShadowMap
         var count = Math.Clamp(settings.Cascades, 1, ShadowSettings.MaxCascades);
         var resolution = Math.Clamp(settings.Resolution > 0 ? settings.Resolution : 2048, 256, 8192);
         var (columns, rows) = ShadowMath.Grid(count);
-        resolution = Math.Min(resolution, ShadowMath.AtlasLimit(GlLimits.MaxTextureSize) / Math.Max(columns, rows));
+        resolution = Math.Min(resolution, ShadowMath.AtlasLimit(ShadowMath.MaxTextureSize) / Math.Max(columns, rows));
         resolution = Atlas.Allocate(columns, rows, resolution, 256);
         if (resolution == 0) return false;
         Span<float> splits = stackalloc float[ShadowSettings.MaxCascades];
@@ -276,7 +273,7 @@ internal sealed class LocalShadows
         if (tiles == 0) return false;
         var (columns, rows) = ShadowMath.Grid(tiles);
         var resolution = Math.Clamp(settings.LocalResolution > 0 ? settings.LocalResolution : 512, 128, 4096);
-        resolution = Math.Min(resolution, ShadowMath.AtlasLimit(GlLimits.MaxTextureSize) / Math.Max(columns, rows));
+        resolution = Math.Min(resolution, ShadowMath.AtlasLimit(ShadowMath.MaxTextureSize) / Math.Max(columns, rows));
         resolution = Atlas.Allocate(columns, rows, resolution, 128);
         if (resolution == 0) return false;
         Columns = columns;
@@ -313,7 +310,6 @@ internal struct LocalShadowFit
 /// <summary>
 /// A shadow atlas drawn on the GPU device (M19 S7b): one depth-only render pass per atlas that clears it, every tile
 /// (cascade, spot light, point light face) a viewport in it, with the tile's light camera (<see cref="ViewState.Shadow"/>).
-/// Casters raylib still draws end the pass and the next device draw reopens it, loading the depth.
 /// </summary>
 internal static class ShadowAtlasPass
 {
@@ -347,6 +343,9 @@ internal static class ShadowMath
     /// that value, or <see cref="DefaultMaxAtlasSize"/> when the query failed (0 or less). Never below 256.
     /// </summary>
     public static int AtlasLimit(int maxTextureSize) => maxTextureSize > 0 ? Math.Max(maxTextureSize, 256) : DefaultMaxAtlasSize;
+
+    /// <summary>The attached device's largest texture side (<see cref="GpuCaps.MaxTextureSize"/>), or 0 without a device.</summary>
+    public static int MaxTextureSize => GpuInterop.HasDevice ? GpuInterop.Device.Caps.MaxTextureSize : 0;
 
     /// <summary>Texels kept around each local tile's 90° (or cone) region, so PCF taps at the edge stay in the tile.</summary>
     public const int TileBorder = 3;

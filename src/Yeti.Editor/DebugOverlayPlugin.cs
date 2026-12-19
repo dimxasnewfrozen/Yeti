@@ -103,7 +103,7 @@ public sealed class DebugOverlayPlugin : IPlugin
             if (UiScaling.Differs(scale)) UiScaling.Apply(scale);
 
             var io = ImGui.GetIO();
-            var surface = RenderSurface.Window(_window.Width, _window.Height);
+            var surface = RenderSurface.Window(_window);
             var framebufferScale = new System.Numerics.Vector2(
                 _window.Width > 0 ? (float)surface.PixelWidth / _window.Width : 1f, _window.Height > 0 ? (float)surface.PixelHeight / _window.Height : 1f);
             _events.Io = io;

@@ -1,6 +1,5 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Tiled;
 using Yeti.Transforms;
@@ -37,7 +36,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         public bool Ready;
         public bool Missing;
         public int TextureId;
-        public Rectangle Source;
+        public Rect Source;
         public TileFrame[]? Animation;
         public int AnimationMs;
     }
@@ -209,7 +208,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         }
     }
 
-    private static void DrawTile(Batch2D b, in TextureView texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
+    private static void DrawTile(Batch2D b, in TextureView texture, Rect source, TileRef tile, Vector2 tileOffset, in Item item,
         int x, int y, Vector2 cell) =>
         DrawTile(b, texture, source, tile.FlipH, tile.FlipV, tile.FlipD, tileOffset, item.Transform, item.Tint, x, y, cell);
 
@@ -217,7 +216,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     /// Draws one tile at layer cell (<paramref name="x"/>, <paramref name="y"/>) the way Tiled places it. Shared with
     /// <see cref="TileMap2DKind"/>, so Yeti-native maps draw exactly like Tiled layers.
     /// </summary>
-    internal static void DrawTile(Batch2D b, in TextureView texture, Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+    internal static void DrawTile(Batch2D b, in TextureView texture, Rect source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
         in TileLayerTransform transform, Color tint, int x, int y, Vector2 cell)
     {
         var p = Place(source, flipH, flipV, flipD, tileOffset, transform, x, y, cell);
@@ -225,8 +224,8 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
             new Rect(p.Dest.X, p.Dest.Y, p.Dest.Width, p.Dest.Height), p.Origin, p.Rotation, tint);
     }
 
-    /// <summary><see cref="Place(Rectangle, bool, bool, bool, Vector2, in TileLayerTransform, int, int, Vector2)"/> for an unrotated layer.</summary>
-    internal static TilePlacement Place(Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+    /// <summary><see cref="Place(Rect, bool, bool, bool, Vector2, in TileLayerTransform, int, int, Vector2)"/> for an unrotated layer.</summary>
+    internal static TilePlacement Place(Rect source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
         Vector2 position, Vector2 scale, int x, int y, Vector2 cell) =>
         Place(source, flipH, flipV, flipD, tileOffset, new TileLayerTransform(position, scale, 0f), x, y, cell);
 
@@ -234,7 +233,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     /// Where DrawTile draws a tile: the (mirrored) source rectangle and the destination, origin and rotation
     /// passed to raylib's DrawTexturePro. Pure, so placement can be tested without a window.
     /// </summary>
-    internal static TilePlacement Place(Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+    internal static TilePlacement Place(Rect source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
         in TileLayerTransform transform, int x, int y, Vector2 cell)
     {
         var tile = (FlipH: flipH, FlipV: flipV, FlipD: flipD);
@@ -275,8 +274,8 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
             flipY = tile.FlipV;
         }
 
-        var src = new Rectangle(source.X, source.Y, flipX ? -w : w, flipY ? -h : h);
-        var dest = new Rectangle(world.X, world.Y, size.X, size.Y);
+        var src = new Rect(source.X, source.Y, flipX ? -w : w, flipY ? -h : h);
+        var dest = new Rect(world.X, world.Y, size.X, size.Y);
         if (transform.Rotated)
         {
             rotation += transform.Degrees; // the tile turns with the layer, about its own center (which ToWorld moved)
@@ -374,7 +373,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         if (info.TextureId == 0) { info.Missing = true; return info; }
 
         var r = tileset.SourceRect(localId);
-        info.Source = new Rectangle(r.X, r.Y, r.Width, r.Height);
+        info.Source = new Rect(r.X, r.Y, r.Width, r.Height);
         var animation = tileset.GetAnimation(localId);
         if (!animation.IsEmpty)
         {
@@ -496,4 +495,4 @@ internal readonly struct TileLayerTransform
 }
 
 /// <summary>The arguments of one tile's DrawTexturePro call (see <c>TileLayerKind.Place</c>).</summary>
-internal readonly record struct TilePlacement(Rectangle Source, Rectangle Dest, Vector2 Origin, float Rotation);
+internal readonly record struct TilePlacement(Rect Source, Rect Dest, Vector2 Origin, float Rotation);

@@ -2,7 +2,6 @@ using System.Numerics;
 using Yeti.Assets;
 using Yeti.Scatter;
 using Yeti.Transforms;
-using RlMaterial = Raylib_cs.Material;
 
 namespace Yeti.Graphics;
 
@@ -320,12 +319,9 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         }
     }
 
-    /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: LodDraw and impostors draw through MeshDraw, lit and in shadow atlases
-
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
-    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth) => DrawRun(run, true);
+    public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
 
     private void DrawRun(ReadOnlySpan<RenderItem3D> run, bool depth)
     {

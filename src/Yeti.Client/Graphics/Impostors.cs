@@ -1,9 +1,6 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
-using GlLimits = Yeti.Backend.Raylib.GlLimits;
-using RlMaterial = Raylib_cs.Material;
-using RlMesh = Raylib_cs.Mesh;
+using Yeti.Backend;
 
 namespace Yeti.Graphics;
 
@@ -105,7 +102,7 @@ internal readonly record struct ImpostorSource(int Model, int Mesh, int Texture,
 /// <summary>One baked impostor: its two atlases and how the views are laid out.</summary>
 internal sealed class ImpostorAtlas
 {
-    public RenderTexture2D Albedo, Normal;
+    public DeviceTarget Albedo, Normal;
     /// <summary>Unique per bake in this session (a batch key).</summary>
     public int Id;
     public int Views, Columns, Rows, Resolution;
@@ -181,7 +178,7 @@ internal static class ImpostorMath
 }
 
 /// <summary>Bakes, caches and draws impostors (main thread; the GPU work only outside camera passes, for baking).</summary>
-internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting lighting, Models models, Meshes meshes, Textures textures, ILogger log,
+internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Models models, Meshes meshes, Textures textures, ILogger log,
     Assets.AssetServer? assets = null)
 {
     /// <summary>A source's bake: its atlas (null if baking failed), and the asset revisions it was baked from.</summary>
@@ -200,8 +197,8 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
     private int _depthCutoff, _depthCenter, _depthRadius, _depthViews, _depthGrid;
     private int _litCenter, _litRadius, _litViews, _litGrid;
     private int _bakeCutoff, _bakeNormals;
-    private RlMesh _quad;
-    private RlMaterial _material, _bakeMaterial;
+    private MeshData? _quad;
+    private DrawMaterial _material;
     private int _nextId;
 
     public int Count
@@ -254,10 +251,9 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         _depthGrid = _depth.Find("impostorGrid");
         _bakeCutoff = _bake.Find("alphaCutoff");
         _bakeNormals = _bake.Find("bakeNormals");
-        // texture1 (the normal atlas) is raylib's map 1, as the raylib view's location table already says.
-        _quad = Meshes.Generated(Raylib.GenMeshPlane(2f, 2f, 1, 1));
-        _material = Raylib.LoadMaterialDefault();
-        _bakeMaterial = Raylib.LoadMaterialDefault();
+        // texture1 (the normal atlas) is map 1, on unit 1.
+        _quad = Meshes.Generated(GpuInterop.Importers.GenerateMesh(MeshPrimitive.Plane, 2f, 2f, 0, 1, 1));
+        _material = DrawMaterial.Default(GpuInterop.Device.White);
         _state = 1;
     }
 
@@ -356,7 +352,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         failed = false;
         BoundingSphere bounds;
         ModelAsset? model = null;
-        Raylib_cs.Mesh mesh = default;
+        MeshData? mesh = null;
         if (source.Model > 0)
         {
             if (!models.TryGet(source.Model, out model)) return null;
@@ -368,7 +364,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         var views = settings.Views;
         var resolution = settings.Resolution;
         var (columns, rows) = ImpostorMath.Grid(views);
-        var max = ShadowMath.AtlasLimit(GlLimits.MaxTextureSize);
+        var max = ShadowMath.AtlasLimit(ShadowMath.MaxTextureSize);
         while (resolution > 32 && (resolution * columns > max || resolution * rows > max)) resolution /= 2;
         var atlas = new ImpostorAtlas
         {
@@ -383,7 +379,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             Albedo = AtlasTarget(resolution * columns, resolution * rows, "impostor albedo"),
             Normal = AtlasTarget(resolution * columns, resolution * rows, "impostor normals"),
         };
-        if (atlas.Albedo.Id == 0 || atlas.Normal.Id == 0)
+        if (atlas.Albedo.Color.IsNull || atlas.Normal.Color.IsNull)
         {
             Free(atlas);
             log.LogWarning("Could not create an impostor atlas of {Width}x{Height}.", resolution * columns, resolution * rows);
@@ -391,39 +387,8 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             return null;
         }
         if (BakeOnDevice(atlas, model, mesh, source, bounds, views, columns, resolution)) return atlas;
-        for (var pass = 0; pass < 2; pass++)
-        {
-            var target = pass == 0 ? atlas.Albedo : atlas.Normal;
-            Raylib.BeginTextureMode(target);
-            Rlgl.ClearColor(0, 0, 0, 0);
-            Rlgl.ClearScreenBuffers();
-            Rlgl.EnableDepthTest();
-            Rlgl.DisableBackfaceCulling();
-            _bake!.Set(_bakeNormals, pass);
-            var projection = ImpostorMath.BakeProjection(bounds.Radius);
-            for (var v = 0; v < views; v++)
-            {
-                Rlgl.DrawRenderBatchActive();
-                Rlgl.Viewport(v % columns * resolution, v / columns * resolution, resolution, resolution);
-                var view = ImpostorMath.BakeView(bounds.Center, bounds.Radius, v, views);
-                Rlgl.MatrixMode(MatrixMode.Projection);
-                Rlgl.LoadIdentity();
-                Rlgl.MultMatrixf((float*)&projection);
-                Rlgl.MatrixMode(MatrixMode.ModelView);
-                Rlgl.LoadIdentity();
-                Rlgl.MultMatrixf((float*)&view);
-                if (model != null) BakeModel(model);
-                else BakeMesh(mesh, source);
-            }
-            Rlgl.DrawRenderBatchActive();
-            Rlgl.EnableBackfaceCulling();
-            Rlgl.DisableDepthTest();
-            Raylib.EndTextureMode();
-            var texture = GpuInterop.MipmapTrilinear(target); // raylib's GenTextureMipmaps + trilinear, on the device
-            if (pass == 0) atlas.Albedo.Texture = texture;
-            else atlas.Normal.Texture = texture;
-        }
-        return atlas;
+        Free(atlas); // no device frame (or a camera is open): try again next frame
+        return null;
     }
 
     /// <summary>The 3D drawer the bake renders through on the device (set by the client plugin; M19 S7d).</summary>
@@ -433,31 +398,18 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
     /// The bake through device passes (M19 S7d): per atlas page one render pass that clears it (transparent, depth 1),
     /// then each view into its tile with the bake shader, both faces, depth-tested, as raylib drew it. The projection is
     /// not flipped: the atlas keeps the row order raylib's bake gave it, which the impostor shaders sample. False (nothing
-    /// drawn) when there is no device frame, a camera is open, or a mesh or texture isn't on the device: raylib bakes then.
+    /// drawn) when there is no device frame or a camera is open.
     /// </summary>
-    private bool BakeOnDevice(ImpostorAtlas atlas, ModelAsset? model, in Raylib_cs.Mesh mesh, in ImpostorSource source, BoundingSphere bounds,
+    private bool BakeOnDevice(ImpostorAtlas atlas, ModelAsset? model, MeshData? mesh, in ImpostorSource source, BoundingSphere bounds,
         int views, int columns, int resolution)
     {
         var draws = Draws;
         if (draws == null || draws.InCamera || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands == null) return false;
-        if (!GpuInterop.TryGetRenderTexture(atlas.Albedo, out var albedoColor, out var albedoDepth) || albedoColor.IsNull
-            || !GpuInterop.TryGetRenderTexture(atlas.Normal, out var normalColor, out var normalDepth) || normalColor.IsNull)
-            return false;
-        Span<Yeti.Backend.TextureBinding> bindings = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
-        var texture = default(Texture2D);
-        if (model != null)
-        {
-            var native = model.Native;
-            for (var i = 0; i < native.MeshCount; i++)
-                if (model.InLod(i, 0) && (!GpuInterop.TryGet(native.Meshes[i].VaoId, out _)
-                                          || MeshDraw.MaterialBindings(ModelRendererKind.MeshMaterial(native, i), MeshDraw.MaterialMaps, bindings) < 0))
-                    return false;
-        }
-        else
-        {
-            texture = source.Texture != 0 ? textures.Resolve(source.Texture) : default;
-            if (!GpuInterop.TryGet(mesh.VaoId, out _) || (texture.Id != 0 && GpuInterop.DeviceTexture(texture.Id).IsNull)) return false;
-        }
+        if (model == null && mesh?.Gpu == null) return false;
+        var (albedoColor, albedoDepth) = (atlas.Albedo.Color, atlas.Albedo.Depth);
+        var (normalColor, normalDepth) = (atlas.Normal.Color, atlas.Normal.Depth);
+        Span<TextureBinding> bindings = stackalloc TextureBinding[MeshDraw.MaterialMaps];
+        var texture = model == null && source.Texture != 0 ? textures.Resolve(source.Texture) : default;
 
         var device = GpuInterop.Device;
         var projection = ImpostorMath.BakeProjection(bounds.Radius);
@@ -466,7 +418,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         for (var pass = 0; pass < 2; pass++)
         {
             var target = pass == 0 ? atlas.Albedo : atlas.Normal;
-            if (!draws.BeginCamera(device, pass == 0 ? albedoColor : normalColor, pass == 0 ? albedoDepth : normalDepth, new Yeti.Backend.RectI(0, 0, width, height),
+            if (!draws.BeginCamera(device, pass == 0 ? albedoColor : normalColor, pass == 0 ? albedoDepth : normalDepth, new RectI(0, 0, width, height),
                     BakeView(device, bounds, projection, 0, views, columns, resolution), fullTarget: true, clearColor: new Color(0, 0, 0, 0)))
                 return pass > 0; // (the device frame can't close between the two pages)
             _bake!.Set(_bakeNormals, pass);
@@ -474,73 +426,43 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             {
                 draws.SetView(BakeView(device, bounds, projection, v, views, columns, resolution));
                 if (model != null) BakeModelOnDevice(draws, model, bindings);
-                else BakeMeshOnDevice(draws, mesh, source, texture);
+                else BakeMeshOnDevice(draws, mesh!, source, texture);
             }
             draws.EndCamera();
-            var mipmapped = GpuInterop.MipmapTrilinear(target); // raylib's GenTextureMipmaps + trilinear, on the device
-            if (pass == 0) atlas.Albedo.Texture = mipmapped;
-            else atlas.Normal.Texture = mipmapped;
+            GpuInterop.MipmapTrilinear(target); // raylib's GenTextureMipmaps + trilinear, on the device
         }
         return true;
     }
 
     /// <summary>The view of bake tile <paramref name="v"/>: its viewport in the atlas, unflipped (see <see cref="BakeOnDevice"/>).</summary>
-    private static ViewState BakeView(Yeti.Backend.IGpuDevice device, BoundingSphere bounds, in Matrix4x4 projection, int v, int views, int columns, int resolution)
+    private static ViewState BakeView(IGpuDevice device, BoundingSphere bounds, in Matrix4x4 projection, int v, int views, int columns, int resolution)
     {
         var view = ImpostorMath.BakeView(bounds.Center, bounds.Radius, v, views);
-        var tile = new Yeti.Backend.RectI(v % columns * resolution, v / columns * resolution, resolution, resolution);
+        var tile = new RectI(v % columns * resolution, v / columns * resolution, resolution, resolution);
         return ViewState.Create(view, projection, offscreen: false, device.Conventions, tile, null);
     }
 
-    private void BakeModelOnDevice(MeshDraw draws, ModelAsset asset, Span<Yeti.Backend.TextureBinding> bindings)
+    private void BakeModelOnDevice(MeshDraw draws, ModelAsset asset, Span<TextureBinding> bindings)
     {
         var native = asset.Native;
         var transform = Matrix4x4.Transpose(asset.Transform);
         for (var i = 0; i < native.MeshCount; i++)
         {
-            if (!asset.InLod(i, 0) || !GpuInterop.TryGet(native.Meshes[i].VaoId, out var gpu)) continue;
+            if (!asset.InLod(i, 0) || native.Meshes[i].Gpu is not { } gpu) continue;
             var material = ModelRendererKind.MeshMaterial(native, i);
             _bake!.Set(_bakeCutoff, asset.Cutoff(ModelRendererKind.MaterialIndex(native, i)));
             var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, bindings);
-            var c = material.Maps[(int)MaterialMapIndex.Albedo].Color;
-            if (count >= 0) draws.Draw(gpu, _bake, transform, new Color(c.R, c.G, c.B, c.A), bindings[..count], twoSided: true);
+            draws.Draw(gpu, _bake, transform, material.AlbedoColor, bindings[..count], twoSided: true);
         }
     }
 
-    private void BakeMeshOnDevice(MeshDraw draws, in Raylib_cs.Mesh mesh, in ImpostorSource source, Texture2D texture)
+    private void BakeMeshOnDevice(MeshDraw draws, MeshData mesh, in ImpostorSource source, TextureView texture)
     {
-        if (!GpuInterop.TryGet(mesh.VaoId, out var gpu)) return;
+        if (mesh.Gpu is not { } gpu) return;
         _bake!.Set(_bakeCutoff, source.Cutoff);
-        Span<Yeti.Backend.TextureBinding> binding =
-            [new(Yeti.Backend.TextureUnits.Albedo, texture.Id != 0 ? GpuInterop.DeviceTexture(texture.Id) : GpuInterop.Device.White)];
+        Span<TextureBinding> binding = [new(TextureUnits.Albedo, texture.IsValid ? texture.Handle : GpuInterop.Device.White)];
         draws.Draw(gpu, _bake, Matrix4x4.Identity, source.Albedo with { A = 255 }, binding, twoSided: true);
     }
-
-    private void BakeModel(ModelAsset asset)
-    {
-        var native = asset.Native;
-        var transform = Matrix4x4.Transpose(asset.Transform);
-        for (var i = 0; i < native.MeshCount; i++)
-        {
-            if (!asset.InLod(i, 0)) continue;
-            var material = ModelRendererKind.MeshMaterial(native, i);
-            _bake!.Set(_bakeCutoff, asset.Cutoff(ModelRendererKind.MaterialIndex(native, i)));
-            material.Shader = _bake.Native;
-            Raylib.DrawMesh(native.Meshes[i], material, transform);
-        }
-    }
-
-    private void BakeMesh(in Raylib_cs.Mesh mesh, in ImpostorSource source)
-    {
-        _bake!.Set(_bakeCutoff, source.Cutoff);
-        _bakeMaterial.Shader = _bake.Native;
-        var texture = source.Texture != 0 ? textures.Resolve(source.Texture) : default;
-        _bakeMaterial.Maps[0].Texture = texture.Id != 0 ? texture : DefaultTexture();
-        _bakeMaterial.Maps[0].Color = source.Albedo.ToRaylib() with { A = 255 };
-        Raylib.DrawMesh(mesh, _bakeMaterial, Matrix4x4.Identity);
-    }
-
-    private static Texture2D DefaultTexture() => new() { Id = Rlgl.GetTextureIdDefault(), Width = 1, Height = 1, Mipmaps = 1, Format = PixelFormat.UncompressedR8G8B8A8 };
 
     /// <summary>
     /// Draws <paramref name="instances"/> (model matrices of the objects, before the model's root transform; tints in
@@ -558,7 +480,6 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         if (depth)
         {
             program = _depth!;
-            _material.Shader = program.Native;
             var w = program.Begin();
             w.Set(_depthCenter, center);
             w.Set(_depthRadius, radius);
@@ -572,7 +493,6 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             program = _lit!;
             var litProgram = lit.Use(program); // this camera's lights, shadows and fog
             litProgram.SetSurface(0f, false, receiveShadows, cutoff, fade: true);
-            _material.Shader = program.Native;
             var w = program.Begin();
             w.Set(_litCenter, center);
             w.Set(_litRadius, radius);
@@ -580,15 +500,12 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             w.Set(_litGrid, grid);
             program.Push(w);
         }
-        _material.Maps[0].Texture = atlas.Albedo.Texture;
-        _material.Maps[0].Color = Raylib_cs.Color.White;
-        _material.Maps[1].Texture = depth ? default : atlas.Normal.Texture;
-        // M19 S7d: on the device inside a camera (both faces: the pipeline's culling); raylib's path for shadow tiles (S7b).
-        var cull = !lit.MeshDraw.Active;
-        if (cull) Renderer3D.SetTwoSided(true);
-        LodDraw.Instanced(lit, _quad, _material, program, true, instances, twoSided: true);
-        if (cull) Renderer3D.SetTwoSided(false);
-        _material.Maps[1].Texture = default;
+        var material = _material;
+        material.Maps[0].Texture = atlas.Albedo.Color;
+        material.Maps[0].Color = Color.White;
+        material.Maps[1].Texture = depth ? default : atlas.Normal.Color;
+        // M19 S7d: inside a camera or shadow atlas on the device, both faces (the pipeline's culling).
+        LodDraw.Instanced(lit, _quad!, material, program, true, instances, twoSided: true);
     }
 
     public void Clear()
@@ -602,14 +519,16 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
     /// One atlas page: raylib's <c>LoadRenderTexture</c> (RGBA8 colour, nearest and repeating until baked, and depth) on
     /// the device, with room for the mip chain the bake generates.
     /// </summary>
-    private static RenderTexture2D AtlasTarget(int width, int height, string name) =>
-        GpuInterop.CreateRenderTexture(width, height, Yeti.Backend.TextureFormat.Rgba8, Yeti.Backend.TextureFormat.Depth24,
-            new Yeti.Backend.SamplerDesc(Yeti.Backend.Filter.Nearest, Yeti.Backend.Filter.Nearest), GpuInterop.FullMipLevels(width, height), name);
+    private static DeviceTarget AtlasTarget(int width, int height, string name) =>
+        GpuInterop.HasDevice
+            ? GpuInterop.CreateTarget(width, height, TextureFormat.Rgba8, TextureFormat.Depth24, new SamplerDesc(Filter.Nearest, Filter.Nearest),
+                GpuInterop.FullMipLevels(width, height), name)
+            : default;
 
     private static void Free(ImpostorAtlas atlas)
     {
-        if (atlas.Albedo.Id != 0) GpuInterop.DestroyRenderTexture(atlas.Albedo);
-        if (atlas.Normal.Id != 0) GpuInterop.DestroyRenderTexture(atlas.Normal);
+        GpuInterop.Destroy(atlas.Albedo);
+        GpuInterop.Destroy(atlas.Normal);
         atlas.Albedo = atlas.Normal = default;
     }
 
@@ -622,9 +541,9 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
             _depth?.Release();
             _bake?.Release();
             _lit = _depth = _bake = null;
-            GpuInterop.UnloadMesh(_quad);
-            Raylib.MemFree(_material.Maps);
-            Raylib.MemFree(_bakeMaterial.Maps);
+            if (_quad != null) GpuInterop.Destroy(_quad);
+            _quad = null;
+            _material = default;
         }
         _state = 0;
     }
