@@ -3,7 +3,6 @@ using System.Numerics;
 using System.Text;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
-using rlImGui_cs;
 using Yeti.Assets;
 using Yeti.Audio;
 using Yeti.Graphics;
@@ -11,7 +10,6 @@ using Yeti.Scenes;
 using Camera3D = Raylib_cs.Camera3D;
 using CameraProjection = Raylib_cs.CameraProjection;
 using Raylib = Raylib_cs.Raylib;
-using Rectangle = Raylib_cs.Rectangle;
 
 namespace Yeti.Editor;
 
@@ -268,16 +266,17 @@ internal sealed class AssetInspector
     private void DrawTexture(float size)
     {
         if (!_app.Resources.TryGet<Textures>(out var textures)) return;
-        var native = textures.Native(_texture.Id);
-        if (native.Id == 0) { Ui.Dim("Loading..."); return; }
-        var w = native.Width;
-        var h = native.Height;
+        var handle = textures.Handle(_texture.Id);
+        if (handle.IsNull || !GpuInterop.HasDevice) { Ui.Dim("Loading..."); return; }
+        var desc = GpuInterop.Device.Describe(handle);
+        var w = desc.Width;
+        var h = desc.Height;
         Ui.Dim($"{w} x {h} px");
         var scale = Math.Min(size / Math.Max(1, w), size / Math.Max(1, h));
         if (scale > 1 && w > 0) scale = MathF.Floor(scale); // pixel art stays crisp
         var shown = new Vector2(w * scale, h * scale);
         var origin = ImGui.GetCursorScreenPos();
-        rlImGui.ImageSize(native, (int)shown.X, (int)shown.Y);
+        ImGui.Image(ImGuiRenderer.TextureId(handle), new Vector2((int)shown.X, (int)shown.Y));
         // Sprite-sheet frames: a grid over the image and the frames cycling below.
         ImGui.SetNextItemWidth(UiScaling.Px(120));
         if (ImGui.InputInt("Columns", ref _columns)) _columns = Math.Clamp(_columns, 1, 256);
@@ -300,9 +299,9 @@ internal sealed class AssetInspector
         var frame = (int)(_app.Time.RealElapsed * 8) % frames; // 8 frames per second
         var fw = (float)w / _columns;
         var fh = (float)h / _rows;
-        var source = new Rectangle(frame % _columns * fw, frame / _columns * fh, fw, fh);
         var fscale = Math.Min(size * 0.5f / fw, size * 0.5f / fh);
-        rlImGui.ImageRect(native, (int)(fw * fscale), (int)(fh * fscale), source);
+        var uv0 = new Vector2(frame % _columns * fw / w, frame / _columns * fh / h);
+        ImGui.Image(ImGuiRenderer.TextureId(handle), new Vector2((int)(fw * fscale), (int)(fh * fscale)), uv0, uv0 + new Vector2(fw / w, fh / h));
         ImGui.SameLine();
         Ui.Dim($"frame {frame + 1}/{frames}");
     }
@@ -335,7 +334,9 @@ internal sealed class AssetInspector
             Vector3.UnitY, _angle, Vector3.One, Raylib_cs.Color.White);
         Raylib.EndMode3D();
         Raylib.EndTextureMode();
-        rlImGui.ImageRenderTexture(native);
+        // The target's colour texture, flipped (GL off-screen rows are bottom-up), at its pixel size.
+        if (GpuInterop.TryGetRenderTexture(native, out var color, out _) && !color.IsNull)
+            ImGui.Image(ImGuiRenderer.TextureId(color), new Vector2(native.Texture.Width, native.Texture.Height), new Vector2(0, 1), new Vector2(1, 0));
         Ui.Dim($"bounds radius {radius:0.###}");
     }
 
