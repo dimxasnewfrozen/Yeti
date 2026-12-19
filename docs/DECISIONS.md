@@ -1019,3 +1019,12 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - Shaders come from the embedded seed (18 engine programs, `tools/sdl3-shader-seed --verify`) or the per-user disk cache, keyed by both sources, the options, the tool versions and `ShaderAbi`. Otherwise they compile at run time.
   - Editor shaders are left out of the seed, so they compile on first use.
 - **Addendum (M20 I1):** the default font (`DefaultFont`) and primitive meshes (`MeshGen`, including par_shapes and the MSVC `qsort` it relies on) are byte-identical C# ports in `Yeti.Backend`, and both backends now use them, so neither reads back from GL. The SDL3 glTF importer ports raylib's `LoadGLTF`/`LoadModelAnimationsGLTF` and is bit-identical on every sample model. SharpGLTF is used only for the container (buffers, views, images), because its checks reject files cgltf accepts. OBJ is a C# port of tinyobj and raylib's `LoadOBJ`.
+- **Addendum (M20 G1):**
+  - `Sdl3GpuDevice` sits on `ISdlGpu`, a seam with one member per SDL call; the tests use a fake.
+  - Load-time uploads go in their own command buffer, at most `DeviceOptions.LoadBatchBytes` (64 MB) per batch.
+  - Pipelines are cached for each sample count.
+  - A stale handle binds white, and an unbound unit reads 1×1 (0,0,0,1).
+  - The vertex defaults stream has pitch 0, with white for `vertexColor`, as raylib's `DrawMesh` uses.
+  - The clear quad pushes its colour to fragment uniform slot **0**, not slot 1 as the design said, and the next draw re-pushes its program's block.
+  - The shader cache directory is public as `WindowConfig.ShaderCacheDirectory`: null means per-user, and "" turns it off.
+  - `MaxTextureSize` is assumed to be 8192, because SDL 3.4 can't query it.
