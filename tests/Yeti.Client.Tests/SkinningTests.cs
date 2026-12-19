@@ -346,19 +346,19 @@ public class SkinningTests
         var buffers = new BoneBuffers();
         Assert.False(buffers.Uploaded);
         buffers.Begin(3);
-        buffers.Add(0, new GpuBuffer(11), new GpuBuffer(12));
-        buffers.Add(2, new GpuBuffer(21), new GpuBuffer(22));
+        buffers.Add(0, new GpuBuffer(11));
+        buffers.Add(2, new GpuBuffer(21));
         buffers.OwnShaders = true;
         Assert.True(buffers.Uploaded && buffers.Any);
         Assert.Equal([true, false, true], buffers.Skinned);
-        Assert.Equal(4, buffers.BufferCount);
+        Assert.Equal(2, buffers.BufferCount); // one interleaved bone stream per skinned mesh
 
         var deleted = new List<GpuBuffer>();
-        Assert.Equal(4, buffers.Release(deleted.Add));
-        Assert.Equal([new GpuBuffer(11), new GpuBuffer(12), new GpuBuffer(21), new GpuBuffer(22)], deleted);
+        Assert.Equal(2, buffers.Release(deleted.Add));
+        Assert.Equal([new GpuBuffer(11), new GpuBuffer(21)], deleted);
         // Unload then hot reload: a second release frees nothing, and the next upload starts clean.
         Assert.Equal(0, buffers.Release(deleted.Add));
-        Assert.Equal(4, deleted.Count);
+        Assert.Equal(2, deleted.Count);
         Assert.False(buffers.Uploaded || buffers.Any || buffers.OwnShaders);
         Assert.Empty(buffers.Skinned);
     }
@@ -368,7 +368,7 @@ public class SkinningTests
     {
         var buffers = new BoneBuffers();
         buffers.Begin(2);
-        buffers.Add(1, new GpuBuffer(5), new GpuBuffer(6));
+        buffers.Add(1, new GpuBuffer(5));
         Assert.False(ModelRendererKind.Skinned(buffers, 0, 0)); // a static part of the model
         Assert.True(ModelRendererKind.Skinned(buffers, 0, 1));
         Assert.False(ModelRendererKind.Skinned(buffers, -1, 1)); // not in the bone texture: bind pose

@@ -225,8 +225,9 @@ public class GpuResourceTests
         try
         {
             var buffers = new BoneBuffers();
-            buffers.Begin(1);
-            buffers.Add(0, device.CreateBuffer(new BufferDesc(16, BufferUsage.Vertex)), device.CreateBuffer(new BufferDesc(64, BufferUsage.Vertex)));
+            buffers.Begin(2);
+            buffers.Add(0, device.CreateBuffer(new BufferDesc(80, BufferUsage.Vertex)));
+            buffers.Add(1, device.CreateBuffer(new BufferDesc(40, BufferUsage.Vertex)));
             var live = device.LiveBuffers;
             Assert.Equal(2, buffers.Release(GpuInterop.Destroy));
             Assert.Equal(live - 2, device.LiveBuffers);

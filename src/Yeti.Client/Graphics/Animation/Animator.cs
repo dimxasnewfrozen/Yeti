@@ -3,7 +3,6 @@ using Raylib_cs;
 using Yeti.Animation;
 using RlMesh = Raylib_cs.Mesh;
 using RlModel = Raylib_cs.Model;
-using RlModelAnimation = Raylib_cs.ModelAnimation;
 using RlTransform = Raylib_cs.Transform;
 
 namespace Yeti.Graphics;
@@ -83,12 +82,14 @@ internal sealed unsafe class SkinInstance
 
     // Both paths: the bind pose, the current pose in model space (and a scratch pose for crossfades), each bone's
     // parent. GPU skinning: the skin matrices as bone texture rows, and where they are in this frame's bone texture
-    // (-1: not there, draw the bind pose). CPU skinning: a one-keyframe raylib animation holding the pose to skin.
+    // (-1: not there, draw the bind pose). CPU skinning: per owned mesh, whether its skinned vertices still have to go
+    // to the device (Animators.Upload), and whether the instance waits in that queue.
     public BonePose[] Bind = [], Pose = [], Scratch = [];
     public int[] Parents = [];
     public Vector4[] Rows = [];
     public int BoneOffset = -1;
-    public RlModelAnimation PoseClip;
+    public bool[] Skinned = [];
+    public bool UploadPending;
 
     /// <summary>Left/right bone pairs, built when a graph first mirrors.</summary>
     public int[]? Partners;
@@ -165,8 +166,8 @@ internal sealed unsafe class SkinInstance
                 mesh.AnimNormals = normals;
                 mesh.VaoId = 0;
                 mesh.VboId = null;
-                // Dynamic: positions and normals are rewritten every animated frame (by raylib's UpdateModelAnimation until
-                // S7c). The device owns the buffers; their data is the source mesh's, so the device uploads it.
+                // Dynamic: positions and normals are rewritten every animated frame (CpuSkinning, uploaded through the
+                // frame's command list). The device owns the buffers; their data is the source mesh's, so the device uploads it.
                 GpuInterop.UploadMesh(ref mesh, dynamic: true);
                 Owned[i] = true;
             }
@@ -179,12 +180,7 @@ internal sealed unsafe class SkinInstance
             Model.CurrentPose[b] = src.Skeleton.BindPose[b];
             Model.BoneMatrices[b] = Matrix4x4.Identity;
         }
-        // The pose (sampled, blended and IK'd in managed code) reaches raylib's skinning as a one-keyframe clip.
-        PoseClip = default;
-        System.Runtime.CompilerServices.Unsafe.AsRef(in PoseClip.BoneCount) = boneCount; // readonly in the bindings
-        System.Runtime.CompilerServices.Unsafe.AsRef(in PoseClip.KeyFrameCount) = 1;
-        PoseClip.KeyframePoses = (RlTransform**)Raylib.MemAlloc((uint)sizeof(RlTransform*));
-        PoseClip.KeyframePoses[0] = (RlTransform*)Raylib.MemAlloc((uint)(sizeof(RlTransform) * Math.Max(boneCount, 1)));
+        Skinned = new bool[src.MeshCount];
         InitSkeleton(src);
         ResetClips();
     }
@@ -267,13 +263,8 @@ internal sealed unsafe class SkinInstance
             Raylib.MemFree(Model.CurrentPose);
             Raylib.MemFree(Model.BoneMatrices);
         }
-        if (PoseClip.KeyframePoses != null)
-        {
-            Raylib.MemFree(PoseClip.KeyframePoses[0]);
-            Raylib.MemFree(PoseClip.KeyframePoses);
-        }
-        PoseClip = default;
         Model = default;
+        Skinned = [];
         Owned = [];
         Bind = Pose = Scratch = [];
         Rows = [];
