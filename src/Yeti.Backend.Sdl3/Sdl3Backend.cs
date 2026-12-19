@@ -5,8 +5,8 @@ namespace Yeti.Backend.Sdl3;
 /// <c>WindowConfig.Backend = Sdl3Backend.Create()</c>; raylib stays the default (D-074).
 /// </summary>
 /// <remarks>
-/// Work in progress during M20: the window, input and GPU device are not implemented yet, and a client built on this
-/// backend fails at start-up with a <see cref="NotImplementedException"/> naming the M20 step that adds them.
+/// Work in progress during M20: the window and input work (P1), but the GPU device is not implemented yet, and a client
+/// built on this backend fails at start-up with a <see cref="NotImplementedException"/> naming the M20 step that adds it.
 /// </remarks>
 public static class Sdl3Backend
 {
@@ -20,9 +20,8 @@ internal sealed class Sdl3ClientBackend : ClientBackend
     /// <inheritdoc />
     public override string Name => "sdl3";
 
-    /// <summary>The platform (window, input, clipboard, cursor; audio through raylib) and, from it, the GPU device.</summary>
-    /// <exception cref="NotImplementedException">Until M20 steps P1 (platform) and G1 (GPU device) land.</exception>
-    internal override IPlatform CreatePlatform() => throw NotYet("P1 (the SDL3 window, input and platform) and G1 (the SDL_gpu device)");
+    /// <summary>The platform (window, input, clipboard, cursor; audio through raylib) and, from it, the GPU device (M20 G1).</summary>
+    internal override IPlatform CreatePlatform() => new Sdl3Platform();
 
     /// <summary>The exception a part of the backend that a later M20 step adds throws until then.</summary>
     internal static NotImplementedException NotYet(string step) =>
