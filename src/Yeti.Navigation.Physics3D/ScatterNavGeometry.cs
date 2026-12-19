@@ -1,6 +1,5 @@
 using System.Numerics;
 using Yeti.Physics3D;
-using Yeti.Scatter;
 using Yeti.Transforms;
 
 namespace Yeti.Navigation.Physics3D;

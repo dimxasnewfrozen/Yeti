@@ -65,7 +65,7 @@ public sealed class NavAgents
     private readonly Dictionary<int, int> _byEntity = new();
     private int[] _queue = new int[16];
     private int _queueHead, _queueCount;
-    private Vector2[] _scratch2D;
+    private readonly Vector2[] _scratch2D;
 
     internal NavAgents(NavigationConfig config)
     {

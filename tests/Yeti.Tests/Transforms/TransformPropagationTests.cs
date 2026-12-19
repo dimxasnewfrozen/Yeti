@@ -93,7 +93,7 @@ public class TransformPropagationTests
         var app = NewApp();
         var root = Spawn2D(app, 0, 0);
         var parent = root;
-        Entity last = root;
+        var last = root;
         for (var i = 0; i < 500; i++)
         {
             last = Spawn2D(app, 1, 0);

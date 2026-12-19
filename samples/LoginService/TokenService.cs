@@ -10,10 +10,15 @@ public sealed record DemoUser(string Password, ulong UserId);
 /// <summary>What the service issues tokens for: the game servers' identity and addresses, and the demo users.</summary>
 public sealed record LoginSettings
 {
+    /// <summary>The game id the servers check (<c>NetServerConfig.GameId</c>).</summary>
     public required string GameId { get; init; }
+    /// <summary>The protocol version the servers check (<c>NetServerConfig.ProtocolVersion</c>).</summary>
     public int ProtocolVersion { get; init; } = 1;
+    /// <summary>How long an issued token stays valid. Short: a token is used once, right after login.</summary>
     public TimeSpan TokenLifetime { get; init; } = TimeSpan.FromSeconds(45);
+    /// <summary>The game server addresses a token is valid for, as <c>host:port</c>.</summary>
     public required IReadOnlyList<string> Servers { get; init; }
+    /// <summary>The demo users, by user name (matched ignoring case).</summary>
     public required IReadOnlyDictionary<string, DemoUser> Users { get; init; }
 
     /// <summary>Reads the <c>Login</c> configuration section.</summary>
@@ -60,6 +65,7 @@ public sealed class TokenService
         _users = new Dictionary<string, DemoUser>(settings.Users, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>The settings the service was created with.</summary>
     public LoginSettings Settings => _settings;
 
     /// <summary>A token for valid credentials; null for an unknown user or a wrong password.</summary>

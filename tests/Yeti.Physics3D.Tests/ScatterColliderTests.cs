@@ -44,7 +44,7 @@ public class ScatterColliderTests
         t.AssertNone<ScatterCollider>();
         foreach (var e in WorldAssert.All<ScatterColliders>(t.World)) e.Get<ScatterColliders>().Radius = 0;
         t.StepFixed(1);
-        Assert.Equal(5, WorldAssert.All<ScatterCollider>(t.World).Count());
+        Assert.Equal(5, WorldAssert.All<ScatterCollider>(t.World).Count);
     }
 
     /// <summary>One instance per 10 m chunk along x (at x = 5, 15, ...), all with a 0.5 m capsule.</summary>
@@ -111,7 +111,7 @@ public class ScatterColliderTests
             for (var step = 0; step < 7; step++)
             {
                 t.StepFixed(1);
-                counts.Add(WorldAssert.All<ScatterCollider>(t.World).Count());
+                counts.Add(WorldAssert.All<ScatterCollider>(t.World).Count);
             }
             Assert.Equal([6, 9, 12, 15, 18, 20, 20], counts);
         }

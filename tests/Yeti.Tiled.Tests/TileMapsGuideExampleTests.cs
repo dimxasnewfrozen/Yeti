@@ -1,6 +1,5 @@
 using System.Numerics;
 using Yeti.Assets;
-using Yeti.Scenes;
 
 namespace Yeti.Tiled.Tests;
 

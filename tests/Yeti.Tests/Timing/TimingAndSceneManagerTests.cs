@@ -2,7 +2,6 @@ using System.Collections;
 using Yeti.Scenes;
 using Yeti.Systems;
 using Yeti.Testing;
-using Yeti.Tests.Authoring;
 using Yeti.Timing;
 using Yeti.Transforms;
 
@@ -349,7 +348,7 @@ public class TimingAndSceneManagerTests
     public void Fades_run_on_real_time_even_while_paused()
     {
         var (test, manager, _) = Manager();
-        using var _t = test;
+        using var testScope = test;
         test.Time.Paused = true;
         manager.Load("one.scene.json", SceneLoadMode.Single, new SceneTransition(0.2f, 0.2f, Color.White));
         Assert.Equal(Color.White, manager.TransitionColor);

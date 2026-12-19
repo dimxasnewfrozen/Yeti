@@ -1,5 +1,4 @@
 using System.Numerics;
-using Yeti.Navigation;
 using Yeti.Navigation.Physics3D;
 using Yeti.Physics3D;
 using Yeti.Testing;

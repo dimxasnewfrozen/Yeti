@@ -66,7 +66,9 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
     /// spin around its axis, position, then the emitter's matrix for local space; color: material albedo × tint × color
     /// and alpha over lifetime). Returns the count written. Allocates nothing.
     /// </summary>
+#pragma warning disable CA1517 // false positive: the loop writes output[n]'s fields
     internal static int BuildInstances(ParticlePool pool, Span<InstanceData> output)
+#pragma warning restore CA1517
     {
         ref readonly var config = ref pool.Config;
         var local = config.Space == ParticleSpace.Local;

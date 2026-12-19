@@ -125,9 +125,9 @@ public class AllocationTests(ITestOutputHelper output)
         var replicator = Internals.Field(c, "_replicator")!;
         for (var i = 0; i < 150; i++) net.MeasuredFrame(); // warm-up: pings slow down, stats, pools fill
 
-        const int Windows = 4, FramesPerWindow = 150;
-        var capacityAfter = new long[Windows];
-        var clientMax = new long[Windows];
+        const int windows = 4, framesPerWindow = 150;
+        var capacityAfter = new long[windows];
+        var clientMax = new long[windows];
         long server0 = 0;
         var capacity = StateCapacity(replicator);
         // Besides the random loss, every window has a burst: a quarter second in which every snapshot is lost.
@@ -135,9 +135,9 @@ public class AllocationTests(ITestOutputHelper output)
         var transport = net.TransportOf(client);
         transport.Drop = (in SimPacket p) => burst && p.IsSnapshot;
         var dropped = transport.Dropped;
-        for (var w = 0; w < Windows; w++)
+        for (var w = 0; w < windows; w++)
         {
-            for (var i = 0; i < FramesPerWindow; i++)
+            for (var i = 0; i < framesPerWindow; i++)
             {
                 burst = i is >= 60 and < 75;
                 var bytes = net.MeasuredFrame();
@@ -153,7 +153,7 @@ public class AllocationTests(ITestOutputHelper output)
         output.WriteLine($"dropped {transport.Dropped - dropped} packets to the client");
         Assert.True(transport.Dropped - dropped > 40, "the loss didn't happen; the test proves nothing");
         // Capacity stops growing: nothing changes over the second half.
-        Assert.Equal(capacityAfter[Windows / 2 - 1], capacityAfter[^1]);
+        Assert.Equal(capacityAfter[windows / 2 - 1], capacityAfter[^1]);
         Assert.True(capacityAfter.Distinct().Count() == 1, "snapshot-state capacity grew after warm-up: " + string.Join(" -> ", capacityAfter));
         Assert.True(clientMax.Min() <= 4096, "the client allocated a burst in every window: " + string.Join(", ", clientMax));
         Assert.True(server0 <= 4096, $"server allocated {server0} B in one frame");

@@ -3,7 +3,6 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using ImGuiNET;
 using Yeti.Assets;
-using Yeti.Graphics;
 using Yeti.Scenes;
 using Yeti.Scripting;
 
@@ -30,7 +29,6 @@ namespace Yeti.Editor;
 /// </remarks>
 internal sealed class InspectorPanel
 {
-    private readonly App _app;
     private readonly EditorState _state;
     private readonly UndoStack _undo;
     private readonly EntityLabels _labels;
@@ -55,7 +53,6 @@ internal sealed class InspectorPanel
     public InspectorPanel(App app, EditorState state, UndoStack undo, EntityLabels labels, EditorExtensions extensions, EditorContext context,
         EditorPreferences prefs, Action<string> openScene, Action<Entity> makeLocal)
     {
-        _app = app;
         _extensions = extensions;
         _context = context;
         _state = state;

@@ -21,7 +21,7 @@ using Yeti.UI;
 /// </list>
 /// With <c>--smoke</c> it also hits a robot every half second, so the screenshot shows numbers.
 /// </summary>
-static class UiDemo
+internal static class UiDemo
 {
     public static void Add(App app, string[] args)
     {
@@ -138,7 +138,7 @@ static class UiDemo
 }
 
 /// <summary>The demo's own state: icons, grids and their data. Game code, not engine.</summary>
-sealed class UiDemoState
+internal sealed class UiDemoState
 {
     public bool AutoHit;
     public Entity Plates, Inventory, Hotbar, LocaleButton;
@@ -179,14 +179,14 @@ sealed class UiDemoState
 }
 
 /// <summary>Health of a robot with a nameplate, and the plate's fill bar.</summary>
-struct DemoHealth : IComponent
+internal struct DemoHealth : IComponent
 {
     public float Value, Max;
     public Entity Fill;
 }
 
 /// <summary>Gives every walker a nameplate: a name and a health bar, anchored 2.1 m above it.</summary>
-sealed class NameplateSystem(UiDemoState demo) : QuerySystem<Walker>
+internal sealed class NameplateSystem(UiDemoState demo) : QuerySystem<Walker>
 {
     private readonly List<Entity> _new = [];
 
@@ -216,7 +216,7 @@ sealed class NameplateSystem(UiDemoState demo) : QuerySystem<Walker>
 }
 
 /// <summary>Left click on a robot (or, with --smoke, a timer) deals damage: a floating number and a shorter health bar.</summary>
-sealed class HitSystem(UiDemoState demo, InputAction shoot, InputDevices devices, Cameras cameras, PhysicsWorld3D physics, FloatingText floating) : GameSystem
+internal sealed class HitSystem(UiDemoState demo, InputAction shoot, InputDevices devices, Cameras cameras, PhysicsWorld3D physics, FloatingText floating) : GameSystem
 {
     private readonly Random _rng = new(7);
     private readonly List<Entity> _robots = [];
@@ -262,7 +262,7 @@ sealed class HitSystem(UiDemoState demo, InputAction shoot, InputDevices devices
 /// The game's side of the inventory: on a drop it swaps the two slots (any grid to any grid; a drop outside the grids
 /// does nothing), and F6 or the button switches the locale. The grids only report; this decides.
 /// </summary>
-sealed class InventorySystem(UiDemoState demo, UiSlotGrids grids, UiEvents events, Localizer localizer, InputDevices devices) : GameSystem
+internal sealed class InventorySystem(UiDemoState demo, UiSlotGrids grids, UiEvents events, Localizer localizer, InputDevices devices) : GameSystem
 {
     private int _version = -1;
 

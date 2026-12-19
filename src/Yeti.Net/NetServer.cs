@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using Friflo.Engine.ECS;
 using Microsoft.Extensions.Logging;
 using FTags = Friflo.Engine.ECS.Tags;
@@ -47,6 +48,7 @@ namespace Yeti.Net;
 /// default); see <see cref="INetTransport"/>. <b>Interest management:</b> see <see cref="Relevance"/>.
 /// </para>
 /// </remarks>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The token validator is disposed when the server stops (the app shutdown path).")]
 public sealed class NetServer : NetEndpoint
 {
     private readonly NetServerConfig _config;

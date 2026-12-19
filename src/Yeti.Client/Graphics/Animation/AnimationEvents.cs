@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Yeti.Animation;
 using Yeti.Assets;
-using Yeti.Scenes;
 
 namespace Yeti.Graphics;
 

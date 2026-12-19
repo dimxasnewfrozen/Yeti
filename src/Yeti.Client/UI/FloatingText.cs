@@ -8,7 +8,7 @@ namespace Yeti.UI;
 /// <remarks>Styles are plain values: keep a few as fields ("damage", "critical", "heal") and pass the one you want to <see cref="FloatingText.Spawn(Vector3, int, in FloatingTextStyle)"/>.</remarks>
 public struct FloatingTextStyle
 {
-    /// <summary>The font.</summary>
+    /// <summary>The font the text is drawn with.</summary>
     public Font Font;
 
     /// <summary>Line height in pixels (at the window's content scale 1).</summary>

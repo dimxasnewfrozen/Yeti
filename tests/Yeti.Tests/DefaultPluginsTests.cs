@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Yeti.Assets;
 using Yeti.Input;
 using Yeti.Persistence;
-using Yeti.Scenes;
 using Yeti.Scripting;
 using Yeti.Timing;
 using Yeti.Transforms;

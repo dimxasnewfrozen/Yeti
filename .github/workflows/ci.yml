@@ -42,6 +42,11 @@ jobs:
           path: ${{ github.workspace }}/.nuget/packages
           key: nuget-${{ runner.os }}-${{ github.job }}-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props', '**/Directory.Build.props', 'global.json', '.config/dotnet-tools.json') }}
           restore-keys: nuget-${{ runner.os }}-${{ github.job }}-
+      # Code standards (AGENTS.md): whitespace, code style and analyzers at warning severity, as .editorconfig sets
+      # them. Fails when `dotnet format Yeti.slnx` would change anything. One OS is enough; the files are LF everywhere.
+      - name: Format and analyzers (dotnet format --verify-no-changes)
+        if: matrix.os == 'ubuntu-latest'
+        run: dotnet format Yeti.slnx --verify-no-changes --verbosity minimal
       - run: dotnet build -c Release
       - name: Headless dependency check
         run: pwsh tools/check-headless.ps1

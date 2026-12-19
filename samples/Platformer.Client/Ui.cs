@@ -4,7 +4,7 @@ using Yeti.Scenes;
 using Yeti.UI;
 
 /// <summary>Small helpers that build the game's retained UI out of entities (a canvas per screen).</summary>
-static class Ui
+internal static class Ui
 {
     public static readonly Color PanelColor = new(20, 24, 34, 230);
     public static readonly Color Dim = new(0, 0, 0, 140);

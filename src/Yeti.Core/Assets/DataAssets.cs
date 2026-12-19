@@ -64,7 +64,7 @@ public abstract class DataAssetValue
 {
     private protected DataAssetValue() { }
 
-    /// <summary>The data type.</summary>
+    /// <summary>The type of the data, the <c>T</c> of <see cref="DataAssetValue{T}"/>.</summary>
     public abstract Type DataType { get; }
 
     /// <summary>The data, boxed for a struct (a copy: write it back with <see cref="SetData"/>).</summary>

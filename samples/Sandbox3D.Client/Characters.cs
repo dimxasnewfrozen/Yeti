@@ -23,7 +23,7 @@ using Yeti.Transforms;
 /// navmesh and the walkers' paths.</item>
 /// </list>
 /// </summary>
-static class Characters
+internal static class Characters
 {
     public const string GraphPath = "robot.animgraph.data.json";
 
@@ -66,10 +66,10 @@ static class Characters
 }
 
 /// <summary>The hero's input actions (client side).</summary>
-sealed record HeroControls(InputAction Move, InputAction Jump, InputAction Walk, InputAction Wave, InputAction Camera);
+internal sealed record HeroControls(InputAction Move, InputAction Jump, InputAction Walk, InputAction Wave, InputAction Camera);
 
 /// <summary>Client state of the M17 characters: the camera mode, the hero and its IK goals, the debug view.</summary>
-sealed class CharacterView
+internal sealed class CharacterView
 {
     /// <summary>Whether the camera follows the hero (and the keys drive it) instead of orbiting freely.</summary>
     public bool Follow;
@@ -98,21 +98,21 @@ sealed class CharacterView
 }
 
 /// <summary>Ctrl+clicked ground points, waiting for the next fixed step; and the last one, for the debug marker.</summary>
-sealed class WalkOrders
+internal sealed class WalkOrders
 {
     public readonly List<Vector3> Pending = [];
     public Vector3 Last;
     public double LastTime = double.NegativeInfinity;
 }
 
-struct HasRobot : ITag;
+internal struct HasRobot : ITag;
 
 /// <summary>
 /// Gives every hero and walker the robot: model, clips and the animation graph. The graph reads the entity's
 /// <see cref="AnimationParameters"/>, which shared gameplay already writes. The hero also gets its IK goals: a look-at
 /// for the head and a foot-placement goal per foot.
 /// </summary>
-sealed class AttachRobotsSystem(CharacterView view) : GameSystem
+internal sealed class AttachRobotsSystem(CharacterView view) : GameSystem
 {
     private Query<Transform3D, AnimationParameters> _new = null!;
     private CommandBuffer _commands = null!;
@@ -189,7 +189,7 @@ sealed class AttachRobotsSystem(CharacterView view) : GameSystem
 /// snap between balls), fades it out when there's none, and turns foot placement off in the air (it would pull the
 /// feet down to the ground below).
 /// </summary>
-sealed class HeroLookSystem(CharacterView view) : GameSystem
+internal sealed class HeroLookSystem(CharacterView view) : GameSystem
 {
     private const float Range = 12f;
     private Query<Transform3D, Collider3D, Prop> _balls = null!;
@@ -229,7 +229,7 @@ sealed class HeroLookSystem(CharacterView view) : GameSystem
 }
 
 /// <summary>V switches between the free orbit camera and the third-person camera that follows the hero.</summary>
-sealed class CameraToggleSystem(HeroControls controls, CharacterView view) : GameSystem
+internal sealed class CameraToggleSystem(HeroControls controls, CharacterView view) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -242,7 +242,7 @@ sealed class CameraToggleSystem(HeroControls controls, CharacterView view) : Gam
 /// faces. Only in follow mode (otherwise WASD pans the orbit camera and the hero stands still). The shared
 /// <see cref="HeroSystem"/> does the rest, as it would on a server with the same input from the network.
 /// </summary>
-sealed class HeroInputSystem(HeroControls controls, CharacterView view) : QuerySystem<OrbitCamera>
+internal sealed class HeroInputSystem(HeroControls controls, CharacterView view) : QuerySystem<OrbitCamera>
 {
     protected override void OnUpdate()
     {
@@ -268,7 +268,7 @@ sealed class HeroInputSystem(HeroControls controls, CharacterView view) : QueryS
 }
 
 /// <summary>Sends the walkers near each Ctrl+clicked point there (Walkers.Send, shared), on the fixed step.</summary>
-sealed class WalkOrderSystem(WalkOrders orders, NavMesh3D mesh) : GameSystem
+internal sealed class WalkOrderSystem(WalkOrders orders, NavMesh3D mesh) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -278,7 +278,7 @@ sealed class WalkOrderSystem(WalkOrders orders, NavMesh3D mesh) : GameSystem
 }
 
 /// <summary>N: the navmesh's polygon edges and each walker's path; always: a marker where the last order went.</summary>
-sealed class NavDebugSystem(CharacterView view, WalkOrders orders, NavMesh3D mesh, NavAgents agents, Draw draw) : QuerySystem<NavAgent>
+internal sealed class NavDebugSystem(CharacterView view, WalkOrders orders, NavMesh3D mesh, NavAgents agents, Draw draw) : QuerySystem<NavAgent>
 {
     private readonly List<NavDebugEdge> _edges = [];
     private readonly List<NavOffMeshLink> _links = [];
@@ -311,7 +311,7 @@ sealed class NavDebugSystem(CharacterView view, WalkOrders orders, NavMesh3D mes
 }
 
 /// <summary>A line about the hero and the navmesh above the help bar, and dust puffs from the hero's footsteps.</summary>
-sealed class HeroHudSystem(CharacterView view, Draw draw, Window window, NavMesh3D mesh) : GameSystem
+internal sealed class HeroHudSystem(CharacterView view, Draw draw, Window window, NavMesh3D mesh) : GameSystem
 {
     private string _text = "";
     private (string? State, bool Grounded, int Steps, int Polys, bool Follow) _shown;

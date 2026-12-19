@@ -2,7 +2,6 @@ using System.Numerics;
 using Yeti.Assets;
 using Yeti.Terrains;
 using Yeti.Transforms;
-using static Yeti.Navigation.Tests.NavKit;
 
 namespace Yeti.Navigation.Tests;
 

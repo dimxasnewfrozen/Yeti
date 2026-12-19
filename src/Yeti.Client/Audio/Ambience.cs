@@ -146,9 +146,9 @@ public sealed class Ambience
     public float Threshold { get; set; } = 0.01f;
 
     /// <summary>The current gain (0..1, after priorities and the crossfade) of <paramref name="zone"/>.</summary>
-    public float GainOf(Entity zone) => _gains.TryGetValue(zone.Id, out var g) && g.Owner == zone ? g.Gain : 0f;
+    public float GainOf(Entity zone) => ZoneGains.TryGetValue(zone.Id, out var g) && g.Owner == zone ? g.Gain : 0f;
 
-    internal readonly Dictionary<int, (Entity Owner, float Gain)> _gains = new();
+    internal readonly Dictionary<int, (Entity Owner, float Gain)> ZoneGains = new();
 }
 
 /// <summary>One sprinkle to play: which sound, how loud, pitch and pan.</summary>
@@ -372,7 +372,7 @@ internal sealed class AmbienceSystem(AudioPlayer audio, Ambience settings) : Que
                 var target = _gains[k];
                 var fade = settings.CrossfadeTime;
                 s.Gain = fade > 0f ? Step(s.Gain, target, Math.Abs(dt) / fade) : target;
-                settings._gains[entity.Id] = (entity, s.Gain);
+                settings.ZoneGains[entity.Id] = (entity, s.Gain);
                 UpdateLoop(ref s, z);
                 if (s.Gain > settings.Threshold && dt > 0f && s.Sprinkles.Advance(z, dt, out var sprinkle))
                 {
@@ -388,7 +388,7 @@ internal sealed class AmbienceSystem(AudioPlayer audio, Ambience settings) : Que
             if (state.Seen == _frame) continue;
             audio.Stop(state.Loop);
             _zones.Remove(id);
-            settings._gains.Remove(id);
+            settings.ZoneGains.Remove(id);
         }
     }
 

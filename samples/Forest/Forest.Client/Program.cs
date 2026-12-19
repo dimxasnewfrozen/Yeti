@@ -3,7 +3,6 @@ using Forest;
 using Yeti;
 using Yeti.Client;
 using Yeti.Dialogue;
-using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.UI;
 
@@ -63,7 +62,7 @@ app.Run();
 return;
 
 /// <summary>The client's command-line flags.</summary>
-sealed class ForestOptions
+internal sealed class ForestOptions
 {
     public string? BuildWorld, Locale, View;
     public float Hour = -1;

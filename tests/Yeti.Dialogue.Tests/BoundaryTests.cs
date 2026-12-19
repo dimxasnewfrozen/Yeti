@@ -1,5 +1,3 @@
-using Yeti.Dialogue;
-
 namespace Yeti.Dialogue.Tests;
 
 public class BoundaryTests
@@ -15,7 +13,7 @@ public class BoundaryTests
     [Fact]
     public void The_runtime_references_only_core()
     {
-        var references = typeof(DialogueRunner).Assembly.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Yeti") || n.Contains("raylib", StringComparison.OrdinalIgnoreCase) || n.Contains("ImGui"));
+        var references = typeof(DialogueRunner).Assembly.GetReferencedAssemblies().Select(a => a.Name!).Where(n => n.StartsWith("Yeti", StringComparison.Ordinal) || n.Contains("raylib", StringComparison.OrdinalIgnoreCase) || n.Contains("ImGui"));
         Assert.Equal(["Yeti.Core"], references);
     }
 

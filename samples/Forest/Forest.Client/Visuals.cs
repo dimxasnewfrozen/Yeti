@@ -14,7 +14,7 @@ using Yeti.Transforms;
 /// impostor, fading per camera when they hide the player; rocks), the campfire's flicker, the gear's
 /// spin, the player's IK goals and fist trail, ragdolls for defeated enemies and sparks where hits land.
 /// </summary>
-static class Visuals
+internal static class Visuals
 {
     public static void Add(App app, ClientState state)
     {
@@ -40,7 +40,7 @@ static class Visuals
 }
 
 /// <summary>The forest's look: prototypes built procedurally (no art files) for the scatter renderer.</summary>
-sealed class ForestArt
+internal sealed class ForestArt
 {
     public ScatterPrototype Fir, Rock;
     public Material Bark;
@@ -204,7 +204,7 @@ sealed class ForestArt
 /// Gives the level's woods (the scene's <see cref="Woods"/> entity, which carries the colliders) a renderer: a separate
 /// runtime entity, so the editor never saves the code-made meshes into the scene. Also follows a level reload.
 /// </summary>
-sealed class WoodsSystem : GameSystem
+internal sealed class WoodsSystem : GameSystem
 {
     private ForestArt? _art;
     private Entity _renderer;
@@ -230,7 +230,7 @@ sealed class WoodsSystem : GameSystem
 }
 
 /// <summary>The campfire's light flickers around its <see cref="Forest.Campfire.Intensity"/>.</summary>
-sealed class FlickerSystem : QuerySystem<PointLight, Forest.Campfire>
+internal sealed class FlickerSystem : QuerySystem<PointLight, Forest.Campfire>
 {
     protected override void OnUpdate()
     {
@@ -245,7 +245,7 @@ sealed class FlickerSystem : QuerySystem<PointLight, Forest.Campfire>
 }
 
 /// <summary>The golden gear turns slowly and bobs.</summary>
-sealed class GearSpinSystem : QuerySystem<Transform3D, GearPickup>
+internal sealed class GearSpinSystem : QuerySystem<Transform3D, GearPickup>
 {
     protected override void OnUpdate()
     {
@@ -261,7 +261,7 @@ sealed class GearSpinSystem : QuerySystem<Transform3D, GearPickup>
 /// looks at the interactable in reach (<see cref="LookAtIK"/>), the feet stand on the terrain (<see cref="TwoBoneIK"/>
 /// with foot placement, off in the air and while down), and the right fist leaves a trail while punching.
 /// </summary>
-sealed class PlayerAttachmentsSystem(ForestGame game, ClientState state, InteractionFinder finder) : GameSystem
+internal sealed class PlayerAttachmentsSystem(ForestGame game, ClientState state, InteractionFinder finder) : GameSystem
 {
     private Entity _look, _left, _right, _trail;
 
@@ -330,7 +330,7 @@ sealed class PlayerAttachmentsSystem(ForestGame game, ClientState state, Interac
 }
 
 /// <summary>A defeated enemy falls as a ragdoll, pushed away from the player (a client effect; the server only knows it's defeated).</summary>
-sealed class RagdollSystem(ForestGame game) : QuerySystem<Transform3D, Forest.Enemy>
+internal sealed class RagdollSystem(ForestGame game) : QuerySystem<Transform3D, Forest.Enemy>
 {
     private readonly List<Entity> _new = [];
     private readonly HashSet<Entity> _done = [];
@@ -388,7 +388,7 @@ sealed class RagdollSystem(ForestGame game) : QuerySystem<Transform3D, Forest.En
 }
 
 /// <summary>A burst of sparks where each hit lands (the combat feed, read once per frame).</summary>
-sealed class HitSparksSystem(CombatFeed feed) : GameSystem
+internal sealed class HitSparksSystem(CombatFeed feed) : GameSystem
 {
     private Entity _sparks;
     private long _seen;

@@ -280,10 +280,10 @@ namespace Yeti.EditorApp
                 Directory.CreateDirectory(dir);
             else
             {
-                const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-                Directory.CreateDirectory(dir, OwnerOnly);
+                const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+                Directory.CreateDirectory(dir, ownerOnly);
                 if (new DirectoryInfo(dir).LinkTarget != null) throw new IOException($"{dir} is a symbolic link; refusing to use it for the editor's relaunch file.");
-                File.SetUnixFileMode(dir, OwnerOnly);
+                File.SetUnixFileMode(dir, ownerOnly);
             }
             if (new DirectoryInfo(dir).LinkTarget != null) throw new IOException($"{dir} is a symbolic link; refusing to use it for the editor's relaunch file.");
             return dir;

@@ -1,7 +1,6 @@
 using System.Numerics;
 using BepuPhysics;
 using BepuPhysics.Collidables;
-using BepuUtilities.Memory;
 using Yeti.Terrains;
 
 namespace Yeti.Physics3D;

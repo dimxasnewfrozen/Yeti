@@ -283,7 +283,7 @@ internal sealed class AssetBrowser
             if (_dialogError.Length > 0) ImGui.TextColored(new System.Numerics.Vector4(1f, 0.45f, 0.4f, 1f), _dialogError);
             if (ImGui.Button("Create") || enter)
             {
-                string? error = "Pick a type.";
+                var error = "Pick a type.";
                 if (_createType != null && CreateDataAsset(_createType, _createPath.Trim(), out error)) ImGui.CloseCurrentPopup();
                 else _dialogError = error ?? "";
             }
@@ -527,9 +527,9 @@ internal sealed class AssetBrowser
     internal static string KindOf(string fileName)
     {
         var name = fileName.ToLowerInvariant();
-        if (name.EndsWith(".prefab.json")) return "Prefab";
-        if (name.EndsWith(".scene.json") || name.EndsWith(".scene")) return "Scene";
-        if (name.EndsWith(".data.json")) return "Data";
+        if (name.EndsWith(".prefab.json", StringComparison.Ordinal)) return "Prefab";
+        if (name.EndsWith(".scene.json", StringComparison.Ordinal) || name.EndsWith(".scene", StringComparison.Ordinal)) return "Scene";
+        if (name.EndsWith(".data.json", StringComparison.Ordinal)) return "Data";
         return Path.GetExtension(name) switch
         {
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi" => "Texture",

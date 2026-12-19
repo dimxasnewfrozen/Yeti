@@ -1,7 +1,7 @@
 using System.Numerics;
-using Rectangle = Raylib_cs.Rectangle;
 using Yeti.Graphics;
 using Yeti.Transforms;
+using Rectangle = Raylib_cs.Rectangle;
 
 namespace Yeti.Client.Tests;
 

@@ -13,7 +13,7 @@ using Yeti.Transforms;
 /// animation where the ragdoll lies. The robot's profile is below: its feet hang off the root bone (an IK-target rig),
 /// so they hang from the shins here.
 /// </summary>
-static class RagdollDemo
+internal static class RagdollDemo
 {
     public static void Add(App app, string[] args)
     {

@@ -184,16 +184,16 @@ public sealed class UiTheme
     /// <summary>Text field placeholder text.</summary>
     public Color Placeholder { get; set; } = new(130, 135, 145);
 
-    /// <summary>The focus outline.</summary>
+    /// <summary>The outline color of the focused element (keyboard and gamepad navigation).</summary>
     public Color FocusOutline { get; set; } = new(255, 210, 80);
 
     /// <summary>Text size in layout units for text fields without a <see cref="UiText"/>.</summary>
     public float TextSize { get; set; } = 22f;
 
-    /// <summary>Tooltip background.</summary>
+    /// <summary>The tooltip background color.</summary>
     public Color TooltipBackground { get; set; } = new(20, 22, 28, 240);
 
-    /// <summary>Tooltip border.</summary>
+    /// <summary>The tooltip border color.</summary>
     public Color TooltipBorder { get; set; } = new(110, 118, 135);
 
     /// <summary>Tooltip text color.</summary>

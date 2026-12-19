@@ -1,10 +1,10 @@
+using System.Globalization;
 using System.Numerics;
 using Raylib_cs;
 using Yeti.Graphics;
 using Yeti.Input;
 using RlColor = Raylib_cs.Color;
 using RlFont = Raylib_cs.Font;
-using RlTexture = Raylib_cs.Texture2D;
 
 namespace Yeti.UI;
 
@@ -165,13 +165,13 @@ internal sealed class UiRenderSystem(
         Span<float> dx = [r.X, r.X + b.X * s, r.Right - b.Z * s, r.Right];
         Span<float> dy = [r.Y, r.Y + b.Y * s, r.Bottom - b.W * s, r.Bottom];
         for (var row = 0; row < 3; row++)
-        for (var col = 0; col < 3; col++)
-        {
-            var src = new Rectangle(sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]);
-            var dst = new Rectangle(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
-            if (src.Width <= 0 || src.Height <= 0 || dst.Width <= 0 || dst.Height <= 0) continue;
-            Raylib.DrawTexturePro(tex, src, dst, Vector2.Zero, 0, tint);
-        }
+            for (var col = 0; col < 3; col++)
+            {
+                var src = new Rectangle(sx[col], sy[row], sx[col + 1] - sx[col], sy[row + 1] - sy[row]);
+                var dst = new Rectangle(dx[col], dy[row], dx[col + 1] - dx[col], dy[row + 1] - dy[row]);
+                if (src.Width <= 0 || src.Height <= 0 || dst.Width <= 0 || dst.Height <= 0) continue;
+                Raylib.DrawTexturePro(tex, src, dst, Vector2.Zero, 0, tint);
+            }
     }
 
     private void DrawImage(in UiImage image, Rect r)
@@ -371,7 +371,7 @@ internal sealed class UiRenderSystem(
             var image = new UiImage(c.Icon, preserveAspect: true) { Source = c.Source, Tint = c.Tint.A == 0 && c.Tint.R == 0 ? Color.White : c.Tint };
             DrawImage(in image, inner);
         }
-        if ((c.Count > 1 || c.ShowCount) && c.Count.TryFormat(_count, out var written))
+        if ((c.Count > 1 || c.ShowCount) && c.Count.TryFormat(_count, out var written, provider: CultureInfo.InvariantCulture))
         {
             var size = g.CountSize * scale;
             if (size <= 0) return;

@@ -179,7 +179,7 @@ public sealed class DialogueAsset
     /// <summary>The variables the asset declares (scope, default, note). Optional: undeclared names are conversation-local.</summary>
     public DialogueVariable[]? Variables;
 
-    /// <summary>The nodes.</summary>
+    /// <summary>The conversation's nodes (lines, choices, branches, events), each with its id.</summary>
     public DialogueNode[]? Nodes;
 
     /// <summary>The index of the node with <paramref name="id"/>, or -1.</summary>

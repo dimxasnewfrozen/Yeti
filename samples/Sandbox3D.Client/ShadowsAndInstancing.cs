@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Yeti;
-using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.Transforms;
@@ -17,7 +16,7 @@ using Yeti.Transforms;
 /// with the cascade tint on, <c>--cascades N</c> overrides the sun's cascade count, <c>--bench</c> turns vsync off and logs the average frame time (between second 1 and the
 /// smoke screenshot) with the draw counts.
 /// </remarks>
-static class ShadowsAndInstancing
+internal static class ShadowsAndInstancing
 {
     public const int FieldLayer = 5;
     public const int FieldCount = 5000;

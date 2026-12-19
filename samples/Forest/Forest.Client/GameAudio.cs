@@ -12,7 +12,7 @@ using Yeti.Transforms;
 /// quiet room and reverb, the campfire's crackle); this adds footsteps by surface material (grass, dirt, rock and snow
 /// from the terrain's layers, wood from the hut floor's <see cref="ColliderSurface"/>), punches and hits.
 /// </summary>
-static class GameAudio
+internal static class GameAudio
 {
     public static void Add(App app, ClientState state)
     {
@@ -26,7 +26,7 @@ static class GameAudio
 /// (<see cref="PhysicsWorld3D.SurfaceAt"/>: the terrain's most-weighted layer, or a collider's surface); and a thud for
 /// every landed hit. Which sound, how loud: game code.
 /// </summary>
-sealed class FootstepSoundSystem(ForestGame game, PhysicsWorld3D physics, CombatFeed feed) : GameSystem
+internal sealed class FootstepSoundSystem(ForestGame game, PhysicsWorld3D physics, CombatFeed feed) : GameSystem
 {
     private SurfaceMap<Sound[]>? _steps;
     private Sound _hit, _swing;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
@@ -49,7 +50,7 @@ internal sealed partial class OutputLog
             var isError = m.Groups["sev"].Value == "error";
             if (isError) Interlocked.Increment(ref _errors);
             line = new OutputLine(text, isError ? OutputKind.Error : OutputKind.Warning, m.Groups["file"].Value.Trim(),
-                int.Parse(m.Groups["line"].Value), m.Groups["col"].Success ? int.Parse(m.Groups["col"].Value) : 0);
+                int.Parse(m.Groups["line"].Value, CultureInfo.InvariantCulture), m.Groups["col"].Success ? int.Parse(m.Groups["col"].Value, CultureInfo.InvariantCulture) : 0);
         }
         else line = new OutputLine(text, kind);
         lock (_lock)

@@ -1,8 +1,8 @@
 using System.Collections;
 using System.Runtime.CompilerServices;
-using FEntity = Friflo.Engine.ECS.Entity;
 using FChildEntities = Friflo.Engine.ECS.ChildEntities;
 using FChildEnumerator = Friflo.Engine.ECS.ChildEnumerator;
+using FEntity = Friflo.Engine.ECS.Entity;
 
 namespace Yeti;
 

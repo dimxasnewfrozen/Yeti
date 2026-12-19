@@ -85,6 +85,7 @@ internal sealed class SecureLayer : PacketLayerBase
     private readonly ConnectRateLimiter? _limiter;
     private readonly Func<double>? _clock;
 
+    /// <summary>The encrypting packet layer of one endpoint, client or server.</summary>
     /// <param name="isServer">Server side (rate limits and only admits connect requests in the clear).</param>
     /// <param name="packetLoss">Debug packet-loss chance.</param>
     /// <param name="clock">Seconds, for the server's connect rate limit.</param>

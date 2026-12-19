@@ -1,3 +1,4 @@
+using System.Globalization;
 using Yeti.Assets;
 using Yeti.Graphics;
 
@@ -51,8 +52,8 @@ public sealed class EventTimingSweepTests
     }
 
     /// <summary>
-    /// Steps a looping clock <paramref name="steps"/> times through <paramref name="advance"/> (which returns the
-    /// stored time after the step), collecting each step's events, then checks the totals against the whole travel.
+    /// Steps a looping <see cref="Animator"/> <paramref name="steps"/> times by <paramref name="dt"/> at
+    /// <paramref name="speed"/>, collecting each step's events, then checks the totals against the whole travel.
     /// </summary>
     private static Tally Sweep(float[] times, float duration, float dt, float speed, float start, int steps)
     {
@@ -186,7 +187,7 @@ public sealed class EventTimingSweepTests
                 {
                     var frames = new Rect[frameCount];
                     var id = clips.Add($"sweep-{dt}-{fps}-{frameCount}", frames, fps);
-                    for (var f = 0; f < frameCount; f++) clips.AddEvent(id, f, f.ToString());
+                    for (var f = 0; f < frameCount; f++) clips.AddEvent(id, f, f.ToString(CultureInfo.InvariantCulture));
                     Assert.True(clips.TryGet(id, out var clip));
                     var period = clip.Duration / dt;
                     var tally = new Tally(frameCount, period);

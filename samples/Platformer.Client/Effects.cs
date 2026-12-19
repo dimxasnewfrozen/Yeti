@@ -10,7 +10,7 @@ using Yeti.Transforms;
 /// is collected. The dust comes from one persistent world-space emitter that only emits on request; each coin burst is
 /// a one-shot emitter entity that deletes itself when its last particle dies.
 /// </summary>
-sealed class Effects
+internal sealed class Effects
 {
     private static readonly Vector2 Feet = new(0, 8); // the player box is 16 px tall
 

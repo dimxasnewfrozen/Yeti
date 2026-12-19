@@ -52,7 +52,7 @@ public struct SurfaceMaterial : IEquatable<SurfaceMaterial>
 /// </summary>
 public struct ColliderSurface : IComponent
 {
-    /// <summary>The material.</summary>
+    /// <summary>The material the collider is made of.</summary>
     public SurfaceMaterial Material;
 
     /// <summary>A collider surface of <paramref name="material"/>.</summary>

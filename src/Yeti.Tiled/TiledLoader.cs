@@ -92,7 +92,8 @@ internal static class TiledLoader
                 case DT.ObjectLayer ol:
                     objectLayers.Add(ConvertObjectLayer(ctx, ol, o, a, v));
                     break;
-                // Image layers are not supported yet; skipped.
+                default:
+                    break; // image layers are not supported yet; skipped
             }
         }
     }

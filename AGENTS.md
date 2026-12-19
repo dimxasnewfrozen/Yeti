@@ -54,12 +54,20 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
     - Game-specific behaviour belongs in samples, not in `src/`.
     - When a feature has to pick a default, the hand-off lists it and says how a game overrides it.
 
+## Code standards
+
+- **`.editorconfig` is authoritative** for formatting, naming and analyzer severities. It follows the .NET runtime and Microsoft C# conventions where the codebase agrees: file-scoped namespaces, `System` usings first, `var`, explicit accessibility, `_camelCase` private fields, PascalCase for everything else that isn't a local or parameter (internal fields and static readonly fields included). Don't add per-project style settings.
+- **Run `dotnet format Yeti.slnx` before committing.** CI runs `dotnet format Yeti.slnx --verify-no-changes` and fails on any difference.
+- **Analyzers run in the build** (`AnalysisLevel` latest-recommended, `EnforceCodeStyleInBuild`), and warnings are errors in every project. Fix a finding rather than suppressing it. If a rule doesn't fit, turn it off in `.editorconfig` with a one-line reason; for a single site, use `[SuppressMessage(..., Justification = "...")]` or a `#pragma` with a reason comment. Only SDK analyzers: a third-party analyzer package is a dependency (rule 8).
+- **Public docs:** every public and protected member in `src/` and `samples/` has a `<summary>` that says what it is for, not just its name (rule 4). Overrides of documented members use `<inheritdoc/>`. Tests, benchmarks and tools don't need docs.
+
 ## Verification commands
 
 Run these from the repo root. Nothing is done until the relevant ones pass.
 
 ```sh
 dotnet build Yeti.slnx                                   # 0 warnings, 0 errors (warnings are errors)
+dotnet format Yeti.slnx --verify-no-changes              # formatting, style and analyzers clean (CI checks this)
 dotnet test                                              # all tests pass
 dotnet run --project samples/Bounce.Server -- --ticks 120       # headless smoke (also Platformer.Server, Sandbox3D.Server)
 (cd samples/Bounce.Client && dotnet run -- --smoke 3)         # Windows with a display: writes <sample>-smoke.png in the working directory; look at it

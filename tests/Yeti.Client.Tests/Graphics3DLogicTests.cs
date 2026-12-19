@@ -1,7 +1,7 @@
 using System.Numerics;
-using Raymath = Raylib_cs.Raymath;
 using Yeti.Graphics;
 using Yeti.Transforms;
+using Raymath = Raylib_cs.Raymath;
 
 namespace Yeti.Client.Tests;
 

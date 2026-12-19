@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Xunit;
-using Yeti.Stress;
 
 namespace Yeti.Stress.Tests;
 

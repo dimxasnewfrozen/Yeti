@@ -1,5 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
-using DotRecast.Core.Numerics;
 using DotRecast.Detour;
 using DotRecast.Recast;
 using Yeti.Assets;
@@ -33,7 +33,7 @@ public sealed class NavMesh3D
     private DtNavMeshQuery? _query;
     private NavMeshData? _data;
     private TileBaker? _baker;
-    private long[] _polys;
+    private readonly long[] _polys;
     private DtStraightPath[] _straight = new DtStraightPath[64];
     private NavBakeJob? _bake;
     private AssetServer? _assets;
@@ -223,7 +223,7 @@ public sealed class NavMesh3D
     {
         _data = data;
         _rebuild = null; // results for the old mesh are dropped
-                _dirtyTiles.Clear();
+        _dirtyTiles.Clear();
         _obstacles.Clear(); // re-registered (and carved) on the next sync
         if (data == null)
         {
@@ -733,6 +733,7 @@ public struct NavDebugEdge
 /// A background bake started by <see cref="NavMesh3D.BakeAsync()"/>. Poll it, or wait on <see cref="Task"/> from tools
 /// and tests; the navmesh picks up the result in its next <see cref="NavMesh3D.Update"/>.
 /// </summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "A CancellationTokenSource without timers holds no unmanaged resources; the job is a handle, not an owner.")]
 public sealed class NavBakeJob
 {
     private readonly CancellationTokenSource _cancel = new();

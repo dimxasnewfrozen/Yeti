@@ -11,10 +11,10 @@ public struct Rect : IEquatable<Rect>
     /// <summary>Top edge.</summary>
     public float Y;
 
-    /// <summary>Width.</summary>
+    /// <summary>Width, extending right from <see cref="X"/>.</summary>
     public float Width;
 
-    /// <summary>Height.</summary>
+    /// <summary>Height, extending down from <see cref="Y"/>.</summary>
     public float Height;
 
     /// <summary>Creates a rectangle from its top-left corner and size.</summary>
@@ -32,7 +32,7 @@ public struct Rect : IEquatable<Rect>
     /// <summary>The top-left corner.</summary>
     public readonly Vector2 Position => new(X, Y);
 
-    /// <summary>The size.</summary>
+    /// <summary>The size (<see cref="Width"/>, <see cref="Height"/>).</summary>
     public readonly Vector2 Size => new(Width, Height);
 
     /// <summary>The right edge (<see cref="X"/> + <see cref="Width"/>).</summary>

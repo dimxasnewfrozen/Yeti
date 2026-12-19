@@ -314,7 +314,7 @@ public static class DialogueScript
         if (string.IsNullOrWhiteSpace(s)) return [];
         var sb = new StringBuilder();
         var depth = 0;
-        char quote = '\0';
+        var quote = '\0';
         for (var i = 0; i < s.Length; i++)
         {
             var c = s[i];

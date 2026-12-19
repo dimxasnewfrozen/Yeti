@@ -17,8 +17,11 @@ var savePath = saveAt >= 0 && saveAt + 1 < args.Length ? args[saveAt + 1] : null
 var stream = args.Contains("--stream");
 var app = new App(new AppConfig { Name = "Sandbox3D.Server", FixedHz = 60, HeadlessTickHz = 60 })
     // M18: --terrain adds the terrain; --save-terrain <file> writes the generated terrain (assets/sandbox.terrain) and exits.
-    .AddPlugin(new SandboxPlugin { PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Terrain = args.Contains("--terrain"),
-        Stream = stream, StreamLoadAll = stream });
+    .AddPlugin(new SandboxPlugin
+    {
+        PrebakedNavMesh = args.Contains("--prebaked-navmesh"), Terrain = args.Contains("--terrain"),
+        Stream = stream, StreamLoadAll = stream
+    });
 
 var saveTerrainAt = Array.IndexOf(args, "--save-terrain");
 if (saveTerrainAt >= 0 && saveTerrainAt + 1 < args.Length)

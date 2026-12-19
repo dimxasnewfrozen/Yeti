@@ -355,7 +355,7 @@ public enum NavObstacleShape
 /// </remarks>
 public struct NavObstacle : IComponent
 {
-    /// <summary>The shape.</summary>
+    /// <summary>The obstacle's footprint: a box or an upright cylinder.</summary>
     public NavObstacleShape Shape;
 
     /// <summary>The box's full size in meters. Defaults to 1×1×1.</summary>

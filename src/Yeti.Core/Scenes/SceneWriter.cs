@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json;
@@ -12,6 +13,7 @@ namespace Yeti.Scenes;
 /// entity object per block, one component per line (<see cref="JsonLayout"/>), components sorted by name, fields in
 /// declaration order, and entity ids taken from <see cref="Authored.Id"/> when present so they stay stable.
 /// </summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The writer is created and disposed per Write call (using).")]
 internal sealed class SceneWriter(AssetServer assets, ILogger log, SceneSaveOptions? options = null)
 {
     private readonly SceneSaveOptions _options = options ?? SceneSaveOptions.Default;

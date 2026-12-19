@@ -8,7 +8,6 @@ using Yeti.Dialogue;
 using Yeti.Graphics;
 using Yeti.Interaction;
 using Yeti.Navigation;
-using Yeti.Physics3D;
 using Yeti.Transforms;
 
 /// <summary>
@@ -19,7 +18,7 @@ using Yeti.Transforms;
 /// save. Each step prints PASS or FAIL; the process exits 1 if any failed. Screenshots on the way:
 /// <c>forest-flow-*.png</c> in the working directory.
 /// </summary>
-static class SmokeFlow
+internal static class SmokeFlow
 {
     public static void Add(App app, ClientState state)
     {
@@ -34,7 +33,7 @@ static class SmokeFlow
 }
 
 /// <summary>Reads lines (finish the typewriter, then advance) and picks <see cref="FlowState.Choice"/> at choices.</summary>
-sealed class FlowBoxSystem(FlowState flow) : GameSystem
+internal sealed class FlowBoxSystem(FlowState flow) : GameSystem
 {
     private double _next;
 
@@ -50,9 +49,9 @@ sealed class FlowBoxSystem(FlowState flow) : GameSystem
 }
 
 /// <summary>The steps, in order.</summary>
-enum Step { Ready, WalkToNpc, Talk, AcceptQuest, WalkToGear, PickUp, Inventory, Fight, WalkBack, TurnIn, TopDownHut, Save, Reload, Done }
+internal enum Step { Ready, WalkToNpc, Talk, AcceptQuest, WalkToGear, PickUp, Inventory, Fight, WalkBack, TurnIn, TopDownHut, Save, Reload, Done }
 
-sealed class FlowState
+internal sealed class FlowState
 {
     public Step Step = Step.Ready;
     public double StepStarted = -1;
@@ -68,7 +67,7 @@ sealed class FlowState
 }
 
 /// <summary>Steers the player each fixed step for the current step: paths, fights, presses.</summary>
-sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
+internal sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
 {
     private readonly List<Vector3> _path = [];
     private Vector3 _goal = new(float.NaN);
@@ -198,7 +197,7 @@ sealed class FlowDriveSystem(FlowState flow, ForestGame game) : GameSystem
 }
 
 /// <summary>Checks each step's goal, drives the dialogue box, takes screenshots, logs PASS/FAIL and ends the run.</summary>
-sealed class FlowWatchSystem(FlowState flow, ClientState state, ForestGame game) : GameSystem
+internal sealed class FlowWatchSystem(FlowState flow, ClientState state, ForestGame game) : GameSystem
 {
     private int _enemiesAtSave;
     private Vector3 _playerAtSave;

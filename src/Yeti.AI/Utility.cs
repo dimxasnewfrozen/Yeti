@@ -26,7 +26,7 @@ public enum CurveType
 /// </summary>
 public struct ResponseCurve
 {
-    /// <summary>The shape.</summary>
+    /// <summary>The curve's shape: linear, polynomial or logistic.</summary>
     public CurveType Type;
 
     /// <summary>m: the slope (linear, polynomial, step height) or steepness (logistic). 1 by default.</summary>
@@ -157,7 +157,7 @@ public sealed class UtilityBrain
     /// <summary>The file suffix utility brains use.</summary>
     public const string Suffix = ".utility.data.json";
 
-    /// <summary>The options.</summary>
+    /// <summary>The options the brain scores and chooses between (<see cref="Selection"/>).</summary>
     public UtilityOption[]? Options;
 
     /// <summary>How the option is picked. <see cref="UtilitySelection.Best"/> by default.</summary>
@@ -273,7 +273,7 @@ public sealed class UtilityBrainInstance
         }
     }
 
-    /// <summary>The brain.</summary>
+    /// <summary>The brain asset this instance runs.</summary>
     public UtilityBrain Brain { get; }
 
     /// <summary>The agent's context.</summary>

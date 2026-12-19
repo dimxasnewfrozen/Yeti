@@ -1,6 +1,6 @@
-using Yeti.Animation;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using Yeti.Animation;
 using Yeti.Assets;
 using RlModelAnimation = Raylib_cs.ModelAnimation;
 

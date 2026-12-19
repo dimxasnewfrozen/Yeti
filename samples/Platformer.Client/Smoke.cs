@@ -16,11 +16,11 @@ using Yeti.UI;
 /// <c>--smoke-menu</c> and <c>--smoke-pause</c> take screenshots; <c>--smoke-flow</c> plays new game → level 1 → goal →
 /// level 2 → Save &amp; Quit → Continue → win, logging and checking each step (exit code 1 on failure).
 /// </summary>
-static class Smoke
+internal static class Smoke
 {
     public static void Run(App app, string[] args, GameFlow flow, GameAudio audio)
     {
-        IEnumerator? script =
+        var script =
             args.Contains("--smoke-menu") ? Menu(app, flow) :
             args.Contains("--smoke-pause") ? Pause(app, flow) :
             args.Contains("--smoke-flow") ? Flow(app, flow, audio) : null;
@@ -144,9 +144,10 @@ static class Smoke
         level.Player.TeleportToWorld(goal.WorldPosition2D());
         yield return MenuShown(flow);
         var message = flow.MessageText.Get<UiText>().Text ?? "";
-        Check(message.StartsWith("You win, Tester!") && !saves.Exists(GameFlow.SaveSlot), $"9. back at the menu: \"{message}\", save cleared");
+        Check(message.StartsWith("You win, Tester!", StringComparison.Ordinal) && !saves.Exists(GameFlow.SaveSlot), $"9. back at the menu: \"{message}\", save cleared");
 
-        log.LogInformation(failures.Count == 0 ? "smoke: FLOW PASSED" : "smoke: FLOW FAILED ({Count} checks)", failures.Count);
+        if (failures.Count == 0) log.LogInformation("smoke: FLOW PASSED");
+        else log.LogInformation("smoke: FLOW FAILED ({Count} checks)", failures.Count);
         if (failures.Count > 0) Environment.ExitCode = 1;
         app.RequestExit();
     }

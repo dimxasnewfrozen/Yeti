@@ -13,6 +13,7 @@ namespace Platformer;
 /// </summary>
 public sealed class CoinPickup : Script, IScriptHandler<TriggerEnter2D>
 {
+    /// <inheritdoc/>
     public void OnEvent(in TriggerEnter2D e)
     {
         if (!e.SelfIsTrigger || !e.Other.Has<Player>()) return;
@@ -30,6 +31,7 @@ public sealed class CoinPickup : Script, IScriptHandler<TriggerEnter2D>
 /// <summary>On the goal prefab's trigger (<c>goal.prefab.json</c>): the player touching it completes the level, once.</summary>
 public sealed class GoalTrigger : Script, IScriptHandler<TriggerEnter2D>
 {
+    /// <inheritdoc/>
     public void OnEvent(in TriggerEnter2D e)
     {
         if (!e.SelfIsTrigger || !e.Other.Has<Player>()) return;

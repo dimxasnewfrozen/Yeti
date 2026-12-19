@@ -1,16 +1,17 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using ImGuiNET;
 using Microsoft.Extensions.Logging;
-using Raylib = Raylib_cs.Raylib;
-using Rectangle = Raylib_cs.Rectangle;
-using Camera3D = Raylib_cs.Camera3D;
-using CameraProjection = Raylib_cs.CameraProjection;
 using rlImGui_cs;
 using Yeti.Assets;
 using Yeti.Audio;
 using Yeti.Graphics;
 using Yeti.Scenes;
+using Camera3D = Raylib_cs.Camera3D;
+using CameraProjection = Raylib_cs.CameraProjection;
+using Raylib = Raylib_cs.Raylib;
+using Rectangle = Raylib_cs.Rectangle;
 
 namespace Yeti.Editor;
 
@@ -366,8 +367,8 @@ internal sealed class AssetInspector
                 if (c.Meta.Type == typeof(SceneLink)) links++;
             }
         var sb = new StringBuilder();
-        sb.Append($"{scene.EntityCount} entities, {scene.RootCount} at the top level");
-        if (links > 0) sb.Append($", {links} linked scene instance(s)");
+        sb.Append(CultureInfo.InvariantCulture, $"{scene.EntityCount} entities, {scene.RootCount} at the top level");
+        if (links > 0) sb.Append(CultureInfo.InvariantCulture, $", {links} linked scene instance(s)");
         sb.Append(".\nComponents: ");
         var first = true;
         foreach (var (name, n) in counts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal))

@@ -3,7 +3,6 @@ using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Yeti;
 using Yeti.Assets;
-using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
 using Yeti.Scatter;
@@ -23,7 +22,7 @@ using Yeti.Transforms;
 /// Keys: L turns LOD off and on (off draws every instance at full detail), I turns impostors off and on. Flags:
 /// <c>--no-lod</c>, <c>--no-impostors</c> start with them off, <c>--bench</c> logs the average frame time (with <c>--smoke 6</c>).
 /// </remarks>
-static class Forest
+internal static class Forest
 {
     /// <summary>The hills' half extent (m): the forest covers [-Extent, Extent]² outside the play area.</summary>
     public const float Extent = 170f;

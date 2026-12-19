@@ -12,10 +12,8 @@ using Yeti.Localization;
 using Yeti.Navigation;
 using Yeti.Navigation.Physics3D;
 using Yeti.Physics3D;
-using Yeti.Scatter;
 using Yeti.Scenes;
 using Yeti.Terrains;
-using Yeti.Transforms;
 
 namespace Forest;
 
@@ -26,7 +24,7 @@ public sealed class ForestConfig
     public bool LoadScene { get; init; } = true;
 
     /// <summary>
-    /// Run attack windows from the robot's clip timing (<see cref="AnimationTiming"/>) instead of animation events: a
+    /// Run attack windows from the robot's clip timing (<see cref="Yeti.Animation.AnimationTiming"/>) instead of animation events: a
     /// server, which doesn't animate, turns the same hitboxes on and off on the same ticks.
     /// </summary>
     public bool TimedAttacks { get; init; }

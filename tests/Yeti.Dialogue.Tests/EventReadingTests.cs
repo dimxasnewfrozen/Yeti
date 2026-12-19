@@ -1,4 +1,4 @@
-using Yeti.Dialogue;
+using System.Globalization;
 using static Yeti.Dialogue.Tests.Kit;
 
 namespace Yeti.Dialogue.Tests;
@@ -112,7 +112,7 @@ public class EventReadingTests
     {
         var runner = new DialogueRunner();
         // The inner conversation raises an event with 40 parameters: more than the runner's 16-value buffer holds.
-        var many = Enumerable.Range(0, 40).Select(i => (100 + i).ToString()).ToArray();
+        var many = Enumerable.Range(0, 40).Select(i => (100 + i).ToString(CultureInfo.InvariantCulture)).ToArray();
         var inner = Asset(Event("big", "inner", "line", many), Line("line", "npc", "Inner.", null));
         runner.Functions.Register("side", (args, _) =>
         {
@@ -130,8 +130,8 @@ public class EventReadingTests
             foreach (var e in runner.Events)
                 if (e.Name == "outer") found = e;
                 else if (e.Name == "inner") innerEvent = e;
-            Assert.Equal(["1", "7", "3"], found!.Value.Parameters.ToArray().Select(p => p.ToString()));
-            Assert.Equal(many, innerEvent!.Value.Parameters.ToArray().Select(p => p.ToString()));
+            Assert.Equal(["1", "7", "3"], found!.Value.Parameters.ToArray().Select(p => p.ToString(CultureInfo.InvariantCulture)));
+            Assert.Equal(many, innerEvent!.Value.Parameters.ToArray().Select(p => p.ToString(CultureInfo.InvariantCulture)));
         }
     }
 }

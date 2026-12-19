@@ -18,7 +18,7 @@ using Yeti.Transforms;
 /// yellow (patrol), orange (search) or red (chase). In Debug builds, Window &gt; Behaviour Tree shows the selected guard's
 /// tree live. Everything here is game code: the tree asset, the patrol-point action and the mover system.
 /// </summary>
-static class AiDemo
+internal static class AiDemo
 {
     public const string TreePath = "guard.bt.data.json";
 
@@ -70,7 +70,7 @@ static class AiDemo
 }
 
 /// <summary>Marks the demo's guard robots (the robot model attaches to them like to walkers).</summary>
-struct Guard : IComponent
+internal struct Guard : IComponent
 {
     /// <summary>Its vertical speed (gravity), m/s.</summary>
     public float FallSpeed;
@@ -80,10 +80,10 @@ struct Guard : IComponent
 /// A game action: picks one of <see cref="Walkers.PatrolPoints"/> at random (the agent's seeded generator) into the
 /// Vector3 key <see cref="Key"/>. Always succeeds.
 /// </summary>
-public sealed class PickPatrolPoint : IBehaviourAction
+internal sealed class PickPatrolPoint : IBehaviourAction
 {
-    /// <summary>Where the point goes.</summary>
-    public BlackboardKeyRef Key;
+    /// <summary>Where the point goes (set from the tree's params by the behaviour registry).</summary>
+    public BlackboardKeyRef Key = default;
 
     public BtStatus OnTick(AIContext context)
     {
@@ -94,7 +94,7 @@ public sealed class PickPatrolPoint : IBehaviourAction
 }
 
 /// <summary>Moves each guard's controller by its agent's desired velocity plus gravity, like the walkers' mover.</summary>
-sealed class GuardMoveSystem(PhysicsWorld3D physics) : QuerySystem<Transform3D, NavAgent, Guard>
+internal sealed class GuardMoveSystem(PhysicsWorld3D physics) : QuerySystem<Transform3D, NavAgent, Guard>
 {
     protected override void OnUpdate()
     {
@@ -117,7 +117,7 @@ sealed class GuardMoveSystem(PhysicsWorld3D physics) : QuerySystem<Transform3D, 
 }
 
 /// <summary>Draws each guard's sight cone in its mode's colour, a line to what it is chasing, and a status line.</summary>
-sealed class GuardDebugSystem(Draw draw, AIAgents agents) : QuerySystem<Perception, Guard>
+internal sealed class GuardDebugSystem(Draw draw, AIAgents agents) : QuerySystem<Perception, Guard>
 {
     /// <summary>The status lines for <see cref="GuardHudSystem"/> (screen text is drawn in RenderUI).</summary>
     public readonly string?[] Shown = new string?[8];
@@ -156,7 +156,7 @@ sealed class GuardDebugSystem(Draw draw, AIAgents agents) : QuerySystem<Percepti
 }
 
 /// <summary>Draws the guards' status lines, top right.</summary>
-sealed class GuardHudSystem(GuardDebugSystem debug, Draw draw, Window window) : GameSystem
+internal sealed class GuardHudSystem(GuardDebugSystem debug, Draw draw, Window window) : GameSystem
 {
     protected override void OnUpdate()
     {

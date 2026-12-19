@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Numerics;
+using Microsoft.Extensions.Logging;
 using Sandbox3D;
 using Yeti;
 using Yeti.Client;
 using Yeti.Graphics;
 using Yeti.Input;
-using Microsoft.Extensions.Logging;
 using Yeti.Physics3D;
 using Yeti.Scenes;
 using Yeti.Transforms;
@@ -16,7 +16,8 @@ var app = new App(new AppConfig { Name = "Sandbox3D" })
 #if DEBUG
     // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).
     .AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig { Overlay = new Yeti.Editor.DebugOverlayConfig { StartVisible = args.Contains("--profiler") } }))
-    .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>() // editor self-checks, only with an --editor-*test flag
+    // Editor self-checks, only with an --editor-*test flag.
+    .AddPlugin<Yeti.Editor.Checks.EditorChecksPlugin>()
     // M18 phase C: Window > Dialogue; --dialogue-panel opens it on the demo's conversation.
     .AddPlugin(new Yeti.Dialogue.Editor.DialogueEditorPlugin(open: args.Contains("--dialogue-panel"), asset: args.Contains("--dialogue-panel") ? DialogueDemo.AssetPath : null))
 #endif
@@ -185,7 +186,7 @@ static int CountBullets(World world)
 }
 
 /// <summary>Orbits <see cref="Target"/>: the goal values follow input, the current ones ease towards them.</summary>
-struct OrbitCamera(Vector3 target, float yaw, float pitch, float distance) : IComponent
+internal struct OrbitCamera(Vector3 target, float yaw, float pitch, float distance) : IComponent
 {
     public Vector3 Target = target, GoalTarget = target;
     public float Yaw = yaw, GoalYaw = yaw;
@@ -194,14 +195,14 @@ struct OrbitCamera(Vector3 target, float yaw, float pitch, float distance) : ICo
     public float Distance = distance, GoalDistance = distance;
 }
 
-struct HasVisuals : ITag;
+internal struct HasVisuals : ITag;
 
 /// <summary>
 /// Gives every collider entity a mesh once: props in palette colors, a gray ground, a see-through goal zone. With
 /// <paramref name="hideGround"/> (the terrain is on), the ground box keeps its collider but isn't drawn: the terrain's
 /// clearing, level with its top, is the ground you see.
 /// </summary>
-sealed class AttachVisualsSystem(Meshes meshes, bool hideGround = false) : GameSystem
+internal sealed class AttachVisualsSystem(Meshes meshes, bool hideGround = false) : GameSystem
 {
     private static readonly Color[] Palette =
         [new(231, 76, 60), new(241, 196, 15), new(52, 152, 219), new(155, 89, 182), new(236, 240, 241)];
@@ -251,7 +252,7 @@ sealed class AttachVisualsSystem(Meshes meshes, bool hideGround = false) : GameS
 /// Right-drag orbits, the wheel zooms, WASD/arrows pan the target; everything eases in. In follow mode (V, M17) the
 /// target is the hero instead, a few meters away, and WASD drives the hero (Characters.cs).
 /// </summary>
-sealed class OrbitCameraSystem(InputDevices devices, InputAction pan, CharacterView view) : QuerySystem<Transform3D, OrbitCamera>
+internal sealed class OrbitCameraSystem(InputDevices devices, InputAction pan, CharacterView view) : QuerySystem<Transform3D, OrbitCamera>
 {
     private bool _following;
     private Vector3 _savedTarget;
@@ -303,7 +304,7 @@ sealed class OrbitCameraSystem(InputDevices devices, InputAction pan, CharacterV
 }
 
 /// <summary>Shots aimed this frame and not fired yet: rays from the camera through the cursor.</summary>
-sealed class ShotQueue
+internal sealed class ShotQueue
 {
     public readonly List<(Vector3 Origin, Vector3 Direction)> Pending = [];
 }
@@ -312,7 +313,7 @@ sealed class ShotQueue
 /// Left click aims a shot from the camera through the cursor; <see cref="FireSystem"/> fires it on the next tick.
 /// Ctrl+click instead finds the ground under the cursor and queues a walk order for the walkers near it (M17).
 /// </summary>
-sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras, ShotQueue shots, PhysicsWorld3D physics, WalkOrders orders) : GameSystem
+internal sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras, ShotQueue shots, PhysicsWorld3D physics, WalkOrders orders) : GameSystem
 {
     protected override void OnUpdate()
     {
@@ -333,7 +334,7 @@ sealed class AimSystem(InputAction shoot, InputDevices devices, Cameras cameras,
 }
 
 /// <summary>In the fixed step: fires each aimed shot, a heavy ball (a copy of assets/ball.scene.json).</summary>
-sealed class FireSystem(ShotQueue shots, Scenes scenes, Prefabs prefabs, PhysicsWorld3D physics) : GameSystem
+internal sealed class FireSystem(ShotQueue shots, Scenes scenes, Prefabs prefabs, PhysicsWorld3D physics) : GameSystem
 {
     private const float Speed = 30f;
 
@@ -351,7 +352,7 @@ sealed class FireSystem(ShotQueue shots, Scenes scenes, Prefabs prefabs, Physics
 }
 
 /// <summary>F6 toggles the main camera's post-processing, F7 the sun's shadows.</summary>
-sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem<PostProcess>
+internal sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem<PostProcess>
 {
     protected override void OnUpdate()
     {
@@ -369,7 +370,7 @@ sealed class ToggleSystem(InputDevices devices, Lighting lighting) : QuerySystem
 /// display scale (Window.ContentScale), so the text keeps its size on high-DPI screens. The controls bar shows one short
 /// line; H shows every control, wrapped to the window's width.
 /// </summary>
-sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets targets, Func<RenderTarget> minimap) : GameSystem
+internal sealed class HudSystem(GoalCount goal, Draw draw, Window window, RenderTargets targets, Func<RenderTarget> minimap) : GameSystem
 {
     private const float FontSize = 20, LineHeight = 26, Padding = 8;
     private const string Short = "H: all controls   Right-drag: orbit   Wheel: zoom   WASD: pan   Click: shoot   V: follow the hero";

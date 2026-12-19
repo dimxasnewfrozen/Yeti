@@ -15,7 +15,6 @@ internal sealed class Picking(App app)
 {
     private const float OriginPickPixels = 10f;
 
-    private readonly World _world = app.World;
     private readonly Textures _textures = app.Resources.Get<Textures>();
     private readonly Draw _draw = app.Resources.Get<Draw>();
     private readonly Query<RenderMatrix, RectShape> _rects = app.World.Query<RenderMatrix, RectShape>();

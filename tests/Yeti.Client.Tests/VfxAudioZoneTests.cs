@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Yeti.Assets;
 using Yeti.Audio;
@@ -233,7 +234,7 @@ public class VfxAudioZoneTests
                     Assert.InRange(sprinkle.Volume, zone.SprinkleMinVolume, zone.SprinkleMaxVolume);
                     Assert.InRange(sprinkle.Pitch, 0.9f, 1.1f);
                     Assert.InRange(sprinkle.Pan, -0.8f, 0.8f);
-                    log.Append($"{i}:{sprinkle.Index}:{sprinkle.Pan:F3};");
+                    log.Append(CultureInfo.InvariantCulture, $"{i}:{sprinkle.Index}:{sprinkle.Pan:F3};");
                 }
             return log.ToString();
         }

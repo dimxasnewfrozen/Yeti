@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 using Yeti.Testing;
@@ -25,7 +26,7 @@ public class MeshLoaderSafetyTests
     private static string Messages(Exception e)
     {
         var text = new StringBuilder();
-        for (Exception? x = e; x != null; x = x.InnerException) text.Append(x.Message).Append(" | ");
+        for (var x = e; x != null; x = x.InnerException) text.Append(x.Message).Append(" | ");
         return text.ToString();
     }
 
@@ -82,7 +83,7 @@ public class MeshLoaderSafetyTests
         using var t = NewApp();
         // Node i has node i+1 as both children: 2^40 instances of the mesh at the bottom from 41 nodes.
         var nodes = new StringBuilder("[");
-        for (var i = 0; i < 40; i++) nodes.Append($$"""{ "children": [{{i + 1}}, {{i + 1}}] },""");
+        for (var i = 0; i < 40; i++) nodes.Append(CultureInfo.InvariantCulture, $$"""{ "children": [{{i + 1}}, {{i + 1}}] },""");
         nodes.Append("""{ "mesh": 0 } ]""");
         t.Files.Write("bomb.gltf", Gltf(nodes: nodes.ToString()));
         var e = LoadFails(t, "bomb.gltf");
@@ -94,7 +95,7 @@ public class MeshLoaderSafetyTests
     {
         using var t = NewApp(new Physics3DConfig { CollisionMeshMaxNodeVisits = 1000 });
         var nodes = new StringBuilder("[");
-        for (var i = 0; i < 60; i++) nodes.Append($$"""{ "children": [{{i + 1}}, {{i + 1}}, {{i + 1}}] },""");
+        for (var i = 0; i < 60; i++) nodes.Append(CultureInfo.InvariantCulture, $$"""{ "children": [{{i + 1}}, {{i + 1}}, {{i + 1}}] },""");
         nodes.Append("""{ } ]""");
         t.Files.Write("bomb.gltf", Gltf(nodes: nodes.ToString(), scenes: """[ { "nodes": [0] } ]"""));
         Assert.Contains("CollisionMeshMaxNodeVisits", Messages(LoadFails(t, "bomb.gltf")));

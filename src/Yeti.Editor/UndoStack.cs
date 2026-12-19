@@ -553,7 +553,7 @@ internal sealed class CompositeCommand(List<EditorCommand> commands) : EditorCom
 /// </summary>
 internal sealed class MultiSetCommand(ComponentInfo info, List<(Entity Entity, object Before, object After)> items, object? mergeKey) : EditorCommand
 {
-    private List<(Entity Entity, object Before, object After)> _items = items;
+    private readonly List<(Entity Entity, object Before, object After)> _items = items;
 
     public override object? MergeKey => mergeKey;
 

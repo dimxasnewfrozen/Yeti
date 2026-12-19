@@ -1,7 +1,6 @@
 using System.Numerics;
-using Yeti.Navigation;
-using Yeti.Tilemaps;
 using Yeti.Testing;
+using Yeti.Tilemaps;
 using Yeti.Transforms;
 
 namespace Yeti.Navigation.Tests;

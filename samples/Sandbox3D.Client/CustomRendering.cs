@@ -9,7 +9,7 @@ using Yeti.Transforms;
 /// (assets/toon.frag, with rim color and band count as material uniforms), a magenta spot light on the ground next to
 /// it, and a game-defined renderable kind, a ring of small cubes orbiting the sphere and casting shadows.
 /// </summary>
-static class CustomRendering
+internal static class CustomRendering
 {
     public static readonly Vector3 SpherePosition = new(4f, 1.1f, 5f);
 
@@ -57,7 +57,7 @@ static class CustomRendering
 /// A custom 3D renderable: one item (the whole ring), culled by its bounding sphere, drawn as <c>count</c> lit cubes
 /// circling <c>center</c>; they also cast shadows.
 /// </summary>
-sealed class OrbitRing(Vector3 center, float radius, int count) : Renderable3D
+internal sealed class OrbitRing(Vector3 center, float radius, int count) : Renderable3D
 {
     private Meshes _meshes = null!;
     private Mesh _cube;

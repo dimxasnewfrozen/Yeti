@@ -12,10 +12,10 @@ internal static class Dotnet
     /// locations.
     /// </summary>
     /// <exception cref="FileNotFoundException">No .NET host was found.</exception>
-    public static string Host => _host.Value ?? throw new FileNotFoundException(
+    public static string Host => LazyHost.Value ?? throw new FileNotFoundException(
         "The .NET SDK (dotnet) wasn't found on PATH, in DOTNET_ROOT or in the usual install locations. Install .NET 10 (https://dotnet.microsoft.com/download).");
 
-    private static readonly Lazy<string?> _host = new(FindHost);
+    private static readonly Lazy<string?> LazyHost = new(FindHost);
 
     private static string? FindHost()
     {
@@ -129,7 +129,8 @@ internal static class Dotnet
         }
         catch (OperationCanceledException)
         {
-            await Task.WhenAny(p.WaitForExitAsync(CancellationToken.None), Task.Delay(CancelWait)).ConfigureAwait(false);
+            try { await p.WaitForExitAsync(CancellationToken.None).WaitAsync(CancelWait).ConfigureAwait(false); }
+            catch (TimeoutException) { } // it didn't exit in time; report the cancel anyway
             log.Add("Cancelled.", OutputKind.Warning);
             return -1;
         }

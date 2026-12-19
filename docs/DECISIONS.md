@@ -894,3 +894,13 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Known follow-ups:**
   - Forest still logs one "simulation fell behind" at startup, caused by world setup and the physics build on the second frame. The engine's first-frame exemption doesn't cover the first fixed steps.
   - With decals present, window cameras still go through the post buffer (documented, can be overridden).
+
+**D-072: Code standards** (2026-12-18)
+- **Why:** the human asked that the code follow Microsoft's .NET coding standards, that every public member be documented, and that the code be formatted and readable.
+- **Rules:** the `.editorconfig` is the authoritative rule set: formatting, `using` order, naming (PascalCase; `I` and `T` prefixes; `_camelCase` for private fields and private mutable statics; PascalCase for internal fields, static readonly fields and constants), `var`, expression bodies and pattern matching.
+- **Analyzers:** the SDK's built-in analyzers run in every build, at `AnalysisLevel=latest-recommended` with `EnforceCodeStyleInBuild`, and warnings count as errors everywhere.
+  - Rules that don't suit a game engine are turned off in `.editorconfig`, each with a one-line reason. For example: public fields on ECS components (CA1051), `ConfigureAwait` in a game loop (CA2007), and seeded game randomness (CA5394).
+  - There are no third-party analyzer packages; adding one needs the human's approval (rule 8).
+- **Docs:** every public member in `src/` and `samples/` needs an XML doc comment (CS1591). By house style, parameters may be described in the summary's prose with `<paramref>` rather than separate `<param>` tags.
+- **CI:** CI runs `dotnet format Yeti.slnx --verify-no-changes`. `AGENTS.md` has a "Code standards" section.
+- **Proposed, not done:** renaming the public `Bt*` types in Yeti.AI to `BehaviourTree*`. It would break the public API, so it waits for the human's decision.

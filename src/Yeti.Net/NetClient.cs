@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
 namespace Yeti.Net;
@@ -60,6 +61,7 @@ public enum NetClientState : byte
 /// sounds, particles and other side effects they already produced.
 /// </para>
 /// </remarks>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The handshake is disposed when the connection ends or the client stops (the app shutdown path).")]
 public sealed class NetClient : NetEndpoint
 {
     private const double FastPingInterval = 0.05;

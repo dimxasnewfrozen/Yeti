@@ -22,7 +22,7 @@ using Yeti.Transforms;
 /// (<c>sandbox3d-click-walk.png</c> while they walk; <c>--nav-debug</c> adds the navmesh and paths).</item>
 /// </list>
 /// </summary>
-static class Scripted
+internal static class Scripted
 {
     public static void Add(App app, string[] args, CharacterView view, WalkOrders orders)
     {
@@ -47,7 +47,7 @@ static class Scripted
     }
 
     /// <summary>A scripted run: called once per fixed step with the step number since the run started.</summary>
-    abstract class Script
+    private abstract class Script
     {
         public string? Screenshot;
         public bool Done;
@@ -72,7 +72,7 @@ static class Scripted
         }
     }
 
-    sealed class ScriptSystem(Script script, CharacterView view) : GameSystem
+    private sealed class ScriptSystem(Script script, CharacterView view) : GameSystem
     {
         private long _start = -1;
 
@@ -84,7 +84,7 @@ static class Scripted
         }
     }
 
-    sealed class HeroRun : Script
+    private sealed class HeroRun : Script
     {
         public override void Step(App app, CharacterView view, long tick)
         {
@@ -105,7 +105,7 @@ static class Scripted
         }
     }
 
-    sealed class HeroPlatform : Script
+    private sealed class HeroPlatform : Script
     {
         private Entity _platform;
 
@@ -133,7 +133,7 @@ static class Scripted
         }
     }
 
-    sealed class HeroTerrain : Script
+    private sealed class HeroTerrain : Script
     {
         public override void Step(App app, CharacterView view, long tick)
         {
@@ -147,7 +147,7 @@ static class Scripted
         }
     }
 
-    sealed class ClickWalk(WalkOrders orders, NavMesh3D mesh) : Script
+    private sealed class ClickWalk(WalkOrders orders, NavMesh3D mesh) : Script
     {
         private static readonly Vector3 Point = new(-4f, 0f, 9f);
         private long _sentAt = -1;

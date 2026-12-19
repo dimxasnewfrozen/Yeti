@@ -135,9 +135,9 @@ internal static partial class ChildProcesses
     /// The editor process's own job for the games it starts (Windows), created on first use; null elsewhere. Never
     /// closed explicitly: the OS closes it when the editor process exits, however it exits, and kills the games.
     /// </summary>
-    public static Job? GamesJob => _gamesJob.Value;
+    public static Job? GamesJob => LazyGamesJob.Value;
 
-    private static readonly Lazy<Job?> _gamesJob = new(() => Job.Create(silentBreakaway: false));
+    private static readonly Lazy<Job?> LazyGamesJob = new(() => Job.Create(silentBreakaway: false));
 
     // ------------------------------------------------------------------ Linux parent death
 
@@ -152,8 +152,8 @@ internal static partial class ChildProcesses
         if (!int.TryParse(Environment.GetEnvironmentVariable(SupervisorPidVariable), out var supervisor) || supervisor <= 0) return;
         try
         {
-            const int PrSetPdeathsig = 1, SigTerm = 15;
-            if (prctl(PrSetPdeathsig, SigTerm, 0, 0, 0) != 0) return;
+            const int prSetPdeathsig = 1, sigTerm = 15;
+            if (prctl(prSetPdeathsig, sigTerm, 0, 0, 0) != 0) return;
             if (getppid() != supervisor) Environment.Exit(1); // it died before the request took effect
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)

@@ -16,7 +16,7 @@ using Yeti.UI;
 /// use, a nameplate and health bar over each enemy, floating damage numbers, an inventory grid (I), a pause menu (Esc)
 /// with save, load and language, and short toasts.
 /// </summary>
-static class Hud
+internal static class Hud
 {
     public static void Add(App app, ClientState state)
     {
@@ -33,10 +33,10 @@ static class Hud
     }
 }
 
-sealed record HudKeys(InputAction Inventory, InputAction Menu, InputAction Language);
+internal sealed record HudKeys(InputAction Inventory, InputAction Menu, InputAction Language);
 
 /// <summary>The UI's entities and the game-side data behind them.</summary>
-sealed class HudState
+internal sealed class HudState
 {
     public Entity Hud, HealthFill, Quest, Clock, Help, Toast, Prompt, PromptText, Plates;
     public Entity InventoryPanel, Grid, MenuRoot, Resume, Save, Load, Language, Quit, MenuStatus;
@@ -122,7 +122,7 @@ sealed class HudState
 }
 
 /// <summary>Keeps the UI in step with the game: health, quest, clock, prompt, plates, numbers, inventory, menu, toasts.</summary>
-sealed class HudSystem(ForestGame game, ClientState state, HudState ui, HudKeys keys) : GameSystem
+internal sealed class HudSystem(ForestGame game, ClientState state, HudState ui, HudKeys keys) : GameSystem
 {
     private readonly Dictionary<Entity, (Entity Plate, Entity Fill)> _plates = [];
     private readonly List<Entity> _gone = [];
@@ -310,7 +310,7 @@ sealed class HudSystem(ForestGame game, ClientState state, HudState ui, HudKeys 
 }
 
 /// <summary>Procedural 32 × 32 item icons, so the slice needs no image files for them.</summary>
-static class Icons
+internal static class Icons
 {
     public static Texture Gear(Textures textures) => Draw(textures, (u, v) =>
     {

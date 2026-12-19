@@ -12,8 +12,10 @@ namespace Bounce;
 /// </summary>
 public sealed class BouncePlugin(int ballCount = 500, bool globalPush = true) : IPlugin
 {
+    /// <summary>500 balls, steered together by the "push" action.</summary>
     public BouncePlugin() : this(500) { }
 
+    /// <inheritdoc/>
     public void Build(App app)
     {
         var arena = app.Resources.GetOrInsert(() => new Arena(1280, 720));
@@ -83,8 +85,10 @@ public static class BounceControls
 /// <summary>Adds the "push" action to every ball's velocity, capped at <see cref="MaxSpeed"/>.</summary>
 public sealed class PushSystem(InputAction push) : QuerySystem<Velocity2D>
 {
+    /// <summary>Push acceleration and the speed cap, in pixels per second (squared).</summary>
     public const float Accel = 900f, MaxSpeed = 600f;
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         var dv = push.Vector * (Accel * Delta);
@@ -102,6 +106,7 @@ public sealed class PushSystem(InputAction push) : QuerySystem<Velocity2D>
 /// <summary>Moves free balls and bounces them off the arena edges. Moons have no velocity, so they're skipped.</summary>
 public sealed class MovementSystem(Arena arena) : QuerySystem<Transform2D, Velocity2D, Ball>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         var dt = Delta;
@@ -124,6 +129,7 @@ public sealed class MovementSystem(Arena arena) : QuerySystem<Transform2D, Veloc
 /// <summary>Rotates spinning entities. Their children orbit because propagation applies the parent's rotation.</summary>
 public sealed class SpinSystem : QuerySystem<Transform2D, Spin>
 {
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         var dt = Delta;

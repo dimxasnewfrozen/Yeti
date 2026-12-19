@@ -35,7 +35,7 @@ public struct TileMapRoot : IComponent
 /// <summary>On each tile-layer child of a spawned map. The client renders these.</summary>
 public struct TileLayerRef : IComponent
 {
-    /// <summary>The map.</summary>
+    /// <summary>The map the layer belongs to.</summary>
     public TileMapHandle Map;
 
     /// <summary>Index into <see cref="TileMap.TileLayers"/>.</summary>
@@ -45,7 +45,7 @@ public struct TileLayerRef : IComponent
 /// <summary>On each object child of a spawned map. Look up the object with <see cref="TileMaps.GetObject"/>.</summary>
 public struct TiledObjectRef : IComponent
 {
-    /// <summary>The map.</summary>
+    /// <summary>The map the object belongs to.</summary>
     public TileMapHandle Map;
 
     /// <summary>Index into <see cref="TileMap.ObjectLayers"/>.</summary>

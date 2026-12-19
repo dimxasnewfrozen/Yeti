@@ -1,7 +1,6 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
-using RlColor = Raylib_cs.Color;
 using RlMaterial = Raylib_cs.Material;
 using RlShader = Raylib_cs.Shader;
 

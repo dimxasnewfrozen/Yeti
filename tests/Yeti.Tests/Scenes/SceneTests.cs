@@ -125,8 +125,8 @@ public class SceneTests
     public void Every_field_kind_round_trips()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("data.txt", "x");
         var procedural = server.LoadNow<VirtualAsset>("yeti:test/thing?size=2");
         var file = server.LoadNow<TextAsset>("data.txt");
@@ -172,8 +172,8 @@ public class SceneTests
     public void Output_is_deterministic_and_stable_across_a_round_trip()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var root = world.CreateEntity(new Transform2D(new Vector2(1, 2)), new Value { N = 1 });
         var child = world.CreateEntity(new Transform2D(new Vector2(3, 4)), new Link());
@@ -199,8 +199,8 @@ public class SceneTests
     public void Entity_references_are_remapped_per_spawn()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var a = world.CreateEntity(new Link());
         var b = world.CreateEntity(new Link());
@@ -229,8 +229,8 @@ public class SceneTests
     public void A_reference_outside_the_saved_entities_is_saved_as_null_with_a_warning()
     {
         var (dir, server, scenes, log) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var outside = world.CreateEntity();
         var saved = world.CreateEntity(new Link { Target = outside });
@@ -245,8 +245,8 @@ public class SceneTests
     public void Unknown_component_tag_and_field_names_are_skipped()
     {
         var (dir, server, scenes, log) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("unknown.scene.json", """
             { "version": 1, "entities": [
               { "id": 1, "components": {
@@ -271,8 +271,8 @@ public class SceneTests
     public void Spawn_wraps_several_top_level_entities_in_a_new_root()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var into = new World();
 
@@ -320,8 +320,8 @@ public class SceneTests
     public void Releasing_a_scene_releases_its_asset_references()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("data.txt", "x");
         dir.Write("assets.scene.json", """
             { "version": 1, "entities": [ { "id": 1, "components": {
@@ -386,8 +386,8 @@ public class SceneTests
     public void Unsupported_versions_are_rejected(string json)
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("v.scene.json", json);
         Assert.Throws<NotSupportedException>(() => scenes.Load("v.scene.json"));
         Assert.True(server.TryGetId<Scene>("v.scene.json", out var id));
@@ -410,8 +410,8 @@ public class SceneTests
     {
         _ = name;
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("bad.scene.json", json);
         Assert.Throws<InvalidDataException>(() => scenes.Load("bad.scene.json"));
     }
@@ -431,8 +431,8 @@ public class SceneTests
     public void Interpolation_markers_are_saved_empty_and_reset_on_spawn()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var e2 = world.CreateEntity(new Transform2D(new Vector2(5, 5)), new PreviousTransform2D { Value = new Transform2D(new Vector2(100, 100)) });
         var e3 = world.CreateEntity(new Transform3D(new Vector3(1, 2, 3)), new PreviousTransform3D { Value = new Transform3D(new Vector3(-9, -9, -9)) });
@@ -454,8 +454,8 @@ public class SceneTests
     public void Transient_components_and_matrices_are_not_saved()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var e = world.CreateEntity(new Value { N = 3 }, new RuntimeOnly { N = 4 }, new WorldMatrix(), new RenderMatrix());
 
@@ -472,8 +472,8 @@ public class SceneTests
     public void Saving_rejects_other_worlds_and_virtual_paths()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var other = new World().CreateEntity();
         Assert.Throws<ArgumentException>(() => scenes.Save(world, "x.scene.json", [other]));
@@ -504,8 +504,8 @@ public class SceneTests
     {
         AssertLoadNowIsNotReentrant(); // if that guard were broken, the loads below could overflow the stack
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         const string sync = """{ "version": 1, "entities": [ { "id": 1, "components": { "test.self": { "Scene": "self.scene.json", "N": 1 } } } ] }""";
         dir.Write("self.scene.json", sync);
         dir.Write("self-async.scene.json", sync.Replace("self.scene.json", "self-async.scene.json"));
@@ -529,8 +529,8 @@ public class SceneTests
     public void SpawnAll_returns_the_top_level_entities_without_a_wrapping_root()
     {
         var (dir, server, scenes, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var world = new World();
         var a = world.CreateEntity(new Value { N = 1 });
         var b = world.CreateEntity(new Value { N = 2 });
@@ -561,8 +561,8 @@ public class SceneTests
     public void Transient_types_found_in_a_file_are_skipped_and_warned_about_once()
     {
         var (dir, server, scenes, log) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("transient.scene.json", """
             { "version": 1, "entities": [
               { "id": 1, "components": { "Yeti.Tests.SceneFiles.RuntimeOnly": { "N": 4 }, "test.value": { "N": 1 } }, "tags": ["test.runtime-tag"] },

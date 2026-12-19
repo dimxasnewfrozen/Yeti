@@ -1,4 +1,3 @@
-using System.Numerics;
 using Yeti.Assets;
 using Yeti.Graphics;
 using Yeti.Testing;
@@ -38,9 +37,9 @@ public sealed class SpriteClipAndTileReleaseTests : IDisposable
         Assert.Equal(2, clips.FrameCount(early));
 
         var other = new SpriteAnimations(); // another app in the same process: same id for the same name
-        Assert.Equal(early, other.Add(name, Frames[..1], 5f));
+        Assert.Equal(early, other.Add(name, Frames.AsSpan(0, 1), 5f));
         Assert.Equal(1, other.FrameCount(early));
-        clips.Add(name, Frames[..1], 5f); // registering a name again replaces its clip
+        clips.Add(name, Frames.AsSpan(0, 1), 5f); // registering a name again replaces its clip
         Assert.Equal(1, clips.FrameCount(early));
 
         var unnamed = clips.Add(Frames, 10f);

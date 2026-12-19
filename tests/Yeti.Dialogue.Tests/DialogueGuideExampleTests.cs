@@ -1,6 +1,5 @@
 using Yeti.Animation;
 using Yeti.Assets;
-using Yeti.Dialogue;
 using Yeti.Interaction;
 using Yeti.Scripting;
 

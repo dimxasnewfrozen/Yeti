@@ -10,7 +10,7 @@ using Yeti.Timing;
 using Yeti.UI;
 
 /// <summary>What the "autosave" slot holds. Saved when a level starts and on Save &amp; Quit.</summary>
-sealed class SaveData
+internal sealed class SaveData
 {
     /// <summary>The level scene to continue from (it restarts from its beginning).</summary>
     public string Level = "";
@@ -19,13 +19,13 @@ sealed class SaveData
     public string Name = "";
 }
 
-enum Screen { Menu, NewGame, Settings, Playing, Paused }
+internal enum Screen { Menu, NewGame, Settings, Playing, Paused }
 
 /// <summary>
 /// The game's flow: main menu, new game, settings, levels, pause, win. All screens are persistent UI canvases built once
 /// and shown or hidden; levels and the menu backdrop are scenes switched with <see cref="SceneManager"/> fades.
 /// </summary>
-sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
+internal sealed class GameFlow(App app, GameAudio audio, InputAction pause) : GameSystem
 {
     public const string MenuScene = "menu.scene.json", SaveSlot = "autosave";
     private static readonly SceneTransition LevelFade = SceneTransition.Fade(0.5f);

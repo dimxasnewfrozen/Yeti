@@ -23,7 +23,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
 
     // Screen sizes are at 100% and grow with the editor's UI scale (display scale × UiScale × zoom).
     private static float PickPixels => UiScaling.Px(7f);
-    private float _axisPixels => UiScaling.Px(config.GizmoSize);
+    private float AxisPixels => UiScaling.Px(config.GizmoSize);
 
     public GizmoMode Mode = GizmoMode.Move;
     public bool Local = config.GizmoLocalAxes;
@@ -123,11 +123,11 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
             {
                 if (Mode == GizmoMode.Rotate)
                 {
-                    if (MathF.Abs(Vector2.Distance(mouse, os) - _axisPixels * 0.8f) < PickPixels) _hot = Handle.RotZ;
+                    if (MathF.Abs(Vector2.Distance(mouse, os) - AxisPixels * 0.8f) < PickPixels) _hot = Handle.RotZ;
                 }
                 else if (InSquare(mouse, os, UiScaling.Px(8))) _hot = Handle.Center;
-                else if (SegmentDistance(mouse, os, os + sx * _axisPixels) < PickPixels) _hot = Handle.X;
-                else if (SegmentDistance(mouse, os, os + sy * _axisPixels) < PickPixels) _hot = Handle.Y;
+                else if (SegmentDistance(mouse, os, os + sx * AxisPixels) < PickPixels) _hot = Handle.X;
+                else if (SegmentDistance(mouse, os, os + sy * AxisPixels) < PickPixels) _hot = Handle.Y;
             }
         }
         if (BeginDrag(_hot, hovered, reference, false, pivot)) _origin0 = pivot;
@@ -175,12 +175,12 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
         var active = _drag != Handle.None ? _drag : _hot;
         if (Mode == GizmoMode.Rotate)
         {
-            dl.AddCircle(os, _axisPixels * 0.8f, Col(active == Handle.RotZ ? Hot : Blue), 64, UiScaling.Px(2.5f));
+            dl.AddCircle(os, AxisPixels * 0.8f, Col(active == Handle.RotZ ? _hotColor : _blue), 64, UiScaling.Px(2.5f));
             return;
         }
-        DrawAxis(dl, os, sx, active == Handle.X ? Hot : Red, Mode == GizmoMode.Scale);
-        DrawAxis(dl, os, sy, active == Handle.Y ? Hot : Green, Mode == GizmoMode.Scale);
-        dl.AddRectFilled(os - new Vector2(UiScaling.Px(7)), os + new Vector2(UiScaling.Px(7)), Col(active == Handle.Center ? Hot : White with { W = 0.55f }));
+        DrawAxis(dl, os, sx, active == Handle.X ? _hotColor : _red, Mode == GizmoMode.Scale);
+        DrawAxis(dl, os, sy, active == Handle.Y ? _hotColor : _green, Mode == GizmoMode.Scale);
+        dl.AddRectFilled(os - new Vector2(UiScaling.Px(7)), os + new Vector2(UiScaling.Px(7)), Col(active == Handle.Center ? _hotColor : White with { W = 0.55f }));
     }
 
     private float ScaleFactor(Vector2 axisScreen, Vector2 os, Vector2 mouse)
@@ -207,7 +207,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
         ];
         var depth = MathF.Max(0.01f, Vector3.Dot(origin - view.Position, view.Forward));
         var perPixel = 2f * depth / (MathF.Max(1e-6f, view.Projection.M22) * Math.Max(1, view.ViewportHeight));
-        var length = _axisPixels * perPixel;
+        var length = AxisPixels * perPixel;
         Span<Vector2> ends = stackalloc Vector2[3];
         for (var i = 0; i < 3; i++)
             ends[i] = view.TryWorldToScreen(origin + axes[i] * length, out var s) ? s : os;
@@ -319,11 +319,11 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
     private void Draw3D(in CameraView view, ImDrawListPtr dl, Vector3 origin, Vector2 os, ReadOnlySpan<Vector3> axes, ReadOnlySpan<Vector2> ends, float length)
     {
         var active = _drag != Handle.None ? _drag : _hot;
-        Span<Vector4> colors = [Red, Green, Blue];
+        Span<Vector4> colors = [_red, _green, _blue];
         if (Mode == GizmoMode.Rotate)
         {
             for (var i = 0; i < 3; i++)
-                DrawRing(in view, dl, origin, axes[(i + 1) % 3], axes[(i + 2) % 3], length, active == Handle.RotX + i ? Hot : colors[i]);
+                DrawRing(in view, dl, origin, axes[(i + 1) % 3], axes[(i + 2) % 3], length, active == Handle.RotX + i ? _hotColor : colors[i]);
             return;
         }
         if (Mode == GizmoMode.Move)
@@ -331,16 +331,16 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
             {
                 int a = i, b = (i + 1) % 3;
                 if (!PlaneQuad(in view, origin, axes[a], axes[b], length, out var q)) continue;
-                var c = active == PlaneHandle(a, b) ? Hot : colors[(i + 2) % 3] with { W = 0.45f };
+                var c = active == PlaneHandle(a, b) ? _hotColor : colors[(i + 2) % 3] with { W = 0.45f };
                 dl.AddQuadFilled(q[0], q[1], q[2], q[3], Col(c));
             }
         for (var i = 0; i < 3; i++)
         {
             var dir = ends[i] - os;
             if (dir.LengthSquared() < 1) continue;
-            DrawAxis(dl, os, Vector2.Normalize(dir), active == Handle.X + i ? Hot : colors[i], Mode == GizmoMode.Scale, dir.Length());
+            DrawAxis(dl, os, Vector2.Normalize(dir), active == Handle.X + i ? _hotColor : colors[i], Mode == GizmoMode.Scale, dir.Length());
         }
-        dl.AddRectFilled(os - new Vector2(UiScaling.Px(6)), os + new Vector2(UiScaling.Px(6)), Col(active == Handle.Center ? Hot : White with { W = 0.55f }));
+        dl.AddRectFilled(os - new Vector2(UiScaling.Px(6)), os + new Vector2(UiScaling.Px(6)), Col(active == Handle.Center ? _hotColor : White with { W = 0.55f }));
     }
 
     private static Handle PlaneHandle(int a, int b) => (a, b) switch
@@ -435,8 +435,8 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
 
     // ---------------------------------------------------------------- drawing and screen-space helpers
 
-    private readonly Vector4 Red = ToVector(config.Colors.AxisX), Green = ToVector(config.Colors.AxisY),
-        Blue = ToVector(config.Colors.AxisZ), Hot = ToVector(config.Colors.GizmoHot);
+    private readonly Vector4 _red = ToVector(config.Colors.AxisX), _green = ToVector(config.Colors.AxisY),
+        _blue = ToVector(config.Colors.AxisZ), _hotColor = ToVector(config.Colors.GizmoHot);
     private static readonly Vector4 White = new(1, 1, 1, 1);
 
     private static Vector4 ToVector(Color c) => new Vector4(c.R, c.G, c.B, c.A) / 255f;
@@ -445,7 +445,7 @@ internal sealed class Gizmo(GridSettings grid, UndoStack undo, EditorConfig conf
 
     private void DrawAxis(ImDrawListPtr dl, Vector2 from, Vector2 dir, Vector4 color, bool box, float length = -1f)
     {
-        if (length < 0) length = _axisPixels;
+        if (length < 0) length = AxisPixels;
         var col = Col(color);
         var end = from + dir * length;
         dl.AddLine(from, end, col, UiScaling.Px(3f));

@@ -25,7 +25,7 @@ internal sealed partial class EditorChecks
     {
         const string check = "M17test";
         var now = _app.Time.RealElapsed;
-        var panel = _state.AnimationGraph;
+        var panel = State.AnimationGraph;
         switch (_testPhase)
         {
             case 0 when now >= 1.0:
@@ -40,8 +40,8 @@ internal sealed partial class EditorChecks
                 if (_m17Robot.IsAlive && _app.Resources.Get<AssetServer>().GetPath(_m17Robot.Get<AnimationGraphPlayer>().Graph.Id) is { } existing)
                 {
                     // The sample's own character and graph (Sandbox3D's hero): edit it in memory, never saved.
-                    _state.Selected = _m17Robot;
-                    Check(check, "the panel opens from the Window list", _state.ShowPanel(AnimationGraphPanel.WindowTitle));
+                    State.Selected = _m17Robot;
+                    Check(check, "the panel opens from the Window list", State.ShowPanel(AnimationGraphPanel.WindowTitle));
                     var opened = panel.Open(existing);
                     Check(check, "the character's graph opens", opened?.Graph?.Layers is { Length: > 0 }, existing);
                     if (opened == null) { Finish(check); return; }
@@ -79,8 +79,8 @@ internal sealed partial class EditorChecks
                       "BlendTrees": [ { "Name": "Locomotion", "Kind": "Directional2D", "ParameterX": "x", "ParameterY": "y", "Children": [
                         { "Clip": "{{Clip(0)}}", "Position": [0, 0] }, { "Clip": "{{Clip(3)}}", "Position": [0, 1] }, { "Clip": "{{Clip(4)}}", "Position": [1, 0] } ] } ] } }
                     """);
-                _state.Selected = _m17Robot;
-                Check(check, "the panel opens from the Window list", _state.ShowPanel(AnimationGraphPanel.WindowTitle));
+                State.Selected = _m17Robot;
+                Check(check, "the panel opens from the Window list", State.ShowPanel(AnimationGraphPanel.WindowTitle));
                 var doc = panel.Open(M17Graph);
                 Check(check, "the graph opens", doc?.Graph != null);
                 if (doc == null) { Finish(check); return; }
@@ -111,12 +111,12 @@ internal sealed partial class EditorChecks
                 _m17Tree = doc.Graph.BlendTrees is { Length: > 0 } trees ? trees[0].Name : null;
                 var count = states.Length;
                 _ = entry;
-                var undo = _undo;
+                var undo = Undo;
                 var steps = undo.Count;
-                var dirtyScene = _state.IsDirty;
+                var dirtyScene = State.IsDirty;
                 doc.Edit(undo, (g, l) => { GraphEdit.AddState(g, 0, "Extra"); l.Set("Base", "Extra", new System.Numerics.Vector2(420, 200)); });
                 Check(check, "an edit is one undo step", undo.Count == steps + 1);
-                Check(check, "a graph edit doesn't mark the scene unsaved", _state.IsDirty == dirtyScene);
+                Check(check, "a graph edit doesn't mark the scene unsaved", State.IsDirty == dirtyScene);
                 Check(check, "the panel shows the edit", doc.Graph!.Layers![0].States!.Length == count + 1);
                 _ui.Context.Undo();
                 Check(check, "undo removes it", doc.Graph!.Layers![0].States!.Length == count);
@@ -154,19 +154,19 @@ internal sealed partial class EditorChecks
                 if (_m17Own)
                     foreach (var file in (ReadOnlySpan<string>)[M17Graph, GraphLayout.PathFor(M17Graph)])
                         try { File.Delete(Path.Combine(_m17Root!, file)); } catch (IOException) { }
-                var nav = _state.Navigation;
+                var nav = State.Navigation;
                 if (nav == null)
                 {
                     Finish(check, "no navigation in this sample: navmesh steps skipped");
                     break;
                 }
                 // The navmesh view, the controller gizmos and Bake on the sample's own level.
-                _state.ShowPanel(AnimationGraphPanel.WindowTitle); // keep the panel list stable; close it for the view
+                State.ShowPanel(AnimationGraphPanel.WindowTitle); // keep the panel list stable; close it for the view
                 foreach (var p in _app.Resources.Get<EditorExtensions>().Panels)
                     if (p.Panel.Title == AnimationGraphPanel.WindowTitle) p.Open = false;
-                _state.ShowPanel(NavigationTools.WindowTitle);
+                State.ShowPanel(NavigationTools.WindowTitle);
                 nav.Show = true;
-                _state.ShowControllers = true;
+                State.ShowControllers = true;
                 Check(check, "the sample's navmesh is there", nav.Nav.IsReady || nav.Nav.SourceCount > 0);
                 _m17BakeScene = "editor-m17check.scene.json";
                 Check(check, "Bake starts", nav.Baker.Start(_m17BakeScene, nav.Settings), nav.Baker.Message);
@@ -176,7 +176,7 @@ internal sealed partial class EditorChecks
             }
             case 4:
             {
-                var nav = _state.Navigation!;
+                var nav = State.Navigation!;
                 var bake = nav.Baker.Poll();
                 if (bake == NavBakeState.Running)
                 {
@@ -191,7 +191,7 @@ internal sealed partial class EditorChecks
             }
             case 5 when now >= _m17Wait:
             {
-                var nav = _state.Navigation!;
+                var nav = State.Navigation!;
                 Check(check, "the view has triangles", nav.View.TriangleCount > 0, nav.View.TriangleCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 _app.Resources.Get<Window>().Screenshot("editor-m17-navmesh.png");
                 _m17Wait = now + 0.3;

@@ -13,7 +13,7 @@ using Yeti.Transforms;
 /// M16: the robot's walk and run fire <c>footstep</c> animation events (the walk's from assets/robot.anim.data.json,
 /// the run's added in code), and each one kicks up a lit, fogged dust puff under the lower foot.
 /// </summary>
-static class Effects3D
+internal static class Effects3D
 {
     public static readonly Vector3 RobotPosition = new(0, 0, 6);
 
@@ -144,7 +144,7 @@ static class Effects3D
 }
 
 /// <summary>Sparks where a fast shot ball (a bullet body) starts touching anything.</summary>
-sealed class ImpactSystem(Particles particles, Entity sparks, CollisionEvents3D events, PhysicsWorld3D physics) : GameSystem
+internal sealed class ImpactSystem(Particles particles, Entity sparks, CollisionEvents3D events, PhysicsWorld3D physics) : GameSystem
 {
     private const float MinSpeed = 3f;
     private const float BallRadius = 0.3f;
@@ -174,7 +174,7 @@ sealed class ImpactSystem(Particles particles, Entity sparks, CollisionEvents3D 
 /// A dust puff under the robot's lower foot on each <c>footstep</c> animation event; M17: the hero's too, whose
 /// events come from its animation graph's locomotion blend tree (one footstep per contact, from the heaviest clip).
 /// </summary>
-sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Particles particles) : GameSystem
+internal sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Particles particles) : GameSystem
 {
     private int _left = -2, _right = -2;
 
@@ -199,7 +199,7 @@ sealed class FootstepSystem(Entity robot, Entity dust, Animators animators, Part
 }
 
 /// <summary>Moves the hand attachment onto the robot's hand bone, cycles clips on F8, and shows the clip name.</summary>
-sealed class RobotSystem(Entity robot, Entity hand, string[] clips, int start, InputAction next, Animators animators, Draw draw, Window window) : GameSystem
+internal sealed class RobotSystem(Entity robot, Entity hand, string[] clips, int start, InputAction next, Animators animators, Draw draw, Window window) : GameSystem
 {
     private const string HandBone = "Palm2.R"; // the robot's right palm
 

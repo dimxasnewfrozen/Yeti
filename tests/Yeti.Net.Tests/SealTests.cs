@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Globalization;
 using System.Text;
 
 namespace Yeti.Net.Tests;
@@ -143,7 +144,7 @@ public class SealedLoopbackTests
         var n = 0;
         for (var f = 0; f < 60; f++)
         {
-            foreach (var d in deliveries) c.Send(new Chat { From = (int)d, Text = (n++).ToString() }, d);
+            foreach (var d in deliveries) c.Send(new Chat { From = (int)d, Text = (n++).ToString(CultureInfo.InvariantCulture) }, d);
             rig.Net.Frame();
         }
         rig.Net.Frames(30);
@@ -151,10 +152,10 @@ public class SealedLoopbackTests
         Assert.Equal(n, rig.ServerChats.Select(m => m.Message.Text).Distinct().Count());
         Assert.Equal(0, rig.ServerSeal(c.ConnectionId).Dropped);
         // Reliable ordered stays in order through the seal.
-        var ordered = rig.ServerChats.Where(m => m.Message.From == (int)Delivery.ReliableOrdered).Select(m => int.Parse(m.Message.Text)).ToList();
+        var ordered = rig.ServerChats.Where(m => m.Message.From == (int)Delivery.ReliableOrdered).Select(m => int.Parse(m.Message.Text, CultureInfo.InvariantCulture)).ToList();
         Assert.Equal(ordered.Order(), ordered);
         // The jitter did reorder something.
-        var all = rig.ServerChats.Select(m => int.Parse(m.Message.Text)).ToList();
+        var all = rig.ServerChats.Select(m => int.Parse(m.Message.Text, CultureInfo.InvariantCulture)).ToList();
         Assert.NotEqual(all.Order(), all);
     }
 

@@ -224,10 +224,11 @@ internal abstract class InputType
     public abstract long Skips { get; }
 }
 
+/// <summary>The ring of recent commands of type <typeparamref name="T"/>, sent with redundancy and replayed for prediction.</summary>
 /// <param name="history">Commands recorded (client: <see cref="NetClientConfig.PredictionHistory"/>), at least the redundancy.</param>
 internal sealed class InputType<T>(int history) : InputType where T : unmanaged
 {
-    private readonly uint History = (uint)history;
+    private readonly uint _historyLength = (uint)history;
     private readonly T[] _history = new T[history];
     private readonly uint[] _historyTicks = new uint[history];
     private T _saved;
@@ -239,19 +240,19 @@ internal sealed class InputType<T>(int history) : InputType where T : unmanaged
 
     public override void WritePacket(uint tick, ByteBuffer buffer, int redundancy)
     {
-        _history[tick % History] = Client!.Current;
-        _historyTicks[tick % History] = tick;
+        _history[tick % _historyLength] = Client!.Current;
+        _historyTicks[tick % _historyLength] = tick;
         Client.LastSentTick = tick;
 
         var n = 0;
-        while (n < redundancy && n < tick && _historyTicks[(tick - (uint)n) % History] == tick - (uint)n) n++;
+        while (n < redundancy && n < tick && _historyTicks[(tick - (uint)n) % _historyLength] == tick - (uint)n) n++;
         var w = new NetWriter(buffer);
         w.Write(Wire.Input);
         w.Write(Index);
         w.Write(tick);
         w.Write((byte)n);
         for (var i = n - 1; i >= 0; i--) // oldest first
-            w.WriteUnmanaged(in _history[(tick - (uint)i) % History]);
+            w.WriteUnmanaged(in _history[(tick - (uint)i) % _historyLength]);
     }
 
     public override void Receive(ConnectionId connection, ref NetReader reader)
@@ -289,14 +290,14 @@ internal sealed class InputType<T>(int history) : InputType where T : unmanaged
 
     public override uint AppliedTick(ConnectionId connection) => Server?.AppliedTick(connection) ?? 0;
 
-    public override bool HasTick(uint tick) => _historyTicks[tick % History] == tick;
+    public override bool HasTick(uint tick) => _historyTicks[tick % _historyLength] == tick;
 
     public override void BeginReplay() => _saved = Client!.Current;
 
     public override bool ReplayTick(uint tick)
     {
-        if (_historyTicks[tick % History] != tick) return false;
-        Client!.Current = _history[tick % History];
+        if (_historyTicks[tick % _historyLength] != tick) return false;
+        Client!.Current = _history[tick % _historyLength];
         return true;
     }
 

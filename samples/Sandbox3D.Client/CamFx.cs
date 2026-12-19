@@ -26,7 +26,7 @@ using Yeti.Transforms;
 /// trace of 120 frames to <c>sandbox3d-profile.json</c>.</item>
 /// </list>
 /// </summary>
-static class CamFx
+internal static class CamFx
 {
     public const uint HutCategory = 1u << 4;
     public static readonly Vector3 HutCenter = new(-9f, 0f, -7f);
@@ -156,7 +156,7 @@ static class CamFx
 }
 
 /// <summary>--cam-rig: once the hero exists, moves it into the hut and turns the main camera into a rig on it.</summary>
-sealed class RigSetupSystem(CharacterView view, bool topDown) : QuerySystem<Camera3D, OrbitCamera>
+internal sealed class RigSetupSystem(CharacterView view, bool topDown) : QuerySystem<Camera3D, OrbitCamera>
 {
     private bool _done;
 
@@ -183,7 +183,7 @@ sealed class RigSetupSystem(CharacterView view, bool topDown) : QuerySystem<Came
 }
 
 /// <summary>--cam-rig: B swaps the preset (the rig's state carries over, so the move is smooth), J shakes; right-drag and the wheel (the orbit camera's) steer it.</summary>
-sealed class RigControlSystem(InputAction toggle, InputAction shake) : QuerySystem<CameraRig, OrbitCamera>
+internal sealed class RigControlSystem(InputAction toggle, InputAction shake) : QuerySystem<CameraRig, OrbitCamera>
 {
     protected override void OnUpdate()
     {
@@ -211,7 +211,7 @@ sealed class RigControlSystem(InputAction toggle, InputAction shake) : QuerySyst
 }
 
 /// <summary>--trails: a blade trail on the robot's right palm once it is posed, and a streak behind the fountain's emitter.</summary>
-sealed class TrailSetupSystem : QuerySystem<Animator, ModelRenderer>
+internal sealed class TrailSetupSystem : QuerySystem<Animator, ModelRenderer>
 {
     private bool _done;
 
@@ -239,8 +239,11 @@ sealed class TrailSetupSystem : QuerySystem<Animator, ModelRenderer>
         });
         // A camera-facing streak orbiting the goal.
         var orbiter = World.CreateEntity(new Transform3D(SandboxPlugin.GoalCenter + new Vector3(2f, 1.5f, 0)),
-            new Trail { Width = 0.3f, Lifetime = 0.8f, Blend = ParticleBlend.Alpha, WidthOverLength = ParticleCurve.Linear(1f, 0f),
-                ColorOverLength = ColorGradient.Linear(new Color(255, 150, 30, 255), new Color(220, 40, 10, 0)), Lighting = ParticleLighting.Fog });
+            new Trail
+            {
+                Width = 0.3f, Lifetime = 0.8f, Blend = ParticleBlend.Alpha, WidthOverLength = ParticleCurve.Linear(1f, 0f),
+                ColorOverLength = ColorGradient.Linear(new Color(255, 150, 30, 255), new Color(220, 40, 10, 0)), Lighting = ParticleLighting.Fog
+            });
         App.AddSystem(Phase.Update, new OrbitSystem(orbiter));
     }
 
@@ -256,7 +259,7 @@ sealed class TrailSetupSystem : QuerySystem<Animator, ModelRenderer>
 }
 
 /// <summary>--ambience: the zones' current gains and the reverb's wet level, above the help bar; the zones as wire boxes.</summary>
-sealed class AmbienceHudSystem : QuerySystem<AmbienceZone, Transform3D>
+internal sealed class AmbienceHudSystem : QuerySystem<AmbienceZone, Transform3D>
 {
     private string _text = "";
     private int _shown = -1;
@@ -293,7 +296,7 @@ sealed class AmbienceHudSystem : QuerySystem<AmbienceZone, Transform3D>
 /// under the foot (the hut's floor is wood: <see cref="ColliderSurface"/>). Which sound and how loud is game code; the
 /// engine only answers "what's under this point".
 /// </summary>
-sealed class FootstepSoundSystem(SurfaceMap<Sound[]> steps, PhysicsWorld3D physics) : GameSystem
+internal sealed class FootstepSoundSystem(SurfaceMap<Sound[]> steps, PhysicsWorld3D physics) : GameSystem
 {
     private uint _rng = 1;
 
@@ -313,7 +316,7 @@ sealed class FootstepSoundSystem(SurfaceMap<Sound[]> steps, PhysicsWorld3D physi
 }
 
 /// <summary>--profiler: saves the capture once its 120 frames are in.</summary>
-sealed class ProfilerSaveSystem : GameSystem
+internal sealed class ProfilerSaveSystem : GameSystem
 {
     private bool _saved;
 
@@ -329,7 +332,7 @@ sealed class ProfilerSaveSystem : GameSystem
 }
 
 /// <summary>Small generated sounds for --ambience (16-bit mono WAV), so the sample needs no audio files.</summary>
-static class GeneratedSounds
+internal static class GeneratedSounds
 {
     private const int Rate = 22050;
 

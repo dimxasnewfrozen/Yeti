@@ -72,8 +72,10 @@ public static class BounceNet
 /// this many pixels of its player ball (plus every player ball). 0 sends everything.</param>
 public sealed class BounceServerPlugin(float relevanceRadius) : IPlugin
 {
+    /// <summary>A server that sends every ball to every client (no interest management).</summary>
     public BounceServerPlugin() : this(0) { }
 
+    /// <inheritdoc/>
     public void Build(App app)
     {
         var server = app.Resources.Get<NetServer>();
@@ -90,6 +92,7 @@ public sealed class BounceServerPlugin(float relevanceRadius) : IPlugin
 /// <summary>Each connection's player ball, by <see cref="ConnectionId.Value"/>. A server resource.</summary>
 public sealed class BouncePlayers
 {
+    /// <summary>Player balls by connection id.</summary>
     public readonly Dictionary<int, Entity> ByConnection = new();
 }
 
@@ -104,12 +107,14 @@ public sealed class NearPlayerRelevance(BouncePlayers players, float radius) : I
     private Vector2 _center;
     private bool _hasPlayer;
 
+    /// <inheritdoc/>
     public void BeginConnection(ConnectionId connection)
     {
         _hasPlayer = players.ByConnection.TryGetValue(connection.Value, out var player) && player.IsAlive;
         if (_hasPlayer) _center = player.Get<Transform2D>().Position;
     }
 
+    /// <inheritdoc/>
     public bool IsRelevant(ConnectionId connection, Entity entity)
     {
         if (!_hasPlayer || entity.Has<NetOwner>()) return true; // no player yet: everything; players: always
@@ -121,10 +126,12 @@ public sealed class NearPlayerRelevance(BouncePlayers players, float radius) : I
 /// <summary>Spawns a player ball when a client connects and deletes it (with its children) when it disconnects.</summary>
 public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena, BouncePlayers players) : GameSystem
 {
+    /// <summary>A player ball's radius, in pixels.</summary>
     public const float Radius = 22f;
     private static readonly Color[] Colors = [Color.Red, Color.SkyBlue, Color.Lime, Color.Orange, Color.Purple, Color.Pink, Color.Yellow, Color.Beige];
     private readonly Dictionary<int, Entity> _players = players.ByConnection;
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var e in events.Connected)
@@ -154,8 +161,10 @@ public sealed class PlayerLifecycleSystem(NetEvents events, Arena arena, BounceP
 /// </summary>
 public sealed class PlayerControlSystem(NetEndpoint net) : QuerySystem<Velocity2D, NetOwner>
 {
+    /// <summary>Velocity damping per second: normally, and while the brake button is held.</summary>
     public const float Drag = 0.8f, BrakeDrag = 5f;
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         var dt = Delta;
@@ -182,12 +191,14 @@ public sealed class ReplicateBallsSystem : QuerySystem<Ball>
 {
     private CommandBuffer _commands = null!;
 
+    /// <inheritdoc/>
     protected override void OnAttach()
     {
         Query.WithoutTag<Replicated>();
         _commands = World.CreateCommandBuffer();
     }
 
+    /// <inheritdoc/>
     protected override void OnUpdate()
     {
         foreach (var chunk in Query.Chunks)

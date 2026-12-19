@@ -120,6 +120,7 @@ internal sealed class MessageSeal : IDisposable
         _receive.Dispose();
     }
 
+    /// <summary>A sliding bitmap of recently accepted sequence numbers, so a replayed message is rejected.</summary>
     /// <param name="size">Sequences covered, a multiple of 64.</param>
     private sealed class ReplayWindow(int size)
     {

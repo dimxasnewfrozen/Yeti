@@ -242,8 +242,7 @@ public sealed class Ragdolls
     {
         ArgumentNullException.ThrowIfNull(skeleton);
         if (!character.IsAlive || boneWorld.Length < skeleton.BoneCount) return false;
-        if (_active.ContainsKey(character)) RemoveBodies(_active[character]);
-        _active.Remove(character);
+        if (_active.Remove(character, out var previous)) RemoveBodies(previous);
         profile ??= DefaultProfile;
         var n = skeleton.BoneCount;
         var parents = skeleton.Parents;

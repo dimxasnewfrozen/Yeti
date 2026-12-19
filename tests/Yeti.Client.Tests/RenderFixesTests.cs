@@ -1,10 +1,7 @@
 using System.Numerics;
-using Microsoft.Extensions.Logging.Abstractions;
 using Yeti.Assets;
 using Yeti.Audio;
-using Yeti.Client;
 using Yeti.Graphics;
-using Yeti.Scatter;
 using Yeti.Terrains;
 using Yeti.Transforms;
 using Yeti.UI;

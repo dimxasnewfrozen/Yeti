@@ -1,5 +1,5 @@
+using System.Globalization;
 using System.Numerics;
-using Yeti.AI;
 
 namespace Yeti.AI.Tests;
 
@@ -121,7 +121,7 @@ internal static class Kit
     public static BtNode Probe(string id, int ticks = 0, BtStatus result = BtStatus.Success) => new(id, BtNodeKind.Action)
     {
         Name = "Probe",
-        Params = [new("Tag", id), new("Ticks", ticks.ToString()), new("Result", result.ToString())],
+        Params = [new("Tag", id), new("Ticks", ticks.ToString(CultureInfo.InvariantCulture)), new("Result", result.ToString())],
     };
 
     public static BehaviourTree Tree(string root, BlackboardKeyDef[]? keys, params BtNode[] nodes) => new() { Root = root, Keys = keys, Nodes = nodes };

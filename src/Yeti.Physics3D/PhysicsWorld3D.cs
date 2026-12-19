@@ -988,7 +988,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
             points[i] = data.Vertices[i] * scale;
         if (points.Length >= 4)
         {
-            ConvexHullHelper.CreateShape(points, _pool, out var center, out ConvexHull hull);
+            ConvexHullHelper.CreateShape(points, _pool, out var center, out var hull);
             if (hull.FaceToVertexIndicesStart.Length > 0)
             {
                 var volume = HullVolume(hull);
@@ -1292,7 +1292,7 @@ public sealed partial class PhysicsWorld3D : IDisposable
 
     private void ThrowIfDisposed()
     {
-        if (_disposed) throw new ObjectDisposedException(nameof(PhysicsWorld3D));
+        ObjectDisposedException.ThrowIf(_disposed, this);
     }
 
     /// <summary>A unit quaternion; identity for a zero or non-finite one.</summary>

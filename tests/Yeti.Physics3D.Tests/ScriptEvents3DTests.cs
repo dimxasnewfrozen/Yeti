@@ -80,7 +80,7 @@ public class ScriptEvents3DTests
         Assert.Equal((ground, cube), (gEnter.Self, gEnter.Other));
         Assert.Equal(-cEnter.Normal, gEnter.Normal);
         Assert.True(cEnter.Normal.Y < -0.9f, $"from the cube down to the ground, got {cEnter.Normal}");
-        var first = log.FindIndex(l => l.StartsWith("begin:"));
+        var first = log.FindIndex(l => l.StartsWith("begin:", StringComparison.Ordinal));
         Assert.Equal(begin.A == cube ? "begin:cube" : "begin:ground", log[first]);
         // Same step: the handlers ran before that step's fixed updates.
         Assert.StartsWith("begin:", log[first + 1]);
@@ -103,7 +103,7 @@ public class ScriptEvents3DTests
         var t = Listen(app, trigger, "trigger", log);
         var c = Listen(app, cube, "cube", log);
         app.Step(120);
-        Assert.Equal(["enter:trigger", "enter:cube", "exit:trigger", "exit:cube"], log.Where(l => !l.StartsWith("fixed")));
+        Assert.Equal(["enter:trigger", "enter:cube", "exit:trigger", "exit:cube"], log.Where(l => !l.StartsWith("fixed", StringComparison.Ordinal)));
         Assert.True(Assert.Single(t.TriggerEnters).SelfIsTrigger);
         Assert.False(Assert.Single(c.TriggerEnters).SelfIsTrigger);
     }

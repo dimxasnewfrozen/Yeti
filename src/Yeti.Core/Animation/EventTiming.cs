@@ -75,28 +75,28 @@ internal static class EventTiming
 
         // Looping: every event recurs at e + k * duration. The span is [a, b) with a = start and b = end unwrapped by
         // whole passes, so the next step's start is exactly this step's end.
-        double D = duration, a = start;
-        double b = end + Math.Round(((double)start + delta - end) / D) * D;
+        double period = duration, a = start;
+        var b = end + Math.Round(((double)start + delta - end) / period) * period;
         if (delta > 0)
         {
-            var first = Math.Floor((a - D) / D);
-            var last = Math.Ceiling(b / D);
+            var first = Math.Floor((a - period) / period);
+            var last = Math.Ceiling(b / period);
             for (var k = first; k <= last && added < max; k++)
                 for (var i = 0; i < times.Length && added < max; i++)
                 {
-                    var u = times[i] + k * D;
+                    var u = times[i] + k * period;
                     var crossed = times[i] >= duration ? u > a && u <= b : u >= a && u < b;
                     if (crossed) { hits.Add(i); added++; }
                 }
         }
         else
         {
-            var first = Math.Ceiling(a / D);
-            var last = Math.Floor((b - D) / D);
+            var first = Math.Ceiling(a / period);
+            var last = Math.Floor((b - period) / period);
             for (var k = first; k >= last && added < max; k--)
                 for (var i = times.Length - 1; i >= 0 && added < max; i--)
                 {
-                    var u = times[i] + k * D;
+                    var u = times[i] + k * period;
                     var crossed = times[i] >= duration ? u < a && u >= b : u <= a && u > b;
                     if (crossed) { hits.Add(i); added++; }
                 }

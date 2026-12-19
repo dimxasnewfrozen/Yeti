@@ -275,7 +275,12 @@ public class Joints2DTests
         var arm = app.Body(Vector2.Zero, Floating, Collider2D.Box(new Vector2(40, 6)));
         arm.Add(Joint2D.Revolute(default, Vector2.Zero, Vector2.Zero) with
         {
-            EnableMotor = true, MotorSpeed = 3f, MaxMotorForce = 200f, EnableLimit = true, Lower = -0.5f, Upper = 0.5f,
+            EnableMotor = true,
+            MotorSpeed = 3f,
+            MaxMotorForce = 200f,
+            EnableLimit = true,
+            Lower = -0.5f,
+            Upper = 0.5f,
         });
         app.Step(60);
         Assert.Equal(0.5f, app.Physics().GetJointAngle(arm), 0.05f);
