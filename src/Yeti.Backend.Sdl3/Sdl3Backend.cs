@@ -23,6 +23,9 @@ internal sealed class Sdl3ClientBackend : ClientBackend
     /// <summary>The platform (window, input, clipboard, cursor; audio through raylib) and, from it, the GPU device (M20 G1).</summary>
     internal override IPlatform CreatePlatform() => new Sdl3Platform();
 
+    /// <summary>The CPU importers (M20 I1): raylib's image and font decoders, C# glTF/OBJ, default font and meshes.</summary>
+    internal override IAssetImporters? CreateImporters() => Sdl3Importers.Instance;
+
     /// <summary>The exception a part of the backend that a later M20 step adds throws until then.</summary>
     internal static NotImplementedException NotYet(string step) =>
         new($"M20 step {step} is not implemented yet: the SDL3 backend can't run a client. Leave WindowConfig.Backend null (raylib) for now.");

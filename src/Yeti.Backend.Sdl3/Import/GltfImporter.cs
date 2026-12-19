@@ -1,0 +1,943 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using SharpGLTF.Schema2;
+using SharpGLTF.Validation;
+
+namespace Yeti.Backend.Sdl3;
+
+/// <summary>
+/// glTF/GLB import for the SDL3 backend (D-074): raylib 6.0's <c>LoadGLTF</c> and <c>LoadModelAnimationsGLTF</c> ported,
+/// with their semantics and quirks, so models look and animate as on the raylib backend. SharpGLTF reads the container
+/// (GLB chunks, buffers, data URIs, external files, images); the document's JSON is read directly for what cgltf parses
+/// itself (node transforms and material factors through <c>atof</c>, attribute order, raw accessors).
+/// </summary>
+/// <remarks>
+/// raylib's semantics, kept on purpose:
+/// <list type="bullet">
+/// <item>every node with a mesh is used, scenes are ignored; each triangle primitive becomes a mesh, its node's world
+/// transform baked into positions, normals (inverse transpose) and tangents (the full matrix, translation included);</item>
+/// <item>material 0 is a default material and glTF material i is i + 1; the maps (base colour, metallic and roughness split
+/// into grey textures, normal, occlusion, emissive) are only read for a material with <c>pbrMetallicRoughness</c>;</item>
+/// <item>only the first skin: bones in its joint order, parents found among its joints, the bind pose in model space;
+/// a mesh without joints under a joint node is bound to it;</item>
+/// <item>animations sampled at 60 per second, one interpolation per bone (its last channel's), cubic-spline rotations with
+/// tangents scaled by the key interval, the root bone in the space of its parent node.</item>
+/// </list>
+/// raylib's code is Copyright (c) 2013-2026 Ramon Santamaria (@raysan5), zlib/libpng licence.
+/// </remarks>
+internal static class GltfImporter
+{
+    private const float FrameRate = 60.0f; // GLTF_FRAMERATE
+    private const int NameBytes = 31;      // raylib's 32-byte name fields, null-terminated
+
+    /// <summary>Imports a glTF/GLB model's meshes, materials and skeleton on the CPU.</summary>
+    /// <exception cref="InvalidDataException">The file isn't valid glTF, a buffer is missing, or it has no triangles.</exception>
+    public static CpuModel LoadModel(byte[] file, string name, SideFiles side, ImageDecoder decode)
+    {
+        var doc = Document.Open(file, name, side);
+        var nodes = doc.Nodes;
+        var cpu = new CpuModel();
+        var model = cpu.Model;
+
+        // Meshes: one per triangle primitive of every node with a mesh, in node order.
+        var meshes = new List<MeshData>();
+        var meshMaterial = new List<int>();
+        var materialCount = doc.Array("materials").Count;
+        foreach (var node in nodes)
+        {
+            if (node.Mesh < 0) continue;
+            var world = doc.WorldMatrix(node.Index);
+            var normalMatrix = RlMath.InverseTranspose(world);
+            foreach (var primitive in doc.Primitives(node.Mesh))
+            {
+                if (Mode(primitive) != 4) continue;
+                var mesh = new MeshData();
+                LoadAttributes(doc, primitive, mesh, world, normalMatrix);
+                if (primitive.TryGetProperty("indices", out var ind) && doc.Accessor(ind.GetInt32()) is { HasData: true } indices)
+                {
+                    mesh.TriangleCount = indices.Count / 3;
+                    if (indices.Component is Component.U16 or Component.U8 or Component.U32)
+                    {
+                        mesh.Indices = new ushort[indices.Count];
+                        for (var k = 0; k < indices.Count; k++) mesh.Indices[k] = (ushort)indices.ReadUInt(k, 0);
+                    }
+                }
+                else mesh.TriangleCount = mesh.VertexCount / 3;
+                var material = primitive.TryGetProperty("material", out var mat) ? mat.GetInt32() : -1;
+                meshMaterial.Add(material >= 0 && material < materialCount ? material + 1 : 0);
+                meshes.Add(mesh);
+            }
+        }
+        if (meshes.Count == 0) throw new InvalidDataException($"'{name}' has no triangle meshes.");
+
+        // Materials: the default one, then each glTF material.
+        model.Materials = new MaterialData[materialCount + 1];
+        for (var m = 0; m <= materialCount; m++) DefaultMaterial(ref model.Materials[m], cpu, m);
+        for (var i = 0; i < materialCount; i++) LoadMaterial(doc, i, cpu, decode);
+
+        // The first skin: bones and the bind pose.
+        var skin = doc.FirstSkinJoints();
+        if (skin != null)
+        {
+            model.Bones = Bones(doc, skin);
+            model.BindPose = new PoseData[skin.Length];
+            for (var b = 0; b < skin.Length; b++) model.BindPose[b] = RlMath.Decompose(doc.WorldMatrix(skin[b]));
+        }
+
+        // Joints and weights, or a joint parent's binding.
+        var meshIndex = 0;
+        foreach (var node in nodes)
+        {
+            if (node.Mesh < 0) continue;
+            foreach (var primitive in doc.Primitives(node.Mesh))
+            {
+                if (Mode(primitive) != 4) continue;
+                var mesh = meshes[meshIndex++];
+                var hasJoints = LoadSkinning(doc, primitive, mesh);
+                if (skin != null && !hasJoints && node.Parent >= 0 && nodes[node.Parent].Mesh < 0)
+                {
+                    var parentBone = Array.IndexOf(skin, node.Parent);
+                    if (parentBone >= 0)
+                    {
+                        mesh.BoneIndices = new byte[mesh.VertexCount * 4];
+                        mesh.BoneWeights = new float[mesh.VertexCount * 4];
+                        for (var v = 0; v < mesh.VertexCount * 4; v += 4)
+                        {
+                            mesh.BoneIndices[v] = (byte)parentBone;
+                            mesh.BoneWeights[v] = 1.0f;
+                        }
+                    }
+                }
+                mesh.BoneCount = model.Bones.Length;
+            }
+        }
+
+        model.Meshes = [.. meshes];
+        model.MeshMaterial = [.. meshMaterial];
+        (model.BoundsMin, model.BoundsMax) = RlMath.ModelBounds(model.Meshes);
+        return cpu;
+    }
+
+    /// <summary>Imports a glTF/GLB file's skeletal animations (empty without a skin, as raylib).</summary>
+    /// <exception cref="InvalidDataException">The file isn't valid glTF or a buffer is missing.</exception>
+    public static AnimationData[] LoadAnimations(byte[] file, string name, SideFiles side)
+    {
+        var doc = Document.Open(file, name, side);
+        var skin = doc.FirstSkinJoints();
+        if (skin == null) return [];
+        var animations = doc.Array("animations");
+        var result = new AnimationData[animations.Count];
+
+        // The root bone is posed in the space of its parent node (identity when it has none).
+        var parent = doc.Nodes[skin[0]].Parent;
+        var world = RlMath.Decompose(parent >= 0 ? doc.WorldMatrix(parent) : Identity);
+        var bones = Bones(doc, skin);
+        var last = new float[1];
+
+        for (var a = 0; a < animations.Count; a++)
+        {
+            var anim = animations[a];
+            var channels = new BoneChannels[skin.Length];
+            var duration = 0.0f;
+            var samplers = anim.TryGetProperty("samplers", out var s) ? s : default;
+            if (anim.TryGetProperty("channels", out var chs))
+            {
+                foreach (var channel in chs.EnumerateArray())
+                {
+                    if (!channel.TryGetProperty("target", out var target) || !target.TryGetProperty("node", out var tn)) continue;
+                    var bone = Array.IndexOf(skin, tn.GetInt32());
+                    if (bone < 0) continue; // not a bone of the skeleton
+                    var sampler = samplers[channel.GetProperty("sampler").GetInt32()];
+                    var interpolation = Interpolation(sampler);
+                    channels[bone].Interpolation = interpolation;
+                    var input = doc.Accessor(sampler.GetProperty("input").GetInt32());
+                    var output = doc.Accessor(sampler.GetProperty("output").GetInt32());
+                    switch (target.TryGetProperty("path", out var p) ? p.GetString() : null)
+                    {
+                        case "translation": channels[bone].Translate = (input, output); break;
+                        case "rotation": channels[bone].Rotate = (input, output); break;
+                        case "scale": channels[bone].Scale = (input, output); break;
+                    }
+                    if (!input.ReadFloat(input.Count - 1, last)) continue;
+                    duration = last[0] > duration ? last[0] : duration;
+                }
+            }
+
+            var keyframes = (int)(duration * FrameRate) + 1;
+            var frames = new PoseData[keyframes][];
+            for (var j = 0; j < keyframes; j++)
+            {
+                var pose = frames[j] = new PoseData[skin.Length];
+                var time = j / FrameRate;
+                for (var k = 0; k < skin.Length; k++)
+                {
+                    var node = doc.Nodes[skin[k]];
+                    var translation = node.Translation;
+                    var rotation = node.Rotation;
+                    var scale = node.Scale;
+                    var ch = channels[k];
+                    if (ch.Translate is { } t) translation = SampleVector(ch.Interpolation, t.Input, t.Output, time, translation);
+                    if (ch.Rotate is { } r) rotation = SampleRotation(ch.Interpolation, r.Input, r.Output, time, rotation);
+                    if (ch.Scale is { } sc) scale = SampleVector(ch.Interpolation, sc.Input, sc.Output, time, scale);
+                    pose[k] = new PoseData { Translation = translation, Rotation = rotation, Scale = scale };
+                }
+                ref var root = ref pose[0];
+                root.Rotation = RlMath.Multiply(world.Rotation, root.Rotation);
+                root.Scale = RlMath.Mul(root.Scale, world.Scale);
+                root.Translation = RlMath.Mul(root.Translation, world.Scale);
+                root.Translation = RlMath.Rotate(root.Translation, world.Rotation);
+                root.Translation = RlMath.Add(root.Translation, world.Translation);
+                BuildPoseFromParents(bones, pose);
+            }
+            var animName = anim.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? Truncate(n.GetString()) : "";
+            result[a] = new AnimationData { Name = animName, BoneCount = skin.Length, Frames = frames };
+        }
+        return result;
+    }
+
+    private static readonly float[] Identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+    private enum Interp { Linear, Step, CubicSpline }
+
+    private struct BoneChannels
+    {
+        public (Accessor Input, Accessor Output)? Translate, Rotate, Scale;
+        public Interp Interpolation;
+    }
+
+    private static Interp Interpolation(JsonElement sampler) =>
+        !sampler.TryGetProperty("interpolation", out var i) ? Interp.Linear : i.GetString() switch
+        {
+            "LINEAR" => Interp.Linear,
+            "STEP" => Interp.Step,
+            "CUBICSPLINE" => Interp.CubicSpline,
+            _ => Interp.Linear, // cgltf keeps its default for an unknown name
+        };
+
+    /// <summary>
+    /// <c>GetPoseAtTimeGLTF</c>'s key search: the first interval holding <paramref name="time"/>, else key 0 with the
+    /// last interval's times (so past the end, the clamped factor lands on key 1). False when the times can't be read.
+    /// </summary>
+    private static bool FindKey(Accessor input, float time, ref Interp interpolation, out int keyframe, out float t, out float duration)
+    {
+        keyframe = 0;
+        t = duration = 0;
+        float tstart = 0, tend = 0;
+        Span<float> v = stackalloc float[1];
+        for (var i = 0; i < input.Count - 1; i++)
+        {
+            if (!input.ReadFloat(i, v)) return false;
+            tstart = v[0];
+            if (!input.ReadFloat(i + 1, v)) return false;
+            tend = v[0];
+            if (tstart <= time && time < tend)
+            {
+                keyframe = i;
+                break;
+            }
+        }
+        if (RlMath.FloatEquals(tend, tstart)) interpolation = Interp.Step; // constant: no interpolation
+        duration = MathF.Max(tend - tstart, RlMath.Eps);
+        t = (time - tstart) / duration;
+        t = t < 0.0f ? 0.0f : t;
+        t = t > 1.0f ? 1.0f : t;
+        return true;
+    }
+
+    private static Vector3 SampleVector(Interp interpolation, Accessor input, Accessor output, float time, Vector3 current)
+    {
+        if (!FindKey(input, time, ref interpolation, out var key, out var t, out _)) return current;
+        if (output.Component != Component.F32) return current;
+        if (output.NumComponents != 3) return current; // raylib would write a vec4 past the field
+        Span<float> v = stackalloc float[3];
+        switch (interpolation)
+        {
+            case Interp.Step:
+                output.ReadFloat(key, v);
+                return new Vector3(v[0], v[1], v[2]);
+            case Interp.Linear:
+            {
+                output.ReadFloat(key, v);
+                var v1 = new Vector3(v[0], v[1], v[2]);
+                output.ReadFloat(key + 1, v);
+                return RlMath.Lerp(v1, new Vector3(v[0], v[1], v[2]), t);
+            }
+            default:
+            {
+                output.ReadFloat(3 * key + 1, v);
+                var v1 = new Vector3(v[0], v[1], v[2]);
+                output.ReadFloat(3 * key + 2, v);
+                var tangent1 = new Vector3(v[0], v[1], v[2]);
+                output.ReadFloat(3 * (key + 1) + 1, v);
+                var v2 = new Vector3(v[0], v[1], v[2]);
+                output.ReadFloat(3 * (key + 1), v);
+                var tangent2 = new Vector3(v[0], v[1], v[2]);
+                return RlMath.CubicHermite(v1, tangent1, v2, tangent2, t);
+            }
+        }
+    }
+
+    private static Quaternion SampleRotation(Interp interpolation, Accessor input, Accessor output, float time, Quaternion current)
+    {
+        if (!FindKey(input, time, ref interpolation, out var key, out var t, out var duration)) return current;
+        if (output.Component != Component.F32 || output.NumComponents != 4) return current;
+        Span<float> v = stackalloc float[4];
+        switch (interpolation)
+        {
+            case Interp.Step:
+                output.ReadFloat(key, v);
+                return new Quaternion(v[0], v[1], v[2], v[3]);
+            case Interp.Linear:
+            {
+                output.ReadFloat(key, v);
+                var q1 = new Quaternion(v[0], v[1], v[2], v[3]);
+                output.ReadFloat(key + 1, v);
+                return RlMath.Slerp(q1, new Quaternion(v[0], v[1], v[2], v[3]), t);
+            }
+            default:
+            {
+                output.ReadFloat(3 * key + 1, v);
+                var v1 = new Quaternion(v[0], v[1], v[2], v[3]);
+                output.ReadFloat(3 * key + 2, v);
+                var outTangent1 = new Quaternion(v[0], v[1], v[2], 0.0f);
+                output.ReadFloat(3 * (key + 1) + 1, v);
+                var v2 = new Quaternion(v[0], v[1], v[2], v[3]);
+                output.ReadFloat(3 * (key + 1), v);
+                var inTangent2 = new Quaternion(v[0], v[1], v[2], 0.0f);
+                v1 = RlMath.Normalize(v1);
+                v2 = RlMath.Normalize(v2);
+                if (v1.X * v2.X + v1.Y * v2.Y + v1.Z * v2.Z + v1.W * v2.W < 0.0f) v2 = new Quaternion(-v2.X, -v2.Y, -v2.Z, -v2.W);
+                outTangent1 = RlMath.ScaleQ(outTangent1, duration);
+                inTangent2 = RlMath.ScaleQ(inTangent2, duration);
+                return RlMath.CubicHermiteSpline(v1, outTangent1, v2, inTangent2, t);
+            }
+        }
+    }
+
+    /// <summary><c>BuildPoseFromParentJoints</c>: local poses to model space, skipping bones listed before their parent.</summary>
+    private static void BuildPoseFromParents(BoneData[] bones, PoseData[] transforms)
+    {
+        for (var i = 0; i < bones.Length; i++)
+        {
+            var parent = bones[i].Parent;
+            if (parent < 0 || parent > i) continue;
+            ref var t = ref transforms[i];
+            ref readonly var p = ref transforms[parent];
+            t.Rotation = RlMath.Multiply(p.Rotation, t.Rotation);
+            t.Scale = RlMath.Mul(t.Scale, p.Scale);
+            t.Translation = RlMath.Mul(t.Translation, p.Scale);
+            t.Translation = RlMath.Rotate(t.Translation, p.Rotation);
+            t.Translation = RlMath.Add(t.Translation, p.Translation);
+        }
+    }
+
+    /// <summary><c>LoadBoneInfoGLTF</c>: names (truncated as raylib stores them) and parents among the joints.</summary>
+    private static BoneData[] Bones(Document doc, int[] joints)
+    {
+        var bones = new BoneData[joints.Length];
+        for (var i = 0; i < joints.Length; i++)
+        {
+            var node = doc.Nodes[joints[i]];
+            bones[i] = new BoneData(Truncate(node.Name), node.Parent < 0 ? -1 : Array.IndexOf(joints, node.Parent));
+        }
+        return bones;
+    }
+
+    /// <summary>A name as raylib's 32-byte fields keep it: at most 31 UTF-8 bytes.</summary>
+    private static string Truncate(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return "";
+        var bytes = Encoding.UTF8.GetBytes(name);
+        if (bytes.Length <= NameBytes) return name;
+        return Encoding.UTF8.GetString(bytes, 0, NameBytes);
+    }
+
+    private static int Mode(JsonElement primitive) => primitive.TryGetProperty("mode", out var m) ? m.GetInt32() : 4;
+
+    // ------------------------------------------------------------------ mesh attributes
+
+    private static void LoadAttributes(Document doc, JsonElement primitive, MeshData mesh, float[] world, float[] normalMatrix)
+    {
+        if (!primitive.TryGetProperty("attributes", out var attributes)) return;
+        foreach (var attribute in attributes.EnumerateObject())
+        {
+            var (kind, index) = AttributeKind(attribute.Name);
+            var a = doc.Accessor(attribute.Value.GetInt32());
+            switch (kind)
+            {
+                case "POSITION":
+                    if (mesh.Vertices != null || a.NumComponents != 3) break;
+                    if (a.Component is Component.F32 or Component.U16 or Component.I16)
+                    {
+                        mesh.VertexCount = a.Count;
+                        mesh.Vertices = ReadFloats(a, 3);
+                        for (var k = 0; k < a.Count; k++) Store(mesh.Vertices, 3, k, RlMath.Transform(Load(mesh.Vertices, 3, k), world));
+                    }
+                    break;
+                case "NORMAL":
+                    if (mesh.Normals != null || a.NumComponents != 3) break;
+                    if (a.Component is Component.F32 or Component.I16 or Component.U8 or Component.I8)
+                    {
+                        mesh.Normals = ReadFloats(a, 3);
+                        var normalize = a.Component != Component.F32; // raylib normalizes only the integer formats
+                        for (var k = 0; k < a.Count; k++)
+                        {
+                            var n = RlMath.Transform(Load(mesh.Normals, 3, k), normalMatrix);
+                            Store(mesh.Normals, 3, k, normalize ? RlMath.Normalize(n) : n);
+                        }
+                    }
+                    break;
+                case "TANGENT":
+                    if (mesh.Tangents != null || a.NumComponents != 4 || a.Component != Component.F32) break;
+                    mesh.Tangents = ReadFloats(a, 4);
+                    for (var k = 0; k < a.Count; k++)
+                    {
+                        var t = RlMath.Transform(new Vector3(mesh.Tangents[k * 4], mesh.Tangents[k * 4 + 1], mesh.Tangents[k * 4 + 2]), world);
+                        mesh.Tangents[k * 4] = t.X;
+                        mesh.Tangents[k * 4 + 1] = t.Y;
+                        mesh.Tangents[k * 4 + 2] = t.Z;
+                    }
+                    break;
+                case "TEXCOORD":
+                {
+                    float[]? uv = null;
+                    if (a.NumComponents == 2)
+                    {
+                        if (a.Component == Component.F32) uv = ReadFloats(a, 2);
+                        else if (a.Component == Component.U8)
+                        {
+                            uv = new float[a.Count * 2];
+                            for (var k = 0; k < uv.Length; k++) uv[k] = a.ReadUInt(k / 2, k % 2) / 255.0f;
+                        }
+                        else if (a.Component == Component.U16)
+                        {
+                            uv = new float[a.Count * 2];
+                            for (var k = 0; k < uv.Length; k++) uv[k] = a.ReadUInt(k / 2, k % 2) / 65535.0f;
+                        }
+                    }
+                    if (index == 0) mesh.TexCoords = uv;
+                    else if (index == 1) mesh.TexCoords2 = uv;
+                    break;
+                }
+                case "COLOR":
+                    if (mesh.Colors != null) break;
+                    mesh.Colors = ReadColors(a);
+                    break;
+            }
+        }
+    }
+
+    private static byte[]? ReadColors(Accessor a)
+    {
+        if (a.NumComponents == 3)
+        {
+            if (a.Component is not (Component.U8 or Component.U16 or Component.F32)) return null;
+            var colors = new byte[a.Count * 4];
+            for (var k = 0; k < a.Count; k++)
+            {
+                for (var c = 0; c < 3; c++) colors[k * 4 + c] = ColorByte(a, k, c);
+                colors[k * 4 + 3] = 255;
+            }
+            return colors;
+        }
+        if (a.NumComponents == 4)
+        {
+            if (a.Component is not (Component.U8 or Component.U16 or Component.F32)) return null;
+            var colors = new byte[a.Count * 4];
+            for (var k = 0; k < a.Count; k++)
+                for (var c = 0; c < 4; c++) colors[k * 4 + c] = ColorByte(a, k, c);
+            return colors;
+        }
+        return null;
+    }
+
+    private static byte ColorByte(Accessor a, int k, int c) => a.Component switch
+    {
+        Component.U8 => (byte)a.ReadUInt(k, c),
+        Component.U16 => (byte)(int)((float)a.ReadUInt(k, c) / 65535.0f * 255.0f),
+        _ => (byte)(int)(a.ReadRawFloat(k, c) * 255.0f),
+    };
+
+    private static bool LoadSkinning(Document doc, JsonElement primitive, MeshData mesh)
+    {
+        var hasJoints = false;
+        if (!primitive.TryGetProperty("attributes", out var attributes)) return false;
+        foreach (var attribute in attributes.EnumerateObject())
+        {
+            var (kind, _) = AttributeKind(attribute.Name);
+            if (kind == "JOINTS")
+            {
+                hasJoints = true;
+                var a = doc.Accessor(attribute.Value.GetInt32());
+                if (a.NumComponents != 4 || a.Component is not (Component.U8 or Component.U16)) continue;
+                mesh.BoneIndices = new byte[mesh.VertexCount * 4];
+                var n = Math.Min(a.Count * 4, mesh.BoneIndices.Length);
+                for (var b = 0; b < n; b++) mesh.BoneIndices[b] = (byte)a.ReadUInt(b / 4, b % 4); // u16 truncated, as raylib
+            }
+            else if (kind == "WEIGHTS")
+            {
+                var a = doc.Accessor(attribute.Value.GetInt32());
+                if (a.NumComponents != 4) continue;
+                var scale = a.Component switch { Component.U8 => 255.0f, Component.U16 => 65535.0f, Component.F32 => 0f, _ => -1f };
+                if (scale < 0) continue;
+                mesh.BoneWeights = new float[mesh.VertexCount * 4];
+                var n = Math.Min(a.Count * 4, mesh.BoneWeights.Length);
+                for (var b = 0; b < n; b++)
+                    mesh.BoneWeights[b] = scale == 0 ? a.ReadRawFloat(b / 4, b % 4) : a.ReadUInt(b / 4, b % 4) / scale;
+            }
+        }
+        return hasJoints;
+    }
+
+    /// <summary>cgltf's attribute names: POSITION, NORMAL, TANGENT, TEXCOORD_n, COLOR_n, JOINTS_n, WEIGHTS_n.</summary>
+    private static (string? Kind, int Index) AttributeKind(string name)
+    {
+        if (name.StartsWith('_')) return (null, 0);
+        var us = name.IndexOf('_', StringComparison.Ordinal);
+        var kind = us < 0 ? name : name[..us];
+        if (kind is not ("POSITION" or "NORMAL" or "TANGENT" or "TEXCOORD" or "COLOR" or "JOINTS" or "WEIGHTS")) return (null, 0);
+        var index = 0;
+        if (us >= 0)
+        {
+            var digits = name.AsSpan(us + 1);
+            var end = 0;
+            while (end < digits.Length && char.IsAsciiDigit(digits[end])) end++;
+            if (end > 0) index = int.Parse(digits[..end], System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return (kind, index);
+    }
+
+    /// <summary>An attribute's components as floats, raw (no normalization), as raylib's <c>LOAD_ATTRIBUTE</c> casts them.</summary>
+    private static float[] ReadFloats(Accessor a, int components)
+    {
+        var result = new float[a.Count * components];
+        for (var k = 0; k < a.Count; k++)
+            for (var c = 0; c < components; c++) result[k * components + c] = a.ReadRawFloat(k, c);
+        return result;
+    }
+
+    private static Vector3 Load(float[] v, int stride, int k) => new(v[k * stride], v[k * stride + 1], v[k * stride + 2]);
+
+    private static void Store(float[] v, int stride, int k, Vector3 value)
+    {
+        v[k * stride] = value.X;
+        v[k * stride + 1] = value.Y;
+        v[k * stride + 2] = value.Z;
+    }
+
+    // ------------------------------------------------------------------ materials
+
+    private const int MapAlbedo = 0, MapMetalness = 1, MapNormal = 2, MapRoughness = 3, MapOcclusion = 4, MapEmission = 5;
+
+    /// <summary><c>LoadMaterialDefault</c>: the white texture and colour on the albedo map, white on the metalness map.</summary>
+    internal static void DefaultMaterial(ref MaterialData material, CpuModel cpu, int index)
+    {
+        material.Maps[MapAlbedo].Color = new Color(255, 255, 255, 255);
+        material.Maps[MapMetalness].Color = new Color(255, 255, 255, 255);
+        cpu.Textures.Add((index, MapAlbedo, null));
+    }
+
+    private static void LoadMaterial(Document doc, int i, CpuModel cpu, ImageDecoder decode)
+    {
+        var j = i + 1;
+        ref var maps = ref cpu.Model.Materials[j].Maps;
+        var json = doc.Array("materials")[i];
+        if (!json.TryGetProperty("pbrMetallicRoughness", out var pbr)) return; // raylib reads no maps without it
+
+        if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo) cpu.SetTexture(j, MapAlbedo, albedo);
+        var baseColor = Document.Floats(pbr, "baseColorFactor", 4, 1.0f);
+        maps[MapAlbedo].Color = new Color(ToByte(baseColor[0] * 255), ToByte(baseColor[1] * 255), ToByte(baseColor[2] * 255), ToByte(baseColor[3] * 255));
+
+        if (pbr.TryGetProperty("metallicRoughnessTexture", out var mrTexture) && Document.HasTexture(mrTexture))
+        {
+            if (doc.TextureImage(pbr, "metallicRoughnessTexture", decode) is { Format: TextureFormat.Rgba8 } mr)
+            {
+                // Roughness from green, metalness from blue, as grey textures (sampled as (v, v, v, 1)).
+                var roughness = new byte[mr.Width * mr.Height * 4];
+                var metallic = new byte[mr.Width * mr.Height * 4];
+                for (var p = 0; p < mr.Width * mr.Height; p++)
+                {
+                    roughness[p * 4] = roughness[p * 4 + 1] = roughness[p * 4 + 2] = mr.Pixels[p * 4 + 1];
+                    metallic[p * 4] = metallic[p * 4 + 1] = metallic[p * 4 + 2] = mr.Pixels[p * 4 + 2];
+                    roughness[p * 4 + 3] = metallic[p * 4 + 3] = 255;
+                }
+                cpu.SetTexture(j, MapRoughness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, roughness));
+                cpu.SetTexture(j, MapMetalness, new ImageData(mr.Width, mr.Height, TextureFormat.Rgba8, metallic));
+            }
+            maps[MapRoughness].Value = Document.Float(pbr, "roughnessFactor", 1.0f);
+            maps[MapMetalness].Value = Document.Float(pbr, "metallicFactor", 1.0f);
+        }
+        if (doc.TextureImage(json, "normalTexture", decode) is { } normal) cpu.SetTexture(j, MapNormal, normal);
+        if (doc.TextureImage(json, "occlusionTexture", decode) is { } occlusion) cpu.SetTexture(j, MapOcclusion, occlusion);
+        if (json.TryGetProperty("emissiveTexture", out var emissiveTexture) && Document.HasTexture(emissiveTexture))
+        {
+            if (doc.TextureImage(json, "emissiveTexture", decode) is { } emissive) cpu.SetTexture(j, MapEmission, emissive);
+            var factor = Document.Floats(json, "emissiveFactor", 3, 0.0f);
+            maps[MapEmission].Color = new Color(ToByte(factor[0] * 255), ToByte(factor[1] * 255), ToByte(factor[2] * 255), 255);
+        }
+    }
+
+    /// <summary>C's float to <c>unsigned char</c> conversion as x64 compilers emit it (truncate to int, keep the low byte).</summary>
+    internal static byte ToByte(float v) => unchecked((byte)(int)v);
+
+    // ------------------------------------------------------------------ the document
+
+    private enum Component { None, I8 = 5120, U8 = 5121, I16 = 5122, U16 = 5123, U32 = 5125, F32 = 5126 }
+
+    /// <summary>An accessor's raw view (cgltf's): element <c>k</c> at <c>offset + k·stride</c> in its buffer view.</summary>
+    private sealed class Accessor
+    {
+        public int Count;
+        public Component Component;
+        public int NumComponents;
+        public bool Normalized;
+        public ArraySegment<byte> Data;
+        public bool HasData;
+        public int Offset;
+        public int Stride;
+
+        private int ComponentSize => Component switch { Component.I8 or Component.U8 => 1, Component.I16 or Component.U16 => 2, _ => 4 };
+
+        private int At(int k, int c)
+        {
+            var at = Offset + k * Stride + c * ComponentSize;
+            return k >= 0 && k < Count && at >= 0 && at + ComponentSize <= Data.Count ? at : -1;
+        }
+
+        /// <summary>A component as an unsigned integer (0 when out of range or without data).</summary>
+        public uint ReadUInt(int k, int c)
+        {
+            var at = At(k, c);
+            if (at < 0 || !HasData) return 0;
+            var s = Data.AsSpan(at);
+            return Component switch
+            {
+                Component.U8 => s[0],
+                Component.I8 => (uint)(sbyte)s[0],
+                Component.U16 => BinaryPrimitives.ReadUInt16LittleEndian(s),
+                Component.I16 => (uint)BinaryPrimitives.ReadInt16LittleEndian(s),
+                _ => BinaryPrimitives.ReadUInt32LittleEndian(s),
+            };
+        }
+
+        /// <summary>A component cast to float without normalization (<c>(float)value</c>).</summary>
+        public float ReadRawFloat(int k, int c)
+        {
+            var at = At(k, c);
+            if (at < 0 || !HasData) return 0;
+            var s = Data.AsSpan(at);
+            return Component switch
+            {
+                Component.F32 => BinaryPrimitives.ReadSingleLittleEndian(s),
+                Component.U8 => s[0],
+                Component.I8 => (sbyte)s[0],
+                Component.U16 => BinaryPrimitives.ReadUInt16LittleEndian(s),
+                Component.I16 => BinaryPrimitives.ReadInt16LittleEndian(s),
+                _ => BinaryPrimitives.ReadUInt32LittleEndian(s),
+            };
+        }
+
+        /// <summary><c>cgltf_accessor_read_float</c>: an element's components, normalized integers converted.</summary>
+        public bool ReadFloat(int k, Span<float> result)
+        {
+            if (result.Length < NumComponents) return false;
+            if (!HasData)
+            {
+                result.Clear();
+                return true;
+            }
+            if (k < 0 || k >= Count) return false;
+            for (var c = 0; c < NumComponents; c++)
+            {
+                if (At(k, c) < 0) return false;
+                result[c] = !Normalized || Component == Component.F32 ? ReadRawFloat(k, c) : Component switch
+                {
+                    Component.I16 => (short)ReadUInt(k, c) / 32767f,
+                    Component.U16 => ReadUInt(k, c) / 65535f,
+                    Component.I8 => (sbyte)ReadUInt(k, c) / 127f,
+                    Component.U8 => ReadUInt(k, c) / 255f,
+                    _ => 0,
+                };
+            }
+            return true;
+        }
+    }
+
+    /// <summary>A node: its parent (from the children lists), mesh, and cgltf's local transform fields.</summary>
+    private sealed class Node
+    {
+        public int Index;
+        public string? Name;
+        public int Parent = -1;
+        public int Mesh = -1;
+        public Vector3 Translation;
+        public Quaternion Rotation = Quaternion.Identity;
+        public Vector3 Scale = Vector3.One;
+        public float[]? Matrix;
+    }
+
+    /// <summary>The glTF JSON with SharpGLTF's loaded buffers and images.</summary>
+    private sealed class Document
+    {
+        private readonly JsonElement _root;
+        private readonly ModelRoot _gltf;
+        private readonly Accessor?[] _accessors;
+
+        public Node[] Nodes { get; }
+
+        private Document(JsonElement root, ModelRoot gltf)
+        {
+            _root = root;
+            _gltf = gltf;
+            var nodes = Array("nodes");
+            Nodes = new Node[nodes.Count];
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var json = nodes[i];
+                var node = Nodes[i] = new Node { Index = i };
+                if (json.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String) node.Name = n.GetString();
+                if (json.TryGetProperty("mesh", out var m)) node.Mesh = m.GetInt32();
+                if (json.TryGetProperty("translation", out _))
+                {
+                    var t = Floats(json, "translation", 3, 0);
+                    node.Translation = new Vector3(t[0], t[1], t[2]);
+                }
+                if (json.TryGetProperty("rotation", out _))
+                {
+                    var r = Floats(json, "rotation", 4, 0);
+                    node.Rotation = new Quaternion(r[0], r[1], r[2], r[3]);
+                }
+                if (json.TryGetProperty("scale", out _))
+                {
+                    var s = Floats(json, "scale", 3, 1);
+                    node.Scale = new Vector3(s[0], s[1], s[2]);
+                }
+                if (json.TryGetProperty("matrix", out _)) node.Matrix = Floats(json, "matrix", 16, 0);
+            }
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                if (!nodes[i].TryGetProperty("children", out var children)) continue;
+                foreach (var child in children.EnumerateArray())
+                {
+                    var c = child.GetInt32();
+                    if ((uint)c < (uint)Nodes.Length) Nodes[c].Parent = i;
+                }
+            }
+            _accessors = new Accessor?[Array("accessors").Count];
+        }
+
+        /// <summary>Parses the file: the JSON (a GLB's first chunk), then SharpGLTF for buffers and images.</summary>
+        public static Document Open(byte[] file, string name, SideFiles side)
+        {
+            ReadOnlyMemory<byte> json = file;
+            if (file.Length >= 20 && BinaryPrimitives.ReadUInt32LittleEndian(file) == 0x46546C67) // "glTF"
+            {
+                var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(file.AsSpan(12));
+                if (length < 0 || 20 + length > file.Length) throw new InvalidDataException($"'{name}' is not a valid GLB file.");
+                json = file.AsMemory(20, length);
+            }
+            JsonElement root;
+            try
+            {
+                root = JsonDocument.Parse(json).RootElement;
+            }
+            catch (JsonException e)
+            {
+                throw new InvalidDataException($"'{name}' is not valid glTF: {e.Message}", e);
+            }
+            ModelRoot gltf;
+            try
+            {
+                var context = ReadContext.Create(asset =>
+                {
+                    if (side.Read(asset) is { } bytes) return bytes;
+                    // A missing image only loses its texture (raylib's LoadImage fails); a missing buffer fails the load.
+                    if (IsImage(asset)) return System.Array.Empty<byte>();
+                    throw new FileNotFoundException($"'{name}' needs '{asset}', which is missing.", asset);
+                }).WithSettingsFrom(new ReadSettings { Validation = ValidationMode.Skip, JsonPreprocessor = ContainerOnly });
+                using var stream = new MemoryStream(file, writable: false);
+                gltf = context.ReadSchema2(stream);
+            }
+            catch (Exception e) when (e is not InvalidDataException and not OutOfMemoryException)
+            {
+                var missing = side.Missing.Count > 0 ? $" Missing: {string.Join(", ", side.Missing)}." : "";
+                throw new InvalidDataException($"Could not load glTF '{name}': {e.Message}{missing}", e);
+            }
+            return new Document(root, gltf);
+        }
+
+        /// <summary>
+        /// The document as SharpGLTF sees it: only the container (asset, buffers, buffer views, images). Everything else is
+        /// read here from the JSON, so SharpGLTF's schema and link checks, stricter than cgltf's (empty arrays, undeclared or
+        /// unsupported extensions), can't reject a file raylib loads.
+        /// </summary>
+        private static string ContainerOnly(string json)
+        {
+            var root = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject;
+            if (root == null) return json;
+            var kept = new System.Text.Json.Nodes.JsonObject();
+            foreach (var key in (ReadOnlySpan<string>)["asset", "buffers", "bufferViews", "images"])
+                if (root[key] is { } node) kept[key] = node.DeepClone();
+            if (kept["images"] is System.Text.Json.Nodes.JsonArray images)
+                foreach (var image in images)
+                    if (image is System.Text.Json.Nodes.JsonObject o) o.Remove("extensions");
+            return kept.ToJsonString();
+        }
+
+        private static bool IsImage(string asset) =>
+            Path.GetExtension(asset).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi" or ".hdr" or ".psd" or ".webp" or ".ktx2" or ".dds";
+
+        public List<JsonElement> Array(string name) =>
+            _root.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array ? [.. a.EnumerateArray()] : [];
+
+        public IEnumerable<JsonElement> Primitives(int mesh)
+        {
+            var meshes = Array("meshes");
+            if ((uint)mesh >= (uint)meshes.Count || !meshes[mesh].TryGetProperty("primitives", out var primitives)) return [];
+            return primitives.EnumerateArray();
+        }
+
+        /// <summary>The joints of the first skin, or null without skins.</summary>
+        public int[]? FirstSkinJoints()
+        {
+            var skins = Array("skins");
+            if (skins.Count == 0) return null;
+            return skins[0].TryGetProperty("joints", out var j) ? [.. j.EnumerateArray().Select(e => e.GetInt32())] : [];
+        }
+
+        public Accessor Accessor(int index)
+        {
+            if ((uint)index >= (uint)_accessors.Length) throw new InvalidDataException($"Accessor {index} doesn't exist.");
+            if (_accessors[index] is { } known) return known;
+            var json = Array("accessors")[index];
+            var a = new Accessor
+            {
+                Count = json.TryGetProperty("count", out var c) ? c.GetInt32() : 0,
+                Component = json.TryGetProperty("componentType", out var ct) ? (Component)ct.GetInt32() : Component.None,
+                NumComponents = json.TryGetProperty("type", out var t) ? t.GetString() switch
+                {
+                    "SCALAR" => 1,
+                    "VEC2" => 2,
+                    "VEC3" => 3,
+                    "VEC4" => 4,
+                    "MAT2" => 4,
+                    "MAT3" => 9,
+                    "MAT4" => 16,
+                    _ => 0,
+                } : 0,
+                Normalized = json.TryGetProperty("normalized", out var n) && n.ValueKind == JsonValueKind.True,
+                Offset = json.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0,
+            };
+            var elementSize = a.NumComponents * a.Component switch { Component.I8 or Component.U8 => 1, Component.I16 or Component.U16 => 2, _ => 4 };
+            a.Stride = elementSize;
+            if (json.TryGetProperty("bufferView", out var bv) && bv.GetInt32() is var view && (uint)view < (uint)_gltf.LogicalBufferViews.Count)
+            {
+                a.Data = _gltf.LogicalBufferViews[view].Content;
+                a.HasData = a.Data.Array != null;
+                var stride = Array("bufferViews")[view].TryGetProperty("byteStride", out var s) ? s.GetInt32() : 0;
+                if (stride != 0) a.Stride = stride;
+            }
+            return _accessors[index] = a;
+        }
+
+        /// <summary>cgltf's local transform: the matrix, or translation, rotation and scale.</summary>
+        private float[] LocalMatrix(int index)
+        {
+            var node = Nodes[index];
+            if (node.Matrix != null) return (float[])node.Matrix.Clone();
+            float tx = node.Translation.X, ty = node.Translation.Y, tz = node.Translation.Z;
+            float qx = node.Rotation.X, qy = node.Rotation.Y, qz = node.Rotation.Z, qw = node.Rotation.W;
+            float sx = node.Scale.X, sy = node.Scale.Y, sz = node.Scale.Z;
+            return
+            [
+                (1 - 2 * qy * qy - 2 * qz * qz) * sx, (2 * qx * qy + 2 * qz * qw) * sx, (2 * qx * qz - 2 * qy * qw) * sx, 0f,
+                (2 * qx * qy - 2 * qz * qw) * sy, (1 - 2 * qx * qx - 2 * qz * qz) * sy, (2 * qy * qz + 2 * qx * qw) * sy, 0f,
+                (2 * qx * qz + 2 * qy * qw) * sz, (2 * qy * qz - 2 * qx * qw) * sz, (1 - 2 * qx * qx - 2 * qy * qy) * sz, 0f,
+                tx, ty, tz, 1f,
+            ];
+        }
+
+        /// <summary><c>cgltf_node_transform_world</c>.</summary>
+        public float[] WorldMatrix(int index)
+        {
+            var lm = LocalMatrix(index);
+            var visited = 0;
+            for (var parent = Nodes[index].Parent; parent >= 0 && visited++ < Nodes.Length; parent = Nodes[parent].Parent)
+            {
+                var pm = LocalMatrix(parent);
+                for (var i = 0; i < 4; i++)
+                {
+                    float l0 = lm[i * 4], l1 = lm[i * 4 + 1], l2 = lm[i * 4 + 2];
+                    var r0 = l0 * pm[0] + l1 * pm[4] + l2 * pm[8];
+                    var r1 = l0 * pm[1] + l1 * pm[5] + l2 * pm[9];
+                    var r2 = l0 * pm[2] + l1 * pm[6] + l2 * pm[10];
+                    lm[i * 4] = r0;
+                    lm[i * 4 + 1] = r1;
+                    lm[i * 4 + 2] = r2;
+                }
+                lm[12] += pm[12];
+                lm[13] += pm[13];
+                lm[14] += pm[14];
+            }
+            return lm;
+        }
+
+        public static bool HasTexture(JsonElement textureInfo) => textureInfo.TryGetProperty("index", out _);
+
+        /// <summary>
+        /// The decoded image of <paramref name="owner"/>.<paramref name="property"/> (a texture info), as raylib's
+        /// <c>LoadImageFromCgltfImage</c> decodes it: data URIs as PNG, files by their extension, buffer views by MIME type.
+        /// </summary>
+        public ImageData? TextureImage(JsonElement owner, string property, ImageDecoder decode)
+        {
+            if (!owner.TryGetProperty(property, out var info) || !info.TryGetProperty("index", out var ti)) return null;
+            var textures = Array("textures");
+            var texture = ti.GetInt32();
+            if ((uint)texture >= (uint)textures.Count || !textures[texture].TryGetProperty("source", out var src)) return null;
+            var source = src.GetInt32();
+            var images = Array("images");
+            if ((uint)source >= (uint)images.Count || (uint)source >= (uint)_gltf.LogicalImages.Count) return null;
+            var json = images[source];
+            string? extension;
+            if (json.TryGetProperty("uri", out var uri) && uri.GetString() is { } u)
+            {
+                if (u.Length > 5 && u.StartsWith("data:", StringComparison.Ordinal)) extension = u.Contains(',', StringComparison.Ordinal) ? ".png" : null;
+                else
+                {
+                    var dot = u.LastIndexOf('.');
+                    extension = dot >= 0 ? u[dot..] : null;
+                }
+            }
+            else
+            {
+                var mime = json.TryGetProperty("mimeType", out var mt) ? mt.GetString() : null;
+                extension = mime is "image/png" or "image\\/png" ? ".png" : mime is "image/jpeg" or "image\\/jpeg" ? ".jpg" : null;
+                if (!json.TryGetProperty("bufferView", out _)) extension = null;
+            }
+            if (extension == null) return null;
+            var content = _gltf.LogicalImages[source].Content;
+            if (content.IsEmpty) return null;
+            return decode(content.Content.Span, extension);
+        }
+
+        /// <summary>A float array property parsed as cgltf does (<c>atof</c> to double, then to float).</summary>
+        public static float[] Floats(JsonElement owner, string property, int count, float fill)
+        {
+            var result = new float[count];
+            System.Array.Fill(result, fill);
+            if (!owner.TryGetProperty(property, out var array) || array.ValueKind != JsonValueKind.Array) return result;
+            var i = 0;
+            foreach (var e in array.EnumerateArray())
+            {
+                if (i >= count) break;
+                result[i++] = e.ValueKind == JsonValueKind.Number ? (float)e.GetDouble() : 0;
+            }
+            return result;
+        }
+
+        public static float Float(JsonElement owner, string property, float fallback) =>
+            owner.TryGetProperty(property, out var v) && v.ValueKind == JsonValueKind.Number ? (float)v.GetDouble() : fallback;
+    }
+}

@@ -19,6 +19,8 @@
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <!-- M20 I1: raylib's imports (written by Yeti.Backend.Raylib.Tests with a window), compared here without a GPU. -->
+    <Compile Include="../Shared/ImportSnapshot.cs" Link="Shared/ImportSnapshot.cs" />
     <!-- The engine program catalogue the seed tool compiles. -->
     <Compile Include="../../tools/sdl3-shader-seed/EnginePrograms.cs" Link="Shared/EnginePrograms.cs" />
   </ItemGroup>

@@ -30,7 +30,7 @@ internal sealed class RaylibWindowSurface : IWindowSurface
         Rl.SetTraceLogLevel(TraceLogLevel.Warning);
 
         Rl.InitWindow(options.Width, options.Height, options.Title);
-        RaylibImporters.CaptureDefaultFont(); // before the GPU device exists: reading its atlas back is a GL call
+        RaylibImporters.CaptureDefaultFont(options.MsaaSamples > 0); // the shapes rectangle follows raylib's MSAA hint
         if (options.MsaaSamples is > 0 and not 4)
             log.LogWarning("WindowConfig.MsaaSamples is {Samples}, but the raylib backend only supports 4x MSAA; using 4.", options.MsaaSamples);
         if (!options.ExitOnEscape) Rl.SetExitKey(KeyboardKey.Null);

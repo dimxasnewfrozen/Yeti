@@ -18,5 +18,6 @@
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Editor.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+    <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
   </ItemGroup>
 </Project>
