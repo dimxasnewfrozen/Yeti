@@ -8,10 +8,14 @@
   <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- The engine's shaders, for the shader toolchain tests (S1). -->
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <!-- The engine program catalogue the seed tool compiles. -->
+    <Compile Include="../../tools/sdl3-shader-seed/EnginePrograms.cs" Link="Shared/EnginePrograms.cs" />
   </ItemGroup>
 </Project>

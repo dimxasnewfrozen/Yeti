@@ -1,0 +1,186 @@
+using System.Runtime.InteropServices;
+using Vortice.SPIRV;
+using Vortice.SpirvCross;
+using static Vortice.SpirvCross.SpirvCrossApi;
+
+namespace Yeti.Backend.Sdl3;
+
+/// <summary>A sampler a stage declares: its SPIR-V name and where its set and binding literals are in the words.</summary>
+/// <param name="Name">The name in the SPIR-V (a split array element is <c>name_k</c>).</param>
+/// <param name="SetWord">The word index of its <c>DescriptorSet</c> literal.</param>
+/// <param name="BindingWord">The word index of its <c>Binding</c> literal.</param>
+internal readonly record struct SpirvSampler(string Name, int SetWord, int BindingWord);
+
+/// <summary>A stage input or output and its location.</summary>
+internal readonly record struct SpirvVariable(string Name, int Location);
+
+/// <summary>
+/// What SPIRV-Cross reports about the resources one stage's SPIR-V statically uses (docs/design/sdl3-backend.md 2.6, 2.7): the default uniform block
+/// (members with offsets and strides, declared size, the active byte range, where its set and binding literals are),
+/// the samplers, and the stage inputs and outputs with their locations.
+/// </summary>
+internal sealed class SpirvStageInfo
+{
+    /// <summary>The block's members (types Yeti can write; others still count in <see cref="BlockSize"/>).</summary>
+    public List<UniformMember> Members { get; } = [];
+
+    /// <summary>The block's declared size in bytes; 0 without a block.</summary>
+    public int BlockSize { get; set; }
+
+    /// <summary>The end of the last byte range the stage reads in the block; 0 if none.</summary>
+    public int ActiveBytes { get; set; }
+
+    /// <summary>The word index of the block's DescriptorSet literal; -1 without a block.</summary>
+    public int BlockSetWord { get; set; } = -1;
+
+    /// <summary>The word index of the block's Binding literal; -1 without a block.</summary>
+    public int BlockBindingWord { get; set; } = -1;
+
+    /// <summary>The number of uniform blocks found (the toolchain expects at most one).</summary>
+    public int BlockCount { get; set; }
+
+    /// <summary>Block members of types Yeti can't write (structs, <c>mat2</c>, ...): left out of the reflection, as GL leaves them unsettable.</summary>
+    public List<string> Unsupported { get; } = [];
+
+    /// <summary>Resources SDL3 programs can't use (separate images and samplers, storage images and buffers), by name.</summary>
+    public List<string> UnsupportedResources { get; } = [];
+
+    /// <summary>The samplers, in SPIR-V order.</summary>
+    public List<SpirvSampler> Samplers { get; } = [];
+
+    /// <summary>The stage inputs.</summary>
+    public List<SpirvVariable> Inputs { get; } = [];
+
+    /// <summary>The stage outputs.</summary>
+    public List<SpirvVariable> Outputs { get; } = [];
+}
+
+/// <summary>SPIR-V reflection through SPIRV-Cross's C API (Vortice.SpirvCross), reflection only (no cross-compiling).</summary>
+internal static unsafe class SpirvReflector
+{
+    /// <summary>Reflects one stage's SPIR-V words.</summary>
+    /// <exception cref="InvalidDataException">SPIRV-Cross can't parse the words.</exception>
+    public static SpirvStageInfo Reflect(uint[] words)
+    {
+        var info = new SpirvStageInfo();
+        spvc_context context;
+        Check(spvc_context_create(&context), "create a context");
+        try
+        {
+            spvc_parsed_ir ir;
+            fixed (uint* p = words)
+                Check(spvc_context_parse_spirv(context, p, (nuint)words.Length, &ir), "parse the SPIR-V", context);
+            spvc_compiler compiler;
+            Check(spvc_context_create_compiler(context, Vortice.SpirvCross.Backend.None, ir, CaptureMode.TakeOwnership, &compiler), "create a reflection compiler", context);
+            // Only what the entry point statically uses, as GL reports active uniforms and inputs: a declared but
+            // unused sampler takes no slot, and Vulkan ignores resources a stage doesn't use.
+            spvc_set active;
+            Check(spvc_compiler_get_active_interface_variables(compiler, &active), "find the active variables", context);
+            spvc_resources resources;
+            Check(spvc_compiler_create_shader_resources_for_active_variables(compiler, &resources, active), "list the resources", context);
+
+            var blocks = spvc_resources_get_resource_list_for_type(resources, ResourceType.UniformBuffer);
+            info.BlockCount = blocks.Length;
+            if (blocks.Length > 0) ReflectBlock(compiler, blocks[0], info);
+
+            foreach (var s in spvc_resources_get_resource_list_for_type(resources, ResourceType.SampledImage))
+                info.Samplers.Add(new SpirvSampler(s.GetName(), Offset(compiler, s.id, SpvDecoration.DescriptorSet), Offset(compiler, s.id, SpvDecoration.Binding)));
+            foreach (var v in spvc_resources_get_resource_list_for_type(resources, ResourceType.StageInput))
+                info.Inputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
+            foreach (var v in spvc_resources_get_resource_list_for_type(resources, ResourceType.StageOutput))
+                info.Outputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
+            // Loose uniforms of opaque types SDL can't bind (separate images and samplers, storage) are rejected by the
+            // compiler from these counts.
+            info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateImage));
+            info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateSamplers));
+            info.UnsupportedResources.AddRange(Names(resources, ResourceType.StorageImage));
+            info.UnsupportedResources.AddRange(Names(resources, ResourceType.StorageBuffer));
+        }
+        finally
+        {
+            spvc_context_destroy(context);
+        }
+        return info;
+    }
+
+    private static List<string> Names(spvc_resources resources, ResourceType type)
+    {
+        var names = new List<string>();
+        foreach (var r in spvc_resources_get_resource_list_for_type(resources, type)) names.Add(r.GetName() + " (" + type + ")");
+        return names;
+    }
+
+    private static void ReflectBlock(spvc_compiler compiler, in spvc_reflected_resource block, SpirvStageInfo info)
+    {
+        info.BlockSetWord = Offset(compiler, block.id, SpvDecoration.DescriptorSet);
+        info.BlockBindingWord = Offset(compiler, block.id, SpvDecoration.Binding);
+        var type = spvc_compiler_get_type_handle(compiler, block.base_type_id);
+        nuint size;
+        if (spvc_compiler_get_declared_struct_size(compiler, type, &size) == Result.Success) info.BlockSize = (int)size;
+
+        var count = spvc_type_get_num_member_types(type);
+        for (uint i = 0; i < count; i++)
+        {
+            var name = Marshal.PtrToStringUTF8((nint)spvc_compiler_get_member_name(compiler, block.base_type_id, i)) ?? "";
+            var memberType = spvc_compiler_get_type_handle(compiler, spvc_type_get_member_type(type, i));
+            uint offset = 0, stride = 0;
+            spvc_compiler_type_struct_member_offset(compiler, type, i, &offset);
+            var dims = spvc_type_get_num_array_dimensions(memberType);
+            var length = 1;
+            if (dims == 1)
+            {
+                length = (int)spvc_type_get_array_dimension(memberType, 0);
+                spvc_compiler_type_struct_member_array_stride(compiler, type, i, &stride);
+            }
+            var yeti = TypeOf(memberType);
+            if (yeti == null || dims > 1 || length < 1)
+            {
+                info.Unsupported.Add(name);
+                continue;
+            }
+            info.Members.Add(new UniformMember(name, yeti.Value, length, (int)offset, length > 1 ? (int)stride : UniformLayout.SizeOf(yeti.Value)));
+        }
+
+        var active = 0;
+        foreach (var range in spvc_compiler_get_active_buffer_ranges(compiler, block.id))
+            active = Math.Max(active, (int)(range.offset + range.range));
+        info.ActiveBytes = active;
+    }
+
+    /// <summary>The Yeti uniform type of a SPIR-V type (ignoring array dimensions), or null.</summary>
+    private static UniformType? TypeOf(spvc_type type)
+    {
+        var columns = spvc_type_get_columns(type);
+        var vector = spvc_type_get_vector_size(type);
+        switch (spvc_type_get_basetype(type))
+        {
+            case Basetype.Fp32 when columns == 1:
+                return vector switch { 1 => UniformType.Float, 2 => UniformType.Vec2, 3 => UniformType.Vec3, 4 => UniformType.Vec4, _ => null };
+            case Basetype.Fp32 when columns == 3 && vector == 3:
+                return UniformType.Mat3;
+            case Basetype.Fp32 when columns == 4 && vector == 4:
+                return UniformType.Mat4;
+            // bool in a block is a 32-bit integer; Yeti writes ints and bools the same way.
+            case Basetype.Int32 or Basetype.Uint32 or Basetype.Boolean when columns == 1:
+                return vector switch { 1 => UniformType.Int, 2 => UniformType.IVec2, 3 => UniformType.IVec3, 4 => UniformType.IVec4, _ => null };
+            default:
+                return null;
+        }
+    }
+
+    private static int Location(spvc_compiler compiler, uint id) =>
+        spvc_compiler_has_decoration(compiler, id, SpvDecoration.Location) ? (int)spvc_compiler_get_decoration(compiler, id, SpvDecoration.Location) : -1;
+
+    private static int Offset(spvc_compiler compiler, uint id, SpvDecoration decoration)
+    {
+        uint word;
+        return spvc_compiler_get_binary_offset_for_decoration(compiler, id, decoration, &word) ? (int)word : -1;
+    }
+
+    private static void Check(Result result, string what, spvc_context context = default)
+    {
+        if (result == Result.Success) return;
+        var detail = context.IsNull ? "" : ": " + spvc_context_get_last_error_string(context);
+        throw new InvalidDataException($"SPIRV-Cross couldn't {what} ({result}){detail}");
+    }
+}

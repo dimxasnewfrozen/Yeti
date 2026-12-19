@@ -1,0 +1,188 @@
+using System.IO.Compression;
+using System.Text;
+
+namespace Yeti.Backend.Sdl3;
+
+/// <summary>
+/// An engine program for the seed: the raw sources, the defines every stage gets (<see cref="Defines"/>, the light
+/// limits for 3D programs) and extra defines put into the vertex source first (<see cref="VertexDefines"/>:
+/// <c>SHADOW_PASS</c>, <c>YETI_SKINNING</c>), exactly as the client composes them before
+/// <see cref="ShaderPreprocessor.Prepare"/>.
+/// </summary>
+internal sealed record Sdl3SeedProgram(string Name, string Vertex, string Fragment, string Defines, string VertexDefines = "");
+
+/// <summary>
+/// The cache seed (docs/design/sdl3-backend.md 3.3): the engine's default programs compiled ahead of time, embedded in
+/// this assembly as <see cref="ResourceName"/> so a first launch doesn't compile them. Built and checked by
+/// <c>tools/sdl3-shader-seed</c> (<c>--verify</c> in CI). A miss only costs a run-time compile.
+/// </summary>
+internal sealed class Sdl3ShaderSeed
+{
+    /// <summary>The embedded resource holding the seed.</summary>
+    public const string ResourceName = "Yeti.Backend.Sdl3.Shaders.engine.shaderseed";
+
+    /// <summary>The seed file's path under the repository root.</summary>
+    public const string RepoPath = "src/Yeti.Backend.Sdl3/Shaders/engine.shaderseed";
+
+    private static ReadOnlySpan<byte> Magic => "YSEED1"u8;
+
+    private static readonly Lazy<Sdl3ShaderSeed?> LazyEmbedded = new(LoadEmbedded);
+
+    private readonly SortedDictionary<string, (string Key, byte[] Value)> _byName;
+    private readonly Dictionary<string, byte[]> _byKey;
+
+    private Sdl3ShaderSeed(string compilerVersion, SortedDictionary<string, (string Key, byte[] Value)> byName)
+    {
+        CompilerVersion = compilerVersion;
+        _byName = byName;
+        _byKey = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var (key, value) in byName.Values) _byKey[key] = value;
+    }
+
+    /// <summary>The seed embedded in this assembly, or null if there is none or it can't be read.</summary>
+    public static Sdl3ShaderSeed? Embedded => LazyEmbedded.Value;
+
+    /// <summary>The <see cref="Sdl3ShaderCompiler.CompilerVersion"/> the seed was built with.</summary>
+    public string CompilerVersion { get; }
+
+    /// <summary>The entries' names, in order.</summary>
+    public IEnumerable<string> Names => _byName.Keys;
+
+    /// <summary>The number of programs.</summary>
+    public int Count => _byName.Count;
+
+    /// <summary>The cache key of the program called <paramref name="name"/>, or null.</summary>
+    public string? KeyOf(string name) => _byName.TryGetValue(name, out var e) ? e.Key : null;
+
+    /// <summary>The program stored under <paramref name="key"/>.</summary>
+    public bool TryGet(string key, out Sdl3CompiledProgram program)
+    {
+        program = null!;
+        if (!_byKey.TryGetValue(key, out var value)) return false;
+        try
+        {
+            program = Sdl3CompiledProgram.Deserialize(value);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The <see cref="ShaderDesc"/> the client creates for <paramref name="program"/> on SDL3:
+    /// <see cref="ShaderPreprocessor.InjectDefines"/> of the vertex defines, then <see cref="ShaderPreprocessor.Prepare"/>
+    /// of both stages with <paramref name="include"/> and <see cref="GpuConventions.Sdl3"/>.
+    /// </summary>
+    public static ShaderDesc Prepare(Sdl3SeedProgram program, Func<string, string?> include)
+    {
+        var vertex = program.VertexDefines.Length > 0 ? ShaderPreprocessor.InjectDefines(program.Vertex, program.VertexDefines) : program.Vertex;
+        return new ShaderDesc(
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, program.Defines, include, GpuConventions.Sdl3),
+            ShaderPreprocessor.Prepare(program.Fragment, ShaderStage.Fragment, program.Defines, include, GpuConventions.Sdl3), program.Name);
+    }
+
+    /// <summary>Compiles <paramref name="programs"/> into a seed. Programs that fail are left out and listed in <paramref name="errors"/>.</summary>
+    public static Sdl3ShaderSeed Build(IEnumerable<Sdl3SeedProgram> programs, Func<string, string?> include, List<string> errors)
+    {
+        var byName = new SortedDictionary<string, (string, byte[])>(StringComparer.Ordinal);
+        foreach (var p in programs)
+        {
+            var desc = Prepare(p, include);
+            var result = Sdl3ShaderCompiler.CompileUncached(desc);
+            if (result.Program == null) errors.Add(result.Log);
+            else if (!byName.TryAdd(p.Name, (Sdl3ShaderCache.Key(desc), result.Program.Serialize()))) errors.Add($"Two seed programs are called '{p.Name}'.");
+        }
+        return new Sdl3ShaderSeed(Sdl3ShaderCompiler.CompilerVersion, byName);
+    }
+
+    /// <summary>
+    /// How <paramref name="actual"/> (just built) differs from <paramref name="expected"/> (checked in): one line per
+    /// program that is missing, extra, or has another key or value; empty when they match.
+    /// </summary>
+    public static List<string> Compare(Sdl3ShaderSeed expected, Sdl3ShaderSeed actual)
+    {
+        var differences = new List<string>();
+        if (expected.CompilerVersion != actual.CompilerVersion)
+            differences.Add($"compiler: the seed was built with '{expected.CompilerVersion}', this build has '{actual.CompilerVersion}'");
+        foreach (var (name, (key, value)) in actual._byName)
+        {
+            if (!expected._byName.TryGetValue(name, out var e)) differences.Add($"{name}: missing from the seed");
+            else if (e.Key != key) differences.Add($"{name}: its source or defines changed (key {e.Key[..12]}… → {key[..12]}…)");
+            else if (!e.Value.AsSpan().SequenceEqual(value)) differences.Add($"{name}: compiles to different output");
+        }
+        foreach (var name in expected._byName.Keys)
+            if (!actual._byName.ContainsKey(name)) differences.Add($"{name}: in the seed but no longer an engine program");
+        return differences;
+    }
+
+    /// <summary>The seed as file bytes (compressed; deterministic for the same contents).</summary>
+    public byte[] ToBytes()
+    {
+        using var raw = new MemoryStream();
+        using (var w = new BinaryWriter(raw, Encoding.UTF8, leaveOpen: true))
+        {
+            w.Write(CompilerVersion);
+            w.Write(_byName.Count);
+            foreach (var (name, (key, value)) in _byName)
+            {
+                w.Write(name);
+                w.Write(key);
+                w.Write(value.Length);
+                w.Write(value);
+            }
+        }
+        using var file = new MemoryStream();
+        file.Write(Magic);
+        using (var z = new ZLibStream(file, CompressionLevel.SmallestSize, leaveOpen: true))
+            raw.WriteTo(z);
+        return file.ToArray();
+    }
+
+    /// <summary>Reads <see cref="ToBytes"/>'s bytes.</summary>
+    /// <exception cref="InvalidDataException">They aren't a seed.</exception>
+    public static Sdl3ShaderSeed FromBytes(byte[] bytes)
+    {
+        if (bytes.Length < Magic.Length || !bytes.AsSpan(0, Magic.Length).SequenceEqual(Magic)) throw new InvalidDataException("Not an SDL3 shader seed.");
+        try
+        {
+            using var z = new ZLibStream(new MemoryStream(bytes, Magic.Length, bytes.Length - Magic.Length, writable: false), CompressionMode.Decompress);
+            using var r = new BinaryReader(z, Encoding.UTF8);
+            var version = r.ReadString();
+            var count = r.ReadInt32();
+            if (count < 0 || count > 100_000) throw new InvalidDataException($"A seed with {count} programs.");
+            var byName = new SortedDictionary<string, (string, byte[])>(StringComparer.Ordinal);
+            for (var i = 0; i < count; i++)
+            {
+                var name = r.ReadString();
+                var key = r.ReadString();
+                var length = r.ReadInt32();
+                var value = r.ReadBytes(length);
+                if (length < 0 || value.Length != length) throw new InvalidDataException("A truncated seed.");
+                byName[name] = (key, value);
+            }
+            return new Sdl3ShaderSeed(version, byName);
+        }
+        catch (Exception e) when (e is EndOfStreamException or IOException)
+        {
+            throw new InvalidDataException("A damaged SDL3 shader seed: " + e.Message, e);
+        }
+    }
+
+    private static Sdl3ShaderSeed? LoadEmbedded()
+    {
+        using var stream = typeof(Sdl3ShaderSeed).Assembly.GetManifestResourceStream(ResourceName);
+        if (stream == null) return null;
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        try
+        {
+            return FromBytes(copy.ToArray());
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+}

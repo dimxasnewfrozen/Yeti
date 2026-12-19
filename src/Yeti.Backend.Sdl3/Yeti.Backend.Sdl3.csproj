@@ -29,5 +29,11 @@
   <Import Project="buildTransitive/Yeti.Backend.Sdl3.targets" />
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+    <!-- tools/sdl3-shader-seed builds and verifies the shader seed with the real compiler. -->
+    <InternalsVisibleTo Include="Sdl3ShaderSeed" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The engine's default programs, compiled ahead of time by tools/sdl3-shader-seed (design 3.3). -->
+    <EmbeddedResource Include="Shaders/engine.shaderseed" LogicalName="Yeti.Backend.Sdl3.Shaders.engine.shaderseed" Condition="Exists('Shaders/engine.shaderseed')" />
   </ItemGroup>
 </Project>
