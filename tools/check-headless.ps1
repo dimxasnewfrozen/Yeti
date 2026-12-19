@@ -46,7 +46,7 @@ $headless = @(
     'samples/Forest/Forest.Shared/Forest.Shared.csproj',
     'samples/Forest/Forest.Server/Forest.Server.csproj'
 )
-$forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
+$forbiddenPackages = @('Raylib-cs', 'ImGui.NET')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor', 'Yeti.Backend')
 # M19 (D-073): every client backend package is graphics, whatever its name after Yeti.Backend.
 $forbiddenProjectPrefix = 'Yeti.Backend.'

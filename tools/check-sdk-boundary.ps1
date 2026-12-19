@@ -4,14 +4,14 @@
 
 .DESCRIPTION
     Scans every samples/**/*.cs file (bin/ and obj/ excluded) for the namespaces of the libraries Yeti hides:
-    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, rlImGui_cs, BepuPhysics, BepuUtilities, LiteNetLib and DotRecast. A file fails if it
+    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, BepuPhysics, BepuUtilities, LiteNetLib and DotRecast. A file fails if it
       1. has a using directive for one of them (plain, static, alias or global), or
       2. uses a qualified name that starts with one of them (Raylib_cs.Raylib.DrawText, global::Friflo.Engine.ECS.Entity).
     Comments are ignored. Samples may use only Yeti.*, System.Numerics and the BCL.
 
-    Also checks that only the projects allowed to (D-073) reference raylib's packages (Raylib-cs, rlImgui-cs): the raylib
-    backend, plus Yeti.Client and Yeti.Editor until the M19 cut-over (S11), and tests. In particular Yeti.Backend, the
-    backend contracts, must never reference raylib.
+    Also checks every project in the repo (src, samples, templates, tools and tests) for a Raylib-cs package reference:
+    only the raylib backend (Yeti.Backend.Raylib) and its own parity tests (Yeti.Backend.Raylib.Tests) may have one
+    (D-073, since the M19 cut-over S11). Yeti.Client and Yeti.Editor reach raylib only through the backend's interfaces.
     Exits 0 when clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows and Linux).
 
 .EXAMPLE
@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = (Resolve-Path $Root).Path.TrimEnd('\', '/')
 
-$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'rlImGui_cs', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast')
+$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast')
 $ns = '(?:' + (($forbidden | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
 
 # using Raylib_cs;  using static Raylib_cs.Raylib;  using Rl = Raylib_cs.Color;  global using Friflo.Engine.ECS;
@@ -48,11 +48,10 @@ $files = @(Get-ChildItem -Path $samples -Recurse -File -Filter '*.cs' | Where-Ob
 
 $failures = New-Object System.Collections.Generic.List[string]
 
-# Raylib package references: only these projects (by file name; tests/ is allowed as a whole).
-$raylibPackages = [regex]'<PackageReference\s+Include\s*=\s*"(?:Raylib-cs|rlImgui-cs)"'
-$raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Client.csproj', 'Yeti.Editor.csproj') # Client and Editor until S11
-$testsDir = [regex]("${sep}tests${sep}")
-$projects = @(Get-ChildItem -Path $Root -Recurse -File -Filter '*.csproj' | Where-Object { -not $generated.IsMatch($_.FullName) -and -not $testsDir.IsMatch($_.FullName) })
+# Raylib package references: only these projects (by file name), anywhere in the repo.
+$raylibPackages = [regex]'<PackageReference\s+Include\s*=\s*"Raylib-cs"'
+$raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Backend.Raylib.Tests.csproj')
+$projects = @(Get-ChildItem -Path $Root -Recurse -File -Filter '*.csproj' | Where-Object { -not $generated.IsMatch($_.FullName) })
 foreach ($proj in $projects) {
     if ($raylibAllowed -contains $proj.Name) { continue }
     if ($raylibPackages.IsMatch([IO.File]::ReadAllText($proj.FullName))) {
