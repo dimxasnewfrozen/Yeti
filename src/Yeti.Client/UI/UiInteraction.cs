@@ -128,9 +128,9 @@ internal sealed class UiInteractionSystem(
     private int _linkStart = -1;
     private long _frames;
 
-    private readonly InputAction navigate = ui.Navigate;
-    private readonly InputAction submit = ui.Submit;
-    private readonly InputAction cancel = ui.Cancel;
+    private readonly InputAction _navigate = ui.Navigate;
+    private readonly InputAction _submit = ui.Submit;
+    private readonly InputAction _cancel = ui.Cancel;
 
     private Entity _pressed;
     private Vector2 _lastNav;
@@ -308,7 +308,7 @@ internal sealed class UiInteractionSystem(
     /// </summary>
     private Vector2 Direction()
     {
-        var v = navigate.Vector;
+        var v = _navigate.Vector;
         _gamepadUsed = false;
         if (!capture.BaseGamepad)
         {
@@ -354,12 +354,12 @@ internal sealed class UiInteractionSystem(
             focus.ShowOutline = true;
         }
 
-        if (submit.WasPressed && focus.Focused.IsAlive)
+        if (_submit.WasPressed && focus.Focused.IsAlive)
         {
             focus.ShowOutline = true;
             Activate(focus.Focused, fromPointer: false);
         }
-        if (cancel.WasPressed && !_grids.Cancel()) events.SetCancel();
+        if (_cancel.WasPressed && !_grids.Cancel()) events.SetCancel();
     }
 
     /// <summary>The topmost canvas (in draw order) that has an enabled widget, or -1. Navigation stays inside it.</summary>
@@ -527,11 +527,11 @@ internal sealed class UiInteractionSystem(
         }
         var press = _pendingKey;
         if (Fire(Direction(), dt)) keyboard.Move(_lastNav);
-        press |= submit.WasPressed;
+        press |= _submit.WasPressed;
         if (ui.KeyboardDelete.WasPressed) Type(e, OnScreenKeyKind.Backspace, '\0');
         if (ui.KeyboardShift.WasPressed) keyboard.Shifted = !keyboard.Shifted;
         if (ui.KeyboardDone.WasPressed) Type(e, OnScreenKeyKind.Done, '\0');
-        if (cancel.WasPressed)
+        if (_cancel.WasPressed)
         {
             keyboard.Close();
             focus.IsEditing = false;

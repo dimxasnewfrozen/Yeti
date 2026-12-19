@@ -42,13 +42,13 @@ public sealed partial class PhysicsWorld2D : IDisposable
 {
     private const float MinExtent = 0.001f; // meters; Box2D asserts on degenerate shapes
 
-    private static readonly b2CastResultFcn s_rayFcn = RayCallback;
-    private static readonly b2OverlapResultFcn s_overlapFcn = OverlapCallback;
-    private static readonly b2CustomFilterFcn s_filterFcn = FilterCallback;
+    private static readonly b2CastResultFcn RayFcn = RayCallback;
+    private static readonly b2OverlapResultFcn OverlapFcn = OverlapCallback;
+    private static readonly b2CustomFilterFcn FilterFcn = FilterCallback;
 
     // Box2D.NET keeps its worlds in a process-wide table that b2CreateWorld/b2DestroyWorld change without locking, so
     // apps creating or destroying worlds on different threads at once (parallel servers, tests) would share a slot.
-    private static readonly Lock s_worldTableLock = new();
+    private static readonly Lock WorldTableLock = new();
 
     private readonly World _world;
     private readonly Query<RigidBody2D, Collider2D, Transform2D> _query;
@@ -132,7 +132,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
             def.restitutionCallback = (a, _, b, _) => Combine(restitution, a, b);
         var ground = b2DefaultBodyDef();
         ground.type = B2BodyType.b2_staticBody;
-        lock (s_worldTableLock)
+        lock (WorldTableLock)
         {
             _worldId = b2CreateWorld(def);
             _ground = b2CreateBody(_worldId, ground);
@@ -155,7 +155,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
         set
         {
             _contactFilter = value;
-            b2World_SetCustomFilterCallback(WorldId, value == null ? null! : s_filterFcn, this);
+            b2World_SetCustomFilterCallback(WorldId, value == null ? null! : FilterFcn, this);
         }
     }
 
@@ -257,7 +257,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
         _rayHit = false;
         _rayTriggers = includeTriggers;
         var translation = ToMeters(direction * (distance / len));
-        b2World_CastRay(WorldId, ToMeters(origin), translation, QueryFilter(mask), s_rayFcn, this);
+        b2World_CastRay(WorldId, ToMeters(origin), translation, QueryFilter(mask), RayFcn, this);
         if (!_rayHit || !_entityByShape.TryGetValue(ShapeKey(_rayShape), out var entity))
             return false;
 
@@ -336,7 +336,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        lock (s_worldTableLock) b2DestroyWorld(_worldId);
+        lock (WorldTableLock) b2DestroyWorld(_worldId);
         _worldId = default;
         _recordCount = 0;
         _recordByEntityId.Clear();
@@ -745,7 +745,7 @@ public sealed partial class PhysicsWorld2D : IDisposable
         _overlapTarget = target;
         try
         {
-            b2World_OverlapShape(WorldId, ref proxy, QueryFilter(mask), s_overlapFcn, this);
+            b2World_OverlapShape(WorldId, ref proxy, QueryFilter(mask), OverlapFcn, this);
         }
         finally
         {

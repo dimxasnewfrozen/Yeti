@@ -27,7 +27,7 @@ namespace Yeti.Graphics;
 /// </remarks>
 public sealed partial class Animators : IGraphEventSink
 {
-    private static readonly AnimationParameters s_noParameters;
+    private static readonly AnimationParameters NoParameters;
     private readonly GraphRunner _runner = new();
     private readonly Dictionary<(int Graph, int Animations), GraphPlan> _plans = new();
     private readonly HashSet<string> _warned = [];
@@ -126,7 +126,7 @@ public sealed partial class Animators : IGraphEventSink
     private void AnimateGraph(SkinInstance instance, Entity entity, ref Animator animator, ref AnimationGraphPlayer player, AnimationClipsAsset clips, float dt)
     {
         if (Data == null || !Data.TryGet(player.Graph, out var graph) || graph == null) return; // not loaded yet: keep the pose
-        ref readonly var parameters = ref entity.Has<AnimationParameters>() ? ref entity.Get<AnimationParameters>() : ref s_noParameters;
+        ref readonly var parameters = ref entity.Has<AnimationParameters>() ? ref entity.Get<AnimationParameters>() : ref NoParameters;
         var state = StepGraph(instance, entity, player.Graph.Id, graph, animator.Animations.Id, clips, parameters, animator.Playing ? dt * animator.Speed : 0f);
         PoseGraph(instance, state, parameters);
         instance.LastIndex = -1; // the animator's own path samples afresh if the graph goes away

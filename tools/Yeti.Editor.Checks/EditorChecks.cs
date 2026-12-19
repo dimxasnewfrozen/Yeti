@@ -70,19 +70,19 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
         step <= 0 || MathF.Abs(value / step - MathF.Round(value / step)) < 1e-3f;
 
     // The editor's tools, as the checks used them when they lived inside EditorUi.
-    private EditorState _state => _ui.Context.State;
-    private UndoStack _undo => _ui.History;
-    private EditorCamera _camera => _ui.Camera;
-    private GridSettings _grid => _ui.Grid;
-    private Placement _placement => _ui.PlacementTool;
-    private Gizmo _gizmo => _ui.GizmoTool;
-    private SceneClipboard _clipboard => _ui.Clipboard;
-    private Aligner _aligner => _ui.Aligner;
-    private HierarchyPanel _hierarchy => _ui.Hierarchy;
-    private UiLayoutTool _uiTool => _ui.UiTool;
-    private SceneSettingsPanel _sceneSettings => _ui.SceneSettings;
-    private Picking _picking => _ui.Picking;
-    private EntityLabels _labels => _ui.Labels;
+    private EditorState State => _ui.Context.State;
+    private UndoStack Undo => _ui.History;
+    private EditorCamera Camera => _ui.Camera;
+    private GridSettings Grid => _ui.Grid;
+    private Placement Placement => _ui.PlacementTool;
+    private Gizmo Gizmo => _ui.GizmoTool;
+    private SceneClipboard Clipboard => _ui.Clipboard;
+    private Aligner Aligner => _ui.Aligner;
+    private HierarchyPanel Hierarchy => _ui.Hierarchy;
+    private UiLayoutTool UiTool => _ui.UiTool;
+    private SceneSettingsPanel SceneSettings => _ui.SceneSettings;
+    private Picking Picking => _ui.Picking;
+    private EntityLabels Labels => _ui.Labels;
 
     /// <summary>Runs every frame in the editor's UI frame (before its panels), as the checks did in M6 to M8.</summary>
     public void Update(EditorContext context)
@@ -115,24 +115,24 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
         switch (_testPhase)
         {
             case 0 when now >= 0.5:
-                _log.LogInformation("Playtest before Play: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
+                _log.LogInformation("Playtest before Play: {Count} entities, selected {Pos}", _app.World.Count, Describe(State.Selected));
                 _playCount = _app.World.Count;
-                _playSelected = Pos(_state.Selected);
+                _playSelected = Pos(State.Selected);
                 _playPaused = _app.Time.Paused;
-                _state.Play();
-                Check("Playtest", "playing after Play", _state.IsPlaying);
+                State.Play();
+                Check("Playtest", "playing after Play", State.IsPlaying);
                 _testStart = now;
                 _testPhase = 1;
                 break;
             case 1 when now >= _testStart + seconds:
-                _log.LogInformation("Playtest before Stop: {Count} entities, selected {Pos}", _app.World.Count, Describe(_state.Selected));
-                _state.Stop();
+                _log.LogInformation("Playtest before Stop: {Count} entities, selected {Pos}", _app.World.Count, Describe(State.Selected));
+                State.Stop();
                 _log.LogInformation("Playtest after Stop: {Count} entities, selected {Pos}, paused {Paused}",
-                    _app.World.Count, Describe(_state.Selected), _app.Time.Paused);
-                Check("Playtest", "editing after Stop", !_state.IsPlaying && _state.EditMode);
+                    _app.World.Count, Describe(State.Selected), _app.Time.Paused);
+                Check("Playtest", "editing after Stop", !State.IsPlaying && State.EditMode);
                 Check("Playtest", "entity count restored", _app.World.Count == _playCount, $"{_playCount} before Play, {_app.World.Count} after Stop");
-                Check("Playtest", "selection restored in place", SamePos(Pos(_state.Selected), _playSelected),
-                    $"{_playSelected?.ToString() ?? "none"} before Play, {Describe(_state.Selected)} after Stop");
+                Check("Playtest", "selection restored in place", SamePos(Pos(State.Selected), _playSelected),
+                    $"{_playSelected?.ToString() ?? "none"} before Play, {Describe(State.Selected)} after Stop");
                 Check("Playtest", "paused state restored", _app.Time.Paused == _playPaused);
                 _testPhase = 2;
                 Finish("Playtest");
@@ -148,7 +148,7 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
     {
         if (_testPhase != 0 || _app.Time.RealElapsed < 0.5) return;
         _testPhase = 1;
-        var e = _state.Selected;
+        var e = State.Selected;
         if (!e.IsAlive)
         {
             // Nothing selected (e.g. a game that starts at its menu): use the first top-level entity with a transform.
@@ -166,14 +166,14 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
             Fail("Undotest", $"the selected {Describe(e)} has a transform");
             return;
         }
-        var steps = _undo.Count;
+        var steps = Undo.Count;
         Vector3 delta;
         if (e.TryGet<Transform3D>(out var t3))
         {
             var info = ComponentInfo.For(typeof(Transform3D))!;
             var key = new object();
             for (var i = 1; i <= 5; i++) // a drag: five merged steps of +0.5 on X
-                _undo.Execute(new SetComponentCommand(e, info, t3, t3 with { Position = t3.Position + new Vector3(0.5f * i, 0, 0) }, key));
+                Undo.Execute(new SetComponentCommand(e, info, t3, t3 with { Position = t3.Position + new Vector3(0.5f * i, 0, 0) }, key));
             delta = new Vector3(2.5f, 0, 0);
         }
         else
@@ -182,31 +182,31 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
             var info = ComponentInfo.For(typeof(Transform2D))!;
             var key = new object();
             for (var i = 1; i <= 5; i++)
-                _undo.Execute(new SetComponentCommand(e, info, t2, t2 with { Position = t2.Position + new Vector2(8f * i, 0) }, key));
+                Undo.Execute(new SetComponentCommand(e, info, t2, t2 with { Position = t2.Position + new Vector2(8f * i, 0) }, key));
             delta = new Vector3(40f, 0, 0);
         }
-        _undo.CloseMerge();
+        Undo.CloseMerge();
         var moved = start + delta;
-        _log.LogInformation("Undotest after move: {Pos} ({Steps} undo step(s))", Describe(e), _undo.Count);
+        _log.LogInformation("Undotest after move: {Pos} ({Steps} undo step(s))", Describe(e), Undo.Count);
         Check("Undotest", "the drag moved it", SamePos(Pos(e), moved), $"expected {moved}, got {Describe(e)}");
-        Check("Undotest", "five steps merged into one undo step", _undo.Count == steps + 1, $"{_undo.Count - steps} steps");
-        _undo.Undo();
+        Check("Undotest", "five steps merged into one undo step", Undo.Count == steps + 1, $"{Undo.Count - steps} steps");
+        Undo.Undo();
         _log.LogInformation("Undotest after undo: {Pos}", Describe(e));
         Check("Undotest", "undo restores the start", SamePos(Pos(e), start), Describe(e));
-        _undo.Redo();
+        Undo.Redo();
         _log.LogInformation("Undotest after redo: {Pos}", Describe(e));
         Check("Undotest", "redo moves it again", SamePos(Pos(e), moved), Describe(e));
         var count = _app.World.Count;
-        _undo.Execute(SubtreeCommand.Delete(e));
+        Undo.Execute(SubtreeCommand.Delete(e));
         var afterDelete = _app.World.Count;
         Check("Undotest", "delete removes it", !e.IsAlive && afterDelete < count, $"{count} -> {afterDelete} entities");
-        _undo.Undo();
-        var restored = _undo.Resolve(e);
+        Undo.Undo();
+        var restored = Undo.Resolve(e);
         _log.LogInformation("Undotest delete: {Before} -> {Deleted} -> undo {Restored} entities; restored {Pos}",
             count, afterDelete, _app.World.Count, Describe(restored));
         Check("Undotest", "undo of the delete restores it", restored.IsAlive && _app.World.Count == count && SamePos(Pos(restored), moved),
             $"{_app.World.Count} entities, {Describe(restored)}");
-        _undo.Undo();
+        Undo.Undo();
         _log.LogInformation("Undotest undo of the move on the restored entity: {Pos}", Describe(restored));
         Check("Undotest", "undo of the move applies to the restored entity", SamePos(Pos(restored), start), Describe(restored));
         Finish("Undotest");
@@ -219,25 +219,25 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
     /// </summary>
     private void RunLevelTest()
     {
-        if (_app.Time.RealElapsed < 1.0 || !_camera.Active) return;
-        var is3D = _camera.Is3D;
-        var view = _camera.View;
+        if (_app.Time.RealElapsed < 1.0 || !Camera.Active) return;
+        var is3D = Camera.Is3D;
+        var view = Camera.View;
         switch (_testPhase++)
         {
             case 0:
             {
                 var path = FindPrefab();
                 _log.LogInformation("Leveltest: snap {Snap}, steps 2D {Step2D} / 3D {Step3D}, {Mode} view; placing {Path}",
-                    _grid.Snap, _grid.Step2D, _grid.Step3D, is3D ? "3D" : "2D", path ?? "(none found)");
+                    Grid.Snap, Grid.Step2D, Grid.Step3D, is3D ? "3D" : "2D", path ?? "(none found)");
                 if (path == null) { Fail("Leveltest", "a prefab or scene to place"); return; }
-                if (!_placement.Begin(path, is3D)) { Fail("Leveltest", $"placement of {path} begins"); return; }
-                var viewport = _ui.Context.Viewport; // the editor camera as of the last frame, like _camera.View
+                if (!Placement.Begin(path, is3D)) { Fail("Leveltest", $"placement of {path} begins"); return; }
+                var viewport = _ui.Context.Viewport; // the editor camera as of the last frame, like Camera.View
                 var screen = viewport.Position + viewport.Size * 0.5f + new Vector2(37, 23);
-                _placement.MoveTo(_placement.PlacementPoint(in view, is3D, screen, snap: true));
-                var steps = _undo.Count;
-                _testEntity = _placement.Commit();
-                _log.LogInformation("Leveltest placed: {Entity} at {Pos} (undo steps {Steps})", _labels.Label(_testEntity), Placement.Position(_testEntity), _undo.Count);
-                Check("Leveltest", "placement creates an entity as one undo step", _testEntity.IsAlive && _undo.Count == steps + 1);
+                Placement.MoveTo(Placement.PlacementPoint(in view, is3D, screen, snap: true));
+                var steps = Undo.Count;
+                _testEntity = Placement.Commit();
+                _log.LogInformation("Leveltest placed: {Entity} at {Pos} (undo steps {Steps})", Labels.Label(_testEntity), Placement.Position(_testEntity), Undo.Count);
+                Check("Leveltest", "placement creates an entity as one undo step", _testEntity.IsAlive && Undo.Count == steps + 1);
                 break;
             }
             case 1:
@@ -254,77 +254,77 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
                         picked.Add(root);
                 }
                 picked.Add(_testEntity);
-                _state.SetSelection(picked, _testEntity);
+                State.SetSelection(picked, _testEntity);
                 LogSelection("selected");
-                Check("Leveltest", "three entities selected", _state.Selection.Count == 3, $"{_state.Selection.Count}");
+                Check("Leveltest", "three entities selected", State.Selection.Count == 3, $"{State.Selection.Count}");
                 break;
             }
             case 2:
             {
-                _state.RootMost(_rootMost, _labels);
-                if (!_gizmo.Resolve(_rootMost, _state.Selected, is3D, out var reference, out var pivot))
+                State.RootMost(_rootMost, Labels);
+                if (!Gizmo.Resolve(_rootMost, State.Selected, is3D, out var reference, out var pivot))
                 {
                     Fail("Leveltest", "the gizmo resolves the selection");
                     return;
                 }
                 var before = SelectionPositions();
-                var steps = _undo.Count;
-                _gizmo.Transform.Begin(_gizmo.Targets, reference, is3D, pivot);
+                var steps = Undo.Count;
+                Gizmo.Transform.Begin(Gizmo.Targets, reference, is3D, pivot);
                 var key = new object();
                 Vector3[] axes = is3D ? [Vector3.UnitX, Vector3.UnitZ] : [Vector3.UnitX, Vector3.UnitY];
                 var raw = is3D ? new Vector3(0.37f, 0, 0.61f) : new Vector3(13f, 5f, 0);
-                for (var i = 1; i <= 4; i++) _gizmo.Transform.Move(raw * i / 4f, axes, snap: true, key); // a drag: merged
-                _undo.CloseMerge();
-                _log.LogInformation("Leveltest snapped move by raw {Raw} (pivot {Pivot}, reference {Ref}): {Steps} undo steps", raw, pivot, _labels.Label(reference), _undo.Count);
+                for (var i = 1; i <= 4; i++) Gizmo.Transform.Move(raw * i / 4f, axes, snap: true, key); // a drag: merged
+                Undo.CloseMerge();
+                _log.LogInformation("Leveltest snapped move by raw {Raw} (pivot {Pivot}, reference {Ref}): {Steps} undo steps", raw, pivot, Labels.Label(reference), Undo.Count);
                 LogSelection("after move");
                 var after = SelectionPositions();
-                var step = is3D ? _grid.Step3D : _grid.Step2D;
+                var step = is3D ? Grid.Step3D : Grid.Step2D;
                 var d = after[0] - before[0];
                 var same = before.Count == after.Count;
                 for (var i = 0; same && i < after.Count; i++) same = Near(after[i] - before[i], d);
-                Check("Leveltest", "the drag is one undo step", _undo.Count == steps + 1, $"{_undo.Count - steps} steps");
+                Check("Leveltest", "the drag is one undo step", Undo.Count == steps + 1, $"{Undo.Count - steps} steps");
                 Check("Leveltest", "every selected entity moves by the same delta", same && d != Vector3.Zero, $"delta {d}");
                 Check("Leveltest", "the delta is snapped to the grid", OnStep(d.X, step) && OnStep(d.Y, step) && OnStep(d.Z, step), $"delta {d}, step {step}");
                 break;
             }
             case 3:
             {
-                var steps = _undo.Count;
-                var aligned = _aligner.Align(0, AlignTo.Min, is3D);
+                var steps = Undo.Count;
+                var aligned = Aligner.Align(0, AlignTo.Min, is3D);
                 LogSelection("after align X min");
                 var once = SelectionPositions();
-                var afterAlign = _undo.Count;
+                var afterAlign = Undo.Count;
                 Check("Leveltest", "align X min is one undo step", aligned && afterAlign == steps + 1, $"{afterAlign - steps} steps");
                 // Aligning an aligned selection again moves nothing.
-                _aligner.Align(0, AlignTo.Min, is3D);
+                Aligner.Align(0, AlignTo.Min, is3D);
                 var twice = SelectionPositions();
                 var stable = once.Count == twice.Count;
                 for (var i = 0; stable && i < once.Count; i++) stable = Near(once[i], twice[i]);
                 Check("Leveltest", "aligning again moves nothing", stable);
-                if (_undo.Count > afterAlign) _undo.Undo(); // the no-op align, if it was recorded
+                if (Undo.Count > afterAlign) Undo.Undo(); // the no-op align, if it was recorded
                 break;
             }
             case 4:
             {
                 var before = _app.World.Count;
-                var selected = _state.Selection.Count;
-                var copied = _clipboard.Copy();
-                var pasted = _clipboard.Paste(null, is3D);
+                var selected = State.Selection.Count;
+                var copied = Clipboard.Copy();
+                var pasted = Clipboard.Paste(null, is3D);
                 var afterPaste = _app.World.Count;
                 _log.LogInformation("Leveltest copy {Copied}, paste {Pasted}: entities {Before} -> {After}", copied, pasted?.Count ?? 0, before, _app.World.Count);
                 LogSelection("pasted");
                 Check("Leveltest", "copy and paste every selected root", copied == selected && pasted?.Count == copied && afterPaste > before,
                     $"selected {selected}, copied {copied}, pasted {pasted?.Count ?? 0}");
-                _undo.Undo();
+                Undo.Undo();
                 _log.LogInformation("Leveltest undo paste: entities {Count}", _app.World.Count);
                 Check("Leveltest", "undo paste", _app.World.Count == before, $"{_app.World.Count} entities");
-                _undo.Redo();
-                _state.ResolveSelection(_undo);
+                Undo.Redo();
+                State.ResolveSelection(Undo);
                 _log.LogInformation("Leveltest redo paste: entities {Count}", _app.World.Count);
                 LogSelection("after redo");
-                Check("Leveltest", "redo paste", _app.World.Count == afterPaste && _state.Selection.Count == copied, $"{_app.World.Count} entities");
+                Check("Leveltest", "redo paste", _app.World.Count == afterPaste && State.Selection.Count == copied, $"{_app.World.Count} entities");
                 // A non-scene clipboard is ignored.
-                var none = _clipboard.PasteText("hello, not a scene", null, is3D); // what Paste does with the clipboard's text
+                var none = Clipboard.PasteText("hello, not a scene", null, is3D); // what Paste does with the clipboard's text
                 _log.LogInformation("Leveltest paste of plain text: {Result}", none == null ? "ignored" : "PASTED (wrong)");
                 Check("Leveltest", "plain text isn't pasted", none == null);
                 break;
@@ -345,15 +345,15 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
     private List<Vector3> SelectionPositions()
     {
         var list = new List<Vector3>();
-        foreach (var e in _state.Selection) list.Add(Pos(e) ?? Vector3.Zero);
+        foreach (var e in State.Selection) list.Add(Pos(e) ?? Vector3.Zero);
         return list;
     }
 
     private void LogSelection(string what)
     {
         var parts = new List<string>();
-        foreach (var e in _state.Selection) parts.Add($"{_labels.Label(e)}{(e == _state.Selected ? "*" : "")} {Placement.Position(e)}");
-        _log.LogInformation("Leveltest {What} ({Count}): {List}", what, _state.Selection.Count, string.Join("; ", parts));
+        foreach (var e in State.Selection) parts.Add($"{Labels.Label(e)}{(e == State.Selected ? "*" : "")} {Placement.Position(e)}");
+        _log.LogInformation("Leveltest {What} ({Count}): {List}", what, State.Selection.Count, string.Join("; ", parts));
     }
 
     /// <summary>A prefab to place: the first *.prefab.json under the asset root, else the smallest *.scene.json.</summary>
@@ -390,27 +390,27 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
     /// </summary>
     private void RunM8Test()
     {
-        if (_app.Time.RealElapsed < 1.0 || (!_camera.Active && _m8Phase < 7)) return; // playing (7) releases the editor camera
+        if (_app.Time.RealElapsed < 1.0 || (!Camera.Active && _m8Phase < 7)) return; // playing (7) releases the editor camera
         _m8Frame++;
         switch (_m8Phase)
         {
             case 0: // scene settings
             {
-                var existing = _sceneSettings.Source;
-                _log.LogInformation("M8test settings: source before {Source}", existing.IsAlive ? _labels.Label(existing) : "none");
+                var existing = SceneSettings.Source;
+                _log.LogInformation("M8test settings: source before {Source}", existing.IsAlive ? Labels.Label(existing) : "none");
                 if (!existing.IsAlive)
                 {
-                    var created = _sceneSettings.Create(_ui.Context);
+                    var created = SceneSettings.Create(_ui.Context);
                     _log.LogInformation("M8test settings: created {Label} #{Id}, has SceneSettings {Has}, root {Root}, undo steps {Steps}",
-                        _labels.Label(created), created.Id, created.Has<SceneSettings>(), !created.Parent.IsAlive, _undo.Count);
+                        Labels.Label(created), created.Id, created.Has<SceneSettings>(), !created.Parent.IsAlive, Undo.Count);
                     Check("M8test", "scene settings created as a root", created.IsAlive && created.Has<SceneSettings>() && !created.Parent.IsAlive);
-                    _undo.Undo();
+                    Undo.Undo();
                     _log.LogInformation("M8test settings: after undo alive {Alive}, panel source {Source}", created.IsAlive,
-                        _sceneSettings.Source.IsAlive ? _labels.Label(_sceneSettings.Source) : "none");
-                    Check("M8test", "undo removes the scene settings", !created.IsAlive && !_sceneSettings.Source.IsAlive);
-                    _undo.Redo();
-                    var back = _undo.Resolve(created);
-                    _log.LogInformation("M8test settings: after redo {Label} alive {Alive}", back.IsAlive ? _labels.Label(back) : "-", back.IsAlive);
+                        SceneSettings.Source.IsAlive ? Labels.Label(SceneSettings.Source) : "none");
+                    Check("M8test", "undo removes the scene settings", !created.IsAlive && !SceneSettings.Source.IsAlive);
+                    Undo.Redo();
+                    var back = Undo.Resolve(created);
+                    _log.LogInformation("M8test settings: after redo {Label} alive {Alive}", back.IsAlive ? Labels.Label(back) : "-", back.IsAlive);
                     Check("M8test", "redo brings the scene settings back", back.IsAlive && back.Has<SceneSettings>());
                 }
                 _m8Phase = 1;
@@ -428,18 +428,18 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
                     break;
                 }
                 var e = _m8Button;
-                _state.Selected = e;
+                State.Selected = e;
                 var c = e.Get<UiComputedRect>();
                 var r0 = e.Get<UiRect>();
                 _log.LogInformation("M8test ui: selected {Label} rect {Rect} scale {Scale:F3}; UiRect min {Min} max {Max}",
-                    _labels.Label(e), c.Rect, c.Scale, r0.OffsetMin, r0.OffsetMax);
-                var steps = _undo.Count;
-                _uiTool.ApplyDrag(e, 4, new Vector2(60, 30), keepAspect: false, snap: true); // bottom-right handle, 60x30 screen px
+                    Labels.Label(e), c.Rect, c.Scale, r0.OffsetMin, r0.OffsetMax);
+                var steps = Undo.Count;
+                UiTool.ApplyDrag(e, 4, new Vector2(60, 30), keepAspect: false, snap: true); // bottom-right handle, 60x30 screen px
                 var r1 = e.Get<UiRect>();
                 _log.LogInformation("M8test ui: resize by (60,30) px, snapped to {Step} units: min {Min} max {Max} (size {Before} -> {After}), undo steps {Steps}",
-                    _grid.Step2D, r1.OffsetMin, r1.OffsetMax, r0.Size, r1.Size, _undo.Count - steps);
-                Check("M8test", "the handle drag grows the rect as one undo step", r1.Size.X > r0.Size.X && r1.Size.Y > r0.Size.Y && _undo.Count == steps + 1,
-                    $"{r0.Size} -> {r1.Size}, {_undo.Count - steps} steps");
+                    Grid.Step2D, r1.OffsetMin, r1.OffsetMax, r0.Size, r1.Size, Undo.Count - steps);
+                Check("M8test", "the handle drag grows the rect as one undo step", r1.Size.X > r0.Size.X && r1.Size.Y > r0.Size.Y && Undo.Count == steps + 1,
+                    $"{r0.Size} -> {r1.Size}, {Undo.Count - steps} steps");
                 Check("M8test", "the resize keeps the min corner", r1.OffsetMin == r0.OffsetMin);
                 _m8Rect0 = r0;
                 _m8Phase = 10; // the Shift-resize next frame, once the layout has caught up
@@ -449,14 +449,14 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
             {
                 var e = _m8Button;
                 var r1 = e.Get<UiRect>();
-                _uiTool.ApplyDrag(e, 4, new Vector2(60, 0), keepAspect: true, snap: false);
+                UiTool.ApplyDrag(e, 4, new Vector2(60, 0), keepAspect: true, snap: false);
                 var r2 = e.Get<UiRect>();
                 _log.LogInformation("M8test ui: Shift-resize by (60,0) px keeps the aspect {A0:F3} -> {A1:F3} (size {S1} -> {S2})",
                     r1.Size.X / r1.Size.Y, r2.Size.X / r2.Size.Y, r1.Size, r2.Size);
                 Check("M8test", "Shift-resize keeps the aspect", r2.Size.X > r1.Size.X && MathF.Abs(r1.Size.X / r1.Size.Y - r2.Size.X / r2.Size.Y) < 0.01f,
                     $"{r1.Size} -> {r2.Size}");
-                _undo.Undo();
-                _undo.Undo();
+                Undo.Undo();
+                Undo.Undo();
                 var r3 = e.Get<UiRect>();
                 var r0 = _m8Rect0;
                 _log.LogInformation("M8test ui: after 2 undos min {Min} max {Max} (restored {Same})", r3.OffsetMin, r3.OffsetMax,
@@ -481,7 +481,7 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
                 break;
             case 4: // precise 3D picking: a box behind a bigger sphere's bounding sphere
             {
-                if (!_camera.Is3D)
+                if (!Camera.Is3D)
                 {
                     _log.LogInformation("M8test pick: 2D view, skipped");
                     _m8Phase = 6;
@@ -499,12 +499,12 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
             }
             case 5: // a frame later, with render matrices
             {
-                var picked = _picking.PickRay(_m8Origin, -Vector3.UnitZ);
+                var picked = Picking.PickRay(_m8Origin, -Vector3.UnitZ);
                 var boundsT = RaySphereNear(_m8Origin, -Vector3.UnitZ, _m8Sphere.Get<WorldMatrix>().Value.Translation, 2f * MathF.Sqrt(3f));
                 _log.LogInformation("M8test pick: ray hits the sphere's bounds at t={T:F2} (bounding spheres alone would pick the sphere); triangle pick: {Picked} ({Ok})",
-                    boundsT, picked.IsAlive ? _labels.Label(picked) : "none", picked == _m8Cube ? "the box: OK" : "WRONG");
-                Check("M8test", "triangle picking finds the box behind the sphere's bounds", picked == _m8Cube, picked.IsAlive ? _labels.Label(picked) : "none");
-                _picking.Surface(_m8Origin, -Vector3.UnitZ, 100f, default, out var point);
+                    boundsT, picked.IsAlive ? Labels.Label(picked) : "none", picked == _m8Cube ? "the box: OK" : "WRONG");
+                Check("M8test", "triangle picking finds the box behind the sphere's bounds", picked == _m8Cube, picked.IsAlive ? Labels.Label(picked) : "none");
+                Picking.Surface(_m8Origin, -Vector3.UnitZ, 100f, default, out var point);
                 _log.LogInformation("M8test pick: surface point {Point} (box face at z = 0.5)", point);
                 Check("M8test", "the surface point is on the box face", Near(point, new Vector3(0, 60, 0.5f), 0.01f), $"{point}");
                 _m8Cube.DeleteTree();
@@ -521,18 +521,18 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
                     _m8Phase = 9;
                     break;
                 }
-                _state.Play();
+                State.Play();
                 _m8Wait = _app.Time.RealElapsed;
                 _m8Phase = 7;
                 break;
             }
             case 7 when _app.Time.RealElapsed - _m8Wait >= 1.0:
             {
-                _state.Stop(); // restores the world: every entity gets a new id
+                State.Stop(); // restores the world: every entity gets a new id
                 var target = FindBody(); // the restored body (the same pick rule finds it again)
                 var hit = RaycastPhysics(target, out var hitEntity);
                 _log.LogInformation("M8test physics: Stop then raycast the same frame at {Target}: hit {Hit}, entity {Entity} alive {Alive}, is the restored target {Same}",
-                    _labels.Label(target), hit, hitEntity.IsAlive ? _labels.Label(hitEntity) : $"#{hitEntity.Id}", hitEntity.IsAlive, hitEntity == target);
+                    Labels.Label(target), hit, hitEntity.IsAlive ? Labels.Label(hitEntity) : $"#{hitEntity.Id}", hitEntity.IsAlive, hitEntity == target);
                 Check("M8test", "a raycast right after Stop hits the restored body", hit && hitEntity.IsAlive && hitEntity == target);
                 _m8Phase = 8;
                 _m8Frame = 0;
@@ -561,7 +561,7 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
     {
         foreach (var chunk in _app.World.Query<UiButton>().Chunks)
             for (var i = 0; i < chunk.Length; i++)
-                if (_uiTool.LaidOut(chunk.Entities[i], out var px, out _) && px.Width > 0) return chunk.Entities[i];
+                if (UiTool.LaidOut(chunk.Entities[i], out var px, out _) && px.Width > 0) return chunk.Entities[i];
         return default;
     }
 
@@ -587,7 +587,7 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
 
     private bool HasComponentNamed(Entity e, string name)
     {
-        foreach (var c in _labels.Of(e).Components)
+        foreach (var c in Labels.Of(e).Components)
             if (c.Name == name) return true;
         return false;
     }
@@ -640,69 +640,69 @@ internal sealed partial class EditorChecks(App app, double? playtest, bool undot
         var b = _app.World.CreateEntity(new Name("RefB"), Transform2D.Identity);
         a.Add(new UiNavigation { Right = b });
         b.Add(new UiNavigation { Right = a });
-        _undo.Execute(SubtreeCommand.Created([a, b]));
+        Undo.Execute(SubtreeCommand.Created([a, b]));
         Check("setup mutual", Mutual(a, b));
 
         // Paste, undo, redo.
-        _state.SetSelection([a, b], a);
-        _clipboard.Copy();
-        var pasted = _clipboard.Paste(null, is3D: false);
+        State.SetSelection([a, b], a);
+        Clipboard.Copy();
+        var pasted = Clipboard.Paste(null, is3D: false);
         Check("paste", pasted is { Count: 2 } && Mutual(pasted[0], pasted[1]));
         if (pasted is { Count: 2 })
         {
-            _undo.Undo();
+            Undo.Undo();
             Check("undo paste removes", !pasted[0].IsAlive && !pasted[1].IsAlive);
-            _undo.Redo();
-            Check("redo paste", Mutual(_undo.Resolve(pasted[0]), _undo.Resolve(pasted[1])));
+            Undo.Redo();
+            Check("redo paste", Mutual(Undo.Resolve(pasted[0]), Undo.Resolve(pasted[1])));
         }
 
         // Multi-delete and undo.
-        _state.SetSelection([a, b], a);
-        _hierarchy.DeleteSelected();
+        State.SetSelection([a, b], a);
+        Hierarchy.DeleteSelected();
         Check("multi-delete", !a.IsAlive && !b.IsAlive);
-        _undo.Undo();
-        a = _undo.Resolve(a);
-        b = _undo.Resolve(b);
+        Undo.Undo();
+        a = Undo.Resolve(a);
+        b = Undo.Resolve(b);
         Check("undo multi-delete", Mutual(a, b));
-        _undo.Redo();
-        _undo.Undo();
-        a = _undo.Resolve(a);
-        b = _undo.Resolve(b);
+        Undo.Redo();
+        Undo.Undo();
+        a = Undo.Resolve(a);
+        b = Undo.Resolve(b);
         Check("redo+undo multi-delete", Mutual(a, b));
 
         // Duplicate: the copies point at each other.
-        _state.SetSelection([a, b], a);
-        _hierarchy.DuplicateSelected();
-        var copies = new List<Entity>(_state.Selection);
+        State.SetSelection([a, b], a);
+        Hierarchy.DuplicateSelected();
+        var copies = new List<Entity>(State.Selection);
         Check("duplicate", copies.Count == 2 && Mutual(copies[0], copies[1]) && Mutual(a, b));
-        _undo.Undo();
-        _undo.Redo();
-        Check("redo duplicate", copies.Count == 2 && Mutual(_undo.Resolve(copies[0]), _undo.Resolve(copies[1])));
+        Undo.Undo();
+        Undo.Redo();
+        Check("redo duplicate", copies.Count == 2 && Mutual(Undo.Resolve(copies[0]), Undo.Resolve(copies[1])));
 
         // The default camera: delete, undo, and SceneSettings.DefaultCamera is alive again.
-        var source = _sceneSettings.Source;
-        if (!source.IsAlive) source = _sceneSettings.Create(_ui.Context);
+        var source = SceneSettings.Source;
+        if (!source.IsAlive) source = SceneSettings.Create(_ui.Context);
         var camera = source.Get<SceneSettings>().DefaultCamera;
         if (!camera.IsAlive)
         {
             camera = _app.World.CreateEntity(new Name("RefCam"), Transform2D.Identity);
-            _undo.Execute(SubtreeCommand.Created(camera));
+            Undo.Execute(SubtreeCommand.Created(camera));
             var info = ComponentInfo.For(typeof(SceneSettings))!;
             var before = source.Get<SceneSettings>();
-            _undo.Execute(new SetComponentCommand(source, info, before, before with { DefaultCamera = camera }, null));
+            Undo.Execute(new SetComponentCommand(source, info, before, before with { DefaultCamera = camera }, null));
         }
-        _log.LogInformation("Reftest default camera: {Label} #{Id}", _labels.Label(camera), camera.Id);
-        _state.Selected = camera;
-        _hierarchy.DeleteSelected();
+        _log.LogInformation("Reftest default camera: {Label} #{Id}", Labels.Label(camera), camera.Id);
+        State.Selected = camera;
+        Hierarchy.DeleteSelected();
         Check("delete camera", !camera.IsAlive && !source.Get<SceneSettings>().DefaultCamera.IsAlive);
-        _undo.Undo();
-        var settings = _undo.Resolve(source).Get<SceneSettings>();
-        Check("undo delete camera: DefaultCamera alive", settings.DefaultCamera.IsAlive && settings.DefaultCamera == _undo.Resolve(camera));
+        Undo.Undo();
+        var settings = Undo.Resolve(source).Get<SceneSettings>();
+        Check("undo delete camera: DefaultCamera alive", settings.DefaultCamera.IsAlive && settings.DefaultCamera == Undo.Resolve(camera));
 
         // A pasted SceneSettings is stripped (one set per scene).
-        _state.Selected = _undo.Resolve(source);
-        _clipboard.Copy();
-        var settingsCopy = _clipboard.Paste(null, is3D: false);
+        State.Selected = Undo.Resolve(source);
+        Clipboard.Copy();
+        var settingsCopy = Clipboard.Paste(null, is3D: false);
         Check("paste strips SceneSettings", settingsCopy is { Count: 1 } && !settingsCopy[0].Has<SceneSettings>());
 
         Finish("Reftest");

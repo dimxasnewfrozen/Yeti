@@ -15,9 +15,9 @@ public sealed partial class PhysicsWorld2D
 {
     private const float MinSkinMeters = 0.01f; // two Box2D linear slops: casts stop a slop short of contact
 
-    private static readonly b2CastResultFcn s_controllerCastFcn = ControllerCastCallback;
-    private static readonly b2CastResultFcn s_controllerRayFcn = ControllerRayCallback;
-    private static readonly b2OverlapResultFcn s_controllerOverlapFcn = ControllerOverlapCallback;
+    private static readonly b2CastResultFcn ControllerCastFcn = ControllerCastCallback;
+    private static readonly b2CastResultFcn ControllerRayFcn = ControllerRayCallback;
+    private static readonly b2OverlapResultFcn ControllerOverlapFcn = ControllerOverlapCallback;
 
     private readonly Time _time;
     private readonly Query<CharacterController2D, Transform2D> _controllerQuery;
@@ -411,7 +411,7 @@ public sealed partial class PhysicsWorld2D
         _cDir = new B2Vec2(direction.X, direction.Y);
         var translation = ToMeters(new Vector2(direction.X, direction.Y) * distance);
         var filter = new B2QueryFilter(b.Category, b.Mask);
-        b2World_CastShape(WorldId, ref proxy, translation, in filter, s_controllerCastFcn, this);
+        b2World_CastShape(WorldId, ref proxy, translation, in filter, ControllerCastFcn, this);
         if (_cOverlap) b.OverlapSeen = true;
         if (!_cHit) return false;
         _entityByShape.TryGetValue(ShapeKey(_cShape), out var entity);
@@ -455,7 +455,7 @@ public sealed partial class PhysicsWorld2D
         _cFraction = 1f;
         var filter = new B2QueryFilter(b.Category, b.Mask);
         b2World_CastRay(WorldId, ToMeters(new Vector2(origin.X, origin.Y)), ToMeters(new Vector2(direction.X, direction.Y) * distance),
-            filter, s_controllerRayFcn, this);
+            filter, ControllerRayFcn, this);
         if (!_cHit) return false;
         var n = new Vector3(_cNormal.X, _cNormal.Y, 0f);
         normal = Vector3.Dot(n, direction) > 0f ? -n : n;
@@ -499,7 +499,7 @@ public sealed partial class PhysicsWorld2D
         var box = new B2AABB(new B2Vec2(center.X - extent, center.Y - extent), new B2Vec2(center.X + extent, center.Y + extent));
         var filter = new B2QueryFilter(b.Category, b.Mask);
         _controllerShapes.Clear();
-        b2World_OverlapAABB(WorldId, in box, in filter, s_controllerOverlapFcn, this);
+        b2World_OverlapAABB(WorldId, in box, in filter, ControllerOverlapFcn, this);
 
         var count = 0;
         for (var s = 0; s < _controllerShapes.Count && count < contacts.Length; s++)

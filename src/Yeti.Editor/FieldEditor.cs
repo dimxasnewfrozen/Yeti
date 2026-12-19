@@ -380,13 +380,13 @@ internal sealed class FieldEditor(AssetServer assets, World world, EntityLabels 
     /// string's "", an enabled <see cref="Graphics.PostEffect"/> (its default is off, which would look like a dead
     /// effect), otherwise <c>new T()</c> (which runs a struct's parameterless constructor, if it has one).
     /// </summary>
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object?> s_placeholders = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, object?> Placeholders = new();
 
     /// <summary>
     /// The greyed-out value drawn for a null nullable field: <see cref="DefaultOf"/>, made once per type and reused
     /// (drawn disabled, so it's never edited).
     /// </summary>
-    internal static object? Placeholder(Type type) => s_placeholders.GetOrAdd(type, static t => DefaultOf(t));
+    internal static object? Placeholder(Type type) => Placeholders.GetOrAdd(type, static t => DefaultOf(t));
 
     internal static object? DefaultOf(Type type)
     {

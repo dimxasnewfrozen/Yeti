@@ -52,8 +52,8 @@ public class DataAndFileProviderTests
     public void Create_edit_save_and_reload_a_data_asset()
     {
         var (dir, server, data, _, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         File.WriteAllText(dir.File("extra.data.json"), """{ "type": "m14.data", "version": 1, "data": { "V": 3 } }""");
 
         var stats = data.Create("stats/goblin.data.json", new M14Stats { Health = 5 });
@@ -85,8 +85,8 @@ public class DataAndFileProviderTests
     public void Untyped_editing_reads_the_type_from_the_file()
     {
         var (dir, server, data, _, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("s.data.json", """{ "type": "m14.stats", "version": 1, "data": { "Health": 7, "Unknown": 1 } }""");
         var id = data.LoadNow("s.data.json");
         Assert.True(data.TryGetValue(id, out var value));
@@ -104,8 +104,8 @@ public class DataAndFileProviderTests
     public void Bad_data_asset_files_are_rejected_with_where()
     {
         var (dir, server, data, _, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("wrong.data.json", """{ "type": "m14.data", "version": 1, "data": {} }""");
         dir.Write("future.data.json", """{ "type": "m14.stats", "version": 99, "data": {} }""");
         dir.Write("broken.data.json", "{ \"type\": ");
@@ -122,8 +122,8 @@ public class DataAndFileProviderTests
     public void A_data_asset_hot_reloads_through_the_provider_watcher()
     {
         var (dir, server, data, disk, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         var file = dir.Write("s.data.json", """{ "type": "m14.stats", "version": 1, "data": { "Health": 1 } }""");
         var stats = data.LoadNow<M14Stats>("s.data.json");
         var first = data.Get(stats);
@@ -148,8 +148,8 @@ public class DataAndFileProviderTests
     public void Releasing_a_data_asset_releases_the_assets_it_names()
     {
         var (dir, server, data, _, _) = Setup();
-        using var _d = dir;
-        using var _s = server;
+        using var dirScope = dir;
+        using var serverScope = server;
         dir.Write("extra.data.json", """{ "type": "m14.data", "version": 1, "data": { "V": 1 } }""");
         dir.Write("s.data.json", """{ "type": "m14.stats", "version": 1, "data": { "Extra": "extra.data.json" } }""");
         var stats = data.LoadNow<M14Stats>("s.data.json");
