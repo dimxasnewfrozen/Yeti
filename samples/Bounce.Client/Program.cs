@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Json;
-using Bounce;
 using System.Numerics;
+using Bounce;
 using Yeti;
 using Yeti.Client;
 using Yeti.Graphics;

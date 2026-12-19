@@ -1,5 +1,5 @@
-using Yeti.Animation;
 using System.Numerics;
+using Yeti.Animation;
 
 namespace Yeti.Graphics;
 

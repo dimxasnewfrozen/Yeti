@@ -1,8 +1,8 @@
-using Microsoft.Extensions.Logging;
 using System.Globalization;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using ImGuiNET;
+using Microsoft.Extensions.Logging;
 using Yeti.Client;
 using Yeti.Editor;
 using Yeti.Graphics;

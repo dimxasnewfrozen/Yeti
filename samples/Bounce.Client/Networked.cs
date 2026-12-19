@@ -1,5 +1,5 @@
-using Bounce;
 using System.Numerics;
+using Bounce;
 using Yeti;
 using Yeti.Graphics;
 using Yeti.Input;
