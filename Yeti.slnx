@@ -46,6 +46,7 @@
   <Folder Name="/tools/">
     <Project Path="tools/Yeti.Editor.Checks/Yeti.Editor.Checks.csproj" />
     <Project Path="tools/compare-shots/CompareShots.csproj" />
+    <Project Path="tools/sdl3-shader-seed/Sdl3ShaderSeed.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Forest.Tests/Forest.Tests.csproj" />

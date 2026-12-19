@@ -1,0 +1,215 @@
+using System.Numerics;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using SDL3;
+using Yeti.Backend.Raylib;
+
+namespace Yeti.Backend.Sdl3;
+
+/// <summary>
+/// SDL3's platform services (docs/design/sdl3-backend.md 4): the window (<see cref="Sdl3WindowSurface"/>), input
+/// (<see cref="Sdl3Input"/>), clipboard, cursors, time and SDL's log routed to the app log. Audio is raylib's raudio
+/// (<see cref="RaylibAudio"/>, design 4.3): it needs no raylib window, so only its audio device opens.
+/// </summary>
+/// <remarks>
+/// Nothing touches SDL until the runner creates the window (<see cref="Sdl3WindowSurface.Create"/>), which initializes
+/// SDL's video and gamepad subsystems; closing the window releases cursors and gamepads and quits SDL. Main thread only.
+/// The GPU device (M20 G1) is not implemented yet: <see cref="CreateDevice"/> throws.
+/// </remarks>
+internal sealed class Sdl3Platform : IPlatform
+{
+    private static readonly SDL.LogOutputFunction LogOutput = WriteLog; // kept alive: SDL holds a pointer to it
+    private static ILogger _log = NullLogger.Instance;
+
+    private readonly Sdl3WindowSurface _window;
+    private readonly Sdl3Input _input;
+    private readonly RaylibAudio _audio = new();
+    private readonly nint[] _cursors = new nint[Enum.GetValues<CursorShape>().Length];
+    private bool _initialized;
+    private bool _cursorVisible = true;
+    private ulong _fpsStart;
+    private int _fpsFrames;
+
+    /// <summary>Creates the platform; SDL is initialized later, with the window.</summary>
+    public Sdl3Platform()
+    {
+        _window = new Sdl3WindowSurface(this);
+        _input = new Sdl3Input(WindowSize, () => _window.Focused);
+    }
+
+    /// <inheritdoc />
+    public string Name => "sdl3";
+
+    /// <inheritdoc />
+    public bool HasGpu => true;
+
+    /// <summary>The window, with the <c>SDL_Window*</c> (<see cref="Sdl3WindowSurface.Handle"/>) the GPU device claims.</summary>
+    internal Sdl3WindowSurface Surface => _window;
+
+    /// <inheritdoc />
+    /// <exception cref="NotImplementedException">Until M20 step G1 adds the SDL_gpu device.</exception>
+    public IGpuDevice? CreateDevice(in DeviceOptions options) => throw Sdl3ClientBackend.NotYet("G1 (the SDL_gpu device)");
+
+    /// <inheritdoc />
+    public IWindowSurface Window => _window;
+
+    /// <inheritdoc />
+    public IPlatformInput Input => _input;
+
+    /// <inheritdoc />
+    public IAudioBackend Audio => _audio;
+
+    /// <summary>Whether this frame's events asked to close the window (close button, Alt+F4, quit, or Escape when enabled).</summary>
+    internal bool CloseRequested { get; private set; }
+
+    /// <inheritdoc />
+    /// <remarks>Main thread. SDL returns an empty string for an empty clipboard, reported as null.</remarks>
+    public string? GetClipboard()
+    {
+        if (!_initialized) return null;
+        var text = SDL.GetClipboardText();
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>A failure (another process holds the clipboard, or the session may not use it) is logged as a warning.</remarks>
+    public void SetClipboard(string text)
+    {
+        if (_initialized && !SDL.SetClipboardText(text))
+            _log.LogWarning("SDL3 could not set the clipboard: {Error}", SDL.GetError());
+    }
+
+    /// <inheritdoc />
+    /// <remarks>System cursors are created on first use and cached until the window closes.</remarks>
+    public void SetCursor(CursorShape shape)
+    {
+        if (!_initialized) return;
+        var i = (int)shape;
+        if ((uint)i >= (uint)_cursors.Length) i = (int)CursorShape.Default;
+        if (_cursors[i] == 0) _cursors[i] = SDL.CreateSystemCursor((SDL.SystemCursor)Sdl3InputMapping.ToSystemCursor((CursorShape)i));
+        if (_cursors[i] != 0) SDL.SetCursor(_cursors[i]);
+    }
+
+    /// <summary>Shows or hides the mouse cursor over the window (raylib's <c>ShowCursor</c>/<c>HideCursor</c>).</summary>
+    internal bool CursorVisible
+    {
+        get => _cursorVisible;
+        set
+        {
+            _cursorVisible = value;
+            if (!_initialized) return;
+            if (value) SDL.ShowCursor();
+            else SDL.HideCursor();
+        }
+    }
+
+    /// <inheritdoc />
+    public double Now => _initialized ? SDL.GetTicksNS() / 1e9 : 0;
+
+    /// <inheritdoc />
+    /// <remarks>Frames presented over the last whole second.</remarks>
+    public int Fps { get; private set; }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The <c>SDL_PollEvent</c> loop, at the start of each frame: it feeds the input, the window's close request (this
+    /// frame only, so a cancelled close can be asked again) and the monitor list.
+    /// </remarks>
+    public void PumpEvents()
+    {
+        CloseRequested = false;
+        if (!_initialized) return;
+        _input.BeginEvents();
+        while (SDL.PollEvent(out var e))
+        {
+            switch ((SDL.EventType)e.Type)
+            {
+                case SDL.EventType.Quit:
+                    CloseRequested = true;
+                    break;
+                case SDL.EventType.WindowCloseRequested when e.Window.WindowID == _window.Id:
+                    CloseRequested = true;
+                    break;
+                case SDL.EventType.KeyDown when _window.ExitOnEscape && e.Key.Scancode == SDL.Scancode.Escape && !e.Key.Repeat:
+                    CloseRequested = true;
+                    break;
+                case >= SDL.EventType.DisplayFirst and <= SDL.EventType.DisplayLast:
+                    _window.DisplaysChanged();
+                    break;
+                default:
+                    _input.Handle(e);
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Initializes SDL (video and gamepads), its hints and its log. Called by <see cref="Sdl3WindowSurface.Create"/>.</summary>
+    internal void Initialize(ILogger log)
+    {
+        if (_initialized) return;
+        _log = log;
+        SDL.SetLogOutputFunction(LogOutput, 0);
+        SDL.SetHint(SDL.Hints.AppName, "Yeti");
+        SDL.SetHint(SDL.Hints.NoSignalHandlers, "1");                // Ctrl+C ends the process, as with raylib
+        SDL.SetHint(SDL.Hints.JoystickAllowBackgroundEvents, "1");   // GLFW reads pads while unfocused too
+        SDL.SetHint(SDL.Hints.MouseTouchEvents, "1");                // the mouse is a touch point (raylib parity)
+        if (!SDL.Init(SDL.InitFlags.Video | SDL.InitFlags.Gamepad))
+            throw new InvalidOperationException("SDL3 could not start its video and gamepad subsystems: " + SDL.GetError());
+        _initialized = true;
+        _fpsStart = SDL.GetTicksNS();
+        _fpsFrames = 0;
+    }
+
+    /// <summary>Counts a presented frame for <see cref="Fps"/>.</summary>
+    internal void FramePresented(ulong now)
+    {
+        _fpsFrames++;
+        var elapsed = now - _fpsStart;
+        if (elapsed < 1_000_000_000UL) return;
+        Fps = (int)Math.Round(_fpsFrames * 1e9 / elapsed);
+        _fpsStart = now;
+        _fpsFrames = 0;
+    }
+
+    /// <summary>Releases cursors and gamepads and quits SDL. Called by <see cref="Sdl3WindowSurface.Close"/>, after the GPU device is gone.</summary>
+    internal void Shutdown()
+    {
+        if (!_initialized) return;
+        _input.CloseAll();
+        for (var i = 0; i < _cursors.Length; i++)
+        {
+            if (_cursors[i] != 0) SDL.DestroyCursor(_cursors[i]);
+            _cursors[i] = 0;
+        }
+        SDL.Quit();
+        _initialized = false;
+        _log = NullLogger.Instance;
+    }
+
+    private Vector2 WindowSize()
+    {
+        var (w, h) = _window.Size;
+        return new Vector2(w, h);
+    }
+
+    /// <summary>SDL's log, routed to the app log: SDL's priorities map to log levels, and the category is named.</summary>
+    private static void WriteLog(nint userdata, SDL.LogCategory category, SDL.LogPriority priority, string message) =>
+        _log.Log(ToLogLevel(priority), "SDL {Category}: {Message}", category, message);
+
+    /// <summary>The log level for an SDL log priority.</summary>
+    internal static LogLevel ToLogLevel(int priority) => priority switch
+    {
+        <= (int)SDL.LogPriority.Verbose => LogLevel.Trace,
+        (int)SDL.LogPriority.Debug => LogLevel.Debug,
+        (int)SDL.LogPriority.Info => LogLevel.Information,
+        (int)SDL.LogPriority.Warn => LogLevel.Warning,
+        (int)SDL.LogPriority.Error => LogLevel.Error,
+        _ => LogLevel.Critical,
+    };
+
+    private static LogLevel ToLogLevel(SDL.LogPriority priority) => ToLogLevel((int)priority);
+
+    /// <inheritdoc />
+    /// <remarks>Quits SDL if the window was never closed (start-up failed before the runner's loop).</remarks>
+    public void Dispose() => Shutdown();
+}

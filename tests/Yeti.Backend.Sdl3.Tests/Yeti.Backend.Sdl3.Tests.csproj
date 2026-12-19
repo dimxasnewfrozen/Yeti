@@ -8,6 +8,8 @@
   <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- The engine's shaders, for the shader toolchain tests (S1). -->
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
   <ItemGroup>
@@ -15,5 +17,7 @@
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
     <!-- M20 I1: raylib's imports (written by Yeti.Backend.Raylib.Tests with a window), compared here without a GPU. -->
     <Compile Include="../Shared/ImportSnapshot.cs" Link="Shared/ImportSnapshot.cs" />
+    <!-- The engine program catalogue the seed tool compiles. -->
+    <Compile Include="../../tools/sdl3-shader-seed/EnginePrograms.cs" Link="Shared/EnginePrograms.cs" />
   </ItemGroup>
 </Project>
