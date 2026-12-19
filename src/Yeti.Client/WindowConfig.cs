@@ -91,4 +91,11 @@ public sealed record WindowConfig
     /// to it doesn't expose its types).
     /// </summary>
     public ClientBackend? Backend { get; init; }
+
+    /// <summary>
+    /// Where a backend that compiles shaders at run time (SDL3) caches them between runs. Null (the default) is the
+    /// per-user <c>&lt;local app data&gt;/Yeti/&lt;app name&gt;/shader-cache</c>; an empty string turns the disk cache off
+    /// (every run compiles the shaders the engine doesn't ship precompiled). The raylib backend ignores it.
+    /// </summary>
+    public string? ShaderCacheDirectory { get; init; }
 }

@@ -14,7 +14,7 @@ namespace Yeti.Backend.Sdl3;
 /// <remarks>
 /// Nothing touches SDL until the runner creates the window (<see cref="Sdl3WindowSurface.Create"/>), which initializes
 /// SDL's video and gamepad subsystems; closing the window releases cursors and gamepads and quits SDL. Main thread only.
-/// The GPU device (M20 G1) is not implemented yet: <see cref="CreateDevice"/> throws.
+/// The GPU device (<see cref="Sdl3GpuDevice"/>) claims the window; the runner disposes it before the window closes.
 /// </remarks>
 internal sealed class Sdl3Platform : IPlatform
 {
@@ -47,8 +47,9 @@ internal sealed class Sdl3Platform : IPlatform
     internal Sdl3WindowSurface Surface => _window;
 
     /// <inheritdoc />
-    /// <exception cref="NotImplementedException">Until M20 step G1 adds the SDL_gpu device.</exception>
-    public IGpuDevice? CreateDevice(in DeviceOptions options) => throw Sdl3ClientBackend.NotYet("G1 (the SDL_gpu device)");
+    /// <remarks>An SDL_gpu device over Vulkan that claims the window (<see cref="Sdl3GpuDevice.Create"/>).</remarks>
+    /// <exception cref="InvalidOperationException">The window isn't created yet, or there is no Vulkan device.</exception>
+    public IGpuDevice? CreateDevice(in DeviceOptions options) => Sdl3GpuDevice.Create(_window, options);
 
     /// <inheritdoc />
     public IWindowSurface Window => _window;

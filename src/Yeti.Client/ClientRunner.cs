@@ -52,7 +52,7 @@ internal sealed class ClientRunner : IAppRunner
         surface.Create(new WindowOptions(_window.Title, _config.Width, _config.Height, _config.Resizable, _config.VSync,
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
         // M19 S3 (D-073): the GPU device, on the window's context.
-        var device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild));
+        var device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild, AppName: app.Config.Name, ShaderCacheDirectory: _config.ShaderCacheDirectory));
         if (device != null)
         {
             app.Resources.Insert(device);

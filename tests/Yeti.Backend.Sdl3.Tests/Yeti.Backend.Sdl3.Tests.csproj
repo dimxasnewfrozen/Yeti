@@ -3,6 +3,8 @@
        toolchain, platform mapping and importers as their steps land. May reference the SDL3 backend's libraries. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- The fake SDL layer (G1) hands out real CPU memory as transfer buffers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <!-- The backend's native pruning (win-x64 and linux-x64 only), as a package reference would import it. -->
   <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
@@ -11,6 +13,8 @@
     <!-- The engine's shaders, for the shader toolchain tests (S1). -->
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <PackageReference Include="xunit.v3" />
+    <!-- G1's device tests implement the SDL layer (ISdlGpu) with SDL's own structs; no native SDL call is made. -->
+    <PackageReference Include="SDL3-CS" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->

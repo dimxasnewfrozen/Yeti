@@ -6,7 +6,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 public class Sdl3BackendTests
 {
     [Fact]
-    public void Create_returns_a_non_raylib_backend_whose_gpu_device_names_the_missing_step()
+    public void Create_returns_a_non_raylib_backend_whose_gpu_device_needs_the_window_first()
     {
         var backend = Sdl3Backend.Create();
 
@@ -16,8 +16,8 @@ public class Sdl3BackendTests
         Assert.Equal("sdl3", platform.Name);
         Assert.True(platform.HasGpu);
         Assert.Null(platform.GetClipboard());
-        var e = Assert.Throws<NotImplementedException>(() => platform.CreateDevice(new DeviceOptions()));
-        Assert.Contains("M20 step G1", e.Message, StringComparison.Ordinal);
+        var e = Assert.Throws<InvalidOperationException>(() => platform.CreateDevice(new DeviceOptions())); // G1: no SDL call before the window
+        Assert.Contains("window", e.Message, StringComparison.Ordinal);
     }
 
     [Fact]

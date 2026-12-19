@@ -269,9 +269,20 @@ internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDep
 }
 
 /// <summary>How the device is created.</summary>
-/// <param name="Debug">Validate more (GL: check <c>glGetError</c> at transitions) and label objects.</param>
+/// <param name="Debug">Validate more (GL: check <c>glGetError</c> at transitions; SDL3: Vulkan's validation layers when installed) and label objects.</param>
 /// <param name="TransientRingBytes">The transient ring's starting size per frame; it grows when a frame needs more.</param>
-internal readonly record struct DeviceOptions(bool Debug = false, int TransientRingBytes = 4 << 20);
+/// <param name="AppName">The app's name, for per-user storage such as the default shader cache (null: "Yeti").</param>
+/// <param name="ShaderCacheDirectory">
+/// SDL3: where compiled shaders are cached between runs. Null (the default) is the per-user
+/// <c>&lt;local app data&gt;/Yeti/&lt;AppName&gt;/shader-cache</c>; an empty string turns the disk cache off (the embedded
+/// seed of the engine's programs still applies). GL ignores it.
+/// </param>
+/// <param name="LoadBatchBytes">
+/// SDL3: load-time uploads are batched into one command buffer, submitted at the next frame or once this many bytes
+/// are staged (default 64 MB). GL ignores it.
+/// </param>
+internal readonly record struct DeviceOptions(
+    bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20);
 
 /// <summary>One GPU timestamp from a completed frame.</summary>
 /// <param name="Frame">The device frame it was recorded in.</param>

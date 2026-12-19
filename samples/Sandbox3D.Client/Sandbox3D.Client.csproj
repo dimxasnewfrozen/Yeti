@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M20 G1: the SDL3 backend, picked only by the hidden YETI_DEBUG_BACKEND=sdl3 switch until E1's backend flag. -->
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- M18 phase C: the ai-demo flag's guards (behaviour tree, perception, MoveTo on their NavAgents). -->
     <ProjectReference Include="../../src/Yeti.AI/Yeti.AI.csproj" />
     <ProjectReference Include="../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />

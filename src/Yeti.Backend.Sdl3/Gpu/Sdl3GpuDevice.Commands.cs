@@ -1,0 +1,678 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using SDL3;
+
+namespace Yeti.Backend.Sdl3;
+
+/// <summary>The command list: records the frame (docs/design/sdl3-backend.md 2.3); <see cref="Sdl3GpuDevice.EndFrame"/> replays it.</summary>
+internal sealed partial class Sdl3GpuDevice : ICommandList
+{
+    // The pass being recorded.
+    private bool _inPass;
+    private Sdl3PassRecord? _pass;
+    private TargetFormats _passFormats;
+    private int _passSamples;
+    private bool _passFresh; // nothing drawn or cleared yet: a full-target ClearRect becomes the load op
+
+    // Viewport and scissor as set (restored after a clear quad).
+    private RectI _viewport;
+    private float _minDepth, _maxDepth = 1;
+    private RectI? _scissor;
+
+    // What the next draw wants, and what the pass has been given (SDL bindings last for one render pass).
+    private Sdl3PipelineRecord? _pipeline;
+    private nint _pipelineNative;
+    private readonly (nint Buffer, int Offset)[] _vertexWanted = new (nint, int)[VertexLayout.MaxStreams];
+    private readonly (nint Buffer, int Offset)[] _vertexBound = new (nint, int)[VertexLayout.MaxStreams + 1];
+    private (nint Buffer, int Offset, IndexFormat Format) _indexWanted, _indexBound;
+    private readonly nint[] _unitTexture = new nint[MaxUnits];
+    private readonly nint[] _unitSampler = new nint[MaxUnits];
+    private int _unitVersion;
+    private (Sdl3ProgramRecord? Program, int Version) _vertexSamplersBound, _fragmentSamplersBound;
+    private Sdl3ProgramRecord? _pushed;
+
+    private void BeginRecording()
+    {
+        _frame.Clear();
+        _inPass = false;
+        _pass = null;
+        _pipeline = null;
+        _pipelineNative = 0;
+        Array.Clear(_vertexWanted);
+        _indexWanted = default;
+        Array.Clear(_unitTexture);
+        Array.Clear(_unitSampler);
+        _unitVersion++;
+        ForgetPassBindings();
+    }
+
+    /// <summary>A new pass (or a clear quad) starts with nothing bound and nothing pushed.</summary>
+    private void ForgetPassBindings()
+    {
+        Array.Clear(_vertexBound);
+        _indexBound = default;
+        _vertexSamplersBound = default;
+        _fragmentSamplersBound = default;
+        _pushed = null;
+    }
+
+    // ------------------------------------------------------------------ uploads (hoisted into the leading copy pass)
+
+    /// <inheritdoc />
+    public void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
+    {
+        RequireOutsidePass("UpdateBuffer");
+        RecordBufferUpload(_frame, buffer, offset, data);
+    }
+
+    /// <inheritdoc />
+    public void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
+    {
+        RequireOutsidePass("UpdateTexture");
+        RecordTextureUpload(_frame, texture, region, pixels);
+    }
+
+    /// <inheritdoc />
+    public void GenerateMipmaps(GpuTexture texture)
+    {
+        RequireOutsidePass("GenerateMipmaps");
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Mipmaps, Target = MipmapTarget(texture) });
+    }
+
+    /// <inheritdoc />
+    public void CopyTexture(in TextureCopy copy)
+    {
+        RequireOutsidePass("CopyTexture");
+        _frame.Add(CopyCommand(copy));
+    }
+
+    /// <inheritdoc />
+    /// <remarks>A CPU slice of the ring; its bytes reach the frame's ring buffer in the leading copy pass.</remarks>
+    public BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data)
+    {
+        var (chunk, offset) = _ring.Allocate(bytes, 16);
+        data = _ring.Chunk(chunk).AsSpan(offset, bytes);
+        while (_ringBuffers.Count <= chunk)
+        {
+            var size = _ring.Chunk(_ringBuffers.Count).Length;
+            _ringBuffers.Add(CreateBuffer(new BufferDesc(size, BufferUsage.Vertex | BufferUsage.Index, true, "transient")));
+            _ringUsed.Add(0);
+        }
+        _ringUsed[chunk] = Math.Max(_ringUsed[chunk], offset + bytes);
+        return new BufferSlice(_ringBuffers[chunk], offset, bytes);
+    }
+
+    // ------------------------------------------------------------------ passes
+
+    /// <inheritdoc />
+    public void BeginRenderPass(in RenderPassDesc pass)
+    {
+        if (!_inFrame) throw new InvalidOperationException("BeginRenderPass outside a frame.");
+        if (_inPass) throw new InvalidOperationException("BeginRenderPass inside a render pass.");
+        var record = _frame.NewPass();
+        record.Name = pass.Name;
+        Span<TextureFormat> colors = [TextureFormat.None, TextureFormat.None, TextureFormat.None, TextureFormat.None];
+        var depthFormat = TextureFormat.None;
+        if (pass.IsSwapchain)
+        {
+            var c = pass.Color0;
+            record.Colors[0] = ColorTarget(_textures.Get(_backColor.Value).Native, c, resolve: 0);
+            record.ColorCount = 1;
+            record.Depth = DepthTarget(_textures.Get(_backDepth.Value).Native, pass.Depth);
+            record.HasDepth = true;
+            (record.Width, record.Height, _passSamples) = (_backWidth, _backHeight, _backSamples);
+            colors[0] = TextureFormat.Rgba8;
+            depthFormat = TextureFormat.Depth24;
+        }
+        else
+        {
+            var sizeSet = false;
+            _passSamples = 1;
+            for (var i = 0; i < pass.ColorCount; i++)
+            {
+                var c = pass.Color(i);
+                var t = _textures.Get(c.Texture.Value);
+                var resolve = c.Store == StoreOp.Resolve && !c.Resolve.IsNull ? _textures.Get(c.Resolve.Value).Native : 0;
+                record.Colors[i] = ColorTarget(t.Native, c, resolve);
+                colors[i] = t.Desc.Format;
+                if (!sizeSet) (record.Width, record.Height, _passSamples, sizeSet) = (t.Desc.Width, t.Desc.Height, Math.Max(1, t.Desc.SampleCount), true);
+            }
+            record.ColorCount = pass.ColorCount;
+            if (!pass.Depth.Texture.IsNull)
+            {
+                var d = _textures.Get(pass.Depth.Texture.Value);
+                record.Depth = DepthTarget(d.Native, pass.Depth);
+                record.HasDepth = true;
+                depthFormat = d.Desc.Format;
+                if (!sizeSet) (record.Width, record.Height, _passSamples) = (d.Desc.Width, d.Desc.Height, Math.Max(1, d.Desc.SampleCount));
+            }
+        }
+        _passFormats = new TargetFormats(colors[0], colors[1], colors[2], colors[3], depthFormat);
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.BeginPass, I0 = _frame.Passes.Count - 1 });
+        _pass = record;
+        _inPass = true;
+        _passFresh = true;
+        // SDL semantics, as on GL: the whole target as viewport, no scissor (replay sets both at the pass's start).
+        _viewport = new RectI(0, 0, record.Width, record.Height);
+        (_minDepth, _maxDepth) = (0, 1);
+        _scissor = null;
+        _pipeline = null;
+        _pipelineNative = 0;
+        ForgetPassBindings();
+    }
+
+    private static SDL.GPUColorTargetInfo ColorTarget(nint texture, in ColorAttachment c, nint resolve)
+    {
+        var info = new SDL.GPUColorTargetInfo
+        {
+            Texture = texture,
+            LoadOp = Load(c.Load),
+            ClearColor = Sdl3Formats.Clear(c.ClearColor),
+            StoreOp = c.Store switch
+            {
+                StoreOp.DontCare => SDL.GPUStoreOp.DontCare,
+                StoreOp.Resolve when resolve != 0 => SDL.GPUStoreOp.Resolve,
+                _ => SDL.GPUStoreOp.Store,
+            },
+            ResolveTexture = resolve,
+        };
+        return info;
+    }
+
+    private static SDL.GPUDepthStencilTargetInfo DepthTarget(nint texture, in DepthAttachment d) => new()
+    {
+        Texture = texture,
+        LoadOp = Load(d.Load),
+        ClearDepth = d.ClearDepth,
+        StoreOp = d.Store == StoreOp.DontCare ? SDL.GPUStoreOp.DontCare : SDL.GPUStoreOp.Store,
+        StencilLoadOp = SDL.GPULoadOp.DontCare,
+        StencilStoreOp = SDL.GPUStoreOp.DontCare,
+    };
+
+    private static SDL.GPULoadOp Load(LoadOp op) => op switch
+    {
+        LoadOp.Clear => SDL.GPULoadOp.Clear,
+        LoadOp.DontCare => SDL.GPULoadOp.DontCare,
+        _ => SDL.GPULoadOp.Load,
+    };
+
+    /// <inheritdoc />
+    public void EndRenderPass()
+    {
+        if (!_inPass) throw new InvalidOperationException("EndRenderPass outside a render pass.");
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.EndPass });
+        _inPass = false;
+        _pass = null;
+        _pipeline = null;
+        _pipelineNative = 0;
+    }
+
+    /// <inheritdoc />
+    public void SetViewport(in RectI viewport, float minDepth = 0, float maxDepth = 1)
+    {
+        _viewport = viewport;
+        (_minDepth, _maxDepth) = (minDepth, maxDepth);
+        if (_inPass) RecordViewport(viewport, minDepth, maxDepth);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>SDL has no "scissor off": null is the whole target.</remarks>
+    public void SetScissor(in RectI? scissor)
+    {
+        _scissor = scissor;
+        if (_inPass) RecordScissor(scissor ?? FullTarget);
+    }
+
+    private RectI FullTarget => new(0, 0, _pass!.Width, _pass.Height);
+
+    private void RecordViewport(in RectI r, float min, float max) =>
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Viewport, I0 = r.X, I1 = r.Y, I2 = r.Width, I3 = r.Height, F0 = min, F1 = max });
+
+    /// <summary>Records a scissor clipped to the target (Vulkan rejects negative offsets).</summary>
+    private void RecordScissor(in RectI r)
+    {
+        var x0 = Math.Clamp(r.X, 0, _pass!.Width);
+        var y0 = Math.Clamp(r.Y, 0, _pass.Height);
+        var x1 = Math.Clamp(r.X + r.Width, x0, _pass.Width);
+        var y1 = Math.Clamp(r.Y + r.Height, y0, _pass.Height);
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Scissor, I0 = x0, I1 = y0, I2 = x1 - x0, I3 = y1 - y0 });
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A clear that covers the whole target as the pass's first command becomes the pass's load op. Otherwise a clear
+    /// quad: the built-in clear program in a pipeline for the pass's formats, drawn with viewport and scissor =
+    /// <paramref name="rect"/> and the depth range pinned to <paramref name="depth"/> (depth test Always, write on); then
+    /// the previous pipeline, viewport and scissor are recorded again.
+    /// </remarks>
+    public void ClearRect(in RectI rect, Color? color, float? depth)
+    {
+        RequirePass("ClearRect");
+        var pass = _pass!;
+        var clearColor = color.HasValue && pass.ColorCount > 0;
+        var clearDepth = depth.HasValue && pass.HasDepth;
+        if (!clearColor && !clearDepth) return;
+        if (_passFresh && rect.X <= 0 && rect.Y <= 0 && rect.X + rect.Width >= pass.Width && rect.Y + rect.Height >= pass.Height)
+        {
+            if (clearColor)
+                for (var i = 0; i < pass.ColorCount; i++)
+                {
+                    pass.Colors[i].LoadOp = SDL.GPULoadOp.Clear;
+                    pass.Colors[i].ClearColor = Sdl3Formats.Clear(color!.Value);
+                }
+            if (clearDepth)
+            {
+                pass.Depth.LoadOp = SDL.GPULoadOp.Clear;
+                pass.Depth.ClearDepth = depth!.Value;
+            }
+            return;
+        }
+        _passFresh = false;
+        var shader = ClearShader(pass.ColorCount);
+        var pipeline = _pipelines.Get(_pipelines.Get(new PipelineDesc(shader, VertexLayout.Empty, Primitive.Triangles, BlendState.None,
+            clearDepth ? new DepthState(true, true, CompareOp.Always) : DepthState.None, CullMode.None, true, clearColor ? ColorMask.All : ColorMask.None,
+            _passFormats, _passSamples))).Item;
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.BindPipeline, Target = PipelineNative(pipeline, _passSamples) });
+        var d = depth ?? 0;
+        RecordViewport(rect, clearDepth ? d : 0, clearDepth ? d : 1);
+        RecordScissor(rect);
+        if (pass.ColorCount > 0)
+        {
+            var c = color ?? default;
+            ReadOnlySpan<float> rgba = [c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f];
+            var at = _frame.AddUniforms(MemoryMarshal.AsBytes(rgba));
+            _frame.Add(new Sdl3Command { Op = Sdl3Op.PushUniforms, Data = at, I0 = 0, I1 = 16, I2 = 0 });
+        }
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Draw, I0 = 3, I1 = 1, I2 = 0 });
+        // Back to the pass's state: the clear quad's pipeline replaced the bound one and its push the program's block.
+        if (_pipelineNative != 0) _frame.Add(new Sdl3Command { Op = Sdl3Op.BindPipeline, Target = _pipelineNative });
+        RecordViewport(_viewport, _minDepth, _maxDepth);
+        RecordScissor(_scissor ?? FullTarget);
+        _vertexSamplersBound = default;
+        _fragmentSamplersBound = default;
+        _pushed = null;
+    }
+
+    /// <summary>The built-in clear program for <paramref name="colors"/> colour targets: a full-screen triangle writing the colour from fragment slot 0.</summary>
+    private GpuShader ClearShader(int colors)
+    {
+        if (!_clearShaders[colors].IsNull) return _clearShaders[colors];
+        const string vertex = """
+            #version 330
+            void main()
+            {
+                gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+            }
+            """;
+        var fragment = new System.Text.StringBuilder("#version 330\n");
+        if (colors > 0) fragment.Append("uniform vec4 clearColor;\n");
+        for (var i = 0; i < colors; i++) fragment.Append("layout(location = ").Append(i).Append(") out vec4 yetiClear").Append(i).Append(";\n");
+        fragment.Append("void main()\n{\n");
+        for (var i = 0; i < colors; i++) fragment.Append("    yetiClear").Append(i).Append(" = clearColor;\n");
+        fragment.Append("}\n");
+        var result = CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, Conventions),
+            ShaderPreprocessor.Prepare(fragment.ToString(), ShaderStage.Fragment, "", _ => null, Conventions), $"clear quad ({colors} colours)"));
+        if (!result.Ok) throw new InvalidOperationException("The SDL3 clear program failed to compile: " + result.Log);
+        return _clearShaders[colors] = result.Shader;
+    }
+
+    // ------------------------------------------------------------------ bindings and draws
+
+    /// <inheritdoc />
+    public void BindPipeline(GpuPipeline pipeline)
+    {
+        RequirePass("BindPipeline");
+        var record = _pipelines.Get(pipeline).Item;
+        var native = PipelineNative(record, _passSamples);
+        if (native == _pipelineNative && ReferenceEquals(record, _pipeline)) return;
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.BindPipeline, Target = native });
+        if (!ReferenceEquals(_pipeline?.Program, record.Program))
+        {
+            _vertexSamplersBound = default;
+            _fragmentSamplersBound = default;
+        }
+        _pipeline = record;
+        _pipelineNative = native;
+    }
+
+    /// <inheritdoc />
+    public void BindVertexBuffers(int firstSlot, ReadOnlySpan<BufferSlice> buffers)
+    {
+        for (var i = 0; i < buffers.Length; i++)
+        {
+            var slice = buffers[i];
+            _vertexWanted[firstSlot + i] = slice.Buffer.IsNull ? default : (_buffers.Get(slice.Buffer.Value).Native, slice.Offset);
+        }
+    }
+
+    /// <inheritdoc />
+    public void BindIndexBuffer(BufferSlice buffer, IndexFormat format) =>
+        _indexWanted = buffer.Buffer.IsNull ? default : (_buffers.Get(buffer.Buffer.Value).Native, buffer.Offset, format);
+
+    /// <inheritdoc />
+    /// <remarks>Updates the unit table; the stage's slots are bound at the next draw that needs them.</remarks>
+    public void BindTextures(ReadOnlySpan<TextureBinding> textures)
+    {
+        foreach (var t in textures)
+        {
+            if ((uint)t.Unit >= MaxUnits) throw new ArgumentOutOfRangeException(nameof(textures), $"Texture unit {t.Unit} is past {MaxUnits - 1}.");
+            nint texture = 0, sampler = 0;
+            if (!t.Texture.IsNull)
+            {
+                var record = SampledTexture(t.Texture);
+                texture = record.Native;
+                sampler = !t.Sampler.IsNull && t.Sampler.Value < _samplerNatives.Count
+                    ? _samplerNatives[(int)t.Sampler.Value]
+                    : _samplerNatives[(int)GetSampler(record.Sampler).Value];
+            }
+            if (_unitTexture[t.Unit] == texture && _unitSampler[t.Unit] == sampler) continue;
+            _unitTexture[t.Unit] = texture;
+            _unitSampler[t.Unit] = sampler;
+            _unitVersion++;
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Merges the set members into the program's CPU block; it is pushed at the program's next draw.</remarks>
+    public void PushUniforms(UniformBlock block)
+    {
+        var program = _shaders.Get(block.Shader.Value);
+        var members = program.Program.Reflection.Members;
+        if (block.Data.Length < program.Program.Reflection.BlockSize) throw new ArgumentException("The uniform block is too short for its shader.", nameof(block));
+        for (var i = 0; i < members.Count; i++)
+        {
+            if (!block.IsSet(i)) continue;
+            var m = members[i];
+            block.Data.Slice(m.Offset, m.Size).CopyTo(program.Shadow.AsSpan(m.Offset, m.Size));
+            program.Dirty = true;
+        }
+    }
+
+    /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0)
+    {
+        PrepareDraw(false, firstInstance);
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Draw, I0 = vertexCount, I1 = instanceCount, I2 = firstVertex });
+    }
+
+    /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0)
+    {
+        PrepareDraw(true, firstInstance);
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.DrawIndexed, I0 = indexCount, I1 = instanceCount, I2 = firstIndex, I3 = baseVertex });
+    }
+
+    /// <summary>
+    /// Records what the draw needs that the pass doesn't have yet: vertex streams (per-instance ones offset by
+    /// <paramref name="firstInstance"/> × stride, so SDL's first instance stays 0 and <c>gl_InstanceID</c> matches GL),
+    /// the defaults stream, the index buffer, each stage's samplers and the program's uniforms.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void PrepareDraw(bool indexed, int firstInstance)
+    {
+        RequirePass(indexed ? "DrawIndexed" : "Draw");
+        var pipeline = _pipeline ?? throw new InvalidOperationException("A draw with no pipeline bound in this pass.");
+        _passFresh = false;
+        var streams = pipeline.Desc.Layout.Streams;
+        for (var s = 0; s < streams.Count; s++)
+        {
+            var (buffer, offset) = _vertexWanted[s];
+            if (buffer == 0) throw new InvalidOperationException($"A draw with no vertex buffer bound at slot {s}.");
+            var stream = streams[s];
+            if (stream.PerInstance) offset += firstInstance * stream.Stride;
+            if (_vertexBound[s] == (buffer, offset)) continue;
+            _frame.Add(new Sdl3Command { Op = Sdl3Op.BindVertex, I0 = s, Target = buffer, I1 = offset });
+            _vertexBound[s] = (buffer, offset);
+        }
+        var slot = pipeline.DefaultsSlot;
+        if (slot >= 0 && _vertexBound[slot] != (_defaults, 0))
+        {
+            _frame.Add(new Sdl3Command { Op = Sdl3Op.BindVertex, I0 = slot, Target = _defaults, I1 = 0 });
+            _vertexBound[slot] = (_defaults, 0);
+        }
+        if (indexed)
+        {
+            if (_indexWanted.Buffer == 0) throw new InvalidOperationException("DrawIndexed with no index buffer bound.");
+            if (_indexBound != _indexWanted)
+            {
+                _frame.Add(new Sdl3Command { Op = Sdl3Op.BindIndex, Target = _indexWanted.Buffer, I0 = _indexWanted.Offset, I1 = _indexWanted.Format == IndexFormat.UInt32 ? 1 : 0 });
+                _indexBound = _indexWanted;
+            }
+        }
+        var program = pipeline.Program;
+        var compiled = program.Program;
+        if (compiled.Vertex.NumSamplers > 0 && _vertexSamplersBound != (program, _unitVersion))
+        {
+            RecordSamplers(Sdl3Op.VertexSamplers, compiled.Vertex.SamplerUnits);
+            _vertexSamplersBound = (program, _unitVersion);
+        }
+        if (compiled.Fragment.NumSamplers > 0 && _fragmentSamplersBound != (program, _unitVersion))
+        {
+            RecordSamplers(Sdl3Op.FragmentSamplers, compiled.Fragment.SamplerUnits);
+            _fragmentSamplersBound = (program, _unitVersion);
+        }
+        if (program.Dirty || !ReferenceEquals(_pushed, program))
+        {
+            int vertexBytes = compiled.Vertex.UniformBytes, fragmentBytes = compiled.Fragment.UniformBytes;
+            var bytes = Math.Max(vertexBytes, fragmentBytes);
+            if (bytes > 0)
+            {
+                var at = _frame.AddUniforms(program.Shadow.AsSpan(0, bytes));
+                _frame.Add(new Sdl3Command { Op = Sdl3Op.PushUniforms, Data = at, I0 = vertexBytes, I1 = fragmentBytes, I2 = 0 });
+            }
+            program.Dirty = false;
+            _pushed = program;
+        }
+    }
+
+    /// <summary>Records one stage's sampler slots from the unit table; units left unbound read the (0,0,0,1) texture.</summary>
+    private void RecordSamplers(Sdl3Op op, int[] units)
+    {
+        var start = _frame.Samplers.Count;
+        foreach (var unit in units)
+        {
+            var texture = _unitTexture[unit];
+            var sampler = _unitSampler[unit];
+            if (texture == 0)
+            {
+                var black = _textures.Get(_black.Value);
+                texture = black.Native;
+                sampler = _samplerNatives[(int)GetSampler(black.Sampler).Value];
+            }
+            _frame.Samplers.Add(new SDL.GPUTextureSamplerBinding { Texture = texture, Sampler = sampler });
+        }
+        _frame.Add(new Sdl3Command { Op = op, Data = start, Length = units.Length });
+    }
+
+    // ------------------------------------------------------------------ readback, timers, labels
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Downloaded at its position in the frame into a transfer buffer; <see cref="EndFrame"/> waits for the frame's fence
+    /// and delivers it. The window (default source) is resolved first with MSAA, and its rows are flipped to top-down as
+    /// on GL. Depth24 stored as D24 is converted to floats (as GL reads it).
+    /// </remarks>
+    public void Readback(GpuTexture source, Action<ImageData> done)
+    {
+        RequireOutsidePass("Readback");
+        ArgumentNullException.ThrowIfNull(done);
+        Sdl3ReadbackRecord record;
+        if (source.IsNull)
+            record = new Sdl3ReadbackRecord(WindowImage, _backWidth, _backHeight, TextureFormat.Rgba8, SDL.GPUTextureFormat.R8G8B8A8Unorm, true, done);
+        else
+        {
+            var t = _textures.Get(source.Value);
+            if (t.Desc.SampleCount > 1) throw new ArgumentException("A multisampled texture can't be read back; resolve it first.", nameof(source));
+            record = new Sdl3ReadbackRecord(t.Native, t.Desc.Width, t.Desc.Height, t.Desc.Format, t.Format, false, done);
+        }
+        _frame.Readbacks.Add(record);
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Readback, I0 = _frame.Readbacks.Count - 1 });
+    }
+
+    /// <inheritdoc />
+    /// <remarks>A no-op: SDL_gpu has no timestamp queries (<see cref="GpuCaps.TimestampQueries"/> is false).</remarks>
+    public void Timestamp(int query) { }
+
+    /// <inheritdoc />
+    public void PushDebugGroup(string name)
+    {
+        _frame.Strings.Add(name);
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.PushGroup, I0 = _frame.Strings.Count - 1 });
+    }
+
+    /// <inheritdoc />
+    public void PopDebugGroup() => _frame.Add(new Sdl3Command { Op = Sdl3Op.PopGroup });
+
+    private void RequirePass(string what)
+    {
+        if (!_inPass) throw new InvalidOperationException($"{what} outside a render pass.");
+    }
+
+    private void RequireOutsidePass(string what)
+    {
+        if (!_inFrame) throw new InvalidOperationException($"{what} on the command list outside a frame (use the device's Upload* calls at load time).");
+        if (_inPass) throw new InvalidOperationException($"{what} inside a render pass (uploads, copies and readbacks happen between passes).");
+    }
+
+    // ------------------------------------------------------------------ pipelines
+
+    private Sdl3PipelineRecord CreatePipelineRecord(PipelineDesc desc)
+    {
+        var record = new Sdl3PipelineRecord(desc, _shaders.Get(desc.Shader.Value));
+        PipelineNative(record, Math.Max(1, desc.SampleCount)); // created now: GetPipeline is the warm-up point
+        return record;
+    }
+
+    private void ReleasePipelineRecord(Sdl3PipelineRecord record)
+    {
+        for (var i = 0; i < record.Natives.Length; i++)
+        {
+            if (record.Natives[i] != 0) _api.ReleasePipeline(record.Natives[i]);
+            record.Natives[i] = 0;
+        }
+    }
+
+    /// <summary>
+    /// The SDL pipeline for <paramref name="record"/> at <paramref name="samples"/> (the pass's count: window passes
+    /// declare 1 but the back buffer may be multisampled), created on first use (design 2.5).
+    /// </summary>
+    private nint PipelineNative(Sdl3PipelineRecord record, int samples)
+    {
+        var index = Sdl3Formats.SampleIndex(samples);
+        if (record.Natives[index] != 0) return record.Natives[index];
+        var desc = record.Desc;
+        var program = record.Program;
+        var streams = desc.Layout.Streams;
+        var buffers = new List<SDL.GPUVertexBufferDescription>(streams.Count + 1);
+        var attributes = new List<SDL.GPUVertexAttribute>();
+        Span<bool> fed = stackalloc bool[32];
+        for (var s = 0; s < streams.Count; s++)
+        {
+            var stream = streams[s];
+            buffers.Add(new SDL.GPUVertexBufferDescription
+            {
+                Slot = (uint)s,
+                Pitch = (uint)stream.Stride,
+                InputRate = stream.PerInstance ? SDL.GPUVertexInputRate.Instance : SDL.GPUVertexInputRate.Vertex,
+            });
+            foreach (var a in stream.Attributes)
+            {
+                attributes.Add(new SDL.GPUVertexAttribute { Location = (uint)a.Location, BufferSlot = (uint)s, Format = Sdl3Formats.Vertex(a.Format), Offset = (uint)a.Offset });
+                if ((uint)a.Location < (uint)fed.Length) fed[a.Location] = true;
+            }
+        }
+        // Inputs no stream feeds read the constant defaults stream (pitch 0): GL would give them its current attribute value.
+        var defaultsSlot = streams.Count;
+        foreach (var input in program.Program.Reflection.Inputs)
+        {
+            if ((uint)input.Location >= (uint)fed.Length || fed[input.Location]) continue;
+            var integer = input.Name is "vertexBoneIndices" or "vertexBoneIds"; // uvec4 inputs (Sdl3ShaderRewrites)
+            attributes.Add(new SDL.GPUVertexAttribute
+            {
+                Location = (uint)input.Location,
+                BufferSlot = (uint)defaultsSlot,
+                Format = integer ? SDL.GPUVertexElementFormat.Uint4 : SDL.GPUVertexElementFormat.Float4,
+                Offset = integer ? 16u : 0u,
+            });
+            fed[input.Location] = true;
+        }
+        if (attributes.Count > 0 && attributes[^1].BufferSlot == defaultsSlot)
+        {
+            buffers.Add(new SDL.GPUVertexBufferDescription { Slot = (uint)defaultsSlot, Pitch = 0, InputRate = SDL.GPUVertexInputRate.Vertex });
+            record.DefaultsSlot = defaultsSlot;
+        }
+
+        var targets = new List<SDL.GPUColorTargetDescription>(4);
+        foreach (var format in (ReadOnlySpan<TextureFormat>)[desc.Targets.Color0, desc.Targets.Color1, desc.Targets.Color2, desc.Targets.Color3])
+        {
+            if (format == TextureFormat.None) continue;
+            targets.Add(new SDL.GPUColorTargetDescription { Format = Sdl3Formats.Texture(format, _depth24), BlendState = Blend(desc.Blend, desc.ColorWrite) });
+        }
+        var rasterizer = new SDL.GPURasterizerState
+        {
+            FillMode = SDL.GPUFillMode.Fill,
+            CullMode = desc.Cull switch { CullMode.Back => SDL.GPUCullMode.Back, CullMode.Front => SDL.GPUCullMode.Front, _ => SDL.GPUCullMode.None },
+            // Clip Y is negated (design 2.1), which mirrors the winding: invert the front face so culling and gl_FrontFacing match GL.
+            FrontFace = desc.FrontCcw ? SDL.GPUFrontFace.Clockwise : SDL.GPUFrontFace.CounterClockwise,
+        };
+        rasterizer.EnableDepthClip = true;
+        var stencil = new SDL.GPUStencilOpState
+        {
+            FailOp = SDL.GPUStencilOp.Keep, PassOp = SDL.GPUStencilOp.Keep, DepthFailOp = SDL.GPUStencilOp.Keep, CompareOp = SDL.GPUCompareOp.Always,
+        };
+        var depthState = new SDL.GPUDepthStencilState
+        {
+            CompareOp = desc.Depth.Test ? Sdl3Formats.Compare(desc.Depth.Compare) : SDL.GPUCompareOp.Always,
+            BackStencilState = stencil,
+            FrontStencilState = stencil,
+        };
+        // GL writes depth only while the test is on.
+        depthState.EnableDepthTest = desc.Depth.Test;
+        depthState.EnableDepthWrite = desc.Depth.Test && desc.Depth.Write;
+        var targetInfo = new SDL.GPUGraphicsPipelineTargetInfo
+        {
+            NumColorTargets = (uint)targets.Count,
+            DepthStencilFormat = desc.Targets.Depth == TextureFormat.None ? 0 : Sdl3Formats.Texture(desc.Targets.Depth, _depth24),
+        };
+        targetInfo.HasDepthStencilTarget = desc.Targets.Depth != TextureFormat.None;
+        var info = new SDL.GPUGraphicsPipelineCreateInfo
+        {
+            VertexShader = program.Vertex,
+            FragmentShader = program.Fragment,
+            PrimitiveType = desc.Primitive switch
+            {
+                Primitive.Lines => SDL.GPUPrimitiveType.LineList,
+                Primitive.Points => SDL.GPUPrimitiveType.PointList,
+                _ => SDL.GPUPrimitiveType.TriangleList,
+            },
+            RasterizerState = rasterizer,
+            MultisampleState = new SDL.GPUMultisampleState { SampleCount = Sdl3Formats.Samples(samples) },
+            DepthStencilState = depthState,
+            TargetInfo = targetInfo,
+        };
+        var native = _api.CreatePipeline(info, CollectionsMarshal.AsSpan(buffers), CollectionsMarshal.AsSpan(attributes), CollectionsMarshal.AsSpan(targets));
+        if (native == 0) throw new InvalidOperationException($"SDL3 could not create a pipeline ({desc.Primitive}, {desc.Targets}, {samples}x): {_api.LastError}");
+        return record.Natives[index] = native;
+    }
+
+    private static SDL.GPUColorTargetBlendState Blend(in BlendState blend, ColorMask mask)
+    {
+        var state = new SDL.GPUColorTargetBlendState
+        {
+            // Unused factors stay valid enums (0 is SDL's "invalid").
+            SrcColorBlendFactor = blend.Enabled ? Sdl3Formats.Blend(blend.SrcRgb) : SDL.GPUBlendFactor.One,
+            DstColorBlendFactor = blend.Enabled ? Sdl3Formats.Blend(blend.DstRgb) : SDL.GPUBlendFactor.Zero,
+            ColorBlendOp = blend.Enabled ? Sdl3Formats.Blend(blend.OpRgb) : SDL.GPUBlendOp.Add,
+            SrcAlphaBlendFactor = blend.Enabled ? Sdl3Formats.Blend(blend.SrcAlpha) : SDL.GPUBlendFactor.One,
+            DstAlphaBlendFactor = blend.Enabled ? Sdl3Formats.Blend(blend.DstAlpha) : SDL.GPUBlendFactor.Zero,
+            AlphaBlendOp = blend.Enabled ? Sdl3Formats.Blend(blend.OpAlpha) : SDL.GPUBlendOp.Add,
+            ColorWriteMask = Sdl3Formats.Mask(mask),
+        };
+        state.EnableBlend = blend.Enabled;
+        state.EnableColorWriteMask = true;
+        return state;
+    }
+}
