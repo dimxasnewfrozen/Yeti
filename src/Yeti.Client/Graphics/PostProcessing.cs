@@ -496,9 +496,11 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         var buffers = Acquire(output.PixelWidth, output.PixelHeight);
         if (buffers == null) return false;
         _current = buffers;
-        scene = RenderSurface.Target(buffers.Scene, output.Width, output.Height).WithClear(background);
+        scene = (buffers.Scene.Id != 0
+            ? RenderSurface.Target(buffers.Scene, output.Width, output.Height)
+            : RenderSurface.Target(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height)).WithClear(background);
         _sceneSurface = scene;
-        scene.Begin(); // raylib's side of the camera's setup (transitional)
+        if (buffers.Scene.Id != 0) scene.Begin(); // raylib's side of the camera's setup (transitional)
         return true;
     }
 
@@ -509,8 +511,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     /// </summary>
     public void End(in PostProcess p, in RenderSurface output, in CameraView view)
     {
-        RenderSurface.End(); // raylib back on the window, in the state declared below
         var b = _current!;
+        if (b.Scene.Id != 0) RenderSurface.End(); // raylib back on the window, in the state declared below
         _current = null;
         if (!GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd) return; // no frame: nothing was drawn
 
@@ -753,8 +755,17 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
             return b;
         }
         var created = new Buffers { Width = width, Height = height, LastUsed = _frame };
-        created.Scene = RenderSurface.CreateBuffer(width, height, hdr: true, depth: true, depthTexture: true); // sampled by SSAO and decals
-        GpuInterop.TryGetRenderTexture(created.Scene, out created.SceneColor, out created.SceneDepth);
+        if (GpuInterop.Gl != null)
+        {
+            created.Scene = RenderSurface.CreateBuffer(width, height, hdr: true, depth: true, depthTexture: true); // sampled by SSAO and decals
+            GpuInterop.TryGetRenderTexture(created.Scene, out created.SceneColor, out created.SceneDepth);
+        }
+        else
+        {
+            // Other devices: device textures only (no raylib to set up).
+            created.SceneColor = CreateBuffer(width, height, hdr: true, "post scene").Texture;
+            created.SceneDepth = CreateDepth(width, height);
+        }
         created.Ping = CreateBuffer(width, height, hdr: true, "post ping");
         created.Pong = CreateBuffer(width, height, hdr: true, "post pong");
         int w = width, h = height;
@@ -767,7 +778,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
             if (!created.Mips[i].Ok) break;
             created.MipCount++;
         }
-        if (created.Scene.Id == 0 || created.SceneColor.IsNull || !created.Ping.Ok || !created.Pong.Ok)
+        if (created.SceneColor.IsNull || created.SceneDepth.IsNull || !created.Ping.Ok || !created.Pong.Ok)
         {
             Free(created);
             // Don't retry this size every frame; another size (e.g. after a resize) gets a fresh attempt.
@@ -799,9 +810,28 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         }
     }
 
+    /// <summary>The scene buffer's depth on devices without raylib: 24-bit, sampled by SSAO and decals; none if refused.</summary>
+    private static GpuTexture CreateDepth(int width, int height)
+    {
+        try
+        {
+            return GpuInterop.Device.CreateTexture(new TextureDesc(width, height, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget,
+                Name: "post scene depth"));
+        }
+        catch (InvalidOperationException)
+        {
+            return default;
+        }
+    }
+
     private static void Free(Buffers b)
     {
         if (b.Scene.Id != 0) GpuInterop.DestroyRenderTexture(b.Scene);
+        else
+        {
+            GpuInterop.Destroy(b.SceneColor);
+            GpuInterop.Destroy(b.SceneDepth);
+        }
         b.Scene = default;
         b.SceneColor = b.SceneDepth = default;
         GpuInterop.Destroy(b.Ping.Texture);

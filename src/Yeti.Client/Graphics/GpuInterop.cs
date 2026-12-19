@@ -381,7 +381,7 @@ internal static unsafe class GpuInterop
         int colorMips = 1, string? name = null)
     {
         var device = Device;
-        var gl = Gl ?? throw new InvalidOperationException("Render targets need the GL device until the renderers are ported (S8).");
+        var gl = Gl ?? throw new InvalidOperationException("Render targets as raylib framebuffers need the GL device (until S11).");
         var colorTexture = default(GpuTexture);
         var depthTexture = default(GpuTexture);
         if (color != TextureFormat.None)

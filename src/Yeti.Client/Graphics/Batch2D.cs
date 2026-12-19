@@ -199,10 +199,11 @@ internal sealed class Batch2D
     // ------------------------------------------------------------------ sections
 
     /// <summary>
-    /// The target for 2D drawing on <paramref name="surface"/>, as raylib has it set up: the framebuffer it has bound
-    /// for the surface, the whole framebuffer as viewport, an identity modelview and the surface's 2D projection
-    /// (raylib's window ortho, or <see cref="RenderSurface.Begin"/>'s flipped one off-screen); culling on for the window,
-    /// off off-screen; no depth test.
+    /// The target for 2D drawing on <paramref name="surface"/>: the surface's own pass (M19 S8: the window or its
+    /// off-screen target, clearing it when the surface carries a <see cref="RenderSurface.Clear"/>), the whole
+    /// framebuffer as viewport, an identity modelview and the surface's 2D projection (raylib's window ortho, or
+    /// <see cref="RenderSurface.Begin"/>'s flipped one off-screen); culling on for the window, off off-screen; no depth
+    /// test.
     /// </summary>
     public static Batch2DTarget ForSurface(in RenderSurface surface)
     {
