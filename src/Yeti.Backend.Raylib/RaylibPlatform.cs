@@ -5,13 +5,14 @@ namespace Yeti.Backend.Raylib;
 
 /// <summary>
 /// raylib's platform services: the GLFW window (<see cref="RaylibWindowSurface"/>), input
-/// (<see cref="RaylibInputSource"/>), clipboard, cursor and time. raylib polls events inside <c>EndDrawing</c>, so
-/// <see cref="PumpEvents"/> has nothing to do.
+/// (<see cref="RaylibInputSource"/>), audio (<see cref="RaylibAudio"/>), clipboard, cursor and time. raylib polls
+/// events inside <c>EndDrawing</c>, so <see cref="PumpEvents"/> has nothing to do.
 /// </summary>
 internal sealed class RaylibPlatform : IPlatform
 {
     private readonly RaylibWindowSurface _window = new();
     private readonly RaylibInputSource _input = new();
+    private readonly RaylibAudio _audio = new();
 
     /// <inheritdoc />
     public string Name => "raylib";
@@ -27,6 +28,9 @@ internal sealed class RaylibPlatform : IPlatform
 
     /// <inheritdoc />
     public IPlatformInput Input => _input;
+
+    /// <inheritdoc />
+    public IAudioBackend Audio => _audio;
 
     /// <inheritdoc />
     public string? GetClipboard() => Rl.GetClipboardText_();
@@ -58,15 +62,6 @@ internal sealed class RaylibPlatform : IPlatform
 
     /// <inheritdoc />
     public void PumpEvents() { }
-
-    /// <inheritdoc />
-    public bool AudioReady => Rl.IsAudioDeviceReady();
-
-    /// <inheritdoc />
-    public void OpenAudio() => Rl.InitAudioDevice();
-
-    /// <inheritdoc />
-    public void CloseAudio() => Rl.CloseAudioDevice();
 
     /// <inheritdoc />
     public void BeginFrame(Color clear)

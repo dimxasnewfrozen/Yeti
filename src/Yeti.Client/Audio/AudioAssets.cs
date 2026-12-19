@@ -1,8 +1,5 @@
 using Yeti.Assets;
-using Rl = Raylib_cs.Raylib;
-using RlMusic = Raylib_cs.Music;
-using RlSound = Raylib_cs.Sound;
-using RlWave = Raylib_cs.Wave;
+using Yeti.Backend;
 
 namespace Yeti.Audio;
 
@@ -92,38 +89,29 @@ public readonly struct Music : IEquatable<Music>, IAssetHandle<Music>
     public override string ToString() => IsValid ? $"Music({Id})" : "Music(invalid)";
 }
 
-/// <summary>A sound asset: a wave decoded on a worker, then the base sound plus its pool of aliases (one per concurrent voice).</summary>
+/// <summary>A sound asset: a wave decoded on a worker, then the clip plus its pool of voices (one per concurrent voice).</summary>
 internal sealed class SoundAsset
 {
-    public RlWave Wave;
-    public RlSound Base;
+    public AudioWave Wave;
+    public AudioClip Clip;
     public float Duration;
     public bool HasBase;
-    /// <summary>Aliases sharing <see cref="Base"/>'s samples; each plays one voice at a time.</summary>
-    public readonly List<RlSound> Aliases = [];
+    /// <summary>Backend voices (raylib: aliases) sharing <see cref="Clip"/>'s samples; each plays one voice at a time.</summary>
+    public readonly List<AudioVoice> Aliases = [];
     /// <summary>The voice slot using each alias, or -1 if free.</summary>
     public readonly List<int> AliasOwner = [];
 }
 
 /// <summary>
-/// A music asset: the file's bytes in native memory, read on a worker through the file provider, and the raylib stream
-/// opened over them on the main thread. raylib decodes from that memory while the music plays, so it lives as long as
-/// the asset.
+/// A music asset: the file's bytes, read on a worker through the file provider, and the backend stream opened over them
+/// on the main thread (the backend keeps its own copy while the stream lives, since it decodes from it while playing).
 /// </summary>
-internal sealed unsafe class MusicAsset
+internal sealed class MusicAsset
 {
-    public RlMusic Stream;
+    public AudioStream Stream;
     public bool HasStream;
     public float Duration;
-    public byte* Data;
-    public int Size;
-
-    public void FreeData()
-    {
-        if (Data != null) System.Runtime.InteropServices.NativeMemory.Free(Data);
-        Data = null;
-        Size = 0;
-    }
+    public byte[]? Data;
 }
 
 /// <summary>Audio-device checks shared by the sound and music loaders.</summary>
@@ -133,10 +121,10 @@ internal static class AudioDevice
     /// Whether the audio device can take this load. False when the app runs without one, in which case the asset
     /// finishes silent. Throws only for real misuse: finishing a load before the window (and so the device) was opened.
     /// </summary>
-    public static bool Ready(AssetLoadContext context)
+    public static bool Ready(IAudioBackend backend, AssetLoadContext context)
     {
-        if (Rl.IsAudioDeviceReady()) return true;
-        if (!Rl.IsWindowReady())
+        if (backend.Ready) return true;
+        if (!backend.Started)
             throw new InvalidOperationException(
                 $"'{context.Path}' was loaded before the app started: load sounds and music in app.OnStartup or in a system, " +
                 "not while building the app.");
@@ -147,41 +135,35 @@ internal static class AudioDevice
 /// <summary>Decodes sound files on a worker and creates the playable sound on the main thread.</summary>
 internal sealed class SoundLoader(AudioPlayer audio) : IAssetLoader<SoundAsset>
 {
+    private readonly IAudioBackend _backend = audio.Backend;
+
     public IReadOnlyList<string> Extensions { get; } = [".wav", ".ogg", ".mp3", ".flac", ".qoa"];
 
     public SoundAsset LoadOnWorker(AssetLoadContext context)
     {
         var bytes = context.ReadAllBytes();
         var ext = Path.GetExtension(context.Path).ToLowerInvariant();
-        var wave = Rl.LoadWaveFromMemory(ext, bytes);
-        if (!Rl.IsWaveValid(wave))
-        {
-            if (wave.FrameCount != 0) Rl.UnloadWave(wave);
+        if (!_backend.TryDecodeWave(bytes, ext, out var wave, out var duration))
             throw new InvalidDataException($"Could not decode the sound '{context.Path}'" +
                 (ext == ".flac" ? " (this raylib build may not include FLAC support)." : "."));
-        }
-        return new SoundAsset
-        {
-            Wave = wave,
-            Duration = wave.SampleRate > 0 ? (float)wave.FrameCount / wave.SampleRate : 0f,
-        };
+        return new SoundAsset { Wave = wave, Duration = duration };
     }
 
     public bool FinishOnMainThread(SoundAsset asset, AssetLoadContext context)
     {
-        if (!AudioDevice.Ready(context))
+        if (!AudioDevice.Ready(_backend, context))
         {
             // No audio device (headless box, no output, driver failure): keep the asset as a silent one. The runner
             // logged the single warning; Play on it returns an invalid voice and sources skip it.
-            Rl.UnloadWave(asset.Wave);
+            _backend.ReleaseWave(asset.Wave);
             asset.Wave = default;
             return true;
         }
-        var sound = Rl.LoadSoundFromWave(asset.Wave);
-        Rl.UnloadWave(asset.Wave);
+        var clip = _backend.CreateClip(asset.Wave);
+        _backend.ReleaseWave(asset.Wave);
         asset.Wave = default;
-        if (!Rl.IsSoundValid(sound)) throw new InvalidDataException($"Could not create the sound '{context.Path}'.");
-        asset.Base = sound;
+        if (!clip.IsValid) throw new InvalidDataException($"Could not create the sound '{context.Path}'.");
+        asset.Clip = clip;
         asset.HasBase = true;
         return true;
     }
@@ -191,56 +173,47 @@ internal sealed class SoundLoader(AudioPlayer audio) : IAssetLoader<SoundAsset>
         audio.ReleaseVoicesOf(asset); // aliases must go before the samples they share
         for (var i = 0; i < asset.Aliases.Count; i++)
         {
-            Rl.StopSound(asset.Aliases[i]);
-            Rl.UnloadSoundAlias(asset.Aliases[i]);
+            _backend.Stop(asset.Aliases[i]);
+            _backend.ReleaseVoice(asset.Aliases[i]);
         }
         asset.Aliases.Clear();
         asset.AliasOwner.Clear();
-        if (asset.HasBase) Rl.UnloadSound(asset.Base);
-        if (asset.Wave.FrameCount != 0) Rl.UnloadWave(asset.Wave);
-        asset.Base = default;
+        if (asset.HasBase) _backend.ReleaseClip(asset.Clip);
+        if (asset.Wave.IsValid) _backend.ReleaseWave(asset.Wave);
+        asset.Clip = default;
         asset.HasBase = false;
         asset.Wave = default;
     }
 }
 
 /// <summary>
-/// Reads music files on a worker (through the file provider, into native memory) and opens the stream over that memory
-/// on the main thread; raylib decodes from it while playing.
+/// Reads music files on a worker (through the file provider) and opens the stream over them on the main thread; the
+/// backend decodes from its copy while playing.
 /// </summary>
-internal sealed unsafe class MusicLoader(AudioPlayer audio) : IAssetLoader<MusicAsset>
+internal sealed class MusicLoader(AudioPlayer audio) : IAssetLoader<MusicAsset>
 {
+    private readonly IAudioBackend _backend = audio.Backend;
+
     public IReadOnlyList<string> Extensions { get; } = [".wav", ".ogg", ".mp3", ".flac", ".qoa", ".xm", ".mod"];
 
     public MusicAsset LoadOnWorker(AssetLoadContext context)
     {
         if (context.IsVirtual || !context.Exists(context.Path))
             throw new FileNotFoundException($"Music file not found: '{context.Path}'.", context.Path);
-        var bytes = context.ReadAllBytes();
-        var asset = new MusicAsset { Size = bytes.Length };
-        asset.Data = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc((nuint)Math.Max(bytes.Length, 1));
-        bytes.AsSpan().CopyTo(new Span<byte>(asset.Data, bytes.Length));
-        return asset;
+        return new MusicAsset { Data = context.ReadAllBytes() };
     }
 
     public bool FinishOnMainThread(MusicAsset asset, AssetLoadContext context)
     {
-        if (!AudioDevice.Ready(context))
-        {
-            asset.FreeData(); // silent: no audio device (see SoundLoader)
-            return true;
-        }
-        var ext = Path.GetExtension(context.Path).ToLowerInvariant();
-        RlMusic stream;
-        var extBytes = new byte[ext.Length + 1]; // NUL-terminated for raylib
-        System.Text.Encoding.ASCII.GetBytes(ext, extBytes);
-        fixed (byte* e = extBytes)
-            stream = Rl.LoadMusicStreamFromMemory((sbyte*)e, asset.Data, asset.Size);
-        if (!Rl.IsMusicValid(stream))
+        var data = asset.Data ?? [];
+        asset.Data = null;
+        if (!AudioDevice.Ready(_backend, context)) return true; // silent: no audio device (see SoundLoader)
+        var stream = _backend.OpenStream(data, Path.GetExtension(context.Path).ToLowerInvariant());
+        if (!stream.IsValid)
             throw new InvalidDataException($"Could not open the music '{context.Path}'.");
         asset.Stream = stream;
         asset.HasStream = true;
-        asset.Duration = Rl.GetMusicTimeLength(stream);
+        asset.Duration = _backend.GetLength(stream);
         return true;
     }
 
@@ -249,12 +222,12 @@ internal sealed unsafe class MusicLoader(AudioPlayer audio) : IAssetLoader<Music
         audio.ReleaseMusic(asset);
         if (asset.HasStream)
         {
-            Rl.StopMusicStream(asset.Stream);
-            Rl.UnloadMusicStream(asset.Stream);
+            _backend.Stop(asset.Stream);
+            _backend.ReleaseStream(asset.Stream); // frees the backend's copy of the file after the stream
         }
         asset.Stream = default;
         asset.HasStream = false;
-        asset.FreeData(); // after the stream: it decodes from this memory
+        asset.Data = null;
     }
 }
 

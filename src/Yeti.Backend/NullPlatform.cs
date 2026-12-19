@@ -32,17 +32,24 @@ internal sealed record NullPlatformOptions
 
     /// <summary>The monitors it reports. Default one 1920×1080 at 60 Hz.</summary>
     public IReadOnlyList<PlatformMonitor> Monitors { get; init; } = [new("Null monitor", 1920, 1080, 60)];
+
+    /// <summary>
+    /// Whether <see cref="SilentAudio"/> acts as an open device (it remembers what it is told) instead of a missing one.
+    /// Default false: sounds and music load silent and play nothing.
+    /// </summary>
+    public bool SimulateAudioDevice { get; init; }
 }
 
 /// <summary>
-/// The null platform: a window that only records what it was asked, input from a script, an in-memory clipboard, and a
-/// clock that advances <see cref="NullPlatformOptions.FrameStep"/> per frame. It has no GPU, so the runner skips
+/// The null platform: a window that only records what it was asked, input from a script, <see cref="Backend.SilentAudio"/>,
+/// an in-memory clipboard, and a clock that advances <see cref="NullPlatformOptions.FrameStep"/> per frame. It has no GPU, so the runner skips
 /// <c>App.Render</c>.
 /// </summary>
 internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 {
     private readonly NullWindowSurface _window = new(options);
     private readonly NullInputSource _input = new();
+    private readonly SilentAudio _audio = new(options.SimulateAudioDevice);
     private string? _clipboard;
     private long _pumps;
 
@@ -64,6 +71,12 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 
     /// <inheritdoc />
     public IPlatformInput Input => _input;
+
+    /// <inheritdoc />
+    public IAudioBackend Audio => _audio;
+
+    /// <summary>The silent audio, with what it was told.</summary>
+    public SilentAudio SilentAudio => _audio;
 
     /// <summary>The window, with what it was asked.</summary>
     public NullWindowSurface Surface => _window;
@@ -100,15 +113,6 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 
     /// <inheritdoc />
     public void PumpEvents() => _pumps++;
-
-    /// <inheritdoc />
-    public bool AudioReady => false;
-
-    /// <inheritdoc />
-    public void OpenAudio() { }
-
-    /// <inheritdoc />
-    public void CloseAudio() { }
 
     /// <inheritdoc />
     public void BeginFrame(Color clear) => FramesBegun++;

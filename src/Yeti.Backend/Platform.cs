@@ -4,14 +4,14 @@ using Yeti.Input;
 namespace Yeti.Backend;
 
 /// <summary>
-/// A backend's platform services for one app: the window and its surface, input, clipboard, cursor and time
+/// A backend's platform services for one app: the window and its surface, input, audio, clipboard, cursor and time
 /// (docs/design/backend-abstraction.md 2.7). Main thread only. Created by <see cref="ClientBackend.CreatePlatform"/>
 /// while the app is built, used by the client runner, and inserted into <c>app.Resources</c> so engine plugins (the
 /// editor's clipboard, the stats overlay) can reach it.
 /// </summary>
 /// <remarks>
-/// The members under "transitional" exist until the GPU device (S3–S8) and the audio backend (S2) take them over: the
-/// renderers still draw with raylib in between, so presenting a frame and taking a screenshot go through the platform.
+/// The members under "transitional" exist until the GPU device (S3–S8) takes them over: the renderers still draw with
+/// raylib in between, so presenting a frame and taking a screenshot go through the platform.
 /// </remarks>
 internal interface IPlatform : IDisposable
 {
@@ -38,6 +38,9 @@ internal interface IPlatform : IDisposable
     /// <summary>Keyboard, mouse, gamepad and touch.</summary>
     IPlatformInput Input { get; }
 
+    /// <summary>The audio device; <see cref="SilentAudio"/> on a platform without one.</summary>
+    IAudioBackend Audio { get; }
+
     /// <summary>The system clipboard's text, or null when it is empty or can't be read.</summary>
     string? GetClipboard();
 
@@ -56,16 +59,7 @@ internal interface IPlatform : IDisposable
     /// <summary>Processes window and input events. Called at the start of each frame (raylib polls inside <see cref="EndFrame"/>).</summary>
     void PumpEvents();
 
-    // ---------------------------------------------------------------- transitional (S1 until S2 and the device)
-
-    /// <summary>Whether the audio device is open.</summary>
-    bool AudioReady { get; }
-
-    /// <summary>Opens the audio device; <see cref="AudioReady"/> says whether that worked.</summary>
-    void OpenAudio();
-
-    /// <summary>Closes the audio device.</summary>
-    void CloseAudio();
+    // ---------------------------------------------------------------- transitional (S1 until the device)
 
     /// <summary>Starts drawing a frame and clears it to <paramref name="clear"/>.</summary>
     void BeginFrame(Color clear);
