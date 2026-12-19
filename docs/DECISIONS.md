@@ -904,3 +904,38 @@ After M6, the human approved putting the game-making essentials first: M7 game e
 - **Docs:** every public member in `src/` and `samples/` needs an XML doc comment (CS1591). By house style, parameters may be described in the summary's prose with `<paramref>` rather than separate `<param>` tags.
 - **CI:** CI runs `dotnet format Yeti.slnx --verify-no-changes`. `AGENTS.md` has a "Code standards" section.
 - **Proposed, not done:** renaming the public `Bt*` types in Yeti.AI to `BehaviourTree*`. It would break the public API, so it waits for the human's decision.
+
+## D-073: Render and platform backend abstraction (2026-12-19, M19)
+Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md`. The human accepted every recommended default (Q1–Q11) and allowed SIL OFL 1.1 for bundled fonts (the editor's Font Awesome icons) only.
+
+- **Why:** to add a modern GPU backend (SDL3 GPU: Vulkan first, later D3D12/Metal) without forking the engine, and with no public API or visual change for games.
+- **Layers** (all internal):
+  - **GPU device:** `IGpuDevice` and `ICommandList`, shaped like SDL3 GPU.
+    - handles with generations and deferred destruction
+    - immutable `PipelineDesc` objects, cached by value
+    - explicit render passes with load/store ops and a scissored `ClearRect`
+    - one uniform block per program, written by member name and pushed per draw
+    - a per-frame transient ring; uploads only outside passes
+    - asynchronous readback and timestamps
+  - **Platform services:** `IPlatform` (window and surface, input source, clipboard, cursor, time, audio).
+  - **CPU importers:** image, font, model and animation importers, separate from GPU upload.
+  - **Above the device:** Yeti's `Batch2D`, `Batch3D`, `TextRenderer` and `MeshDraw` replace raylib's immediate drawing and `DrawMesh`.
+- **Recording:** the contract is record-then-submit. The GL backend executes each call immediately; SDL3 replays the frame with one leading copy pass. A region may be written at most once before it is read in a frame, and `RecordingDevice.Validate` enforces this in CI.
+- **Conventions:** C# keeps OpenGL clip space and `RenderPass.Projection` is unchanged. `GpuConventions` covers the off-screen Y flip, the clip depth range and the `gl_FragCoord` origin. Shaders reach them through `yeti_platform.glsl`. SDL3 vertex shaders get a z fixup, so depth buffers hold the same values on both backends.
+- **Shaders:** GLSL 330 stays the source language, for the engine and for users. M19 adds:
+  - explicit attribute locations
+  - a table of logical texture units (the documented unit numbers stay the contract)
+  - `main` wrapping
+  - variant keys
+
+  M20 compiles to SPIR-V with glslang's relaxed Vulkan rules, with SPIRV-Cross for reflection (both pending approval). Varying locations come from a per-program name table, and engine shaders and published games are precompiled.
+- **Packages:**
+  - `Yeti.Backend`: the contracts, the recording/null backends, and the public opaque `ClientBackend`
+  - `Yeti.Backend.Raylib`: raylib window/input/raudio, the rlgl/GL 3.3 device, the raylib importers
+  - `Yeti.Client`: backend-agnostic; references the raylib backend as the default
+  - `Yeti.Editor`: its own ImGui renderer and platform on the device; rlImGui-cs removed
+
+  Only `Yeti.Backend.Raylib` references Raylib-cs, and CI checks this.
+- **Selection:** `WindowConfig.Backend` (null means raylib). It is additive, so games, templates and samples don't change. `RaylibInputPlugin` stays public, on top of a new `InputBackendPlugin`.
+- **Proof:** deterministic golden screenshots (fixed delta, `--smoke-frames`) compared before and after each step; Forest `--smoke-flow`; benches within 5 %; command-stream snapshots in git.
+- **M20 scope:** SDL3 window, input and GPU (Vulkan), plus a C# glTF/OBJ importer. Audio and the image, font and animation decoders stay on raylib's CPU code. SDL3 has no timestamp queries, so the GPU profiler reports "n/a" there.

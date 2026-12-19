@@ -45,7 +45,7 @@ Stay inside your area. If you need a change somewhere else, make the smallest po
 8. **Dependencies:**
    - Package versions live only in `Directory.Packages.props`, which qa-engineer owns, so route version changes through the orchestrator.
    - A library that isn't in the DESIGN.md stack table needs the **human's approval** first.
-   - Every dependency must be open source under a permissive license (MIT, BSD, zlib or Apache-2.0).
+   - Every dependency must be open source under a permissive license (MIT, BSD, zlib or Apache-2.0). Bundled fonts may also be SIL OFL 1.1 (D-073).
 9. **Determinism where it's cheap:** seed randomness explicitly in shared simulation code, and never read wall-clock time in `FixedUpdate`.
 10. **General purpose: mechanism, not policy.** Yeti must not decide things that belong to the game.
     - Every engine feature is opt-in or can be replaced: a game can leave out a plugin, swap a default system, or supply its own implementation.
