@@ -1,0 +1,26 @@
+# Yeti M20 I1 OBJ fixture (tests only)
+mtllib fixture.mtl
+o First
+v -1.0 0.0 0.0
+v 1.0 0.0 0.0
+v 1.0 2.0 0.5
+v -1.0 2.0 0.5
+v 0.0 3.25 1e-1
+v 0.5 -0.125 -2.5E+0
+v 0.25 0.75 0.0625
+vt 0.0 0.0
+vt 1.0 0.0
+vt 1.0 1.0
+vt 0.0 1.0
+vn 0.0 0.0 1.0
+vn 0.0 1.0 0.0
+usemtl Red
+f 1/1/1 2/2/1 3/3/1 4/4/1
+f 5//2 6//2 7//2
+usemtl Textured
+f -4/1 -3/2 -2/3 -1/4 -5/1
+g Second
+usemtl Missing
+f 1 2 3
+usemtl Red
+f 2/2/1 3/3/1 4/4/1

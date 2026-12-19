@@ -1,13 +1,19 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- M19 S11 (D-073): the raylib backend's parity tests, the only test project that references Raylib-cs: Core's input
-       enums and the client's GL matrices against raylib's own. -->
+       enums and the client's GL matrices against raylib's own; M20 I1: the C# default font and GenMesh ports against
+       raylib live, and the import snapshot the SDL3 tests read (window tests: YETI_GUI_TESTS=1). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <ProjectReference Include="../../src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Raylib-cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- M20 I1: the import snapshot this project writes and the SDL3 importer tests read. -->
+    <Compile Include="../Shared/ImportSnapshot.cs" Link="Shared/ImportSnapshot.cs" />
   </ItemGroup>
 </Project>
