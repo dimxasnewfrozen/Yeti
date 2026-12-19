@@ -211,7 +211,7 @@ internal readonly struct ViewState
 /// <para><b>Shadow atlases (S7b).</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
 /// first section clears the depth, and each tile is a viewport (<see cref="SetView"/>) in the same pass, with depth
 /// pipelines (no colour, no blending). Casters still drawn by raylib end the section like any other hand-off.</para>
-/// <para><b>Transitional (S7a–S11).</b> Skinning (S7c), terrain, scatter, LOD, particles, trails,
+/// <para><b>Transitional (S7a–S11).</b> Skinned shadow casting, terrain, scatter, LOD, particles, trails,
 /// decals and sky (S7d) still draw through raylib, in cameras and atlases alike. Their kinds run with the device path off
 /// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
 /// instancer) check <see cref="Active"/> and take raylib's path for them. Porting one of them means drawing through
