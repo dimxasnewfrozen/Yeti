@@ -75,6 +75,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     // Transition.
     private bool _inRaylib = true;
+    private int _raylibEpoch;
     private RaylibState _raylib;
 
     // Timestamps.
@@ -249,19 +250,16 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
 
         var record = Reflect(program);
-        // Samplers read their logical unit; set once, after link (today it is per draw). Needs the program bound.
+        // Samplers read their logical unit (TextureUnits): set once, after link. Needs the program bound.
         if (record.Reflection.Textures.Count > 0)
         {
             int previous;
             GlApi.GetIntegerv(GlApi.CurrentProgram, &previous);
             GlApi.UseProgram(program);
-            foreach (var t in record.Reflection.Textures)
-            {
-                var location = WithUtf8(t.Name, p => GlApi.GetUniformLocation(program, (byte*)p));
-                if (location >= 0) GlApi.Uniform1i(location, t.Unit);
-            }
+            record.SetSamplerUnits();
             GlApi.UseProgram((uint)previous);
         }
+        record.SamplerEpoch = _raylibEpoch;
         return new ShaderResult(new GpuShader(_shaders.Add(record)), record.Reflection, log.ToString());
     }
 
@@ -336,6 +334,50 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public uint GlId(GpuShader shader) => _shaders.TryGet(shader.Value, out var p) ? p.Id : 0;
 
     /// <summary>
+    /// A uniform's GL location in a program (-1 when it has none), for raylib calls that still need one: binding a
+    /// texture to a screen shader's sampler through raylib's batch (<c>SetShaderValueTexture</c>) until S6.
+    /// </summary>
+    public int GlUniformLocation(GpuShader shader, string name)
+    {
+        if (!_shaders.TryGet(shader.Value, out var p)) return -1;
+        return WithUtf8(name, n => GlApi.GetUniformLocation(p.Id, (byte*)n));
+    }
+
+    /// <summary>
+    /// Applies the members set in <paramref name="block"/> to its program <b>now</b>, for raylib to draw with next
+    /// (transitional, until the renderers draw on the device: S6–S8). Hands the context to raylib first, then does
+    /// what raylib's <c>SetShaderValue</c> does: binds the program and issues <c>glUniform*</c> for every set member,
+    /// leaving the program bound. With <paramref name="current"/> the caller has made the program current itself
+    /// (raylib's <c>rlEnableShader</c>) and it isn't bound again, as rlgl's <c>rlSetUniform</c> doesn't: rebinding the
+    /// current program between draws is not free of side effects on every driver. Nothing is compared, because raylib
+    /// may have changed the program's uniforms since (its <c>DrawMesh</c> sets the matrices, <c>colDiffuse</c> and the
+    /// material samplers); for the same reason the values are not trusted by the device's own diffing later (see
+    /// <see cref="PushUniforms"/>).
+    /// </summary>
+    public void ApplyForRaylib(UniformBlock block, bool current = false)
+    {
+        EnterRaylib();
+        var program = _shaders.Get(block.Shader.Value);
+        if (block.Data.Length < program.Reflection.BlockSize) throw new ArgumentException("The uniform block is too short for its shader.", nameof(block));
+        if (!current) GlApi.UseProgram(program.Id);
+        program.ApplyNow(block);
+    }
+
+    /// <summary>
+    /// Sets a <c>vec4</c> uniform the way raylib would, behind the device's back: hands the context to raylib and
+    /// calls rlgl's <c>rlSetUniform</c> on the bound program. For the device self-test, which checks that the device
+    /// doesn't trust a value raylib may have overwritten.
+    /// </summary>
+    public void SetUniformAsRaylib(GpuShader shader, string name, System.Numerics.Vector4 value)
+    {
+        EnterRaylib();
+        var location = GlUniformLocation(shader, name);
+        if (location < 0) return;
+        Rlgl.EnableShader(GlId(shader));
+        Rlgl.SetUniform(location, &value, (int)ShaderUniformDataType.Vec4, 1);
+    }
+
+    /// <summary>
     /// Hands the context back to raylib before raylib draws: restores the state snapshotted by
     /// <see cref="LeaveRaylib"/> (program, VAO, buffers, framebuffer, viewport, scissor, blend, depth, culling, colour
     /// mask, the texture units and samplers the device touched, pixel alignment). Nothing to do when raylib already
@@ -368,7 +410,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _scissorKnown = false;
         _viewportKnown = false;
         _passFboBound = false;
-        _shaders.ForEachLive(static (_, p) => p.ForceUpload = true); // raylib may have set uniforms of adopted programs
+        // raylib may have set uniforms (DrawMesh: matrices, colDiffuse, material samplers) of any program it drew with,
+        // so nothing the device applied before is trusted any more: a new epoch.
+        _raylibEpoch++;
         _inRaylib = false;
     }
 
@@ -890,7 +934,15 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
                 vao.Index = id;
             }
         }
-        _program?.Flush();
+        if (_program is { } program)
+        {
+            if (program.SamplerEpoch != _raylibEpoch) // raylib may have pointed a sampler elsewhere (DrawMesh, its batch)
+            {
+                program.SetSamplerUnits();
+                program.SamplerEpoch = _raylibEpoch;
+            }
+            program.Flush(_raylibEpoch);
+        }
     }
 
     private void FlushRing(BufferSlice slice)
@@ -1084,7 +1136,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         var uniforms = new List<(string, UniformType, int)>();
         var glTypes = new List<int>();
-        var samplers = new List<string>();
+        var samplers = new List<(string, int)>();
         var name = stackalloc byte[256];
         int count;
         GlApi.GetProgramiv(program, GlApi.ActiveUniforms, &count);
@@ -1100,7 +1152,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
                 uniforms.Add((text, t, size));
                 glTypes.Add(type);
             }
-            else samplers.Add(text); // samplers (and anything else not settable as a value)
+            else samplers.Add((text, size)); // samplers (and anything else not settable as a value)
         }
         var inputs = new List<VertexInput>();
         GlApi.GetProgramiv(program, GlApi.ActiveAttributes, &count);
@@ -1279,8 +1331,19 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         // GL initialises every uniform to zero at link, so an all-zero copy is exactly what the program holds.
         private readonly byte[] _applied = new byte[reflection.BlockSize];
 
-        /// <summary>Apply pending members without comparing (raylib may have changed them behind the device's back).</summary>
-        public bool ForceUpload { get; set; }
+        // The raylib epoch in which each member's applied value was set by the device. A value is trusted (and an equal
+        // push skipped) only within the epoch that applied it: raylib may change uniforms of any program it draws with.
+        private readonly int[] _trusted = NewTrust(reflection.Members.Count);
+
+        /// <summary>The epoch in which the samplers were last set to their units.</summary>
+        public int SamplerEpoch { get; set; }
+
+        private static int[] NewTrust(int count)
+        {
+            var trust = new int[count];
+            Array.Fill(trust, -1); // the all-zero copy is trusted only until raylib can have run
+            return trust;
+        }
 
         public void MarkPending(int member)
         {
@@ -1288,8 +1351,22 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             else _pendingHigh = true;
         }
 
-        /// <summary>Issues <c>glUniform*</c> for the pending members whose value changed. The program must be current.</summary>
-        public void Flush()
+        /// <summary>Points every sampler at its logical unit (arrays at consecutive ones). The program must be current.</summary>
+        public void SetSamplerUnits()
+        {
+            Span<int> units = stackalloc int[MaxUnits];
+            foreach (var t in Reflection.Textures)
+            {
+                var location = WithUtf8(t.Name, p => GlApi.GetUniformLocation(Id, (byte*)p));
+                if (location < 0) continue;
+                var count = Math.Clamp(t.Count, 1, MaxUnits);
+                for (var e = 0; e < count; e++) units[e] = t.Unit + e;
+                fixed (int* u = units) GlApi.Uniform1iv(location, count, u);
+            }
+        }
+
+        /// <summary>Issues <c>glUniform*</c> for the pending members whose value changed or isn't trusted in <paramref name="epoch"/>. The program must be current.</summary>
+        public void Flush(int epoch)
         {
             if (_pending == 0 && !_pendingHigh) return;
             var members = Reflection.Members;
@@ -1299,13 +1376,32 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
                 var m = members[i];
                 var wanted = Wanted.AsSpan(m.Offset, m.Size);
                 var applied = _applied.AsSpan(m.Offset, m.Size);
-                if (!ForceUpload && wanted.SequenceEqual(applied)) continue;
+                if (_trusted[i] == epoch && wanted.SequenceEqual(applied)) continue;
                 Upload(locations[i], m, wanted);
                 wanted.CopyTo(applied);
+                _trusted[i] = epoch;
             }
             _pending = 0;
             _pendingHigh = false;
-            ForceUpload = false;
+        }
+
+        /// <summary>
+        /// Applies every member set in <paramref name="block"/> at once, unconditionally (raylib's <c>SetShaderValue</c>),
+        /// and leaves the values untrusted. The program must be current.
+        /// </summary>
+        public void ApplyNow(UniformBlock block)
+        {
+            var members = Reflection.Members;
+            for (var i = 0; i < members.Count; i++)
+            {
+                if (!block.IsSet(i)) continue;
+                var m = members[i];
+                var data = block.Data.Slice(m.Offset, m.Size);
+                data.CopyTo(Wanted.AsSpan(m.Offset, m.Size));
+                data.CopyTo(_applied.AsSpan(m.Offset, m.Size));
+                Upload(locations[i], m, data);
+                _trusted[i] = -1;
+            }
         }
 
         private static void Upload(int location, in UniformMember m, ReadOnlySpan<byte> data)

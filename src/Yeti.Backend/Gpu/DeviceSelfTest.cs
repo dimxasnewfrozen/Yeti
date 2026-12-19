@@ -15,18 +15,25 @@ internal static class DeviceSelfTest
 {
     private const int Size = 64;
 
+    // Both go through ShaderPreprocessor: vertexPosition gets its location, main is wrapped, yeti_platform.glsl is generated.
     private const string VertexSource = """
         #version 330
-        layout(location = 0) in vec2 vertexPosition;
+        in vec2 vertexPosition;
         uniform vec2 offset;
         void main() { gl_Position = vec4(vertexPosition + offset, 0.0, 1.0); }
         """;
 
     private const string FragmentSource = """
         #version 330
+        #include "yeti_platform.glsl"
         uniform vec4 color;
+        uniform int coordMode;
         out vec4 finalColor;
-        void main() { finalColor = color; }
+        void main()
+        {
+            if (coordMode == 1) finalColor = vec4(yetiFragCoord().y >= 32.0 ? 1.0 : 0.0, 0.0, 0.0, 1.0);
+            else finalColor = color;
+        }
         """;
 
     /// <summary>The outcome.</summary>
@@ -34,8 +41,13 @@ internal static class DeviceSelfTest
     /// <param name="Report">One line per check.</param>
     public readonly record struct Result(bool Passed, string Report);
 
-    /// <summary>Runs the test as one frame of <paramref name="width"/>×<paramref name="height"/> (the window's size).</summary>
-    public static Result Run(IGpuDevice device, int width, int height)
+    /// <summary>
+    /// Runs the test as frames of <paramref name="width"/>×<paramref name="height"/> (the window's size). With
+    /// <paramref name="behindDevice"/> (the GL device's <c>SetUniformAsRaylib</c> during the transition), a second frame
+    /// checks that a uniform changed behind the device's back is applied again when the device pushes it, and that
+    /// <c>yetiFragCoord()</c> has its origin at the lower left.
+    /// </summary>
+    public static Result Run(IGpuDevice device, int width, int height, Action<GpuShader, string, Vector4>? behindDevice = null)
     {
         var report = new StringBuilder();
         var passed = true;
@@ -45,11 +57,14 @@ internal static class DeviceSelfTest
             report.Append(ok ? "  PASS " : "  FAIL ").AppendLine(what);
         }
 
-        var shader = device.CreateShader(new ShaderDesc(VertexSource, FragmentSource, "device self-test"));
+        var conventions = device.Conventions;
+        var shader = device.CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
+            ShaderPreprocessor.Prepare(FragmentSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test"));
         Check(shader.Ok, "shader compiles and links" + (shader.Ok ? "" : ": " + shader.Log));
         if (!shader.Ok) return new Result(false, report.ToString());
         var reflection = shader.Reflection!;
-        int offsetMember = reflection.Find("offset"), colorMember = reflection.Find("color");
+        int offsetMember = reflection.Find("offset"), colorMember = reflection.Find("color"), modeMember = reflection.Find("coordMode");
         Check(offsetMember >= 0 && colorMember >= 0, "reflection finds the uniforms 'offset' and 'color'");
 
         var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test"));
@@ -111,6 +126,8 @@ internal static class DeviceSelfTest
             Expect(image, 60, 60, new Color(0, 0, 255, 255), "blue clear colour (LoadOp.Clear)");
         }
 
+        if (behindDevice != null) Transition(device, behindDevice, shader.Shader, reflection, pipeline, vertices, target, width, height, colorMember, modeMember, Check, Expect);
+
         device.Destroy(vertices);
         device.Destroy(target);
         device.Destroy(shader.Shader);
@@ -124,5 +141,48 @@ internal static class DeviceSelfTest
             var got = img.GetRgba8(x, y);
             Check(got == want, $"pixel ({x},{y}) {what}: {got}");
         }
+    }
+
+    private static void Transition(IGpuDevice device, Action<GpuShader, string, Vector4> behindDevice, GpuShader shader, ShaderReflection reflection,
+        GpuPipeline pipeline, GpuBuffer vertices, GpuTexture target, int width, int height, int colorMember, int modeMember,
+        Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
+    {
+        var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
+        if (cmd == null)
+        {
+            check(false, "BeginFrame returned a command list (second frame)");
+            return;
+        }
+        var green = new Color(0, 255, 0, 255);
+        var block = new byte[reflection.BlockSize];
+        void Draw(ICommandList c, int mode)
+        {
+            c.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Load, StoreOp.Store), Name: "self-test transition"));
+            c.BindPipeline(pipeline);
+            c.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
+            var w = new UniformWriter(shader, reflection, block);
+            w.Set(colorMember, green);
+            w.Set(modeMember, mode);
+            c.PushUniforms(w.Done());
+            c.Draw(3);
+            c.EndRenderPass();
+        }
+
+        Draw(cmd, 0);                                          // the device applies green and trusts it
+        behindDevice(shader, "color", new Vector4(0, 0, 1, 1)); // raylib overwrites it with blue
+        Draw(cmd, 0);                                          // the same green again: must not be skipped
+        ImageData? stale = null, coords = null;
+        cmd.Readback(target, i => stale = i);
+        Draw(cmd, 1);
+        cmd.Readback(target, i => coords = i);
+        device.EndFrame(cmd);
+        if (stale == null || coords == null)
+        {
+            check(false, "the transition frame's readbacks completed");
+            return;
+        }
+        expect(stale, 4, 4, green, "green again after raylib changed the uniform (no stale value trusted)");
+        expect(coords, 2, 4, new Color(0, 0, 0, 255), "black below row 32 (yetiFragCoord: lower-left origin)");
+        expect(coords, 2, 40, new Color(255, 0, 0, 255), "red from row 32 up (yetiFragCoord)");
     }
 }

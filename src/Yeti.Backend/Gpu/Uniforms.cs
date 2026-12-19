@@ -53,9 +53,10 @@ internal readonly record struct UniformMember(string Name, UniformType Type, int
 }
 
 /// <summary>A sampler uniform and the logical texture unit it reads.</summary>
-/// <param name="Name">The GLSL name.</param>
-/// <param name="Unit">The logical unit (0..15).</param>
-internal readonly record struct TextureSlot(string Name, int Unit);
+/// <param name="Name">The GLSL name (without <c>[0]</c> for an array).</param>
+/// <param name="Unit">The logical unit (0..15); an array's elements read <paramref name="Unit"/>, +1, ...</param>
+/// <param name="Count">Elements: 1 for a plain sampler.</param>
+internal readonly record struct TextureSlot(string Name, int Unit, int Count = 1);
 
 /// <summary>A vertex shader input.</summary>
 /// <param name="Name">The GLSL name.</param>
@@ -131,12 +132,25 @@ internal sealed class ShaderReflection
         return -1;
     }
 
+    /// <summary>The location of the vertex input called <paramref name="name"/>, or -1 (also when it isn't active).</summary>
+    public int FindInput(string name)
+    {
+        foreach (var i in Inputs)
+            if (i.Name == name) return i.Location;
+        return -1;
+    }
+
+    /// <summary>A program with nothing to set: what a shader that failed to compile reflects (every lookup is -1).</summary>
+    public static ShaderReflection Empty { get; } = Build([], [], []);
+
     /// <summary>
     /// Lays out a block: <paramref name="uniforms"/> get std140 offsets in the order given; <paramref name="samplers"/>
-    /// get their unit from <see cref="TextureUnits"/>, or else the lowest unit no other sampler of the program uses.
+    /// (name, element count) get their unit from <see cref="TextureUnits"/>, or else the lowest units no other sampler
+    /// of the program uses (an array takes consecutive ones).
     /// </summary>
     public static ShaderReflection Build(
-        IEnumerable<(string Name, UniformType Type, int ArrayLength)> uniforms, IEnumerable<string> samplers, IEnumerable<VertexInput> inputs)
+        IEnumerable<(string Name, UniformType Type, int ArrayLength)> uniforms, IEnumerable<(string Name, int Count)> samplers,
+        IEnumerable<VertexInput> inputs)
     {
         var members = new List<UniformMember>();
         var offset = 0;
@@ -159,44 +173,107 @@ internal sealed class ShaderReflection
             offset += member.Size;
         }
 
-        var names = samplers.ToList();
-        var units = new int[names.Count];
+        var list = samplers.ToList();
+        var units = new int[list.Count];
         var used = new HashSet<int>();
-        for (var i = 0; i < names.Count; i++)
+        for (var i = 0; i < list.Count; i++)
         {
-            units[i] = TextureUnits.Fixed(names[i]);
-            if (units[i] >= 0) used.Add(units[i]);
+            units[i] = TextureUnits.Fixed(list[i].Name);
+            if (units[i] < 0) continue;
+            for (var e = 0; e < Math.Max(1, list[i].Count); e++) used.Add(units[i] + e);
         }
-        var next = 0;
-        for (var i = 0; i < names.Count; i++)
+        for (var i = 0; i < list.Count; i++)
         {
             if (units[i] >= 0) continue;
-            while (used.Contains(next)) next++;
+            var count = Math.Max(1, list[i].Count);
+            var next = 0;
+            while (!Free(next, count)) next++;
             units[i] = next;
-            used.Add(next);
+            for (var e = 0; e < count; e++) used.Add(next + e);
         }
-        var textures = new TextureSlot[names.Count];
-        for (var i = 0; i < names.Count; i++) textures[i] = new TextureSlot(names[i], units[i]);
+        var textures = new TextureSlot[list.Count];
+        for (var i = 0; i < list.Count; i++) textures[i] = new TextureSlot(list[i].Name, units[i], Math.Max(1, list[i].Count));
         return new ShaderReflection([.. members], UniformLayout.Align(offset, 16), textures, [.. inputs]);
+
+        bool Free(int first, int count)
+        {
+            for (var e = 0; e < count; e++)
+                if (used.Contains(first + e)) return false;
+            return true;
+        }
     }
 }
 
 /// <summary>
-/// The logical texture units with a fixed meaning: the documented shader contract (Components3D: 0 albedo, 1–4 the
-/// material textures, 13 bones, 14 the directional shadow atlas, 15 the spot/point atlas). Other samplers take the
-/// lowest free unit. S5 completes the table with the engine shaders' names.
+/// The logical texture units with a fixed meaning (docs/design/backend-abstraction.md 3.1). The documented shader
+/// contract (Components3D, <c>Lighting</c>): 0 the albedo (<c>texture0</c>), 1–4 the material textures, 5–12 free for a
+/// custom renderable's own textures, 13 the bone texture, 14 the directional shadow atlas, 15 the spot/point atlas.
+/// The engine's own shaders bind their samplers at the units listed here. A sampler not in the table takes the lowest
+/// unit no other sampler of its program uses. GL sets every sampler to its unit once, after linking; SDL3 (M20) remaps
+/// the units to contiguous slots per stage. The numbers are the contract on every backend.
 /// </summary>
 internal static class TextureUnits
 {
-    /// <summary>The fixed unit of a sampler name, or -1.</summary>
+    /// <summary>The albedo texture (<c>texture0</c>; also the image of 2D and screen-shader draws).</summary>
+    public const int Albedo = 0;
+
+    /// <summary>The first unit for material textures (<c>MaterialUniforms</c>), up to <see cref="LastMaterial"/>.</summary>
+    public const int FirstMaterial = 1;
+
+    /// <summary>The last unit for material textures.</summary>
+    public const int LastMaterial = 4;
+
+    /// <summary>The first unit free for a custom renderable's own textures (the sky's images also use 5–10).</summary>
+    public const int FirstFree = 5;
+
+    /// <summary>GPU skinning's bone texture (<c>yetiBones</c>, vertex stage).</summary>
+    public const int Bones = 13;
+
+    /// <summary>The directional shadow atlas (<c>shadowMap</c>).</summary>
+    public const int ShadowMap = 14;
+
+    /// <summary>The spot and point shadow atlas (<c>localShadowMap</c>).</summary>
+    public const int LocalShadowMap = 15;
+
+    /// <summary>The number of logical units (GL 3.3 guarantees 16 per stage).</summary>
+    public const int Count = 16;
+
+    /// <summary>The terrain's units: height 0, splat weights 1–2, layer albedos 3–10, layer normal maps 7–10 (in place of albedos 4–7).</summary>
+    public const int TerrainHeight = 0, TerrainSplat0 = 1, TerrainSplat1 = 2, TerrainAlbedo = 3, TerrainNormal = 7;
+
+    /// <summary>The fixed unit of a sampler name (an array's first element), or -1.</summary>
     public static int Fixed(string name) => name switch
     {
-        "texture0" => 0,
+        // raylib's material maps, as its DrawMesh binds them (texture1/2: the metalness and normal maps).
+        "texture0" => Albedo,
         "texture1" => 1,
         "texture2" => 2,
-        "yetiBones" => 13,
-        "shadowMap" => 14,
-        "localShadowMap" => 15,
+        // The engine-wide contract.
+        "yetiBones" => Bones,
+        "shadowMap" => ShadowMap,
+        "localShadowMap" => LocalShadowMap,
+        // decal.frag
+        "normalMap" => 1,
+        "depthCopy" => 2,
+        // sky.frag: the panorama, or the six cube faces (+X -X +Y -Y +Z -Z)
+        "panorama" => FirstFree,
+        "faces" => FirstFree,
+        // terrain.vert/.frag
+        "terrainHeight" => TerrainHeight,
+        "terrainSplat0" => TerrainSplat0,
+        "terrainSplat1" => TerrainSplat1,
+        "layerAlbedo0" => TerrainAlbedo,
+        "layerAlbedo1" => TerrainAlbedo + 1,
+        "layerAlbedo2" => TerrainAlbedo + 2,
+        "layerAlbedo3" => TerrainAlbedo + 3,
+        "layerAlbedo4" => TerrainAlbedo + 4,
+        "layerAlbedo5" => TerrainAlbedo + 5,
+        "layerAlbedo6" => TerrainAlbedo + 6,
+        "layerAlbedo7" => TerrainAlbedo + 7,
+        "layerNormal0" => TerrainNormal,
+        "layerNormal1" => TerrainNormal + 1,
+        "layerNormal2" => TerrainNormal + 2,
+        "layerNormal3" => TerrainNormal + 3,
         _ => -1,
     };
 }
@@ -378,12 +455,15 @@ internal ref struct UniformWriter
         WriteMatrix(Mark(member), type, value);
     }
 
+    // Arrays: values past the program's length are ignored, as glUniform*v ignores them (a driver may report a
+    // shorter active array than declared when the last elements are never read).
+
     /// <summary>Sets the first elements of a <c>float[]</c>.</summary>
     public void SetArray(int member, scoped ReadOnlySpan<float> values)
     {
         if (ArrayAt(member, UniformType.Float, values.Length) is not { } m) return;
         var o = Mark(member);
-        for (var i = 0; i < values.Length; i++) Write(o + i * m.Stride, values[i]);
+        for (var i = 0; i < Math.Min(values.Length, m.ArrayLength); i++) Write(o + i * m.Stride, values[i]);
     }
 
     /// <summary>Sets the first elements of an <c>int[]</c>.</summary>
@@ -391,7 +471,7 @@ internal ref struct UniformWriter
     {
         if (ArrayAt(member, UniformType.Int, values.Length) is not { } m) return;
         var o = Mark(member);
-        for (var i = 0; i < values.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(_data[(o + i * m.Stride)..], values[i]);
+        for (var i = 0; i < Math.Min(values.Length, m.ArrayLength); i++) BinaryPrimitives.WriteInt32LittleEndian(_data[(o + i * m.Stride)..], values[i]);
     }
 
     /// <summary>Sets the first elements of a <c>vec2[]</c>.</summary>
@@ -399,7 +479,7 @@ internal ref struct UniformWriter
     {
         if (ArrayAt(member, UniformType.Vec2, values.Length) is not { } m) return;
         var o = Mark(member);
-        for (var i = 0; i < values.Length; i++) MemoryMarshal.Write(_data[(o + i * m.Stride)..], in values[i]);
+        for (var i = 0; i < Math.Min(values.Length, m.ArrayLength); i++) MemoryMarshal.Write(_data[(o + i * m.Stride)..], in values[i]);
     }
 
     /// <summary>Sets the first elements of a <c>vec3[]</c>.</summary>
@@ -407,7 +487,7 @@ internal ref struct UniformWriter
     {
         if (ArrayAt(member, UniformType.Vec3, values.Length) is not { } m) return;
         var o = Mark(member);
-        for (var i = 0; i < values.Length; i++) MemoryMarshal.Write(_data[(o + i * m.Stride)..], in values[i]);
+        for (var i = 0; i < Math.Min(values.Length, m.ArrayLength); i++) MemoryMarshal.Write(_data[(o + i * m.Stride)..], in values[i]);
     }
 
     /// <summary>Sets the first elements of a <c>vec4[]</c>.</summary>
@@ -415,7 +495,7 @@ internal ref struct UniformWriter
     {
         if (ArrayAt(member, UniformType.Vec4, values.Length) is not { } m) return;
         var o = Mark(member);
-        for (var i = 0; i < values.Length; i++) MemoryMarshal.Write(_data[(o + i * m.Stride)..], in values[i]);
+        for (var i = 0; i < Math.Min(values.Length, m.ArrayLength); i++) MemoryMarshal.Write(_data[(o + i * m.Stride)..], in values[i]);
     }
 
     /// <summary>Sets the first elements of a <c>mat4[]</c>.</summary>
@@ -423,7 +503,7 @@ internal ref struct UniformWriter
     {
         if (ArrayAt(member, UniformType.Mat4, values.Length) is not { } m) return;
         var o = Mark(member);
-        for (var i = 0; i < values.Length; i++) WriteMatrix(o + i * m.Stride, UniformType.Mat4, values[i]);
+        for (var i = 0; i < Math.Min(values.Length, m.ArrayLength); i++) WriteMatrix(o + i * m.Stride, UniformType.Mat4, values[i]);
     }
 
     /// <summary>The block to push.</summary>
@@ -439,11 +519,9 @@ internal ref struct UniformWriter
 
     private UniformMember? ArrayAt(int member, UniformType type, int count)
     {
-        if (member < 0) return null;
+        if (member < 0 || count == 0) return null; // nothing to set: the member stays as it was
         var m = _reflection.Members[member];
         if (m.Type != type) throw Mismatch(member, type + "[]");
-        if (count > m.ArrayLength)
-            throw new ArgumentException($"Uniform '{m.Name}' has {m.ArrayLength} elements; {count} were given.");
         return m;
     }
 
@@ -500,25 +578,25 @@ internal static partial class GlslDeclarations
                 defines[d.Groups[1].Value] = int.Parse(d.Groups[2].Value, CultureInfo.InvariantCulture);
 
         var uniforms = new List<(string, UniformType, int)>();
-        var samplers = new List<string>();
+        var samplers = new List<(string, int)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in (ReadOnlySpan<string>)[vertex, fragment])
             foreach (Match u in UniformRegex().Matches(source))
             {
                 var (typeName, name) = (u.Groups[1].Value, u.Groups[2].Value);
                 if (!seen.Add(name)) continue;
-                if (typeName.Contains("sampler", StringComparison.Ordinal))
-                {
-                    samplers.Add(name);
-                    continue;
-                }
-                if (TypeOf(typeName) is not { } type) continue;
                 var length = 1;
                 if (u.Groups[3].Success)
                 {
                     var size = u.Groups[3].Value;
                     length = int.TryParse(size, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : defines.GetValueOrDefault(size, 1);
                 }
+                if (typeName.Contains("sampler", StringComparison.Ordinal))
+                {
+                    samplers.Add((name, length));
+                    continue;
+                }
+                if (TypeOf(typeName) is not { } type) continue;
                 uniforms.Add((name, type, length));
             }
 
