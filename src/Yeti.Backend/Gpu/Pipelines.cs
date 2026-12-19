@@ -111,7 +111,12 @@ internal sealed class VertexLayout : IEquatable<VertexLayout>
     {
         if (streams.Length > MaxStreams) throw new ArgumentException($"At most {MaxStreams} vertex streams.", nameof(streams));
         Streams = streams;
+        var hash = new HashCode();
+        foreach (var s in streams) hash.Add(s);
+        _hash = hash.ToHashCode(); // immutable: hashed once, since pipeline and VAO lookups hash it per draw
     }
+
+    private readonly int _hash;
 
     /// <summary>A layout with no vertex input (the vertex shader makes its vertices from <c>gl_VertexID</c>).</summary>
     public static VertexLayout Empty { get; } = new();
@@ -123,7 +128,7 @@ internal sealed class VertexLayout : IEquatable<VertexLayout>
     public bool Equals(VertexLayout? other)
     {
         if (ReferenceEquals(this, other)) return true;
-        if (other is null || other.Streams.Count != Streams.Count) return false;
+        if (other is null || other._hash != _hash || other.Streams.Count != Streams.Count) return false;
         for (var i = 0; i < Streams.Count; i++)
             if (!Streams[i].Equals(other.Streams[i])) return false;
         return true;
@@ -133,12 +138,7 @@ internal sealed class VertexLayout : IEquatable<VertexLayout>
     public override bool Equals(object? obj) => Equals(obj as VertexLayout);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        foreach (var s in Streams) hash.Add(s);
-        return hash.ToHashCode();
-    }
+    public override int GetHashCode() => _hash;
 }
 
 /// <summary>Primitive topology.</summary>

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Raylib_cs;
@@ -7,9 +8,10 @@ namespace Yeti.Backend.Raylib;
 /// <summary>
 /// The OpenGL 3.3 device, on the context raylib (rlgl) created (docs/design/backend-abstraction.md 2.3). Commands run
 /// as they are recorded; only destruction is deferred, to the end of the frame. Pipelines are state blocks applied by
-/// diffing against the state the context holds (<see cref="PipelineDiff"/>), with one VAO per vertex layout whose
-/// streams are re-pointed only when the bound buffers change. Uniforms are pushed into a per-program copy and applied
-/// at the next draw with the program, member by member, only where the value changed.
+/// diffing against the state the context holds (<see cref="PipelineDiff"/>). VAOs are cached by vertex layout and the
+/// buffers of its per-vertex streams (one per mesh, M19 S7a), so a mesh draw binds one VAO and only per-instance
+/// streams (from the transient ring, at a new offset each draw) are re-pointed. Uniforms are pushed into a per-program
+/// copy and applied at the next draw with the program, member by member, only where the value changed.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -34,7 +36,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private readonly PipelineCache<int> _pipelines;
     private readonly Dictionary<SamplerDesc, GpuSampler> _samplerByDesc = [];
     private readonly List<uint> _samplerIds = [0];
-    private readonly Dictionary<VertexLayout, Vao> _vaos = [];
+    private readonly Dictionary<VaoKey, Vao> _vaos = [];
+    private readonly HashSet<uint> _deadBuffers = [];
+    private readonly List<GlProgram> _pendingPrograms = [];
     private readonly Dictionary<FboKey, uint> _fbos = [];
     private readonly TransientRing _ring;
     private readonly List<GpuBuffer> _ringBuffers = [];
@@ -47,6 +51,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     // State cache: what the context holds while the device is active (invalidated by LeaveRaylib).
     private PipelineDesc? _applied;
     private Vao? _vao;
+    private VaoKey _vaoKey;
     private GpuPipeline _pipeline;
     private GlProgram? _program;
     private bool _pipelineCurrent;
@@ -56,6 +61,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private readonly uint[] _unitTexture = new uint[MaxUnits];
     private readonly uint[] _unitSampler = new uint[MaxUnits];
     private int _activeUnit = -1;
+
+    // The pass's viewport and scissor as set (wanted), and whether the context holds them (known): a hand-back to
+    // raylib leaves them unknown, and the next draw or clear applies them again.
     private RectI? _scissor;
     private bool _scissorKnown;
     private RectI _viewport;
@@ -129,6 +137,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     /// <summary>Whether raylib owns the context right now (between <see cref="EnterRaylib"/> and the device's next call).</summary>
     public bool InRaylib => _inRaylib;
+
+    /// <summary>How many times the device has taken the context from raylib (<see cref="LeaveRaylib"/>): each costs a state snapshot.</summary>
+    public long Transitions { get; private set; }
 
     /// <summary>GL errors seen at transitions (Debug devices only).</summary>
     public int TransitionErrors { get; private set; }
@@ -260,7 +271,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.UseProgram((uint)previous);
         }
         record.SamplerEpoch = _raylibEpoch;
-        return new ShaderResult(new GpuShader(_shaders.Add(record)), record.Reflection, log.ToString());
+        record.Handle = _shaders.Add(record);
+        return new ShaderResult(new GpuShader(record.Handle), record.Reflection, log.ToString());
     }
 
     /// <inheritdoc />
@@ -307,7 +319,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public void UploadCopy(in TextureCopy copy) => Copy(copy);
 
     /// <inheritdoc />
-    public void Destroy(GpuBuffer buffer) => _buffers.Destroy(buffer.Value, Frame);
+    public void Destroy(GpuBuffer buffer)
+    {
+        if (_buffers.Destroy(buffer.Value, Frame)) _deadBuffers.Add(buffer.Value); // its VAOs go at the end of the frame
+    }
 
     /// <inheritdoc />
     public void Destroy(GpuTexture texture)
@@ -386,9 +401,50 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public void EnterRaylib()
     {
         if (_inRaylib) return;
+        FlushPendingUniforms(); // raylib may draw with these programs next: it must find the values the device was given
         CheckErrors();
         _raylib.Restore(_unitSampler);
         _inRaylib = true;
+    }
+
+    /// <summary>Whether a render pass is open (between <see cref="BeginRenderPass"/> and <see cref="EndRenderPass"/>).</summary>
+    public bool InPass => _inPass;
+
+    /// <summary>
+    /// Transitional (S7a, removed in S11): makes a transient slice's bytes reach its GL buffer now, for raylib-era code
+    /// that binds the ring's buffer itself (<see cref="GlId(GpuBuffer)"/> at <see cref="BufferSlice.Offset"/>) instead
+    /// of drawing through the device, while raylib owns the context. It leaves <c>GL_ARRAY_BUFFER</c> bound to the
+    /// ring's buffer instead of saving and restoring it: that binding isn't VAO state, rlgl binds a buffer before each
+    /// use, and the caller binds this one next anyway. A save would cost <c>glGet</c> round trips on every instanced
+    /// draw. With the device active it would also be stale in the device's state cache, hence raylib-only.
+    /// </summary>
+    public void FlushTransientForRaylib(BufferSlice slice)
+    {
+        if (!_inRaylib) throw new InvalidOperationException("FlushTransientForRaylib while the device owns the context.");
+        FlushRing(slice);
+    }
+
+    /// <summary>
+    /// Transitional (S7a, removed in S11): <c>glDrawElements[Instanced]</c> with <paramref name="format"/> indices from
+    /// the bound element buffer, for raylib-era draws of meshes with 32-bit indices (rlgl only draws 16-bit ones). The
+    /// caller has set everything else up through rlgl, so raylib must own the context.
+    /// </summary>
+    public void DrawElementsForRaylib(int count, IndexFormat format, int instances = 1)
+    {
+        if (!_inRaylib) throw new InvalidOperationException("DrawElementsForRaylib while the device owns the context.");
+        GlApi.DrawElementsInstancedBaseVertex(GlApi.Triangles, count, format == IndexFormat.UInt16 ? GlApi.UnsignedShort : GlApi.UnsignedInt, 0, instances, 0);
+    }
+
+    /// <summary>
+    /// Transitional (the device self-test, S7a): the current value of a <c>float</c>-based uniform of a GL program
+    /// (<c>glGetUniformfv</c>), <paramref name="count"/> floats (16 for a <c>mat4</c>). Empty when the location is -1.
+    /// </summary>
+    public float[] ReadUniform(uint program, int location, int count)
+    {
+        var values = new float[Math.Max(count, 16)];
+        if (location < 0 || GlApi.GetUniformfv == null) return [];
+        fixed (float* v = values) GlApi.GetUniformfv(program, location, v);
+        return values[..count];
     }
 
     /// <summary>
@@ -398,6 +454,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public void LeaveRaylib()
     {
         if (!_inRaylib) return;
+        Transitions++;
         Rlgl.DrawRenderBatchActive();
         _raylib = RaylibState.Capture();
         CheckErrors();
@@ -446,6 +503,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             _ringBuffers.Clear();
             _ringChunkOf.Clear();
         }
+        DeleteDeadVaos();
         _buffers.Collect(Frame);
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
@@ -647,11 +705,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         Activate();
         if (_viewportKnown && _viewport == viewport && _depthRange == (minDepth, maxDepth)) return;
-        GlApi.ViewportFn(viewport.X, viewport.Y, viewport.Width, viewport.Height);
-        GlApi.DepthRange(minDepth, maxDepth);
         _viewport = viewport;
         _depthRange = (minDepth, maxDepth);
-        _viewportKnown = true;
+        _viewportKnown = false;
+        ApplyPassRects();
     }
 
     /// <inheritdoc />
@@ -659,9 +716,25 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         Activate();
         if (_scissorKnown && _scissor == scissor) return;
-        ApplyScissor(scissor);
         _scissor = scissor;
-        _scissorKnown = true;
+        _scissorKnown = false;
+        ApplyPassRects();
+    }
+
+    /// <summary>Puts the pass's viewport and scissor into the context where it doesn't hold them (after a hand-back to raylib).</summary>
+    private void ApplyPassRects()
+    {
+        if (!_viewportKnown)
+        {
+            GlApi.ViewportFn(_viewport.X, _viewport.Y, _viewport.Width, _viewport.Height);
+            GlApi.DepthRange(_depthRange.Min, _depthRange.Max);
+            _viewportKnown = true;
+        }
+        if (!_scissorKnown)
+        {
+            ApplyScissor(_scissor);
+            _scissorKnown = true;
+        }
     }
 
     /// <inheritdoc />
@@ -674,9 +747,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (color is { } c)
             for (var i = 0; i < _pass.ColorCount; i++) ClearColorBuffer(_pass.IsSwapchain ? 0 : i, c);
         if (depth is { } d) ClearDepthBuffer(d);
-        if (!_scissorKnown) _scissor = null; // the pass state is unknown only right after a transition
-        ApplyScissor(_scissor);
-        _scissorKnown = true;
+        _scissorKnown = false; // back to the pass's own scissor
+        ApplyPassRects();
     }
 
     // ------------------------------------------------------------------ ICommandList: bindings and draws
@@ -742,7 +814,29 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             var m = members[i];
             block.Data.Slice(m.Offset, m.Size).CopyTo(program.Wanted.AsSpan(m.Offset, m.Size));
             program.MarkPending(i);
+            if (program.Listed) continue;
+            program.Listed = true;
+            _pendingPrograms.Add(program);
         }
+    }
+
+    /// <summary>
+    /// Applies every program's pending uniforms now (each bound in turn): before raylib draws with programs the device
+    /// was given values for but hasn't drawn with since. The device must own the context.
+    /// </summary>
+    private void FlushPendingUniforms()
+    {
+        if (_pendingPrograms.Count == 0) return;
+        foreach (var p in _pendingPrograms)
+        {
+            p.Listed = false;
+            if (!p.HasPending || !_shaders.IsValid(p.Handle)) continue;
+            GlApi.UseProgram(p.Id);
+            p.Flush(_raylibEpoch);
+        }
+        _pendingPrograms.Clear();
+        _pipelineCurrent = false; // the bound program changed
+        if (_applied is { } a) _applied = a with { Shader = default };
     }
 
     /// <inheritdoc />
@@ -857,12 +951,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         var changes = PipelineDiff.Compute(_applied, desc);
         if ((changes & PipelineChanges.Program) != 0) GlApi.UseProgram(_shaders.Get(desc.Shader.Value).Id);
-        if ((changes & PipelineChanges.Layout) != 0 || _vao == null)
-        {
-            if (!_vaos.TryGetValue(desc.Layout, out var vao)) _vaos.Add(desc.Layout, vao = CreateVao(desc.Layout));
-            GlApi.BindVertexArray(vao.Id);
-            _vao = vao;
-        }
+        // The VAO depends on the bound buffers too: PrepareDraw picks it.
         if ((changes & PipelineChanges.BlendEnable) != 0) Toggle(GlApi.Blend, desc.Blend.Enabled);
         if ((changes & PipelineChanges.BlendFunction) != 0)
         {
@@ -904,9 +993,18 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             Apply(desc);
             _pipelineCurrent = true;
         }
-        var vao = _vao!;
-        if (vao.Id == 0) throw new InvalidOperationException("No vertex array for the pipeline.");
+        ApplyPassRects();
         var streams = desc.Layout.Streams;
+        var key = new VaoKey(desc.Layout, _vertex, streams);
+        if (_vao == null || !_vaoKey.Equals(key))
+        {
+            if (!_vaos.TryGetValue(key, out var found)) _vaos.Add(key, found = CreateVao(desc.Layout));
+            GlApi.BindVertexArray(found.Id);
+            _vao = found;
+            _vaoKey = key;
+        }
+        var vao = _vao;
+        if (vao.Id == 0) throw new InvalidOperationException("No vertex array for the pipeline.");
         for (var s = 0; s < streams.Count; s++)
         {
             var slice = _vertex[s];
@@ -916,8 +1014,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             var offset = slice.Offset + (stream.PerInstance ? firstInstance * stream.Stride : 0);
             if (vao.Bound[s] == (slice.Buffer.Value, offset)) continue;
             GlApi.BindBuffer(GlApi.ArrayBuffer, _buffers.Get(slice.Buffer.Value).GlId);
-            foreach (var a in stream.Attributes)
+            var attributes = stream.Attributes;
+            for (var i = 0; i < attributes.Count; i++) // indexed: no enumerator allocation per draw
             {
+                var a = attributes[i];
                 var (size, type, normalized) = Attribute(a.Format);
                 GlApi.VertexAttribPointer((uint)a.Location, size, type, normalized ? (byte)1 : (byte)0, stream.Stride, offset + a.Offset);
             }
@@ -955,6 +1055,24 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (_ringOrphaned.Add(slice.Buffer.Value))
             GlApi.BufferData(GlApi.ArrayBuffer, data.Length, null, GlApi.StreamDraw); // fresh storage each frame: no wait on the GPU
         fixed (byte* p = &data[slice.Offset]) GlApi.BufferSubData(GlApi.ArrayBuffer, slice.Offset, slice.Size, p);
+    }
+
+    /// <summary>Deletes the VAOs over buffers destroyed since the last frame (raylib owns the context: VAO 0 isn't touched).</summary>
+    private void DeleteDeadVaos()
+    {
+        if (_deadBuffers.Count == 0) return;
+        List<VaoKey>? dead = null;
+        foreach (var (key, _) in _vaos)
+            if (key.UsesAny(_deadBuffers)) (dead ??= []).Add(key);
+        if (dead != null)
+            foreach (var key in dead)
+            {
+                _vaos.Remove(key, out var vao);
+                var id = vao!.Id;
+                GlApi.DeleteVertexArrays(1, &id);
+                if (ReferenceEquals(_vao, vao)) _vao = null;
+            }
+        _deadBuffers.Clear();
     }
 
     private Vao CreateVao(VertexLayout layout)
@@ -1304,6 +1422,55 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public uint Index { get; set; }
     }
 
+    /// <summary>
+    /// A VAO's identity: the layout and the buffers of its per-vertex streams (a mesh's). Per-instance streams aren't
+    /// part of it: they come from the transient ring at a new offset each draw and are re-pointed in place.
+    /// </summary>
+    private readonly struct VaoKey : IEquatable<VaoKey>
+    {
+        private readonly VertexLayout? _layout;
+        private readonly Buffers _buffers;
+        private readonly int _hash;
+
+        public VaoKey(VertexLayout layout, BufferSlice[] bound, IReadOnlyList<VertexStream> streams)
+        {
+            _layout = layout;
+            var hash = layout.GetHashCode();
+            for (var s = 0; s < streams.Count; s++)
+            {
+                if (streams[s].PerInstance) continue;
+                _buffers[s] = bound[s].Buffer.Value;
+                hash = HashCode.Combine(hash, _buffers[s]);
+            }
+            _hash = hash;
+        }
+
+        public bool UsesAny(HashSet<uint> buffers)
+        {
+            foreach (var b in _buffers)
+                if (b != 0 && buffers.Contains(b)) return true;
+            return false;
+        }
+
+        public bool Equals(VaoKey other)
+        {
+            if (_hash != other._hash || !Equals(_layout, other._layout)) return false;
+            for (var i = 0; i < VertexLayout.MaxStreams; i++)
+                if (_buffers[i] != other._buffers[i]) return false;
+            return true;
+        }
+
+        public override bool Equals(object? obj) => obj is VaoKey other && Equals(other);
+
+        public override int GetHashCode() => _hash;
+
+        [InlineArray(VertexLayout.MaxStreams)]
+        private struct Buffers
+        {
+            private uint _element;
+        }
+    }
+
     private readonly record struct FboKey(uint C0, uint C1, uint C2, uint C3, uint Depth)
     {
         public FboKey(in RenderPassDesc pass)
@@ -1325,6 +1492,15 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         private bool _pendingHigh;
 
         public uint Id { get; } = id;
+
+        /// <summary>Its handle in the pool (set after it is added), to tell a destroyed program from a live one.</summary>
+        public uint Handle { get; set; }
+
+        /// <summary>Whether it is in the device's list of programs to flush before raylib draws.</summary>
+        public bool Listed { get; set; }
+
+        /// <summary>Whether members were pushed that the next draw (or a hand-back to raylib) must apply.</summary>
+        public bool HasPending => _pending != 0 || _pendingHigh;
         public ShaderReflection Reflection { get; } = reflection;
         public byte[] Wanted { get; } = new byte[reflection.BlockSize];
 
@@ -1352,12 +1528,22 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
 
         /// <summary>Points every sampler at its logical unit (arrays at consecutive ones). The program must be current.</summary>
+        private int[]? _samplerLocations;
+
         public void SetSamplerUnits()
         {
             Span<int> units = stackalloc int[MaxUnits];
-            foreach (var t in Reflection.Textures)
+            var textures = Reflection.Textures;
+            if (_samplerLocations == null) // looked up once: this runs again after every hand-back to raylib
             {
-                var location = WithUtf8(t.Name, p => GlApi.GetUniformLocation(Id, (byte*)p));
+                _samplerLocations = new int[textures.Count];
+                for (var i = 0; i < textures.Count; i++)
+                    _samplerLocations[i] = WithUtf8(textures[i].Name, p => GlApi.GetUniformLocation(Id, (byte*)p));
+            }
+            for (var i = 0; i < textures.Count; i++)
+            {
+                var t = textures[i];
+                var location = _samplerLocations[i];
                 if (location < 0) continue;
                 var count = Math.Clamp(t.Count, 1, MaxUnits);
                 for (var e = 0; e < count; e++) units[e] = t.Unit + e;
@@ -1510,7 +1696,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
         public static RaylibState Capture()
         {
-            var s = new RaylibState { _units = new int[MaxUnits], _captured = new bool[MaxUnits] };
+            var s = new RaylibState { _units = SharedUnits, _captured = SharedCaptured };
+            Array.Clear(s._captured); // reused: transitions happen every frame, and only the latest snapshot is restored
             s._program = Int(GlApi.CurrentProgram);
             s._vao = Int(GlApi.VertexArrayBinding);
             s._arrayBuffer = Int(GlApi.ArrayBufferBinding);
@@ -1587,6 +1774,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.ViewportFn(_viewport.X, _viewport.Y, _viewport.Width, _viewport.Height);
             GlApi.DepthRange(0, 1);
         }
+
+        // One snapshot is live at a time (the device restores the latest), on the main thread: its arrays are reused.
+        private static readonly int[] SharedUnits = new int[MaxUnits];
+        private static readonly bool[] SharedCaptured = new bool[MaxUnits];
 
         private static int Int(int name)
         {

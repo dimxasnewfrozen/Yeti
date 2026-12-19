@@ -104,6 +104,7 @@ internal static unsafe class GlApi
     public static delegate* unmanaged<int, int, int*, void> Uniform1iv, Uniform2iv, Uniform3iv, Uniform4iv;
     public static delegate* unmanaged<int, int, byte, float*, void> UniformMatrix3fv, UniformMatrix4fv;
     public static delegate* unmanaged<int, int, void> Uniform1i;
+    public static delegate* unmanaged<uint, int, float*, void> GetUniformfv;
     public static delegate* unmanaged<int, uint*, void> GenSamplers, DeleteSamplers, GenQueries, DeleteQueries;
     public static delegate* unmanaged<uint, int, int, void> SamplerParameteri;
     public static delegate* unmanaged<uint, uint, void> BindSampler;
@@ -230,6 +231,7 @@ internal static unsafe class GlApi
             UniformMatrix3fv = (delegate* unmanaged<int, int, byte, float*, void>)Proc("glUniformMatrix3fv");
             UniformMatrix4fv = (delegate* unmanaged<int, int, byte, float*, void>)Proc("glUniformMatrix4fv");
             Uniform1i = (delegate* unmanaged<int, int, void>)Proc("glUniform1i");
+            GetUniformfv = (delegate* unmanaged<uint, int, float*, void>)Proc("glGetUniformfv"); // optional: the device self-test
             GenSamplers = (delegate* unmanaged<int, uint*, void>)Proc("glGenSamplers");
             DeleteSamplers = (delegate* unmanaged<int, uint*, void>)Proc("glDeleteSamplers");
             SamplerParameteri = (delegate* unmanaged<uint, int, int, void>)Proc("glSamplerParameteri");
