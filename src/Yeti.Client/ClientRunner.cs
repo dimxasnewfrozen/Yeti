@@ -17,7 +17,8 @@ namespace Yeti.Client;
 /// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
 /// <see cref="App.Resources"/>; each rendered frame is bracketed by its <c>BeginFrame</c>/<c>EndFrame</c>, and it is
 /// disposed after the shutdown callbacks, before the window closes. Since S4 the client's GPU resources are created and
-/// uploaded on it (<see cref="GpuInterop"/>); the renderers still draw with raylib until S5–S7.
+/// uploaded on it (<see cref="GpuInterop"/>); since S7a 3D cameras are render passes on it and lit meshes draw through
+/// it (<see cref="MeshDraw"/>), while the rest still draws with raylib until S6–S8.
 /// </para>
 /// </remarks>
 internal sealed class ClientRunner : IAppRunner
@@ -139,6 +140,14 @@ internal sealed class ClientRunner : IAppRunner
         var result = DeviceSelfTest.Run(device, _window.Width, _window.Height, behind);
         var passed = result.Passed;
         var report = result.Report;
+        if (device is Yeti.Backend.Raylib.GlDevice meshDevice)
+        {
+            // S7a: MeshDraw's uniforms are bit-identical to those raylib's DrawMesh uploads.
+            var matrices = MeshDrawSelfTest.Run(meshDevice);
+            passed &= matrices == null;
+            report += (matrices == null ? "  PASS " : "  FAIL ") + "mesh draw matrices and colour match raylib's DrawMesh bit for bit"
+                + (matrices == null ? "" : ": " + matrices) + "\n";
+        }
         if (device is Yeti.Backend.Raylib.GlDevice glDevice)
         {
             // The transitional raylib view of a device program must carry raylib's own location table (S5).

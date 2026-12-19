@@ -172,10 +172,12 @@ internal static class InstanceMath
 }
 
 /// <summary>
-/// Draws one mesh many times with a per-instance buffer, through rlgl (raylib's <c>DrawMeshInstanced</c> creates and
-/// deletes a buffer each call and has no per-instance color). One growable buffer, filled front to back and rewound
-/// when full; the instance attributes sit at fixed locations 10..14 that no mesh uses, and are switched off again
-/// after each draw so the mesh's vertex array object stays as raylib expects.
+/// Draws one mesh many times with a per-instance stream, through rlgl (raylib's <c>DrawMeshInstanced</c> creates and
+/// deletes a buffer each call and has no per-instance color): the raylib-era path, for the passes that still draw
+/// through raylib (shadows, skinning, LOD, particles, impostors: S7b–S7d). Lit draws in a camera pass go through
+/// <see cref="MeshDraw.DrawInstanced"/> instead. The instances go into the frame's transient ring (M19 S7a), the same
+/// per-instance stream the device path binds; the attributes sit at fixed locations 10..15 that no mesh uses, and are
+/// switched off again after each draw so the mesh's vertex array object stays as raylib expects.
 /// </summary>
 internal sealed unsafe class InstancedDrawer
 {
@@ -187,9 +189,6 @@ internal sealed unsafe class InstancedDrawer
     /// <summary>The material maps an instanced draw binds: the albedo texture (0) and the <see cref="MaterialUniforms"/> textures (1..4).</summary>
     private const int Maps = LitShader.LastUniformTextureMap + 1;
 
-    private Yeti.Backend.GpuBuffer _buffer; // the instance stream, on the device (S4)
-    private uint _vbo; // its GL id, which the raylib-era draw below binds (transitional, S7a)
-    private int _capacity, _cursor;
 
     /// <summary>
     /// Whether <paramref name="program"/> declares the instancing attributes where <see cref="InstancedDrawer"/> puts them
@@ -220,9 +219,10 @@ internal sealed unsafe class InstancedDrawer
     /// </summary>
     public void Draw(in RlMesh mesh, in RlMaterial material, GpuProgram program, ReadOnlySpan<InstanceData> instances)
     {
-        if (instances.IsEmpty || mesh.VaoId == 0) return;
+        if (instances.IsEmpty || mesh.VaoId == 0 || GpuInterop.Gl is not { } gl) return;
+        gl.EnterRaylib(); // rlgl draws next (a no-op unless a device pass handed the context over)
         var shader = material.Shader;
-        Upload(instances, out var offset);
+        var vbo = Upload(gl, instances, out var offset);
 
         // What raylib's DrawMesh sets through shader.locs, by the same names; the samplers read their units already.
         var color = material.Maps[0].Color;
@@ -249,7 +249,7 @@ internal sealed unsafe class InstancedDrawer
         }
 
         Rlgl.EnableVertexArray(mesh.VaoId);
-        Rlgl.EnableVertexBuffer(_vbo);
+        Rlgl.EnableVertexBuffer(vbo);
         for (uint c = 0; c < 4; c++)
         {
             Rlgl.SetVertexAttribute(TransformLocation + c, 4, GlFloat, false, Stride, offset + (int)c * 16);
@@ -263,7 +263,9 @@ internal sealed unsafe class InstancedDrawer
         Rlgl.EnableVertexAttribute(BoneOffsetLocation);
         Rlgl.SetVertexAttributeDivisor(BoneOffsetLocation, 1);
 
-        if (mesh.Indices != null) Rlgl.DrawVertexArrayElementsInstanced(0, mesh.TriangleCount * 3, null, instances.Length);
+        if (GpuInterop.TryGet(mesh.VaoId, out var gpu) && gpu.IndexFormat == IndexFormat.UInt32)
+            gl.DrawElementsForRaylib(gpu.IndexCount, IndexFormat.UInt32, instances.Length); // rlgl draws 16-bit indices only
+        else if (mesh.Indices != null) Rlgl.DrawVertexArrayElementsInstanced(0, mesh.TriangleCount * 3, null, instances.Length);
         else Rlgl.DrawVertexArrayInstanced(0, mesh.VertexCount, instances.Length);
 
         // Leave the mesh's vertex array object as raylib set it up.
@@ -287,30 +289,22 @@ internal sealed unsafe class InstancedDrawer
         Rlgl.DisableShader();
     }
 
-    private void Upload(ReadOnlySpan<InstanceData> instances, out int offset)
+    /// <summary>
+    /// Writes the instances into a slice of the frame's transient ring and makes them reach its GL buffer now (raylib
+    /// binds that buffer itself); returns the buffer's GL id and the slice's offset in it.
+    /// </summary>
+    private static uint Upload(Yeti.Backend.Raylib.GlDevice gl, ReadOnlySpan<InstanceData> instances, out int offset)
     {
-        var n = instances.Length;
-        if (n > _capacity)
-        {
-            GpuInterop.Destroy(_buffer);
-            _capacity = Math.Max(n, Math.Max(4096, _capacity * 2));
-            _buffer = GpuInterop.Device.CreateBuffer(new Yeti.Backend.BufferDesc(_capacity * Stride, Yeti.Backend.BufferUsage.Vertex, Dynamic: true, Name: "instances"));
-            _vbo = GpuInterop.GlId(_buffer);
-            _cursor = 0;
-        }
-        if (_cursor + n > _capacity) _cursor = 0; // rewind; the driver keeps earlier draws' data until they are done
-        offset = _cursor * Stride;
-        GpuInterop.Upload(_buffer, offset, System.Runtime.InteropServices.MemoryMarshal.AsBytes(instances));
-        _cursor += n;
+        var commands = gl.FrameCommands ?? throw new InvalidOperationException("Instanced draws happen inside a frame.");
+        var slice = commands.Transient(instances.Length * Stride, BufferUsage.Vertex, out var data);
+        MemoryMarshal.AsBytes(instances).CopyTo(data);
+        gl.FlushTransientForRaylib(slice);
+        offset = slice.Offset;
+        return gl.GlId(slice.Buffer);
     }
 
-    public void Unload()
-    {
-        GpuInterop.Destroy(_buffer);
-        _buffer = default;
-        _vbo = 0;
-        _capacity = _cursor = 0;
-    }
+    /// <summary>Nothing to free: the instance data lives in the frame's transient ring.</summary>
+    public void Unload() { }
 }
 
 /// <summary>

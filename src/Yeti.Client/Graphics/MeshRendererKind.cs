@@ -1,5 +1,4 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Transforms;
 using RlMaterial = Raylib_cs.Material;
 
@@ -80,11 +79,16 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
+    /// <inheritdoc />
+    public override bool UsesDevice => true; // M19 S7a: lit draws through MeshDraw (the shadow pass stays on raylib until S7b)
+
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         var instancing = _shader.Instancing;
         var stats = _shader.Stats;
         var payloads = Payloads;
+        var device = _shader.MeshDraw.Active;
+        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
         for (var i = 0; i < run.Length;)
         {
             var end = instancing.Enabled ? BatchEnd(run, payloads, i, false) : i + 1;
@@ -94,19 +98,22 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                 i = end;
                 continue;
             }
+            var gpu = device && GpuInterop.TryGet(mesh.VaoId, out var g) ? g : null;
             var texture = p.Material.Texture.IsValid ? _textures.Resolve(p.Material.Texture.Id) : default;
             var program = _shader.Resolve(p.Material.Shader);
             program.SetSurface(p.Material.Emissive, p.Material.Unlit, p.ReceiveShadows, p.Material.AlphaCutoff);
             var fade = ViewFade(p);
             if (fade != 0) program.SetOccluderFade(fade / 255f); // the whole batch has the same fade and viewers (SameBatch)
             var twoSided = p.Material.TwoSided;
-            if (twoSided) Renderer3D.SetTwoSided(true);
+            if (twoSided && gpu == null) Renderer3D.SetTwoSided(true); // on the device it is the pipeline's culling
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
                 // One draw for the batch: the albedo of each renderer becomes its instance tint.
                 var material = _shader.Material(program, Raylib_cs.Color.White, texture);
                 var bound = _shader.ApplyUniforms(program, p.Material.Uniforms, ref material);
-                DrawInstanced(mesh, material, program.Program, run[i..end], payloads, true);
+                var count = gpu != null ? MeshDraw.MaterialBindings(material, MeshDraw.InstancedMaps, textures) : -1;
+                if (count >= 0) DrawInstancedOnDevice(gpu!, program.Program, textures[..count], twoSided, run[i..end], payloads);
+                else DrawInstanced(mesh, material, program.Program, run[i..end], payloads, true, twoSided && gpu != null);
                 if (bound != 0) _shader.ClearUniformTextures(bound);
             }
             else
@@ -116,15 +123,35 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                     ref readonly var q = ref payloads[run[k].Payload];
                     var material = _shader.Material(program, q.Material.Albedo.ToRaylib(), texture);
                     var bound = _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
-                    Raylib.DrawMesh(mesh, material, q.Transform);
+                    var count = gpu != null ? MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures) : -1;
+                    if (count >= 0) _shader.MeshDraw.Draw(gpu!, program.Program, q.Transform, q.Material.Albedo, textures[..count], twoSided);
+                    else MeshDraw.DrawRaylib(mesh, material, q.Transform, twoSided && gpu != null);
                     if (bound != 0) _shader.ClearUniformTextures(bound);
                 }
                 stats.MeshDraws += end - i;
             }
-            if (twoSided) Renderer3D.SetTwoSided(false);
+            if (twoSided && gpu == null) Renderer3D.SetTwoSided(false);
             if (fade != 0) program.SetOccluderFade(0f);
             i = end;
         }
+    }
+
+    /// <summary>A batch as one instanced device draw (split by <see cref="Instancing.MaxInstancesPerDraw"/> with <c>firstInstance</c>).</summary>
+    private void DrawInstancedOnDevice(MeshGpu mesh, GpuProgram program, ReadOnlySpan<Yeti.Backend.TextureBinding> textures, bool twoSided,
+        ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads)
+    {
+        if (_instances.Length < batch.Length) _instances = new InstanceData[Math.Max(batch.Length, _instances.Length * 2)];
+        for (var k = 0; k < batch.Length; k++)
+        {
+            ref readonly var q = ref payloads[batch[k].Payload];
+            _instances[k].World = Matrix4x4.Transpose(q.Transform); // back to System.Numerics order
+            _instances[k].Color = InstanceData.Pack(q.Material.Albedo);
+            _instances[k].BoneOffset = 0;
+        }
+        var calls = _shader.MeshDraw.DrawInstanced(mesh, program, Color.White, textures, twoSided, _instances.AsSpan(0, batch.Length),
+            _shader.Instancing.MaxInstancesPerDraw);
+        _shader.Stats.InstancedDraws += calls;
+        _shader.Stats.Instances += batch.Length;
     }
 
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth)
@@ -151,11 +178,11 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             if (twoSided) Renderer3D.SetTwoSided(true);
             if (end - i >= instancing.MinBatchSize && program.CanInstance)
             {
-                DrawInstanced(mesh, material, program.Program, run[i..end], payloads, false);
+                DrawInstanced(mesh, material, program.Program, run[i..end], payloads, false, false);
             }
             else
             {
-                for (var k = i; k < end; k++) Raylib.DrawMesh(mesh, material, payloads[run[k].Payload].Transform);
+                for (var k = i; k < end; k++) MeshDraw.DrawRaylib(mesh, material, payloads[run[k].Payload].Transform);
                 _shader.Stats.MeshDraws += end - i;
             }
             if (twoSided) Renderer3D.SetTwoSided(false);
@@ -163,9 +190,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         }
     }
 
+    /// <summary>A batch through raylib's instanced path (the shadow pass; a lit batch the device can't draw, with culling off around it when <paramref name="twoSided"/>).</summary>
     private void DrawInstanced(in Raylib_cs.Mesh mesh, in RlMaterial material, GpuProgram program, ReadOnlySpan<RenderItem3D> batch,
-        ReadOnlySpan<Item> payloads, bool tint)
+        ReadOnlySpan<Item> payloads, bool tint, bool twoSided)
     {
+        MeshDraw.ToRaylib();
+        if (twoSided) Renderer3D.SetTwoSided(true);
         var max = _shader.Instancing.MaxInstancesPerDraw;
         if (_instances.Length < Math.Min(batch.Length, max)) _instances = new InstanceData[Math.Min(Math.Max(batch.Length, _instances.Length * 2), max)];
         for (var start = 0; start < batch.Length; start += max)
@@ -181,6 +211,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             _shader.Stats.InstancedDraws++;
             _shader.Stats.Instances += n;
         }
+        if (twoSided) Renderer3D.SetTwoSided(false);
     }
 
     /// <summary>

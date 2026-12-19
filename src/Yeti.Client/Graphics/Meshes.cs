@@ -513,8 +513,9 @@ public sealed class Meshes
 
     /// <summary>
     /// Copies the data into raylib-allocated CPU arrays (raylib frees them in <c>UnloadMesh</c>; picking and bounds read
-    /// them) and uploads it into device buffers. raylib's <c>DrawMesh</c> reads 16-bit indices only, so larger meshes are
-    /// expanded to unindexed triangles until the device draws meshes itself (S7a, 32-bit indices).
+    /// them) and uploads it into device buffers. A mesh of more than 65,535 vertices uploads with 32-bit indices (S7a,
+    /// <see cref="GpuInterop.UploadMesh32"/>); its CPU arrays are unindexed triangles, which is what raylib's picking
+    /// (<c>GetRayCollisionMesh</c>) reads without 16-bit indices.
     /// </summary>
     private static unsafe RlMesh Upload(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> normals, ReadOnlySpan<Vector2> uvs, ReadOnlySpan<int> indices)
     {
@@ -549,6 +550,8 @@ public sealed class Meshes
                 outNormals[i] = normals[src];
                 outUvs[i] = uvs.Length != 0 ? uvs[src] : default;
             }
+            GpuInterop.UploadMesh32(ref mesh, positions, normals, uvs, indices); // indexed on the GPU
+            return mesh;
         }
         GpuInterop.UploadMesh(ref mesh, dynamic: false); // device buffers, one stream per attribute, and raylib's VAO over them
         return mesh;

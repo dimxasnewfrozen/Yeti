@@ -88,6 +88,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
+    /// <inheritdoc />
+    public override bool UsesDevice => true; // M19 S7a: lit draws through MeshDraw (the shadow pass stays on raylib until S7b)
+
     public override unsafe void Draw(ReadOnlySpan<RenderItem3D> run)
     {
         foreach (ref readonly var item in run)
@@ -107,22 +110,30 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     /// <remarks>
     /// With <paramref name="boneOffset"/> ≥ 0 the meshes <paramref name="skin"/> marks as skinned draw with the skinned
     /// variant of that shader, reading their bones from the bone texture at that offset (GPU skinning, D-056).
+    /// <para>Inside a camera pass with the device path on (<see cref="MeshDraw.Active"/>) the meshes draw through
+    /// <see cref="MeshDraw"/>; skinned meshes, and any whose buffers or textures aren't on the device, through raylib
+    /// (S7c ports skinning).</para>
     /// </remarks>
     internal static unsafe void DrawModel(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
         Color tint, bool receiveShadows, Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
         ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, float occluderFade = 0f)
     {
+        var draws = shader.MeshDraw;
+        var device = draws.Active;
+        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (info != null && !info.InLod(i, lod)) continue;
             var material = MeshMaterial(model, i);
-            var program = LitProgramFor(shader, material, custom, Skinned(skin, boneOffset, i));
+            var skinned = Skinned(skin, boneOffset, i);
+            var program = LitProgramFor(shader, material, custom, skinned);
             if (boneOffset >= 0) program.SetBoneOffset(boneOffset);
             var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
             program.SetSurface(0f, false, receiveShadows, meshCutoff);
-            if (meshTwoSided) Renderer3D.SetTwoSided(true);
+            var gpu = device && !skinned && GpuInterop.TryGet(meshes[i].VaoId, out var g) ? g : null;
+            if (meshTwoSided && gpu == null) Renderer3D.SetTwoSided(true); // on the device it is the pipeline's culling
             material.Shader = program.Shader;
             ref var map = ref material.Maps[(int)MaterialMapIndex.Albedo];
             var original = map.Color;
@@ -134,10 +145,13 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) saved[k] = material.Maps[1 + k].Texture;
             var bound = hasUniforms ? shader.ApplyUniforms(program, uniforms, ref material) : 0;
             if (occluderFade > 0f) program.SetOccluderFade(occluderFade);
-            Raylib.DrawMesh(meshes[i], material, transform);
+            var count = gpu != null ? MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures) : -1;
+            if (count >= 0)
+                draws.Draw(gpu!, program.Program, transform, new Color(map.Color.R, map.Color.G, map.Color.B, map.Color.A), textures[..count], meshTwoSided);
+            else MeshDraw.DrawRaylib(meshes[i], material, transform, meshTwoSided && gpu != null);
             if (occluderFade > 0f) program.SetOccluderFade(0f);
             shader.Stats.MeshDraws++;
-            if (meshTwoSided) Renderer3D.SetTwoSided(false);
+            if (meshTwoSided && gpu == null) Renderer3D.SetTwoSided(false);
             if (bound != 0)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
             map.Color = original;

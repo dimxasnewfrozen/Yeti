@@ -9,8 +9,9 @@ namespace Yeti.Graphics;
 
 /// <summary>
 /// The client's GPU resources on the device (M19 S4, D-073): textures, render targets, shadow and decal depth buffers,
-/// mesh, instance and bone buffers are created, uploaded and destroyed through <see cref="IGpuDevice"/>, while drawing
-/// still goes through raylib (S5–S7 port it). Main thread only.
+/// mesh, instance and bone buffers are created, uploaded and destroyed through <see cref="IGpuDevice"/>. Lit mesh draws
+/// go through the device since S7a (<see cref="MeshDraw"/>); the rest still draws through raylib (S6–S8 port it). Main
+/// thread only.
 /// </summary>
 /// <remarks>
 /// <para><b>Transitional (removed in S11).</b> Unported raylib code needs raylib's structs, so this class hands out
@@ -103,9 +104,11 @@ internal static unsafe class GpuInterop
     // ---------------------------------------------------------------- uniforms
 
     /// <summary>
-    /// Applies a program's uniforms (M19 S5). Until the renderers draw on the device (S6–S8), raylib draws next, so on
-    /// GL they are applied at once (<see cref="GlDevice.ApplyForRaylib"/>, what raylib's <c>SetShaderValue</c> did);
-    /// on other devices they are pushed on the open frame's command list. No device or no frame: nothing to do.
+    /// Applies a program's uniforms (M19 S5). On GL while raylib owns the context (it draws next), they are applied at
+    /// once (<see cref="GlDevice.ApplyForRaylib"/>, what raylib's <c>SetShaderValue</c> did). While the device holds it
+    /// (S7a: during a camera's <see cref="MeshDraw"/> draws) they are pushed, for the device's next draw with the
+    /// program, rather than handing the context back for each; a hand-back to raylib applies what is still pending. On
+    /// other devices they are pushed on the open frame's command list. No device or no frame: nothing to do.
     /// </summary>
     /// <remarks>
     /// <paramref name="current"/>: the caller made the program current itself (<c>Rlgl.EnableShader</c>) and draws
@@ -114,9 +117,19 @@ internal static unsafe class GpuInterop
     /// </remarks>
     public static void Push(UniformBlock block, bool current = false)
     {
-        if (_device is GlDevice gl) gl.ApplyForRaylib(block, current);
+        if (_device is GlDevice gl)
+        {
+            if (gl.InRaylib) gl.ApplyForRaylib(block, current);
+            else gl.PushUniforms(block);
+        }
         else _device?.FrameCommands?.PushUniforms(block);
     }
+
+    /// <summary>
+    /// Transitional (S7a, removed in S11): gives the GL context back to raylib before raylib draws, flushing what the
+    /// device left pending (<see cref="GlDevice.EnterRaylib"/>). A no-op when raylib has it or on other devices.
+    /// </summary>
+    public static void EnterRaylib() => Gl?.EnterRaylib();
 
     /// <summary>
     /// Binds <paramref name="texture"/> to a screen shader's sampler for the 2D draws that follow, through raylib's
@@ -196,6 +209,18 @@ internal static unsafe class GpuInterop
     /// targets, adopted model textures); null for anything else (raylib's own font, for one).
     /// </summary>
     public static GpuTexture HandleOf(uint glId) => glId != 0 && TexturesByGl.TryGetValue(glId, out var texture) ? texture : default;
+
+    /// <summary>
+    /// The device texture a raylib material map's GL id stands for: <see cref="HandleOf"/>, or the device's white
+    /// texture for raylib's default one (<c>rlGetTextureIdDefault</c>, which materials use for "no texture"); null for
+    /// a GL texture the device doesn't know.
+    /// </summary>
+    public static GpuTexture DeviceTexture(uint glId)
+    {
+        var handle = HandleOf(glId);
+        if (!handle.IsNull || glId == 0 || _device is not { } device) return handle;
+        return GlId(device.White) == glId ? device.White : default;
+    }
 
     /// <summary>
     /// Puts a texture raylib loaded itself (a model's material maps) on the device: the device owns it from now on and
@@ -373,7 +398,7 @@ internal static unsafe class GpuInterop
     /// <summary>
     /// Puts a mesh raylib uploaded itself (its generators, <c>LoadModel</c>, <c>UploadMesh</c>) on the device: its
     /// vertex and index buffers (<c>vboId[0..6]</c>) become device buffers the device owns and deletes. The VAO stays
-    /// raylib's until <c>DrawMesh</c> is replaced (S7a). Free it with <see cref="UnloadMesh"/>.
+    /// raylib's, for the passes that still draw with <c>DrawMesh</c> (until S11). Free it with <see cref="UnloadMesh"/>.
     /// </summary>
     public static MeshGpu AdoptMesh(in RlMesh mesh, bool dynamic)
     {
@@ -435,6 +460,40 @@ internal static unsafe class GpuInterop
         for (var slot = 0; slot < IndexSlot; slot++) mesh.VboId[slot] = GlId(gpu.Streams[slot]);
         mesh.VboId[IndexSlot] = GlId(gpu.Indices);
         MeshesByVao[gpu.Vao] = gpu;
+        return gpu;
+    }
+
+    /// <summary>
+    /// Uploads a mesh with 32-bit indices (more than 65,535 vertices) into device buffers: one stream per attribute
+    /// from <paramref name="positions"/>, <paramref name="normals"/> and <paramref name="uvs"/> (texcoords 0 when
+    /// empty), and a <see cref="IndexFormat.UInt32"/> index buffer. The device draws it indexed (S7a);
+    /// <paramref name="mesh"/> keeps raylib's CPU arrays (for picking and bounds) and gets a raylib VAO over the
+    /// device's buffers with the 32-bit index buffer bound, which <see cref="MeshDraw.DrawRaylib"/> draws on raylib's
+    /// path.
+    /// </summary>
+    public static MeshGpu UploadMesh32(ref RlMesh mesh, ReadOnlySpan<System.Numerics.Vector3> positions, ReadOnlySpan<System.Numerics.Vector3> normals,
+        ReadOnlySpan<System.Numerics.Vector2> uvs, ReadOnlySpan<int> indices)
+    {
+        if (mesh.VaoId != 0) throw new InvalidOperationException("The mesh is already uploaded.");
+        var device = Device;
+        var n = positions.Length;
+        var gpu = new MeshGpu { VertexCount = n, IndexCount = indices.Length, IndexFormat = IndexFormat.UInt32 };
+        gpu.Streams[0] = device.CreateBuffer(new BufferDesc(n * 12, BufferUsage.Vertex, Name: "mesh"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(positions));
+        // Without uvs the texcoords are 0, as Meshes' 16-bit path stores them (a buffer's contents start undefined).
+        var texcoords = uvs.Length == n ? System.Runtime.InteropServices.MemoryMarshal.AsBytes(uvs) : new byte[n * 8];
+        gpu.Streams[1] = device.CreateBuffer(new BufferDesc(n * 8, BufferUsage.Vertex, Name: "mesh"), texcoords);
+        gpu.Streams[2] = device.CreateBuffer(new BufferDesc(n * 12, BufferUsage.Vertex, Name: "mesh"), System.Runtime.InteropServices.MemoryMarshal.AsBytes(normals));
+        gpu.Indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(int), BufferUsage.Index, Name: "mesh indices (32-bit)"),
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(indices));
+        if (Gl != null)
+        {
+            gpu.Vao = BuildVao(gpu);
+            mesh.VaoId = gpu.Vao;
+            mesh.VboId = (uint*)Raylib.MemAlloc(VboIdCapacity * sizeof(uint));
+            for (var slot = 0; slot < IndexSlot; slot++) mesh.VboId[slot] = GlId(gpu.Streams[slot]);
+            mesh.VboId[IndexSlot] = GlId(gpu.Indices);
+            MeshesByVao[gpu.Vao] = gpu;
+        }
         return gpu;
     }
 
@@ -515,9 +574,10 @@ internal static unsafe class GpuInterop
 }
 
 /// <summary>
-/// The device side of a mesh (M19 S4): one buffer per attribute stream in raylib's non-interleaved layout, an index
-/// buffer, and (until S7a) the raylib VAO <c>DrawMesh</c> binds. <see cref="Layout"/> and <see cref="Bind"/> are what
-/// the device's own mesh draw will use.
+/// The device side of a mesh (M19 S4): one buffer per attribute stream in raylib's non-interleaved layout and an index
+/// buffer (16- or 32-bit), which <see cref="MeshDraw"/> binds through <see cref="Layout"/> (or
+/// <see cref="InstancedLayout"/>) and <see cref="Bind"/> (S7a), plus the raylib VAO over the same buffers that
+/// raylib's <c>DrawMesh</c> binds on the paths not ported yet (until S11).
 /// </summary>
 internal sealed class MeshGpu
 {
@@ -527,8 +587,19 @@ internal sealed class MeshGpu
     /// <summary>The index buffer, or null for a non-indexed mesh.</summary>
     public GpuBuffer Indices;
 
-    /// <summary>The index type: raylib's meshes are 16-bit.</summary>
+    /// <summary>The index type: 16-bit for raylib's meshes, 32-bit for meshes of more than 65,535 vertices (S7a).</summary>
     public IndexFormat IndexFormat = IndexFormat.UInt16;
+
+    private VertexLayout? _layout, _instanced;
+
+    /// <summary>The per-instance stream after a mesh's streams: <see cref="InstanceData"/> (the model matrix at 10..13, the tint at 14, the bone offset at 15).</summary>
+    public static readonly VertexStream InstanceStream = new(MeshDraw.InstanceStride, true,
+        new VertexAttribute((int)InstancedDrawer.TransformLocation, VertexFormat.Float4, 0),
+        new VertexAttribute((int)InstancedDrawer.TransformLocation + 1, VertexFormat.Float4, 16),
+        new VertexAttribute((int)InstancedDrawer.TransformLocation + 2, VertexFormat.Float4, 32),
+        new VertexAttribute((int)InstancedDrawer.TransformLocation + 3, VertexFormat.Float4, 48),
+        new VertexAttribute((int)InstancedDrawer.ColorLocation, VertexFormat.UByte4Norm, 64),
+        new VertexAttribute((int)InstancedDrawer.BoneOffsetLocation, VertexFormat.Float, 68));
 
     /// <summary>Vertices and indices.</summary>
     public int VertexCount, IndexCount;
@@ -548,16 +619,22 @@ internal sealed class MeshGpu
         _ => VertexFormat.Float4,
     };
 
-    /// <summary>The vertex layout of the present streams, in slot order (stream i of the layout is the i-th present slot).</summary>
-    public VertexLayout Layout
+    /// <summary>
+    /// The vertex layout of the present streams, in slot order (stream i of the layout is the i-th present slot). Made
+    /// on first use and kept: set <see cref="Streams"/> before drawing.
+    /// </summary>
+    public VertexLayout Layout => _layout ??= MakeLayout(false);
+
+    /// <summary><see cref="Layout"/> followed by <see cref="InstanceStream"/> (instanced draws).</summary>
+    public VertexLayout InstancedLayout => _instanced ??= MakeLayout(true);
+
+    private VertexLayout MakeLayout(bool instanced)
     {
-        get
-        {
-            var streams = new List<VertexStream>(GpuInterop.IndexSlot);
-            for (var slot = 0; slot < Streams.Length; slot++)
-                if (!Streams[slot].IsNull) streams.Add(new VertexStream(0, false, new VertexAttribute(slot, SlotFormat(slot))));
-            return new VertexLayout([.. streams]);
-        }
+        var streams = new List<VertexStream>(GpuInterop.IndexSlot + 1);
+        for (var slot = 0; slot < Streams.Length; slot++)
+            if (!Streams[slot].IsNull) streams.Add(new VertexStream(0, false, new VertexAttribute(slot, SlotFormat(slot))));
+        if (instanced) streams.Add(InstanceStream);
+        return new VertexLayout([.. streams]);
     }
 
     /// <summary>Fills <paramref name="slices"/> with the present streams in <see cref="Layout"/> order; returns how many.</summary>

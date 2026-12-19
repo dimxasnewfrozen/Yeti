@@ -353,24 +353,25 @@ public sealed unsafe class RenderPass
         var lit = _lit!;
         lit.Stats.MeshDraws++;
         var texture = material.Texture.IsValid ? _textures.Resolve(material.Texture.Id) : default;
-        if (material.TwoSided) Renderer3D.SetTwoSided(true);
         if (_shadow)
         {
             var depth = lit.Depth.Resolve(material.Shader);
             var dm = lit.Depth.Material(depth, material.Uniforms);
             if (material.AlphaCutoff > 0) dm = lit.Depth.CutoutMaterial(ref depth, material.AlphaCutoff, texture, material.Albedo.A);
-            Raylib.DrawMesh(native, dm, transform);
+            MeshDraw.DrawRaylib(native, dm, transform, material.TwoSided); // shadow passes draw through raylib until S7b
+            return;
         }
-        else
-        {
-            var program = lit.Resolve(material.Shader);
-            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
-            var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
-            var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
-            Raylib.DrawMesh(native, m, transform);
-            if (bound != 0) lit.ClearUniformTextures(bound);
-        }
-        if (material.TwoSided) Renderer3D.SetTwoSided(false);
+        var program = lit.Resolve(material.Shader);
+        program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
+        var m = lit.Material(program, material.Albedo.ToRaylib(), texture);
+        var bound = lit.ApplyUniforms(program, material.Uniforms, ref m);
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
+        MeshGpu? gpu = null;
+        var count = lit.MeshDraw.Active && GpuInterop.TryGet(native.VaoId, out gpu) ? MeshDraw.MaterialBindings(m, MeshDraw.MaterialMaps, textures) : -1;
+        if (count >= 0) lit.MeshDraw.Draw(gpu!, program.Program, transform, material.Albedo, textures[..count], material.TwoSided);
+        else MeshDraw.DrawRaylib(native, m, transform, material.TwoSided);
+        if (bound != 0) lit.ClearUniformTextures(bound);
+        lit.MeshDraw.EndSection(); // the hook may draw 2D next, in a pass of its own
     }
 
     /// <summary>
@@ -426,6 +427,20 @@ public sealed unsafe class RenderPass
             canInstance = program.CanInstance;
         }
 
+        // M19 S7a: lit instances go through the device, in one transient slice drawn with firstInstance per chunk.
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
+        MeshGpu? meshGpu = null;
+        var count = !_shadow && lit.MeshDraw.Active && GpuInterop.TryGet(native.VaoId, out meshGpu)
+            ? MeshDraw.MaterialBindings(m, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures) : -1;
+        if (count >= 0)
+        {
+            DrawInstancedOnDevice(lit, meshGpu!, m, gpu, canInstance, textures[..count], material.TwoSided, worlds, tints, albedo, bounds, cull, max);
+            if (bound != 0) lit.ClearUniformTextures(bound);
+            lit.MeshDraw.EndSection(); // the hook may draw 2D next, in a pass of its own
+            return;
+        }
+
+        MeshDraw.ToRaylib();
         if (material.TwoSided) Renderer3D.SetTwoSided(true);
         for (var start = 0; start < worlds.Length; start += max)
         {
@@ -444,13 +459,49 @@ public sealed unsafe class RenderPass
             {
                 var c = _instances[i].Color;
                 m.Maps[0].Color = new Raylib_cs.Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), (byte)(c >> 24));
-                Raylib.DrawMesh(native, m, Matrix4x4.Transpose(_instances[i].World));
+                MeshDraw.DrawRaylib(native, m, Matrix4x4.Transpose(_instances[i].World));
             }
             m.Maps[0].Color = Raylib_cs.Color.White;
             lit.Stats.MeshDraws += n;
         }
         if (material.TwoSided) Renderer3D.SetTwoSided(false);
         if (bound != 0) lit.ClearUniformTextures(bound);
+    }
+
+    /// <summary>
+    /// <see cref="MeshInstanced"/> on the device: every chunk of <paramref name="max"/> matrices is culled into one
+    /// array, then drawn from one transient slice (<see cref="MeshDraw.DrawInstanced"/>), or one draw per instance when
+    /// the shader can't instance.
+    /// </summary>
+    private void DrawInstancedOnDevice(LitShader lit, MeshGpu mesh, in RlMaterial m, GpuProgram program, bool canInstance,
+        ReadOnlySpan<TextureBinding> textures, bool twoSided, ReadOnlySpan<Matrix4x4> worlds, ReadOnlySpan<Color> tints, Color albedo,
+        BoundingSphere bounds, bool cull, int max)
+    {
+        if (_instances.Length < worlds.Length) _instances = new InstanceData[Math.Max(worlds.Length, _instances.Length * 2)];
+        var n = 0;
+        for (var start = 0; start < worlds.Length; start += max)
+        {
+            var slice = worlds.Slice(start, Math.Min(max, worlds.Length - start));
+            var sliceTints = tints.IsEmpty ? tints : tints[Math.Min(start, tints.Length - 1)..];
+            n += InstanceMath.Cull(slice, sliceTints, albedo, bounds.Center, bounds.Radius, _frustum, cull, _instances.AsSpan(n));
+        }
+        if (n == 0) return;
+        var draws = lit.MeshDraw;
+        if (canInstance)
+        {
+            var color = m.Maps[0].Color;
+            lit.Stats.InstancedDraws += draws.DrawInstanced(mesh, program, new Color(color.R, color.G, color.B, color.A), textures, twoSided,
+                _instances.AsSpan(0, n), max);
+            lit.Stats.Instances += n;
+            return;
+        }
+        for (var i = 0; i < n; i++) // the shader can't instance: one draw each, the tint as the material color
+        {
+            var c = _instances[i].Color;
+            draws.Draw(mesh, program, Matrix4x4.Transpose(_instances[i].World), new Color((byte)c, (byte)(c >> 8), (byte)(c >> 16), (byte)(c >> 24)),
+                textures, twoSided);
+        }
+        lit.Stats.MeshDraws += n;
     }
 
     /// <summary>Draws a model at <paramref name="world"/>, tinted, as a <see cref="ModelRenderer"/> would (depth only in the shadow pass).</summary>
@@ -466,13 +517,16 @@ public sealed unsafe class RenderPass
             return;
         }
         ModelRendererKind.DrawModel(_lit!, native, native.Meshes, transform, tint, true, default, default);
+        _lit!.MeshDraw.EndSection(); // the hook may draw 2D next, in a pass of its own
     }
 
     /// <summary>Draws a 3D line segment (not lit; skipped in the shadow pass).</summary>
     public void Line3D(Vector3 from, Vector3 to, Color color)
     {
         Check3D();
-        if (!_shadow) Raylib.DrawLine3D(from, to, color.ToRaylib());
+        if (_shadow) return;
+        MeshDraw.ToRaylib(); // raylib's batch (until Batch3D, S7d)
+        Raylib.DrawLine3D(from, to, color.ToRaylib());
     }
 
     /// <summary>Flushes raylib's batched 2D/line geometry now (before changing GL state yourself).</summary>
@@ -608,6 +662,9 @@ internal sealed class CustomKind3D(Renderable3D renderable, RenderPass pass) : R
     public override void Attach(App app, LitShader shader) => renderable.Attach(app);
 
     public override void Gather(RenderQueue3D queue) => renderable.Gather(new RenderGather3D(queue, Id));
+
+    /// <inheritdoc />
+    public override bool UsesDevice => true; // its RenderPass mesh draws go through MeshDraw (M19 S7a)
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => renderable.Draw(Items(run), pass);
 

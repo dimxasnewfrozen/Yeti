@@ -405,9 +405,16 @@ internal readonly struct RenderSurface
     public static RenderSurface Target(int pixelWidth, int pixelHeight, int width, int height) =>
         new(true, pixelWidth, pixelHeight, width, height);
 
+    /// <summary>
+    /// The off-screen target <see cref="Begin"/> bound (until <see cref="End"/>), so a 3D camera drawing into it can
+    /// open its device pass on the same textures (M19 S7a, transitional until render targets are passes in S8).
+    /// </summary>
+    internal static RlRenderTexture Bound { get; private set; }
+
     /// <summary>Binds <paramref name="target"/> with a flipped top-left-origin projection in logical units and no face culling.</summary>
     public unsafe void Begin(in RlRenderTexture target)
     {
+        Bound = target;
         Raylib.BeginTextureMode(target); // flushes, binds, sets the viewport to the whole framebuffer
         var ortho = default(Matrix4x4); // y = 0 maps to clip -1, i.e. framebuffer row 0
         ortho.M11 = 2f / Math.Max(1, Width);
@@ -428,6 +435,7 @@ internal readonly struct RenderSurface
     /// <summary>Ends <see cref="Begin"/>: flushes, restores culling and the window framebuffer.</summary>
     public static void End()
     {
+        Bound = default;
         Rlgl.DrawRenderBatchActive();
         Rlgl.EnableBackfaceCulling();
         Raylib.EndTextureMode();
@@ -469,6 +477,13 @@ internal readonly struct RenderSurface
         p.M32 = -p.M32;
         p.M42 = -p.M42;
         return p;
+    }
+
+    /// <summary>A logical rectangle in framebuffer pixels (GL window coordinates), as <see cref="SetViewport"/> and <see cref="BeginScissor"/> set it.</summary>
+    public RectI PixelRect(int x, int y, int width, int height)
+    {
+        Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
+        return new RectI(px, py, pw, ph);
     }
 
     /// <summary>A logical rectangle as the GL viewport <see cref="SetViewport"/> sets: x, y, width, height in framebuffer pixels.</summary>

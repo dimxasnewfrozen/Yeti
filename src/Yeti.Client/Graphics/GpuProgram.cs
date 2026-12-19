@@ -68,6 +68,11 @@ internal sealed unsafe class GpuProgram
         return member >= 0 && Reflection.Members[member].Type == type ? member : -1;
     }
 
+    private MeshUniformMembers? _meshUniforms;
+
+    /// <summary>The members a mesh draw sets (<see cref="MeshDraw"/>), looked up once.</summary>
+    public MeshUniformMembers MeshUniforms => _meshUniforms ??= MeshUniformMembers.Of(this);
+
     /// <summary>The logical texture unit a sampler reads, or -1.</summary>
     public int FindTexture(string name) => Reflection.FindTexture(name);
 
