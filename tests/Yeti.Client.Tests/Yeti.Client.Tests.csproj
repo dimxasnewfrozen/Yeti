@@ -6,6 +6,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M19: the raylib backend's internals (input mapping) and the null backend; Yeti.Client hides the raylib backend. -->
+    <ProjectReference Include="../../src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
     <!-- For the editor SDK-boundary check. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
     <!-- Simulated input for the UI interaction tests. -->

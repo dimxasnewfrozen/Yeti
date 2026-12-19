@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Yeti.Assets;
+using Yeti.Backend;
 using Yeti.Client.Input;
 using Yeti.Graphics;
 using Yeti.UI;
@@ -15,7 +17,8 @@ namespace Yeti.Client;
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
 /// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
-/// (<see cref="RaylibInputPlugin"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
+/// (<see cref="RaylibInputPlugin"/> on the default raylib backend, <see cref="InputBackendPlugin"/> on others; see
+/// <see cref="WindowConfig.Backend"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
 /// (see <see cref="ClientFeatures"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
@@ -36,6 +39,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var config = window ?? new WindowConfig();
         var features = config.Features;
         app.Resources.Insert(config);
+        // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
+        var backend = config.Backend ?? DefaultBackend();
+        var platform = app.Resources.Insert(backend.CreatePlatform());
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
@@ -70,10 +76,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             pass.Forget(id);
             post.Forget(id);
         };
-        app.Runner = new RaylibRunner(config, win, draw);
+        app.Runner = new ClientRunner(config, win, draw, platform);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
-        if ((features & ClientFeatures.Input) != 0) app.AddPlugin(new RaylibInputPlugin());
+        if ((features & ClientFeatures.Input) != 0) app.AddPlugin(backend.IsRaylib ? new RaylibInputPlugin() : new InputBackendPlugin());
         if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
@@ -151,10 +157,15 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.Update, new SpriteAnimationSystem(animations), SystemOrder.Final);
-            post.Load(a.Log);
-            sky.Load(a.Log);
-            decalRenderer.Attach(a, a.Log);
-            a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler), SystemOrder.Final);
+            // The built-in shaders and the renderers need the GPU. A backend without one (the null backend for tests)
+            // never runs Phase.Render, so the camera pass isn't added there.
+            if (win.IsOpen)
+            {
+                post.Load(a.Log);
+                sky.Load(a.Log);
+                decalRenderer.Attach(a, a.Log);
+                a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler), SystemOrder.Final);
+            }
             a.AddSystem(Phase.RenderUI, new ScreenDrawSystem(draw), SystemOrder.Final);
         });
         // After the startup callback above: UI draws after Draw.Screen, below editor overlays.
@@ -164,6 +175,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         // so every GPU asset is freed while the context still exists. AssetServer.Dispose unloads nothing.
         app.OnShutdown(_ =>
         {
+            if (!win.IsOpen) return; // nothing reached the GPU (a backend without one)
             terrains.Shutdown();
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
@@ -181,4 +193,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             textures.UnloadAll();
         });
     }
+
+    /// <summary>
+    /// The default backend, raylib. A separate method that is never inlined, so an app that picks another backend never
+    /// loads the raylib backend's assembly.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ClientBackend DefaultBackend() => Yeti.Backend.Raylib.RaylibBackend.Create();
 }

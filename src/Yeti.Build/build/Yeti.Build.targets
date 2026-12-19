@@ -193,9 +193,9 @@
   <!-- Servers stay headless (AGENTS.md rule 1): no raylib, ImGui, GLFW or Yeti client/editor in the output. -->
   <Target Name="YetiCheckHeadless" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiHeadless)' == 'true'">
     <ItemGroup>
-      <_YetiGraphicsFile Include="$(_YetiPublishDir)**/*aylib*;$(_YetiPublishDir)**/*mgui*;$(_YetiPublishDir)**/*mGui*;$(_YetiPublishDir)**/*glfw*;$(_YetiPublishDir)**/Yeti.Client.dll;$(_YetiPublishDir)**/Yeti.Editor.dll" />
+      <_YetiGraphicsFile Include="$(_YetiPublishDir)**/*aylib*;$(_YetiPublishDir)**/*mgui*;$(_YetiPublishDir)**/*mGui*;$(_YetiPublishDir)**/*glfw*;$(_YetiPublishDir)**/Yeti.Client.dll;$(_YetiPublishDir)**/Yeti.Editor.dll;$(_YetiPublishDir)**/Yeti.Backend*.dll" />
     </ItemGroup>
-    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor or raylib." />
+    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor, a Yeti.Backend package or raylib." />
     <Message Importance="high" Condition="'@(_YetiGraphicsFile)' == ''" Text="$(MSBuildProjectName): headless check passed (no graphics libraries in the output)." />
   </Target>
 

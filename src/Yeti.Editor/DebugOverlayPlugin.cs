@@ -154,12 +154,13 @@ internal sealed class StatsView(App app)
     private readonly Window _window = app.Resources.Get<Window>();
     private readonly Cameras _cameras = app.Resources.Get<Cameras>();
     private readonly RenderStats? _render = app.Resources.TryGet<RenderStats>(out var stats) ? stats : null;
+    private readonly Yeti.Backend.IPlatform? _platform = app.Resources.TryGet<Yeti.Backend.IPlatform>(out var platform) ? platform : null;
     private readonly StatsText _text = new();
 
     public unsafe void Draw()
     {
         var time = app.Time;
-        _text.Format(new StatsSample(Raylib_cs.Raylib.GetFPS(), time.RealDelta, time.Scale, time.Paused, time.FixedTick,
+        _text.Format(new StatsSample(_platform?.Fps ?? 0, time.RealDelta, time.Scale, time.Paused, time.FixedTick,
             time.FixedStepsThisFrame, app.World.Count, _window.Width, _window.Height, _cameras.Count,
             _render?.DrawCalls ?? 0, _render?.InstancedDraws ?? 0, _render?.Instances ?? 0, _render?.ShadowPasses ?? 0));
         for (var i = 0; i < StatsText.LineCount; i++)

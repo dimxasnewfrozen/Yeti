@@ -6,7 +6,8 @@
     For each headless project, checks
       1. its resolved NuGet packages, transitive included (dotnet list package --include-transitive),
          for any forbidden graphics package, and
-      2. its transitive project references (from obj/project.assets.json) for Yeti.Client or Yeti.Editor.
+      2. its transitive project references (from obj/project.assets.json) for Yeti.Client, Yeti.Editor or a client
+         backend (Yeti.Backend, Yeti.Backend.Raylib, and any later Yeti.Backend.*).
     Exits 0 when every project is clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7
     (Windows and Linux). The projects are restored first; in CI it runs after the build, so that is a no-op.
 
@@ -46,7 +47,9 @@ $headless = @(
     'samples/Forest/Forest.Server/Forest.Server.csproj'
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET', 'rlImgui-cs')
-$forbiddenProjects = @('Yeti.Client', 'Yeti.Editor')
+$forbiddenProjects = @('Yeti.Client', 'Yeti.Editor', 'Yeti.Backend')
+# M19 (D-073): every client backend package is graphics, whatever its name after Yeti.Backend.
+$forbiddenProjectPrefix = 'Yeti.Backend.'
 
 $failures = New-Object System.Collections.Generic.List[string]
 
@@ -96,10 +99,10 @@ foreach ($rel in $headless) {
     foreach ($lib in $assets.libraries.PSObject.Properties) {
         if ($lib.Value.type -ne 'project') { continue }
         $name = ($lib.Name -split '/')[0]
-        foreach ($bad in $forbiddenProjects) {
-            if ($name -ieq $bad) {
-                $failures.Add("${rel}: references project $name ($($lib.Value.path))")
-            }
+        $isBad = $name.StartsWith($forbiddenProjectPrefix, [StringComparison]::OrdinalIgnoreCase)
+        foreach ($bad in $forbiddenProjects) { if ($name -ieq $bad) { $isBad = $true } }
+        if ($isBad) {
+            $failures.Add("${rel}: references project $name ($($lib.Value.path))")
         }
     }
 }
@@ -112,5 +115,5 @@ if ($failures.Count -gt 0) {
 }
 
 Write-Host ''
-Write-Host "Headless check passed: $($headless.Count) project(s) have no graphics packages or client/editor references." -ForegroundColor Green
+Write-Host "Headless check passed: $($headless.Count) project(s) have no graphics packages or client/editor/backend references." -ForegroundColor Green
 exit 0

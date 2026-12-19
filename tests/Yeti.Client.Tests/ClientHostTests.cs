@@ -43,7 +43,7 @@ public class ClientHostTests
                     && app.Resources.Contains<Textures>() && app.Resources.Contains<Fonts>() && app.Resources.Contains<Meshes>()
                     && app.Resources.Contains<Models>() && app.Resources.Contains<Lighting>() && app.Resources.Contains<RenderTargets>()
                     && app.Resources.Contains<Shaders>() && app.Resources.Contains<RenderPipeline>());
-        Assert.IsType<RaylibRunner>(app.Runner);
+        Assert.IsType<ClientRunner>(app.Runner);
     }
 
     [Fact]

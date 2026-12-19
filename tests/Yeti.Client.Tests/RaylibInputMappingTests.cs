@@ -1,3 +1,4 @@
+using Yeti.Backend.Raylib;
 using Yeti.Client.Input;
 using Yeti.Input;
 
@@ -79,10 +80,10 @@ public class RaylibInputMappingTests
 
         var names = app.GetPhase(Phase.First).Select(s => s.GetType().FullName).ToList();
         var beginFrame = names.IndexOf("Yeti.Input.InputPlugin+BeginFrameSystem");
-        var poll = names.IndexOf(typeof(RaylibInputPlugin.PollRaylibInputSystem).FullName);
+        var poll = names.IndexOf(typeof(InputBackendPlugin.PollInputSystem).FullName);
 
         Assert.True(beginFrame >= 0, "InputPlugin's BeginFrameSystem not found in Phase.First: " + string.Join(", ", names));
-        Assert.True(poll >= 0, "PollRaylibInputSystem not found in Phase.First");
+        Assert.True(poll >= 0, "PollInputSystem not found in Phase.First");
         Assert.True(beginFrame < poll, $"BeginFrame at {beginFrame} must run before the raylib poll at {poll}");
     }
 }

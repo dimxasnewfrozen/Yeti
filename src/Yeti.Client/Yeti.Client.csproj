@@ -1,13 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Yeti.Client</PackageId>
-    <Description>Yeti client: raylib window, rendering, input and audio.</Description>
+    <Description>Yeti client: window, rendering, input and audio, on the raylib backend by default.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
     <!-- Renders tile layers spawned by Yeti.Tiled (headless map data). -->
     <ProjectReference Include="../Yeti.Tiled/Yeti.Tiled.csproj" />
+    <!-- M19 (D-073): the backend contracts (public: ClientBackend, for WindowConfig.Backend) and the default backend,
+         raylib, which games don't see (it is picked when WindowConfig.Backend is null). -->
+    <ProjectReference Include="../Yeti.Backend/Yeti.Backend.csproj" />
+    <ProjectReference Include="../Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" PrivateAssets="compile" />
+    <!-- Until S11 the renderers still call raylib directly. -->
     <PackageReference Include="Raylib-cs" PrivateAssets="compile" />
   </ItemGroup>
   <ItemGroup>

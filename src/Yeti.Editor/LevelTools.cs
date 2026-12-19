@@ -2,8 +2,8 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Extensions.Logging;
-using Raylib_cs;
 using Yeti.Assets;
+using Yeti.Backend;
 using Yeti.Scenes;
 using Yeti.Transforms;
 
@@ -26,6 +26,9 @@ namespace Yeti.Editor;
 internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo, EntityLabels labels, GridSettings grid, ILogger log)
 {
     private const string DisplayPath = "<clipboard>";
+
+    /// <summary>The client backend's platform, for the system clipboard; null without a client (tests).</summary>
+    private IPlatform? Platform => app.Resources.TryGet<IPlatform>(out var platform) ? platform : null;
     private readonly Scenes.Scenes _scenes = app.Resources.Require<Scenes.Scenes>("The editor's clipboard",
         "It comes from Core's ScenesPlugin: keep DefaultPlugins.Scenes (and DefaultPlugins.Assets) in AppConfig.DefaultPlugins.");
     private readonly AssetServer _assets = app.Resources.Require<AssetServer>("The editor's clipboard",
@@ -78,7 +81,7 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
             }
         }
         _lastCopy = Encoding.UTF8.GetString(bytes);
-        Raylib.SetClipboardText(_lastCopy);
+        Platform?.SetClipboard(_lastCopy);
         log.LogInformation("Editor: copied {Count} entit{Y} to the clipboard", _roots.Count, _roots.Count == 1 ? "y" : "ies");
         return _roots.Count;
     }
@@ -89,7 +92,7 @@ internal sealed class SceneClipboard(App app, EditorState state, UndoStack undo,
     /// </summary>
     public List<Entity>? Paste(Vector3? at, bool is3D)
     {
-        var text = Raylib.GetClipboardText_();
+        var text = Platform?.GetClipboard();
         if (string.IsNullOrEmpty(text) && _lastCopy != null)
         {
             log.LogInformation("Editor: the system clipboard can't be read; pasting the editor's last copy");

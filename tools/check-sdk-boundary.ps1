@@ -8,6 +8,10 @@
       1. has a using directive for one of them (plain, static, alias or global), or
       2. uses a qualified name that starts with one of them (Raylib_cs.Raylib.DrawText, global::Friflo.Engine.ECS.Entity).
     Comments are ignored. Samples may use only Yeti.*, System.Numerics and the BCL.
+
+    Also checks that only the projects allowed to (D-073) reference raylib's packages (Raylib-cs, rlImgui-cs): the raylib
+    backend, plus Yeti.Client and Yeti.Editor until the M19 cut-over (S11), and tests. In particular Yeti.Backend, the
+    backend contracts, must never reference raylib.
     Exits 0 when clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows and Linux).
 
 .EXAMPLE
@@ -43,6 +47,19 @@ $generated = [regex]("${sep}(?:bin|obj)${sep}")
 $files = @(Get-ChildItem -Path $samples -Recurse -File -Filter '*.cs' | Where-Object { -not $generated.IsMatch($_.FullName) })
 
 $failures = New-Object System.Collections.Generic.List[string]
+
+# Raylib package references: only these projects (by file name; tests/ is allowed as a whole).
+$raylibPackages = [regex]'<PackageReference\s+Include\s*=\s*"(?:Raylib-cs|rlImgui-cs)"'
+$raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Client.csproj', 'Yeti.Editor.csproj') # Client and Editor until S11
+$testsDir = [regex]("${sep}tests${sep}")
+$projects = @(Get-ChildItem -Path $Root -Recurse -File -Filter '*.csproj' | Where-Object { -not $generated.IsMatch($_.FullName) -and -not $testsDir.IsMatch($_.FullName) })
+foreach ($proj in $projects) {
+    if ($raylibAllowed -contains $proj.Name) { continue }
+    if ($raylibPackages.IsMatch([IO.File]::ReadAllText($proj.FullName))) {
+        $failures.Add("$($proj.FullName.Substring($Root.Length).TrimStart('\', '/')): references a raylib package; only the raylib backend may (D-073)")
+    }
+}
+
 foreach ($file in $files) {
     $rel = $file.FullName.Substring($Root.Length).TrimStart('\', '/')
     $inBlockComment = $false
@@ -73,11 +90,11 @@ foreach ($file in $files) {
 
 if ($failures.Count -gt 0) {
     Write-Host ''
-    Write-Host "SDK boundary check FAILED ($($failures.Count) reference(s) to backend libraries in samples):" -ForegroundColor Red
+    Write-Host "SDK boundary check FAILED ($($failures.Count) reference(s) to backend libraries):" -ForegroundColor Red
     foreach ($f in $failures) { Write-Host "  - $f" -ForegroundColor Red }
     Write-Host 'Samples may use only Yeti.*, System.Numerics and the BCL (AGENTS.md rule 2).' -ForegroundColor Red
     exit 1
 }
 
-Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library." -ForegroundColor Green
+Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library; raylib packages only in $($raylibAllowed -join ', ')." -ForegroundColor Green
 exit 0

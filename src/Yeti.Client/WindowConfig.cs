@@ -1,7 +1,8 @@
+using Yeti.Backend;
 
 namespace Yeti.Client;
 
-/// <summary>Window and frame settings for the raylib client.</summary>
+/// <summary>Window and frame settings for the client, and the backend it runs on.</summary>
 public sealed record WindowConfig
 {
     /// <summary>Window title. Defaults to <see cref="AppConfig.Name"/>.</summary>
@@ -82,4 +83,10 @@ public sealed record WindowConfig
 
     /// <summary>Exit when Escape is pressed (raylib default). Off by default; games usually use Escape for menus.</summary>
     public bool ExitOnEscape { get; init; }
+
+    /// <summary>
+    /// The platform and graphics backend to run on; null (the default) is raylib with OpenGL 3.3. Backend packages
+    /// provide the instances (for example <c>RaylibBackend.Create()</c>).
+    /// </summary>
+    public ClientBackend? Backend { get; init; }
 }
