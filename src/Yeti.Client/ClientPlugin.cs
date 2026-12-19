@@ -79,7 +79,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.Runner = new ClientRunner(config, win, draw, platform);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
+#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20), but on raylib games may still look for it by type until it is removed
         if ((features & ClientFeatures.Input) != 0) app.AddPlugin(backend.IsRaylib ? new RaylibInputPlugin() : new InputBackendPlugin());
+#pragma warning restore CS0618
         if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
