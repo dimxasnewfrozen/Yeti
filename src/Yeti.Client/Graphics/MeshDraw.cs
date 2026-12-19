@@ -169,6 +169,15 @@ internal readonly struct ViewState
         return new ViewState(RaylibMath.Load(view), RaylibMath.Load(flip ? Flipped(projection) : projection), offscreen, flip, viewport, scissor);
     }
 
+    /// <summary>
+    /// A shadow tile's view (M19 S7b): the light camera's System.Numerics <paramref name="view"/> and GL-clip-space
+    /// <paramref name="projection"/> drawing into <paramref name="tile"/> of a shadow atlas. An atlas is never flipped on
+    /// any backend: the lit shaders read it through <c>yetiNdcToUv</c>, which each backend defines for the images it
+    /// renders. So it culls back faces, and the depth range (and with it the bias values) stays GL's.
+    /// </summary>
+    public static ViewState Shadow(in Matrix4x4 view, in Matrix4x4 projection, RectI tile) =>
+        new(RaylibMath.Load(view), RaylibMath.Load(projection), offscreen: true, flipY: false, tile, null);
+
     /// <summary>A projection with Y flipped (row 0 at the top), as <see cref="RenderSurface.Projection"/> flips it.</summary>
     public static Matrix4x4 Flipped(in Matrix4x4 projection)
     {
@@ -199,8 +208,11 @@ internal readonly struct ViewState
 /// <para><b>Hand-offs.</b> Before each section the camera declares raylib's GL state to the GL device
 /// (<see cref="Backend.Raylib.GlDevice.DeclaredRaylibState"/>), so taking and returning the context reads nothing back
 /// from GL.</para>
-/// <para><b>Transitional (S7a–S11).</b> Shadow passes (S7b), skinning (S7c), terrain, scatter, LOD, particles, trails,
-/// decals and sky (S7d) still draw through raylib during the camera. Their kinds run with the device path off
+/// <para><b>Shadow atlases (S7b).</b> <see cref="BeginDepthTarget"/> opens a depth-only "camera" on an atlas: its
+/// first section clears the depth, and each tile is a viewport (<see cref="SetView"/>) in the same pass, with depth
+/// pipelines (no colour, no blending). Casters still drawn by raylib end the section like any other hand-off.</para>
+/// <para><b>Transitional (S7a–S11).</b> Skinning (S7c), terrain, scatter, LOD, particles, trails,
+/// decals and sky (S7d) still draw through raylib, in cameras and atlases alike. Their kinds run with the device path off
 /// (<see cref="Allow"/>), after <see cref="Yield"/> hands the GL context back; shared helpers (model drawing, the
 /// instancer) check <see cref="Active"/> and take raylib's path for them. Porting one of them means drawing through
 /// <see cref="Draw"/> / <see cref="DrawInstanced"/> and letting its kind run with the device on.</para>
@@ -225,7 +237,7 @@ internal sealed unsafe class MeshDraw
 
     private IGpuDevice? _device;
     private ICommandList? _cmd;
-    private bool _inCamera, _inSection, _allowed = true;
+    private bool _inCamera, _inSection, _allowed = true, _depthOnly;
     private RenderPassDesc _pass;
     private ViewState _view;
     private TargetFormats _targets;
@@ -260,6 +272,7 @@ internal sealed unsafe class MeshDraw
     {
         if (_inCamera) EndCamera(); // a camera that threw before it could end
         if (device.FrameCommands is not { } cmd) return false;
+        _depthOnly = false;
         if (color.IsNull)
         {
             _pass = RenderPassDesc.Swapchain();
@@ -279,6 +292,47 @@ internal sealed unsafe class MeshDraw
         cmd.ClearRect(fullTarget ? target : view.Viewport, clearColor, 1f);
         return true;
     }
+
+    /// <summary>
+    /// Starts drawing into the depth-only target <paramref name="depth"/> (a shadow atlas, M19 S7b) with
+    /// <paramref name="view"/>: opens its first section, a render pass that clears the depth to 1 (later sections load
+    /// it). Draws use depth pipelines (<see cref="Pipeline"/>) and bind no shadow maps. Change tiles with
+    /// <see cref="SetView"/>; end with <see cref="EndCamera"/>. False (nothing recorded) when the device has no open frame.
+    /// </summary>
+    public bool BeginDepthTarget(IGpuDevice device, GpuTexture depth, in ViewState view)
+    {
+        if (_inCamera) EndCamera();
+        if (device.FrameCommands is not { } cmd) return false;
+        _pass = new RenderPassDesc(0, default, new DepthAttachment(depth), Name: "shadow atlas");
+        _targets = new TargetFormats(TextureFormat.None, Depth: device.Describe(depth).Format);
+        _depthOnly = true;
+        _device = device;
+        _cmd = cmd;
+        _view = view;
+        _inCamera = true;
+        _shadowMap = _localShadowMap = default;
+        var load = _pass;
+        _pass = load with { Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f } };
+        OpenSection();
+        _pass = load;
+        return true;
+    }
+
+    /// <summary>
+    /// Changes the open camera's view: the matrices for the draws that follow, and the viewport and scissor, set now if
+    /// a section is open (else when the next one opens). For the tiles of a shadow atlas, all in one pass.
+    /// </summary>
+    public void SetView(in ViewState view)
+    {
+        if (!_inCamera) throw new InvalidOperationException("No camera on the device.");
+        _view = view;
+        if (!_inSection) return;
+        _cmd!.SetViewport(view.Viewport);
+        _cmd.SetScissor(view.Scissor);
+    }
+
+    /// <summary>Whether the open camera draws depth only (a shadow atlas, <see cref="BeginDepthTarget"/>).</summary>
+    public bool DepthOnly => _inCamera && _depthOnly;
 
     /// <summary>The render pass every section of the open camera begins.</summary>
     public RenderPassDesc Pass => _pass;
@@ -332,6 +386,7 @@ internal sealed unsafe class MeshDraw
         if (!_inCamera) return;
         Yield();
         _inCamera = false;
+        _depthOnly = false;
         _shadowMap = _localShadowMap = default;
     }
 
@@ -359,11 +414,12 @@ internal sealed unsafe class MeshDraw
 
     /// <summary>
     /// The pipeline for a lit mesh draw: raylib's 3D state (alpha blending, depth test and write with LessEqual,
-    /// counter-clockwise front faces) with the view's culling, none for a two-sided surface.
+    /// counter-clockwise front faces) with the view's culling, none for a two-sided surface. On a depth-only target
+    /// (<see cref="BeginDepthTarget"/>), a depth pipeline: the same depth test and culling, no colour writes or blending.
     /// </summary>
     public PipelineDesc Pipeline(GpuShader shader, VertexLayout layout, bool twoSided) =>
-        new(shader, layout, Primitive.Triangles, RaylibAlpha, DepthState.Default, twoSided ? CullMode.None : _view.Cull, FrontCcw: true,
-            ColorMask.All, _targets, 1);
+        new(shader, layout, Primitive.Triangles, _depthOnly ? BlendState.None : RaylibAlpha, DepthState.Default,
+            twoSided ? CullMode.None : _view.Cull, FrontCcw: true, _depthOnly ? ColorMask.None : ColorMask.All, _targets, 1);
 
     /// <summary>
     /// Fills <paramref name="bindings"/> with a raylib material's textures, map <c>i</c> on unit <c>i</c> as
@@ -384,6 +440,13 @@ internal sealed unsafe class MeshDraw
             bindings[n++] = new TextureBinding(i, texture);
         }
         return n;
+    }
+
+    /// <summary>A raylib material's albedo colour (map 0): the <c>colDiffuse</c> its <c>DrawMesh</c> set.</summary>
+    public static unsafe Color Albedo(in RlMaterial material)
+    {
+        var c = material.Maps[0].Color;
+        return new Color(c.R, c.G, c.B, c.A);
     }
 
     /// <summary>
@@ -502,8 +565,8 @@ internal sealed unsafe class MeshDraw
     /// <summary>
     /// raylib 6.0's <c>DrawMesh</c> (its VAO path), step for step through rlgl, for a mesh whose 32-bit indices rlgl's
     /// <c>rlDrawVertexArrayElements</c> can't draw: the same uniforms through <c>shader.locs</c>, the same texture
-    /// units, then <c>glDrawElements</c> with <c>GL_UNSIGNED_INT</c>. Transitional: only the raylib-era passes
-    /// (shadows until S7b) draw such meshes this way.
+    /// units, then <c>glDrawElements</c> with <c>GL_UNSIGNED_INT</c>. Transitional: only the kinds still drawn by raylib
+    /// (skinned, terrain, scatter: S7c, S7d) draw such meshes this way.
     /// </summary>
     private static void DrawMesh32(in RlMesh mesh, MeshGpu gpu, in RlMaterial material, in Matrix4x4 transform)
     {

@@ -310,6 +310,32 @@ internal struct LocalShadowFit
     public int Tile;
 }
 
+/// <summary>
+/// A shadow atlas drawn on the GPU device (M19 S7b): one depth-only render pass per atlas that clears it, every tile
+/// (cascade, spot light, point light face) a viewport in it, with the tile's light camera (<see cref="ViewState.Shadow"/>).
+/// Casters raylib still draws end the pass and the next device draw reopens it, loading the depth.
+/// </summary>
+internal static class ShadowAtlasPass
+{
+    /// <summary>
+    /// Opens the atlas pass on <paramref name="depth"/> (its depth texture) for <paramref name="draws"/>, clearing it;
+    /// false when the device has no open frame (nothing recorded).
+    /// </summary>
+    public static bool Begin(MeshDraw draws, IGpuDevice device, GpuTexture depth)
+    {
+        var size = device.Describe(depth);
+        var whole = new RectI(0, 0, size.Width, size.Height);
+        return draws.BeginDepthTarget(device, depth, ViewState.Shadow(Matrix4x4.Identity, Matrix4x4.Identity, whole));
+    }
+
+    /// <summary>Tile <paramref name="tile"/>'s viewport in an atlas <paramref name="columns"/> tiles wide (GL window coordinates: row 0 at the bottom).</summary>
+    public static RectI Tile(int tile, int columns, int size) => new(tile % columns * size, tile / columns * size, size, size);
+
+    /// <summary>Starts drawing tile <paramref name="tile"/> with the light camera <paramref name="lightView"/>, <paramref name="lightProjection"/>.</summary>
+    public static void SetTile(MeshDraw draws, in Matrix4x4 lightView, in Matrix4x4 lightProjection, RectI tile) =>
+        draws.SetView(ViewState.Shadow(lightView, lightProjection, tile));
+}
+
 /// <summary>Shadow math with no GPU: cascade splits, atlas layout, spot and point light cameras.</summary>
 internal static class ShadowMath
 {
