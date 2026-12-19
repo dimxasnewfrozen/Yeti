@@ -155,7 +155,9 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             if (targets() is { } owner) owner.FreeForAsset(asset); // the framebuffer owns the color texture
             return;
         }
-        GpuInterop.Destroy(asset.Handle); // deferred to the end of the frame: a hot reload's old texture may still be drawn
+        // The handle is invalid at once (the GL texture is deleted at the end of the frame). Draws still batched with it
+        // this frame (a 2D batch, ImGui) bind the device's white texture instead.
+        GpuInterop.Destroy(asset.Handle);
         asset.Cpu = null;
         asset.Handle = default;
         asset.Gpu = default;

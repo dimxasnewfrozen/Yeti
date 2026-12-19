@@ -85,8 +85,10 @@ public sealed record WindowConfig
     public bool ExitOnEscape { get; init; }
 
     /// <summary>
-    /// The platform and graphics backend to run on; null (the default) is raylib with OpenGL 3.3. Backend packages
-    /// provide the instances (for example <c>RaylibBackend.Create()</c>).
+    /// The platform and graphics backend to run on; null (the default) is raylib with OpenGL 3.3, so most games leave it
+    /// out. Backend packages provide the instances; naming one needs a direct reference to its package (for example
+    /// <c>RaylibBackend.Create()</c> needs the <c>Yeti.Backend.Raylib</c> package: <c>Yeti.Client</c>'s own reference
+    /// to it doesn't expose its types).
     /// </summary>
     public ClientBackend? Backend { get; init; }
 }

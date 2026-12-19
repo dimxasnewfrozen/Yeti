@@ -53,7 +53,11 @@ internal sealed class ClientRunner : IAppRunner
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
         // M19 S3 (D-073): the GPU device, on the window's context.
         var device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild));
-        if (device != null) app.Resources.Insert(device);
+        if (device != null)
+        {
+            app.Resources.Insert(device);
+            device.Warning = message => app.Log.LogWarning("GPU device: {Message}", message);
+        }
         // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
         if (device != null && platform.HasGpu) GpuInterop.Attach(device);
         else if (platform.HasGpu) app.Log.LogWarning("The {Backend} backend could not create a GPU device; rendering continues on the backend's own path.", platform.Name);

@@ -227,3 +227,16 @@ internal sealed class HandlePool<T>
         ? new InvalidOperationException($"A default (null) {typeof(T).Name} handle was used.")
         : new InvalidOperationException($"A destroyed or stale GPU handle was used (slot {GpuHandle.Index(handle)}, generation {GpuHandle.Generation(handle)}).");
 }
+
+/// <summary>
+/// What every device binds for a texture handle (M19 review): the texture while it is live; the device's white texture
+/// for a destroyed or stale one. A 2D batch or ImGui may hold a handle until it flushes after the texture was replaced
+/// (mipmaps added, a target resized, an asset unloaded); raylib drew a deleted GL id harmlessly, so this draws white
+/// rather than failing. Devices report such a binding (Debug: once per handle), and <see cref="RecordingDevice.Validate"/>
+/// still lists it as an <see cref="GpuRule.InvalidHandle"/> error.
+/// </summary>
+internal static class TextureBindingPolicy
+{
+    /// <summary>The texture to bind for <paramref name="texture"/>: itself when <paramref name="live"/> or null, else <paramref name="white"/>.</summary>
+    public static GpuTexture Resolve(GpuTexture texture, bool live, GpuTexture white) => live || texture.IsNull ? texture : white;
+}

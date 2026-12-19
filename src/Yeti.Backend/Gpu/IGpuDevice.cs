@@ -17,6 +17,12 @@ internal interface IGpuDevice : IDisposable
     /// <summary>A short name for logs (<c>OpenGL 3.3</c>, <c>recording</c>).</summary>
     string Name { get; }
 
+    /// <summary>
+    /// Where the device reports problems it recovers from (a stale texture handle bound, drawn as white); set by the
+    /// client runner to the app's log. Debug devices report each problem once; null drops them.
+    /// </summary>
+    Action<string>? Warning { get; set; }
+
     /// <summary>What the device can do.</summary>
     GpuCaps Caps { get; }
 

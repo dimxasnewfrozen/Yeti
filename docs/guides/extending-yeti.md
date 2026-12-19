@@ -238,7 +238,7 @@ The window, input, audio, GPU and asset decoding sit behind Yeti's backend layer
 app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720, Backend = null }));
 ```
 
-`ClientBackend` is opaque: backend packages hand out instances (the raylib one has `RaylibBackend.Create()` in `Yeti.Backend.Raylib`, which `Yeti.Client` already references), and the interfaces behind it stay internal until a second backend has shaped them. Today raylib is the only backend; SDL3 GPU (Vulkan) is planned next. What stays the same on every backend: GLSL 330 shaders with the engine's includes, the [texture units](rendering-and-shadows.md#texture-units), and the coordinate helpers in `yeti_platform.glsl` (use `yetiFragCoord()`, not `gl_FragCoord`).
+`ClientBackend` is opaque: backend packages hand out instances, and the interfaces behind it stay internal until a second backend has shaped them. Null (the default) means raylib, so you don't need to name it. To name a backend, reference its package directly: `RaylibBackend.Create()` lives in `Yeti.Backend.Raylib`, and `Yeti.Client`'s own reference to that package doesn't expose its types to your game (it is a compile-private dependency), so add `<PackageReference Include="Yeti.Backend.Raylib" />` first. Today raylib is the only backend; SDL3 GPU (Vulkan) is planned next. What stays the same on every backend: GLSL 330 shaders with the engine's includes, the [texture units](rendering-and-shadows.md#texture-units), and the coordinate helpers in `yeti_platform.glsl` (use `yetiFragCoord()`, not `gl_FragCoord`).
 
 ## The SDK boundary
 

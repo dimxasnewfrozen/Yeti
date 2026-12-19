@@ -763,37 +763,22 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
 
     /// <summary>
     /// A colour buffer on the device: half-float when <paramref name="hdr"/> (else 8-bit), bilinear and clamped, a
-    /// render target that passes sample. None (an empty buffer) if the device refused it.
+    /// render target that passes sample. (A device refuses a bad size by throwing; an attachment the driver can't render
+    /// to fails when its pass begins, so there is no "refused" result to fall back on here.)
     /// </summary>
     private static Buffer CreateBuffer(int width, int height, bool hdr, string name)
     {
-        try
-        {
-            var device = GpuInterop.Device;
-            var texture = device.CreateTexture(new TextureDesc(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
-                TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name));
-            device.SetTextureSampler(texture, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
-            return new Buffer { Texture = texture, Width = width, Height = height };
-        }
-        catch (InvalidOperationException)
-        {
-            return default;
-        }
+        var device = GpuInterop.Device;
+        var texture = device.CreateTexture(new TextureDesc(width, height, hdr ? TextureFormat.Rgba16F : TextureFormat.Rgba8,
+            TextureUsage.Sampled | TextureUsage.RenderTarget, Name: name));
+        device.SetTextureSampler(texture, new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
+        return new Buffer { Texture = texture, Width = width, Height = height };
     }
 
-    /// <summary>The scene buffer's depth: 24-bit, sampled by SSAO and decals; none if refused.</summary>
-    private static GpuTexture CreateDepth(int width, int height)
-    {
-        try
-        {
-            return GpuInterop.Device.CreateTexture(new TextureDesc(width, height, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget,
-                Name: "post scene depth"));
-        }
-        catch (InvalidOperationException)
-        {
-            return default;
-        }
-    }
+    /// <summary>The scene buffer's depth: 24-bit, sampled by SSAO and decals.</summary>
+    private static GpuTexture CreateDepth(int width, int height) =>
+        GpuInterop.Device.CreateTexture(new TextureDesc(width, height, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget,
+            Name: "post scene depth"));
 
     private static void Free(Buffers b)
     {

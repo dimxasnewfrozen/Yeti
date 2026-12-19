@@ -117,6 +117,12 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public string Name => "OpenGL 3.3";
 
     /// <inheritdoc />
+    public Action<string>? Warning { get; set; }
+
+    // Debug devices: the stale texture handles already reported (each once).
+    private HashSet<uint>? _reportedStale;
+
+    /// <inheritdoc />
     public GpuCaps Caps { get; }
 
     /// <inheritdoc />
@@ -384,7 +390,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _ringOrphaned.Clear();
         if (_ring.Reset())
         {
-            foreach (var b in _ringBuffers) _buffers.Destroy(b.Value, Frame);
+            foreach (var b in _ringBuffers) Destroy(b); // through Destroy: their VAOs go too (DeleteDeadVaos, below)
             _ringBuffers.Clear();
             _ringChunkOf.Clear();
         }
@@ -565,6 +571,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         {
             var c = _pass.Color(i);
             if (c.Store != StoreOp.Resolve || c.Resolve.IsNull) continue;
+            // A blit is clipped by the scissor: off for the whole resolve (the next pass sets its own).
+            GlApi.Disable(GlApi.ScissorTest);
+            _scissorKnown = false;
             var target = _textures.Get(c.Resolve.Value);
             var resolve = SingleFbo(c.Resolve, target.Desc); // before binding: creating it rebinds GL_FRAMEBUFFER
             GlApi.BindFramebuffer(GlApi.ReadFramebuffer, _passFbo);
@@ -660,7 +669,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         foreach (var t in textures)
         {
             if ((uint)t.Unit >= MaxUnits) throw new ArgumentOutOfRangeException(nameof(textures), $"Texture unit {t.Unit} is past {MaxUnits - 1}.");
-            var id = t.Texture.IsNull ? 0 : _textures.Get(t.Texture.Value).Id;
+            var id = t.Texture.IsNull ? 0 : TextureId(t.Texture);
             var sampler = t.Sampler.IsNull ? 0 : _samplerIds[(int)t.Sampler.Value];
             if (_unitTexture[t.Unit] != id)
             {
@@ -674,6 +683,19 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
                 _unitSampler[t.Unit] = sampler;
             }
         }
+    }
+
+    /// <summary>
+    /// The GL name to bind for <paramref name="texture"/>: the device's white texture's for a destroyed or stale handle
+    /// (a 2D batch or ImGui can hold one until it flushes after a texture was replaced; raylib drew a deleted id
+    /// harmlessly). Debug devices report each such handle once (<see cref="Warning"/>).
+    /// </summary>
+    private uint TextureId(GpuTexture texture)
+    {
+        if (_textures.TryGet(texture.Value, out var t)) return t.Id;
+        if (_debug && (_reportedStale ??= []).Add(texture.Value))
+            Warning?.Invoke($"A destroyed or stale texture handle (0x{texture.Value:X8}) was bound; white is drawn instead.");
+        return _textures.Get(TextureBindingPolicy.Resolve(texture, live: false, White).Value).Id;
     }
 
     /// <inheritdoc />
@@ -895,11 +917,12 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         {
             if (_index.Buffer.IsNull) throw new InvalidOperationException("DrawIndexed with no index buffer bound.");
             FlushRing(_index);
-            var id = _buffers.Get(_index.Buffer.Value).GlId;
-            if (vao.Index != id)
+            // Keyed on the handle, not the GL name: a destroyed buffer's name can come back for a new buffer.
+            var handle = _index.Buffer.Value;
+            if (vao.Index != handle)
             {
-                GlApi.BindBuffer(GlApi.ElementArrayBuffer, id); // VAO state: only the device's VAO is bound here
-                vao.Index = id;
+                GlApi.BindBuffer(GlApi.ElementArrayBuffer, _buffers.Get(handle).GlId); // VAO state: only the device's VAO is bound here
+                vao.Index = handle;
             }
         }
         _program?.Flush();
@@ -1281,6 +1304,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         public uint Id { get; } = id;
         public (uint Buffer, int Offset)[] Bound { get; } = new (uint, int)[streams];
+        /// <summary>The index buffer's device handle bound in the VAO (0: none yet).</summary>
         public uint Index { get; set; }
     }
 

@@ -219,6 +219,9 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public string Name => "recording";
 
     /// <inheritdoc />
+    public Action<string>? Warning { get; set; }
+
+    /// <inheritdoc />
     public GpuCaps Caps { get; init; } = new(16384, 8, TimestampQueries: true, SamplerObjects: true, FramesInFlight: 1, DebugGroups: true);
 
     /// <inheritdoc />
@@ -420,7 +423,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
             foreach (var chunk in _ringChunks)
             {
                 _ringBuffers.Remove(chunk.Value);
-                _buffers.Destroy(chunk.Value, Frame);
+                Destroy(chunk); // as the GL device does, so the buffer's dependents (GL: its VAOs) go with it
             }
             _ringChunks.Clear();
             AddRingChunk(_ring.Chunk(0).Length);
@@ -539,8 +542,17 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     /// <inheritdoc />
     public void BindTextures(ReadOnlySpan<TextureBinding> textures)
     {
-        foreach (var t in textures) Check(_textures.IsValid(t.Texture.Value), $"BindTextures: unit {t.Unit}");
-        Add(new(RecordedKind.BindTextures, Frame) { Textures = textures.ToArray() });
+        var recorded = textures.ToArray();
+        for (var i = 0; i < recorded.Length; i++)
+        {
+            var t = recorded[i];
+            var live = Check(_textures.IsValid(t.Texture.Value), $"BindTextures: unit {t.Unit}");
+            if (live || t.Texture.IsNull) continue;
+            // The devices' policy for a destroyed or stale texture: white is bound (and Validate still reports it).
+            recorded[i] = t with { Texture = TextureBindingPolicy.Resolve(t.Texture, live, White) };
+            Warning?.Invoke($"BindTextures: unit {t.Unit} got a destroyed or stale texture handle (0x{t.Texture.Value:X8}); white is bound instead.");
+        }
+        Add(new(RecordedKind.BindTextures, Frame) { Textures = recorded });
     }
 
     /// <inheritdoc />
