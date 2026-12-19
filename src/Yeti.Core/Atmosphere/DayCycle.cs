@@ -238,7 +238,7 @@ public struct DaylightState
     /// <summary>The ambient light from below.</summary>
     public Color AmbientGround;
 
-    /// <summary>The ambient intensity.</summary>
+    /// <summary>The multiplier on the ambient light (<see cref="AmbientSky"/> and <see cref="AmbientGround"/>).</summary>
     public float AmbientIntensity;
 
     /// <summary>The fog colour (the horizon colour when the profile's <see cref="DayCycleProfile.FogFromHorizon"/>).</summary>

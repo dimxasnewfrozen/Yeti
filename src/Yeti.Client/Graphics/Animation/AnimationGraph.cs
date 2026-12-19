@@ -86,7 +86,7 @@ public struct AnimationLayer
     /// <summary>The state the layer starts in; null or unknown: the first state.</summary>
     public string? Entry;
 
-    /// <summary>The states.</summary>
+    /// <summary>The layer's states, each a clip or blend tree with its transitions.</summary>
     public AnimationState[]? States;
 
     /// <summary>The transitions between states, checked in order (any-state transitions first).</summary>
@@ -265,7 +265,7 @@ public struct AnimationBlendTree
     /// <summary>The parameter on Y (2D).</summary>
     public string? ParameterY;
 
-    /// <summary>The children.</summary>
+    /// <summary>The blended motions, each placed at its parameter value (1D) or position (2D).</summary>
     public AnimationBlendChild[]? Children;
 }
 

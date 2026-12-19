@@ -224,6 +224,7 @@ internal abstract class InputType
     public abstract long Skips { get; }
 }
 
+/// <summary>The ring of recent commands of type <typeparamref name="T"/>, sent with redundancy and replayed for prediction.</summary>
 /// <param name="history">Commands recorded (client: <see cref="NetClientConfig.PredictionHistory"/>), at least the redundancy.</param>
 internal sealed class InputType<T>(int history) : InputType where T : unmanaged
 {

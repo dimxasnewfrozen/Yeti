@@ -10,7 +10,7 @@ public readonly struct NetMessage<T> where T : struct
     /// <summary>The sending client on the server; <see cref="ConnectionId.Server"/> on a client.</summary>
     public readonly ConnectionId Sender;
 
-    /// <summary>The message.</summary>
+    /// <summary>The message as received.</summary>
     public readonly T Message;
 
     internal NetMessage(ConnectionId sender, in T message)

@@ -57,7 +57,7 @@ public sealed class EditorPlugin : IPlugin
     /// <summary>Creates the plugin.</summary>
     public EditorPlugin(EditorConfig config) => Config = config ?? throw new ArgumentNullException(nameof(config));
 
-    /// <summary>The options.</summary>
+    /// <summary>The editor settings the plugin was created with.</summary>
     public EditorConfig Config { get; }
 
     /// <inheritdoc />

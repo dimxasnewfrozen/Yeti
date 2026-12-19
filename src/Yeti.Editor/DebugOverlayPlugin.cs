@@ -30,7 +30,7 @@ public sealed class DebugOverlayPlugin : IPlugin
     /// <summary>Creates the plugin.</summary>
     public DebugOverlayPlugin(DebugOverlayConfig config) => Config = config ?? throw new ArgumentNullException(nameof(config));
 
-    /// <summary>The options.</summary>
+    /// <summary>The overlay settings the plugin was created with.</summary>
     public DebugOverlayConfig Config { get; }
 
     /// <inheritdoc />

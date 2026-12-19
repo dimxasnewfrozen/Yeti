@@ -277,7 +277,7 @@ public struct UiPanel : IComponent
 /// <summary>A texture (or part of one) drawn over the element's rectangle.</summary>
 public struct UiImage : IComponent
 {
-    /// <summary>The texture.</summary>
+    /// <summary>The texture to draw.</summary>
     public Texture Texture;
 
     /// <summary>The part of the texture to draw, in texture pixels; empty draws all of it.</summary>

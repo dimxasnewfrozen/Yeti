@@ -63,7 +63,7 @@ public sealed class SerializedType
 
     internal StructMeta Meta { get; }
 
-    /// <summary>The type.</summary>
+    /// <summary>The component or data type this metadata describes.</summary>
     public Type Type { get; }
 
     /// <summary>The name files store for it (<see cref="GameTypes.NameOf"/>).</summary>

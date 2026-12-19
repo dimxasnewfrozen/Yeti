@@ -669,6 +669,7 @@ internal sealed class ClientReplicator
     private Entity ResolveEntity(uint netId) =>
         _mirrors.TryGetValue(netId, out var m) ? m.Entity : default;
 
+    /// <summary>Resolves a replicated asset-path index to a loaded asset of <paramref name="assetType"/>.</summary>
     /// <remarks>
     /// Asset references: the client holds one <see cref="AssetServer"/> reference per asset while any mirror slot
     /// uses it, counting uses itself (<see cref="_assetUses"/>), so entities sharing a path share the reference and

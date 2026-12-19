@@ -40,7 +40,7 @@ public readonly record struct DialogueVariableRef(DialogueVariableScope Scope, s
 /// <summary>An expression that couldn't be parsed.</summary>
 public sealed class DialogueSyntaxException(DialogueSyntaxError error) : FormatException(error.ToString())
 {
-    /// <summary>The error.</summary>
+    /// <summary>What went wrong and where in the expression.</summary>
     public DialogueSyntaxError Error { get; } = error;
 }
 

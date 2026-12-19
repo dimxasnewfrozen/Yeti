@@ -463,6 +463,7 @@ public sealed class Scenes
     /// <remarks>Linked instances in the scene are expanded (their content spawned) when their source is loaded.</remarks>
     internal static Entity[] Instantiate(Scene data, World world) => Instantiate(data, world, authored: false);
 
+    /// <summary>Creates the scene's entities; <paramref name="authored"/> adds <see cref="Authored"/> with each file id.</summary>
     /// <exception cref="InvalidOperationException">The scene contains itself through linked scenes.</exception>
     internal static Entity[] Instantiate(Scene data, World world, bool authored)
     {

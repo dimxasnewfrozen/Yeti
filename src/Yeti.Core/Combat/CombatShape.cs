@@ -41,7 +41,7 @@ public struct CombatShape
     /// <summary>Box full size.</summary>
     public Vector3 Size;
 
-    /// <summary>A sphere.</summary>
+    /// <summary>A sphere of <paramref name="radius"/> around <paramref name="center"/>.</summary>
     public static CombatShape Sphere(float radius, Vector3 center = default) =>
         new() { Kind = CombatShapeKind.Sphere, Radius = radius, Center = center, Rotation = Quaternion.Identity };
 
@@ -104,10 +104,10 @@ public struct CombatShape
 /// <summary>A <see cref="CombatShape"/> placed in world space: a segment with a radius (sphere, capsule) or an oriented box.</summary>
 public struct WorldShape
 {
-    /// <summary>The kind.</summary>
+    /// <summary>The shape's kind: sphere, capsule or box.</summary>
     public CombatShapeKind Kind;
 
-    /// <summary>The center.</summary>
+    /// <summary>The shape's center in world space.</summary>
     public Vector3 Center;
 
     /// <summary>The radius of a bounding sphere around <see cref="Center"/>.</summary>

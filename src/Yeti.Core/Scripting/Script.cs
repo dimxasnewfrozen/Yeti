@@ -46,7 +46,7 @@ public abstract class Script
     /// <summary>The entity this script is attached to.</summary>
     public Entity Entity { get; internal set; }
 
-    /// <summary>The app.</summary>
+    /// <summary>The app the script's entity belongs to.</summary>
     /// <exception cref="InvalidOperationException">The script isn't attached yet (in its constructor).</exception>
     public App App => Attached.App;
 

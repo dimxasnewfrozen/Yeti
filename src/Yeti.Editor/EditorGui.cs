@@ -174,7 +174,7 @@ public sealed class EditorGui
     /// <summary>A selectable row; true on the frame it is clicked.</summary>
     public bool Selectable(string label, bool selected = false) => ImGui.Selectable(label, selected);
 
-    /// <summary>A checkbox.</summary>
+    /// <summary>A checkbox bound to <paramref name="value"/>; true on the frame it is toggled.</summary>
     public bool Checkbox(string label, ref bool value) => ImGui.Checkbox(label, ref value);
 
     /// <summary>
