@@ -13,6 +13,7 @@ namespace Yeti.Client.Tests;
 /// occluder fades (entities and scatter), the transparency rule with LOD, scatter LOD hysteresis, the dither, the
 /// typewriter reveal, the reverb hook's reference count and the new defaults.
 /// </summary>
+[Collection(ReverbProcessorCollection.Name)] // the reverb hook test: ReverbProcessor's user count is process-wide
 public class RenderFixesTests
 {
     private static App ClientApp(IFileProvider? files = null)
@@ -401,25 +402,16 @@ public class RenderFixesTests
     [Fact]
     public void The_reverb_hook_is_reference_counted_across_apps()
     {
-        var calls = new List<bool>();
-        var original = ReverbProcessor.Hook;
-        ReverbProcessor.Hook = calls.Add;
-        try
-        {
-            ReverbProcessor.Attach(); // App 1
-            ReverbProcessor.Attach(); // App 2
-            ReverbProcessor.Detach(); // App 2 goes away: App 1 keeps its reverb
-            Assert.Equal([true], calls);
-            Assert.Equal(1, ReverbProcessor.Users);
-            ReverbProcessor.Detach();
-            ReverbProcessor.Detach(); // an extra detach is harmless
-            Assert.Equal([true, false], calls);
-            Assert.Equal(0, ReverbProcessor.Users);
-        }
-        finally
-        {
-            ReverbProcessor.Hook = original;
-        }
+        var device = new Yeti.Backend.SilentAudio(simulateDevice: true);
+        ReverbProcessor.Attach(device); // App 1
+        ReverbProcessor.Attach(device); // App 2
+        ReverbProcessor.Detach(); // App 2 goes away: App 1 keeps its reverb
+        Assert.Equal(1, device.MixProcessors);
+        Assert.Equal(1, ReverbProcessor.Users);
+        ReverbProcessor.Detach();
+        ReverbProcessor.Detach(); // an extra detach is harmless
+        Assert.Equal(0, device.MixProcessors);
+        Assert.Equal(0, ReverbProcessor.Users);
     }
 
     // ---------------------------------------------------------------- 14. overlay

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- M19 (D-073): the raylib backend: window, display scale, input polling and clipboard (S1); audio, the GL device and
-       the importers follow. The only project meant to reference Raylib-cs once M19 is done (S11). -->
+  <!-- M19 (D-073): the raylib backend: window, display scale, input polling and clipboard (S1); audio (S2); the GL device
+       and the importers follow. The only project meant to reference Raylib-cs once M19 is done (S11). -->
   <PropertyGroup>
     <PackageId>Yeti.Backend.Raylib</PackageId>
     <Description>Yeti's default client backend: raylib (GLFW window, OpenGL 3.3).</Description>

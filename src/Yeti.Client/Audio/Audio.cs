@@ -1,9 +1,9 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Yeti.Assets;
+using Yeti.Backend;
 using Yeti.Graphics;
 using Yeti.Transforms;
-using Rl = Raylib_cs.Raylib;
 
 namespace Yeti.Audio;
 
@@ -33,6 +33,7 @@ public sealed class AudioPlayer
 
     private readonly Time _time;
     private readonly AssetServer _assets;
+    private readonly IAudioBackend _audio;
 
     // Buses; index = AudioBus.Id, 0 unused.
     private readonly List<BusData> _buses = [null!];
@@ -62,9 +63,11 @@ public sealed class AudioPlayer
 
     private readonly Scenes.ActiveSceneSettings? _sceneSettings;
 
-    internal AudioPlayer(World world, Time time, AssetServer assets, Scenes.ActiveSceneSettings? sceneSettings = null)
+    internal AudioPlayer(World world, Time time, AssetServer assets, Scenes.ActiveSceneSettings? sceneSettings = null,
+        IAudioBackend? backend = null)
     {
         _sceneSettings = sceneSettings;
+        _audio = backend ?? new SilentAudio();
         _time = time;
         _assets = assets;
         AddBus("Master", 0, pauses: false);
@@ -76,6 +79,9 @@ public sealed class AudioPlayer
         _camera3D = world.Query<Camera3D, RenderMatrix>();
         _camera2D = world.Query<Camera2D, RenderMatrix>();
     }
+
+    /// <summary>The backend's audio device that everything plays on (<see cref="SilentAudio"/> when none was given).</summary>
+    internal IAudioBackend Backend => _audio;
 
     // ================================================================ voices
 
@@ -136,7 +142,7 @@ public sealed class AudioPlayer
     {
         if (!TryResolve(voice, out var index)) return;
         ref var s = ref _slots[index];
-        Rl.StopSound(s.Asset!.Aliases[s.Alias]);
+        _audio.Stop(s.Asset!.Aliases[s.Alias]);
         Free(index);
     }
 
@@ -147,7 +153,7 @@ public sealed class AudioPlayer
         {
             ref var s = ref _slots[i];
             if (!s.Active) continue;
-            Rl.StopSound(s.Asset!.Aliases[s.Alias]);
+            _audio.Stop(s.Asset!.Aliases[s.Alias]);
             Free(i);
         }
     }
@@ -170,7 +176,7 @@ public sealed class AudioPlayer
         if (!TryResolve(voice, out var index)) return;
         ref var s = ref _slots[index];
         s.Pitch = pitch;
-        Rl.SetSoundPitch(s.Asset!.Aliases[s.Alias], pitch);
+        _audio.SetPitch(s.Asset!.Aliases[s.Alias], pitch);
     }
 
     /// <summary>Sets a playing voice's stereo position, -1 (left) to 1 (right).</summary>
@@ -268,7 +274,7 @@ public sealed class AudioPlayer
     public bool IsMusicPaused => _musicPaused;
 
     /// <summary>Seconds played of <see cref="CurrentMusic"/>; 0 if none is streaming.</summary>
-    public float MusicPosition => _current is { Active: true, Asset: { } a } ? Rl.GetMusicTimePlayed(a.Stream) : 0f;
+    public float MusicPosition => _current is { Active: true, Asset: { HasStream: true } a } ? _audio.GetTimePlayed(a.Stream) : 0f;
 
     /// <summary>The current track's fade level, 0..1 (before the Music bus volume); 0 if none.</summary>
     public float MusicFade => _current.Active ? _current.Gain : 0f;
@@ -327,7 +333,7 @@ public sealed class AudioPlayer
         {
             (_current, _outgoing) = (_outgoing, _current);
             _current.Loop = loop;
-            if (_current.Asset is { } a) a.Stream.Looping = loop;
+            if (_current.Asset is { HasStream: true } a) _audio.SetLooping(a.Stream, loop);
             FadeTo(_current, 1f, seconds);
             FadeOut(_outgoing, seconds);
             return;
@@ -417,7 +423,7 @@ public sealed class AudioPlayer
     /// <summary>The per-frame upkeep: music streams and fades, sources and spatialization, pause, finished voices.</summary>
     internal void Update()
     {
-        if (!Rl.IsAudioDeviceReady()) return;
+        if (!_audio.Ready) return;
         var dt = (float)_time.RealDelta;
         UpdateDeck(_current, dt);
         UpdateDeck(_outgoing, dt);
@@ -431,18 +437,18 @@ public sealed class AudioPlayer
             var pause = ShouldPause(s.Bus);
             if (pause != s.Paused)
             {
-                if (pause) Rl.PauseSound(sound);
-                else Rl.ResumeSound(sound);
+                if (pause) _audio.Pause(sound);
+                else _audio.Resume(sound);
                 s.Paused = pause;
             }
-            if (!s.Paused && !Rl.IsSoundPlaying(sound))
+            if (!s.Paused && !_audio.IsPlaying(sound))
             {
                 if (!s.Loop)
                 {
                     Free(i);
                     continue;
                 }
-                Rl.PlaySound(sound);
+                _audio.Play(sound);
             }
             Apply(ref s);
         }
@@ -464,7 +470,7 @@ public sealed class AudioPlayer
         {
             ref var s = ref _slots[i];
             if (!s.Active || s.Asset != asset) continue;
-            Rl.StopSound(asset.Aliases[s.Alias]);
+            _audio.Stop(asset.Aliases[s.Alias]);
             Free(i);
         }
     }
@@ -475,10 +481,10 @@ public sealed class AudioPlayer
         Detach(_current, asset);
         Detach(_outgoing, asset);
 
-        static void Detach(Deck deck, MusicAsset asset)
+        void Detach(Deck deck, MusicAsset asset)
         {
             if (deck.Asset != asset) return;
-            if (asset.HasStream) Rl.StopMusicStream(asset.Stream);
+            if (asset.HasStream) _audio.Stop(asset.Stream);
             deck.Asset = null;
         }
     }
@@ -487,7 +493,7 @@ public sealed class AudioPlayer
 
     private Voice PlayVoice(SoundAsset asset, float volume, float pitch, float pan, int bus, bool loop, float gain, float spatialPan)
     {
-        if (!Rl.IsAudioDeviceReady()) return default;
+        if (!_audio.Ready) return default;
         var index = AcquireSlot();
         var alias = AcquireAlias(asset, index);
         ref var s = ref _slots[index];
@@ -507,12 +513,12 @@ public sealed class AudioPlayer
         s.AppliedPan = float.NaN;
         _active++;
         var sound = asset.Aliases[alias];
-        Rl.SetSoundPitch(sound, pitch);
+        _audio.SetPitch(sound, pitch);
         Apply(ref s);
-        Rl.PlaySound(sound);
+        _audio.Play(sound);
         if (ShouldPause(bus))
         {
-            Rl.PauseSound(sound);
+            _audio.Pause(sound);
             s.Paused = true;
         }
         return new Voice(index + 1, s.Generation);
@@ -529,7 +535,7 @@ public sealed class AudioPlayer
         return index;
     }
 
-    private static int AcquireAlias(SoundAsset asset, int slot)
+    private int AcquireAlias(SoundAsset asset, int slot)
     {
         for (var k = 0; k < asset.AliasOwner.Count; k++)
         {
@@ -537,7 +543,7 @@ public sealed class AudioPlayer
             asset.AliasOwner[k] = slot;
             return k;
         }
-        asset.Aliases.Add(Rl.LoadSoundAlias(asset.Base));
+        asset.Aliases.Add(_audio.CreateVoice(asset.Clip));
         asset.AliasOwner.Add(slot);
         return asset.Aliases.Count - 1;
     }
@@ -568,7 +574,7 @@ public sealed class AudioPlayer
         }
         if (victim < 0) return;
         ref var x = ref _slots[victim];
-        Rl.StopSound(x.Asset!.Aliases[x.Alias]);
+        _audio.Stop(x.Asset!.Aliases[x.Alias]);
         Free(victim);
     }
 
@@ -589,7 +595,7 @@ public sealed class AudioPlayer
         return index >= 0 && index < _slots.Length && _slots[index].Active && _slots[index].Generation == voice.Generation;
     }
 
-    private static bool IsAudible(ref VoiceSlot s) => s.Paused || s.Loop || Rl.IsSoundPlaying(s.Asset!.Aliases[s.Alias]);
+    private bool IsAudible(ref VoiceSlot s) => s.Paused || s.Loop || _audio.IsPlaying(s.Asset!.Aliases[s.Alias]);
 
     private void StopVoice(Voice voice) => Stop(voice);
 
@@ -601,13 +607,13 @@ public sealed class AudioPlayer
         var volume = s.Volume * s.SpatialGain * _buses[s.Bus].Effective;
         if (volume != s.AppliedVolume)
         {
-            Rl.SetSoundVolume(sound, volume);
+            _audio.SetVolume(sound, volume);
             s.AppliedVolume = volume;
         }
         var pan = Math.Clamp(s.Pan + s.SpatialPan, -1f, 1f);
         if (pan != s.AppliedPan)
         {
-            Rl.SetSoundPan(sound, pan);
+            _audio.SetPan(sound, pan);
             s.AppliedPan = pan;
         }
     }
@@ -656,15 +662,15 @@ public sealed class AudioPlayer
         deck.Rate = fadeIn > 0f ? 1f / fadeIn : float.PositiveInfinity;
     }
 
-    private static void StopDeck(Deck deck)
+    private void StopDeck(Deck deck)
     {
-        if (deck.Asset is { HasStream: true } a) Rl.StopMusicStream(a.Stream);
+        if (deck.Asset is { HasStream: true } a) _audio.Stop(a.Stream);
         deck.Asset = null;
         deck.Active = false;
         deck.Id = 0;
     }
 
-    private static void FadeOut(Deck deck, float seconds)
+    private void FadeOut(Deck deck, float seconds)
     {
         if (seconds <= 0f || deck.Gain <= 0f) StopDeck(deck);
         else FadeTo(deck, 0f, seconds);
@@ -684,9 +690,9 @@ public sealed class AudioPlayer
             if (_assets.TryGet<MusicAsset>(deck.Id, out var asset) && asset.HasStream)
             {
                 deck.Asset = asset;
-                asset.Stream.Looping = deck.Loop;
-                Rl.StopMusicStream(asset.Stream);
-                Rl.PlayMusicStream(asset.Stream);
+                _audio.SetLooping(asset.Stream, deck.Loop);
+                _audio.Stop(asset.Stream);
+                _audio.Play(asset.Stream);
                 deck.Paused = false;
             }
             else
@@ -699,18 +705,18 @@ public sealed class AudioPlayer
         var pause = _musicPaused || ShouldPause(AudioBus.Music.Id);
         if (pause != deck.Paused)
         {
-            if (pause) Rl.PauseMusicStream(stream);
-            else Rl.ResumeMusicStream(stream);
+            if (pause) _audio.Pause(stream);
+            else _audio.Resume(stream);
             deck.Paused = pause;
         }
         if (pause) return;
-        Rl.UpdateMusicStream(stream);
+        _audio.Update(stream);
         if (deck.Gain != deck.Target)
         {
             var step = float.IsPositiveInfinity(deck.Rate) ? 1f : deck.Rate * dt;
             deck.Gain = deck.Gain < deck.Target ? Math.Min(deck.Target, deck.Gain + step) : Math.Max(deck.Target, deck.Gain - step);
         }
-        if (deck.Target <= 0f && deck.Gain <= 0f || !deck.Loop && !Rl.IsMusicStreamPlaying(stream))
+        if (deck.Target <= 0f && deck.Gain <= 0f || !deck.Loop && !_audio.IsPlaying(stream))
         {
             StopDeck(deck);
             return;
@@ -721,7 +727,7 @@ public sealed class AudioPlayer
     private void ApplyMusicVolume(Deck deck)
     {
         if (deck is { Active: true, Asset: { HasStream: true } a })
-            Rl.SetMusicVolume(a.Stream, deck.Gain * _buses[AudioBus.Music.Id].Effective);
+            _audio.SetVolume(a.Stream, deck.Gain * _buses[AudioBus.Music.Id].Effective);
     }
 
     // ================================================================ source internals
@@ -760,7 +766,7 @@ public sealed class AudioPlayer
                     if (s.Pitch != src.Pitch)
                     {
                         s.Pitch = src.Pitch;
-                        Rl.SetSoundPitch(s.Asset!.Aliases[s.Alias], src.Pitch);
+                        _audio.SetPitch(s.Asset!.Aliases[s.Alias], src.Pitch);
                     }
                     s.Bus = bus;
                     s.Loop = src.Loop;
@@ -934,13 +940,15 @@ internal sealed class AudioPlugin : IPlugin
     {
         var assets = app.Resources.Require<AssetServer>("AudioPlugin (ClientFeatures.Audio)",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or clear ClientFeatures.Audio in WindowConfig.Features.");
+        // M19 (D-073): the backend's audio device (raylib's raudio by default; SilentAudio on the null backend).
+        var backend = app.Resources.TryGet<IPlatform>(out var platform) ? platform.Audio : new SilentAudio();
         var audio = app.Resources.Insert(new AudioPlayer(app.World, app.Time, assets,
-            app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings) ? sceneSettings : null));
+            app.Resources.TryGet<Scenes.ActiveSceneSettings>(out var sceneSettings) ? sceneSettings : null, backend));
         var sounds = app.Resources.Insert(new Sounds(assets, audio));
         var musics = app.Resources.Insert(new Musics(assets, audio));
         // M18 phase B: ambience zones and reverb areas, right after the player's upkeep has found this frame's listener.
         var ambience = app.Resources.Insert(new Ambience());
-        var reverb = app.Resources.Insert(new AudioReverb());
+        var reverb = app.Resources.Insert(new AudioReverb(backend));
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.PostUpdate, new AudioSystem(audio), SystemOrder.Final);

@@ -42,9 +42,10 @@ internal sealed class ClientRunner : IAppRunner
         surface.Create(new WindowOptions(_window.Title, _config.Width, _config.Height, _config.Resizable, _config.VSync,
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
         // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
+        // SilentAudio (the null backend) has no device by design, so it isn't warned about.
         var audio = (_config.Features & ClientFeatures.Audio) != 0;
-        if (audio && Environment.GetEnvironmentVariable("YETI_DEBUG_NO_AUDIO") != "1") platform.OpenAudio();
-        if (audio && !platform.AudioReady)
+        if (audio) platform.Audio.Start(openDevice: Environment.GetEnvironmentVariable("YETI_DEBUG_NO_AUDIO") != "1");
+        if (audio && !platform.Audio.Ready && platform.Audio.HasDevice)
             app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         _window.Opened(surface, platform.HasGpu); // applies fullscreen, monitor and frame cap from the config
         var fixedDelta = FixedDelta.FromEnvironment();
@@ -88,7 +89,7 @@ internal sealed class ClientRunner : IAppRunner
         {
             app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             _window.Closed();
-            if (platform.AudioReady) platform.CloseAudio();
+            if (audio) platform.Audio.Shutdown();
             surface.Close();
             platform.Dispose();
         }

@@ -3,6 +3,7 @@
        and the public opaque ClientBackend. No graphics library: only Yeti.Backend.Raylib references raylib. -->
   <PropertyGroup>
     <PackageId>Yeti.Backend</PackageId>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Yeti client backend contracts: the opaque ClientBackend a game picks in WindowConfig.Backend, and the internal platform seams.</Description>
   </PropertyGroup>
   <ItemGroup>
