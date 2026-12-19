@@ -288,7 +288,7 @@ public sealed partial class Animators : IGraphEventSink
         {
             target = goal.TargetEntity.IsAlive ? WorldPosition(goal.TargetEntity) : goal.Target;
         }
-        Vector3? pole = goal.PoleEntity.IsAlive ? WorldPosition(goal.PoleEntity) : goal.Pole;
+        var pole = goal.PoleEntity.IsAlive ? WorldPosition(goal.PoleEntity) : goal.Pole;
 
         var pool = _runner.PoolFor(instance.Pose.Length);
         var scratch = pool.Rent();

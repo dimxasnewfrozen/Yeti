@@ -20,7 +20,7 @@ internal static class Smoke
 {
     public static void Run(App app, string[] args, GameFlow flow, GameAudio audio)
     {
-        IEnumerator? script =
+        var script =
             args.Contains("--smoke-menu") ? Menu(app, flow) :
             args.Contains("--smoke-pause") ? Pause(app, flow) :
             args.Contains("--smoke-flow") ? Flow(app, flow, audio) : null;

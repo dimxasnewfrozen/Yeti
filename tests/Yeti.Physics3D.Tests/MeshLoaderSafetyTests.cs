@@ -25,7 +25,7 @@ public class MeshLoaderSafetyTests
     private static string Messages(Exception e)
     {
         var text = new StringBuilder();
-        for (Exception? x = e; x != null; x = x.InnerException) text.Append(x.Message).Append(" | ");
+        for (var x = e; x != null; x = x.InnerException) text.Append(x.Message).Append(" | ");
         return text.ToString();
     }
 
