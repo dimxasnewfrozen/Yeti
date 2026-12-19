@@ -75,6 +75,10 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Logging | Microsoft.Extensions.Logging | MIT | Core |
 | Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
 | Window, GL context, input, audio, image/font/model decoding | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Backend.Raylib (the default client backend, D-073) |
+| Window, input, GPU (Vulkan) | [SDL3](https://github.com/libsdl-org/SDL) + C# bindings (approved 2026-12-19; exact package pinned in the M20 spike) | zlib / MIT | Backend.Sdl3 (M20, D-074) |
+| GLSL to SPIR-V | [glslang](https://github.com/KhronosGroup/glslang) (approved 2026-12-19) | BSD-3 | Backend.Sdl3 build and runtime shader compile (M20) |
+| SPIR-V reflection (later MSL) | [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross) (approved 2026-12-19) | Apache-2.0 | Backend.Sdl3 (M20) |
+| glTF import | [SharpGLTF](https://github.com/vpenades/SharpGLTF) (approved 2026-12-19) | MIT | Backend.Sdl3 importers (M20) |
 | Editor UI | ImGui.NET, drawn by Yeti's own `ImGuiRenderer`/`ImGuiPlatform` on the GPU device (D-073); Font Awesome icons (SIL OFL 1.1) | MIT / OFL | Editor |
 | Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net (D-023) |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |

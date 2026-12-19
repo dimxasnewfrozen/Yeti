@@ -963,3 +963,21 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - CPU importers (`IAssetImporters`, from `ClientBackend.CreateImporters`): images, fonts and the built-in font (copied when the window opens), glTF/OBJ models (meshes copied out and uploaded by the client; textures adopted by the GL device), animations, primitive meshes. Picking is a C# port of raylib's ray-mesh test.
   - A uniform push between frames is kept in the program's block and goes out with its next push in a frame.
   - The raylib parity self-tests (DrawMesh uniforms, UpdateModelAnimation, the 2D batch, raylib's location table) are retired: they proved the ports during the transition, and the goldens and command-stream snapshots (`tests/Yeti.Client.Tests/Snapshots`) guard them now.
+
+## D-074: SDL3 GPU backend (2026-12-19, M20)
+- **What:** `Yeti.Backend.Sdl3` implements the M19 contracts (`IPlatform`, `IGpuDevice`, importers) on SDL3's window, input and GPU API. The target is **Vulkan on Windows and Linux** only. D3D12 would need the closed-source `dxil.dll`, and Metal can wait until macOS is a target.
+- **Approved dependencies** (the human, 2026-12-19, AGENTS rule 8):
+  - SDL3 with C# bindings
+  - glslang (GLSL to SPIR-V)
+  - SPIRV-Cross (reflection)
+  - SharpGLTF (glTF import)
+
+  The design spike pins the exact NuGet packages and native-binary sourcing; any package that isn't covered by these four needs approval again.
+- **Selection:** opt in with `WindowConfig.Backend = Sdl3Backend.Create()` (a direct `Yeti.Backend.Sdl3` reference). Raylib stays the default until the SDL3 backend matches the raylib goldens within a documented tolerance.
+- **Carried from the D-073 addenda:**
+  - SDL3 Y and depth conventions, through `yeti_platform.glsl` and a vertex z fix-up
+  - atlases are never flipped, and `yetiNdcToUv` covers them
+  - `UByte4` bone indices need a uint input or widening on upload
+  - no timestamp queries ("GPU n/a")
+  - a C# glTF/OBJ importer, and the backend's own default font
+

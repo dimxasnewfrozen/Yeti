@@ -332,14 +332,29 @@ Engine mechanisms and optional packages for big outdoor 3D games such as a third
 - [x] **New `samples/Forest`:** a small vertical slice (not a game). Terrain with a scattered forest, a third-person and a top-down camera, a controllable character, one NPC with dialogue, one enemy with a simple behaviour tree, interaction, world-space health bars, day/night.
 - [x] Guides: terrain and foliage, world streaming, cameras, combat building blocks, AI, dialogue. Review pass, then a PR merged only on green CI.
 
-## M19: Render backend abstraction (in progress; D-073)
+## M19: Render backend abstraction ✅ (merged 2026-12-19 via PR #8; D-073)
 Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) without forking the engine. Games see no API change and nothing looks different: today's raylib/OpenGL code moves behind interfaces and keeps working.
 
 - [x] **Design spike:** the abstraction's shape (a GPU device layer shaped like modern APIs, plus platform services for window, input, audio and asset decoding), the package split, the shader strategy, and the test strategy. Reviewed and recorded as D-073 before code moves.
 - [x] **Package split:** a backend-agnostic `Yeti.Client` (renderers, sprites, models, UI, particles) and `Yeti.Backend.Raylib` (today's code). A game picks its backend with `WindowConfig.Backend`; raylib stays the default.
 - [x] **Renderer port:** every feature (2D, 3D lighting and shadows, instancing, skinning, LOD and impostors, terrain, scatter, particles, trails, decals, sky, SSAO, post-processing, render targets, GPU timers) draws through the abstraction.
 - [x] **Editor:** `Yeti.Editor` and its ImGui renderer go through the same layer, so the editor runs on any backend.
-- [ ] **Proof:** a headless recording backend for render tests; all samples, smoke screenshots and the Forest smoke flow match before and after; docs and guides updated; review pass, then a PR merged only on green CI. (S11: recording backend, command-stream snapshots, goldens, smoke flow and docs done; only `Yeti.Backend.Raylib` references Raylib-cs. Review and PR open.)
+- [x] **Proof:** a headless recording backend with command-stream snapshots; goldens identical to the pre-M19 baseline (apart from a documented 1-LSB driver flicker); Forest smoke flow; benches level with the baseline; docs and guides updated; `pr-reviewer` pass; merged on green CI.
+
+## M20: SDL3 GPU backend (in progress; D-074)
+`Yeti.Backend.Sdl3`: a second backend on the M19 contracts, using SDL3's window, input and GPU API over **Vulkan on Windows and Linux**. Games opt in with `WindowConfig.Backend`, and raylib stays the default until the new backend matches it.
+
+- [ ] **Design spike:** pin the exact libraries and versions, and work out how the native binaries ship (Windows and Linux) and how shaders build (GLSL to SPIR-V at build time, user shaders at load). Map each D-073 convention (Y flip, depth range, bindings, `UByte4`, timestamps), and order the steps.
+- [ ] **Platform:** SDL3 window, DPI, input, gamepads, clipboard and cursor behind `IPlatform`. Audio stays on raylib's raudio, or moves to SDL3 audio if the spike shows that's cleaner.
+- [ ] **GPU device:** `Sdl3GpuDevice` implementing `IGpuDevice`: buffers, textures, samplers, pipelines, render passes, the transient ring as transfer buffers, readback, and a copy pass for load-time uploads.
+- [ ] **Shaders:** compile engine shaders to SPIR-V with glslang at build time, use SPIRV-Cross for reflection, compile user shaders at runtime, and provide the platform include for SDL3's conventions.
+- [ ] **Importers:** glTF via SharpGLTF, OBJ in C#, images and fonts on CPU decoders, and the backend's own default font.
+- [ ] **Proof:**
+  - every sample runs on `--backend sdl3`
+  - goldens compared with the raylib backend within a documented tolerance
+  - the editor runs on SDL3
+  - CI builds both backends, and a validation-layer run where available
+  - docs and guides updated, then review and a PR merged on green CI
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
