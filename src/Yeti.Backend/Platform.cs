@@ -49,6 +49,19 @@ internal interface IPlatform : IDisposable
     /// <summary>Sets the mouse cursor's shape.</summary>
     void SetCursor(CursorShape shape);
 
+    /// <summary>
+    /// Whether the mouse cursor shows over the window (default true). The editor hides it when ImGui draws its own
+    /// cursor or asks for none.
+    /// </summary>
+    bool CursorVisible { get; set; }
+
+    /// <summary>
+    /// Where text is being typed, in window coordinates (the same units as the mouse position), so an input method can
+    /// place its candidate window next to it without covering the text; null when no text field has focus. Platforms
+    /// without IME placement ignore it (raylib/GLFW).
+    /// </summary>
+    void SetTextInputArea(RectI? area);
+
     /// <summary>Monotonic time in seconds since the platform started; the runner takes the frame delta from it.</summary>
     double Now { get; }
 

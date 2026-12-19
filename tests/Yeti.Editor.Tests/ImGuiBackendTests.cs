@@ -188,6 +188,13 @@ public class ImGuiBackendTests
     }
 
     [Fact]
+    public void TheImeAreaIsACaretAtTheInputPositionWhileTextIsTyped()
+    {
+        Assert.Equal(new RectI(120, 48, 1, 17), ImGuiPlatform.TextInputArea(true, new Vector2(120.6f, 48.2f), 16.5f));
+        Assert.Null(ImGuiPlatform.TextInputArea(false, new Vector2(120, 48), 16));
+    }
+
+    [Fact]
     public void InputChangesBecomeImGuiEventsOnce()
     {
         var devices = new InputDevices();

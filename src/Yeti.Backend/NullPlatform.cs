@@ -106,6 +106,15 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
     public void SetCursor(CursorShape shape) => Cursor = shape;
 
     /// <inheritdoc />
+    public bool CursorVisible { get; set; } = true;
+
+    /// <summary>The last text input area set (null: none).</summary>
+    public RectI? TextInputArea { get; private set; }
+
+    /// <inheritdoc />
+    public void SetTextInputArea(RectI? area) => TextInputArea = area;
+
+    /// <inheritdoc />
     public double Now => _pumps * options.FrameStep;
 
     /// <inheritdoc />

@@ -27,6 +27,7 @@ internal sealed class Sdl3Platform : IPlatform
     private readonly nint[] _cursors = new nint[Enum.GetValues<CursorShape>().Length];
     private bool _initialized;
     private bool _cursorVisible = true;
+    private RectI? _textInputArea;
     private ulong _fpsStart;
     private int _fpsFrames;
 
@@ -91,17 +92,39 @@ internal sealed class Sdl3Platform : IPlatform
         if (_cursors[i] != 0) SDL.SetCursor(_cursors[i]);
     }
 
-    /// <summary>Shows or hides the mouse cursor over the window (raylib's <c>ShowCursor</c>/<c>HideCursor</c>).</summary>
-    internal bool CursorVisible
+    /// <inheritdoc />
+    /// <remarks><c>SDL_ShowCursor</c>/<c>SDL_HideCursor</c>, called only when the value changes.</remarks>
+    public bool CursorVisible
     {
         get => _cursorVisible;
         set
         {
+            if (value == _cursorVisible) return;
             _cursorVisible = value;
             if (!_initialized) return;
             if (value) SDL.ShowCursor();
             else SDL.HideCursor();
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks><c>SDL_SetTextInputArea</c> on the window, with the cursor at the area's left edge; only when it changes.</remarks>
+    public void SetTextInputArea(RectI? area)
+    {
+        if (area == _textInputArea) return;
+        _textInputArea = area;
+        if (!_initialized || _window.Handle == 0) return;
+        bool ok;
+        if (area is { } a)
+        {
+            var rect = new SDL.Rect { X = a.X, Y = a.Y, W = a.Width, H = a.Height };
+            ok = SDL.SetTextInputArea(_window.Handle, in rect, 0);
+        }
+        else
+        {
+            ok = SDL.SetTextInputArea(_window.Handle, 0, 0);
+        }
+        if (!ok) _log.LogDebug("SDL3 could not set the text input area: {Error}", SDL.GetError());
     }
 
     /// <inheritdoc />

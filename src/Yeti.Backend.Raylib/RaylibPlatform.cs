@@ -13,6 +13,7 @@ internal sealed class RaylibPlatform : IPlatform
     private readonly RaylibWindowSurface _window = new();
     private readonly RaylibInputSource _input = new();
     private readonly RaylibAudio _audio = new();
+    private bool _cursorVisible = true;
 
     /// <inheritdoc />
     public string Name => "raylib";
@@ -53,6 +54,24 @@ internal sealed class RaylibPlatform : IPlatform
         CursorShape.NotAllowed => MouseCursor.NotAllowed,
         _ => MouseCursor.Default,
     });
+
+    /// <inheritdoc />
+    /// <remarks>raylib's <c>ShowCursor</c>/<c>HideCursor</c>, called only when the value changes.</remarks>
+    public bool CursorVisible
+    {
+        get => _cursorVisible;
+        set
+        {
+            if (value == _cursorVisible) return;
+            _cursorVisible = value;
+            if (value) Rl.ShowCursor();
+            else Rl.HideCursor();
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Ignored: raylib (GLFW 3.4) has no call to place the input method's window.</remarks>
+    public void SetTextInputArea(RectI? area) { }
 
     /// <inheritdoc />
     public double Now => Rl.GetTime();
