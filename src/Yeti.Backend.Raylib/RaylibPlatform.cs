@@ -20,6 +20,9 @@ internal sealed class RaylibPlatform : IPlatform
     public bool HasGpu => true;
 
     /// <inheritdoc />
+    public IGpuDevice? CreateDevice(in DeviceOptions options) => GlDevice.Create(options);
+
+    /// <inheritdoc />
     public IWindowSurface Window => _window;
 
     /// <inheritdoc />

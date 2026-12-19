@@ -1,0 +1,167 @@
+namespace Yeti.Backend;
+
+/// <summary>
+/// The low-level GPU device, shaped like SDL3 GPU (docs/design/backend-abstraction.md 2.3, D-073): handles with
+/// generations, immutable pipelines cached by value, explicit render passes, one uniform block per program pushed per
+/// draw, a per-frame transient ring, uploads only outside passes, asynchronous readback and timestamps.
+/// </summary>
+/// <remarks>
+/// Main thread only. The platform creates it once the window exists (<see cref="IPlatform.CreateDevice"/>).
+/// <para>
+/// Lifetime: <c>Destroy</c> invalidates a handle at once; the object is freed once no frame in flight can use it
+/// (GL: at the end of the frame; SDL3: SDL defers the release itself).
+/// </para>
+/// </remarks>
+internal interface IGpuDevice : IDisposable
+{
+    /// <summary>A short name for logs (<c>OpenGL 3.3</c>, <c>recording</c>).</summary>
+    string Name { get; }
+
+    /// <summary>What the device can do.</summary>
+    GpuCaps Caps { get; }
+
+    /// <summary>Its coordinate conventions (C# works in GL clip space).</summary>
+    GpuConventions Conventions { get; }
+
+    /// <summary>A 1×1 opaque white texture (replaces <c>rlGetTextureIdDefault</c>).</summary>
+    GpuTexture White { get; }
+
+    /// <summary>The window's colour format.</summary>
+    TextureFormat SwapchainFormat { get; }
+
+    /// <summary>The current frame number: increases by one at each <see cref="EndFrame"/>.</summary>
+    long Frame { get; }
+
+    /// <summary>The timestamps of the most recent frame whose GPU results are in, refreshed by <see cref="EndFrame"/>.</summary>
+    ReadOnlySpan<GpuTimestamp> CompletedTimestamps { get; }
+
+    /// <summary>Creates a buffer, optionally filled with <paramref name="initial"/> (at most <see cref="BufferDesc.Size"/> bytes).</summary>
+    GpuBuffer CreateBuffer(in BufferDesc desc, ReadOnlySpan<byte> initial = default);
+
+    /// <summary>Creates a 2D texture (contents undefined until uploaded or rendered).</summary>
+    GpuTexture CreateTexture(in TextureDesc desc);
+
+    /// <summary>The sampler for <paramref name="desc"/>, created on first use and then cached.</summary>
+    GpuSampler GetSampler(in SamplerDesc desc);
+
+    /// <summary>Compiles and links a program; on failure the result has no shader and carries the log.</summary>
+    ShaderResult CreateShader(in ShaderDesc desc);
+
+    /// <summary>The pipeline for <paramref name="desc"/>, created on first use and then cached by value.</summary>
+    GpuPipeline GetPipeline(in PipelineDesc desc);
+
+    /// <summary>The description of a live texture.</summary>
+    TextureDesc Describe(GpuTexture texture);
+
+    /// <summary>The reflection of a live shader.</summary>
+    ShaderReflection Reflect(GpuShader shader);
+
+    /// <summary>Destroys a buffer: the handle is invalid now, the memory is freed after the frames using it.</summary>
+    void Destroy(GpuBuffer buffer);
+
+    /// <summary>Destroys a texture (deferred like buffers).</summary>
+    void Destroy(GpuTexture texture);
+
+    /// <summary>Destroys a shader and every pipeline made from it (deferred like buffers).</summary>
+    void Destroy(GpuShader shader);
+
+    /// <summary>
+    /// Starts a frame of <paramref name="width"/>×<paramref name="height"/> swapchain pixels and returns the command list
+    /// to record it into; null when there is nothing to draw to (a minimized window).
+    /// </summary>
+    ICommandList? BeginFrame(int width, int height);
+
+    /// <summary>
+    /// Submits the frame: completes due readbacks and timestamps and frees objects destroyed in frames the GPU has
+    /// finished. (GL during M19: presenting stays with the platform, which still drives raylib's <c>EndDrawing</c>.)
+    /// </summary>
+    void EndFrame(ICommandList commands);
+}
+
+/// <summary>
+/// One frame's commands. The contract is record-then-submit: GL executes each call as it is recorded, while SDL3
+/// replays the frame at <see cref="IGpuDevice.EndFrame"/> with every upload moved into one copy pass at the start. Two
+/// rules keep that replay legal, and <see cref="RecordingDevice.Validate"/> checks them:
+/// <list type="bullet">
+///   <item>uploads (<see cref="UpdateBuffer"/>, <see cref="UpdateTexture"/>, <see cref="GenerateMipmaps"/>,
+///   <see cref="CopyTexture"/>, <see cref="Readback"/>) happen only outside render passes;</item>
+///   <item>a region is written at most once per frame, before anything reads it; data that changes within a frame
+///   goes through <see cref="Transient"/>.</item>
+/// </list>
+/// </summary>
+internal interface ICommandList
+{
+    /// <summary>Writes <paramref name="data"/> into a buffer at <paramref name="offset"/>. Outside passes only.</summary>
+    void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data);
+
+    /// <summary>Writes pixels (rows top-down, tightly packed in the texture's format) into a region. Outside passes only.</summary>
+    void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels);
+
+    /// <summary>Fills a texture's mip levels from level 0. Outside passes only.</summary>
+    void GenerateMipmaps(GpuTexture texture);
+
+    /// <summary>Copies a region between two textures of the same format (colour or depth). Outside passes only.</summary>
+    void CopyTexture(in TextureCopy copy);
+
+    /// <summary>
+    /// Allocates <paramref name="bytes"/> from this frame's ring and returns the slice to bind and the CPU span to fill
+    /// before the draw that reads it. Valid until <see cref="IGpuDevice.EndFrame"/>; allowed inside passes, because the
+    /// ring is CPU-visible.
+    /// </summary>
+    BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data);
+
+    /// <summary>Begins a render pass: binds its targets, applies load operations, sets the viewport to the whole target.</summary>
+    void BeginRenderPass(in RenderPassDesc pass);
+
+    /// <summary>Ends the current pass: applies store operations (resolving multisampled targets).</summary>
+    void EndRenderPass();
+
+    /// <summary>Sets the viewport (GL window coordinates, <see cref="RectI"/>) and depth range.</summary>
+    void SetViewport(in RectI viewport, float minDepth = 0, float maxDepth = 1);
+
+    /// <summary>Sets the scissor rectangle, or null for none.</summary>
+    void SetScissor(in RectI? scissor);
+
+    /// <summary>
+    /// Clears a rectangle of the pass's targets: colour when <paramref name="color"/> is given, depth when
+    /// <paramref name="depth"/> is. The pass's other state (pipeline, scissor) is unaffected. GL: scissored
+    /// <c>glClear</c>; SDL3: a clear-quad pipeline.
+    /// </summary>
+    void ClearRect(in RectI rect, Color? color, float? depth);
+
+    /// <summary>Binds a pipeline for the next draws.</summary>
+    void BindPipeline(GpuPipeline pipeline);
+
+    /// <summary>Binds buffer slices to vertex stream slots <paramref name="firstSlot"/>, <paramref name="firstSlot"/>+1, ...</summary>
+    void BindVertexBuffers(int firstSlot, ReadOnlySpan<BufferSlice> buffers);
+
+    /// <summary>Binds the index buffer.</summary>
+    void BindIndexBuffer(BufferSlice buffer, IndexFormat format);
+
+    /// <summary>Binds textures (and samplers) to logical units.</summary>
+    void BindTextures(ReadOnlySpan<TextureBinding> textures);
+
+    /// <summary>Applies the members set in <paramref name="block"/> to its program, for the next draws with it.</summary>
+    void PushUniforms(UniformBlock block);
+
+    /// <summary>Draws non-indexed primitives.</summary>
+    void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0);
+
+    /// <summary>Draws indexed primitives.</summary>
+    void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0);
+
+    /// <summary>
+    /// Reads a texture (default = the swapchain, as drawn so far) back to the CPU, rows top-down. Asynchronous:
+    /// <paramref name="done"/> runs at this frame's <see cref="IGpuDevice.EndFrame"/> or later. Outside passes only.
+    /// </summary>
+    void Readback(GpuTexture source, Action<ImageData> done);
+
+    /// <summary>Records a GPU timestamp under <paramref name="query"/>; results arrive in <see cref="IGpuDevice.CompletedTimestamps"/>.</summary>
+    void Timestamp(int query);
+
+    /// <summary>Opens a labelled group for capture tools (RenderDoc).</summary>
+    void PushDebugGroup(string name);
+
+    /// <summary>Closes the last group.</summary>
+    void PopDebugGroup();
+}

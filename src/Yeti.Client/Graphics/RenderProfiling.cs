@@ -1,5 +1,6 @@
 using Raylib_cs;
 using Yeti.Diagnostics;
+using GlApi = Yeti.Backend.Raylib.GlApi;
 
 namespace Yeti.Graphics;
 
@@ -14,7 +15,7 @@ internal enum RenderPassTiming
 /// <summary>
 /// Times the client's render passes for the <see cref="FrameProfiler"/>: CPU time always (while profiling), and GPU time
 /// through OpenGL timer queries (<c>glQueryCounter</c> timestamps, core since GL 3.3) when the driver exposes them through
-/// rlgl's procedure loader. Results are read back a few frames later, without stalling. Nothing at all while profiling
+/// the backend's GL function table (<c>GlApi</c>). Results are read back a few frames later, without stalling. Nothing at all while profiling
 /// is off.
 /// </summary>
 internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
@@ -75,12 +76,6 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
     private sealed class GpuTimer
     {
         private const int Frames = 4, MaxMarks = 64;
-        private const uint GlTimestamp = 0x8E28, GlQueryResult = 0x8866, GlQueryResultAvailable = 0x8867;
-
-        private delegate* unmanaged<int, uint*, void> _genQueries, _deleteQueries;
-        private delegate* unmanaged<uint, uint, void> _queryCounter;
-        private delegate* unmanaged<uint, uint, int*, void> _getQueryObjectiv;
-        private delegate* unmanaged<uint, uint, ulong*, void> _getQueryObjectui64v;
         private bool _tried;
         private readonly uint[] _queries = new uint[Frames * MaxMarks];
         private readonly byte[] _pass = new byte[Frames * MaxMarks];
@@ -94,22 +89,15 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
 
         public bool Available { get; private set; }
 
-        /// <summary>Loads the GL entry points once; false (CPU timings only) when any is missing.</summary>
+        /// <summary>Creates the queries once (the entry points come from the backend's GL table); false (CPU timings only) when they are missing.</summary>
         public bool Init()
         {
             if (_tried) return Available;
             _tried = true;
             try
             {
-                if (Rlgl.GetVersion() < GlVersion.OpenGl33) return false;
-                _genQueries = (delegate* unmanaged<int, uint*, void>)Proc("glGenQueries"u8);
-                _deleteQueries = (delegate* unmanaged<int, uint*, void>)Proc("glDeleteQueries"u8);
-                _queryCounter = (delegate* unmanaged<uint, uint, void>)Proc("glQueryCounter"u8);
-                _getQueryObjectiv = (delegate* unmanaged<uint, uint, int*, void>)Proc("glGetQueryObjectiv"u8);
-                _getQueryObjectui64v = (delegate* unmanaged<uint, uint, ulong*, void>)Proc("glGetQueryObjectui64v"u8);
-                if (_genQueries == null || _deleteQueries == null || _queryCounter == null || _getQueryObjectiv == null || _getQueryObjectui64v == null)
-                    return false;
-                fixed (uint* ids = _queries) _genQueries(_queries.Length, ids);
+                if (!GlApi.HasTimerQueries) return false;
+                fixed (uint* ids = _queries) GlApi.GenQueries(_queries.Length, ids);
                 Available = _queries[0] != 0;
             }
             catch (Exception) when (!Available)
@@ -117,12 +105,6 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
                 Available = false;
             }
             return Available;
-        }
-
-        private static void* Proc(ReadOnlySpan<byte> name)
-        {
-            // UTF-8 literals are null-terminated in memory.
-            fixed (byte* p = name) return Rlgl.GetProcAddress((sbyte*)p);
         }
 
         public int BeginFrame(RenderProfiler owner)
@@ -142,7 +124,7 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
             if (n >= MaxMarks) return;
             Rlgl.DrawRenderBatchActive(); // what was batched before this point belongs to the previous span
             var index = _slot * MaxMarks + n;
-            _queryCounter(_queries[index], GlTimestamp);
+            GlApi.QueryCounter(_queries[index], GlApi.Timestamp);
             _pass[index] = (byte)pass;
             _begin[index] = begin;
             _count[_slot] = n + 1;
@@ -156,7 +138,7 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
             if (n == 0 || _owner == null) return;
             var last = _queries[slot * MaxMarks + n - 1];
             int available;
-            _getQueryObjectiv(last, GlQueryResultAvailable, &available);
+            GlApi.GetQueryObjectiv(last, GlApi.QueryResultAvailable, &available);
             if (available == 0) return; // still running after several frames: skip it rather than stall
             Array.Clear(_open);
             Array.Clear(_sum);
@@ -164,7 +146,7 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
             {
                 var index = slot * MaxMarks + i;
                 ulong time;
-                _getQueryObjectui64v(_queries[index], GlQueryResult, &time);
+                GlApi.GetQueryObjectui64v(_queries[index], GlApi.QueryResult, &time);
                 var pass = _pass[index];
                 if (_begin[index]) _open[pass] = time;
                 else if (_open[pass] != 0 && time >= _open[pass])
@@ -180,7 +162,7 @@ internal sealed unsafe class RenderProfiler(FrameProfiler profiler)
         public void Unload()
         {
             if (!Available) return;
-            fixed (uint* ids = _queries) _deleteQueries(_queries.Length, ids);
+            fixed (uint* ids = _queries) GlApi.DeleteQueries(_queries.Length, ids);
             Available = false;
         }
     }

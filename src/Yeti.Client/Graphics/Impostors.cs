@@ -1,6 +1,7 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using GlLimits = Yeti.Backend.Raylib.GlLimits;
 using RlMaterial = Raylib_cs.Material;
 using RlMesh = Raylib_cs.Mesh;
 using RlShader = Raylib_cs.Shader;
@@ -366,7 +367,7 @@ internal sealed unsafe class ImpostorRenderer(Impostors settings, Lighting light
         var views = settings.Views;
         var resolution = settings.Resolution;
         var (columns, rows) = ImpostorMath.Grid(views);
-        var max = GlLimits.MaxAtlasSize > 0 ? GlLimits.MaxAtlasSize : 8192;
+        var max = ShadowMath.AtlasLimit(GlLimits.MaxTextureSize);
         while (resolution > 32 && (resolution * columns > max || resolution * rows > max)) resolution /= 2;
         var atlas = new ImpostorAtlas
         {

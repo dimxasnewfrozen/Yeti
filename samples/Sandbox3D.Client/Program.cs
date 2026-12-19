@@ -10,6 +10,10 @@ using Yeti.Physics3D;
 using Yeti.Scenes;
 using Yeti.Transforms;
 
+// --device-selftest (hidden, for checks): after startup, the engine renders a test image with its GPU device, reads it
+// back, logs "Device self-test ... PASS" (or FAIL, exit code 1) and exits (the engine's YETI_DEBUG_DEVICE_SELFTEST switch).
+if (args.Contains("--device-selftest")) Environment.SetEnvironmentVariable("YETI_DEBUG_DEVICE_SELFTEST", "1");
+
 var app = new App(new AppConfig { Name = "Sandbox3D" })
     // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
     .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))

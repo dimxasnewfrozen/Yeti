@@ -1,5 +1,6 @@
 using System.Numerics;
 using Raylib_cs;
+using GlLimits = Yeti.Backend.Raylib.GlLimits;
 using RlRenderTexture = Raylib_cs.RenderTexture2D;
 using RlTexture = Raylib_cs.Texture2D;
 
@@ -103,7 +104,7 @@ internal sealed class ShadowMap
         var count = Math.Clamp(settings.Cascades, 1, ShadowSettings.MaxCascades);
         var resolution = Math.Clamp(settings.Resolution > 0 ? settings.Resolution : 2048, 256, 8192);
         var (columns, rows) = ShadowMath.Grid(count);
-        resolution = Math.Min(resolution, GlLimits.MaxAtlasSize / Math.Max(columns, rows));
+        resolution = Math.Min(resolution, ShadowMath.AtlasLimit(GlLimits.MaxTextureSize) / Math.Max(columns, rows));
         resolution = Atlas.Allocate(columns, rows, resolution, 256);
         if (resolution == 0) return false;
         Span<float> splits = stackalloc float[ShadowSettings.MaxCascades];
@@ -294,7 +295,7 @@ internal sealed class LocalShadows
         if (tiles == 0) return false;
         var (columns, rows) = ShadowMath.Grid(tiles);
         var resolution = Math.Clamp(settings.LocalResolution > 0 ? settings.LocalResolution : 512, 128, 4096);
-        resolution = Math.Min(resolution, GlLimits.MaxAtlasSize / Math.Max(columns, rows));
+        resolution = Math.Min(resolution, ShadowMath.AtlasLimit(GlLimits.MaxTextureSize) / Math.Max(columns, rows));
         resolution = Atlas.Allocate(columns, rows, resolution, 128);
         if (resolution == 0) return false;
         Columns = columns;

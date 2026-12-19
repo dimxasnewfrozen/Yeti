@@ -4,6 +4,7 @@ using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Terrains;
 using Yeti.Transforms;
+using GlSamplers = Yeti.Backend.Raylib.GlSamplers;
 using RlMaterial = Raylib_cs.Material;
 using RlShader = Raylib_cs.Shader;
 

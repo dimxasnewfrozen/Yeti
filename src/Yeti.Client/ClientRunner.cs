@@ -13,6 +13,12 @@ namespace Yeti.Client;
 /// <see cref="Window"/> settings, sample it → <see cref="App.Update"/> → begin drawing, clear → <see cref="App.Render"/>
 /// (cameras, then UI and overlays) → flush and take any queued screenshot → present → clear the <see cref="Draw"/>
 /// buffers. On a platform without a GPU (the null backend) the render and screenshot steps are skipped.
+/// <para>
+/// The GPU device (<see cref="IGpuDevice"/>, M19 S3) is created right after the window and inserted into
+/// <see cref="App.Resources"/>; each rendered frame is bracketed by its <c>BeginFrame</c>/<c>EndFrame</c>, and it is
+/// disposed after the shutdown callbacks, before the window closes. Until the renderers move onto it (S4–S10) it records
+/// nothing in a normal frame.
+/// </para>
 /// </remarks>
 internal sealed class ClientRunner : IAppRunner
 {
@@ -41,6 +47,11 @@ internal sealed class ClientRunner : IAppRunner
         var surface = platform.Window;
         surface.Create(new WindowOptions(_window.Title, _config.Width, _config.Height, _config.Resizable, _config.VSync,
             _config.MsaaSamples, _config.ExitOnEscape, _config.ScaleWithDpi, _config.Maximized), app.Log);
+        // M19 S3 (D-073): the GPU device, on the window's context. The renderers don't use it yet (they still draw with
+        // raylib); creating it, and frames in which it isn't used, issue no GL calls that change state.
+        var device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild));
+        if (device != null) app.Resources.Insert(device);
+        else if (platform.HasGpu) app.Log.LogWarning("The {Backend} backend could not create a GPU device; rendering continues on the backend's own path.", platform.Name);
         // YETI_DEBUG_NO_AUDIO=1 skips the device, to test the no-audio-device path on a machine that has one.
         var audio = (_config.Features & ClientFeatures.Audio) != 0;
         if (audio && Environment.GetEnvironmentVariable("YETI_DEBUG_NO_AUDIO") != "1") platform.OpenAudio();
@@ -54,6 +65,11 @@ internal sealed class ClientRunner : IAppRunner
         try
         {
             app.Startup();
+            if (device != null && DeviceSelfTestRequested())
+            {
+                RunDeviceSelfTest(app, device);
+                app.RequestExit();
+            }
             var last = double.NaN; // the first frame's delta is 0, as raylib's GetFrameTime was before its first frame
             while (app.IsRunning)
             {
@@ -72,9 +88,11 @@ internal sealed class ClientRunner : IAppRunner
                 platform.BeginFrame(_window.SceneClearColor ?? _config.ClearColor);
                 if (platform.HasGpu)
                 {
+                    var commands = device?.BeginFrame(_window.Width, _window.Height);
                     app.Render();
                     if (_window.TakeScreenshotRequest() is { } path)
                         SaveScreenshot(app, platform, path);
+                    if (commands != null) device!.EndFrame(commands);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
                 {
@@ -88,10 +106,34 @@ internal sealed class ClientRunner : IAppRunner
         {
             app.Shutdown(); // Audio stops its voices and frees sounds and music here, before the device closes
             _window.Closed();
+            device?.Dispose(); // after the shutdown callbacks (which may still destroy GPU objects), while the context exists
             if (platform.AudioReady) platform.CloseAudio();
             surface.Close();
             platform.Dispose();
         }
+    }
+
+#if DEBUG
+    private const bool DebugBuild = true;
+#else
+    private const bool DebugBuild = false;
+#endif
+
+    /// <summary>
+    /// The debug switch <c>YETI_DEBUG_DEVICE_SELFTEST=1</c>: after startup, run <see cref="DeviceSelfTest"/> on the GPU
+    /// device, log PASS or FAIL with one line per check, set the process exit code to 1 on failure, and exit. For
+    /// checking a device on a machine (Sandbox3D's <c>--device-selftest</c> sets it); not a game setting.
+    /// </summary>
+    internal const string DeviceSelfTestVariable = "YETI_DEBUG_DEVICE_SELFTEST";
+
+    private static bool DeviceSelfTestRequested() => Environment.GetEnvironmentVariable(DeviceSelfTestVariable) == "1";
+
+    private void RunDeviceSelfTest(App app, IGpuDevice device)
+    {
+        var result = DeviceSelfTest.Run(device, _window.Width, _window.Height);
+        app.Log.LogInformation("Device self-test on {Device} ({Caps}): {Verdict}\n{Report}",
+            device.Name, device.Caps, result.Passed ? "PASS" : "FAIL", result.Report);
+        if (!result.Passed) Environment.ExitCode = 1;
     }
 
     private static void SaveScreenshot(App app, IPlatform platform, string path)

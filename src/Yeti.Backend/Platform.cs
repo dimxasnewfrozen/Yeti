@@ -24,6 +24,14 @@ internal interface IPlatform : IDisposable
     /// </summary>
     bool HasGpu { get; }
 
+    /// <summary>
+    /// Creates the GPU device on the window's context (S3, D-073). Called by the runner once, right after
+    /// <see cref="IWindowSurface.Create"/>; the runner disposes it before closing the window. Null when the platform
+    /// can't make one (a GL context without the 3.3 entry points). Creating it must not change any state the renderers
+    /// rely on: until S11 they still draw with raylib.
+    /// </summary>
+    IGpuDevice? CreateDevice(in DeviceOptions options);
+
     /// <summary>The window.</summary>
     IWindowSurface Window { get; }
 

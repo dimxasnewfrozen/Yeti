@@ -52,6 +52,13 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
     /// <inheritdoc />
     public bool HasGpu => false;
 
+    /// <summary>The recording device <see cref="CreateDevice"/> made, for the test to inspect.</summary>
+    public RecordingDevice? Device { get; private set; }
+
+    /// <inheritdoc />
+    /// <remarks>A <see cref="RecordingDevice"/>: resources and commands are recorded, nothing is drawn.</remarks>
+    public IGpuDevice? CreateDevice(in DeviceOptions options) => Device = new RecordingDevice(options);
+
     /// <inheritdoc />
     public IWindowSurface Window => _window;
 

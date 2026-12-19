@@ -1,6 +1,7 @@
 using System.Numerics;
 using Microsoft.Extensions.Logging;
 using Raylib_cs;
+using GlSamplers = Yeti.Backend.Raylib.GlSamplers;
 using RlShader = Raylib_cs.Shader;
 using RlTexture = Raylib_cs.Texture2D;
 

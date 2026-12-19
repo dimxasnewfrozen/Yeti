@@ -5,6 +5,7 @@ using Yeti.Backend;
 using Yeti.Client.Input;
 using Yeti.Graphics;
 using Yeti.UI;
+using GlSamplers = Yeti.Backend.Raylib.GlSamplers;
 
 namespace Yeti.Client;
 
