@@ -70,7 +70,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Logging | Microsoft.Extensions.Logging | MIT | Core |
 | Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
 | Window, rendering, input, audio | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Client |
-| Editor UI | ImGui.NET + [rlImGui-cs](https://github.com/raylib-extras/rlImGui-cs) | MIT / zlib | Editor |
+| Editor UI | ImGui.NET, drawn by Yeti's own `ImGuiRenderer`/`ImGuiPlatform` on the GPU device (D-073); Font Awesome icons (SIL OFL 1.1) | MIT / OFL | Editor |
 | Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net (D-023) |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |
 | 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
