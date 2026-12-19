@@ -19,4 +19,6 @@ internal sealed class RaylibClientBackend : ClientBackend
     internal override bool IsRaylib => true;
 
     internal override IPlatform CreatePlatform() => new RaylibPlatform();
+
+    internal override IAssetImporters? CreateImporters() => RaylibImporters.Instance;
 }

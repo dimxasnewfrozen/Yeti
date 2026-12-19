@@ -28,6 +28,12 @@ public abstract class ClientBackend
     /// </summary>
     internal abstract IPlatform CreatePlatform();
 
+    /// <summary>
+    /// The backend's CPU asset importers (images, fonts, models, animations, primitive meshes), or null to keep the
+    /// client's default ones (the null backend for tests).
+    /// </summary>
+    internal virtual IAssetImporters? CreateImporters() => null;
+
     /// <inheritdoc />
     public override string ToString() => Name;
 }

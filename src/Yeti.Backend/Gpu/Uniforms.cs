@@ -509,6 +509,16 @@ internal ref struct UniformWriter
     /// <summary>The block to push.</summary>
     public readonly UniformBlock Done() => new(_shader, _data[.._reflection.BlockSize], _dirty, _dirtyHigh);
 
+    /// <summary>
+    /// Marks members as set without writing them: values already in the block (written earlier, when nothing could be
+    /// pushed) go out with this push.
+    /// </summary>
+    public void Include(ulong dirty, bool dirtyHigh)
+    {
+        _dirty |= dirty;
+        _dirtyHigh |= dirtyHigh;
+    }
+
     private int? At(int member, UniformType type)
     {
         if (member < 0) return null;

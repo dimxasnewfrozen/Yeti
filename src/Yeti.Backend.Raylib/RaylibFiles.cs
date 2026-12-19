@@ -1,10 +1,10 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using Raylib_cs;
 using Yeti.Assets;
+using Rl = Raylib_cs.Raylib;
 
-namespace Yeti.Graphics;
+namespace Yeti.Backend.Raylib;
 
 /// <summary>
 /// Routes raylib's own file reads (<c>LoadFileData</c>/<c>LoadFileText</c>) to an <see cref="AssetLoadContext"/>'s
@@ -29,8 +29,8 @@ internal static unsafe class RaylibFiles
         if (_context != null) throw new InvalidOperationException("raylib file reads are already routed.");
         _context = context;
         _missing = null;
-        Raylib.SetLoadFileDataCallback(&LoadData);
-        Raylib.SetLoadFileTextCallback(&LoadText);
+        Rl.SetLoadFileDataCallback(&LoadData);
+        Rl.SetLoadFileTextCallback(&LoadText);
         return new Scope();
     }
 
@@ -43,8 +43,8 @@ internal static unsafe class RaylibFiles
         /// <inheritdoc />
         public void Dispose()
         {
-            Raylib.SetLoadFileDataCallback(null);
-            Raylib.SetLoadFileTextCallback(null);
+            Rl.SetLoadFileDataCallback(null);
+            Rl.SetLoadFileTextCallback(null);
             _context = null;
         }
     }
@@ -85,7 +85,7 @@ internal static unsafe class RaylibFiles
         *dataSize = 0;
         var bytes = Read(fileName);
         if (bytes == null) return null;
-        var memory = (byte*)Raylib.MemAlloc((uint)Math.Max(bytes.Length, 1)); // raylib frees it with UnloadFileData
+        var memory = (byte*)Rl.MemAlloc((uint)Math.Max(bytes.Length, 1)); // raylib frees it with UnloadFileData
         if (memory == null) return null;
         bytes.AsSpan().CopyTo(new Span<byte>(memory, bytes.Length));
         *dataSize = bytes.Length;
@@ -100,7 +100,7 @@ internal static unsafe class RaylibFiles
         // Like raylib's own LoadFileText: the bytes as they are, NUL-terminated (UTF-8 BOM dropped).
         var span = bytes.AsSpan();
         if (span.StartsWith(Encoding.UTF8.Preamble)) span = span[3..];
-        var memory = (byte*)Raylib.MemAlloc((uint)span.Length + 1); // raylib frees it with UnloadFileText
+        var memory = (byte*)Rl.MemAlloc((uint)span.Length + 1); // raylib frees it with UnloadFileText
         if (memory == null) return null;
         span.CopyTo(new Span<byte>(memory, span.Length));
         memory[span.Length] = 0;
