@@ -4,14 +4,18 @@
 
 .DESCRIPTION
     Scans every samples/**/*.cs file (bin/ and obj/ excluded) for the namespaces of the libraries Yeti hides:
-    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, BepuPhysics, BepuUtilities, LiteNetLib and DotRecast. A file fails if it
+    Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, BepuPhysics, BepuUtilities, LiteNetLib, DotRecast, and the SDL3
+    backend's SDL3, Glslang, Vortice and SharpGLTF. A file fails if it
       1. has a using directive for one of them (plain, static, alias or global), or
       2. uses a qualified name that starts with one of them (Raylib_cs.Raylib.DrawText, global::Friflo.Engine.ECS.Entity).
     Comments are ignored. Samples may use only Yeti.*, System.Numerics and the BCL.
 
     Also checks every project in the repo (src, samples, templates, tools and tests) for a Raylib-cs package reference:
     only the raylib backend (Yeti.Backend.Raylib) and its own parity tests (Yeti.Backend.Raylib.Tests) may have one
-    (D-073, since the M19 cut-over S11). Yeti.Client and Yeti.Editor reach raylib only through the backend's interfaces.
+    (D-073, since the M19 cut-over S11). Yeti.Client and Yeti.Editor reach raylib only through the backend's interfaces,
+    and the SDL3 backend reaches raylib's audio and decoders only through its Yeti.Backend.Raylib project reference.
+    Likewise the SDL3 backend's libraries (SDL3-CS and its native packages, Glslang.NET, Vortice.SpirvCross,
+    Vortice.SPIRV, SharpGLTF.Core) may be referenced only by Yeti.Backend.Sdl3 and Yeti.Backend.Sdl3.Tests (D-074).
     Exits 0 when clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows and Linux).
 
 .EXAMPLE
@@ -28,7 +32,8 @@ $ErrorActionPreference = 'Stop'
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = (Resolve-Path $Root).Path.TrimEnd('\', '/')
 
-$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast')
+$forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast',
+    'SDL3', 'Glslang', 'Vortice', 'SharpGLTF')
 $ns = '(?:' + (($forbidden | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
 
 # using Raylib_cs;  using static Raylib_cs.Raylib;  using Rl = Raylib_cs.Color;  global using Friflo.Engine.ECS;
@@ -48,14 +53,24 @@ $files = @(Get-ChildItem -Path $samples -Recurse -File -Filter '*.cs' | Where-Ob
 
 $failures = New-Object System.Collections.Generic.List[string]
 
-# Raylib package references: only these projects (by file name), anywhere in the repo.
-$raylibPackages = [regex]'<PackageReference\s+Include\s*=\s*"Raylib-cs"'
+# Backend package references: each package only in these projects (by file name), anywhere in the repo.
 $raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Backend.Raylib.Tests.csproj')
+$sdl3Allowed = @('Yeti.Backend.Sdl3.csproj', 'Yeti.Backend.Sdl3.Tests.csproj')
+$packageRules = @(
+    @{ Packages = @('Raylib-cs'); Allowed = $raylibAllowed; Why = 'only the raylib backend may (D-073)' },
+    @{ Packages = @('SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
+       Allowed = $sdl3Allowed; Why = 'only the SDL3 backend may (D-074)' }
+)
 $projects = @(Get-ChildItem -Path $Root -Recurse -File -Filter '*.csproj' | Where-Object { -not $generated.IsMatch($_.FullName) })
 foreach ($proj in $projects) {
-    if ($raylibAllowed -contains $proj.Name) { continue }
-    if ($raylibPackages.IsMatch([IO.File]::ReadAllText($proj.FullName))) {
-        $failures.Add("$($proj.FullName.Substring($Root.Length).TrimStart('\', '/')): references a raylib package; only the raylib backend may (D-073)")
+    $text = [IO.File]::ReadAllText($proj.FullName)
+    $rel = $proj.FullName.Substring($Root.Length).TrimStart('\', '/')
+    foreach ($rule in $packageRules) {
+        if ($rule.Allowed -contains $proj.Name) { continue }
+        foreach ($package in $rule.Packages) {
+            $pattern = New-Object regex ('<PackageReference\s+Include\s*=\s*"' + [regex]::Escape($package) + '"'), 'IgnoreCase'
+            if ($pattern.IsMatch($text)) { $failures.Add("${rel}: references $package; $($rule.Why)") }
+        }
     }
 }
 
@@ -95,5 +110,5 @@ if ($failures.Count -gt 0) {
     exit 1
 }
 
-Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library; raylib packages only in $($raylibAllowed -join ', ')." -ForegroundColor Green
+Write-Host "SDK boundary check passed: $($files.Count) sample file(s) reference no backend library; raylib packages only in $($raylibAllowed -join ', '); SDL3 backend packages only in $($sdl3Allowed -join ', ')." -ForegroundColor Green
 exit 0

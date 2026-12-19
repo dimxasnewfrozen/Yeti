@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M20 (D-074): the SDL3 GPU backend: SDL3 window and input, the SDL_gpu device over Vulkan (Windows and Linux), GLSL to
+       SPIR-V through glslang with SPIRV-Cross reflection, glTF through SharpGLTF. Audio and the image and font decoders
+       stay on raylib's CPU code, reached through Yeti.Backend.Raylib (only that project references Raylib-cs). -->
+  <PropertyGroup>
+    <PackageId>Yeti.Backend.Sdl3</PackageId>
+    <Description>Yeti's SDL3 client backend: SDL3 window and input, SDL_gpu on Vulkan (Windows, Linux). Opt in with WindowConfig.Backend = Sdl3Backend.Create().</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Backend/Yeti.Backend.csproj" />
+    <!-- raudio and the stb image/font decoders (design 4.3, 5). -->
+    <ProjectReference Include="../Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
+    <!-- Backends are hidden from games (D-012): runtime assets flow, types don't. -->
+    <PackageReference Include="SDL3-CS" PrivateAssets="compile" />
+    <PackageReference Include="SDL3-CS.Windows" PrivateAssets="compile" />
+    <PackageReference Include="SDL3-CS.Linux" PrivateAssets="compile" />
+    <PackageReference Include="Glslang.NET" PrivateAssets="compile" />
+    <PackageReference Include="Vortice.SpirvCross" PrivateAssets="compile" />
+    <PackageReference Include="Vortice.SPIRV" PrivateAssets="compile" />
+    <PackageReference Include="SharpGLTF.Core" PrivateAssets="compile" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Keeps only the win-x64 and linux-x64 natives in RID-less bin/ folders (design 6.1, Q9): imported here and by
+         every project that references this package (buildTransitive). -->
+    <None Include="buildTransitive/Yeti.Backend.Sdl3.targets" Pack="true" PackagePath="buildTransitive/Yeti.Backend.Sdl3.targets" />
+  </ItemGroup>
+  <!-- The same pruning for this project and for in-repo project references (they import it the same way). -->
+  <Import Project="buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+  </ItemGroup>
+</Project>

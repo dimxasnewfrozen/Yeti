@@ -14,5 +14,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
+    <!-- M20 (D-074): the SDL3 backend reuses raylib's audio (raudio) and CPU image/font decoders. -->
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3" />
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
   </ItemGroup>
 </Project>

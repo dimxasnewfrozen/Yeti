@@ -3,6 +3,7 @@
     <Project Path="src/Yeti.Core/Yeti.Core.csproj" />
     <Project Path="src/Yeti.Backend/Yeti.Backend.csproj" />
     <Project Path="src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
+    <Project Path="src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <Project Path="src/Yeti.Client/Yeti.Client.csproj" />
     <Project Path="src/Yeti.Editor/Yeti.Editor.csproj" />
     <Project Path="src/Yeti.Physics2D/Yeti.Physics2D.csproj" />
@@ -51,6 +52,7 @@
     <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
     <Project Path="tests/Yeti.AI.Tests/Yeti.AI.Tests.csproj" />
     <Project Path="tests/Yeti.Backend.Raylib.Tests/Yeti.Backend.Raylib.Tests.csproj" />
+    <Project Path="tests/Yeti.Backend.Sdl3.Tests/Yeti.Backend.Sdl3.Tests.csproj" />
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
     <Project Path="tests/Yeti.Dialogue.Tests/Yeti.Dialogue.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />

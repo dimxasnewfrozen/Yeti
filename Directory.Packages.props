@@ -20,6 +20,15 @@
     <PackageVersion Include="DotRecast.Detour.Crowd" Version="2026.3.1" />
     <!-- Client -->
     <PackageVersion Include="Raylib-cs" Version="8.1.0" />
+    <!-- SDL3 GPU backend (D-074; Yeti.Backend.Sdl3 only): SDL3 + bindings (zlib), glslang (BSD-3/Apache-2.0, MIT wrapper),
+         SPIRV-Cross (Apache-2.0, MIT bindings; Vortice.SPIRV is its managed dependency), SharpGLTF (MIT) -->
+    <PackageVersion Include="SDL3-CS" Version="3.4.20" />
+    <PackageVersion Include="SDL3-CS.Windows" Version="3.4.20" />
+    <PackageVersion Include="SDL3-CS.Linux" Version="3.4.20" />
+    <PackageVersion Include="Glslang.NET" Version="1.2.0" />
+    <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
+    <PackageVersion Include="Vortice.SPIRV" Version="1.0.7" />
+    <PackageVersion Include="SharpGLTF.Core" Version="1.0.7" />
     <!-- Editor -->
     <PackageVersion Include="ImGui.NET" Version="1.91.6.1" />
     <!-- Tests (Microsoft.Testing.Platform runner, see global.json) -->

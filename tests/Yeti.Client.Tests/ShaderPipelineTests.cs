@@ -356,6 +356,34 @@ public class ShaderPipelineTests
         Assert.Equal(64, programs["ssao.frag"].Reflection.Members[programs["ssao.frag"].Find("kernel")].ArrayLength);
     }
 
+    /// <summary>
+    /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
+    /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change.
+    /// </summary>
+    [Fact]
+    public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
+    {
+        var defines = new Lighting().FreezeDefines();
+        string[] sources =
+        [
+            "lit.vert", "lit.frag", "shadow.vert", "shadow.frag", "shadow_cutout.frag", "terrain.vert", "terrain.frag",
+            "decal.vert", "decal.frag", "impostor.vert", "impostor.frag", "impostor_depth.frag", "impostor_bake.vert",
+            "impostor_bake.frag", "sky.vert", "sky.frag", "post.vert", "post_final.frag", "bloom_down.frag", "bloom_up.frag",
+            "ssao.frag", "ssao_blur.frag",
+        ];
+        var all = new System.Text.StringBuilder();
+        foreach (var name in sources)
+        {
+            var stage = name.EndsWith(".vert", StringComparison.Ordinal) ? ShaderStage.Vertex : ShaderStage.Fragment;
+            all.Append(ShaderPreprocessor.Prepare(LitShader.ReadResource(name), stage, defines, GpuProgram.EngineInclude, Gl)).Append('\0');
+        }
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(all.ToString())));
+
+        Assert.Equal(GlEngineShadersHash, hash);
+    }
+
+    private const string GlEngineShadersHash = "479946CFE8EB65A6C4CB5B42C74395B6332D393ECA6E48FF3DED4531B80888E2";
+
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
     {
