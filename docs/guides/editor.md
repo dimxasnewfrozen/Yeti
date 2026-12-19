@@ -220,6 +220,10 @@ app.AddPlugin(new Yeti.Editor.EditorPlugin(new Yeti.Editor.EditorConfig
 #endif
 ```
 
+## How the editor draws
+
+The editor's ImGui panels draw through Yeti's own ImGui renderer on the same GPU device as the game (D-073), so the editor runs on whichever backend the game uses. Asset previews do too: a model's turntable renders unlit (its textures times their colours) into an off-screen target on the device. The icons are Font Awesome 6 Free Solid (SIL OFL 1.1), embedded in `Yeti.Editor` with its licence.
+
 ## Extending the editor
 
 Games can add their own panels, inspector drawers, menu items, toolbar buttons, viewport gizmos and per-frame hooks through the `EditorExtensions` resource ([D-040](../DECISIONS.md)). Extensions draw with `EditorGui`, a small widget API in Yeti types, and edit through `EditorContext`, so their changes are undoable. The editor's own Scene Settings panel is built this way.

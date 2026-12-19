@@ -36,9 +36,14 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
                  Color/Rect, resources, logging                                       (no graphics)
   ├── Yeti.Tiled       Tiled maps: headless map data, spawning, collision rects  (client + server)
   ├── Yeti.Physics2D   2D rigid bodies, colliders, events, queries               (client + server)
+  ├── Yeti.Backend     client backend contracts: GPU device, platform, CPU importers;
+  │     │              the recording/null backends; the public opaque ClientBackend (D-073)
+  │     └── Yeti.Backend.Raylib   the default backend: raylib window/input/audio, the
+  │                               OpenGL 3.3 device, raylib's importers (the only Raylib-cs user)
   ├── Yeti.Client      window, 2D/3D cameras, shapes, sprites, animation, text, tile
   │     │              rendering, meshes/models/lighting, Draw API, GPU asset loaders,
-  │     │              input backend                    (client only; references Yeti.Tiled)
+  │     │              input  (client only; references Yeti.Tiled, Yeti.Backend and,
+  │     │              as the default, Yeti.Backend.Raylib)
   │     └── Yeti.Editor   in-game editor: hierarchy, inspector, gizmos, undo,
   │                       play/stop, asset browser, stats overlay             (Debug builds only)
   ├── Yeti.Net         authoritative server/client, messages, input commands,
@@ -50,8 +55,8 @@ Yeti.Core        ECS facade (World, Entity, queries, systems), App, phases, Syst
 ```
 
 **Rules:**
-- Only `Yeti.Client` and `Yeti.Editor` may reference raylib. Anything a server needs, including physics, maps, networking and scenes, depends only on `Yeti.Core`.
-- **Yeti is an SDK (D-012, D-013).** Every backend library (Friflo, raylib, ImGui, Box2D.NET, DotTiled, ...) is hidden behind Yeti types. Backends are referenced with `PrivateAssets="compile"`, and CI enforces the boundary: a reflection test over the public API, plus `tools/check-sdk-boundary.ps1` over the samples.
+- Only `Yeti.Backend.Raylib` may reference raylib (D-073, since M19); `Yeti.Client` and `Yeti.Editor` reach it only through the backend contracts. Anything a server needs, including physics, maps, networking and scenes, depends only on `Yeti.Core`, and no server references a client backend (`tools/check-headless.ps1`).
+- **Yeti is an SDK (D-012, D-013).** Every backend library (Friflo, raylib, ImGui, Box2D.NET, DotTiled, ...) is hidden behind Yeti types. Backends are referenced with `PrivateAssets="compile"`, and CI enforces the boundary: a reflection test over the public API, plus `tools/check-sdk-boundary.ps1` over the samples and over every project's Raylib-cs reference.
 
 A game is usually split into three projects, as in the `samples/Bounce.*` sample:
 
@@ -69,7 +74,7 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | Math | System.Numerics | MIT | Core |
 | Logging | Microsoft.Extensions.Logging | MIT | Core |
 | Serialization | System.Text.Json | MIT | Core (scenes, D-022) |
-| Window, rendering, input, audio | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Client |
+| Window, GL context, input, audio, image/font/model decoding | [Raylib-cs](https://github.com/ChrisDill/Raylib-cs) | zlib | Backend.Raylib (the default client backend, D-073) |
 | Editor UI | ImGui.NET, drawn by Yeti's own `ImGuiRenderer`/`ImGuiPlatform` on the GPU device (D-073); Font Awesome icons (SIL OFL 1.1) | MIT / OFL | Editor |
 | Networking | [LiteNetLib](https://github.com/RevenantX/LiteNetLib) | MIT | Net (D-023) |
 | 2D physics | [Box2D.NET](https://github.com/ikpil/Box2D.NET) | MIT | Physics2D (D-015) |
@@ -96,7 +101,7 @@ Render():    Render → RenderUI                       (only rendering runners c
 - **Interpolation:** `Time.FixedAlpha` (0..1) says how far the frame is between two fixed steps. Renderers blend the previous and current simulation state with it, so motion stays smooth at any frame rate.
 - **Runners:**
   - `HeadlessRunner` is the default. It ticks at `HeadlessTickHz`, paced by deadlines because Windows sleeps in about 15 ms steps, and Ctrl+C exits cleanly.
-  - `RaylibRunner` replaces it when `ClientPlugin` is added. It creates the window before `Startup()`, so startup callbacks can already load GPU resources.
+  - `ClientRunner` replaces it when `ClientPlugin` is added. It drives the backend's platform (window, input, audio) and GPU device, and creates the window before `Startup()`, so startup callbacks can already load GPU resources. Each frame: events, `Update`, the window's frame start, a clear as the device's first pass, `Render`, present.
 - **Built-in plugins (M11, D-038):** Transform, Input, Assets, Scenes, Timing and Persistence are all on by default.
   - `AppConfig.DefaultPlugins` flags leave any of them out.
   - `AppConfig.EarlyPlugins` are added before the built-ins, so a game can put its own replacement in place. `AddPlugin` keeps the first instance of each plugin type.
@@ -350,6 +355,16 @@ Each section says which milestone built it; anything not marked built is still p
 - **Save games:** `SaveGames` stores typed JSON slots under `<DataDirectory>/saves`, in a versioned envelope with a migration hook. Writes are atomic and slot names are validated.
 - **Settings:** `Settings<T>` (`app.AddSettings<T>()`) persists `settings.json` and falls back to defaults when the file is missing or corrupt.
 - **Storage (M11):** both go through an `ISaveStorage` (`AppConfig.SaveStorage`; atomic local files by default), so games can plug in cloud, encrypted or console storage.
+
+### Client architecture and backends (M19, D-073)
+- **Layers** (all internal; design in `docs/design/backend-abstraction.md`):
+  - **GPU device** (`IGpuDevice`/`ICommandList`, shaped like SDL3 GPU): generational handles with deferred destruction, immutable pipelines cached by value, explicit render passes with load/store ops and a scissored `ClearRect`, one uniform block per program pushed per draw, a per-frame transient ring, uploads only outside passes, asynchronous readback and timestamps.
+  - **Platform** (`IPlatform`, `IWindowSurface`): window and surface (frame start and present), input, audio, clipboard, cursor, time.
+  - **CPU importers** (`IAssetImporters`): images, fonts (and the built-in font), glTF/OBJ models, animations, primitive meshes. The client uploads what they return.
+  - **Above the device**, in `Yeti.Client`: `Batch2D`/`TextRenderer` (raylib's rlgl batch and text, ported), `Batch3D` (rmodels shapes), `MeshDraw` (raylib's `DrawMesh` uniforms, bit for bit), the shadow atlases, post-processing and render targets as device passes. In `Yeti.Editor`: `ImGuiRenderer`/`ImGuiPlatform`.
+- **Backends:** `WindowConfig.Backend` picks one (`ClientBackend`, opaque); null is raylib (`RaylibBackend.Create()`): GLFW, an OpenGL 3.3 device on rlgl's context, raudio, raylib's decoders. The tests use a recording device (`RecordingDevice`, whose `Validate` enforces the replay rules) and a null platform. M20 adds SDL3 GPU (Vulkan).
+- **Shaders** stay GLSL 330 with a preprocessor: explicit attribute locations, logical texture units (`TextureUnits`), `main` wrapping, `yeti_platform.glsl` for the Y and depth conventions (`yetiFragCoord()`, `yetiNdcToUv()`), variant keys.
+- **Proof:** golden screenshots compared exactly before and after every step, the Forest `--smoke-flow`, benches within 5 %, and command-stream snapshots in git (`tests/Yeti.Client.Tests/Snapshots`).
 
 ### Audio (built in M7, `Yeti.Audio`, client)
 - **Assets and playback:** `Sound`/`Music` asset handles with hot reload. The **`AudioPlayer`** resource plays voices (pooled aliases, a voice limit with stealing), runs a bus tree (Master, Music, Sfx, UI, plus custom buses with volume and mute; Sfx pauses with the game) and plays music on two decks with fades and crossfades.

@@ -82,8 +82,10 @@ or publish through `publish.cmd`/`publish.sh` or the editor: `YetiPublish` passe
 components, scripts and data assets by type name and set their fields by reflection, and the network codec reflects
 over replicated fields. The trimmer can't see those uses, so a trimmed game loses types it needs at run time.
 
-**Native libraries:** raylib comes from the Raylib-cs package's `runtimes/<rid>/native` folder, and a RID-specific
-publish copies the right one next to the executable (`raylib.dll`, `libraylib.so`, `libraylib.dylib`).
+**Native libraries:** raylib comes with the default backend (`Yeti.Backend.Raylib`, which `Yeti.Client` references):
+its Raylib-cs dependency's `runtimes/<rid>/native` folder, which a RID-specific publish copies next to the executable
+(`raylib.dll`, `libraylib.so`, `libraylib.dylib`). The client packages are `Yeti.Client`, `Yeti.Backend` and
+`Yeti.Backend.Raylib`; a game references only `Yeti.Client` (and `Yeti.Editor` in Debug).
 
 ## Asset packs
 
@@ -107,7 +109,7 @@ reads through a `ZipFileProvider` mounted at `<exe folder>/assets`, and logs `Re
 ## Servers and Docker
 
 A server project sets `<YetiHeadless>true</YetiHeadless>`. Its publish then fails if raylib, ImGui, GLFW,
-`Yeti.Client` or `Yeti.Editor` reach the output (AGENTS.md rule 1), and a Linux publish writes a `Dockerfile` next to
+`Yeti.Client`, `Yeti.Editor` or a client backend (`Yeti.Backend*`) reach the output (AGENTS.md rule 1), and a Linux publish writes a `Dockerfile` next to
 the server, plus a `.dockerignore` that keeps the Dockerfile out of the image. That Dockerfile copies the folder into
 `mcr.microsoft.com/dotnet/runtime-deps:10.0` (`10.0-alpine` for a `linux-musl-*` RID), which has no .NET and no
 graphics libraries, runs it as a non-root user, and exposes the UDP port:

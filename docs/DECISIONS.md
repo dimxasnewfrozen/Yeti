@@ -956,3 +956,10 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - Screenshots come back through `Readback` and are encoded in C# (`PngEncoder`).
   - GPU timers use `Timestamp`, and GL timestamps don't take the context from raylib.
   - `BeginRenderPass` always binds its framebuffer.
+- **Addendum (S11, the cut-over):**
+  - Only `Yeti.Backend.Raylib` (and its parity tests) references Raylib-cs; `tools/check-sdk-boundary.ps1` and a test check every project.
+  - Render targets, the HDR scene buffer, shadow atlases, decal copies and impostor atlases are device textures (`DeviceTarget`). No raylib draw fallback is left: outside a camera or atlas on the device, nothing draws.
+  - The GL device owns the context's state: no hand-offs or declared raylib state. It forgets its cache at each frame start and after a raylib load (`InvalidateState`). The window starts and presents frames (`IWindowSurface.BeginFrame`/`Present`); the window clear is the frame's first device pass.
+  - CPU importers (`IAssetImporters`, from `ClientBackend.CreateImporters`): images, fonts and the built-in font (copied when the window opens), glTF/OBJ models (meshes copied out and uploaded by the client; textures adopted by the GL device), animations, primitive meshes. Picking is a C# port of raylib's ray-mesh test.
+  - A uniform push between frames is kept in the program's block and goes out with its next push in a frame.
+  - The raylib parity self-tests (DrawMesh uniforms, UpdateModelAnimation, the 2D batch, raylib's location table) are retired: they proved the ports during the transition, and the goldens and command-stream snapshots (`tests/Yeti.Client.Tests/Snapshots`) guard them now.

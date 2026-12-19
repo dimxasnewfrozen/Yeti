@@ -229,6 +229,17 @@ Save games and settings go through `ISaveStorage` (`AppConfig.SaveStorage`). The
 
 Games can add panels, inspectors, menu items, toolbar buttons and gizmos to the editor. See [The editor](editor.md#extending-the-editor).
 
+## Backends
+
+The window, input, audio, GPU and asset decoding sit behind Yeti's backend layer (M19, D-073). The renderers, the UI and the editor draw through a GPU device that the backend provides, so the same game runs on any backend without changes. Pick one in `WindowConfig.Backend`; leave it null for the default, raylib with OpenGL 3.3:
+
+```csharp
+// The default: the same as leaving Backend out.
+app.AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720, Backend = null }));
+```
+
+`ClientBackend` is opaque: backend packages hand out instances (the raylib one has `RaylibBackend.Create()` in `Yeti.Backend.Raylib`, which `Yeti.Client` already references), and the interfaces behind it stay internal until a second backend has shaped them. Today raylib is the only backend; SDL3 GPU (Vulkan) is planned next. What stays the same on every backend: GLSL 330 shaders with the engine's includes, the [texture units](rendering-and-shadows.md#texture-units), and the coordinate helpers in `yeti_platform.glsl` (use `yetiFragCoord()`, not `gl_FragCoord`).
+
 ## The SDK boundary
 
 Yeti hides its backend libraries (the ECS, raylib, ImGui, Box2D, BepuPhysics, LiteNetLib, DotTiled): your code sees only `Yeti.*` types, `System.Numerics` and the .NET base library. That's deliberate. It keeps your game independent of library versions, and lets the engine swap a backend without breaking you. The extension points above are how you reach behind the curtain without depending on what's there.
