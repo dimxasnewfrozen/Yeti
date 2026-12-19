@@ -21,7 +21,7 @@ WORKDIR /src
 
 # Only what a server can depend on: build config, engine sources (with src/Yeti.Build) and samples
 # (Dockerfile.dockerignore drops bin/obj). Client projects are copied but never built.
-COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/ src/
 COPY samples/ samples/
 RUN NAME="$(basename "$PROJECT")" \
