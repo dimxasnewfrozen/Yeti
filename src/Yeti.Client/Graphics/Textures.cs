@@ -384,6 +384,16 @@ public sealed class Textures
         return _assets.GetState(id) is LoadState.Loading or LoadState.Failed ? Missing() : default;
     }
 
+    /// <summary>
+    /// <see cref="Resolve"/> as a device texture and its size, for drawing on the device (M19 S6): the texture if loaded
+    /// or created, the missing texture while it is loading or failed, default (draw nothing) otherwise.
+    /// </summary>
+    internal TextureView View(int id)
+    {
+        var native = Resolve(id);
+        return native.Id == 0 ? default : new TextureView(GpuInterop.HandleOf(native.Id), native.Width, native.Height);
+    }
+
     /// <summary>The asset server the textures are loaded through.</summary>
     internal AssetServer Assets => _assets;
 

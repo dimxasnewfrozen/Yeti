@@ -156,6 +156,13 @@ internal sealed class ClientRunner : IAppRunner
             passed &= difference == null;
             report += (difference == null ? "  PASS " : "  FAIL ") + "the raylib view of a device program has raylib's location table"
                 + (difference == null ? "" : ": " + difference) + "\n";
+            // M19 S6: the 2D batch and text renderer against raylib's immediate mode, pixel for pixel.
+            if (app.Resources.TryGet<Fonts>(out var fonts))
+            {
+                var lines = new System.Text.StringBuilder();
+                passed &= Batch2DSelfTest.Run(glDevice, fonts, lines);
+                report += lines.ToString();
+            }
         }
         app.Log.LogInformation("Device self-test on {Device} ({Caps}): {Verdict}\n{Report}",
             device.Name, device.Caps, passed ? "PASS" : "FAIL", report);

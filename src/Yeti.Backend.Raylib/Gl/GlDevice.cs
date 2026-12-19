@@ -342,6 +342,18 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     /// <summary>The GL texture id behind a handle, for raylib code that isn't ported yet (0 for a stale handle).</summary>
     public uint GlId(GpuTexture texture) => _textures.TryGet(texture.Value, out var t) ? t.Id : 0;
 
+    /// <summary>
+    /// The framebuffer raylib draws into (transitional, until S8 makes passes explicit): the one bound now while raylib
+    /// owns the context, else the one it had when the device took it. 2D sections draw into it through the device.
+    /// </summary>
+    public uint RaylibFramebuffer()
+    {
+        if (!_inRaylib) return (uint)_raylib.DrawFramebuffer;
+        int fbo;
+        GlApi.GetIntegerv(GlApi.FramebufferBinding, &fbo);
+        return (uint)fbo;
+    }
+
     /// <summary>The GL buffer id behind a handle (0 for a stale handle).</summary>
     public uint GlId(GpuBuffer buffer) => _buffers.TryGet(buffer.Value, out var b) ? b.GlId : 0;
 
@@ -1693,6 +1705,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         private RectI _viewport, _scissorBox;
         private int[] _units;
         private bool[] _captured;
+
+        public readonly int DrawFramebuffer => _drawFbo;
 
         public static RaylibState Capture()
         {

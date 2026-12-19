@@ -36,6 +36,7 @@ internal static unsafe class GpuInterop
     private static readonly Dictionary<uint, (GpuTexture Color, GpuTexture Depth)> TargetsByFramebuffer = [];
     private static readonly Dictionary<uint, MeshGpu> MeshesByVao = [];
     private static readonly Dictionary<uint, GpuTexture> TexturesByGl = [];
+    private static GpuTexture _defaultFont;
 
     /// <summary>Whether a device is attached (a window is open on a GPU backend).</summary>
     public static bool HasDevice => _device != null;
@@ -55,6 +56,7 @@ internal static unsafe class GpuInterop
         TargetsByFramebuffer.Clear();
         MeshesByVao.Clear();
         TexturesByGl.Clear();
+        _defaultFont = default;
     }
 
     /// <summary>Detaches <paramref name="device"/> if it is the attached one (the runner, before disposing it).</summary>
@@ -65,6 +67,55 @@ internal static unsafe class GpuInterop
         TargetsByFramebuffer.Clear();
         MeshesByVao.Clear();
         TexturesByGl.Clear();
+        _defaultFont = default;
+    }
+
+    // ---------------------------------------------------------------- 2D (S6)
+
+    /// <summary>
+    /// The render pass 2D drawing goes into (transitional, until S8 makes passes explicit): the framebuffer raylib has
+    /// bound (<see cref="GlDevice.RaylibFramebuffer"/>), as a pass that keeps its contents: the window, or a target made
+    /// by <see cref="CreateRenderTexture"/>. The window on devices other than GL.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">raylib has a framebuffer bound that the device didn't make.</exception>
+    public static RenderPassDesc RaylibTargetPass()
+    {
+        if (Gl is not { } gl) return RenderPassDesc.Swapchain();
+        var fbo = gl.RaylibFramebuffer();
+        if (fbo == 0) return RenderPassDesc.Swapchain();
+        if (!TargetsByFramebuffer.TryGetValue(fbo, out var target))
+            throw new InvalidOperationException($"2D drawing into framebuffer {fbo}, which the device didn't make.");
+        return new RenderPassDesc(target.Color.IsNull ? 0 : 1, new ColorAttachment(target.Color), new DepthAttachment(target.Depth), Name: "2d target");
+    }
+
+    /// <summary>
+    /// raylib's default font texture on the device (adopted, not owned: raylib frees it when the window closes); null
+    /// without the GL device. Transitional: the default font becomes Yeti's own in S11.
+    /// </summary>
+    public static GpuTexture RaylibDefaultFontTexture()
+    {
+        if (Gl is not { } gl) return default;
+        if (!_defaultFont.IsNull) return _defaultFont;
+        var texture = Raylib.GetFontDefault().Texture;
+        if (texture.Id == 0) return default;
+        _defaultFont = gl.AdoptTexture(texture.Id, new TextureDesc(texture.Width, texture.Height, TextureFormat.Rgba8, Name: "raylib default font"), owned: false);
+        return _defaultFont;
+    }
+
+    /// <summary>
+    /// What raylib's shapes sample on <paramref name="device"/>: on the window's GL device, raylib's shapes texture (the
+    /// default font's white glyph, set by <c>InitWindow</c>; its rectangle depends on MSAA); elsewhere the white texture.
+    /// </summary>
+    public static ShapesTexture RaylibShapesTexture(IGpuDevice device)
+    {
+        if (device is not GlDevice gl || !ReferenceEquals(gl, _device)) return new ShapesTexture(device.White, 1, 1, new Rect(0, 0, 1, 1));
+        var texture = Raylib.GetShapesTexture();
+        var rect = Raylib.GetShapesTextureRectangle();
+        GpuTexture handle;
+        if (texture.Id == Raylib.GetFontDefault().Texture.Id) handle = RaylibDefaultFontTexture();
+        else if (texture.Id == Rlgl.GetTextureIdDefault()) handle = device.White;
+        else handle = gl.AdoptTexture(texture.Id, new TextureDesc(texture.Width, texture.Height, TextureFormat.Rgba8, Name: "raylib shapes"), owned: false);
+        return new ShapesTexture(handle, texture.Width, texture.Height, new Rect(rect.X, rect.Y, rect.Width, rect.Height));
     }
 
     // ---------------------------------------------------------------- uploads

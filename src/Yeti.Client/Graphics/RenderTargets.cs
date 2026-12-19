@@ -416,20 +416,37 @@ internal readonly struct RenderSurface
     {
         Bound = target;
         Raylib.BeginTextureMode(target); // flushes, binds, sets the viewport to the whole framebuffer
-        var ortho = default(Matrix4x4); // y = 0 maps to clip -1, i.e. framebuffer row 0
-        ortho.M11 = 2f / Math.Max(1, Width);
-        ortho.M22 = 2f / Math.Max(1, Height);
-        ortho.M33 = -2f;
-        ortho.M41 = -1f;
-        ortho.M42 = -1f;
-        ortho.M43 = -1f;
-        ortho.M44 = 1f;
+        var ortho = FlippedOrtho(Width, Height);
         Rlgl.MatrixMode(MatrixMode.Projection);
         Rlgl.LoadIdentity();
         Rlgl.MultMatrixf((float*)&ortho);
         Rlgl.MatrixMode(MatrixMode.ModelView);
         Rlgl.LoadIdentity();
         Rlgl.DisableBackfaceCulling();
+    }
+
+    /// <summary>
+    /// The projection <see cref="Begin"/> sets for a target of <paramref name="width"/> by <paramref name="height"/>
+    /// logical units: top-left origin, y = 0 at clip -1 (framebuffer row 0). The float array <c>rlMultMatrixf</c> takes.
+    /// </summary>
+    public static Matrix4x4 FlippedOrtho(int width, int height)
+    {
+        var ortho = default(Matrix4x4);
+        ortho.M11 = 2f / Math.Max(1, width);
+        ortho.M22 = 2f / Math.Max(1, height);
+        ortho.M33 = -2f;
+        ortho.M41 = -1f;
+        ortho.M42 = -1f;
+        ortho.M43 = -1f;
+        ortho.M44 = 1f;
+        return ortho;
+    }
+
+    /// <summary>A logical rectangle as the GL scissor or viewport <see cref="BeginScissor"/> and <see cref="SetViewport"/> set.</summary>
+    public Backend.RectI GlRect(int x, int y, int width, int height)
+    {
+        Pixels(x, y, width, height, out var px, out var py, out var pw, out var ph);
+        return new Backend.RectI(px, py, pw, ph);
     }
 
     /// <summary>Ends <see cref="Begin"/>: flushes, restores culling and the window framebuffer.</summary>

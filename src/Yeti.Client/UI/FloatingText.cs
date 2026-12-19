@@ -282,7 +282,7 @@ internal sealed class FloatingTextUpdateSystem(FloatingText text) : GameSystem
 }
 
 /// <summary>Projects and draws <see cref="FloatingText"/>; called by the UI render system at <see cref="FloatingText.CanvasOrder"/>. Allocation-free.</summary>
-internal sealed class FloatingTextRenderer(FloatingText text, Cameras cameras, Fonts fonts, RichText rich, Window window)
+internal sealed class FloatingTextRenderer(FloatingText text, Cameras cameras, Fonts fonts, RichText rich, Window window, Batch2D batch)
 {
     public FloatingText Text => text;
 
@@ -312,12 +312,12 @@ internal sealed class FloatingTextRenderer(FloatingText text, Cameras cameras, F
                 continue;
             }
             var chars = e.Text != null ? e.Text.AsSpan() : text.Digits(i);
-            var native = fonts.Native(st.Font);
+            var glyphs = fonts.Glyphs(st.Font);
             var spacing = Fonts.Spacing(st.Font, size);
-            var w = UiTextDraw.Width(native, chars, size, spacing, '\0');
+            var w = UiTextDraw.Width(glyphs, chars, size, spacing, '\0');
             var p = new Vector2(MathF.Round(e.Screen.X - w * 0.5f), MathF.Round(e.Screen.Y - size));
-            if (shadow.A > 0) UiTextDraw.DrawLine(native, chars, p + st.ShadowOffset * k, size, spacing, shadow.ToRaylib(), '\0');
-            UiTextDraw.DrawLine(native, chars, p, size, spacing, color.ToRaylib(), '\0');
+            if (shadow.A > 0) UiTextDraw.DrawLine(batch, glyphs, chars, p + st.ShadowOffset * k, size, spacing, shadow, '\0');
+            UiTextDraw.DrawLine(batch, glyphs, chars, p, size, spacing, color, '\0');
         }
     }
 }

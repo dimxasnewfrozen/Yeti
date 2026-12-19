@@ -2,7 +2,6 @@ using System.Numerics;
 using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Backend;
-using RlFont = Raylib_cs.Font;
 
 namespace Yeti.Graphics;
 
@@ -70,12 +69,14 @@ internal sealed unsafe class FontAsset
 {
     public int BaseSize;
     public TextureFilter Filter;
-    public GlyphInfo* Glyphs;
+    public GlyphInfo* RaylibGlyphs;
     public Rectangle* Recs;
     public int GlyphCount;
     public Image Atlas;
     public GpuTexture Texture;
-    public RlFont Native;
+
+    /// <summary>The glyphs as text is laid out and drawn with (M19 S6), once the atlas is on the device.</summary>
+    public FontGlyphs? Glyphs;
 }
 
 /// <summary>
@@ -115,12 +116,12 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
         int count;
         fixed (byte* data = bytes)
         fixed (int* cps = codepoints)
-            asset.Glyphs = Raylib.LoadFontData(data, bytes.Length, key.Size, cps, codepoints.Length, FontType.Default, &count);
+            asset.RaylibGlyphs = Raylib.LoadFontData(data, bytes.Length, key.Size, cps, codepoints.Length, FontType.Default, &count);
         asset.GlyphCount = count;
-        if (asset.Glyphs == null || count == 0)
+        if (asset.RaylibGlyphs == null || count == 0)
             throw new InvalidDataException($"Could not load font '{full}'.");
         Rectangle* recs = null;
-        asset.Atlas = Raylib.GenImageFontAtlas(asset.Glyphs, &recs, count, key.Size, Padding, 0);
+        asset.Atlas = Raylib.GenImageFontAtlas(asset.RaylibGlyphs, &recs, count, key.Size, Padding, 0);
         asset.Recs = recs;
         if (asset.Atlas.Data == null)
         {
@@ -174,16 +175,9 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
             Raylib.UnloadImage(asset.Atlas);
             asset.Atlas = default;
         }
-        var texture = GpuInterop.AsRaylib(asset.Texture);
-        asset.Native = new RlFont
-        {
-            BaseSize = asset.BaseSize,
-            GlyphCount = asset.GlyphCount,
-            GlyphPadding = Padding,
-            Texture = texture,
-            Recs = asset.Recs,
-            Glyphs = asset.Glyphs,
-        };
+        var desc = GpuInterop.Device.Describe(asset.Texture);
+        asset.Glyphs = TextRenderer.FromRaylib(asset.BaseSize, Padding, asset.GlyphCount, asset.RaylibGlyphs, asset.Recs,
+            new TextureView(asset.Texture, desc.Width, desc.Height));
         return true;
     }
 
@@ -193,12 +187,12 @@ internal sealed unsafe class FontLoader(Window window) : IAssetLoader<FontAsset>
         // after the frame, so text queued with it this frame still draws).
         GpuInterop.Destroy(asset.Texture);
         if (asset.Atlas.Data != null) Raylib.UnloadImage(asset.Atlas);
-        if (asset.Glyphs != null) Raylib.UnloadFontData(asset.Glyphs, asset.GlyphCount);
+        if (asset.RaylibGlyphs != null) Raylib.UnloadFontData(asset.RaylibGlyphs, asset.GlyphCount);
         if (asset.Recs != null) Raylib.MemFree(asset.Recs);
         asset.Texture = default;
-        asset.Native = default;
-        asset.Atlas = default;
         asset.Glyphs = null;
+        asset.Atlas = default;
+        asset.RaylibGlyphs = null;
         asset.Recs = null;
     }
 }
@@ -217,6 +211,8 @@ public sealed class Fonts
 {
     private readonly Window _window;
     private readonly AssetServer _assets;
+    private FontGlyphs? _default;
+    private object? _defaultDevice;
 
     internal Fonts(Window window, AssetServer assets)
     {
@@ -305,12 +301,29 @@ public sealed class Fonts
     public Vector2 Measure(Font font, string text, float size)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Raylib.MeasureTextEx(Native(font), text, size, Spacing(font, size));
+        return TextRenderer.Measure(Glyphs(font), text, size, Spacing(font, size));
     }
 
-    /// <summary>The backend font: the default font for id 0 and for fonts that aren't loaded.</summary>
-    internal RlFont Native(Font font) =>
-        font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) ? asset.Native : Raylib.GetFontDefault();
+    /// <summary>The font's glyphs: the default font's for id 0 and for fonts that aren't loaded.</summary>
+    internal FontGlyphs Glyphs(Font font) =>
+        font.Id > 0 && _assets.TryGet<FontAsset>(font.Id, out var asset) && asset.Glyphs != null ? asset.Glyphs : DefaultGlyphs();
+
+    /// <summary>
+    /// The built-in default font: raylib's, which <c>InitWindow</c> made (its glyphs copied, its atlas adopted on the
+    /// device); empty without the window's GL device. Transitional until S11, when the default font becomes Yeti's.
+    /// </summary>
+    internal unsafe FontGlyphs DefaultGlyphs()
+    {
+        var device = GpuInterop.Gl;
+        if (device == null) return FontGlyphs.Empty;
+        if (_default != null && ReferenceEquals(_defaultDevice, device)) return _default;
+        var font = Raylib.GetFontDefault();
+        if (font.Texture.Id == 0) return FontGlyphs.Empty;
+        _default = TextRenderer.FromRaylib(font.BaseSize, font.GlyphPadding, font.GlyphCount, font.Glyphs, font.Recs,
+            new TextureView(GpuInterop.RaylibDefaultFontTexture(), font.Texture.Width, font.Texture.Height));
+        _defaultDevice = device;
+        return _default;
+    }
 
     /// <summary>Letter spacing: what raylib's <c>DrawText</c> uses for the default font, none for loaded fonts.</summary>
     internal static float Spacing(Font font, float size) =>

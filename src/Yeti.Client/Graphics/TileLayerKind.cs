@@ -4,7 +4,6 @@ using Raylib_cs;
 using Yeti.Assets;
 using Yeti.Tiled;
 using Yeti.Transforms;
-using RlColor = Raylib_cs.Color;
 
 namespace Yeti.Graphics;
 
@@ -29,7 +28,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
         public MapCache Map;
         public TileLayer Layer;
         public TileLayerTransform Transform;
-        public RlColor Tint;
+        public Color Tint;
     }
 
     /// <summary>Resolved drawing data for one tile, filled lazily on first draw.</summary>
@@ -91,6 +90,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     }
 
     private App _app = null!;
+    private Batch2D _batch = null!;
     private Textures _textures = null!;
     private TileMaps? _maps;
     private readonly Dictionary<int, MapCache> _cache = new();
@@ -101,6 +101,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
     {
         _app = app;
         _textures = app.Resources.Get<Textures>();
+        _batch = app.Resources.Get<Batch2D>();
         _plain = app.World.Query<RenderMatrix, TileLayerRef>().Without<DrawOrder>();
         _ordered = app.World.Query<RenderMatrix, TileLayerRef, DrawOrder>();
     }
@@ -151,7 +152,7 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
             Map = cache,
             Layer = layer,
             Transform = transform,
-            Tint = new RlColor((byte)255, (byte)255, (byte)255, alpha),
+            Tint = new Color(255, 255, 255, alpha),
         });
         queue.Add(Id, payload, order, (uint)(((layerRef.Map.Id & 0xFFF) << 8) | (layerRef.LayerIndex & 0xFF)), min, max);
     }
@@ -201,26 +202,27 @@ internal sealed class TileLayerKind : RenderableKind<TileLayerKind.Item>
                     if (shown.Missing) continue;
                 }
 
-                var texture = _textures.Resolve(shown.TextureId); // per draw, so hot reloads apply; the missing texture while failed
-                if (texture.Id == 0) continue;
-                DrawTile(texture, shown.Source, tile, set.Tileset.TileOffset, item, x, y, cell);
+                var texture = _textures.View(shown.TextureId); // per draw, so hot reloads apply; the missing texture while failed
+                if (!texture.IsValid) continue;
+                DrawTile(_batch, texture, shown.Source, tile, set.Tileset.TileOffset, item, x, y, cell);
             }
         }
     }
 
-    private static void DrawTile(Texture2D texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
+    private static void DrawTile(Batch2D b, in TextureView texture, Rectangle source, TileRef tile, Vector2 tileOffset, in Item item,
         int x, int y, Vector2 cell) =>
-        DrawTile(texture, source, tile.FlipH, tile.FlipV, tile.FlipD, tileOffset, item.Transform, item.Tint, x, y, cell);
+        DrawTile(b, texture, source, tile.FlipH, tile.FlipV, tile.FlipD, tileOffset, item.Transform, item.Tint, x, y, cell);
 
     /// <summary>
     /// Draws one tile at layer cell (<paramref name="x"/>, <paramref name="y"/>) the way Tiled places it. Shared with
     /// <see cref="TileMap2DKind"/>, so Yeti-native maps draw exactly like Tiled layers.
     /// </summary>
-    internal static void DrawTile(Texture2D texture, Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
-        in TileLayerTransform transform, RlColor tint, int x, int y, Vector2 cell)
+    internal static void DrawTile(Batch2D b, in TextureView texture, Rectangle source, bool flipH, bool flipV, bool flipD, Vector2 tileOffset,
+        in TileLayerTransform transform, Color tint, int x, int y, Vector2 cell)
     {
         var p = Place(source, flipH, flipV, flipD, tileOffset, transform, x, y, cell);
-        Raylib.DrawTexturePro(texture, p.Source, p.Dest, p.Origin, p.Rotation, tint);
+        Shapes2D.TexturePro(b, texture, new Rect(p.Source.X, p.Source.Y, p.Source.Width, p.Source.Height),
+            new Rect(p.Dest.X, p.Dest.Y, p.Dest.Width, p.Dest.Height), p.Origin, p.Rotation, tint);
     }
 
     /// <summary><see cref="Place(Rectangle, bool, bool, bool, Vector2, in TileLayerTransform, int, int, Vector2)"/> for an unrotated layer.</summary>

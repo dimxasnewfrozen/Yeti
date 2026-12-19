@@ -1,7 +1,5 @@
 using System.Numerics;
-using Raylib_cs;
 using Yeti.Transforms;
-using RlColor = Raylib_cs.Color;
 
 namespace Yeti.Graphics;
 
@@ -12,15 +10,17 @@ internal sealed class CircleKind : RenderableKind<CircleKind.Item>
     {
         public Vector2 Center;
         public float Radius;
-        public RlColor Color;
+        public Color Color;
     }
 
+    private Batch2D _batch = null!;
     private Query<RenderMatrix, CircleShape> _plain = null!;
     private Query<RenderMatrix, CircleShape, DrawOrder> _ordered = null!;
 
     public override void Attach(App app)
     {
         var world = app.World;
+        _batch = app.Resources.Get<Batch2D>();
         _plain = world.Query<RenderMatrix, CircleShape>().Without<DrawOrder>();
         _ordered = world.Query<RenderMatrix, CircleShape, DrawOrder>();
     }
@@ -48,7 +48,7 @@ internal sealed class CircleKind : RenderableKind<CircleKind.Item>
         if (shape.Color.A == 0 || !(shape.Radius > 0)) return;
         var center = new Vector2(m.M41, m.M42);
         var radius = shape.Radius * new Vector2(m.M11, m.M12).Length();
-        var payload = AddPayload(new Item { Center = center, Radius = radius, Color = shape.Color.ToRaylib() });
+        var payload = AddPayload(new Item { Center = center, Radius = radius, Color = shape.Color });
         var extent = new Vector2(radius);
         queue.Add(Id, payload, order, 0, center - extent, center + extent);
     }
@@ -58,7 +58,7 @@ internal sealed class CircleKind : RenderableKind<CircleKind.Item>
         foreach (ref readonly var item in run)
         {
             ref readonly var c = ref Payload(item.Payload);
-            Raylib.DrawCircleV(c.Center, c.Radius, c.Color);
+            Shapes2D.CircleV(_batch, c.Center, c.Radius, c.Color);
         }
     }
 }
@@ -68,18 +68,20 @@ internal sealed class RectKind : RenderableKind<RectKind.Item>
 {
     internal struct Item
     {
-        public Rectangle Rect;
+        public Rect Rect;
         public Vector2 Origin;
         public float RotationDegrees;
-        public RlColor Color;
+        public Color Color;
     }
 
+    private Batch2D _batch = null!;
     private Query<RenderMatrix, RectShape> _plain = null!;
     private Query<RenderMatrix, RectShape, DrawOrder> _ordered = null!;
 
     public override void Attach(App app)
     {
         var world = app.World;
+        _batch = app.Resources.Get<Batch2D>();
         _plain = world.Query<RenderMatrix, RectShape>().Without<DrawOrder>();
         _ordered = world.Query<RenderMatrix, RectShape, DrawOrder>();
     }
@@ -122,10 +124,10 @@ internal sealed class RectKind : RenderableKind<RectKind.Item>
 
         var payload = AddPayload(new Item
         {
-            Rect = new Rectangle(position.X, position.Y, size.X, size.Y),
+            Rect = new Rect(position.X, position.Y, size.X, size.Y),
             Origin = origin,
             RotationDegrees = MathF.Atan2(m.M12, m.M11) * (180f / MathF.PI),
-            Color = shape.Color.ToRaylib(),
+            Color = shape.Color,
         });
         queue.Add(Id, payload, order, 0,
             Vector2.Min(Vector2.Min(c0, c1), Vector2.Min(c2, c3)),
@@ -137,7 +139,7 @@ internal sealed class RectKind : RenderableKind<RectKind.Item>
         foreach (ref readonly var item in run)
         {
             ref readonly var r = ref Payload(item.Payload);
-            Raylib.DrawRectanglePro(r.Rect, r.Origin, r.RotationDegrees, r.Color);
+            Shapes2D.RectanglePro(_batch, r.Rect, r.Origin, r.RotationDegrees, r.Color);
         }
     }
 }
