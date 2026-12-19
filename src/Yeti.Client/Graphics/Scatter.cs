@@ -321,7 +321,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
     }
 
     /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: LodDraw and impostors draw through MeshDraw (the shadow pass stays on raylib until S7b)
+    public override bool UsesDevice => true; // M19 S7d: LodDraw and impostors draw through MeshDraw, lit and in shadow atlases
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 

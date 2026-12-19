@@ -87,7 +87,7 @@ internal static unsafe class LodDraw
     {
         if (items.IsEmpty) return;
         var texture = material.Texture.IsValid ? textures.Resolve(material.Texture.Id) : default;
-        var device = lit.MeshDraw.Active; // M19 S7d: lit draws on the device (the shadow pass stays on raylib until S7b)
+        var device = lit.MeshDraw.Active; // M19 S7d: lit draws and shadow casters on the device
         var cull = material.TwoSided && !device; // on the device it is the pipeline's culling
         if (cull) Renderer3D.SetTwoSided(true);
         if (depth)
@@ -164,9 +164,9 @@ internal static unsafe class LodDraw
 
     /// <summary>
     /// Draws <paramref name="mesh"/> once per item with <paramref name="material"/>: instanced when the program can,
-    /// else one draw per item. Inside a camera on the device (<see cref="MeshDraw.Active"/>, M19 S7d) through
-    /// <see cref="MeshDraw"/>, with the culling of <paramref name="twoSided"/> in the pipeline; otherwise (shadow passes
-    /// until S7b, or a mesh or texture the device doesn't know) through raylib, the caller having set the culling.
+    /// else one draw per item. Inside a camera or shadow atlas on the device (<see cref="MeshDraw.Active"/>, M19 S7d) through
+    /// <see cref="MeshDraw"/>, with the culling of <paramref name="twoSided"/> in the pipeline; otherwise (a pass that is
+    /// on raylib, or a mesh or texture the device doesn't know) through raylib, the caller having set the culling.
     /// Shared by LOD, scatter, impostors and mesh particles.
     /// </summary>
     internal static void Instanced(LitShader lit, in Raylib_cs.Mesh mesh, RlMaterial material, GpuProgram program, bool canInstance,
@@ -449,7 +449,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 
     /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: LodDraw and impostors draw through MeshDraw (the shadow pass stays on raylib until S7b)
+    public override bool UsesDevice => true; // M19 S7d: LodDraw and impostors draw through MeshDraw, lit and in shadow atlases
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 

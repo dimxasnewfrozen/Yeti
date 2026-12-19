@@ -116,7 +116,7 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
 
     /// <summary>
     /// Binds <paramref name="bones"/> to <see cref="BoneSlot"/> through rlgl (or unbinds it), for a skinned draw that
-    /// goes through raylib (the shadow passes until S7b, and fallbacks). Only while raylib holds the GL context.
+    /// goes through raylib (fallbacks). Only while raylib holds the GL context.
     /// </summary>
     public static void BindForRaylib(GpuTexture bones, bool on)
     {
@@ -132,7 +132,7 @@ internal sealed unsafe class GpuSkinning(LitShader lit)
     /// float×4 weights at <see cref="WeightsLocation"/>, interleaved) to each of <paramref name="model"/>'s meshes that has
     /// bone data, once per model, at load time. The shared vertex positions stay the bind pose; the vertex shader deforms
     /// them. Device draws bind the stream through <see cref="MeshGpu.Bones"/>; the mesh's raylib VAO points at it too,
-    /// for the draws still on raylib (the shadow passes until S7b).
+    /// for the draws still on raylib (fallbacks).
     /// </summary>
     public static void EnsureBoneAttributes(ModelAsset model)
     {

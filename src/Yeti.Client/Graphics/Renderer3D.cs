@@ -703,7 +703,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
         {
-            meshes.Yield(); // hooks may draw with raylib or 2D passes; their mesh draws open their own sections
+            // Hooks may draw with raylib or 2D passes (their mesh draws open their own sections); without hooks the
+            // camera's section goes on (S7d: one less hand-off per camera).
+            if (pipeline.HasPasses(RenderStage.BeforeScene)) meshes.Yield();
             pipeline.RunPasses(RenderStage.BeforeScene, pass); // logs a throwing hook and goes on
             _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades);
             foreach (var kind in _kinds) kind.BeginView(view);
@@ -715,7 +717,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                 draw.Execute3D(view.LayerMask);
             }
             pass.Stage = RenderStage.AfterScene;
-            meshes.Yield();
+            if (pipeline.HasPasses(RenderStage.AfterScene)) meshes.Yield();
             pipeline.RunPasses(RenderStage.AfterScene, pass);
         }
         finally
@@ -741,7 +743,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     /// <summary>
     /// Starts the camera on the device (<see cref="MeshDraw.BeginCamera"/>) on the window or the off-screen target the
-    /// surface has bound, and hands the context back to raylib for the transitional setup that follows. False when
+    /// surface has bound, keeping the first section open for the sky and the scene. False when
     /// there is no GPU device frame or the target isn't on the device: the camera then draws through raylib as before.
     /// </summary>
     private bool BeginDevicePass(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth, uint framebuffer,
@@ -762,7 +764,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var meshes = shader.MeshDraw;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor);
         if (ok) meshes.SetShadowMaps(shadowed ? AtlasDepth(_shadows.Atlas) : default, localShadowed ? AtlasDepth(_local.Atlas) : default);
-        meshes.Yield();
+        // M19 S7d: the sky and the scene draw on the device next, so the section stays open (no hand-off per camera);
+        // the stages that may draw with raylib hand the context back themselves.
         return ok;
     }
 

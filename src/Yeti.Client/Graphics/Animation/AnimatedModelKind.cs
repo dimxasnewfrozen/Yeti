@@ -13,7 +13,7 @@ namespace Yeti.Graphics;
 /// <remarks>
 /// M19 S7c (D-073): the lit pass draws through <see cref="MeshDraw"/>: skinned meshes with their bone stream (locations
 /// 6/7) and the bone texture (unit <see cref="GpuSkinning.BoneSlot"/>), batches as one instanced draw whose per-instance
-/// stream carries each entity's bone offset (location 15). The shadow passes draw through raylib until S7b.
+/// stream carries each entity's bone offset (location 15). The shadow passes draw the same way in the atlas (S7d).
 /// </remarks>
 internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Item>
 {
@@ -92,7 +92,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
     }
 
     /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7c: lit draws through MeshDraw (the shadow passes stay on raylib until S7b)
+    public override bool UsesDevice => true; // M19 S7c: lit draws through MeshDraw; S7d: shadow casters too
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
 
@@ -104,8 +104,9 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var payloads = Payloads;
         var instancing = _shader.Instancing;
         var bound = false;
-        // On the device the draws bind the bone texture themselves; raylib's draws need it on its unit.
-        var device = !depth && _shader.MeshDraw.Active;
+        // On the device (the lit pass, or a shadow atlas since S7d) the draws bind the bone texture themselves; raylib's
+        // draws need it on its unit.
+        var device = _shader.MeshDraw.Active;
         var bones = _gpu?.Handle ?? default;
         for (var i = 0; i < run.Length;)
         {
@@ -134,7 +135,9 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 for (var k = i; k < end; k++)
                 {
                     ref readonly var q = ref payloads[run[k].Payload];
-                    if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset);
+                    if (depth)
+                        ModelRendererKind.DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset,
+                            bones: bones);
                     else ModelRendererKind.DrawModel(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Tint, q.ReceiveShadows, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset,
                         bones: bones);
                 }
@@ -192,6 +195,21 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
                 instancingProgram = program.Program;
                 drawMaterial = _shader.Depth.Material(program, first.Uniforms);
+                var gpu = device && GpuInterop.TryGet(model.Meshes[m].VaoId, out var g) && (!skinned || (!g.Bones.IsNull && !bones.IsNull)) ? g : null;
+                var count = gpu != null ? MeshDraw.MaterialBindings(drawMaterial, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures) : -1;
+                if (count >= 0)
+                {
+                    // M19 S7d: the shadow atlas pass on the device, like the lit pass.
+                    if (skinned) textures[count++] = new Yeti.Backend.TextureBinding(GpuSkinning.BoneSlot, bones);
+                    DrawDepthOnDevice(gpu!, program, canInstance, MeshDraw.Albedo(drawMaterial), textures[..count], skinned, batch, payloads);
+                    continue;
+                }
+                if (device)
+                {
+                    raylib = true;
+                    MeshDraw.ToRaylib();
+                    GpuSkinning.BindForRaylib(bones, true);
+                }
                 if (!canInstance)
                 {
                     foreach (ref readonly var item in batch)
@@ -201,6 +219,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                         Raylib.DrawMesh(model.Meshes[m], drawMaterial, q.Transform);
                     }
                     stats.MeshDraws += batch.Length;
+                    if (raylib) GpuSkinning.BindForRaylib(bones, false);
                     continue;
                 }
             }
@@ -264,6 +283,32 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             if (restore != 0)
                 for (var k = 0; k < MaterialUniforms.Capacity; k++) material.Maps[1 + k].Texture = saved[k];
         }
+    }
+
+    /// <summary>
+    /// A batch's shadow-caster draws of one mesh in a device atlas (M19 S7d): one instanced draw when the depth program
+    /// instances, else one draw per entity with its bone offset. Untinted (the depth shaders ignore the tint).
+    /// </summary>
+    private void DrawDepthOnDevice(MeshGpu mesh, DepthProgram program, bool instanced, Color albedo, ReadOnlySpan<Yeti.Backend.TextureBinding> textures,
+        bool skinned, ReadOnlySpan<RenderItem3D> batch, ReadOnlySpan<Item> payloads)
+    {
+        var draws = _shader.MeshDraw;
+        var stats = _shader.Stats;
+        if (instanced)
+        {
+            FillInstances(batch, payloads, _instances, depth: true);
+            stats.InstancedDraws += draws.DrawInstanced(mesh, program.Program, albedo, textures, false, _instances.AsSpan(0, batch.Length),
+                _shader.Instancing.MaxInstancesPerDraw, skinned);
+            stats.Instances += batch.Length;
+            return;
+        }
+        foreach (ref readonly var item in batch)
+        {
+            ref readonly var q = ref payloads[item.Payload];
+            program.SetBoneOffset(q.BoneOffset);
+            draws.Draw(mesh, program.Program, q.Transform, albedo, textures, false, skinned);
+        }
+        stats.MeshDraws += batch.Length;
     }
 
     /// <summary>

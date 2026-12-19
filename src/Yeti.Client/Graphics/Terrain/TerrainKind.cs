@@ -418,7 +418,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     // ---------------------------------------------------------------- draw
 
     /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: chunks draw through MeshDraw (the shadow pass stays on raylib until S7b)
+    public override bool UsesDevice => true; // M19 S7d: chunks draw through MeshDraw, lit and in shadow atlases
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
@@ -427,7 +427,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
         var lit = custom.IsValid && _lit.TryUse(custom, out var own) ? own : _lit.Use(_builtIn!);
         if (_lit.MeshDraw.Active)
         {
-            DrawRunOnDevice(run, lit);
+            DrawRunOnDevice(run, lit.Program, lit);
             return;
         }
         MeshDraw.ToRaylib(); // transitional: a camera that isn't on the device
@@ -444,14 +444,15 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     private bool _collect;
 
     /// <summary>
-    /// A run of chunks on the device (M19 S7d), in the camera's pass: per terrain data the chunk grid's position stream,
-    /// its 16-bit indices and the height, splat and layer textures (layers through a repeat, trilinear sampler), then one
-    /// indexed draw per chunk over the index range of its level and seams. The uniforms are those of the raylib path.
+    /// A run of chunks on the device (M19 S7d), in the camera's pass or a shadow atlas (<paramref name="lit"/> null:
+    /// the depth program, heights only): per terrain data the chunk grid's position stream, its 16-bit indices and the
+    /// height, splat and layer textures (layers through a repeat, trilinear sampler), then one indexed draw per chunk over
+    /// the index range of its level and seams. The uniforms are those of the raylib path.
     /// </summary>
-    private void DrawRunOnDevice(ReadOnlySpan<RenderItem3D> run, LitProgram lit)
+    private void DrawRunOnDevice(ReadOnlySpan<RenderItem3D> run, GpuProgram shader, LitProgram? lit)
     {
         var draws = _lit.MeshDraw;
-        var shader = lit.Program;
+        var depth = lit == null;
         var program = Program(shader);
         var camera = _pipeline.Pass.ViewPosition;
         var payloads = Payloads;
@@ -476,7 +477,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
                     gpu = instance.Gpu;
                     _collect = true;
                     _bindingCount = 0;
-                    BindTerrain(program, gpu, depth: false);
+                    BindTerrain(program, gpu, depth);
                     _collect = false;
                     var mesh = gpu.Mesh;
                     cmd = BindChunks(draws, shader, mesh.Vertices, mesh.ChunkSize, mesh.Indices, mesh.Table.Indices.Length, _bindings.AsSpan(0, _bindingCount),
@@ -486,7 +487,7 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 var o = shader.Begin();
                 o.Set(program.Origin, origin);
                 shader.Push(o);
-                lit.SetSurface(0f, false, instance.ReceiveShadows);
+                lit?.SetSurface(0f, false, instance.ReceiveShadows);
             }
             var data = gpu!.Data;
             int cx = p.Chunk % data.ChunksX, cz = p.Chunk / data.ChunksX;
@@ -524,10 +525,16 @@ internal sealed unsafe class TerrainKind : RenderableKind3D<TerrainKind.Item>
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run, RlMaterial depth)
     {
         if (run.IsEmpty) return;
-        Rlgl.DrawRenderBatchActive();
+        if (!_lit.MeshDraw.Active) Rlgl.DrawRenderBatchActive();
         var custom = Settings.Shader;
         var shader = custom.IsValid && _shaders.TryGetProgram(custom.Id, out _) && _shaders.TryGetShadow(custom.Id, out var own) ? own : _builtInDepth;
         if (shader == null) return;
+        if (_lit.MeshDraw.Active)
+        {
+            DrawRunOnDevice(run, shader, null); // M19 S7d: the shadow atlas pass on the device (S7b)
+            return;
+        }
+        MeshDraw.ToRaylib(); // transitional: an atlas that isn't on the device
         DrawRun(run, shader, depth: true, null);
     }
 

@@ -106,7 +106,7 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
     }
 
     /// <inheritdoc />
-    public override bool UsesDevice => true; // M19 S7d: instanced through MeshDraw (the shadow pass stays on raylib until S7b)
+    public override bool UsesDevice => true; // M19 S7d: instanced through MeshDraw, lit and in shadow atlases
 
     public override void Draw(ReadOnlySpan<RenderItem3D> run)
     {
@@ -148,9 +148,10 @@ internal sealed unsafe class MeshParticleKind3D : RenderableKind3D<MeshParticleK
                 var texture = m.Texture.IsValid ? _textures.Resolve(m.Texture.Id) : default;
                 material = _shader.Depth.CutoutMaterial(ref program, m.AlphaCutoff, texture, m.Albedo.A);
             }
-            if (m.TwoSided) Renderer3D.SetTwoSided(true);
-            Instanced(mesh, material, program.Program, program.CanInstance, n, false);
-            if (m.TwoSided) Renderer3D.SetTwoSided(false);
+            var cull = m.TwoSided && !_shader.MeshDraw.Active; // in an atlas on the device it is the pipeline's culling (M19 S7d)
+            if (cull) Renderer3D.SetTwoSided(true);
+            Instanced(mesh, material, program.Program, program.CanInstance, n, m.TwoSided);
+            if (cull) Renderer3D.SetTwoSided(false);
         }
     }
 

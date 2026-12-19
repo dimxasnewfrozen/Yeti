@@ -311,6 +311,44 @@ public class WorldEffectsDeviceTests
         }
     }
 
+    [Fact]
+    public void Terrain_chunks_cast_into_a_shadow_atlas_with_depth_pipelines()
+    {
+        using var device = new RecordingDevice();
+        GpuInterop.Attach(device);
+        try
+        {
+            var program = GpuProgram.Compile(device, Vertex, Fragment, "", "terrain depth test", out var log) ?? throw new InvalidOperationException(log);
+            const int n = 8;
+            var table = TerrainIndexTable.Build(n);
+            var vertices = device.CreateBuffer(new BufferDesc((n + 1) * (n + 1) * 12, BufferUsage.Vertex));
+            var indices = device.CreateBuffer(new BufferDesc(table.Indices.Length * 2, BufferUsage.Index));
+            var atlas = device.CreateTexture(new TextureDesc(512, 512, TextureFormat.Depth24, TextureUsage.Sampled | TextureUsage.RenderTarget));
+            var draws = new MeshDraw();
+            Assert.NotNull(device.BeginFrame(Target.Width, Target.Height));
+            var light = Matrix4x4.CreateLookAt(new Vector3(0, 50, 0), Vector3.Zero, Vector3.UnitZ);
+            var ortho = Matrix4x4.CreateOrthographic(64, 64, 1, 100);
+            Assert.True(draws.BeginDepthTarget(device, atlas, ViewState.Create(light, ortho, true, device.Conventions, new RectI(0, 0, 256, 256), null)));
+            var cmd = TerrainKind.BindChunks(draws, program, vertices, n, indices, table.Indices.Length, [], new BufferSlice[1]);
+            TerrainKind.DrawChunk(cmd, program, program.Find("terrainChunk", UniformType.Vec2), table, n, 1, 1, 0, 0);
+            draws.EndCamera();
+            device.EndFrame(device.FrameCommands!);
+            Assert.Empty(device.Validate());
+
+            var pipeline = device.Describe(new GpuPipeline(device.Commands.Single(c => c.Kind == RecordedKind.BindPipeline).Handle));
+            Assert.Equal(ColorMask.None, pipeline.ColorWrite); // depth only: no colour, no blending
+            Assert.Equal(BlendState.None, pipeline.Blend);
+            Assert.Equal(TextureFormat.Depth24, pipeline.Targets.Depth);
+            Assert.DoesNotContain(device.Commands, c => c.Kind == RecordedKind.BindTextures
+                && c.Textures.Any(t => t.Unit is TextureUnits.ShadowMap or TextureUnits.LocalShadowMap)); // the atlas is the target
+            Assert.Equal(table.Range(0, 0).Count, device.Commands.Single(c => c.Kind == RecordedKind.DrawIndexed).Counts.Count);
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
     // ------------------------------------------------------------------ decals
 
     [Fact]

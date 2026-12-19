@@ -238,11 +238,11 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     internal static unsafe void DrawModelDepth(LitShader shader, in RlModel model, Raylib_cs.Mesh* meshes, in Matrix4x4 transform,
         Shader custom, in MaterialUniforms uniforms, BoneBuffers? skin = null, int boneOffset = -1,
-        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0)
+        ModelAsset? info = null, float cutoff = 0f, bool twoSided = false, int lod = 0, Yeti.Backend.GpuTexture bones = default)
     {
         var depth = shader.Depth;
         var device = shader.MeshDraw.Active;
-        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps];
+        Span<Yeti.Backend.TextureBinding> textures = stackalloc Yeti.Backend.TextureBinding[MeshDraw.MaterialMaps + 1]; // + the bone texture
         for (var i = 0; i < model.MeshCount; i++)
         {
             if (info != null && !info.InLod(i, lod)) continue;
@@ -259,16 +259,24 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
                 ref readonly var albedo = ref meshMaterial.Maps[(int)MaterialMapIndex.Albedo];
                 material = depth.CutoutMaterial(ref program, meshCutoff, albedo.Texture, albedo.Color.A);
             }
-            var gpu = device && !skinned && GpuInterop.TryGet(meshes[i].VaoId, out var g) ? g : null;
+            // M19 S7d: skinned meshes too, with their bone stream and the bone texture (S7c's), when given one.
+            var gpu = device && GpuInterop.TryGet(meshes[i].VaoId, out var g) && (!skinned || (!g.Bones.IsNull && !bones.IsNull)) ? g : null;
             var count = gpu != null ? MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures) : -1;
             if (count >= 0)
             {
-                shader.MeshDraw.Draw(gpu!, program.Program, transform, MeshDraw.Albedo(material), textures[..count], meshTwoSided);
+                if (skinned) textures[count++] = new Yeti.Backend.TextureBinding(GpuSkinning.BoneSlot, bones);
+                shader.MeshDraw.Draw(gpu!, program.Program, transform, MeshDraw.Albedo(material), textures[..count], meshTwoSided, skinned);
             }
             else
             {
                 if (meshTwoSided) Renderer3D.SetTwoSided(true);
-                if (device) MeshDraw.DrawRaylib(meshes[i], material, transform); // hands the context to raylib first
+                if (device)
+                {
+                    MeshDraw.ToRaylib(); // hands the context to raylib first
+                    if (skinned) GpuSkinning.BindForRaylib(bones, true);
+                    MeshDraw.DrawRaylib(meshes[i], material, transform);
+                    if (skinned) GpuSkinning.BindForRaylib(bones, false);
+                }
                 else Raylib.DrawMesh(meshes[i], material, transform); // a kind raylib draws (it has the context)
                 if (meshTwoSided) Renderer3D.SetTwoSided(false);
             }
