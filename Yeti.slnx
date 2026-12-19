@@ -50,6 +50,7 @@
     <Project Path="tests/Forest.Tests/Forest.Tests.csproj" />
     <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
     <Project Path="tests/Yeti.AI.Tests/Yeti.AI.Tests.csproj" />
+    <Project Path="tests/Yeti.Backend.Raylib.Tests/Yeti.Backend.Raylib.Tests.csproj" />
     <Project Path="tests/Yeti.Client.Tests/Yeti.Client.Tests.csproj" />
     <Project Path="tests/Yeti.Dialogue.Tests/Yeti.Dialogue.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />
