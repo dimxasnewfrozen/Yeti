@@ -463,7 +463,11 @@ public sealed class CrashReportTests : IDisposable
     public void The_folder_comes_from_config_then_environment_then_data_directory()
     {
         var data = Path.Combine(_folder.Path, "data");
-        Assert.Equal(Path.Combine(data, "crashes"), CrashReportPlugin.ResolveFolder(new AppConfig { DataDirectory = data }));
+        // Test runs set YETI_CRASH_DIR (tests/Shared/TestEnvironment.cs), so the environment wins over the data directory
+        // here; without it the data directory's crashes folder is the fallback.
+        var environment = Environment.GetEnvironmentVariable("YETI_CRASH_DIR");
+        var expected = string.IsNullOrEmpty(environment) ? Path.Combine(data, "crashes") : environment;
+        Assert.Equal(Path.GetFullPath(expected), Path.GetFullPath(CrashReportPlugin.ResolveFolder(new AppConfig { DataDirectory = data })));
         Assert.Equal(Path.GetFullPath(_folder.Path), CrashReportPlugin.ResolveFolder(new AppConfig { DataDirectory = data, CrashReports = new CrashReportConfig { Folder = _folder.Path } }));
     }
 
