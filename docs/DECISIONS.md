@@ -1028,3 +1028,16 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - The clear quad pushes its colour to fragment uniform slot **0**, not slot 1 as the design said, and the next draw re-pushes its program's block.
   - The shader cache directory is public as `WindowConfig.ShaderCacheDirectory`: null means per-user, and "" turns it off.
   - `MaxTextureSize` is assumed to be 8192, because SDL 3.4 can't query it.
+- **Addendum (M20 E1/Q1 and parity pass):**
+  - **Backend choice:** `--backend raylib|sdl3` in the samples and YetiEditor (`YETI_EDITOR_BACKEND` carries it to child processes).
+  - **New platform members:** `IPlatform.CursorVisible` and `SetTextInputArea`. `RaylibInputPlugin` is now `[Obsolete]`.
+  - **No uploads inside a pass:** `RecordingDevice` also flags a buffer created with data mid-pass.
+  - **MSAA resolve:** NVIDIA's OpenGL resolves the window's own multisample buffer in linear light, so the GL device renders into its own multisample back buffer and resolves it, giving the same plain average as Vulkan.
+  - **Shared rendering fixes:**
+    - Lines are drawn as one-pixel triangles on every backend.
+    - The LOD and occluder dither is integer.
+    - SSAO fades with fog visibility and where its radius is under a few pixels, and reads depth by whole texel. This fixed Forest's striped mountains.
+    - With fog on, the sky below the horizon uses the fog colour; the new public `Sky.FogBelowHorizon` (default true) turns this off. This fixed the "bowls".
+  - **Cross-backend result:** 12/14 goldens meet the tolerance rule, and 2D is identical. Forest's spawn and overview differ only by single-pixel ties on foliage and impostor edges, because of the flipped framebuffer layout. The human accepted this. The raylib reference is now `yeti-goldens/baseline-m20`.
+  - **Performance:** SDL3 runs Forest overview about 27 % slower than raylib; M21 profiles it.
+

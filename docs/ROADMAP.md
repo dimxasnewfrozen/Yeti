@@ -351,11 +351,53 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
 - [x] **Importers** (I1): glTF via SharpGLTF, OBJ in C#, images and fonts on raylib's CPU decoders, and C# ports of the default font and primitive meshes.
 - [ ] **Proof** (E1, Q1):
   - [x] every sample runs on `--backend sdl3` (the samples' shared flag; `YetiEditor --backend sdl3` too)
-  - [ ] goldens compared with the raylib backend within a documented tolerance: compared (`compare-shots --tolerance`, `capture-goldens.ps1 -Backend sdl3`); after the parity pass 12 of 14 scenes meet the rule on the RTX 4060 (2D identical); Forest's spawn and overview exceed the 8×8-block limit in a few blocks of foliage, from rasterization ties in the flipped framebuffer (see the guide's Known differences). Raylib stays the default
+  - [x] goldens compared with the raylib backend within a documented tolerance (the human accepted the result after the parity and Forest fixes): compared (`compare-shots --tolerance`, `capture-goldens.ps1 -Backend sdl3`); after the parity pass 12 of 14 scenes meet the rule on the RTX 4060 (2D identical); Forest's spawn and overview exceed the 8×8-block limit in a few blocks of foliage, from rasterization ties in the flipped framebuffer (see the guide's Known differences). Raylib stays the default
   - [x] the editor runs on SDL3 (IME area, cursors, clipboard through `IPlatform`)
   - [x] CI builds both backends, and a validation-layer run where available (the `sdl3-lavapipe` job)
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))
   - [ ] review and a PR merged on green CI
+
+## M21: Hardening, polish and shipping essentials (planned)
+The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
+
+**M20 hardening**
+- [ ] The `sdl3-lavapipe` CI job is green on GitHub, with validation layers and no validation errors. Linux natives load, and the shader seed verifies on Linux.
+- [ ] Profile and close SDL3's overhead (Forest overview: 1.51 vs 1.19 ms on raylib). Suspects are the record-and-replay step, the back-buffer blit, and pipeline or descriptor churn.
+- [ ] Write a human-check list for SDL3 (DPI at 100 % and 150 %, wheel, touch, fullscreen mouse delta, the editor on SDL3, gamepads) and record the results.
+
+**Rough edges**
+- [ ] Forest startup no longer logs "fell behind": the first fixed steps get the first-frame exemption.
+- [ ] The save/load reload timing gap is closed: linked enemy prefabs spawning a frame after the load are now covered by "delete defeated".
+- [ ] A character controller can live inside a linked prefab.
+- [ ] Scatter supports distance fade.
+- [ ] `CreateEntity` is no longer capped at 5 components.
+- [ ] The F1 debug overlay is off by default.
+- [ ] Reverb zones affect only the sounds in them, not the whole mix.
+- [ ] Tileset Inspector edits bump `Revision`.
+- [ ] Fix the stale `TileMap2D` rotation doc and the unused `WorldStreamer` `log` parameter.
+- [ ] The GPU device collects destroyed objects while minimised.
+
+**Shipping essentials**
+- [ ] **Settings and rebinding:** a runtime settings model and an optional default UI. It covers graphics (resolution, window mode, vsync, MSAA, quality tiers, backend), audio buses, and key and gamepad rebinding saved per player. It is mechanism, not policy: the game owns the look.
+- [ ] **Crash reporting:** unhandled-exception capture, a log ring buffer, system info and a minidump, written to a crash folder. Optional upload is left to the game. No new library.
+- [ ] **Compressed textures:** BC7/BC5 on desktop, chosen at publish time by `Yeti.Build`, plus texture streaming (mip residency by distance and budget). Library choice (e.g. Basis Universal, bc7enc) needs approval.
+- [ ] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
+- [ ] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
+- [ ] **macOS:** Metal through SDL3, MSL from SPIRV-Cross, and a CI build.
+- [ ] Review, then a PR merged on green CI.
+
+## M22: Advanced visuals (planned)
+This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a dense outdoor forest. A design spike first decides what the raylib/GL 3.3 backend gets: fallbacks, or basic visuals only.
+
+1. [ ] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept.
+2. [ ] **PBR materials:** metallic-roughness and normal maps, image-based lighting from the sky (irradiance and prefiltered specular), and reflection probes.
+3. [ ] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer.
+4. [ ] **Volumetric fog and god rays**, using froxels in compute.
+5. [ ] **GPU grass and foliage:** compute culling, indirect draws, wind, and interaction such as grass bending around the player.
+6. [ ] **Clustered lighting:** hundreds of lights.
+7. [ ] **GPU particles:** compute simulation, depth collision, and large counts.
+8. [ ] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom.
+9. [ ] Docs, goldens, review, then a PR merged on green CI.
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
