@@ -458,8 +458,21 @@ internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDep
 /// SDL3: load-time uploads are batched into one command buffer, submitted at the next frame or once this many bytes
 /// are staged (default 64 MB). GL ignores it.
 /// </param>
+/// <param name="TimestampsPerFrame">
+/// The native Vulkan device: GPU timestamp queries one frame may record (the render graph uses two per pass, the
+/// profiler two per timed section); more are dropped with one warning. 0 (the default) is
+/// <see cref="DefaultTimestampsPerFrame"/>. Other devices ignore it.
+/// </param>
 internal readonly record struct DeviceOptions(
-    bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20);
+    bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20,
+    int TimestampsPerFrame = 0)
+{
+    /// <summary>The timestamp queries a frame may record when <see cref="TimestampsPerFrame"/> is 0: 256 (128 timed passes).</summary>
+    public const int DefaultTimestampsPerFrame = 256;
+
+    /// <summary><see cref="TimestampsPerFrame"/>, or the default when it is 0 or less.</summary>
+    public int TimestampCapacity => TimestampsPerFrame > 0 ? TimestampsPerFrame : DefaultTimestampsPerFrame;
+}
 
 /// <summary>One GPU timestamp from a completed frame.</summary>
 /// <param name="Frame">The device frame it was recorded in.</param>
