@@ -21,6 +21,7 @@ internal sealed class PanelState
     public (int Lights, int Views, int Fireflies) ShownLights = (-1, -1, -1);
     public Entity Antialiasing, AntialiasingLabel, Ssr; // M22 S4
     public bool Taa = true;
+    public Entity Fog, FogDensity; // M22 S8
     public float BakedHour = float.NaN;
     public int ShownMinute = -1, ShownProbes = -1;
     public bool ShownGpu = true;
@@ -72,6 +73,12 @@ internal static class Panel
             (state.Ao, state.AoLabel) = Cycle(world, left, "Ambient occlusion", "ao");
             state.Bloom = Toggle(world, left, "Bloom", post.Bloom.Enabled);
             state.Dof = Toggle(world, left, "Depth of field (auto focus)", options.Dof);
+            // M22 S8: volumetric fog (the valley mist; off: the distance fog) and its density at dawn.
+            var mist = a.Resources.Get<MistSettings>();
+            state.Fog = Toggle(world, left, "Volumetric fog (SDL3)", mist.Enabled);
+            state.FogDensity = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)), new UiSlider(0f, 0.1f, mist.Density, 0.002f),
+                new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
+            Line(world, left, "Fog density").AddChild(state.FogDensity);
             // M22 S4: temporal anti-aliasing (off: no anti-aliasing; MSAA never applies to the HDR post buffer) and
             // screen-space reflections.
             Add(world, right, Text(world, "Temporal (SDL3)", 18));
@@ -257,6 +264,9 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         probes.Enabled = state.Probes.Get<UiToggle>().Value;
         ApplyPost();
         ApplyLights(lighting);
+        var mist = App.Resources.Get<MistSettings>();
+        mist.Enabled = state.Fog.Get<UiToggle>().Value;
+        mist.Density = state.FogDensity.Get<UiSlider>().Value;
         var foliage = App.Resources.Get<FoliageSettings>();
         var gpu = state.GpuFoliage.Get<UiToggle>().Value;
         if (gpu != state.ShownGpu)

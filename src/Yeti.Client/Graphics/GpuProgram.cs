@@ -190,14 +190,28 @@ internal sealed class GpuProgram
     /// <c>yeti_clusters.glsl</c> (M22 S5: the light clusters' storage buffers, which turn on clustered lighting in
     /// <c>yeti_lighting.glsl</c>); without, it is empty. Null for any other name.
     /// </summary>
-    public static string? EngineInclude(string name, bool storageBuffers) => name switch
+    public static string? EngineInclude(string name, bool storageBuffers) => EngineInclude(name, storageBuffers, fogVolume: false);
+
+    /// <summary>
+    /// The engine's GLSL includes for a device with or without <see cref="GpuCaps.StorageBuffers"/> and
+    /// <see cref="GpuCaps.StorageTextures3D"/>: <c>yeti_clusters.glsl</c> with storage buffers, <c>yeti_fog.glsl</c> (M22 S8:
+    /// the volumetric fog's header and volume) with 3D storage textures too; each empty without. Null for any other name.
+    /// </summary>
+    public static string? EngineInclude(string name, bool storageBuffers, bool fogVolume) => name switch
     {
         "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" => LitShader.ReadResource(name),
         ClusteredLights.IncludeFile => storageBuffers ? LitShader.ReadResource(name) : "",
+        FroxelFog.IncludeFile => storageBuffers && fogVolume ? LitShader.ReadResource(name) : "",
         _ => null,
     };
 
     private static string? StorageInclude(string name) => EngineInclude(name, storageBuffers: true);
+
+    private static string? FogInclude(string name) => EngineInclude(name, storageBuffers: true, fogVolume: true);
+
+    /// <summary>The include resolver for programs compiled on a device with <paramref name="caps"/>.</summary>
+    internal static Func<string, string?> IncludeFor(in GpuCaps caps) =>
+        !caps.StorageBuffers ? EngineInclude : caps.StorageTextures3D ? FogInclude : StorageInclude;
 
     /// <summary>
     /// Preprocesses (<see cref="ShaderPreprocessor.Prepare"/>, with <paramref name="defines"/> and the engine includes)
@@ -207,7 +221,7 @@ internal sealed class GpuProgram
     public static GpuProgram? Compile(IGpuDevice device, string vertex, string fragment, string defines, string name, out string log)
     {
         var conventions = device.Conventions;
-        Func<string, string?> include = device.Caps.StorageBuffers ? StorageInclude : EngineInclude;
+        var include = IncludeFor(device.Caps);
         var result = device.CreateShader(new ShaderDesc(
             ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, defines, include, conventions),
             ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, defines, include, conventions), name));

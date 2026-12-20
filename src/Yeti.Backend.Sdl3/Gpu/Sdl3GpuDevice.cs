@@ -125,8 +125,12 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (api.SupportsFormat(Sdl3Formats.Texture(format, _depth24), SDL.GPUTextureUsageFlags.Sampler))
                 _compressedSupport |= 1 << (int)format;
         // M22 (D-076): SDL_gpu has compute, storage buffers and textures, indirect draws and 3D textures on every driver.
+        // M22 S8: 3D storage textures (volumetric fog) are asked for: Metal lacks 3D storage writes on some older GPUs.
+        const SDL.GPUTextureUsageFlags computeStorage = SDL.GPUTextureUsageFlags.ComputeStorageRead | SDL.GPUTextureUsageFlags.ComputeStorageWrite;
+        var storage3D = api.SupportsFormat(SDL.GPUTextureFormat.R16G16B16A16Float, computeStorage | SDL.GPUTextureUsageFlags.GraphicsStorageRead, SDL.GPUTextureType.TextureType3D)
+            && api.SupportsFormat(SDL.GPUTextureFormat.R16G16B16A16Float, computeStorage | SDL.GPUTextureUsageFlags.Sampler, SDL.GPUTextureType.TextureType3D);
         Caps = new GpuCaps(MaxTextureSize: 8192, MaxMsaa: maxMsaa, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true,
-            Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true);
+            Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true, StorageTextures3D: storage3D);
         Name = $"SDL3 {(api.DriverName == "metal" ? "Metal" : "Vulkan")} ({api.DeviceName})";
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));

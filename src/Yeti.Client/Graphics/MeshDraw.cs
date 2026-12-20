@@ -243,6 +243,9 @@ internal sealed class MeshDraw
     private GpuTexture _shadowMap, _localShadowMap, _ibl;
     private GpuBuffer _clusterLights, _clusterCells, _clusterIndices;
     private readonly StorageBinding[] _clusterBindings = new StorageBinding[3];
+    private GpuBuffer _fogHeader;
+    private GpuTexture _fogVolume;
+    private readonly StorageBinding[] _fogBindings = new StorageBinding[2];
     private readonly TextureBinding[] _bindings = new TextureBinding[16];
     private readonly BufferSlice[] _slices = new BufferSlice[VertexLayout.MaxStreams];
 
@@ -401,6 +404,16 @@ internal sealed class MeshDraw
             _clusterBindings[2] = StorageBinding.Of(ClusteredLights.SlotIndices, _clusterIndices);
             cmd.BindStorage(_clusterBindings);
         }
+        if (!_depthOnly && !_fogHeader.IsNull) BindFog(cmd);
+    }
+
+    private void BindFog(ICommandList cmd)
+    {
+        // M22 S8: every yeti_fog.glsl program on a device with 3D storage reads the fog's header and volume
+        // (placeholders when the view has none).
+        _fogBindings[0] = StorageBinding.Of(FroxelFog.SlotHeader, _fogHeader);
+        _fogBindings[1] = StorageBinding.Of(FroxelFog.SlotVolume, _fogVolume);
+        cmd.BindStorage(_fogBindings);
     }
 
     /// <summary>
@@ -500,6 +513,22 @@ internal sealed class MeshDraw
         _clusterBindings[2] = StorageBinding.Of(ClusteredLights.SlotIndices, indices);
         _cmd!.BindStorage(_clusterBindings);
     }
+
+    /// <summary>
+    /// The volumetric fog's view header and integrated volume (M22 S8, <see cref="FroxelFog"/>) every camera section binds
+    /// read-only at storage buffer and texture slot 12, or default for none (devices without 3D storage textures). Kept
+    /// until changed; a section already open binds them now.
+    /// </summary>
+    public void SetFog(GpuBuffer header, GpuTexture volume)
+    {
+        var changed = header != _fogHeader || volume != _fogVolume;
+        (_fogHeader, _fogVolume) = (header, volume);
+        if (!changed || !_inSection || _depthOnly || header.IsNull) return;
+        BindFog(_cmd!);
+    }
+
+    /// <summary>The fog header and volume <see cref="SetFog"/> set.</summary>
+    public (GpuBuffer Header, GpuTexture Volume) Fog => (_fogHeader, _fogVolume);
 
     /// <summary>The cluster buffers <see cref="SetClusters"/> set (lights, cells, indices).</summary>
     public (GpuBuffer Lights, GpuBuffer Cells, GpuBuffer Indices) Clusters => (_clusterLights, _clusterCells, _clusterIndices);

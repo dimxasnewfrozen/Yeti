@@ -1,0 +1,146 @@
+#version 450
+// Volumetric fog (M22 S8, D-076), pass 2 "scatter", once per camera: one thread per froxel lights its fog: every
+// directional light (the shadow-casting one through its cascaded shadow map: the god rays), the sky's ambient (the
+// image-based irradiance, or the hemispheric ambient), and with clustered lighting the point and spot lights of the
+// froxel's light cluster (yeti_clusters.glsl: the lantern halos), each through a Henyey-Greenstein phase; adds the
+// emitted light; and, on a camera with temporal anti-aliasing, blends with last frame's volume at the reprojected point.
+// Writes the in-scattered light per meter and the extinction (linear light). FroxelFog.cs records it.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+#include "fog_common.glsl"
+#include "yeti_platform.glsl"
+#include "yeti_brdf.glsl"
+#include "yeti_clusters.glsl"
+
+layout(rgba16f, binding = 0) readonly uniform image3D material;
+layout(rgba16f, binding = 1) readonly uniform image3D emissive;
+layout(rgba16f, binding = 2) writeonly uniform image3D scattering; // rgb: in-scattered light per meter (linear), a: extinction
+
+uniform sampler3D fogHistory;   // last frame's scattering volume of this camera
+uniform sampler2D shadowMap;    // the directional cascades' atlas (unit 14, as the lit shaders read it)
+uniform sampler2D yetiIbl;      // the image-based lighting atlas (unit 12)
+
+uniform int dirCount;            // directional lights, at most 4
+uniform vec4 dirDirection[4];    // xyz: the direction the light travels
+uniform vec4 dirColor[4];        // rgb: colour * intensity (display values, as the lit shaders get them)
+uniform int shadowLight;         // the shadow-casting light's index, or -1
+uniform int shadowCascades;
+uniform mat4 cascadeVP[4];
+uniform vec4 cascadeRect[4];     // atlas uv offset xy, uv scale zw
+uniform vec4 cascadeSplits;      // each cascade's far view depth (m)
+uniform vec4 cascadeBias;        // each cascade's depth bias (light depth units)
+uniform vec4 shadowParams;       // x: strength, y: shadow distance (m), z: 1 when the fog is shadowed
+uniform vec4 ambientUp;          // rgb: the ambient from above (display), w: 0 hemispheric, 1 the sky's IBL, 2 IBL matched to the ambient
+uniform vec4 ambientDown;        // rgb: the ambient from below (display), w: the IBL atlas's rows
+uniform vec4 lightParams;        // x: anisotropy, y: directional intensity, z: point/spot intensity, w: ambient intensity
+uniform float iblDiffuse;        // the IBL's diffuse intensity
+uniform mat4 prevViewProj;       // last frame's view-projection of this camera
+uniform vec4 prevEye;            // xyz: last frame's camera position, w: the history's weight (0: none)
+uniform vec4 prevForward;        // xyz: last frame's forward axis
+uniform vec4 prevSlicing;        // last frame's slicing (as slicing), w: its slices
+
+float sunShadow(vec3 p)
+{
+    if (shadowParams.z < 0.5 || shadowCascades <= 0) return 1.0;
+    float depth = fogDepth(p);
+    if (depth > shadowParams.y) return 1.0;
+    int k = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        if (i >= shadowCascades - 1 || depth < cascadeSplits[i]) break;
+        k = i + 1;
+    }
+    vec4 ls = cascadeVP[k] * vec4(p, 1.0);
+    vec3 c = ls.xyz / ls.w;
+    c = vec3(yetiNdcToUv(c.xy), c.z * 0.5 + 0.5);
+    if (c.z >= 1.0 || c.x <= 0.0 || c.y <= 0.0 || c.x >= 1.0 || c.y >= 1.0) return 1.0;
+    vec4 r = cascadeRect[k];
+    float stored = textureLod(shadowMap, r.xy + c.xy * r.zw, 0.0).r;
+    float lit = c.z - cascadeBias[k] <= stored ? 1.0 : 0.0;
+    float fade = smoothstep(shadowParams.y * 0.9, shadowParams.y, depth);
+    return mix(1.0, lit, shadowParams.x * (1.0 - fade));
+}
+
+vec3 irradiance(vec3 n)
+{
+    vec2 px = vec2(128.0, 64.0) + clamp(yetiOctEncode(n) * 32.0, vec2(0.5), vec2(31.5));
+    return textureLod(yetiIbl, px / vec2(256.0, 128.0 * ambientDown.w), 0.0).rgb;
+}
+
+// The sky light a froxel scatters evenly (linear): the average irradiance / pi over the six axes, or the hemispheric ambient.
+vec3 ambientLight()
+{
+    vec3 up = yetiToLinear(ambientUp.rgb);
+    if (ambientUp.w < 0.5) return (up + yetiToLinear(ambientDown.rgb)) * 0.5;
+    vec3 sky = irradiance(vec3(0, 1, 0));
+    vec3 sum = sky + irradiance(vec3(0, -1, 0)) + irradiance(vec3(1, 0, 0)) + irradiance(vec3(-1, 0, 0)) + irradiance(vec3(0, 0, 1)) + irradiance(vec3(0, 0, -1));
+    sum /= 6.0;
+    if (ambientUp.w > 1.5)
+    {
+        // Matched to Lighting.Ambient as the lit shaders match it (yeti_lighting.glsl's yetiShadePbr).
+        const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+        float scale = dot(up, luma) / max(dot(sky, luma), 1e-4);
+        sum *= min(up / max(sky, vec3(1e-4)), vec3(scale * 4.0));
+    }
+    return sum * iblDiffuse;
+}
+
+void main()
+{
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(id, grid.xyz))) return;
+    vec3 p = fogFroxelWorld(id);
+    vec3 toEye = normalize(eye.xyz - p);
+    vec4 m = imageLoad(material, id);
+    vec3 emitted = imageLoad(emissive, id).rgb;
+    float g = lightParams.x;
+
+    vec3 inscatter = vec3(0.0);
+    if (any(greaterThan(m.rgb, vec3(0.0))))
+    {
+        vec3 light = vec3(0.0);
+        for (int i = 0; i < 4; i++)
+        {
+            if (i >= dirCount) break;
+            vec3 radiance = yetiToLinear(dirColor[i].rgb);
+            if (i == shadowLight) radiance *= sunShadow(p);
+            light += radiance * (FOG_PI * fogPhase(g, dot(dirDirection[i].xyz, toEye)) * lightParams.y);
+        }
+#ifdef YETI_CLUSTERS
+        if (yetiClustered != 0 && lightParams.z > 0.0)
+        {
+            uvec2 cell = yetiClusterAt(p, eye.xyz, forward.xyz);
+            for (uint k = 0u; k < cell.y; k++)
+            {
+                YetiLight l = yetiLights[yetiClusterIndices[cell.x + k]];
+                vec3 d = l.posRange.xyz - p;
+                float dist = length(d);
+                float x = clamp(dist / max(l.posRange.w, 0.0001), 0.0, 1.0);
+                float falloff = (1.0 - x * x) * (1.0 - x * x);
+                if (falloff <= 0.0 || dist <= 0.0) continue;
+                vec3 toLight = d / dist;
+                if (l.colorType.w > 0.5) falloff *= smoothstep(l.extra.x, l.dirInner.w, dot(-toLight, l.dirInner.xyz));
+                if (falloff <= 0.0) continue;
+                light += yetiToLinear(l.colorType.rgb * falloff) * (FOG_PI * fogPhase(g, dot(-toLight, toEye)) * lightParams.z);
+            }
+        }
+#endif
+        light += ambientLight() * lightParams.w;
+        inscatter = m.rgb * light;
+    }
+    vec4 current = vec4(inscatter + emitted, m.a);
+
+    if (prevEye.w > 0.0)
+    {
+        vec4 clip = prevViewProj * vec4(p, 1.0);
+        float d = dot(p - prevEye.xyz, prevForward.xyz);
+        if (clip.w > 1e-4 && d > 0.0)
+        {
+            vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+            float w = d < prevSlicing.z ? d / prevSlicing.z : log(d / prevSlicing.x) * prevSlicing.y;
+            vec3 uvw = vec3(uv, w / prevSlicing.w);
+            if (all(greaterThanEqual(uvw, vec3(0.0))) && all(lessThanEqual(uvw, vec3(1.0))))
+                current = mix(current, textureLod(fogHistory, uvw, 0.0), prevEye.w);
+        }
+    }
+    imageStore(scattering, id, current);
+}

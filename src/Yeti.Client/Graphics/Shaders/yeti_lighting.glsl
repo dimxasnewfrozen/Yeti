@@ -13,6 +13,8 @@
 // M22 S5: on devices with storage buffers (SDL3) it also includes yeti_clusters.glsl, and the point and spot lights come
 // from the view's light clusters while Lighting.Clustered is active (yetiClustered); directional lights, shadows and
 // the uniform arrays are unchanged.
+// M22 S8: on devices with 3D storage textures (SDL3) it also includes yeti_fog.glsl, and yetiFog applies the camera's
+// volumetric fog while it has one (Lighting.VolumetricFog), else the distance fog below.
 #ifndef YETI_LIGHTING_GLSL
 #define YETI_LIGHTING_GLSL
 #include "yeti_platform.glsl"
@@ -40,6 +42,7 @@
 #define MAX_PROBES 4
 #endif
 #include "yeti_clusters.glsl"
+#include "yeti_fog.glsl"
 
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
@@ -635,8 +638,13 @@ vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)
     return yetiLightPbr(albedo, 0.0, YETI_DEFAULT_ROUGHNESS, 1.0, position, n);
 }
 
+// The fog between the camera and position over a display colour: the volumetric fog while the camera has one (M22 S8),
+// else the distance fog (Lighting.Fog), else the colour unchanged.
 vec3 yetiFog(vec3 color, vec3 position)
 {
+#ifdef YETI_FOG_VOLUME
+    if (yetiFogVolumeActive()) return yetiFogVolumeApply(color, position);
+#endif
     if (fogEnabled == 0) return color;
     float dist = length(viewPos - position);
     float f = clamp((fogEnd - dist) / max(fogEnd - fogStart, 0.0001), 0.0, 1.0);

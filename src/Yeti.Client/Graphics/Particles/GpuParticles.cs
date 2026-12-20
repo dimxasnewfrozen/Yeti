@@ -515,6 +515,13 @@ internal sealed class GpuParticles
         if (clusterCells.IsNull) clusterLights = clusterCells = clusterIndices = Placeholder();
         cmd.BindStorage([Of(ClusteredLights.SlotLights, clusterLights), Of(ClusteredLights.SlotCells, clusterCells), Of(ClusteredLights.SlotIndices, clusterIndices)]);
         var clustered = lighting.Lit && source is { ViewClustered: true } && !meshes.Clusters.Cells.IsNull;
+        // M22 S8: the volumetric fog's header and volume (yeti_fog.glsl, with 3D storage): the camera's, or placeholders ("off").
+        if (!_fogHeader.IsNull)
+        {
+            var (fogHeader, fogVolume) = meshes.Fog;
+            if (fogHeader.IsNull) (fogHeader, fogVolume) = (_fogHeader, _fogVolume);
+            cmd.BindStorage([Of(FroxelFog.SlotHeader, fogHeader), StorageBinding.Of(FroxelFog.SlotVolume, fogVolume)]);
+        }
 
         var view = meshes.View;
         var p = _draw;
@@ -627,6 +634,12 @@ internal sealed class GpuParticles
             _device = device;
         }
         if (_emit == null && !Compile(device)) return false;
+        if (_fogHeader.IsNull && device.Caps.StorageTextures3D)
+        {
+            // M22 S8: what the draw reads where the camera has no fog (outside passes: the header's zeros are an upload).
+            _fogHeader = device.CreateBuffer(new BufferDesc(FroxelFog.HeaderBytes, BufferUsage.Storage, Name: "particle fog placeholder"), new byte[FroxelFog.HeaderBytes]);
+            _fogVolume = device.CreateTexture(new TextureDesc(1, 1, FroxelFog.Format, TextureUsage.Storage, Name: "particle fog placeholder", Depth: 2));
+        }
         var capacity = Capacity;
         if (capacity == _allocated && !_particles.IsNull) return true;
         var reallocated = !_particles.IsNull;
@@ -691,7 +704,7 @@ internal sealed class GpuParticles
             }
             programs[i] = new Program(result.Shader, result.Reflection!, device.GetComputePipeline(new ComputePipelineDesc(result.Shader)));
         }
-        var (vertex, fragment) = PrepareDraw(conventions);
+        var (vertex, fragment) = PrepareDraw(conventions, device.Caps.StorageTextures3D);
         var draw = device.CreateShader(new ShaderDesc(vertex, fragment, "particles gpu"));
         if (!draw.Ok)
         {
@@ -717,7 +730,8 @@ internal sealed class GpuParticles
     /// </summary>
     internal static string? Include(string name) => name is IncludeFile or ClusteredLights.IncludeFile ? LitShader.ReadResource(name) : null;
 
-    private GpuBuffer _placeholder;
+    private GpuBuffer _placeholder, _fogHeader;
+    private GpuTexture _fogVolume;
 
     /// <summary>A small storage buffer bound for the light clusters when the camera has none (never read then).</summary>
     private GpuBuffer Placeholder()
@@ -732,9 +746,14 @@ internal sealed class GpuParticles
         ShaderPreprocessor.PrepareCompute(LitShader.ReadResource(file), "", Include, conventions);
 
     /// <summary>The draw program's stages as the device compiles them.</summary>
-    internal static (string Vertex, string Fragment) PrepareDraw(in GpuConventions conventions) => (
-        ShaderPreprocessor.Prepare(LitShader.ReadResource(VertexFile), ShaderStage.Vertex, "", Include, conventions),
-        ShaderPreprocessor.Prepare(LitShader.ReadResource(FragmentFile), ShaderStage.Fragment, "", Include, conventions));
+    /// <remarks>M22 S8: with <paramref name="fogVolume"/> (a device with <see cref="GpuCaps.StorageTextures3D"/>), the volumetric fog's <c>yeti_fog.glsl</c>; else it is empty.</remarks>
+    internal static (string Vertex, string Fragment) PrepareDraw(in GpuConventions conventions, bool fogVolume = true)
+    {
+        Func<string, string?> include = name => name == FroxelFog.IncludeFile ? (fogVolume ? LitShader.ReadResource(name) : "")
+            : name == "yeti_brdf.glsl" ? LitShader.ReadResource(name) : Include(name);
+        return (ShaderPreprocessor.Prepare(LitShader.ReadResource(VertexFile), ShaderStage.Vertex, "", include, conventions),
+            ShaderPreprocessor.Prepare(LitShader.ReadResource(FragmentFile), ShaderStage.Fragment, "", include, conventions));
+    }
 
     private void FreeBuffers()
     {
@@ -749,6 +768,13 @@ internal sealed class GpuParticles
     public void Unload()
     {
         FreeBuffers();
+        if (_device != null)
+        {
+            if (!_fogHeader.IsNull) _device.Destroy(_fogHeader);
+            if (!_fogVolume.IsNull) _device.Destroy(_fogVolume);
+        }
+        _fogHeader = default;
+        _fogVolume = default;
         if (_device != null)
             foreach (var p in (ReadOnlySpan<Program?>)[_emit, _args, _simulate, _prefix, _scatter, _keys, _sort, _sortLocal, _unpack, _draw])
                 p?.Release(_device);

@@ -414,9 +414,14 @@ internal sealed record ImageData(int Width, int Height, TextureFormat Format, by
 /// <param name="StorageBuffers">Storage buffers (<see cref="BufferUsage.Storage"/>, <see cref="ICommandList.BindStorage"/>). SDL3: true; GL 3.3: false.</param>
 /// <param name="IndirectDraws">Indirect draws and dispatches (<see cref="BufferUsage.Indirect"/>). SDL3: true; GL 3.3: false.</param>
 /// <param name="Textures3D">3D textures (<see cref="TextureDesc.Depth"/>). SDL3: true; GL 3.3 (here): false.</param>
+/// <param name="StorageTextures3D">
+/// M22 S8: RGBA16F 3D textures that compute passes write and graphics stages read as storage (<c>imageLoad</c>), and
+/// sampled ones compute passes write: what volumetric fog's froxel volumes need. SDL3 asks
+/// <c>SDL_GPUTextureSupportsFormat</c> (true on Vulkan; Metal lacks 3D storage writes on some older GPUs); GL 3.3: false.
+/// </param>
 internal readonly record struct GpuCaps(
     int MaxTextureSize, int MaxMsaa, bool TimestampQueries, bool SamplerObjects, int FramesInFlight, bool DebugGroups,
-    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false);
+    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false, bool StorageTextures3D = false);
 
 /// <summary>
 /// The backend's coordinate conventions (docs/design/backend-abstraction.md 2.5). C# always works in OpenGL clip

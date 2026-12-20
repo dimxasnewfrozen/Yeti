@@ -391,8 +391,12 @@ public sealed class GpuParticleTests
         }
         var (vertex, fragment) = GpuParticles.PrepareDraw(GpuConventions.Sdl3);
         var draw = GlslDeclarations.Reflect(vertex, fragment);
-        // Its own four, and M22 S5's light clusters (13..15) for lit emitters in a clustered view: 7 of SDL3's 8 per stage.
-        Assert.Equal([0, 5, 6, 10, 13, 14, 15], draw.Storage.Select(x => x.Slot).Order());
+        // Its own four, M22 S5's light clusters (13..15) for lit emitters in a clustered view, and M22 S8's volumetric fog
+        // header (12): all 8 of SDL3's storage buffers per stage; plus the fog's volume, storage texture 12.
+        Assert.Equal([0, 5, 6, 10, 12, 13, 14, 15], draw.Storage.Where(x => !x.Texture).Select(x => x.Slot).Order());
+        Assert.Equal([FroxelFog.SlotVolume], draw.Storage.Where(x => x.Texture).Select(x => x.Slot));
+        var (noFogVertex, noFogFragment) = GpuParticles.PrepareDraw(GpuConventions.Sdl3, fogVolume: false); // a GPU without 3D storage writes
+        Assert.Equal(7, GlslDeclarations.Reflect(noFogVertex, noFogFragment).Storage.Count);
         Assert.All(draw.Storage, x => Assert.False(x.Writable));
     }
 }

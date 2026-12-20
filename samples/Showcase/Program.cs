@@ -12,13 +12,16 @@ using Yeti.Graphics;
 //   (no flags)               fly: hold the right mouse button to look, WASD move, Q/E down/up, Shift fast; Tab walks
 //                            on the ground; F1 hides the panel; the time slider runs from night (21:00) to morning (9:00)
 //   --hour H                 start at hour H (default 7.5: just after sunrise)
-//   --view huts|valley|meadow|spheres  the starting viewpoint (default huts; spheres: the material spheres and the stream)
+//   --view huts|valley|meadow|spheres|sunrise  the starting viewpoint (default huts; spheres: the material spheres and the stream;
+//                            sunrise: east into the low sun)
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
 //   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
 //   --fireflies N            light N fireflies (0..1000, default 600)
 //   --no-clustered           start with clustered lighting off (the uniform path: 8 point lights per camera)
 //   --heatmap                start with the light clusters' heat map on
+//   --fog on|off             start with volumetric fog (the valley mist, SDL3) on or off (default on)
+//   --fog-density D          the mist's density at dawn, per meter (default 0.03)
 //   --bench S                v-sync off; after 3 s, log the mean frame time over S seconds and exit (a rough A/B)
 //   --taa on|off, --ssr on|off  start with temporal anti-aliasing or screen-space reflections off (default on; SDL3 only)
 //   --pan R                  turn the camera at R radians per second (a moving capture, to check for ghosting)
@@ -45,6 +48,7 @@ app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
 Valley.Add(app, options);
 FlyCamera.Add(app, options);
 Lights.Add(app, options); // M22 S5: lanterns, embers and fireflies
+Mist.Add(app, options); // M22 S8: volumetric fog
 Panel.Add(app, options, settingsMenu: !golden);
 
 if (options.FrameTimes > 0)
@@ -106,6 +110,8 @@ namespace Showcase
         public bool Taa = true, Ssr = true, NoPanel;
         public float Pan;
         public int FrameTimes;
+        public bool Fog = true;
+        public float FogDensity = 0.03f;
 
         public static ShowcaseOptions Parse(string[] args)
         {
@@ -128,6 +134,8 @@ namespace Showcase
                 NoPanel = args.Contains("--no-panel"),
                 Pan = After("--pan") is { } pan ? float.Parse(pan, CultureInfo.InvariantCulture) : 0f,
                 FrameTimes = After("--frame-times") is { } n ? int.Parse(n, CultureInfo.InvariantCulture) : 0,
+                Fog = After("--fog") != "off",
+                FogDensity = After("--fog-density") is { } d ? float.Parse(d, CultureInfo.InvariantCulture) : 0.03f,
             };
         }
     }

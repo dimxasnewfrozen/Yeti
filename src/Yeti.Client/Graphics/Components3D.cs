@@ -662,7 +662,9 @@ public struct Fog
 /// shadow atlas is on unit 14 and the spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every
 /// shadow-casting light is a tile in one of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while
 /// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 5..11 are free for a
-/// custom renderable's own textures.</para>
+/// custom renderable's own textures. On SDL3, <c>yeti_lighting.glsl</c> also reads storage buffers 13..15 (the light
+/// clusters, M22 S5) and, with 3D storage textures, storage buffer 12 and storage texture 12 (the volumetric fog's header
+/// and volume, M22 S8: no texture unit is used).</para>
 /// <para><b>Lighting model and image-based lighting (M22).</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
 /// <c>sampler2D yetiIbl</c>, <c>vec4 yetiIblParams</c>, <c>int yetiProbeCount</c>, <c>vec4 yetiProbeMin[MAX_PROBES]</c>,
 /// <c>vec4 yetiProbeMax[]</c>, <c>vec4 yetiProbeCenter[]</c>. <c>yeti_lighting.glsl</c>'s <c>yetiLightPbr(albedo, metallic,
@@ -779,6 +781,14 @@ public sealed class Lighting
     /// <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
     /// </summary>
     public ClusteredLighting Clustered { get; set; } = new();
+
+    /// <summary>
+    /// Volumetric fog and light shafts (M22 S8, see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
+    /// volume of height fog and <see cref="FogVolume"/>s lit by the sun through its shadows, the sky and the clustered
+    /// lights, which every lit surface and the sky see through. <see cref="VolumetricFogMode.Off"/> by default; while it
+    /// runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any time.
+    /// </summary>
+    public VolumetricFog VolumetricFog { get; set; } = new();
 
     /// <summary>
     /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light, 5
