@@ -142,22 +142,28 @@ Dedicated servers never reference a client backend; `tools/check-headless.ps1` c
 
 Yeti compares the samples' golden scenes on both backends on one machine with a cross-backend rule: at most 0.5 % of
 pixels differ by more than 3 in a channel, the mean difference is at most 0.5, and no 8×8 block has more than a
-quarter of its pixels over 3 (`tools/compare-shots --tolerance`). On the M20 reference machine (NVIDIA RTX 4060), most
-scenes don't meet it yet, for these reasons, which is why raylib stays the default:
+quarter of its pixels over 3 (`tools/compare-shots --tolerance`). On the M20 reference machine (NVIDIA RTX 4060), 12 of
+the 14 scenes meet it; 2D and the menus are pixel-identical. To get there, M20 made both backends do the same work
+where they used to differ:
 
-- **Anti-aliased edges (the largest).** The window is drawn with 4x MSAA. NVIDIA's OpenGL driver averages the samples
-  of an edge pixel in linear light (gamma-correct), while Vulkan averages the stored values. So every geometric edge
-  in the window (2D shapes, the edges of text and UI quads, and 3D drawn straight to the window, as in the editor)
-  differs by up to about 25 levels on SDL3; a quarter-covered pixel between colours 24 and 140 is 76 on raylib and 53 on
-  SDL3. The 3D scene itself goes through a non-multisampled buffer and isn't affected. Other GL drivers may resolve
-  like Vulkan; with MSAA off (`WindowConfig.MsaaSamples = 0`) there is no resolve, so this difference should go away.
+- **MSAA resolve.** The GL backend draws a multisampled window into its own back buffer and averages the samples as
+  stored, as Vulkan does (NVIDIA's GL driver resolved the window's own buffer in linear light).
+- **Lines** are drawn as one-pixel-wide triangles on both, because the two APIs rasterize line primitives by
+  different rules.
+- **Dithered fades** (LOD crossfades, occluder fades) compute their pattern in integers, so both compilers dither the
+  same pixels.
+- **SSAO** reads depth by texel instead of at texel edges, where the choice of texel depended on the last bit of
+  rounding.
+
+What still differs, and why:
+
 - **Floating-point detail.** The SPIR-V compiler and the GL driver round and fuse operations differently, so shading
-  differs by up to 3 levels across lit, fogged and post-processed surfaces, and a little more in a few patches of a
-  dark night sky.
-- **Distant textured terrain.** Mountains and far ground sample the smallest mip levels, which each API generates
-  with its own filter; patches there differ by 4 to 16 levels.
-- **Lines.** Vulkan's line rasterization rules aren't OpenGL's, so 1-pixel lines (debug and editor grids) land a pixel
-  apart.
+  differs by up to 3 levels across lit, fogged and post-processed surfaces. SSAO amplifies this a little at middle
+  distances.
+- **Rasterization ties.** SDL3 draws into a vertically flipped framebuffer (GL's layout, D-074), so where an edge passes
+  exactly through a pixel centre the two APIs can break the tie differently, and thin foliage and impostor edges can
+  flip single pixels. With MSAA on, no sample sits at a pixel centre and the text ties disappear; dense distant trees
+  (Forest's overview) still exceed the rule's 8×8-block limit by a few blocks.
 - **Depth format.** GPUs without 24-bit depth (some AMD cards) get 32-bit float depth on SDL3, which can move
   shadow-acne thresholds slightly.
 

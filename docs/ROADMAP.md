@@ -351,7 +351,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
 - [x] **Importers** (I1): glTF via SharpGLTF, OBJ in C#, images and fonts on raylib's CPU decoders, and C# ports of the default font and primitive meshes.
 - [ ] **Proof** (E1, Q1):
   - [x] every sample runs on `--backend sdl3` (the samples' shared flag; `YetiEditor --backend sdl3` too)
-  - [ ] goldens compared with the raylib backend within a documented tolerance: compared (`compare-shots --tolerance`, `capture-goldens.ps1 -Backend sdl3`), but 3 of 14 scenes meet the rule on the RTX 4060; the gap is mostly NVIDIA GL's gamma-correct MSAA resolve (see the guide's Known differences). Raylib stays the default
+  - [ ] goldens compared with the raylib backend within a documented tolerance: compared (`compare-shots --tolerance`, `capture-goldens.ps1 -Backend sdl3`); after the parity pass 12 of 14 scenes meet the rule on the RTX 4060 (2D identical); Forest's spawn and overview exceed the 8×8-block limit in a few blocks of foliage, from rasterization ties in the flipped framebuffer (see the guide's Known differences). Raylib stays the default
   - [x] the editor runs on SDL3 (IME area, cursors, clipboard through `IPlatform`)
   - [x] CI builds both backends, and a validation-layer run where available (the `sdl3-lavapipe` job)
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))

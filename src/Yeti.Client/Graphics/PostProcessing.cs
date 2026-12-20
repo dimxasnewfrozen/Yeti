@@ -178,6 +178,9 @@ public struct ColorGrading
 /// <para>Yeti's renderer is forward with no depth pre-pass, so the occlusion multiplies the finished image (before bloom
 /// and tone mapping) rather than only the ambient light: direct sunlight in a crease darkens too. Keep
 /// <see cref="Intensity"/> moderate.</para>
+/// <para>The occlusion fades out under fog (<see cref="Lighting.Fog"/>; it darkens the surface, not the fog in front
+/// of it) and where the depth buffer can no longer resolve <see cref="Radius"/> (far away), so distant geometry
+/// doesn't come back through the fog as dark, striped shapes.</para>
 /// <para>Create it with <c>new Ssao()</c> for the defaults; it starts disabled.</para>
 /// </remarks>
 public struct Ssao
