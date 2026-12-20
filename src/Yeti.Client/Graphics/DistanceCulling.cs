@@ -11,14 +11,14 @@ internal static class DistanceCulling
     /// the nearest point of the sphere counts. No distances, a layer past the array's end, or a distance that isn't
     /// positive means no limit.
     /// </summary>
-    public static bool Visible(float[]? distances, uint layerBit, Vector3 camera, Vector3 center, float radius)
+    public static bool Visible(float[]? distances, uint layerBit, Vector3 camera, Vector3 center, float radius, float scale = 1f)
     {
         if (distances == null || layerBit == 0) return true;
         var layer = BitOperations.TrailingZeroCount(layerBit);
         if ((uint)layer >= (uint)distances.Length) return true;
         var max = distances[layer];
         if (!(max > 0)) return true;
-        var reach = max + MathF.Max(radius, 0f);
+        var reach = max * scale + MathF.Max(radius, 0f); // scale: the quality tier's CullDistanceScale (M21)
         return Vector3.DistanceSquared(camera, center) <= reach * reach;
     }
 }

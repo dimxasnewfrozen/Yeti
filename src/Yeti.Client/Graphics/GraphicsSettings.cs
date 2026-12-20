@@ -1,0 +1,463 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Extensions.Logging;
+using Yeti.Backend;
+using Yeti.Client;
+using Yeti.Persistence;
+
+namespace Yeti.Graphics;
+
+/// <summary>How the window fills the screen, as a player setting.</summary>
+public enum WindowDisplayMode
+{
+    /// <summary>A normal window.</summary>
+    Windowed,
+    /// <summary>A borderless window covering the monitor (<see cref="FullscreenMode.Borderless"/>).</summary>
+    Borderless,
+    /// <summary>Exclusive fullscreen (<see cref="FullscreenMode.Exclusive"/>).</summary>
+    Exclusive,
+}
+
+/// <summary>
+/// The player's graphics settings, saved with <see cref="Settings{T}"/> under <see cref="DefaultKey"/> by
+/// <see cref="GraphicsSettingsPlugin"/>. Every field is optional: null means "the game's default" (its
+/// <see cref="WindowConfig"/>, or <see cref="QualityTiers.DefaultTier"/>), so the saved file holds only what the player
+/// changed, and a game that changes a default reaches every player who never touched it.
+/// </summary>
+/// <remarks>
+/// Applied live: size, mode, monitor, vsync, frame cap and quality. Applied at the next launch:
+/// <see cref="MsaaSamples"/> and <see cref="Backend"/> (<see cref="RestartFields"/>;
+/// <see cref="GraphicsSettingsState.PendingRestart"/> says which changed). It describes the machine, not the player, so
+/// it isn't meant for cloud sync.
+/// </remarks>
+public sealed class GraphicsSettings
+{
+    /// <summary>The storage key <see cref="GraphicsSettingsPlugin"/> uses by default: <c>settings/graphics.json</c>.</summary>
+    public const string DefaultKey = "settings/graphics.json";
+
+    /// <summary>The fields that apply only at the next launch: <c>MsaaSamples</c> and <c>Backend</c>.</summary>
+    public static IReadOnlyList<string> RestartFields { get; } = [nameof(MsaaSamples), nameof(Backend)];
+
+    /// <summary>The windowed drawable width in physical pixels; null: the game's <see cref="WindowConfig.Width"/>.</summary>
+    public int? Width;
+
+    /// <summary>The windowed drawable height in physical pixels; null: the game's <see cref="WindowConfig.Height"/>.</summary>
+    public int? Height;
+
+    /// <summary>Windowed or fullscreen; null: the game's <see cref="WindowConfig.Fullscreen"/> and <see cref="WindowConfig.FullscreenMode"/>.</summary>
+    public WindowDisplayMode? Mode;
+
+    /// <summary>The monitor index (<see cref="Window.Monitors"/>); null: the game's <see cref="WindowConfig.Monitor"/>.</summary>
+    public int? Monitor;
+
+    /// <summary>Vsync; null: the game's <see cref="WindowConfig.VSync"/>.</summary>
+    public bool? VSync;
+
+    /// <summary>Frame cap (0 uncapped); null: the game's <see cref="WindowConfig.TargetFps"/>.</summary>
+    public int? TargetFps;
+
+    /// <summary>MSAA samples (0, 2, 4, 8); null: the game's <see cref="WindowConfig.MsaaSamples"/>. Applies at the next launch.</summary>
+    public int? MsaaSamples;
+
+    /// <summary>A <see cref="QualityTier"/> name; null: <see cref="QualityTiers.DefaultTier"/>.</summary>
+    public string? Quality;
+
+    /// <summary>A backend registered in <see cref="ClientBackends"/> (<c>"raylib"</c>, <c>"sdl3"</c>); null: the game's own. Applies at the next launch.</summary>
+    public string? Backend;
+
+    /// <summary>A copy.</summary>
+    public GraphicsSettings Clone() => (GraphicsSettings)MemberwiseClone();
+
+    /// <summary>Common 16:9 and 16:10 sizes that fit in <paramref name="maxWidth"/> × <paramref name="maxHeight"/>, smallest first, for a resolution list.</summary>
+    public static IReadOnlyList<(int Width, int Height)> CommonResolutions(int maxWidth, int maxHeight)
+    {
+        (int, int)[] all = [(1280, 720), (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1680, 1050), (1920, 1080), (1920, 1200),
+            (2560, 1440), (2560, 1600), (3200, 1800), (3840, 2160)];
+        var list = new List<(int, int)>();
+        foreach (var (w, h) in all)
+            if (w <= maxWidth && h <= maxHeight) list.Add((w, h));
+        if (list.Count == 0 && maxWidth > 0 && maxHeight > 0) list.Add((maxWidth, maxHeight));
+        return list;
+    }
+}
+
+/// <summary>
+/// One graphics quality tier: caps and scales the renderers read through <see cref="RenderQuality"/>, plus the game's
+/// own knobs (<see cref="Apply"/>). Game-owned data: the game replaces or edits <see cref="QualityTiers.Tiers"/>.
+/// Caps never raise a value above the game's own setting (a 4096 shadow cap leaves a 2048 shadow map alone); the scales
+/// multiply it.
+/// </summary>
+/// <param name="Name">The name settings store and menus show (or use as a localization key).</param>
+public sealed record QualityTier(string Name)
+{
+    /// <summary>The largest shadow map resolution (directional cascades and local lights). Default 8192 (no cap).</summary>
+    public int ShadowResolution { get; init; } = 8192;
+
+    /// <summary>The most directional shadow cascades. Default 4.</summary>
+    public int ShadowCascades { get; init; } = 4;
+
+    /// <summary>Multiplies <see cref="ShadowSettings.Distance"/>. Default 1.</summary>
+    public float ShadowDistance { get; init; } = 1;
+
+    /// <summary>Whether SSAO may run (a camera's <c>PostProcess.Ssao</c> must also enable it). Default true.</summary>
+    public bool Ssao { get; init; } = true;
+
+    /// <summary>Whether bloom may run (a camera's <c>PostProcess.Bloom</c> must also enable it). Default true.</summary>
+    public bool Bloom { get; init; } = true;
+
+    /// <summary>Multiplies <see cref="Lods.Bias"/>: below 1 drops detail sooner. Default 1.</summary>
+    public float LodBias { get; init; } = 1;
+
+    /// <summary>The share of scatter instances drawn (0..1), thinned evenly. Default 1.</summary>
+    public float ScatterDensity { get; init; } = 1;
+
+    /// <summary>Multiplies cameras' <c>LayerCullDistances</c> and scatter draw distances. Default 1.</summary>
+    public float CullDistanceScale { get; init; } = 1;
+
+    /// <summary>The most particles per emitter (with <see cref="Particles.MaxParticlesPerEmitter"/>, the smaller wins). Default 100 000.</summary>
+    public int ParticleLimit { get; init; } = 100_000;
+
+    /// <summary>The texture memory budget for streaming, in bytes (read by texture streaming when it lands). Default 1 GiB.</summary>
+    public long TextureBudgetBytes { get; init; } = 1L << 30;
+
+    /// <summary>The game's own knobs, run when the tier becomes current (after <see cref="RenderQuality"/> is written).</summary>
+    public Action<App>? Apply { get; init; }
+}
+
+/// <summary>
+/// The quality tiers a game offers and the current one. A resource added by <see cref="GraphicsSettingsPlugin"/> (or
+/// the game). <see cref="Set"/> writes the tier into <see cref="RenderQuality"/>, which the renderers read; scene
+/// component data is never rewritten.
+/// </summary>
+/// <remarks>
+/// The defaults (<see cref="Defaults"/>): <b>Low</b> (1024 shadows, 2 cascades, half shadow distance, no SSAO or bloom,
+/// LOD bias 0.6, half scatter, 0.6 cull distance, 2 000 particles, 256 MiB), <b>Medium</b> (2048, 3 cascades, 0.75
+/// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
+/// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
+/// </remarks>
+public sealed class QualityTiers
+{
+    private App? _app;
+    private RenderQuality? _quality;
+
+    /// <summary>Creates the tier list: <paramref name="tiers"/>, or <see cref="Defaults"/>.</summary>
+    public QualityTiers(IEnumerable<QualityTier>? tiers = null)
+    {
+        Tiers = [.. tiers ?? Defaults];
+        Current = Find(DefaultTier) ?? (Tiers.Count > 0 ? Tiers[0] : new QualityTier("Default"));
+    }
+
+    /// <summary>Low, Medium, High and Ultra, as documented on the class.</summary>
+    public static IReadOnlyList<QualityTier> Defaults { get; } =
+    [
+        new("Low")
+        {
+            ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Bloom = false, LodBias = 0.6f,
+            ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
+        },
+        new("Medium")
+        {
+            ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
+            ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
+        },
+        new("High") { ShadowResolution = 2048 },
+        new("Ultra") { ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30 },
+    ];
+
+    /// <summary>The tiers, in menu order. Edit it while building the app.</summary>
+    public List<QualityTier> Tiers { get; }
+
+    /// <summary>The tier used when the settings name none (or one that no longer exists). Default <c>"High"</c>.</summary>
+    public string DefaultTier { get; set; } = "High";
+
+    /// <summary>The current tier.</summary>
+    public QualityTier Current { get; private set; }
+
+    /// <summary>Raised after <see cref="Set"/> changes the tier.</summary>
+    public event Action<QualityTier>? Changed;
+
+    /// <summary>The tier named <paramref name="name"/> (case-insensitive), or null.</summary>
+    public QualityTier? Find(string? name)
+    {
+        if (name == null) return null;
+        foreach (var t in Tiers)
+            if (string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)) return t;
+        return null;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="name"/> (null: <see cref="DefaultTier"/>) current: writes it into <see cref="RenderQuality"/>
+    /// and runs its <see cref="QualityTier.Apply"/>. An unknown name falls back to the default tier. Returns whether the
+    /// named tier was found.
+    /// </summary>
+    public bool Set(string? name)
+    {
+        var tier = Find(name);
+        var found = tier != null;
+        tier ??= Find(DefaultTier) ?? (Tiers.Count > 0 ? Tiers[0] : null);
+        if (tier == null) return false;
+        var changed = !ReferenceEquals(tier, Current);
+        Current = tier;
+        _quality?.Apply(tier);
+        if (_app != null) tier.Apply?.Invoke(_app);
+        if (changed) Changed?.Invoke(tier);
+        return found;
+    }
+
+    /// <summary>Connects the tiers to the app's <see cref="RenderQuality"/>.</summary>
+    internal void Attach(App app, RenderQuality quality)
+    {
+        _app = app;
+        _quality = quality;
+    }
+}
+
+/// <summary>
+/// The caps and scales the renderers apply on top of the game's own settings: shadows, SSAO, bloom, LOD, scatter, cull
+/// distances and particles. A resource <see cref="ClientPlugin"/> adds; the defaults cap nothing. A
+/// <see cref="QualityTier"/> writes it (<see cref="QualityTiers.Set"/>), or a game sets it directly.
+/// </summary>
+public sealed class RenderQuality
+{
+    /// <summary>The largest shadow map resolution, directional and local. Default no cap.</summary>
+    public int MaxShadowResolution { get; set; } = int.MaxValue;
+
+    /// <summary>The most directional cascades. Default 4.</summary>
+    public int MaxShadowCascades { get; set; } = ShadowSettings.MaxCascades;
+
+    /// <summary>Multiplies the shadow distance. Default 1.</summary>
+    public float ShadowDistanceScale { get; set; } = 1;
+
+    /// <summary>Whether SSAO may run. Default true.</summary>
+    public bool Ssao { get; set; } = true;
+
+    /// <summary>Whether bloom may run. Default true.</summary>
+    public bool Bloom { get; set; } = true;
+
+    /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
+    public float LodBias { get; set; } = 1;
+
+    /// <summary>The share of scatter instances drawn, 0..1. Default 1.</summary>
+    public float ScatterDensity { get; set; } = 1;
+
+    /// <summary>Multiplies layer cull distances and scatter draw distances. Default 1.</summary>
+    public float CullDistanceScale { get; set; } = 1;
+
+    /// <summary>The most particles per emitter. Default no cap.</summary>
+    public int MaxParticlesPerEmitter { get; set; } = int.MaxValue;
+
+    /// <summary>The texture memory budget in bytes, for texture streaming. Default no limit.</summary>
+    public long TextureBudgetBytes { get; set; } = long.MaxValue;
+
+    /// <summary>Writes <paramref name="tier"/>'s caps and scales.</summary>
+    public void Apply(QualityTier tier)
+    {
+        ArgumentNullException.ThrowIfNull(tier);
+        MaxShadowResolution = tier.ShadowResolution;
+        MaxShadowCascades = tier.ShadowCascades;
+        ShadowDistanceScale = tier.ShadowDistance;
+        Ssao = tier.Ssao;
+        Bloom = tier.Bloom;
+        LodBias = tier.LodBias;
+        ScatterDensity = tier.ScatterDensity;
+        CullDistanceScale = tier.CullDistanceScale;
+        MaxParticlesPerEmitter = tier.ParticleLimit;
+        TextureBudgetBytes = tier.TextureBudgetBytes;
+    }
+
+    /// <summary>Back to no caps.</summary>
+    public void Reset()
+    {
+        MaxShadowResolution = int.MaxValue;
+        MaxShadowCascades = ShadowSettings.MaxCascades;
+        ShadowDistanceScale = 1;
+        Ssao = Bloom = true;
+        LodBias = ScatterDensity = CullDistanceScale = 1;
+        MaxParticlesPerEmitter = int.MaxValue;
+        TextureBudgetBytes = long.MaxValue;
+    }
+
+    /// <summary>The shadow settings with the caps applied.</summary>
+    internal ShadowSettings Cap(ShadowSettings s)
+    {
+        var maxRes = Math.Max(256, MaxShadowResolution);
+        if (s.Resolution > maxRes) s.Resolution = maxRes;
+        if (s.LocalResolution > maxRes) s.LocalResolution = maxRes;
+        if (s.Cascades > Math.Max(1, MaxShadowCascades)) s.Cascades = Math.Max(1, MaxShadowCascades);
+        if (ShadowDistanceScale > 0 && float.IsFinite(ShadowDistanceScale)) s.Distance *= ShadowDistanceScale;
+        return s;
+    }
+
+    /// <summary>A usable cull scale (positive and finite, else 1).</summary>
+    internal float CullScale => CullDistanceScale > 0 && float.IsFinite(CullDistanceScale) ? CullDistanceScale : 1f;
+
+    /// <summary>A usable LOD bias multiplier.</summary>
+    internal float LodScale => LodBias > 0 && float.IsFinite(LodBias) ? LodBias : 1f;
+
+    /// <summary>Whether scatter instance <paramref name="index"/> is kept at <see cref="ScatterDensity"/>: an even, stable thinning.</summary>
+    internal static bool KeepInstance(int index, float density)
+    {
+        if (!(density < 1f)) return true;
+        if (!(density > 0f)) return false;
+        var h = (uint)index * 2654435761u; // Knuth's multiplicative hash: neighbours spread over the range
+        return (h >> 8) * (1f / (1 << 24)) < density;
+    }
+}
+
+/// <summary>
+/// The backends a game ships, by name, so a graphics setting can pick one at the next launch. <c>"raylib"</c> is
+/// registered by default; register others with their factory, for example
+/// <c>backends.Register("sdl3", Sdl3Backend.Create)</c>. A resource added by <see cref="GraphicsSettingsPlugin"/>.
+/// </summary>
+public sealed class ClientBackends
+{
+    /// <summary>The default backend's name: <c>"raylib"</c>.</summary>
+    public const string Raylib = "raylib";
+
+    private readonly List<(string Name, Func<ClientBackend> Create)> _backends = [(Raylib, RaylibFactory)];
+
+    /// <summary>Registers (or replaces) a backend under <paramref name="name"/> (case-insensitive).</summary>
+    public ClientBackends Register(string name, Func<ClientBackend> create)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(create);
+        var i = IndexOf(name);
+        if (i >= 0) _backends[i] = (name, create);
+        else _backends.Add((name, create));
+        return this;
+    }
+
+    /// <summary>Registers a backend in an object initializer: <c>Backends = { ["sdl3"] = Sdl3Backend.Create }</c>.</summary>
+    public Func<ClientBackend> this[string name]
+    {
+        get => IndexOf(name) is var i and >= 0 ? _backends[i].Create : throw new KeyNotFoundException($"No backend named '{name}'.");
+        set => Register(name, value);
+    }
+
+    /// <summary>The registered names, in order.</summary>
+    public IReadOnlyList<string> Names => _backends.Select(static b => b.Name).ToArray();
+
+    /// <summary>Whether <paramref name="name"/> is registered.</summary>
+    public bool Contains(string? name) => name != null && IndexOf(name) >= 0;
+
+    /// <summary>Creates the backend named <paramref name="name"/>, or null when none is registered.</summary>
+    public ClientBackend? Create(string? name) => name != null && IndexOf(name) is var i and >= 0 ? _backends[i].Create() : null;
+
+    private int IndexOf(string name)
+    {
+        for (var i = 0; i < _backends.Count; i++)
+            if (string.Equals(_backends[i].Name, name, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static ClientBackend RaylibFactory() => Yeti.Backend.Raylib.RaylibBackend.Create();
+}
+
+/// <summary>
+/// What <see cref="GraphicsSettingsPlugin"/> launched with and what is waiting for a restart. A resource.
+/// </summary>
+public sealed class GraphicsSettingsState
+{
+    internal GraphicsSettingsState(Settings<GraphicsSettings> settings, int launchedMsaa, string launchedBackend, string? fallbackFrom)
+    {
+        Settings = settings;
+        LaunchedMsaaSamples = launchedMsaa;
+        LaunchedBackend = launchedBackend;
+        BackendFallback = fallbackFrom;
+    }
+
+    /// <summary>The saved settings.</summary>
+    public Settings<GraphicsSettings> Settings { get; }
+
+    /// <summary>The MSAA samples the window opened with.</summary>
+    public int LaunchedMsaaSamples { get; private set; }
+
+    /// <summary>The backend the app runs on (its <see cref="ClientBackend.Name"/>).</summary>
+    public string LaunchedBackend { get; private set; }
+
+    /// <summary>
+    /// The backend the settings asked for that failed to start at the last launch (it never presented a frame), so this
+    /// launch fell back to the game's default and cleared the setting; null when nothing failed. A menu can tell the player.
+    /// </summary>
+    public string? BackendFallback { get; }
+
+    /// <summary>The window config the app was built with, once <see cref="ClientPlugin"/> has run.</summary>
+    internal WindowConfig? Config { get; set; }
+
+    /// <summary>
+    /// The fields of <paramref name="settings"/> (default: the saved <see cref="Settings"/> value) that differ from what
+    /// the app launched with and apply only after a restart (a subset of <see cref="GraphicsSettings.RestartFields"/>).
+    /// </summary>
+    public IReadOnlyList<string> PendingRestart(GraphicsSettings? settings = null)
+    {
+        settings ??= Settings.Value;
+        List<string> pending = [];
+        var msaa = settings.MsaaSamples ?? Config?.MsaaSamples ?? LaunchedMsaaSamples;
+        if (msaa != LaunchedMsaaSamples) pending.Add(nameof(GraphicsSettings.MsaaSamples));
+        var backend = settings.Backend ?? DefaultBackendName;
+        if (!string.Equals(backend, LaunchedBackend, StringComparison.OrdinalIgnoreCase)) pending.Add(nameof(GraphicsSettings.Backend));
+        return pending;
+    }
+
+    /// <summary>The backend the game uses when the settings name none.</summary>
+    internal string DefaultBackendName { get; set; } = ClientBackends.Raylib;
+
+    /// <summary>The backend the settings ask for, checked against <see cref="Backends"/>; null: the game's own.</summary>
+    internal string? RequestedBackend { get; init; }
+
+    internal ClientBackends? Backends { get; init; }
+
+    internal ISaveStorage? Storage { get; init; }
+
+    internal ILogger? Log { get; init; }
+
+    /// <summary>Whether the window config was built with <see cref="WindowConfig.With"/> of the saved settings.</summary>
+    internal bool ConfigHasSettings { get; private set; }
+
+    private bool _marker;
+
+    /// <summary>
+    /// Called by <see cref="ClientPlugin"/> before it opens anything: the config with the saved settings and, when they
+    /// pick a backend other than the game's, that backend (writing the crash-loop guard's marker first).
+    /// </summary>
+    internal WindowConfig Prepare(WindowConfig config)
+    {
+        var result = config.With(Settings.Value);
+        ConfigHasSettings = true;
+        var gameDefault = config.Backend?.Name ?? ClientBackends.Raylib;
+        if (RequestedBackend is { } name && !string.Equals(name, gameDefault, StringComparison.OrdinalIgnoreCase)
+            && Backends?.Create(name) is { } backend)
+        {
+            try
+            {
+                Storage?.Write(GraphicsSettingsPlugin.PendingMarkerKey, System.Text.Encoding.UTF8.GetBytes(name));
+                _marker = true;
+            }
+            catch (IOException e)
+            {
+                Log?.LogWarning("The backend marker couldn't be written ({Reason}); the crash-loop guard is off for this launch", e.Message);
+            }
+            result = result with { Backend = backend };
+        }
+        DefaultBackendName = gameDefault;
+        return result;
+    }
+
+    /// <summary>Records what the window opens with.</summary>
+    internal void Launched(WindowConfig config, string backendName)
+    {
+        Config = config;
+        LaunchedMsaaSamples = config.MsaaSamples;
+        LaunchedBackend = backendName;
+        if (!ConfigHasSettings) DefaultBackendName = backendName; // built without the settings: its backend is the game's own
+    }
+
+    /// <summary>Removes the crash-loop guard's marker, if this launch wrote one.</summary>
+    internal void ClearMarker()
+    {
+        if (!_marker) return;
+        _marker = false;
+        try { Storage?.Delete(GraphicsSettingsPlugin.PendingMarkerKey); }
+        catch (IOException e) { Log?.LogWarning("The backend marker couldn't be removed ({Reason})", e.Message); }
+    }
+}
