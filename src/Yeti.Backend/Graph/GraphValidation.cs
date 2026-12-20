@@ -129,6 +129,24 @@ internal sealed class CheckedEncoder(RenderGraph graph) : ICommandEncoder
     public void PushUniforms(UniformBlock block) => _inner.PushUniforms(block);
 
     /// <inheritdoc />
+    public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => _inner.PushConstants(data, offset);
+
+    /// <inheritdoc />
+    public void SetFrameConstants(in FrameConstants constants) => _inner.SetFrameConstants(constants);
+
+    /// <inheritdoc />
+    /// <remarks>Each heap resource of this graph must be declared by the pass, as a bound one must.</remarks>
+    public void UseHeap(ReadOnlySpan<HeapUse> uses)
+    {
+        foreach (var u in uses)
+        {
+            if (u.IsTexture) graph.CheckDeclared(u.Texture, "UseHeap");
+            else graph.CheckDeclared(u.Buffer, "UseHeap");
+        }
+        _inner.UseHeap(uses);
+    }
+
+    /// <inheritdoc />
     public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) =>
         _inner.Draw(vertexCount, instanceCount, firstVertex, firstInstance);
 

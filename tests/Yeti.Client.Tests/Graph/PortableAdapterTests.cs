@@ -268,7 +268,8 @@ public class PortableAdapterTests
         var gl = GpuCaps2.Portable(new GpuCaps(4096, 4, TimestampQueries: true, SamplerObjects: true, FramesInFlight: 1, DebugGroups: true));
         Assert.Equal(GpuTier.Portable, gl.Tier);
         Assert.Equal(GpuFeatures2.Timestamps, gl.Features);
-        Assert.Equal((4096, 4, 0), (gl.MaxTextureSize, gl.MaxMsaa, gl.MaxPushConstantBytes));
+        // M23 A5: the portable tier has contract v2's 128 B of push constants too (members of the v1 block) and 8 heap units per draw.
+        Assert.Equal((4096, 4, PushConstants.Bytes, ShaderInterface2.PortableTextures), (gl.MaxTextureSize, gl.MaxMsaa, gl.MaxPushConstantBytes, gl.HeapTextures));
 
         var sdl3 = GpuCaps2.Portable(Sdl3Caps);
         Assert.Equal(GpuFeatures2.Compute | GpuFeatures2.StorageBuffers | GpuFeatures2.IndirectDraws | GpuFeatures2.Textures3D, sdl3.Features);

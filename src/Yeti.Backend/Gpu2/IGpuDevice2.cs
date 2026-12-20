@@ -9,7 +9,8 @@ namespace Yeti.Backend;
 /// </summary>
 /// <remarks>
 /// <para>Resources are shared with v1: a <see cref="GpuTexture"/> or <see cref="GpuBuffer"/> is the same object on both
-/// contracts (design D6 step 2), created through <see cref="V1"/> until the bindless heap (A5) gives them heap indices.</para>
+/// contracts (design D6 step 2), created through <see cref="V1"/>; v2 shaders reach them through their heap indices
+/// (<see cref="HeapIndexOf(GpuTexture)"/>, step A5).</para>
 /// <para>Frames are v1's in A4: <see cref="IGpuDevice.BeginFrame"/>, then any number of graphs, v1 work between them,
 /// then <see cref="IGpuDevice.EndFrame"/>. A6 moves the frame onto the graph.</para>
 /// <para>Main thread only, like v1.</para>
@@ -24,6 +25,52 @@ internal interface IGpuDevice2
 
     /// <summary>Its v2 conventions.</summary>
     GpuConventions2 Conventions2 { get; }
+
+    /// <summary>
+    /// The heap index of <paramref name="texture"/> (step A5; D-077 A4: a device lookup, not part of the handle): what a v2
+    /// shader passes to <c>yetiSample</c>. The full tier gives every sampled or storage texture a slot in the global heap
+    /// when it is created; the portable tier names the texture's handle slot, resolved to a unit per draw. A texture with
+    /// neither usage, or a destroyed one, gives slot 0 (the heap's white placeholder) on the full tier and
+    /// <see cref="HeapIndex.None"/> on the portable tier.
+    /// </summary>
+    HeapIndex HeapIndexOf(GpuTexture texture);
+
+    /// <summary>The heap index of a storage buffer (<c>yetiLoad</c>, <c>yetiStore</c>); <see cref="HeapIndex.None"/> for a buffer without the Storage usage.</summary>
+    HeapIndex HeapIndexOf(GpuBuffer buffer);
+
+    /// <summary>
+    /// The heap index of a sampler (<c>yetiSample</c>'s second argument). A texture's own sampling
+    /// (<see cref="IGpuDevice.SetTextureSampler"/>) isn't in the heap: v2 shaders name a sampler from
+    /// <see cref="IGpuDevice.GetSampler"/>. A default handle gives slot 0 (nearest, clamped) on the full tier.
+    /// </summary>
+    HeapIndex HeapIndexOf(GpuSampler sampler);
+
+    /// <summary>
+    /// The GPU address of a storage buffer (buffer device addresses, <see cref="GpuFeatures2.DeviceAddress"/>, full tier),
+    /// for <c>buffer_reference</c> blocks through <c>yetiPushAddress</c>; 0 where the tier has none.
+    /// </summary>
+    ulong DeviceAddressOf(GpuBuffer buffer);
+
+    /// <summary>
+    /// Compiles a v2 program (step A5; <see cref="ShaderInterface2"/>): the full tier through the native toolchain (GLSL 460,
+    /// SPIR-V 1.6, the one pipeline layout), the portable tier through the v1 device's (push and frame constants as block
+    /// members, heap reads through units). On failure the result has no shader and carries the log. Destroyed with
+    /// <see cref="IGpuDevice.Destroy(GpuShader)"/>.
+    /// </summary>
+    ShaderResult CreateShader2(in ShaderDesc2 desc);
+
+    /// <summary>Compiles a v2 compute shader (<see cref="CreateShader2"/>); needs <see cref="GpuFeatures2.Compute"/>.</summary>
+    ShaderResult CreateComputeShader2(in ComputeShaderDesc2 desc);
+
+    /// <summary>
+    /// The pipeline for a v2 program (<paramref name="desc"/>'s shader from <see cref="CreateShader2"/>), cached by value. It
+    /// draws in v2 graph passes only; its depth test is written in the device's conventions
+    /// (<see cref="GpuConventions2.DepthCompare"/>).
+    /// </summary>
+    GpuPipeline GetPipeline2(in PipelineDesc desc);
+
+    /// <summary>The compute pipeline for a v2 compute shader, cached by value.</summary>
+    GpuComputePipeline GetComputePipeline2(in ComputePipelineDesc desc);
 
     /// <summary>
     /// Records <paramref name="barriers"/> (full tier only; each has its <see cref="GraphBarrier.Texture"/> or
@@ -74,11 +121,14 @@ internal interface IGpuDevice2
 /// pass's target pixels (<see cref="GpuConventions2"/>).
 /// </summary>
 /// <remarks>
-/// <b>Binding is transitional until step A5.</b> v2's binding model (the bindless heap, push constants, the frame ring
-/// and per-draw storage) arrives with A5's shader interface v2. Until then passes draw with v1 pipelines and bind like v1
+/// <para><b>v2 programs (step A5)</b> bind through the one pipeline layout: the heap (<see cref="UseHeap"/> names what a
+/// draw reads; the shader gets the indices through <see cref="PushConstants"/>), the frame constants
+/// (<see cref="SetFrameConstants"/>) and 128 B of push constants. Push constants and frame constants last until the pass
+/// ends; each pass starts with zeros.</para>
+/// <para><b>v1 bindings stay until A6</b> (D-077 A4): passes may still draw v1 pipelines and bind like v1
 /// (<see cref="BindTextures"/>, <see cref="BindStorage"/>, <see cref="PushUniforms"/>), and the graph checks every bound
 /// resource is declared. On the full tier v1 programs come out upright in v2's Y-down targets (the SDL3 toolchain's
-/// SPIR-V negates clip Y, and v2 viewports aren't flipped); their depth stays standard until v2 programs bring reverse-Z.
+/// SPIR-V negates clip Y, and v2 viewports aren't flipped); their depth stays standard, while v2 programs use reverse-Z.</para>
 /// </remarks>
 internal interface ICommandEncoder
 {
@@ -119,8 +169,26 @@ internal interface ICommandEncoder
     /// <summary>Binds read-only storage to v1 slots (transitional until A5); each must be a declared read of the pass.</summary>
     void BindStorage(ReadOnlySpan<StorageBinding> storage);
 
-    /// <summary>Pushes a v1 uniform block (transitional until A5's push constants and frame ring).</summary>
+    /// <summary>Pushes a v1 uniform block (v1 pipelines; transitional until A6).</summary>
     void PushUniforms(UniformBlock block);
+
+    /// <summary>
+    /// Writes <paramref name="data"/> into the push constants at byte <paramref name="offset"/> (a multiple of 4; at most
+    /// <see cref="Backend.PushConstants.Bytes"/> in all), for the next v2 draws and dispatches of the pass.
+    /// </summary>
+    void PushConstants(ReadOnlySpan<byte> data, int offset = 0);
+
+    /// <summary>Sets the frame and view constants (<c>YetiFrameBlock</c>) for the next v2 draws and dispatches of the pass (full tier: a slice of the frame ring).</summary>
+    void SetFrameConstants(in FrameConstants constants);
+
+    /// <summary>
+    /// Names the heap resources the next v2 draw or dispatch reads or writes, each by its handle (the shader gets the
+    /// indices from <see cref="IGpuDevice2.HeapIndexOf(GpuTexture)"/> through push constants). The full tier's heap is
+    /// always bound, so this only checks them (the graph: each must be a declared resource of the pass when it is the
+    /// graph's); the portable tier binds the textures to <see cref="ShaderInterface2.PortableTextures"/> units and the
+    /// buffers to storage slots (a compute pass's heap buffers must be its declared writes). Replaces the previous call's.
+    /// </summary>
+    void UseHeap(ReadOnlySpan<HeapUse> uses);
 
     /// <summary>Draws non-indexed primitives.</summary>
     void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0);
@@ -155,6 +223,30 @@ internal interface ICommandEncoder
     /// <paramref name="flipY"/> (copy passes; needs <see cref="GpuFeatures2.Blit"/>, the full tier).
     /// </summary>
     void BlitTexture(GpuTexture source, in RectI sourceRect, GpuTexture destination, in RectI destinationRect, Filter filter, bool flipY);
+}
+
+/// <summary>
+/// A heap resource one v2 draw or dispatch uses (<see cref="ICommandEncoder.UseHeap"/>): a texture with the sampler a
+/// shader samples it with (default: its own sampling, <see cref="IGpuDevice.TextureSampler"/>), or a storage buffer
+/// read or written.
+/// </summary>
+/// <param name="Texture">A sampled texture.</param>
+/// <param name="Sampler">Its sampler on the portable tier's unit (default: the texture's own).</param>
+/// <param name="Buffer">A storage buffer.</param>
+/// <param name="Write">The buffer is written (compute).</param>
+internal readonly record struct HeapUse(GpuTexture Texture = default, GpuSampler Sampler = default, GpuBuffer Buffer = default, bool Write = false)
+{
+    /// <summary>A texture sampled (with <paramref name="sampler"/>, or its own sampling).</summary>
+    public static HeapUse Sampled(GpuTexture texture, GpuSampler sampler = default) => new(texture, sampler);
+
+    /// <summary>A storage buffer read.</summary>
+    public static HeapUse Read(GpuBuffer buffer) => new(Buffer: buffer);
+
+    /// <summary>A storage buffer written (and read) by a compute pass.</summary>
+    public static HeapUse ReadWrite(GpuBuffer buffer) => new(Buffer: buffer, Write: true);
+
+    /// <summary>Whether it names a texture.</summary>
+    public bool IsTexture => !Texture.IsNull;
 }
 
 /// <summary>A colour attachment of a graph render pass, resolved to physical textures.</summary>

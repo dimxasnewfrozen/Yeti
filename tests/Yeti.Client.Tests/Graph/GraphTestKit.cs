@@ -116,6 +116,22 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public void PopLabel() => Log.Add("end label");
 
+    public HeapIndex HeapIndexOf(GpuTexture texture) => new((uint)GpuHandle.Index(texture.Value));
+
+    public HeapIndex HeapIndexOf(GpuBuffer buffer) => new((uint)GpuHandle.Index(buffer.Value));
+
+    public HeapIndex HeapIndexOf(GpuSampler sampler) => new(sampler.Value);
+
+    public ulong DeviceAddressOf(GpuBuffer buffer) => 0;
+
+    public ShaderResult CreateShader2(in ShaderDesc2 desc) => throw new NotSupportedException();
+
+    public ShaderResult CreateComputeShader2(in ComputeShaderDesc2 desc) => throw new NotSupportedException();
+
+    public GpuPipeline GetPipeline2(in PipelineDesc desc) => throw new NotSupportedException();
+
+    public GpuComputePipeline GetComputePipeline2(in ComputePipelineDesc desc) => throw new NotSupportedException();
+
     private sealed class Encoder(RecordingDevice2 owner) : ICommandEncoder
     {
         public GpuTier Tier => GpuTier.Full;
@@ -129,6 +145,9 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void BindTextures(ReadOnlySpan<TextureBinding> textures) => owner.Log.Add($"textures {textures.Length}");
         public void BindStorage(ReadOnlySpan<StorageBinding> storage) => owner.Log.Add($"storage {storage.Length}");
         public void PushUniforms(UniformBlock block) => owner.Log.Add("uniforms");
+        public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => owner.Log.Add($"push {offset} {data.Length}");
+        public void SetFrameConstants(in FrameConstants constants) => owner.Log.Add("frame constants");
+        public void UseHeap(ReadOnlySpan<HeapUse> uses) => owner.Log.Add($"heap {uses.Length}");
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) => owner.Log.Add("draw");
         public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0) => owner.Log.Add("draw indexed");
         public void DrawIndirect(BufferSlice args, int drawCount = 1) => owner.Log.Add("draw indirect");

@@ -47,7 +47,7 @@ internal enum GpuFeatures2
     /// <summary>A texture may be sampled while it is the read-only depth attachment of the same pass (full tier; SDL_gpu forbids it).</summary>
     DepthReadOnlySampling = 1 << 6,
 
-    /// <summary>The global bindless heap (descriptor indexing, design D4; filled from step A5). Baseline on the full tier.</summary>
+    /// <summary>The global bindless heap (descriptor indexing, design D4, step A5): one draw may index any heap texture. Baseline on the full tier.</summary>
     Bindless = 1 << 7,
 
     /// <summary>Buffer device addresses (baseline on the full tier).</summary>
@@ -81,9 +81,17 @@ internal enum GpuFeatures2
 /// native device's is <see cref="DeviceOptions.TimestampsPerFrame"/>.
 /// </param>
 /// <param name="FramesInFlight">How many frames the GPU may lag behind the CPU.</param>
-/// <param name="MaxPushConstantBytes">The push constants every pipeline layout has (<see cref="PushConstants.Bytes"/> on the full tier; 0 on the portable one, where they become members of the v1 uniform block from A5).</param>
+/// <param name="MaxPushConstantBytes">
+/// The push constants v2 programs have: <see cref="PushConstants.Bytes"/> on both tiers (the portable tier writes them
+/// into the v1 uniform block, step A5).
+/// </param>
+/// <param name="HeapTextures">
+/// How many heap textures a v2 program can reach: the whole heap on the full tier (one draw may index any of them), the
+/// units one draw binds on the portable tier (<see cref="ShaderInterface2.PortableTextures"/>).
+/// </param>
 internal readonly record struct GpuCaps2(
-    GpuTier Tier, GpuFeatures2 Features, int MaxTextureSize, int MaxMsaa, int TimestampsPerFrame, int FramesInFlight, int MaxPushConstantBytes)
+    GpuTier Tier, GpuFeatures2 Features, int MaxTextureSize, int MaxMsaa, int TimestampsPerFrame, int FramesInFlight, int MaxPushConstantBytes,
+    int HeapTextures = 0)
 {
     /// <summary>Whether every flag in <paramref name="features"/> is set.</summary>
     public bool Has(GpuFeatures2 features) => (Features & features) == features;
@@ -104,13 +112,13 @@ internal readonly record struct GpuCaps2(
         if (caps.Textures3D) features |= GpuFeatures2.Textures3D;
         if (caps.TimestampQueries) features |= GpuFeatures2.Timestamps;
         return new GpuCaps2(GpuTier.Portable, features, caps.MaxTextureSize, caps.MaxMsaa,
-            caps.TimestampQueries ? DeviceOptions.DefaultTimestampsPerFrame : 0, Math.Max(1, caps.FramesInFlight), 0);
+            caps.TimestampQueries ? DeviceOptions.DefaultTimestampsPerFrame : 0, Math.Max(1, caps.FramesInFlight), PushConstants.Bytes, ShaderInterface2.PortableTextures);
     }
 }
 
 /// <summary>
 /// The push constants of contract v2's one pipeline layout (design D4, Binding model): the guaranteed minimum,
-/// carrying the per-draw words (a draw index or address, a material index, pass parameters). Filled from step A5.
+/// carrying the per-draw words (a draw index or address, a material index, pass parameters): <see cref="ICommandEncoder.PushConstants"/>.
 /// </summary>
 internal static class PushConstants
 {
@@ -120,8 +128,8 @@ internal static class PushConstants
 
 /// <summary>
 /// A texture's or buffer's 32-bit index in the global bindless heap (design D4, Binding model): materials and per-draw
-/// records hold these instead of texture units. The heap and its free list come with step A5; until then no resource has
-/// one (<see cref="None"/>).
+/// records hold these instead of texture units. The device gives them out (<see cref="IGpuDevice2.HeapIndexOf(GpuTexture)"/>,
+/// step A5); slot 0 of each heap array is a placeholder (white, a nearest sampler, a zeroed buffer).
 /// </summary>
 /// <param name="Value">The heap slot.</param>
 internal readonly record struct HeapIndex(uint Value)

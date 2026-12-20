@@ -463,9 +463,15 @@ internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDep
 /// profiler two per timed section); more are dropped with one warning. 0 (the default) is
 /// <see cref="DefaultTimestampsPerFrame"/>. Other devices ignore it.
 /// </param>
+/// <param name="HeapTextures">
+/// The native Vulkan device (M23 A5): texture slots in the bindless heap (sampled and storage images share them); 0 is
+/// the default (16,384), clamped to the GPU's limits. Other devices ignore it.
+/// </param>
+/// <param name="HeapBuffers">The native device: storage buffer slots in the heap; 0 is the default (4,096).</param>
+/// <param name="HeapSamplers">The native device: sampler slots in the heap; 0 is the default (256).</param>
 internal readonly record struct DeviceOptions(
     bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20,
-    int TimestampsPerFrame = 0)
+    int TimestampsPerFrame = 0, int HeapTextures = 0, int HeapBuffers = 0, int HeapSamplers = 0)
 {
     /// <summary>The timestamp queries a frame may record when <see cref="TimestampsPerFrame"/> is 0: 256 (128 timed passes).</summary>
     public const int DefaultTimestampsPerFrame = 256;
