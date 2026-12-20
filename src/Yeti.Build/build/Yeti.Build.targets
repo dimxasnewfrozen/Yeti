@@ -518,9 +518,11 @@
     <Message Importance="high" Condition="'$(_YetiMacOnMac)' != 'true' and '$(YetiMacSign)' == 'true'"
              Text="$(MSBuildProjectName): $(YetiMacBundleName).app is laid out but not signed: codesign runs only on a Mac, and Apple silicon won't start unsigned code. On a Mac: codesign --force --deep --sign - &quot;$(YetiMacBundleName).app&quot; (or publish there)." />
     <!-- Inside out: every file in Contents/MacOS (the apphost, assemblies, dylibs; Valve's steam_api re-signed with the
-         game's identity), then the bundle, which seals Info.plist and Resources. The apphost gets its executable bit back. -->
+         game's identity), then the bundle, which seals Info.plist and Resources. The apphost gets its executable bit back.
+         Existing signatures (the .NET runtime's dylibs come signed) are removed first: replacing one in place can fail
+         with "timestamps differ by N seconds" (seen on CI). Removing fails harmlessly on unsigned files. -->
     <Exec Condition="'$(_YetiMacOnMac)' == 'true' and '$(YetiMacSign)' == 'true'"
-          Command="chmod +x &quot;$(_YetiMacBundlePath)/Contents/MacOS/$(AssemblyName)&quot; &amp;&amp; find &quot;$(_YetiMacBundlePath)/Contents/MacOS&quot; -type f ! -name &quot;$(AssemblyName)&quot; -exec codesign $(_YetiMacSignArgs) {} + &amp;&amp; codesign $(_YetiMacSignArgs) &quot;$(_YetiMacBundlePath)/Contents/MacOS/$(AssemblyName)&quot; &amp;&amp; codesign $(_YetiMacSignArgs) &quot;$(_YetiMacBundlePath)&quot; &amp;&amp; codesign --verify --deep --strict --verbose=2 &quot;$(_YetiMacBundlePath)&quot;" />
+          Command="chmod +x &quot;$(_YetiMacBundlePath)/Contents/MacOS/$(AssemblyName)&quot; &amp;&amp; { find &quot;$(_YetiMacBundlePath)/Contents/MacOS&quot; -type f -exec codesign --remove-signature {} + 2&gt;/dev/null || true; } &amp;&amp; find &quot;$(_YetiMacBundlePath)/Contents/MacOS&quot; -type f ! -name &quot;$(AssemblyName)&quot; -exec codesign $(_YetiMacSignArgs) {} + &amp;&amp; codesign $(_YetiMacSignArgs) &quot;$(_YetiMacBundlePath)/Contents/MacOS/$(AssemblyName)&quot; &amp;&amp; codesign $(_YetiMacSignArgs) &quot;$(_YetiMacBundlePath)&quot; &amp;&amp; codesign --verify --deep --strict --verbose=2 &quot;$(_YetiMacBundlePath)&quot;" />
     <Exec Condition="'$(_YetiMacOnMac)' == 'true' and '$(YetiMacSign)' == 'true' and '$(YetiMacNotaryProfile)' != ''"
           Command="ditto -c -k --keepParent &quot;$(_YetiMacBundlePath)&quot; &quot;$(_YetiMacZip)&quot; &amp;&amp; xcrun notarytool submit &quot;$(_YetiMacZip)&quot; --keychain-profile &quot;$(YetiMacNotaryProfile)&quot; --wait &amp;&amp; xcrun stapler staple &quot;$(_YetiMacBundlePath)&quot; &amp;&amp; rm -f &quot;$(_YetiMacZip)&quot;" />
   </Target>
