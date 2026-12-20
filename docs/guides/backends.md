@@ -115,8 +115,10 @@ Hot reload works as on raylib: save the file and it recompiles.
 `Yeti.Backend.Sdl3` brings SDL3, glslang and SPIRV-Cross as native libraries. Its packages ship natives for many
 platforms (Android, macOS, ARM), which an ordinary `dotnet build` or `dotnet run` would copy into `bin/` for every one
 of them: about 200 MB. So the package carries a build target (`buildTransitive`) that keeps only the **win-x64** and
-**linux-x64** natives, the platforms the backend supports, and the one `libSDL3.so` SDL3 loads. Two properties
-override it in your project:
+**linux-x64** natives, the platforms the backend supports, and the one `libSDL3.so` SDL3 loads. It prunes only the SDL3
+backend's own packages (SDL3, glslang, SPIRV-Cross): raylib's natives belong to the raylib backend, which the same game
+may run on, so they stay for every platform raylib supports (macOS and win-x86 included). Two properties override it
+in your project:
 
 | Property | Default | What |
 |---|---|---|

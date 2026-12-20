@@ -184,13 +184,20 @@ jobs:
           mkdir -p artifacts/sdl3
       - name: Build (Debug, so validation is on)
         run: dotnet build samples/Sandbox3D.Client -c Debug
-      - name: Linux natives pruned (one libSDL3.so; no other RIDs)
+      - name: Linux natives pruned (one libSDL3.so; the SDL3 backend's natives only for win-x64 and linux-x64)
+        shell: bash
         run: |
           bin=samples/Sandbox3D.Client/bin/Debug/net10.0/runtimes
           test -f "$bin/linux-x64/native/libSDL3.so"
-          if ls "$bin"/linux-x64/native/libSDL3.so.* "$bin"/linux-arm64/native/libSDL3.so "$bin"/android-* 2>/dev/null; then
+          # Each stray file is listed on its own, so a partial regression fails too.
+          stray=$(find "$bin" \( -path "$bin/linux-x64" -o -path "$bin/win-x64" \) -prune -o -type f                     \( -iname '*sdl3*' -o -iname '*glslang*' -o -iname '*spirv-cross*' \) -print)
+          stray+=$(find "$bin/linux-x64/native" -name 'libSDL3.so.*' -print)
+          if [ -n "$stray" ]; then
+            echo "$stray"
             echo "::error::Natives the SDL3 backend's buildTransitive target should have pruned (above)."; exit 1
           fi
+          # raylib's natives belong to the raylib backend and are never pruned (macOS and win-x86 included).
+          test -n "$(find "$bin" -path '*osx*' -name 'libraylib*' -print -quit)"
           ldd "$bin/linux-x64/native/libSDL3.so"
       - name: Shader seed on Linux (sdl3-shader-seed --verify)
         run: dotnet run --project tools/sdl3-shader-seed -c Release -- --verify
