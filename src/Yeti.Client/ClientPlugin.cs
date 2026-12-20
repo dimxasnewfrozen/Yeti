@@ -47,6 +47,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         graphicsSettings?.Launched(config, backend.Name);
         var quality = app.Resources.GetOrInsert(() => new RenderQuality()); // M21: quality caps the renderers read
         var platform = app.Resources.Insert(backend.CreatePlatform());
+        // M21 SR4: key names in the player's keyboard layout, where the backend knows it (SDL3), unless the game set its own.
+        if (app.Resources.TryGet<Yeti.Input.InputNames>(out var inputNames)) inputNames.KeyNames ??= platform.KeyName;
         if (backend.CreateImporters() is { } importers) GpuInterop.Importers = importers; // images, fonts, models: the backend's decoders
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",

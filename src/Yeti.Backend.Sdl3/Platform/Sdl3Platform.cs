@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SDL3;
 using Yeti.Backend.Raylib;
+using Yeti.Input;
 
 namespace Yeti.Backend.Sdl3;
 
@@ -28,6 +29,7 @@ internal sealed class Sdl3Platform : IPlatform
     private bool _initialized;
     private bool _cursorVisible = true;
     private RectI? _textInputArea;
+    private readonly Dictionary<Key, string?> _keyNames = [];
     private ulong _fpsStart;
     private int _fpsFrames;
 
@@ -40,6 +42,23 @@ internal sealed class Sdl3Platform : IPlatform
 
     /// <inheritdoc />
     public string Name => "sdl3";
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Printable keys only (letters, digits and punctuation), through <c>SDL_GetKeyFromScancode</c> and
+    /// <c>SDL_GetKeyName</c>, cached until the keyboard layout changes. Named keys (Space, Enter, F1) keep Yeti's own
+    /// names. Null before SDL is initialized.
+    /// </remarks>
+    public string? KeyName(Key key)
+    {
+        if (!_initialized || !(key is >= Key.Apostrophe and <= Key.Grave)) return null;
+        if (_keyNames.TryGetValue(key, out var cached)) return cached;
+        var code = SDL.GetKeyFromScancode((SDL.Scancode)Sdl3InputMapping.ToScancode(key), SDL.Keymod.None, false);
+        var name = SDL.GetKeyName(code);
+        cached = string.IsNullOrEmpty(name) ? null : name;
+        _keyNames[key] = cached;
+        return cached;
+    }
 
     /// <inheritdoc />
     public bool HasGpu => true;
@@ -160,6 +179,10 @@ internal sealed class Sdl3Platform : IPlatform
                     break;
                 case >= SDL.EventType.DisplayFirst and <= SDL.EventType.DisplayLast:
                     _window.DisplaysChanged();
+                    break;
+                case SDL.EventType.KeymapChanged:
+                    _keyNames.Clear(); // the player switched keyboard layout
+                    _input.Handle(e);
                     break;
                 default:
                     _input.Handle(e);
