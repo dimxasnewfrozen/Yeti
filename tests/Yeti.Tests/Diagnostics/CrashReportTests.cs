@@ -150,6 +150,26 @@ public sealed class CrashReportTests : IDisposable
     }
 
     [Fact]
+    public void A_report_with_odd_values_loads_and_its_dump_stays_in_its_folder()
+    {
+        // M21 review: a non-string context value used to throw out of Arm (before the runner), so the game could not launch
+        // until the crashes folder was deleted; and the dump path came straight from report.json.
+        using var folder = new CrashFolder();
+        var reportFolder = Path.Combine(folder.Path, "20261220-000000-1");
+        Directory.CreateDirectory(reportFolder);
+        File.WriteAllText(Path.Combine(reportFolder, "report.json"),
+            """{"kind":"exception","context":{"build":42,"beta":true,"name":"x"},"dump":{"file":"../../../secret.bin"}}""");
+
+        var report = CrashReport.Load(reportFolder);
+
+        Assert.NotNull(report);
+        Assert.Equal("42", report.Context["build"]);
+        Assert.Equal("true", report.Context["beta"]);
+        Assert.Equal("x", report.Context["name"]);
+        Assert.Equal(Path.Combine(Path.GetFullPath(reportFolder), "secret.bin"), report.DumpFile);
+    }
+
+    [Fact]
     public void An_exception_that_did_not_come_from_a_system_names_none()
     {
         using var test = Create(setup: app => app.AddSystem(Phase.Update, new Boom()));

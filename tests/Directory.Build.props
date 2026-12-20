@@ -1,0 +1,9 @@
+<Project>
+  <!-- The repo-wide settings first. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- Every test project: keep runs out of the developer's real per-user folders (crash reports; M21 review). -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TestEnvironment.cs" Link="Shared/TestEnvironment.cs" />
+  </ItemGroup>
+</Project>

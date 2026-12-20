@@ -111,7 +111,11 @@ public sealed class CrashReport
             var context = new Dictionary<string, string>();
             if (root.TryGetProperty("context", out var ctx) && ctx.ValueKind == JsonValueKind.Object)
                 foreach (var property in ctx.EnumerateObject())
-                    context[property.Name] = property.Value.GetString() ?? "";
+                    // Yeti writes strings; anything else (a hand edit, another tool) is kept as its JSON text, never thrown on:
+                    // a report that can't be read must not stop the game launching.
+                    context[property.Name] = property.Value.ValueKind == JsonValueKind.String
+                        ? property.Value.GetString() ?? ""
+                        : property.Value.GetRawText();
             root.TryGetProperty("app", out var app);
             root.TryGetProperty("exception", out var exception);
             root.TryGetProperty("thread", out var thread);
@@ -132,15 +136,30 @@ public sealed class CrashReport
                 Thread = Str(thread, "name"),
                 MainThread = thread.ValueKind == JsonValueKind.Object && thread.TryGetProperty("main", out var main)
                     && main.ValueKind is JsonValueKind.True or JsonValueKind.False ? main.GetBoolean() : null,
-                DumpFile = dumpFile != null ? Path.Combine(folder, dumpFile) : null,
+                DumpFile = ContainedDump(folder, dumpFile),
                 DumpError = Str(dump, "error"),
                 Context = context,
             };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
+            or FormatException or ArgumentException)
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The dump's path inside its own report folder, or <c>null</c>: only the file name from <c>report.json</c> is used, so a
+    /// tampered report can't point an upload hook at another file on the machine.
+    /// </summary>
+    private static string? ContainedDump(string folder, string? dumpFile)
+    {
+        var name = string.IsNullOrEmpty(dumpFile) ? null : Path.GetFileName(dumpFile);
+        if (string.IsNullOrEmpty(name) || name is "." or "..") return null;
+        var root = Path.GetFullPath(folder);
+        var path = Path.GetFullPath(Path.Combine(root, name));
+        return string.Equals(Path.GetDirectoryName(path), root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? path : null;
     }
 
     private static string? Str(JsonElement element, string name) =>
