@@ -1153,3 +1153,10 @@ Design in `docs/design/advanced-visuals.md`.
   - **PBR defaults:** roughness 0.8, and `Ibl.MatchAmbient` on, which scales the sky's diffuse light to `Lighting.Ambient` so existing scenes keep their brightness. Lighting is done in linear space inside the lit shader.
   - **Probes:** each camera uses its 4 nearest probes.
   - **GPU particles:** opt-in per emitter (`ParticleSimulation.Cpu` by default, so existing scenes don't change). Each dependent dispatch runs in its own compute pass, because SDL doesn't order dispatches within a pass. Live counts are estimates, with no readback.
+- **S3/S7 addendum:**
+  - **Post stack:** for PBR 3D cameras, the post stack decodes the scene to linear light wherever it reads it (bloom, the exposure meter, DoF, the composite); the lit shader's encode stays. No-post, Classic and 2D cameras keep the pre-M22 path.
+  - **Exposure:** metered in EV100, exposure = 0.18 / L · 2^compensation. A compute histogram on SDL3 from the High tier up; a fragment average on GL and lower tiers.
+  - **Tone mapping:** `ToneMapper` gains AgX and an ACES fit. The default stays `None`.
+  - **AO and DoF:** GTAO is `AmbientOcclusion`'s default method. DoF is capped to the Ultra tier.
+  - **Post uniforms** are staged into the pass, because S1's recording device requires uniforms to be pushed inside a pass.
+  - **Foliage:** `FoliageLayer` is a new procedural ring placement that reuses the scatter prototypes and brush rules. Painted `.scatter` data stays CPU-only. `FoliagePlacement` defaults to `Cpu`. Hi-Z culling uses last frame's depth, skips objects under 1 m, and is conservative at the screen edges.

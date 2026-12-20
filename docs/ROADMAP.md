@@ -393,7 +393,7 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
 2. [x] **PBR materials:** metallic-roughness and normal maps, image-based lighting from the sky (irradiance and prefiltered specular), and reflection probes. Done in S2: PBR on both backends, octahedral IBL atlas, box probes, Showcase skeleton.
 3. [ ] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer.
 4. [ ] **Volumetric fog and god rays**, using froxels in compute.
-5. [ ] **GPU grass and foliage:** compute culling, indirect draws, wind, and interaction such as grass bending around the player.
+5. [x] **GPU grass and foliage:** compute culling, indirect draws, wind, and interaction such as grass bending around the player. Done in S7: `FoliageLayer` (procedural ring placement), Hi-Z culling, wind, `FoliageInteractor`; CPU on GL.
 6. [ ] **Clustered lighting:** hundreds of lights.
 7. [x] **GPU particles:** compute simulation, depth collision, and large counts. Done in S6: opt-in per emitter (`ParticleEmitter.Simulation`), CPU on GL.
 8. [ ] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom.
