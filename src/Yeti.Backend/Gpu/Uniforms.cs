@@ -303,6 +303,24 @@ internal static class TextureUnits
     /// <summary>The image-based lighting atlas (<c>yetiIbl</c>, M22): the sky's and the reflection probes' prefiltered light.</summary>
     public const int Ibl = 12;
 
+    /// <summary>
+    /// The motion vectors' data (<c>yetiMotionData</c>, vertex stage, M22 S4): last frame's view-projections and moved
+    /// draws' model matrices. Only bound while a camera draws its motion vectors (SDL3), and never over a draw's own unit 9.
+    /// </summary>
+    public const int MotionData = 9;
+
+    /// <summary>
+    /// GPU skinning's previous bone texture (<c>yetiPrevBones</c>, vertex stage, M22 S4): last frame's bones, for motion
+    /// vectors. Only bound while a camera draws its motion vectors (SDL3), and never over a draw's own unit 10.
+    /// </summary>
+    public const int PreviousBones = 10;
+
+    /// <summary>
+    /// The lit shader's screen-space reflections (<c>yetiSsr</c>, M22 S4): last frame's reflections. Only bound while a
+    /// camera uses them (SDL3), and never over a draw's own unit 11.
+    /// </summary>
+    public const int Ssr = 11;
+
     /// <summary>GPU skinning's bone texture (<c>yetiBones</c>, vertex stage).</summary>
     public const int Bones = 13;
 
@@ -334,6 +352,9 @@ internal static class TextureUnits
         // The engine-wide contract.
         "yetiIbl" => Ibl,
         "yetiBones" => Bones,
+        "yetiPrevBones" => PreviousBones,
+        "yetiMotionData" => MotionData,
+        "yetiSsr" => Ssr,
         "shadowMap" => ShadowMap,
         "localShadowMap" => LocalShadowMap,
         // decal.frag

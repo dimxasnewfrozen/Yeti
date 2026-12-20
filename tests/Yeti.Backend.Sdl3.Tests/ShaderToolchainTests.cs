@@ -56,7 +56,9 @@ public class ShaderToolchainTests
     [Fact]
     public void Every_engine_program_compiles_and_each_stage_reads_at_most_4_kb_of_uniforms()
     {
-        Assert.Equal(30, Engine.Value.Count); // M22: + sky capture and IBL filter (S2), + particles gpu (S6), + GTAO, 3 exposure meter and 2 depth-of-field passes (S3), + 3 foliage programs (S7)
+        // M22: + sky capture and IBL filter (S2), + particles gpu (S6), + GTAO, 3 exposure meter and 2 depth-of-field passes (S3),
+        // + 3 foliage programs (S7), + the TAA resolve and sharpening (S4; the reflection trace is a kernel, not seeded)
+        Assert.Equal(32, Engine.Value.Count);
         foreach (var (name, p) in Engine.Value)
         {
             Assert.True(p.Vertex.Code.Length > 20 && p.Fragment.Code.Length > 20, name);
@@ -116,7 +118,10 @@ public class ShaderToolchainTests
         var skinned = e["lit (skinned)"];
         Assert.Equal(AttributeLocations.BoneIndices, skinned.Reflection.FindInput("vertexBoneIndices"));
         Assert.Contains(SpirvReflector.Reflect(Words(skinned.Vertex)).Inputs, i => i.Name == "yeti_vertexBoneIndices_u" && i.Location == AttributeLocations.BoneIndices);
-        Assert.Equal(TextureUnits.Bones, skinned.Vertex.SamplerUnits.Single());
+        // M22 S4: the vertex stage also reads the motion data (unit 9) and last frame's bones (unit 10) for the motion vectors.
+        Assert.Equal([TextureUnits.MotionData, TextureUnits.PreviousBones, TextureUnits.Bones], skinned.Vertex.SamplerUnits);
+        Assert.Equal(TextureUnits.Ssr, lit.FindTexture("yetiSsr"));
+        Assert.True(lit.Find("yetiMotion") >= 0); // the motion uniform: one ivec4, the rest in the motion data texture
 
         var decal = e["decal"].Reflection;
         Assert.Equal((0, 1, 2), (decal.FindTexture("texture0"), decal.FindTexture("normalMap"), decal.FindTexture("depthCopy")));

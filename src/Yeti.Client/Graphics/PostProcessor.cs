@@ -19,8 +19,10 @@ namespace Yeti.Graphics;
 /// depth of field (two half-resolution passes), bloom, then the composite. 3D cameras with PBR lighting work in linear
 /// light: the scene's display values are decoded where the stack reads them (bloom's first pass, the meter, the depth of
 /// field and the composite), and the composite encodes after the tone-mapping curve.</para>
+/// <para>M22 S4 (SDL3): temporal anti-aliasing and screen-space reflections run first (PostProcessor.Temporal.cs); the
+/// passes after them read the anti-aliased image in place of the scene colour.</para>
 /// </remarks>
-internal sealed class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch, Lighting? lighting = null)
+internal sealed partial class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch, Lighting? lighting = null)
 {
     private const int MaxMips = 6;
     private const int EvictAfterFrames = 300;
@@ -70,6 +72,10 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
 
         // Depth of field (M22): the prepared half-resolution scene and the gathered bokeh, made on first use.
         public Buffer DofA, DofB;
+
+        // M22 S4: the G-buffer-lite (motion vectors, surface) and the anti-aliased scene, made on first use.
+        public GpuTexture Velocity, Surface;
+        public Buffer TaaOut;
     }
 
     /// <summary>A camera's adapted exposure (M22): two 1x1 EV states, swapped every frame.</summary>
@@ -130,6 +136,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         _locBlurDirection, _locBlurInvProjection, _locBlurViewRect, _locBlurSharpness, _locBlurDepthTexel;
     private int _unitBloom, _unitAo, _unitNoise, _unitBlurDepth, _unitExposure, _unitDof, _unitDepth, _unitDirt, _unitGtaoNoise;
     private RenderSurface _sceneSurface;
+    private GpuTexture _sceneColor; // M22 S4: what the passes read as the scene: the scene buffer, or the anti-aliased image
     private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locDownDecode, _locUpTexel, _locUpRadius;
     private int _locBloomEnabled, _locBloomIntensity, _locExposure, _locToneMapper, _locGrading, _locContrast,
         _locSaturation, _locBrightness, _locTint, _locVignette, _locVignetteSmoothness, _locViewRect;
@@ -191,6 +198,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         _dofOk = prepareOk && bokehOk;
         if (!_dofOk) log.LogWarning("The built-in depth-of-field shaders failed to compile; DepthOfField is ignored.");
         LoadHistogram(device, log);
+        LoadTemporal(device, log); // M22 S4
         _loaded = true;
     }
 
@@ -296,6 +304,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         _meterAdapt.Release();
         _dofPrepare.Release();
         _dofBokeh.Release();
+        UnloadTemporal(); // M22 S4
         if (GpuInterop.HasDevice)
         {
             var device = GpuInterop.Device;
@@ -321,7 +330,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     public bool IsActive(in PostProcess p, bool is3D)
     {
         if (_failed || !_loaded || !p.Enabled) return false;
-        if (is3D && (ResolveAo(p, out _) || DofActive(p.DepthOfField))) return true;
+        if (is3D && (ResolveAo(p, out _) || DofActive(p.DepthOfField) || TaaActive(p) || SsrActive(p))) return true;
         if (BloomActive(p.Bloom) || ExposureActive(p.AutoExposure)) return true;
         if (p.ToneMapping.Mode != ToneMapper.None || (p.ToneMapping.Exposure > 0 && p.ToneMapping.Exposure != 1f)) return true;
         if (p.ColorGrading.Enabled) return true;
@@ -356,6 +365,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
             FreeExposure(_exposure[key]);
             _exposure.Remove(key);
         }
+        EvictTemporal(); // M22 S4
     }
 
     /// <summary>
@@ -369,13 +379,28 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         var buffers = Acquire(output.PixelWidth, output.PixelHeight);
         if (buffers == null) return false;
         _current = buffers;
+        _temporalNow = null;
         scene = RenderSurface.Target(buffers.SceneColor, buffers.SceneDepth, buffers.Width, buffers.Height, output.Width, output.Height).WithClear(background);
         _sceneSurface = scene;
         return true;
     }
 
     /// <summary>
-    /// Ends <see cref="Begin"/>: runs the passes on the device and writes the camera's viewport into
+    /// <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/> for a camera with its settings (M22 S4): when the
+    /// camera runs temporal anti-aliasing or screen-space reflections, also prepares its G-buffer-lite and temporal state,
+    /// jitters <paramref name="view"/>'s projection for this frame (TAA), and returns what the camera's lit pass needs
+    /// in <paramref name="temporal"/> (default otherwise).
+    /// </summary>
+    public bool Begin(in RenderSurface output, Color background, in PostProcess p, ref CameraView view, out RenderSurface scene, out TemporalFrame temporal)
+    {
+        temporal = default;
+        if (!Begin(output, background, out scene)) return false;
+        if (view.Is3D) BeginTemporal(p, ref view, out temporal);
+        return true;
+    }
+
+    /// <summary>
+    /// Ends <see cref="Begin(in RenderSurface, Color, out RenderSurface)"/>: runs the passes on the device and writes the camera's viewport into
     /// <paramref name="output"/> (the window, or the camera's target; cleared first when it carries a
     /// <see cref="RenderSurface.Clear"/>).
     /// </summary>
@@ -407,10 +432,12 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         var src = new Rect(view.ViewportX * s, view.ViewportY * s, view.ViewportWidth * s, view.ViewportHeight * s);
         var viewRect = new Vector4(src.X / b.Width, src.Y / b.Height, src.Width / b.Width, src.Height / b.Height);
         var dest = new Rect(view.ViewportX, view.ViewportY, view.ViewportWidth, view.ViewportHeight);
-        var scene = new TextureView(b.SceneColor, b.Width, b.Height);
         var linear = Linear(view);
         var projection = _sceneSurface.Projection(view.Projection); // as drawn: Y flipped
         Matrix4x4.Invert(projection, out var inverse);
+        _sceneColor = b.SceneColor;
+        if (_temporalNow != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
+        var scene = new TextureView(_sceneColor, b.Width, b.Height);
 
         var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect) : default;
         var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, b, view, src, viewRect, linear) : default;
@@ -737,7 +764,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
             ComputePasses++;
             cmd.BindComputePipeline(k.Pipeline);
             var unit = k.Reflection.FindTexture("sceneColor");
-            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, b.SceneColor, _pointClamp)]);
+            if (unit >= 0) cmd.BindTextures([new TextureBinding(unit, _sceneColor, _pointClamp)]);
             var w = k.Begin();
             w.Set(k.Find("rect"), (int)rect.X, (int)rect.Y, (int)rect.Z, (int)rect.W);
             w.Set(k.Find("meterRange"), meterRange);
@@ -774,7 +801,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
             w.Set(lum.Find("metering"), e.Metering == MeteringMode.CentreWeighted ? 1 : 0);
             w.Set(lum.Find("decode"), linear ? 1 : 0);
             lum.Stage(w);
-            var scene = new TextureView(b.SceneColor, b.Width, b.Height);
+            var scene = new TextureView(_sceneColor, b.Width, b.Height);
             Draw(cmd, lum, scene, src, _meter[0].Surface, Whole(_meter[0].View), Batch2D.Blend.None, clear: false, default, []);
             for (var i = 1; i < MeterLevels; i++) Draw(cmd, _meterReduce, _meter[i - 1].View, _meter[i]);
 
@@ -884,7 +911,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         w.Set(prepare.Find("dofLens"), lens);
         w.Set(prepare.Find("decode"), linear ? 1 : 0);
         prepare.Stage(w);
-        Draw(cmd, prepare, new TextureView(b.SceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth);
+        Draw(cmd, prepare, new TextureView(_sceneColor, b.Width, b.Height), b.DofA, prepare.FindTexture("depthTex"), b.SceneDepth);
 
         var bokeh = _dofBokeh;
         var bw = bokeh.Begin();
@@ -923,7 +950,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         var knee = MathF.Max(threshold * Math.Clamp(bloom.SoftKnee, 0f, 1f), 1e-5f);
         var radius = Math.Clamp(float.IsFinite(bloom.Radius) ? bloom.Radius : 1f, 0.1f, 8f);
 
-        var source = new TextureView(b.SceneColor, b.Width, b.Height);
+        var source = new TextureView(_sceneColor, b.Width, b.Height);
         for (var i = 0; i < b.MipCount; i++)
         {
             var w = _down.Begin();
@@ -1018,5 +1045,6 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         b.MipCount = 0;
         FreeAo(b);
         FreeDof(b);
+        FreeGBuffer(b);
     }
 }

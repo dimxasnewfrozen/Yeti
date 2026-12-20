@@ -272,8 +272,13 @@ public class SkinningTests
         var end = vertex.IndexOf("#else", start, StringComparison.Ordinal);
         Assert.True(start >= 0 && end > start);
         var block = vertex[start..end];
-        var uniforms = block.Split('\n').Where(l => l.TrimStart().StartsWith("uniform ", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(["uniform sampler2D yetiBones;", "uniform int yetiBoneOffset;"], uniforms.Select(l => l.Trim()).ToArray());
+        // M22 S4: the SDL3 motion vectors add last frame's bones, a sampler (no uniform bytes), in a block GL never compiles.
+        var gbuffer = block.IndexOf("#ifdef YETI_GBUFFER", StringComparison.Ordinal);
+        Assert.True(gbuffer > 0);
+        static string[] Uniforms(string text) =>
+            [.. text.Split('\n').Where(l => l.TrimStart().StartsWith("uniform ", StringComparison.Ordinal)).Select(l => l.Trim())];
+        Assert.Equal(["uniform sampler2D yetiBones;", "uniform int yetiBoneOffset;"], Uniforms(block[..gbuffer]));
+        Assert.Equal(["uniform sampler2D yetiPrevBones;"], Uniforms(block[gbuffer..]));
         // The attributes sit where raylib and the instancer put them.
         Assert.Contains($"layout(location = {GpuSkinning.IndicesLocation}) in vec4 vertexBoneIndices", block);
         Assert.Contains($"layout(location = {GpuSkinning.WeightsLocation}) in vec4 vertexBoneWeights", block);

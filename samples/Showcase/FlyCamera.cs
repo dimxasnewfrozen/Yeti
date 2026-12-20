@@ -14,6 +14,7 @@ internal sealed class CameraState
     public Vector3 Position;
     public float Yaw, Pitch; // radians; yaw 0 looks down -Z
     public bool Walking;
+    public float Pan; // radians per second of game time (--pan)
 }
 
 /// <summary>
@@ -27,10 +28,15 @@ internal static class FlyCamera
     /// The camera's post stack (M22 S3): GTAO, auto-exposure, energy-conserving bloom and AgX, with depth of field ready
     /// (off; the panel turns it on). The exposure follows the night-to-dawn light: at night it opens up by at most
     /// 2.5 EV over the darkest reading it follows (EV -2.5), so the night stays a night, and it closes down slowly at
-    /// sunrise; the meter favours the centre, so the bright sky doesn't darken the valley.
+    /// sunrise; the meter favours the centre, so the bright sky doesn't darken the valley. M22 S4: temporal
+    /// anti-aliasing (it calms the grass's shimmer) and screen-space reflections (the stream and the spheres), with
+    /// their default settings, on unless the flags turn them off; the quality tier still caps them (TAA from Medium,
+    /// reflections from High).
     /// </summary>
-    public static PostProcess Post() => new()
+    public static PostProcess Post(ShowcaseOptions options) => new()
     {
+        TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = options.Taa },
+        ScreenSpaceReflections = new ScreenSpaceReflections { Enabled = options.Ssr },
         AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.8f, Intensity = 1.1f },
         AutoExposure = new AutoExposure
         {
@@ -52,11 +58,12 @@ internal static class FlyCamera
             {
                 "valley" => (new Vector3(-40f, 48f, 120f), -0.35f, -0.28f),
                 "meadow" => (new Vector3(44f, 30f, 46f), 0.58f, -0.12f), // walking in the grass east of the village
+                "spheres" => (new Vector3(8f, Valley.Height(8f, 30f) + 3f, 30f), 0.3f, -0.2f), // the spheres, the stream beside them
                 _ => (new Vector3(1f, 13.5f, 36f), -0.55f, -0.16f),
             };
             state.Camera = a.World.CreateEntity(new Transform3D(state.Position), new Camera3D { Far = 1200f, FieldOfView = 60f },
                 new Sky { SunSize = 2.2f, SunGlow = 0.6f },
-                Post(),
+                Post(options),
                 new Name("Camera"));
             if (options.View == "meadow")
             {
@@ -64,6 +71,7 @@ internal static class FlyCamera
                 state.Camera.Add(new FoliageInteractor { Radius = 1.1f, Strength = 0.45f });
             }
         });
+        state.Pan = options.Pan;
         app.AddSystem(Phase.Update, new FlyCameraSystem(state, walk, app.Resources.Get<InputDevices>(), app.Resources.Get<TerrainQueries>()), SystemOrder.Late);
     }
 }
@@ -82,6 +90,7 @@ internal sealed class FlyCameraSystem(CameraState state, InputAction walk, Input
             else state.Camera.Remove<FoliageInteractor>();
         }
         var dt = (float)App.Time.RealDelta;
+        state.Yaw += state.Pan * (float)App.Time.Delta; // --pan: a steady turn on the game clock (fixed in --smoke-frames)
         if (devices.IsMouseDown(MouseButton.Right))
         {
             state.Yaw -= devices.Mouse.Delta.X * 0.004f;

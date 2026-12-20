@@ -22,14 +22,20 @@ internal sealed class GpuSkinning(LitShader lit)
 
     private Vector4[] _staging = new Vector4[BoneTextureLayout.MinRows * BoneTextureLayout.Width];
     private int _used;
-    private GpuTexture _texture;
-    private int _rows;
+    private GpuTexture _texture, _previous;
+    private int _rows, _previousRows;
     private bool _warnedFull, _pending;
 
     public LitShader Lit => lit;
 
     /// <summary>The bone texture on the device (null before the first upload); device draws bind it to <see cref="BoneSlot"/>.</summary>
     public GpuTexture Handle => _texture;
+
+    /// <summary>
+    /// Last frame's bone texture (M22 S4: the motion vectors' previous palette): the texture <see cref="Flush"/> wrote the
+    /// frame before, which the current frame leaves alone (the two alternate). Default before two frames have bones.
+    /// </summary>
+    public GpuTexture PreviousHandle => _previous;
 
     /// <summary>The frame counter of the last <see cref="Stage"/>; offsets handed out before it are valid until the next <see cref="Begin"/>.</summary>
     public long Frame { get; private set; } = -1;
@@ -88,6 +94,12 @@ internal sealed class GpuSkinning(LitShader lit)
         if (!_pending) return;
         _pending = false;
         var rows = BoneTextureLayout.RowsFor(_used);
+        // M22 S4: on devices with motion vectors (SDL3), alternate between two textures, so last frame's palette stays.
+        if (GpuInterop.HasDevice && GpuInterop.Device.Caps.Compute)
+        {
+            (_texture, _previous) = (_previous, _texture);
+            (_rows, _previousRows) = (_previousRows, _rows);
+        }
         if (rows > _rows || _texture.IsNull)
         {
             GpuInterop.Destroy(_texture);
@@ -150,8 +162,9 @@ internal sealed class GpuSkinning(LitShader lit)
     public void Unload()
     {
         GpuInterop.Destroy(_texture);
-        _texture = default;
-        _rows = 0;
+        GpuInterop.Destroy(_previous);
+        _texture = _previous = default;
+        _rows = _previousRows = 0;
         _used = 0;
         _pending = false;
     }

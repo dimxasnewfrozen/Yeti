@@ -607,6 +607,9 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
         prefiltered = yetiToLinear(mix(ambientGround, ambient, rdir.y * 0.5 + 0.5));
         brdf = yetiEnvBrdfApprox(nv, r);
     }
+#ifdef YETI_SPECULAR_HOOK
+    prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // M22 S4: lit.frag blends in last frame's screen-space reflections
+#endif
     total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
     return total;
 }

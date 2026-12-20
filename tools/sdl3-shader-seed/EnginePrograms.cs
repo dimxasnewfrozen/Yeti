@@ -39,7 +39,7 @@ internal static class EnginePrograms
 
     /// <summary>
     /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>,
-    /// <c>ClusteredLights.KernelFile</c>), named after their files,
+    /// <c>ClusteredLights.KernelFile</c>, <c>PostProcessor.TemporalKernelFiles</c>), named after their files,
     /// as raw sources
     /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
@@ -55,6 +55,8 @@ internal static class EnginePrograms
             "foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "foliage_reset.comp", "foliage_place.comp", "foliage_args.comp",
             // ClusteredLights (M22 S5)
             "clusters_build.comp",
+            // PostProcessor.TemporalKernelFiles (M22 S4: the Hi-Z kernels above, shared, and the reflection trace)
+            "ssr_trace.comp",
         }.Select(f => (f, Read(f))),
     ];
 
@@ -107,6 +109,9 @@ internal static class EnginePrograms
             new("exposure_adapt.frag", Read("post.vert"), Read("exposure_adapt.frag"), ""),
             new("dof_prepare.frag", Read("post.vert"), Read("dof_prepare.frag"), ""),
             new("dof_bokeh.frag", Read("post.vert"), Read("dof_bokeh.frag"), ""),
+            // M22 S4: temporal anti-aliasing (SDL3 only)
+            new("taa_resolve.frag", Read("post.vert"), Read("taa_resolve.frag"), ""),
+            new("taa_sharpen.frag", Read("post.vert"), Read("taa_sharpen.frag"), ""),
             // GpuParticles (M22 S6)
             new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
             // FoliagePrograms (M22 S7)

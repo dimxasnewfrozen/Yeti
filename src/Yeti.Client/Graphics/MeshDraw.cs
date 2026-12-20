@@ -232,6 +232,11 @@ internal sealed class MeshDraw
     private IGpuDevice? _device;
     private ICommandList? _cmd;
     private bool _inCamera, _inSection, _depthOnly;
+    // M22 S4: the camera's G-buffer-lite targets (motion vectors and surface), the pending motion of the next draws,
+    // last frame's bones and last frame's reflections.
+    private bool _gbuffer, _motion;
+    private int _motionView = -1, _previousSlot = -1, _previousBoneOffset = -1;
+    private GpuTexture _previousBones, _ssr, _motionData;
     private RenderPassDesc _pass;
     private ViewState _view;
     private TargetFormats _targets;
@@ -264,16 +269,32 @@ internal sealed class MeshDraw
     /// depth only. Each section sets the camera's viewport and scissor. False (nothing recorded) when the device has no
     /// open frame.
     /// </summary>
+    /// <remarks>
+    /// M22 S4: with <paramref name="gbuffer"/> active (an off-screen camera whose post stack runs temporal
+    /// anti-aliasing or screen-space reflections), every section also attaches the motion-vector and surface targets
+    /// (colour attachments 1 and 2, cleared to zero by the first section) and lit draws push their previous transform.
+    /// </remarks>
     public bool BeginCamera(IGpuDevice device, GpuTexture color, GpuTexture depth, RectI target, in ViewState view, bool fullTarget, Color? clearColor,
-        Color? targetClear = null)
+        Color? targetClear = null, in GBufferTargets gbuffer = default)
     {
         if (_inCamera) EndCamera(); // a camera that threw before it could end
         if (device.FrameCommands is not { } cmd) return false;
         _depthOnly = false;
+        _gbuffer = false;
         if (color.IsNull)
         {
             _pass = RenderPassDesc.Swapchain();
             _targets = new TargetFormats(device.SwapchainFormat, Depth: TextureFormat.Depth24);
+        }
+        else if (gbuffer.Active)
+        {
+            _pass = new RenderPassDesc(3, new ColorAttachment(color), depth.IsNull ? default : new DepthAttachment(depth),
+                new ColorAttachment(gbuffer.Velocity), new ColorAttachment(gbuffer.Surface), Name: "camera");
+            _targets = new TargetFormats(device.Describe(color).Format, device.Describe(gbuffer.Velocity).Format, device.Describe(gbuffer.Surface).Format,
+                Depth: depth.IsNull ? TextureFormat.None : device.Describe(depth).Format);
+            _gbuffer = true;
+            _motionView = gbuffer.MotionView;
+            _motionData = gbuffer.MotionData;
         }
         else
         {
@@ -293,6 +314,8 @@ internal sealed class MeshDraw
             {
                 Color0 = load.Color0 with { Load = LoadOp.Clear, ClearColor = whole },
                 Depth = load.Depth with { Load = LoadOp.Clear, ClearDepth = 1f },
+                Color1 = _gbuffer ? load.Color1 with { Load = LoadOp.Clear, ClearColor = default } : load.Color1,
+                Color2 = _gbuffer ? load.Color2 with { Load = LoadOp.Clear, ClearColor = default } : load.Color2,
             };
             OpenSection();
             _pass = load;
@@ -316,6 +339,7 @@ internal sealed class MeshDraw
         _pass = new RenderPassDesc(0, default, new DepthAttachment(depth), Name: "shadow atlas");
         _targets = new TargetFormats(TextureFormat.None, Depth: device.Describe(depth).Format);
         _depthOnly = true;
+        _gbuffer = false;
         _device = device;
         _cmd = cmd;
         _view = view;
@@ -397,8 +421,56 @@ internal sealed class MeshDraw
         EndSection();
         _inCamera = false;
         _depthOnly = false;
+        _gbuffer = _motion = false;
+        _motionView = -1;
+        _ssr = _motionData = default;
         _shadowMap = _localShadowMap = default;
     }
+
+    /// <summary>Whether the open camera writes motion vectors and the reflections' surface (M22 S4).</summary>
+    public bool GBuffer => _inCamera && _gbuffer;
+
+    /// <summary>
+    /// The pending motion (M22 S4): the lit draws until <see cref="EndMotion"/> read last frame's transform from
+    /// <paramref name="previousSlot"/> in the motion data (<see cref="MotionVectors.Track"/>; -1: it didn't move), and
+    /// skinned ones last frame's bones from <paramref name="previousBoneOffset"/> in <see cref="PreviousBones"/> (-1:
+    /// this frame's). Without it a draw moves with the camera only. Ignored unless the camera writes motion vectors.
+    /// </summary>
+    public void BeginMotion(int previousSlot, int previousBoneOffset = -1)
+    {
+        _motion = true;
+        _previousSlot = previousSlot;
+        _previousBoneOffset = previousBoneOffset;
+    }
+
+    /// <summary>Ends <see cref="BeginMotion"/>.</summary>
+    public void EndMotion()
+    {
+        _motion = false;
+        _previousSlot = _previousBoneOffset = -1;
+    }
+
+    /// <summary>The motion uniform (<c>yetiMotion</c>, yeti_vertex.glsl) of the next draw (M22 S4): the camera's view, the pending motion.</summary>
+    private void SetMotion(ref UniformWriter w, in MeshUniformMembers u, bool skinned)
+    {
+        if (u.Motion < 0) return;
+        if (!_gbuffer || _depthOnly)
+        {
+            w.Set(u.Motion, -1, -1, -1, 0);
+            return;
+        }
+        w.Set(u.Motion, _motionView, _motion ? _previousSlot : -1, _motion && skinned && !_previousBones.IsNull ? _previousBoneOffset : -1, 0);
+    }
+
+    /// <summary>Last frame's bone texture (unit <see cref="TextureUnits.PreviousBones"/>, M22 S4), bound while the camera writes motion vectors.</summary>
+    public GpuTexture PreviousBones
+    {
+        get => _previousBones;
+        set => _previousBones = value;
+    }
+
+    /// <summary>Last frame's screen-space reflections (unit <see cref="TextureUnits.Ssr"/>, M22 S4) for the open camera, or default for none.</summary>
+    public void SetReflections(GpuTexture reflections) => _ssr = reflections;
 
     /// <summary>The shadow atlases the lit shaders sample (units 14 and 15), or default for none.</summary>
     public void SetShadowMaps(GpuTexture directional, GpuTexture local)
@@ -495,6 +567,7 @@ internal sealed class MeshDraw
         w.Set(u.Normal, normal);
         w.Set(u.Mvp, mvp);
         w.Set(u.Instancing, 0);
+        SetMotion(ref w, u, skinned); // M22 S4
         cmd.PushUniforms(w.Done());
         if (mesh.IndexCount > 0) cmd.DrawIndexed(mesh.IndexCount);
         else cmd.Draw(mesh.VertexCount);
@@ -530,6 +603,7 @@ internal sealed class MeshDraw
         w.Set(u.Model, Matrix4x4.Identity);
         w.Set(u.Normal, Matrix4x4.Identity);
         w.Set(u.Instancing, 1);
+        SetMotion(ref w, u, false); // M22 S4: the camera's motion (instances carry no last transform)
         cmd.PushUniforms(w.Done());
 
         var max = Math.Max(1, maxPerDraw);
@@ -572,6 +646,7 @@ internal sealed class MeshDraw
         w.Set(u.Model, Matrix4x4.Identity);
         w.Set(u.Normal, Matrix4x4.Identity);
         w.Set(u.Instancing, 1);
+        SetMotion(ref w, u, false); // M22 S4: GPU foliage, its wind's motion on top of the camera's
         cmd.PushUniforms(w.Done());
         if (mesh.IndexCount > 0) cmd.DrawIndexedIndirect(args);
         else cmd.DrawIndirect(args);
@@ -609,10 +684,20 @@ internal sealed class MeshDraw
     private void BindTextures(ICommandList cmd, ReadOnlySpan<TextureBinding> textures)
     {
         var n = 0;
-        foreach (var t in textures) _bindings[n++] = t;
+        var own = 0; // the units the draw binds itself (M22 S4: the optional ones below never replace them)
+        foreach (var t in textures)
+        {
+            _bindings[n++] = t;
+            if ((uint)t.Unit < 32u) own |= 1 << t.Unit;
+        }
         if (!_shadowMap.IsNull) _bindings[n++] = new TextureBinding(LitShader.ShadowSlot, _shadowMap);
         if (!_localShadowMap.IsNull) _bindings[n++] = new TextureBinding(LitShader.LocalShadowSlot, _localShadowMap);
         if (!_ibl.IsNull && !_depthOnly) _bindings[n++] = new TextureBinding(TextureUnits.Ibl, _ibl);
+        if (_gbuffer && !_previousBones.IsNull && (own & (1 << TextureUnits.PreviousBones)) == 0)
+            _bindings[n++] = new TextureBinding(TextureUnits.PreviousBones, _previousBones);
+        if (_gbuffer && !_motionData.IsNull && (own & (1 << TextureUnits.MotionData)) == 0)
+            _bindings[n++] = new TextureBinding(TextureUnits.MotionData, _motionData);
+        if (!_ssr.IsNull && !_depthOnly && (own & (1 << TextureUnits.Ssr)) == 0) _bindings[n++] = new TextureBinding(TextureUnits.Ssr, _ssr);
         if (n > 0) cmd.BindTextures(_bindings.AsSpan(0, n));
     }
 
@@ -633,12 +718,28 @@ internal sealed class MeshDraw
     }
 }
 
-/// <summary>A program's member indices for the uniforms a mesh draw sets (as raylib's <c>shader.locs</c> named them); -1 where it has none.</summary>
-internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Normal, int View, int Projection, int ColDiffuse, int Instancing)
+/// <summary>
+/// A program's member indices for the uniforms a mesh draw sets (as raylib's <c>shader.locs</c> named them, plus the
+/// previous model matrix and first bone of M22 S4's motion vectors); -1 where it has none.
+/// </summary>
+internal readonly record struct MeshUniformMembers(int Mvp, int Model, int Normal, int View, int Projection, int ColDiffuse, int Instancing,
+    int Motion = -1)
 {
     /// <summary>Looks them up in <paramref name="program"/> (a mismatched declaration counts as none, as a mismatched <c>glUniform</c> did nothing).</summary>
     public static MeshUniformMembers Of(GpuProgram program) => new(
         program.Find("mvp", UniformType.Mat4), program.Find("matModel", UniformType.Mat4), program.Find("matNormal", UniformType.Mat4),
         program.Find("matView", UniformType.Mat4), program.Find("matProjection", UniformType.Mat4), program.Find("colDiffuse", UniformType.Vec4),
-        program.Find("instancing", UniformType.Int));
+        program.Find("instancing", UniformType.Int), program.Find("yetiMotion", UniformType.IVec4));
+}
+
+/// <summary>
+/// A camera's G-buffer-lite targets (M22 S4, D-076; SDL3): the motion vectors (<see cref="TextureFormat.Rg16F"/>) and the
+/// surface the screen-space reflections read (<see cref="TextureFormat.Rgba16F"/>: octahedral normal, roughness, a
+/// reflective flag), attached next to the scene colour while the camera draws (<see cref="MeshDraw.BeginCamera"/>);
+/// and the camera's motion data: its first texel in <paramref name="MotionData"/> (<see cref="MotionVectors.AddView"/>).
+/// </summary>
+internal readonly record struct GBufferTargets(GpuTexture Velocity, GpuTexture Surface, int MotionView = -1, GpuTexture MotionData = default)
+{
+    /// <summary>Whether both targets are set.</summary>
+    public bool Active => !Velocity.IsNull && !Surface.IsNull;
 }

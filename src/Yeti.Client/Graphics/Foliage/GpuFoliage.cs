@@ -545,6 +545,8 @@ internal sealed class GpuFoliage
         u.Set(_hizDepth.Find("source"), vp.X, vp.Y, vp.Width, vp.Height);
         u.Set(_hizDepth.Find("size"), w0, h0);
         u.Set(_hizDepth.Find("inverseProjection"), Matrix4x4.Transpose(inverse));
+        u.Set(_hizDepth.Find("block"), 4); // M22 S4: the kernels are shared with the reflections' nearest-depth pyramid
+        u.Set(_hizDepth.Find("nearest"), 0);
         cmd.PushUniforms(u.Done());
         cmd.Dispatch((w0 + 7) / 8, (h0 + 7) / 8);
         cmd.EndComputePass();
@@ -559,6 +561,7 @@ internal sealed class GpuFoliage
             var r = _hizReduce.Begin();
             r.Set(_hizReduce.Find("sourceSize"), sw, sh);
             r.Set(_hizReduce.Find("size"), w, h);
+            r.Set(_hizReduce.Find("nearest"), 0);
             cmd.PushUniforms(r.Done());
             cmd.Dispatch((w + 7) / 8, (h + 7) / 8);
             cmd.EndComputePass();

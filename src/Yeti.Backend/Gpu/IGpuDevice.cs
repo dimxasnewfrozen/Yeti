@@ -219,7 +219,8 @@ internal interface ICommandList
     /// <summary>
     /// Clears a rectangle of the pass's targets: colour when <paramref name="color"/> is given, depth when
     /// <paramref name="depth"/> is. The pass's other state (pipeline, scissor) is unaffected. GL: scissored
-    /// <c>glClear</c>; SDL3: a clear-quad pipeline.
+    /// <c>glClear</c>; SDL3: a clear-quad pipeline. Only the first colour attachment takes <paramref name="color"/>;
+    /// further ones (M22 S4: a camera's motion-vector and surface targets) are cleared to transparent black.
     /// </summary>
     void ClearRect(in RectI rect, Color? color, float? depth);
 

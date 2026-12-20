@@ -28,9 +28,9 @@ public class MetalPathTests
     {
         var all = Msl.Value;
         // The seeded engine programs (M22: + sky capture and IBL filter, + particles gpu; S3: + GTAO, the 3 exposure meter
-        // passes, the 2 depth-of-field passes; S7: + foliage, foliage depth and foliage depth cutout) and the device's clear
-        // programs (0..4 colour targets).
-        Assert.Equal(30 + 5, all.Count);
+        // passes, the 2 depth-of-field passes; S7: + foliage, foliage depth and foliage depth cutout; S4: + the TAA resolve
+        // and sharpening) and the device's clear programs (0..4 colour targets; S4: targets after the first clear to zero).
+        Assert.Equal(32 + 5, all.Count);
         foreach (var (name, program, log) in all)
         {
             Assert.True(program != null, $"{name}: {log}");

@@ -83,7 +83,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
         pass.SetBatch3D(batch3D);
-        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality }; // the fog fades SSAO (M20)
+        var motion = app.Resources.Insert(new MotionVectors()); // M22 S4: the motion vectors of TAA and SSR
+        lit.Motion = motion;
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality, Motion = motion }; // the fog fades SSAO (M20)
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = program => lit.Forget(program);

@@ -294,7 +294,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
                 for (var i = 0; i < pass.ColorCount; i++)
                 {
                     pass.Colors[i].LoadOp = SDL.GPULoadOp.Clear;
-                    pass.Colors[i].ClearColor = Sdl3Formats.Clear(color!.Value);
+                    pass.Colors[i].ClearColor = Sdl3Formats.Clear(i == 0 ? color!.Value : default); // M22 S4: G-buffer targets to zero
                 }
             if (clearDepth)
             {
@@ -354,7 +354,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         if (colors > 0) fragment.Append("uniform vec4 clearColor;\n");
         for (var i = 0; i < colors; i++) fragment.Append("layout(location = ").Append(i).Append(") out vec4 yetiClear").Append(i).Append(";\n");
         fragment.Append("void main()\n{\n");
-        for (var i = 0; i < colors; i++) fragment.Append("    yetiClear").Append(i).Append(" = clearColor;\n");
+        for (var i = 0; i < colors; i++) fragment.Append("    yetiClear").Append(i).Append(i == 0 ? " = clearColor;\n" : " = vec4(0.0);\n"); // M22 S4: G-buffer targets to zero
         fragment.Append("}\n");
         return new ShaderDesc(
             ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, GpuConventions.Sdl3),

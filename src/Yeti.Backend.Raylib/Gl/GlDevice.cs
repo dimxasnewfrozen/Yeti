@@ -805,7 +805,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         BindPassFbo();
         ApplyScissor(rect);
         if (color is { } c)
-            for (var i = 0; i < _pass.ColorCount; i++) ClearColorBuffer(_pass.IsSwapchain ? 0 : i, c);
+            for (var i = 0; i < _pass.ColorCount; i++) ClearColorBuffer(_pass.IsSwapchain ? 0 : i, i == 0 ? c : default); // M22 S4: the rest to zero
         if (depth is { } d) ClearDepthBuffer(d);
         _scissorKnown = false; // back to the pass's own scissor
         ApplyPassRects();
@@ -1439,6 +1439,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         TextureFormat.Rgba16F => (GlApi.Rgba16F, GlApi.Rgba, GlApi.HalfFloat),
         TextureFormat.Rgba32F => (GlApi.Rgba32F, GlApi.Rgba, GlApi.Float),
         TextureFormat.R32F => (GlApi.R32F, GlApi.Red, GlApi.Float),
+        TextureFormat.Rg16F => (GlApi.Rg16F, GlApi.Rg, GlApi.HalfFloat),
         TextureFormat.R8 => (GlApi.R8, GlApi.Red, GlApi.UnsignedByte),
         TextureFormat.Depth24 => (GlApi.DepthComponent24, GlApi.DepthComponent, GlApi.UnsignedInt),
         TextureFormat.Depth32F => (GlApi.DepthComponent32F, GlApi.DepthComponent, GlApi.Float),

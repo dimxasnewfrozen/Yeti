@@ -381,7 +381,9 @@ public class ShaderPipelineTests
     /// post stack: the composite's linear decode, exposure, AgX and ACES fitted, depth of field and lens dirt; bloom's
     /// decode; and the new GTAO, exposure and depth-of-field shaders, added to the list) and M22 S5 (clustered lighting:
     /// yeti_lighting.glsl's cluster loop and debug overlay behind <c>#ifdef YETI_CLUSTERS</c>, which GL never defines, and
-    /// the <c>yeti_clusters.glsl</c> include, empty on GL), which change the sources, not the preprocessing.
+    /// the <c>yeti_clusters.glsl</c> include, empty on GL), and M22 S4 (the motion vectors' and reflections' blocks in
+    /// yeti_vertex.glsl, lit.vert, lit.frag and foliage.vert, the specular hook in yeti_lighting.glsl: all inside
+    /// <c>#ifdef YETI_GBUFFER</c>, which GL never defines), which change the sources, not the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -406,7 +408,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "F095B315904F73CEF4BE0C08602536934F57D48EE241A22439818B4CA7486786";
+    private const string GlEngineShadersHash = "21D7642B3A947C68C69D61BD4650A5772FC0FD65EADF344AAC9DE7B7AA31C40B";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

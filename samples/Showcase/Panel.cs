@@ -19,6 +19,8 @@ internal sealed class PanelState
     public Entity GpuFoliage, HiZ, Density, FoliageLabel;
     public Entity Clustered, Heatmap, Fireflies, LightsLabel;
     public (int Lights, int Views, int Fireflies) ShownLights = (-1, -1, -1);
+    public Entity Antialiasing, AntialiasingLabel, Ssr; // M22 S4
+    public bool Taa = true;
     public float BakedHour = float.NaN;
     public int ShownMinute = -1, ShownProbes = -1;
     public bool ShownGpu = true;
@@ -26,11 +28,11 @@ internal sealed class PanelState
 }
 
 /// <summary>
-/// The settings panel (top left; F1 hides it): the time of day (21:00 at the left, through the night and dawn, to 9:00),
-/// a toggle for every M22 feature that exists so far (PBR or Classic lighting, image-based lighting, its reflections,
-/// the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field; GPU foliage,
-/// its Hi-Z culling and the foliage density), and the quality tier through the M21 settings menu's binder
-/// (<c>graphics.quality</c>).
+/// The settings panel (top left; F1 hides it), in two columns: the time of day (21:00 at the left, through the night and
+/// dawn, to 9:00), a toggle for every M22 feature that exists so far (PBR or Classic lighting, image-based lighting, its
+/// reflections, the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field;
+/// temporal anti-aliasing and screen-space reflections; GPU foliage, its Hi-Z culling and the foliage density), and the
+/// quality tier through the M21 settings menu's binder (<c>graphics.quality</c>).
 /// </summary>
 internal static class Panel
 {
@@ -46,50 +48,61 @@ internal static class Panel
             var world = a.World;
             var lighting = a.Resources.Get<Lighting>();
             var canvas = world.CreateEntity(new UiCanvas { SortOrder = 10 });
-            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 790)), new UiPanel(new Color(14, 16, 22, 215)),
-                new UiStack(UiAxis.Vertical, 6, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
+            // Two columns side by side (the panel outgrew one column with the quality row, M22 S4).
+            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(2 * ColumnWidth + 42, 620)), new UiPanel(new Color(14, 16, 22, 215)),
+                new UiStack(UiAxis.Horizontal, 14, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
             canvas.AddChild(state.Root);
-            Add(world, state.Root, Text(world, "Yeti showcase", 24));
-            Add(world, state.Root, Text(world, "RMB look, WASD, Q/E, Shift; Tab walk; F1 panel", 15, new Color(170, 180, 195)));
+            if (options.NoPanel) state.Root.AddTag<UiHidden>();
+            var left = Column(world, state.Root);
+            var right = Column(world, state.Root);
+            Add(world, left, Text(world, "Yeti showcase", 24));
+            Add(world, left, Text(world, "RMB look, WASD, Q/E, Shift; Tab walk; F1 panel", 15, new Color(170, 180, 195)));
             state.TimeLabel = Text(world, "", 18);
-            Add(world, state.Root, state.TimeLabel);
+            Add(world, left, state.TimeLabel);
             state.Time = world.CreateEntity(UiRect.Sized(new Vector2(0, 22)), new UiSlider(0f, 1f, Slider(options.Hour), 0.005f),
                 new UiLayoutElement { PreferredSize = new Vector2(0, 22) });
-            state.Root.AddChild(state.Time);
-            state.Pbr = Toggle(world, state.Root, "PBR lighting (off: Classic)", lighting.Model == LightingModel.Pbr);
-            state.Ibl = Toggle(world, state.Root, "Image-based lighting", lighting.Ibl.Enabled);
-            state.Reflections = Toggle(world, state.Root, "IBL reflections", lighting.Ibl.Specular);
-            state.Probes = Toggle(world, state.Root, "Reflection probe", a.Resources.Get<ReflectionProbes>().Enabled);
-            var post = FlyCamera.Post();
-            state.Exposure = Toggle(world, state.Root, "Auto-exposure", post.AutoExposure.Enabled);
-            (state.ToneMapper, state.ToneMapperLabel) = Cycle(world, state.Root, "Tone mapper", "tonemapper");
-            (state.Ao, state.AoLabel) = Cycle(world, state.Root, "Ambient occlusion", "ao");
-            state.Bloom = Toggle(world, state.Root, "Bloom", post.Bloom.Enabled);
-            state.Dof = Toggle(world, state.Root, "Depth of field (auto focus)", options.Dof);
+            left.AddChild(state.Time);
+            state.Pbr = Toggle(world, left, "PBR lighting (off: Classic)", lighting.Model == LightingModel.Pbr);
+            state.Ibl = Toggle(world, left, "Image-based lighting", lighting.Ibl.Enabled);
+            state.Reflections = Toggle(world, left, "IBL reflections", lighting.Ibl.Specular);
+            state.Probes = Toggle(world, left, "Reflection probe", a.Resources.Get<ReflectionProbes>().Enabled);
+            var post = FlyCamera.Post(options);
+            state.Exposure = Toggle(world, left, "Auto-exposure", post.AutoExposure.Enabled);
+            (state.ToneMapper, state.ToneMapperLabel) = Cycle(world, left, "Tone mapper", "tonemapper");
+            (state.Ao, state.AoLabel) = Cycle(world, left, "Ambient occlusion", "ao");
+            state.Bloom = Toggle(world, left, "Bloom", post.Bloom.Enabled);
+            state.Dof = Toggle(world, left, "Depth of field (auto focus)", options.Dof);
+            // M22 S4: temporal anti-aliasing (off: no anti-aliasing; MSAA never applies to the HDR post buffer) and
+            // screen-space reflections.
+            Add(world, right, Text(world, "Temporal (SDL3)", 18));
+            state.Taa = post.TemporalAntiAliasing.Enabled;
+            (state.Antialiasing, state.AntialiasingLabel) = Cycle(world, right, "Anti-aliasing", "antialiasing");
+            state.Ssr = Toggle(world, right, "Screen-space reflections", post.ScreenSpaceReflections.Enabled);
             // M22 S7: foliage on the GPU (off: placed and culled on the CPU), its occlusion culling and density.
+            Add(world, right, Text(world, "Foliage", 18));
             var foliage = a.Resources.Get<FoliageSettings>();
-            state.GpuFoliage = Toggle(world, state.Root, "GPU foliage (off: CPU)", !options.CpuFoliage);
+            state.GpuFoliage = Toggle(world, right, "GPU foliage (off: CPU)", !options.CpuFoliage);
             state.ShownGpu = !options.CpuFoliage;
-            state.HiZ = Toggle(world, state.Root, "Hi-Z occlusion culling", foliage.HiZCulling);
-            var density = Line(world, state.Root, "Foliage density");
+            state.HiZ = Toggle(world, right, "Hi-Z occlusion culling", foliage.HiZCulling);
+            var density = Line(world, right, "Foliage density");
             state.Density = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)), new UiSlider(0f, 2f, foliage.Density, 0.05f),
                 new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
             density.AddChild(state.Density);
             state.FoliageLabel = Text(world, "", 15, new Color(170, 180, 195));
-            Add(world, state.Root, state.FoliageLabel);
+            Add(world, right, state.FoliageLabel);
             // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.
-            state.Clustered = Toggle(world, state.Root, "Clustered lighting", lighting.Clustered.Mode != ClusteredLightingMode.Off);
-            state.Heatmap = Toggle(world, state.Root, "Light cluster heat map", lighting.Clustered.DebugHeatmap);
-            var fireflies = Line(world, state.Root, "Firefly lights");
+            state.Clustered = Toggle(world, right, "Clustered lighting", lighting.Clustered.Mode != ClusteredLightingMode.Off);
+            state.Heatmap = Toggle(world, right, "Light cluster heat map", lighting.Clustered.DebugHeatmap);
+            var fireflies = Line(world, right, "Firefly lights");
             state.Fireflies = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)),
                 new UiSlider(0f, Lights.MaxFireflies, a.Resources.Get<LightShow>().Count, 10f), new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
             fireflies.AddChild(state.Fireflies);
             state.LightsLabel = Text(world, "", 15, new Color(170, 180, 195));
-            Add(world, state.Root, state.LightsLabel);
+            Add(world, right, state.LightsLabel);
             if (settingsMenu && a.Resources.TryGet<SettingsMenus>(out var menus) && a.Resources.TryGet<GraphicsSettingsState>(out _))
             {
                 // The M21 settings menu's quality row: the binder steps through the tiers and saves the choice.
-                var row = Line(world, state.Root, "Quality");
+                var row = Line(world, right, "Quality", 90);
                 var choice = world.CreateEntity(UiRect.Sized(new Vector2(200, 28)), new UiStack(UiAxis.Horizontal, 4, controlChildSize: true),
                     new Name("graphics.quality"), new UiLayoutElement { PreferredSize = new Vector2(200, 28) });
                 choice.AddChild(Button(world, "prev", "<", 30));
@@ -100,7 +113,7 @@ internal static class Panel
                 menus.Bind(state.Root);
             }
             state.Status = Text(world, "", 15, new Color(170, 180, 195));
-            Add(world, state.Root, state.Status);
+            Add(world, right, state.Status);
         });
         app.AddSystem(Phase.Update, new PanelSystem(state, hide), SystemOrder.Late + 10);
     }
@@ -113,6 +126,17 @@ internal static class Panel
         return Math.Clamp(since / Hours, 0f, 1f);
     }
 
+    /// <summary>A column's width in the two-column panel.</summary>
+    private const float ColumnWidth = 360;
+
+    private static Entity Column(World world, Entity parent)
+    {
+        var column = world.CreateEntity(UiRect.Sized(new Vector2(ColumnWidth, 0)), new UiStack(UiAxis.Vertical, 6, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(ColumnWidth, 0) });
+        parent.AddChild(column);
+        return column;
+    }
+
     private static Entity Text(World world, string text, float size, Color? color = null) =>
         world.CreateEntity(UiRect.Sized(new Vector2(0, size + 8)), new UiText(text, size, TextAlign.Left) { Color = color ?? Color.White },
             new UiLayoutElement { PreferredSize = new Vector2(0, size + 8) });
@@ -123,12 +147,12 @@ internal static class Panel
         parent.AddChild(child);
     }
 
-    private static Entity Line(World world, Entity parent, string label)
+    private static Entity Line(World world, Entity parent, string label, float labelWidth = 240)
     {
         var line = world.CreateEntity(UiRect.Sized(new Vector2(0, 28)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true),
             new UiLayoutElement { PreferredSize = new Vector2(0, 28) });
-        line.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(260, 28)), new UiText(label, 18, TextAlign.Left),
-            new UiLayoutElement { PreferredSize = new Vector2(260, 28) }));
+        line.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(labelWidth, 28)), new UiText(label, 18, TextAlign.Left),
+            new UiLayoutElement { PreferredSize = new Vector2(labelWidth, 28) }));
         parent.AddChild(line);
         return line;
     }
@@ -145,9 +169,9 @@ internal static class Panel
     private static (Entity Button, Entity Label) Cycle(World world, Entity parent, string label, string name)
     {
         var line = Line(world, parent, label);
-        var button = world.CreateEntity(UiRect.Sized(new Vector2(96, 28)), new UiButton(), new Name(name),
-            new UiLayoutElement { PreferredSize = new Vector2(96, 28) });
-        var text = world.CreateEntity(UiRect.Sized(new Vector2(96, 28)), new UiText("", 16));
+        var button = world.CreateEntity(UiRect.Sized(new Vector2(104, 28)), new UiButton(), new Name(name),
+            new UiLayoutElement { PreferredSize = new Vector2(104, 28) });
+        var text = world.CreateEntity(UiRect.Sized(new Vector2(104, 28)), new UiText("", 16));
         button.AddChild(text);
         line.AddChild(button);
         return (button, text);
@@ -174,8 +198,10 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         var events = App.Resources.Get<UiEvents>();
         if (events.WasClicked(state.ToneMapper)) state.Curve = Curves[(Array.IndexOf(Curves, state.Curve) + 1) % Curves.Length];
         if (events.WasClicked(state.Ao)) state.AoMode = (state.AoMode + 1) % AoNames.Length;
+        if (events.WasClicked(state.Antialiasing)) state.Taa = !state.Taa;
         SetLabel(state.ToneMapperLabel, state.Curve.ToString());
         SetLabel(state.AoLabel, AoNames[state.AoMode]);
+        SetLabel(state.AntialiasingLabel, state.Taa ? "TAA" : "off");
         var camera = App.Resources.Get<CameraState>().Camera;
         if (!camera.IsAlive || !camera.Has<PostProcess>()) return;
         ref var post = ref camera.Get<PostProcess>();
@@ -185,6 +211,8 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         post.AmbientOcclusion.Method = state.AoMode == 1 ? AmbientOcclusionMethod.Ssao : AmbientOcclusionMethod.Gtao;
         post.Bloom.Enabled = state.Bloom.Get<UiToggle>().Value;
         post.DepthOfField.Enabled = state.Dof.Get<UiToggle>().Value;
+        post.TemporalAntiAliasing.Enabled = state.Taa; // M22 S4 (the quality tier may still cap them)
+        post.ScreenSpaceReflections.Enabled = state.Ssr.Get<UiToggle>().Value;
     }
 
     /// <summary>The clustered-lighting rows (M22 S5): on (On) or off (Off), the heat map, and how many fireflies are lit.</summary>
