@@ -1,5 +1,6 @@
 using System.Numerics;
 using Yeti.Scripting;
+using Yeti.Testing;
 using Yeti.Transforms;
 using static Yeti.Physics2D.Tests.Kit2D;
 
@@ -498,13 +499,17 @@ public class CharacterController2DTests
         app.Box(new Vector2(-64, -16), 32);
         var physics = app.Physics();
         for (var i = 0; i < 50; i++) d.MoveOnly(new Vector2(i % 20 < 10 ? 128 : -128, 0));
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 500; i++)
+        // Several measured windows (tests/Shared/Allocations.cs): one-time runtime work (tiering) can land in one window on
+        // a busy CI runner; a real per-move allocation shows in all of them.
+        Action moves = () =>
         {
-            physics.Move(player, new Vector2(i % 20 < 10 ? 3f : -3f, 1f));
-            _ = physics.ControllerHits.Length;
-        }
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            for (var i = 0; i < 500; i++)
+            {
+                physics.Move(player, new Vector2(i % 20 < 10 ? 3f : -3f, 1f));
+                _ = physics.ControllerHits.Length;
+            }
+        };
+        Allocations.AssertNone(moves);
         app.Shutdown();
     }
 
