@@ -116,7 +116,11 @@ public sealed record QualityTier(string Name)
     /// <summary>The most particles per emitter (with <see cref="Particles.MaxParticlesPerEmitter"/>, the smaller wins). Default 100 000.</summary>
     public int ParticleLimit { get; init; } = 100_000;
 
-    /// <summary>The texture memory budget for streaming, in bytes (read by texture streaming when it lands). Default 1 GiB.</summary>
+    /// <summary>
+    /// The memory budget of <see cref="TextureStreaming"/>, in bytes, unless the game sets
+    /// <see cref="TextureStreaming.BudgetBytes"/> itself. Default 1 GiB (the default tiers: 256 MiB Low, 512 MiB Medium,
+    /// 1 GiB High, 2 GiB Ultra).
+    /// </summary>
     public long TextureBudgetBytes { get; init; } = 1L << 30;
 
     /// <summary>The game's own knobs, run when the tier becomes current (after <see cref="RenderQuality"/> is written).</summary>
@@ -245,7 +249,7 @@ public sealed class RenderQuality
     /// <summary>The most particles per emitter. Default no cap.</summary>
     public int MaxParticlesPerEmitter { get; set; } = int.MaxValue;
 
-    /// <summary>The texture memory budget in bytes, for texture streaming. Default no limit.</summary>
+    /// <summary>The texture memory budget in bytes, which <see cref="TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>
     public long TextureBudgetBytes { get; set; } = long.MaxValue;
 
     /// <summary>Writes <paramref name="tier"/>'s caps and scales.</summary>
@@ -430,8 +434,10 @@ public sealed class GraphicsSettingsState
         {
             try
             {
-                Storage?.Write(GraphicsSettingsPlugin.PendingMarkerKey, System.Text.Encoding.UTF8.GetBytes(name));
+                _markerStarted = DateTimeOffset.UtcNow;
+                Storage?.Write(GraphicsSettingsPlugin.PendingMarkerKey, LaunchGuard.Marker(name, Environment.ProcessId, _markerStarted, crashReportsArmed: false));
                 _marker = true;
+                _trial = name;
             }
             catch (IOException e)
             {
@@ -450,6 +456,23 @@ public sealed class GraphicsSettingsState
         LaunchedMsaaSamples = config.MsaaSamples;
         LaunchedBackend = backendName;
         if (!ConfigHasSettings) DefaultBackendName = backendName; // built without the settings: its backend is the game's own
+    }
+
+    private DateTimeOffset _markerStarted;
+    private string? _trial;
+
+    /// <summary>The backend this launch is trying out (a marker is pending), for crash reports; null otherwise.</summary>
+    internal string? TrialBackend => _marker ? _trial : null;
+
+    /// <summary>
+    /// Once crash reporting has armed (<see cref="App.Run"/>), records in the marker that this launch's session is
+    /// tracked, so the next launch can ask the crash reports whether it really ended badly (<see cref="LaunchGuard"/>).
+    /// </summary>
+    internal void NoteCrashSession(bool armed)
+    {
+        if (!_marker || !armed || _trial == null) return;
+        try { Storage?.Write(GraphicsSettingsPlugin.PendingMarkerKey, LaunchGuard.Marker(_trial, Environment.ProcessId, _markerStarted, crashReportsArmed: true)); }
+        catch (IOException e) { Log?.LogWarning("The backend marker couldn't be updated ({Reason})", e.Message); }
     }
 
     /// <summary>Removes the crash-loop guard's marker, if this launch wrote one.</summary>

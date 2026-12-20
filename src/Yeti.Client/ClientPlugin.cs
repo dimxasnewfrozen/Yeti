@@ -55,7 +55,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
         // M21 CT4: off until the game turns it on (TextureStreaming.Enabled).
-        var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log));
+        var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log) { Quality = quality }); // the budget follows the tier
         textures.Streaming = streaming;
         app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
         var fonts = app.Resources.Insert(new Fonts(win, assets));

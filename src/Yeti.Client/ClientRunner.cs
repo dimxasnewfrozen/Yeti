@@ -79,7 +79,7 @@ internal sealed class ClientRunner : IAppRunner
         if (audio && !platform.Audio.Ready && platform.Audio.HasDevice)
             app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         _window.Opened(surface, platform.HasGpu); // applies fullscreen, monitor and frame cap from the config
-        AddCrashContext(app, platform.Name, device?.Name);
+        AddCrashContext(app, platform.Name, device?.Description);
         var fixedDelta = FixedDelta.FromEnvironment();
         if (fixedDelta > 0)
             app.Log.LogInformation("YETI_DEBUG_FIXED_DELTA: every frame advances {Delta} s, whatever the real frame time.", fixedDelta);

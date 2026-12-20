@@ -41,4 +41,13 @@ public sealed class CrashContextTests : IDisposable
         Assert.True(report.Context.ContainsKey("client.device"));
         Assert.StartsWith("800x600 scale ", report.Context["client.window"]); // the null platform's window size
     }
+
+    [Fact]
+    public void The_gl_device_is_described_by_its_driver_strings()
+    {
+        Assert.Equal("OpenGL 4.6.0 NVIDIA 560.94 (NVIDIA GeForce RTX 4070/PCIe/SSE2, NVIDIA Corporation)",
+            Yeti.Backend.Raylib.GlDevice.Describe("NVIDIA GeForce RTX 4070/PCIe/SSE2", "4.6.0 NVIDIA 560.94", "NVIDIA Corporation"));
+        Assert.Equal("OpenGL 4.5 (Mesa Intel(R) UHD)", Yeti.Backend.Raylib.GlDevice.Describe("Mesa Intel(R) UHD", "4.5", null));
+        Assert.Equal("OpenGL 3.3", Yeti.Backend.Raylib.GlDevice.Describe(null, null, null));
+    }
 }

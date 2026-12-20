@@ -20,7 +20,7 @@ namespace Yeti.Graphics;
 /// with <see cref="Report"/>. A texture that has been reported but isn't any more (out of view) shrinks back to its
 /// starting mips; a texture <b>no renderer ever reports</b> (2D sprites, UI, custom drawing) is promoted to full
 /// detail, so streaming never blurs what it doesn't know about.</para>
-/// <para><b>How.</b> Each frame, in <c>First</c>, the most needed changes are made within <see cref="BudgetBytes"/> and
+/// <para><b>How.</b> Each frame, in <c>First</c>, the most needed changes are made within <see cref="EffectiveBudgetBytes"/> and
 /// <see cref="MaxUploadBytesPerFrame"/>; over budget, the textures with the most detail to spare lose mips first. A
 /// change re-creates the texture with more or fewer mips, read from the file on a worker (only the device's ordinary
 /// create, upload and destroy calls, so it works the same on every backend), and swaps it in under the same handle, as
@@ -62,10 +62,22 @@ public sealed class TextureStreaming
     public bool Enabled { get; set; }
 
     /// <summary>
-    /// The GPU memory streamed textures may hold together, in bytes. Default 512 MB (a game picks a value for its
-    /// quality tiers, e.g. 1 GB on high and 256 MB on low). Textures never drop below their starting mips to meet it.
+    /// The GPU memory streamed textures may hold together, in bytes; null (the default) follows the quality tier:
+    /// <see cref="RenderQuality.TextureBudgetBytes"/>, which <see cref="QualityTier.TextureBudgetBytes"/> sets (by default
+    /// 256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra), or <see cref="DefaultBudgetBytes"/> when no tier caps it. A
+    /// value set here wins over the tier. Textures never drop below their starting mips to meet it.
     /// </summary>
-    public long BudgetBytes { get; set; } = 512L << 20;
+    public long? BudgetBytes { get; set; }
+
+    /// <summary>The budget without a tier or a <see cref="BudgetBytes"/>: 512 MiB.</summary>
+    public const long DefaultBudgetBytes = 512L << 20;
+
+    /// <summary>The budget in force: <see cref="BudgetBytes"/>, else the quality tier's, else <see cref="DefaultBudgetBytes"/>.</summary>
+    public long EffectiveBudgetBytes =>
+        BudgetBytes ?? (Quality is { TextureBudgetBytes: > 0 and < long.MaxValue } q ? q.TextureBudgetBytes : DefaultBudgetBytes);
+
+    /// <summary>The render quality the budget follows (set by <see cref="Client.ClientPlugin"/>).</summary>
+    internal RenderQuality? Quality { get; set; }
 
     /// <summary>How much of each streamed texture loads at first: its smallest mips that fit in this many bytes. Default 64 KB.</summary>
     public int StartResidentBytes { get; set; } = 64 << 10;
@@ -145,7 +157,7 @@ public sealed class TextureStreaming
         Prune();
         while (_results.TryDequeue(out var result)) Apply(result, now);
         if (_planner.Count == 0) return;
-        _planner.Plan(now, BudgetBytes, MaxUploadBytesPerFrame, Hysteresis, CooldownSeconds, _changes);
+        _planner.Plan(now, EffectiveBudgetBytes, MaxUploadBytesPerFrame, Hysteresis, CooldownSeconds, _changes);
         foreach (var change in _changes) Read(change);
     }
 

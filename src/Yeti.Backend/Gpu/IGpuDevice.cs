@@ -18,6 +18,13 @@ internal interface IGpuDevice : IDisposable
     string Name { get; }
 
     /// <summary>
+    /// The real device, for crash reports and support logs: the GL version, renderer and vendor strings, or the GPU name
+    /// SDL3 reports. Read once when the device is created (a crash handler must not call into the driver). Defaults to
+    /// <see cref="Name"/>.
+    /// </summary>
+    string Description => Name;
+
+    /// <summary>
     /// Where the device reports problems it recovers from (a stale texture handle bound, drawn as white); set by the
     /// client runner to the app's log. Debug devices report each problem once; null drops them.
     /// </summary>

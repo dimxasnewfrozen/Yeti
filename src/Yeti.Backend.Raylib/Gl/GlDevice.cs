@@ -99,6 +99,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.GetInt(GlApi.MaxTextureSize), Math.Max(1, GlApi.GetInt(GlApi.MaxSamples)), GlApi.HasTimerQueries, GlApi.HasSamplers,
             FramesInFlight: 1, DebugGroups: GlApi.PushDebugGroup != null && GlApi.PopDebugGroup != null);
         FormatSupport = GlFormatSupport.Decide(GlApi.GetInt(MajorVersion), GlApi.GetInt(MinorVersion), GlApi.ExtensionNames(), GlApi.HasCompressedUploads);
+        // Read once now: a crash handler must never call into the driver.
+        Description = Describe(GlApi.Text(GlApi.Renderer), GlApi.Text(GlApi.Version), GlApi.Text(GlApi.Vendor));
         // raylib's 1x1 white texture: adopted, not owned, and no GL call.
         White = AdoptTexture(Rlgl.GetTextureIdDefault(), new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"), owned: false);
         InvalidateState();
@@ -118,6 +120,17 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     /// <inheritdoc />
     public string Name => "OpenGL 3.3";
+
+    /// <inheritdoc />
+    public string Description { get; }
+
+    /// <summary><c>OpenGL &lt;GL_VERSION&gt; (&lt;GL_RENDERER&gt;, &lt;GL_VENDOR&gt;)</c>, or the short name when the driver says nothing.</summary>
+    internal static string Describe(string? renderer, string? version, string? vendor)
+    {
+        if (string.IsNullOrWhiteSpace(renderer) && string.IsNullOrWhiteSpace(version)) return "OpenGL 3.3";
+        var details = string.Join(", ", new[] { renderer, vendor }.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!.Trim()));
+        return $"OpenGL {(string.IsNullOrWhiteSpace(version) ? "3.3" : version.Trim())}" + (details.Length > 0 ? $" ({details})" : "");
+    }
 
     /// <inheritdoc />
     public Action<string>? Warning { get; set; }

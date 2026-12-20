@@ -57,9 +57,10 @@ public sealed class GraphicsSettingsPlugin : IPlugin
             if (saves.Storage.TryRead(PendingMarkerKey, out var marker))
             {
                 saves.Storage.Delete(PendingMarkerKey);
-                if (LaunchGuard.LastLaunchUnclean?.Invoke(app) ?? true)
+                var last = LaunchGuard.Parse(marker);
+                if (LaunchGuard.LastLaunchUnclean(app, last))
                 {
-                    fallback = Encoding.UTF8.GetString(marker).Trim();
+                    fallback = last.Backend;
                     log.LogWarning("The {Backend} backend didn't start at the last launch; starting on the game's default backend instead", fallback);
                     if (settings.Value.Backend != null)
                     {
@@ -101,7 +102,16 @@ public sealed class GraphicsSettingsPlugin : IPlugin
             a.AddSystem(Phase.First, new MarkerSystem(state), SystemOrder.Engine + 300);
             a.AddSystem(Phase.PostUpdate, new ApplySystem(applier), SystemOrder.Final);
         });
-        app.OnShutdown(_ => state.ClearMarker()); // a clean exit, even before the first frame
+        // A clean exit, even before the first frame, clears it. An exception ending the game loop keeps it: the next
+        // launch checks the crash reports and falls back (a crash while trying a backend).
+        app.OnShutdown(a =>
+        {
+            if (a.RunException == null) state.ClearMarker();
+        });
+        // Crash reports arm in App.Run (added by default, so before this): from then on they can vouch for this launch.
+        app.OnRun(a => state.NoteCrashSession(a.Resources.TryGet<Diagnostics.CrashReports>(out var reports) && reports.IsArmed && reports.SessionMarker != null));
+        if (app.Resources.TryGet<Diagnostics.CrashReports>(out var crashes))
+            crashes.AddContext("client.backendTrial", () => state.TrialBackend);
     }
 
     private sealed class ApplySystem(GraphicsApplier applier) : GameSystem
@@ -122,13 +132,46 @@ public sealed class GraphicsSettingsPlugin : IPlugin
 }
 
 /// <summary>
-/// The seam for the crash reporter's session marker (CR3, D-075): set it to say whether the last launch ended without
-/// a clean exit. Until then the backend guard relies on its own marker alone (treated as unclean whenever it is left).
+/// The backend guard's marker and its link to crash reporting (CR3, D-075). The marker names the backend being tried,
+/// the process and when it started, and, once crash reporting armed, says so. At the next launch, a marker from a
+/// tracked session counts as a failed launch only if the crash reports say that session ended uncleanly (a stale
+/// session marker, or a report from that process); a marker from an untracked session (crash reporting off, or the
+/// launch died before <see cref="App.Run"/>) always does.
 /// </summary>
 internal static class LaunchGuard
 {
-    /// <summary>Whether the last launch ended uncleanly; null (the default) assumes it did whenever the backend marker is left.</summary>
-    internal static Func<App, bool>? LastLaunchUnclean { get; set; }
+    /// <summary>A parsed marker: the backend, and the session details when the marker has them.</summary>
+    internal readonly record struct LastLaunch(string Backend, int? ProcessId, DateTimeOffset? Started, bool Tracked);
+
+    /// <summary>The marker's text: the backend on the first line, then <c>pid=</c>, <c>started=</c> and <c>crashReports=armed</c>.</summary>
+    internal static byte[] Marker(string backend, int processId, DateTimeOffset started, bool crashReportsArmed) =>
+        Encoding.UTF8.GetBytes(backend + "\npid=" + processId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "\nstarted=" + started.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+            + (crashReportsArmed ? "\ncrashReports=armed" : "") + "\n");
+
+    /// <summary>Reads a marker; an older marker holding only the backend's name parses as untracked.</summary>
+    internal static LastLaunch Parse(byte[] marker)
+    {
+        var lines = Encoding.UTF8.GetString(marker).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var backend = lines.Length > 0 ? lines[0] : "";
+        int? pid = null;
+        DateTimeOffset? started = null;
+        var tracked = false;
+        foreach (var line in lines.Skip(1))
+        {
+            if (line.StartsWith("pid=", StringComparison.Ordinal)
+                && int.TryParse(line.AsSpan(4), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var p)) pid = p;
+            else if (line.StartsWith("started=", StringComparison.Ordinal)
+                && DateTimeOffset.TryParse(line.AsSpan(8), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var t)) started = t;
+            else if (line == "crashReports=armed") tracked = true;
+        }
+        return new LastLaunch(backend, pid, started, tracked && pid != null && started != null);
+    }
+
+    /// <summary>Whether the launch that left <paramref name="last"/> failed: always, unless its session was tracked and the crash reports say it ended cleanly.</summary>
+    internal static bool LastLaunchUnclean(App app, LastLaunch last) =>
+        !last.Tracked || !app.Resources.TryGet<Diagnostics.CrashReports>(out var crashes)
+        || crashes.SessionEndedUncleanly(last.ProcessId!.Value, last.Started!.Value);
 }
 
 /// <summary>Applies <see cref="GraphicsSettings"/> to the <see cref="Window"/> and the quality tiers, changing only what changed.</summary>

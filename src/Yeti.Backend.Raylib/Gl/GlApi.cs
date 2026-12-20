@@ -47,6 +47,7 @@ internal static unsafe class GlApi
     public const int DebugSourceApplication = 0x824A, ColorBuffer = 0x1800, DepthBuffer = 0x1801;
     public const int ReadFramebufferBinding = 0x8CAA;
     public const int Extensions = 0x1F03, NumExtensions = 0x821D;
+    public const int Vendor = 0x1F00, Renderer = 0x1F01, Version = 0x1F02;
     public const int CompressedRgbaS3tcDxt1 = 0x83F1, CompressedRedRgtc1 = 0x8DBB, CompressedRgRgtc2 = 0x8DBD, CompressedRgbaBptcUnorm = 0x8E8C;
 #pragma warning restore CS1591
 
@@ -86,6 +87,7 @@ internal static unsafe class GlApi
     public static delegate* unmanaged<int, int, int, int, int, int, int, void*, void> CompressedTexImage2D;
     public static delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void> CompressedTexSubImage2D;
     public static delegate* unmanaged<int, uint, byte*> GetStringi;
+    public static delegate* unmanaged<int, byte*> GetString;
     public static delegate* unmanaged<int, int, int, void> TexParameteri;
     public static delegate* unmanaged<int, int, void> PixelStorei;
     public static delegate* unmanaged<int, void> GenerateMipmap;
@@ -203,6 +205,7 @@ internal static unsafe class GlApi
             CompressedTexImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexImage2D"); // optional: BCn (M21)
             CompressedTexSubImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexSubImage2D");
             GetStringi = (delegate* unmanaged<int, uint, byte*>)Proc("glGetStringi");
+            GetString = (delegate* unmanaged<int, byte*>)Proc("glGetString"); // optional: the device name for crash reports
             PixelStorei = (delegate* unmanaged<int, int, void>)Proc("glPixelStorei");
             GenerateMipmap = (delegate* unmanaged<int, void>)Proc("glGenerateMipmap");
             FramebufferTexture2D = (delegate* unmanaged<int, int, int, uint, int, void>)Proc("glFramebufferTexture2D");
@@ -298,6 +301,10 @@ internal static unsafe class GlApi
         GetIntegerv(name, &value);
         return value;
     }
+
+    /// <summary><c>glGetString(name)</c> as text; null without GL or when the driver returns nothing.</summary>
+    public static string? Text(int name) =>
+        Available && GetString != null ? Marshal.PtrToStringUTF8((nint)GetString(name)) : null;
 
     /// <summary>Resolves one GL entry point by name, or null.</summary>
     public static void* Proc(string name)

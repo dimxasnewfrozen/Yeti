@@ -227,6 +227,39 @@ public sealed class CrashReports
     /// <summary>Whether reports are summarised on stderr (<see cref="CrashReportConfig.WriteToStdErr"/>).</summary>
     internal bool WritesToStdErr => Config.WriteToStdErr ?? _app.Runner is HeadlessRunner;
 
+    /// <summary>
+    /// Whether the session of process <paramref name="processId"/>, started no earlier than <paramref name="since"/>,
+    /// ended without a clean exit: its marker is still in <see cref="Folder"/> with nobody holding it (a native crash, a
+    /// kill, a hang the player ended, power loss), or it wrote a crash report (a managed crash). Read before
+    /// <see cref="Arm"/> turns stale markers into reports, and after it too. The seam for the client's backend
+    /// crash-loop guard (D-075 SR3/CR3); a launch that crashed with crash reporting armed is caught either way.
+    /// </summary>
+    internal bool SessionEndedUncleanly(int processId, DateTimeOffset since)
+    {
+        foreach (var stale in CrashSession.FindStale(Folder))
+            if (stale.ProcessId == processId) return true;
+        string[] folders;
+        try
+        {
+            folders = Directory.Exists(Folder) ? Directory.GetDirectories(Folder) : [];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        var floor = since.UtcDateTime.AddSeconds(-1); // folder names keep whole seconds
+        foreach (var folder in folders)
+        {
+            // yyyyMMdd-HHmmss-<pid>, with -2, -3... when the name was taken.
+            var parts = Path.GetFileName(folder).Split('-');
+            if (parts.Length < 3 || !int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) || pid != processId) continue;
+            if (DateTime.TryParseExact(parts[0] + parts[1], "yyyyMMddHHmmss", CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var time) && time >= floor)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>The live session marker's path, while armed (tests).</summary>
     internal string? SessionMarker => _session?.LockPath;
 
