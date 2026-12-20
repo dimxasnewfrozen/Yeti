@@ -29,6 +29,12 @@ internal sealed record VulkanDeviceOptions
     /// <summary>Timestamp queries per frame (<see cref="VulkanDevice.WriteTimestamp"/>); more are dropped with one warning.</summary>
     public int TimestampsPerFrame { get; init; } = 256;
 
+    /// <summary>
+    /// The file the persistent <c>VkPipelineCache</c> is loaded from at creation and saved to at disposal (design D4,
+    /// Pipelines), or null for an in-memory cache only. A file written by another GPU or driver is ignored.
+    /// </summary>
+    public string? PipelineCacheFile { get; init; }
+
     /// <summary>Options from the process environment: <c>YETI_GPU</c> and <c>YETI_VK_SYNC_VALIDATION</c>.</summary>
     public static VulkanDeviceOptions FromEnvironment(IVulkanWindow? window, bool debug, string? appName, ILogger log) => new()
     {
@@ -50,8 +56,12 @@ internal sealed record VulkanDeviceOptions
 /// <param name="View">Its colour view.</param>
 /// <param name="Extent">Its size.</param>
 /// <param name="Format">Its format.</param>
+/// <param name="Pre">
+/// The frame's "pre" command buffer (recording), submitted before <paramref name="Commands"/> in the same submit: in-frame
+/// uploads go there (design D4, Command encoding), legal under D-073's write-once rule.
+/// </param>
 internal readonly record struct VulkanFrame(VkCommandBuffer Commands, int Slot, long Number, int ImageIndex, VkImage Image, VkImageView View,
-    VkExtent2D Extent, VkFormat Format)
+    VkExtent2D Extent, VkFormat Format, VkCommandBuffer Pre = default)
 {
     /// <summary>Whether the frame has a swapchain image to present.</summary>
     public bool HasImage => ImageIndex >= 0;
@@ -95,16 +105,17 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// timeline passes the objects' last use.
 /// </summary>
 /// <remarks>
-/// Main thread only. Next (A3), the v1 shim implements <c>IGpuDevice</c> on top of this: frames through
-/// <see cref="BeginFrame"/>/<see cref="EndFrame"/>, resources through <see cref="CreateBuffer"/>/<see cref="CreateImage"/>
-/// and <see cref="Destroy(in VulkanBuffer)"/>, load-time work through <see cref="Submit"/>, timestamps through
+/// Main thread only. The v1 shim (<see cref="VulkanGpuDevice"/>, A3) implements <c>IGpuDevice</c> on top of this: frames
+/// through <see cref="BeginFrame"/>/<see cref="EndFrame"/> (each with a "pre" command buffer for in-frame uploads, and
+/// <see cref="BlitToSwapchain"/> for the window), resources through <see cref="CreateBuffer"/> and the deferred
+/// <c>Destroy</c> overloads, load-time batches through <see cref="SubmitBatch"/>, timestamps through
 /// <see cref="WriteTimestamp"/> and <see cref="CompletedTimestamps"/>, idle cleanup through <see cref="CollectIdle"/>.
 /// Nothing in a frame allocates managed memory (rule 7): create infos are stack structs, and Vortice calls through
 /// function pointers.
 /// </remarks>
 internal sealed unsafe class VulkanDevice : IDisposable
 {
-    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool }
+    private enum ReleaseKind : byte { Buffer, Image, ImageView, QueryPool, Pipeline, PipelineLayout, ShaderModule }
 
     private readonly record struct Release(ReleaseKind Kind, ulong Handle, nint Allocation);
 
@@ -112,6 +123,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
     {
         public VkCommandPool Pool;
         public VkCommandBuffer Commands;
+        public VkCommandBuffer Pre;
         public VkSemaphore Acquire;
         public VkQueryPool Queries;
         public int QueryCount;
@@ -134,7 +146,11 @@ internal sealed unsafe class VulkanDevice : IDisposable
     private VkSurfaceKHR _surface;
     private bool _inFrame;
     private VulkanFrame _frame;
-    private bool _imageWritten;
+    private VkImageLayout _imageLayout;
+    private VkPipelineStageFlags2 _imageStage;
+    private VkAccessFlags2 _imageAccess;
+    private VkPipelineStageFlags2 _acquireStage;
+    private string? _pipelineCacheFile;
     private bool _timestampOverflowWarned;
     private bool _disposed;
     private int _deviceLocalHeap;
@@ -182,6 +198,18 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>The GPU's name.</summary>
     public string Name => Features.Name;
+
+    /// <summary>Whether <c>multiDrawIndirect</c> is on: indirect draws take a draw count (otherwise one call per draw).</summary>
+    public bool MultiDrawIndirect { get; private set; }
+
+    /// <summary>The device's limits (<c>VkPhysicalDeviceLimits</c>): uniform offset alignment, ranges.</summary>
+    public VkPhysicalDeviceLimits Limits { get; private set; }
+
+    /// <summary>The persistent pipeline cache every pipeline is created through (design D4, Pipelines).</summary>
+    public VkPipelineCache PipelineCache { get; private set; }
+
+    /// <summary>The timeline value of the last submit (a frame or a batch); 0 before any.</summary>
+    public ulong LastSubmitted => _pacing.LastSignalled;
 
     /// <summary>The GPU, its kind, the Vulkan version and the driver, for logs and crash reports.</summary>
     public string Description => $"{Features.Name} ({Features.Kind}, Vulkan {Features.VersionText}{(Features.Driver.Length > 0 ? ", " + Features.Driver : "")})";
@@ -250,6 +278,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         CreateLogicalDevice(options.Window != null);
         CreateAllocator();
         CreateSync();
+        CreatePipelineCache(options.PipelineCacheFile);
         if (options.Window != null) _swapchain = new VulkanSwapchain(this, options.Window, _surface);
         _log.LogInformation("Native Vulkan device: {Device}, chosen as {Reason}; caps {Caps}; validation {Validation}.",
             Description, PickReason, Caps.FlagsText(), Instance.Validation ? Instance.SyncValidation ? "on with synchronization" : "on" : "off");
@@ -270,6 +299,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
         features.features.imageCubeArray = core.imageCubeArray;
         features.features.independentBlend = core.independentBlend;
         features.features.multiDrawIndirect = core.multiDrawIndirect;
+        MultiDrawIndirect = core.multiDrawIndirect;
+        VkPhysicalDeviceProperties properties;
+        InstanceApi.vkGetPhysicalDeviceProperties(PhysicalDevice, &properties);
+        Limits = properties.limits;
         features.features.drawIndirectFirstInstance = core.drawIndirectFirstInstance;
         features.features.depthClamp = core.depthClamp;
         features.features.fillModeNonSolid = core.fillModeNonSolid;
@@ -385,6 +418,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         {
             ref var slot = ref _slots[i];
             (slot.Pool, slot.Commands) = CreateCommands();
+            slot.Pre = AllocateCommands(slot.Pool);
             var binary = new VkSemaphoreCreateInfo();
             VkSemaphore acquire;
             Check(Api.vkCreateSemaphore(&binary, &acquire), "vkCreateSemaphore (acquire)");
@@ -402,15 +436,77 @@ internal sealed unsafe class VulkanDevice : IDisposable
         (_oncePool, _onceCommands) = CreateCommands();
     }
 
-    private (VkCommandPool, VkCommandBuffer) CreateCommands()
+    /// <summary>A transient command pool with one primary command buffer (the caller destroys the pool).</summary>
+    internal (VkCommandPool Pool, VkCommandBuffer Commands) CreateCommands()
     {
         var poolInfo = new VkCommandPoolCreateInfo { flags = VkCommandPoolCreateFlags.Transient, queueFamilyIndex = QueueFamily };
         VkCommandPool pool;
         Check(Api.vkCreateCommandPool(&poolInfo, &pool), "vkCreateCommandPool");
+        return (pool, AllocateCommands(pool));
+    }
+
+    private VkCommandBuffer AllocateCommands(VkCommandPool pool)
+    {
         var allocate = new VkCommandBufferAllocateInfo { commandPool = pool, level = VkCommandBufferLevel.Primary, commandBufferCount = 1 };
         VkCommandBuffer commands;
         Check(Api.vkAllocateCommandBuffers(&allocate, &commands), "vkAllocateCommandBuffers");
-        return (pool, commands);
+        return commands;
+    }
+
+    /// <summary>
+    /// The persistent pipeline cache: the file's data when its header names this GPU and driver (vendor, device and the
+    /// driver's cache UUID; Vulkan ignores a mismatch too, this avoids the warning), else empty.
+    /// </summary>
+    private void CreatePipelineCache(string? file)
+    {
+        _pipelineCacheFile = file;
+        byte[]? data = null;
+        if (file != null)
+        {
+            try
+            {
+                if (File.Exists(file)) data = File.ReadAllBytes(file);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _log.LogDebug("Native Vulkan: the pipeline cache {File} could not be read ({Error}); starting empty.", file, e.Message);
+            }
+            if (data != null && !PipelineCacheHeader.Matches(data, PipelineCacheHeader.Of(InstanceApi, PhysicalDevice)))
+            {
+                _log.LogInformation("Native Vulkan: the pipeline cache {File} belongs to another GPU or driver; starting empty.", file);
+                data = null;
+            }
+        }
+        fixed (byte* bytes = data)
+        {
+            var info = new VkPipelineCacheCreateInfo { initialDataSize = (nuint)(data?.Length ?? 0), pInitialData = bytes };
+            VkPipelineCache cache;
+            Check(Api.vkCreatePipelineCache(&info, &cache), "vkCreatePipelineCache");
+            PipelineCache = cache;
+        }
+    }
+
+    /// <summary>Writes the pipeline cache to its file (next to the shader cache); failures are logged, never thrown.</summary>
+    private void SavePipelineCache()
+    {
+        if (_pipelineCacheFile == null || PipelineCache.IsNull) return;
+        try
+        {
+            nuint size = 0;
+            if (Api.vkGetPipelineCacheData(PipelineCache, &size, null) != VkResult.Success || size == 0) return;
+            var data = new byte[(int)size];
+            fixed (byte* p = data)
+                if (Api.vkGetPipelineCacheData(PipelineCache, &size, p) != VkResult.Success) return;
+            var directory = Path.GetDirectoryName(_pipelineCacheFile);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+            var temporary = _pipelineCacheFile + ".tmp";
+            File.WriteAllBytes(temporary, data.AsSpan(0, (int)size).ToArray());
+            File.Move(temporary, _pipelineCacheFile, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log.LogDebug("Native Vulkan: the pipeline cache {File} could not be saved ({Error}).", _pipelineCacheFile, e.Message);
+        }
     }
 
     // ------------------------------------------------------------------ frames
@@ -441,17 +537,22 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
         Check(Api.vkResetCommandPool(slot.Pool, VkCommandPoolResetFlags.None), "vkResetCommandPool");
         var begin = new VkCommandBufferBeginInfo { flags = VkCommandBufferUsageFlags.OneTimeSubmit };
+        Check(Api.vkBeginCommandBuffer(slot.Pre, &begin), "vkBeginCommandBuffer (pre)");
         Check(Api.vkBeginCommandBuffer(slot.Commands, &begin), "vkBeginCommandBuffer");
         slot.QueryCount = 0;
         slot.Frame = _pacing.Frame;
         if (slot.Queries.IsNotNull) Api.vkCmdResetQueryPool(slot.Commands, slot.Queries, 0, (uint)_timestampCapacity);
 
         _inFrame = true;
-        _imageWritten = false;
+        _imageLayout = VkImageLayout.Undefined;
+        _imageStage = VkPipelineStageFlags2.ColorAttachmentOutput;
+        _imageAccess = VkAccessFlags2.None;
+        _acquireStage = VkPipelineStageFlags2.ColorAttachmentOutput;
         _frame = _swapchain != null
             ? new VulkanFrame(slot.Commands, slotIndex, _pacing.Frame, imageIndex, _swapchain.Images[imageIndex], _swapchain.Views[imageIndex],
-                _swapchain.Extent, _swapchain.Format)
-            : new VulkanFrame(slot.Commands, slotIndex, _pacing.Frame, -1, default, default, new VkExtent2D(Math.Max(width, 1), Math.Max(height, 1)), VkFormat.Undefined);
+                _swapchain.Extent, _swapchain.Format, slot.Pre)
+            : new VulkanFrame(slot.Commands, slotIndex, _pacing.Frame, -1, default, default, new VkExtent2D(Math.Max(width, 1), Math.Max(height, 1)), VkFormat.Undefined,
+                slot.Pre);
         return _frame;
     }
 
@@ -503,7 +604,36 @@ internal sealed unsafe class VulkanDevice : IDisposable
         };
         Api.vkCmdBeginRendering(cmd, &rendering);
         Api.vkCmdEndRendering(cmd);
-        _imageWritten = true;
+        (_imageLayout, _imageStage, _imageAccess) = (VkImageLayout.ColorAttachmentOptimal, VkPipelineStageFlags2.ColorAttachmentOutput, VkAccessFlags2.ColorAttachmentWrite);
+    }
+
+    /// <summary>
+    /// Copies <paramref name="source"/> (in <see cref="VkImageLayout.TransferSrcOptimal"/>, <paramref name="width"/>×
+    /// <paramref name="height"/>, colour) into the frame's swapchain image with <c>vkCmdBlitImage</c>, flipped vertically
+    /// when <paramref name="flipY"/> (the v1 shim's window: memory row 0 is GL's bottom row, D-074) and scaled with linear
+    /// filtering when the sizes differ, converting RGBA to the swapchain's BGRA. The image's first use, so the acquire
+    /// wait covers the blit stage only and the rest of the frame runs before the image is acquired.
+    /// </summary>
+    public void BlitToSwapchain(in VulkanFrame frame, VkImage source, int width, int height, bool flipY)
+    {
+        if (!frame.HasImage) return;
+        var cmd = frame.Commands;
+        ImageBarrier(cmd, frame.Image, _imageLayout, VkImageLayout.TransferDstOptimal,
+            _imageLayout == VkImageLayout.Undefined ? VkPipelineStageFlags2.Blit : _imageStage, _imageAccess, VkPipelineStageFlags2.Blit, VkAccessFlags2.TransferWrite);
+        if (_imageLayout == VkImageLayout.Undefined) _acquireStage = VkPipelineStageFlags2.Blit;
+        var blit = new VkImageBlit
+        {
+            srcSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
+            dstSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
+        };
+        blit.srcOffsets[0] = new VkOffset3D(0, flipY ? height : 0, 0);
+        blit.srcOffsets[1] = new VkOffset3D(width, flipY ? 0 : height, 1);
+        blit.dstOffsets[0] = new VkOffset3D(0, 0, 0);
+        blit.dstOffsets[1] = new VkOffset3D((int)frame.Extent.width, (int)frame.Extent.height, 1);
+        var same = width == (int)frame.Extent.width && height == (int)frame.Extent.height;
+        Api.vkCmdBlitImage(cmd, source, VkImageLayout.TransferSrcOptimal, frame.Image, VkImageLayout.TransferDstOptimal, 1, &blit,
+            same ? VkFilter.Nearest : VkFilter.Linear);
+        (_imageLayout, _imageStage, _imageAccess) = (VkImageLayout.TransferDstOptimal, VkPipelineStageFlags2.Blit, VkAccessFlags2.TransferWrite);
     }
 
     /// <summary>
@@ -527,25 +657,30 @@ internal sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// Ends the frame: moves the swapchain image to the present layout, submits the command buffer (waiting for the
-    /// acquire, signalling the image's present semaphore and the frame's timeline value) and presents.
+    /// Ends the frame: moves the swapchain image to the present layout, submits the "pre" command buffer and then the
+    /// frame's (waiting for the acquire at the stage that first touches the image, signalling the image's present
+    /// semaphore and the frame's timeline value) and presents. Returns the frame's timeline value (wait for it to read
+    /// the frame's results back).
     /// </summary>
-    public void EndFrame()
+    public ulong EndFrame()
     {
         if (!_inFrame) throw new InvalidOperationException("EndFrame without BeginFrame.");
         var frame = _frame;
         var cmd = frame.Commands;
         if (frame.HasImage)
         {
-            ImageBarrier(cmd, frame.Image, _imageWritten ? VkImageLayout.ColorAttachmentOptimal : VkImageLayout.Undefined, VkImageLayout.PresentSrcKHR,
-                VkPipelineStageFlags2.ColorAttachmentOutput, _imageWritten ? VkAccessFlags2.ColorAttachmentWrite : VkAccessFlags2.None,
-                VkPipelineStageFlags2.None, VkAccessFlags2.None);
+            ImageBarrier(cmd, frame.Image, _imageLayout, VkImageLayout.PresentSrcKHR,
+                _imageStage, _imageAccess, VkPipelineStageFlags2.None, VkAccessFlags2.None);
         }
+        _inFrame = false;
+        Check(Api.vkEndCommandBuffer(frame.Pre), "vkEndCommandBuffer (pre)");
         Check(Api.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 
         var value = _pacing.NextValue;
-        var commandInfo = new VkCommandBufferSubmitInfo { commandBuffer = cmd };
-        var wait = new VkSemaphoreSubmitInfo { semaphore = _slots[frame.Slot].Acquire, stageMask = VkPipelineStageFlags2.ColorAttachmentOutput };
+        var commandInfos = stackalloc VkCommandBufferSubmitInfo[2];
+        commandInfos[0] = new VkCommandBufferSubmitInfo { commandBuffer = frame.Pre };
+        commandInfos[1] = new VkCommandBufferSubmitInfo { commandBuffer = cmd };
+        var wait = new VkSemaphoreSubmitInfo { semaphore = _slots[frame.Slot].Acquire, stageMask = _acquireStage };
         var signals = stackalloc VkSemaphoreSubmitInfo[2];
         signals[0] = new VkSemaphoreSubmitInfo { semaphore = _timeline, value = value, stageMask = VkPipelineStageFlags2.AllCommands };
         if (frame.HasImage)
@@ -554,12 +689,11 @@ internal sealed unsafe class VulkanDevice : IDisposable
         {
             waitSemaphoreInfoCount = frame.HasImage ? 1u : 0u,
             pWaitSemaphoreInfos = &wait,
-            commandBufferInfoCount = 1,
-            pCommandBufferInfos = &commandInfo,
+            commandBufferInfoCount = 2,
+            pCommandBufferInfos = commandInfos,
             signalSemaphoreInfoCount = frame.HasImage ? 2u : 1u,
             pSignalSemaphoreInfos = signals,
         };
-        _inFrame = false;
         Check(Api.vkQueueSubmit2(Queue, 1, &submit, default), "vkQueueSubmit2");
         _pacing.SubmitFrame();
 
@@ -574,6 +708,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             if (result is VkResult.ErrorOutOfDateKHR or VkResult.SuboptimalKHR) _swapchain.Invalidate();
             else Check(result, "vkQueuePresentKHR");
         }
+        return value;
     }
 
     /// <summary>A synchronization2 image layout transition of a whole colour image.</summary>
@@ -622,6 +757,30 @@ internal sealed unsafe class VulkanDevice : IDisposable
         var submit = new VkSubmitInfo2 { commandBufferInfoCount = 1, pCommandBufferInfos = &commandInfo, signalSemaphoreInfoCount = 1, pSignalSemaphoreInfos = &signal };
         Check(Api.vkQueueSubmit2(Queue, 1, &submit, default), "vkQueueSubmit2");
         _pacing.SubmitBatch();
+        WaitFor(value);
+        Collect(CompletedValue());
+    }
+
+    /// <summary>
+    /// Submits a recorded (ended) command buffer outside the frame loop without waiting (load-time upload batches): it
+    /// signals the next timeline value, which this returns; the command buffer and what it uses stay alive until the
+    /// timeline reaches it. Queue order puts it before the next frame.
+    /// </summary>
+    public ulong SubmitBatch(VkCommandBuffer commands)
+    {
+        if (_inFrame) throw new InvalidOperationException("SubmitBatch inside a frame: record into the frame's pre command buffer instead.");
+        var value = _pacing.NextValue;
+        var commandInfo = new VkCommandBufferSubmitInfo { commandBuffer = commands };
+        var signal = new VkSemaphoreSubmitInfo { semaphore = _timeline, value = value, stageMask = VkPipelineStageFlags2.AllCommands };
+        var submit = new VkSubmitInfo2 { commandBufferInfoCount = 1, pCommandBufferInfos = &commandInfo, signalSemaphoreInfoCount = 1, pSignalSemaphoreInfos = &signal };
+        Check(Api.vkQueueSubmit2(Queue, 1, &submit, default), "vkQueueSubmit2 (batch)");
+        _pacing.SubmitBatch();
+        return value;
+    }
+
+    /// <summary>Waits until the GPU reaches timeline <paramref name="value"/> (a frame's or a batch's), then frees what it finished with.</summary>
+    public void WaitForValue(ulong value)
+    {
         WaitFor(value);
         Collect(CompletedValue());
     }
@@ -720,6 +879,34 @@ internal sealed unsafe class VulkanDevice : IDisposable
         _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.QueryPool, pool.Handle, 0));
     }
 
+    /// <summary>Destroys an image view once the GPU is done with it.</summary>
+    public void Destroy(VkImageView view)
+    {
+        if (view.IsNull) return;
+        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.ImageView, view.Handle, 0));
+    }
+
+    /// <summary>Destroys a pipeline once the GPU is done with it.</summary>
+    public void Destroy(VkPipeline pipeline)
+    {
+        if (pipeline.IsNull) return;
+        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.Pipeline, pipeline.Handle, 0));
+    }
+
+    /// <summary>Destroys a pipeline layout once the GPU is done with it.</summary>
+    public void Destroy(VkPipelineLayout layout)
+    {
+        if (layout.IsNull) return;
+        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.PipelineLayout, layout.Handle, 0));
+    }
+
+    /// <summary>Destroys a shader module once the GPU is done with it.</summary>
+    public void Destroy(VkShaderModule module)
+    {
+        if (module.IsNull) return;
+        _deferred.Enqueue(ReleaseValue, new Release(ReleaseKind.ShaderModule, module.Handle, 0));
+    }
+
     /// <summary>
     /// The timeline value an object destroyed now waits for: the frame being recorded (it may use the object), or else
     /// the last submit.
@@ -789,12 +976,21 @@ internal sealed unsafe class VulkanDevice : IDisposable
             case ReleaseKind.QueryPool:
                 Api.vkDestroyQueryPool(new VkQueryPool(item.Handle));
                 break;
+            case ReleaseKind.Pipeline:
+                Api.vkDestroyPipeline(new VkPipeline(item.Handle));
+                break;
+            case ReleaseKind.PipelineLayout:
+                Api.vkDestroyPipelineLayout(new VkPipelineLayout(item.Handle));
+                break;
+            case ReleaseKind.ShaderModule:
+                Api.vkDestroyShaderModule(new VkShaderModule(item.Handle));
+                break;
         }
     }
 
     private void ReadTimestamps(ref FrameSlot slot)
     {
-        _completedCount = 0;
+        // The latest completed frame's timestamps stay until a newer frame with timestamps is in (the v1 contract).
         var count = slot.QueryCount;
         if (count == 0 || slot.Queries.IsNull) return;
         var results = stackalloc ulong[count];
@@ -821,6 +1017,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
         {
             _ = Api.vkDeviceWaitIdle();
             Collect(ulong.MaxValue);
+            SavePipelineCache();
+            if (PipelineCache.IsNotNull) Api.vkDestroyPipelineCache(PipelineCache);
+            PipelineCache = default;
             _swapchain?.Dispose();
             _swapchain = null;
             _surface = default;

@@ -22,6 +22,9 @@ internal interface IVulkanWindow
 
     /// <summary>Whether the window is minimised (nothing to present).</summary>
     bool Minimized { get; }
+
+    /// <summary>The multisample count asked for the window's back buffer (0 or 1: none).</summary>
+    int MsaaSamples { get; }
 }
 
 /// <summary>The SDL3 window (<see cref="Sdl3WindowSurface"/>) as the native device's window.</summary>
@@ -41,4 +44,7 @@ internal sealed class Sdl3VulkanWindow(Sdl3WindowSurface window) : IVulkanWindow
 
     /// <inheritdoc />
     public bool Minimized => window.Minimized;
+
+    /// <inheritdoc />
+    public int MsaaSamples => window.MsaaSamples;
 }

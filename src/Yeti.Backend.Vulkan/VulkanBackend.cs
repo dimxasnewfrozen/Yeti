@@ -10,9 +10,9 @@ namespace Yeti.Backend.Vulkan;
 /// Needs a GPU and driver with Vulkan 1.3, descriptor indexing, buffer device addresses and <c>drawIndirectCount</c>
 /// (roughly NVIDIA Turing, AMD RDNA1, Intel Xe and newer). Below that, or without a Vulkan driver, the backend logs why
 /// and falls back to the SDL3 backend's device on the same window, so the game still runs. The Vulkan loader comes with
-/// the GPU driver and is not shipped. Audio, images, fonts, models and shaders work as on the SDL3 backend. This
-/// release's native device does not draw the engine yet: it checks the GPU, and the SDL3 device renders. See the
-/// "Choosing a backend" guide.
+/// the GPU driver and is not shipped. Audio, images, fonts, models and shaders work as on the SDL3 backend, and the
+/// engine renders the same images (it runs the SDL3 backend's compiled shaders), with GPU timings in the profiler. See
+/// the "Choosing a backend" guide.
 /// </remarks>
 public static class VulkanBackend
 {
