@@ -304,7 +304,8 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
 
     private void ApplyViewport()
     {
-        var viewport = ShimFormats.Viewport(_viewport, _minDepth, _maxDepth);
+        // v2 graph passes are Y-down (D-077 A4): the viewport isn't flipped, so the SDL3 toolchain's SPIR-V (clip Y negated) comes out upright.
+        var viewport = _upright ? ShimFormats.UprightViewport(_viewport, _minDepth, _maxDepth) : ShimFormats.Viewport(_viewport, _minDepth, _maxDepth);
         _api.vkCmdSetViewport(_cmd, 0, 1, &viewport);
     }
 
@@ -457,7 +458,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         RequirePass(indexed ? "DrawIndexed" : "Draw");
         var pipeline = _pipeline ?? throw new InvalidOperationException("A draw with no pipeline bound in this pass.");
         EnsureBegun();
-        var native = PipelineNative(pipeline, _passSamples);
+        var native = PipelineNative(pipeline, _passSamples, _upright);
         if (native != _pipelineBound)
         {
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Graphics, native);
@@ -543,7 +544,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 texture = _textures.Get(_black.Value);
                 sampler = _samplerNatives[(int)GetSampler(texture.Sampler).Value];
             }
-            images[n] = new VkDescriptorImageInfo { sampler = sampler, imageView = texture.View, imageLayout = texture.Resting };
+            images[n] = new VkDescriptorImageInfo { sampler = sampler, imageView = texture.View, imageLayout = texture.Layout };
             writes[n] = new VkWriteDescriptorSet
             {
                 dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.CombinedImageSampler, pImageInfo = &images[n],
@@ -555,7 +556,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 $"Nothing is bound at storage texture slot {textures[i]}, which the bound shader reads (BindStorage).");
             if (_inCompute && IsWritten(texture))
                 throw new InvalidOperationException($"The storage texture at slot {textures[i]} is written by the compute pass; it can't also be bound read-only in it.");
-            images[n] = new VkDescriptorImageInfo { imageView = texture.View, imageLayout = texture.Resting };
+            images[n] = new VkDescriptorImageInfo { imageView = texture.View, imageLayout = texture.Layout };
             writes[n] = new VkWriteDescriptorSet
             {
                 dstSet = descriptor, dstBinding = (uint)n, descriptorCount = 1, descriptorType = VkDescriptorType.SampledImage, pImageInfo = &images[n],
@@ -669,6 +670,15 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     /// <remarks>Opens with a barrier after everything earlier (the declared writes may overwrite what earlier passes read).</remarks>
     public void BeginComputePass(ReadOnlySpan<StorageBinding> writes, string? name = null)
     {
+        OpenCompute(writes, name);
+        // Storage textures rest in General, so the writes need no layout change: one global barrier orders the pass.
+        MemoryBarrier(_cmd, ShimBarriers.BufferBegin(VkPipelineStageFlags2.ComputeShader,
+            VkAccessFlags2.ShaderStorageRead | VkAccessFlags2.ShaderStorageWrite | VkAccessFlags2.ShaderSampledRead | VkAccessFlags2.UniformRead));
+    }
+
+    /// <summary>Opens a compute pass with its declared writes (no barriers: v1's <see cref="BeginComputePass"/> adds them, the graph has its own).</summary>
+    private void OpenCompute(ReadOnlySpan<StorageBinding> writes, string? name)
+    {
         if (!_inFrame) throw new InvalidOperationException("BeginComputePass outside a frame.");
         if (_inPass) throw new InvalidOperationException("BeginComputePass inside a render pass.");
         if (_inCompute) throw new InvalidOperationException("BeginComputePass inside a compute pass.");
@@ -692,9 +702,6 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         }
         _computeGroup = name != null && _debugUtils;
         if (_computeGroup) PushDebugGroup(name!);
-        // Storage textures rest in General, so the writes need no layout change: one global barrier orders the pass.
-        MemoryBarrier(_cmd, ShimBarriers.BufferBegin(VkPipelineStageFlags2.ComputeShader,
-            VkAccessFlags2.ShaderStorageRead | VkAccessFlags2.ShaderStorageWrite | VkAccessFlags2.ShaderSampledRead | VkAccessFlags2.UniformRead));
         _inCompute = true;
         _computePipeline = null;
         _computeBound = default;
@@ -709,8 +716,14 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public void EndComputePass()
     {
         if (!_inCompute) throw new InvalidOperationException("EndComputePass outside a compute pass.");
-        _inCompute = false;
         MemoryBarrier(_cmd, ShimBarriers.BufferEnd(VkPipelineStageFlags2.ComputeShader, VkAccessFlags2.ShaderStorageWrite));
+        CloseCompute();
+    }
+
+    /// <summary>Closes the compute pass (no barrier).</summary>
+    private void CloseCompute()
+    {
+        _inCompute = false;
         Array.Clear(_writeTexture);
         Array.Clear(_writeBuffer);
         if (_computeGroup) PopDebugGroup();
@@ -750,7 +763,8 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         var pipeline = _computePipeline ?? throw new InvalidOperationException($"{what} with no compute pipeline bound in this pass.");
         var program = pipeline.Program;
         var compute = program.Compute!;
-        if (_dispatches > 0) MemoryBarrier(_cmd, ShimBarriers.BetweenDispatches);
+        // v1 orders every dispatch after the previous; a graph compute pass only when its dispatches depend on each other.
+        if (_dispatches > 0 && (!_graphCompute || _graphDependent)) MemoryBarrier(_cmd, ShimBarriers.BetweenDispatches);
         if (_computeBound != pipeline.Native)
         {
             _api.vkCmdBindPipeline(_cmd, VkPipelineBindPoint.Compute, pipeline.Native);

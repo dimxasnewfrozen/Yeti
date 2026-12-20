@@ -99,6 +99,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             SamplerObjects: true, FramesInFlight: FramePacing.FramesInFlight, DebugGroups: _debugUtils,
             Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true, StorageTextures3D: storage3D);
         Name = $"Vulkan ({device.Name})";
+        Caps2 = GraphVk.Caps(caps, Caps.MaxMsaa, device.TimestampsPerFrame, FramePacing.FramesInFlight);
+        Frame = device.Frame;
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));
         UploadTexture(White, new TextureRegion(0, 0, 1, 1), [255, 255, 255, 255]);
@@ -258,6 +260,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             Resting = ShimBarriers.Resting(desc),
             Sampler = DefaultSampler(desc),
         };
+        record.Layout = record.Resting;
         record.View = CreateView(record, 0, mips);
         record.Attachment = mips == 1 ? record.View : CreateView(record, 0, 1);
         // From undefined into its resting layout, before anything uses it (the frame's pre buffer, or the load batch).
@@ -291,6 +294,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 
     private void ReleaseTexture(ShimTexture t)
     {
+        if (!t.Owned) return; // a swapchain image: the swapchain owns it and its view
         if (t.Attachment != t.View) _device.Destroy(t.Attachment);
         if (t.MipViews != null)
             foreach (var view in t.MipViews) _device.Destroy(view);
@@ -507,6 +511,15 @@ internal sealed class ShimTexture
     /// <summary>The layout it rests in between commands (<see cref="ShimBarriers.Resting"/>).</summary>
     public VkImageLayout Resting;
 
+    /// <summary>
+    /// The layout it is in now: <see cref="Resting"/>, except inside a render graph, whose barriers move it (descriptors
+    /// written while a graph pass runs name this layout; the graph returns the texture to rest at its end, D-077 A4).
+    /// </summary>
+    public VkImageLayout Layout;
+
+    /// <summary>Whether the device owns the image (false for the swapchain images the present graph wraps).</summary>
+    public bool Owned = true;
+
     /// <summary>The sampling used when it is bound with a default sampler.</summary>
     public SamplerDesc Sampler;
 }
@@ -560,8 +573,11 @@ internal sealed class ShimPipeline(PipelineDesc desc, ShimProgram program)
     /// <summary>The program.</summary>
     public ShimProgram Program { get; } = program;
 
-    /// <summary>Pipelines by <see cref="ShimFormats.SampleIndex"/>: the window's MSAA count may differ from the description's.</summary>
-    public VkPipeline[] Natives { get; } = new VkPipeline[4];
+    /// <summary>
+    /// Pipelines by <see cref="ShimFormats.SampleIndex"/> (the window's MSAA count may differ from the description's), then
+    /// the same four for v2 graph passes (Y-down viewports, the front face inverted back).
+    /// </summary>
+    public VkPipeline[] Natives { get; } = new VkPipeline[8];
 
     /// <summary>The vertex binding of the constant defaults stream, or -1 when every shader input has a stream.</summary>
     public int DefaultsSlot { get; set; } = -1;

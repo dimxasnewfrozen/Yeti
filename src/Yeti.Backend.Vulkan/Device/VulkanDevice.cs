@@ -27,7 +27,7 @@ internal sealed record VulkanDeviceOptions
     public ILogger Log { get; init; } = NullLogger.Instance;
 
     /// <summary>Timestamp queries per frame (<see cref="VulkanDevice.WriteTimestamp"/>); more are dropped with one warning.</summary>
-    public int TimestampsPerFrame { get; init; } = 256;
+    public int TimestampsPerFrame { get; init; } = DeviceOptions.DefaultTimestampsPerFrame;
 
     /// <summary>
     /// The file the persistent <c>VkPipelineCache</c> is loaded from at creation and saved to at disposal (design D4,
@@ -107,7 +107,7 @@ internal readonly record struct VulkanImage(VkImage Handle, VmaAllocation Alloca
 /// <remarks>
 /// Main thread only. The v1 shim (<see cref="VulkanGpuDevice"/>, A3) implements <c>IGpuDevice</c> on top of this: frames
 /// through <see cref="BeginFrame"/>/<see cref="EndFrame"/> (each with a "pre" command buffer for in-frame uploads, and
-/// <see cref="BlitToSwapchain"/> for the window), resources through <see cref="CreateBuffer"/> and the deferred
+/// <see cref="SwapchainPresented"/> once the present graph has handed the swapchain image over), resources through <see cref="CreateBuffer"/> and the deferred
 /// <c>Destroy</c> overloads, load-time batches through <see cref="SubmitBatch"/>, timestamps through
 /// <see cref="WriteTimestamp"/> and <see cref="CompletedTimestamps"/>, idle cleanup through <see cref="CollectIdle"/>.
 /// Nothing in a frame allocates managed memory (rule 7): create infos are stack structs, and Vortice calls through
@@ -225,6 +225,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>Whether a frame is being recorded.</summary>
     public bool InFrame => _inFrame;
+
+    /// <summary>Timestamp queries one frame may record (<see cref="VulkanDeviceOptions.TimestampsPerFrame"/>).</summary>
+    public int TimestampsPerFrame => _timestampCapacity;
 
     /// <summary>Destroyed objects not released yet.</summary>
     public int PendingReleases => _deferred.Count;
@@ -608,32 +611,14 @@ internal sealed unsafe class VulkanDevice : IDisposable
     }
 
     /// <summary>
-    /// Copies <paramref name="source"/> (in <see cref="VkImageLayout.TransferSrcOptimal"/>, <paramref name="width"/>×
-    /// <paramref name="height"/>, colour) into the frame's swapchain image with <c>vkCmdBlitImage</c>, flipped vertically
-    /// when <paramref name="flipY"/> (the v1 shim's window: memory row 0 is GL's bottom row, D-074) and scaled with linear
-    /// filtering when the sizes differ, converting RGBA to the swapchain's BGRA. The image's first use, so the acquire
-    /// wait covers the blit stage only and the rest of the frame runs before the image is acquired.
+    /// The frame's swapchain image was handed to presentation by someone else's barrier (the v1 shim's present graph, D-077
+    /// A4): it is in <c>PRESENT_SRC</c> now, and the acquire semaphore is waited for at <paramref name="acquireStage"/>, the
+    /// stage of the image's first use, which that barrier's first scope includes.
     /// </summary>
-    public void BlitToSwapchain(in VulkanFrame frame, VkImage source, int width, int height, bool flipY)
+    public void SwapchainPresented(VkPipelineStageFlags2 acquireStage)
     {
-        if (!frame.HasImage) return;
-        var cmd = frame.Commands;
-        ImageBarrier(cmd, frame.Image, _imageLayout, VkImageLayout.TransferDstOptimal,
-            _imageLayout == VkImageLayout.Undefined ? VkPipelineStageFlags2.Blit : _imageStage, _imageAccess, VkPipelineStageFlags2.Blit, VkAccessFlags2.TransferWrite);
-        if (_imageLayout == VkImageLayout.Undefined) _acquireStage = VkPipelineStageFlags2.Blit;
-        var blit = new VkImageBlit
-        {
-            srcSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
-            dstSubresource = new VkImageSubresourceLayers(VkImageAspectFlags.Color, 0, 0, 1),
-        };
-        blit.srcOffsets[0] = new VkOffset3D(0, flipY ? height : 0, 0);
-        blit.srcOffsets[1] = new VkOffset3D(width, flipY ? 0 : height, 1);
-        blit.dstOffsets[0] = new VkOffset3D(0, 0, 0);
-        blit.dstOffsets[1] = new VkOffset3D((int)frame.Extent.width, (int)frame.Extent.height, 1);
-        var same = width == (int)frame.Extent.width && height == (int)frame.Extent.height;
-        Api.vkCmdBlitImage(cmd, source, VkImageLayout.TransferSrcOptimal, frame.Image, VkImageLayout.TransferDstOptimal, 1, &blit,
-            same ? VkFilter.Nearest : VkFilter.Linear);
-        (_imageLayout, _imageStage, _imageAccess) = (VkImageLayout.TransferDstOptimal, VkPipelineStageFlags2.Blit, VkAccessFlags2.TransferWrite);
+        (_imageLayout, _imageStage, _imageAccess) = (VkImageLayout.PresentSrcKHR, VkPipelineStageFlags2.None, VkAccessFlags2.None);
+        _acquireStage = acquireStage;
     }
 
     /// <summary>
@@ -667,7 +652,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
         if (!_inFrame) throw new InvalidOperationException("EndFrame without BeginFrame.");
         var frame = _frame;
         var cmd = frame.Commands;
-        if (frame.HasImage)
+        if (frame.HasImage && _imageLayout != VkImageLayout.PresentSrcKHR)
         {
             ImageBarrier(cmd, frame.Image, _imageLayout, VkImageLayout.PresentSrcKHR,
                 _imageStage, _imageAccess, VkPipelineStageFlags2.None, VkAccessFlags2.None);

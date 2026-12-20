@@ -133,7 +133,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     private ShimPipeline CreatePipelineRecord(PipelineDesc desc)
     {
         var record = new ShimPipeline(desc, _shaders.Get(desc.Shader.Value));
-        PipelineNative(record, Math.Max(1, desc.SampleCount)); // created now: GetPipeline is the warm-up point
+        PipelineNative(record, Math.Max(1, desc.SampleCount), upright: false); // created now: GetPipeline is the warm-up point
         return record;
     }
 
@@ -149,11 +149,13 @@ internal sealed unsafe partial class VulkanGpuDevice
     /// <summary>
     /// The pipeline for <paramref name="record"/> at <paramref name="samples"/> (the pass's count: window passes declare 1
     /// but the back buffer may be multisampled), created on first use with dynamic rendering and the persistent cache.
-    /// Shader inputs no stream feeds read the defaults stream (stride 0), as on SDL3.
+    /// Shader inputs no stream feeds read the defaults stream (stride 0), as on SDL3. <paramref name="upright"/>: the
+    /// variant for v2 graph passes, whose viewports aren't flipped, so triangles wind the other way on screen and the front
+    /// face is the opposite of v1's.
     /// </summary>
-    private VkPipeline PipelineNative(ShimPipeline record, int samples)
+    private VkPipeline PipelineNative(ShimPipeline record, int samples, bool upright)
     {
-        var index = ShimFormats.SampleIndex(samples);
+        var index = ShimFormats.SampleIndex(samples) + (upright ? 4 : 0);
         if (record.Natives[index].IsNotNull) return record.Natives[index];
         var desc = record.Desc;
         var program = record.Program;
@@ -240,7 +242,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             polygonMode = VkPolygonMode.Fill,
             cullMode = ShimFormats.Cull(desc.Cull),
-            frontFace = ShimFormats.FrontFace(desc.FrontCcw),
+            frontFace = ShimFormats.FrontFace(desc.FrontCcw ^ upright),
             depthClampEnable = false,
             lineWidth = 1f,
         };

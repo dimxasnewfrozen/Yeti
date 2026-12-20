@@ -60,6 +60,9 @@ internal sealed unsafe partial class VulkanGpuDevice
         FlushLoads();
         if (_device.BeginFrame(width, height) is not { } frame) return null;
         _frame = frame;
+        // The native device's frame number (it may have run frames before the shim existed: its own self-test), so the
+        // frames GpuTimestamp carries are this device's frames (D-077 A4: the graph matches pass timings by frame).
+        Frame = frame.Number;
         _cmd = frame.Commands;
         _slot = _slots[frame.Slot];
         _slot.Ring.Reset();
@@ -127,15 +130,14 @@ internal sealed unsafe partial class VulkanGpuDevice
         }
     }
 
-    /// <summary>Resolves the window if needed, then blits it into the frame's swapchain image (skipped without one).</summary>
+    /// <summary>
+    /// Resolves the window if needed, then blits it into the frame's swapchain image (skipped without one), through the
+    /// present graph (D-077 A4: the first frame work on the render graph, with derived barriers).
+    /// </summary>
     private void Present()
     {
         if (!_frame.HasImage) return;
-        if (_backSamples > 1 && !_windowResolved) ResolveWindow();
-        var image = WindowImage;
-        Barrier(_cmd, image, ShimBarriers.Begin(TextureAccess.CopySource, image.Resting));
-        _device.BlitToSwapchain(_frame, image.Image, _backWidth, _backHeight, flipY: true); // memory row 0 is GL's bottom row
-        Barrier(_cmd, image, ShimBarriers.End(TextureAccess.CopySource, image.Resting));
+        PresentThroughGraph();
     }
 
     /// <summary>Resolves the multisampled back buffer into its resolve texture (an empty pass that loads, stores and resolves, as SDL3 does).</summary>
@@ -464,7 +466,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     }
 
     /// <summary>Copies a region between two textures of one format (colour or depth).</summary>
-    private void RecordCopy(VkCommandBuffer cmd, in TextureCopy copy)
+    private void RecordCopy(VkCommandBuffer cmd, in TextureCopy copy, bool barriers = true)
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
@@ -476,10 +478,13 @@ internal sealed unsafe partial class VulkanGpuDevice
         if (source.Desc.SampleCount != destination.Desc.SampleCount)
             throw new ArgumentException($"CopyTexture from a {source.Desc.SampleCount}-sample to a {destination.Desc.SampleCount}-sample texture: copies can't resolve "
                 + "multisampling; resolve in the render pass instead (ColorAttachment with StoreOp.Resolve and a resolve texture).", nameof(copy));
-        var barriers = stackalloc VkImageMemoryBarrier2[2];
-        barriers[0] = ImageBarrier(source, ShimBarriers.Begin(TextureAccess.CopySource, source.Resting));
-        barriers[1] = ImageBarrier(destination, ShimBarriers.Begin(TextureAccess.CopyDestination, destination.Resting));
-        Dependency(cmd, barriers, 2);
+        var images = stackalloc VkImageMemoryBarrier2[2];
+        if (barriers)
+        {
+            images[0] = ImageBarrier(source, ShimBarriers.Begin(TextureAccess.CopySource, source.Resting));
+            images[1] = ImageBarrier(destination, ShimBarriers.Begin(TextureAccess.CopyDestination, destination.Resting));
+            Dependency(cmd, images, 2);
+        }
         var r = copy.Region;
         var region = new VkImageCopy
         {
@@ -489,11 +494,13 @@ internal sealed unsafe partial class VulkanGpuDevice
             dstOffset = new VkOffset3D(r.X, r.Y, 0),
             extent = new VkExtent3D((uint)r.Width, (uint)r.Height, 1),
         };
-        _api.vkCmdCopyImage(cmd, source.Image, ShimBarriers.LayoutFor(TextureAccess.CopySource, source.Resting),
-            destination.Image, ShimBarriers.LayoutFor(TextureAccess.CopyDestination, destination.Resting), 1, &region);
-        barriers[0] = ImageBarrier(source, ShimBarriers.End(TextureAccess.CopySource, source.Resting));
-        barriers[1] = ImageBarrier(destination, ShimBarriers.End(TextureAccess.CopyDestination, destination.Resting));
-        Dependency(cmd, barriers, 2);
+        // In a graph copy pass the graph's barriers put both in their copy layouts already (their current Layout).
+        _api.vkCmdCopyImage(cmd, source.Image, barriers ? ShimBarriers.LayoutFor(TextureAccess.CopySource, source.Resting) : source.Layout,
+            destination.Image, barriers ? ShimBarriers.LayoutFor(TextureAccess.CopyDestination, destination.Resting) : destination.Layout, 1, &region);
+        if (!barriers) return;
+        images[0] = ImageBarrier(source, ShimBarriers.End(TextureAccess.CopySource, source.Resting));
+        images[1] = ImageBarrier(destination, ShimBarriers.End(TextureAccess.CopyDestination, destination.Resting));
+        Dependency(cmd, images, 2);
     }
 
     // ------------------------------------------------------------------ barriers

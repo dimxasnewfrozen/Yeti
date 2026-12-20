@@ -41,6 +41,7 @@ internal static class VulkanDeviceFactory
             native = VulkanDevice.Create(VulkanDeviceOptions.FromEnvironment(new Sdl3VulkanWindow(window), options.Debug || DebugBuild, options.AppName, log) with
             {
                 PipelineCacheFile = cache == null ? null : Path.Combine(cache, PipelineCacheFileName),
+                TimestampsPerFrame = options.TimestampCapacity,
             });
             if (selfTest) RunSelfTest(native, log);
             var device = new VulkanGpuDevice(native, new Sdl3VulkanWindow(window), options);

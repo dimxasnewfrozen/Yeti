@@ -65,14 +65,8 @@ internal static class ShimBarriers
     /// sampled images, with no transition between), shader-read-only for sampled ones (depth too), and the attachment
     /// layout for render targets nothing samples (multisampled targets, the window's depth).
     /// </summary>
-    public static VkImageLayout Resting(in TextureDesc desc)
-    {
-        if ((desc.Usage & TextureUsage.Storage) != 0) return VkImageLayout.General;
-        var sampled = (desc.Usage & TextureUsage.Sampled) != 0 && Math.Max(1, desc.SampleCount) == 1;
-        if (!sampled && (desc.Usage & TextureUsage.RenderTarget) != 0)
-            return desc.Format.IsDepth() ? VkImageLayout.DepthStencilAttachmentOptimal : VkImageLayout.ColorAttachmentOptimal;
-        return VkImageLayout.ShaderReadOnlyOptimal;
-    }
+    /// <remarks>The rule is the render graph's (<see cref="GraphLayouts.Resting"/>), so the graph imports shim textures in the layout they really rest in.</remarks>
+    public static VkImageLayout Resting(in TextureDesc desc) => GraphVk.Layout(GraphLayouts.Resting(desc));
 
     /// <summary>The layout <paramref name="access"/> needs, for a texture resting in <paramref name="resting"/> (<c>General</c> serves every access).</summary>
     public static VkImageLayout LayoutFor(TextureAccess access, VkImageLayout resting) => resting == VkImageLayout.General ? VkImageLayout.General : access switch

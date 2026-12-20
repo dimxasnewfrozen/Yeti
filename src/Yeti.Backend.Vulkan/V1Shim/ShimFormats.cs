@@ -213,6 +213,17 @@ internal static class ShimFormats
         maxDepth = maxDepth,
     };
 
+    /// <summary>A viewport that isn't flipped: v2's Y-down convention (D-077 A4), where row 0 of the rectangle is the target's top row.</summary>
+    public static VkViewport UprightViewport(in RectI viewport, float minDepth, float maxDepth) => new()
+    {
+        x = viewport.X,
+        y = viewport.Y,
+        width = viewport.Width,
+        height = viewport.Height,
+        minDepth = minDepth,
+        maxDepth = maxDepth,
+    };
+
     /// <summary>A rectangle clipped to a <paramref name="width"/>×<paramref name="height"/> target (Vulkan rejects negative offsets); empty when outside.</summary>
     public static VkRect2D Clip(in RectI rect, int width, int height)
     {
