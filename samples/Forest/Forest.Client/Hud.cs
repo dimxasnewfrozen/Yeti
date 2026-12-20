@@ -131,6 +131,7 @@ internal sealed class HudSystem(ForestGame game, ClientState state, HudState ui,
     private readonly Dictionary<Entity, (Entity Plate, Entity Fill)> _plates = [];
     private readonly List<Entity> _gone = [];
     private int _stage = -1, _minutes = -1, _inventory = -1, _locale = -1;
+    private bool _settingsShown;
     private float _health = -1, _toastLeft;
     private long _seen;
 
@@ -286,6 +287,13 @@ internal sealed class HudSystem(ForestGame game, ClientState state, HudState ui,
     /// <summary>Esc pauses (<see cref="Time.Paused"/>: the fixed step stops, UI keeps working) and shows the menu.</summary>
     private void Menu(Localizer loc, UiEvents events)
     {
+        if (state.Options.Settings && !_settingsShown && ui.SettingsRoot.IsAlive)
+        {
+            // --settings: open the pause menu and its Settings screen once, as Esc and the Settings button do.
+            _settingsShown = true;
+            SetMenu(true);
+            ShowSettings(true);
+        }
         if (ui.SettingsRoot.IsAlive && !ui.SettingsRoot.HasTag<UiHidden>())
         {
             // The settings screen: Esc or Back returns to the pause menu (Esc while a binding listens is the rebinder's).
