@@ -195,6 +195,11 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Render graph self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
             device.Name, v2.Caps2.Tier, v2.Caps2.Features, graph.Passed ? "PASS" : "FAIL", graph.Report);
         if (!graph.Passed) Environment.ExitCode = 1;
+        // M23 A5 (D-077): the bindless heap and shader interface v2, on the same v2 device (the portable adapter keeps its programs).
+        var bindless = BindlessSelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Bindless heap and shader interface v2 self-test on {Device} ({Tier} tier, {HeapTextures} heap textures): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.HeapTextures, bindless.Passed ? "PASS" : "FAIL", bindless.Report);
+        if (!bindless.Passed) Environment.ExitCode = 1;
     }
 
     /// <summary>
