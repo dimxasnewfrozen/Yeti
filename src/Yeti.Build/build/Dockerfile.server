@@ -14,6 +14,14 @@ EXPOSE @PORT@/udp
 # An unprivileged user. Microsoft's .NET images define APP_UID (and an ENV beats this ARG); for another base image the
 # numeric id is used as is, so no user account needs to exist in it (-p:YetiDockerUid=... changes the default).
 ARG APP_UID=@UID@
+
+# Crash reports (D-075): Yeti writes a report folder to YETI_CRASH_DIR when the server crashes, and the runtime writes a
+# dump of native crashes there and prints its crash report to the log. Keep them with a volume:
+#   docker run -v /srv/crashes:/data/crashes ...   (the host folder must be writable by the user above)
+# Turned off with -p:YetiServerCrashDumps=false (these lines are then commented out).
+@CRASH@RUN mkdir -p /data/crashes && chown $APP_UID /data/crashes
+@CRASH@ENV YETI_CRASH_DIR=/data/crashes DOTNET_DbgEnableMiniDump=1 DOTNET_DbgMiniDumpType=1 DOTNET_DbgMiniDumpName=/data/crashes/core.%e.%p.%t DOTNET_EnableCrashReport=1
+
 USER $APP_UID
 
 # HeadlessRunner shuts down cleanly on SIGINT and SIGTERM, and tells connected clients.

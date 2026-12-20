@@ -44,6 +44,15 @@ EXPOSE 7777/udp
 ENV DOTNET_gcServer=0 \
     DOTNET_TieredPGO=1
 
+# Crash reports (D-075): Yeti's report folders and the runtime's native-crash dumps go to /data/crashes. Keep them with
+# a volume (-v /srv/crashes:/data/crashes). The same lines as Yeti.Build's generated Dockerfile (YetiServerCrashDumps).
+RUN mkdir -p /data/crashes && chown $APP_UID /data/crashes
+ENV YETI_CRASH_DIR=/data/crashes \
+    DOTNET_DbgEnableMiniDump=1 \
+    DOTNET_DbgMiniDumpType=1 \
+    DOTNET_DbgMiniDumpName=/data/crashes/core.%e.%p.%t \
+    DOTNET_EnableCrashReport=1
+
 # Run as the image's unprivileged user.
 USER $APP_UID
 

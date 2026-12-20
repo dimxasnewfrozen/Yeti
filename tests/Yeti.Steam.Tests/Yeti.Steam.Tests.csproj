@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- No Valve files anywhere: the binding is tested against FakeSteamApi (D-075). -->
+    <ProjectReference Include="../../src/Yeti.Steam/Yeti.Steam.csproj" />
+    <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
+</Project>

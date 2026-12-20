@@ -320,13 +320,19 @@ internal static class AtomicFile
 /// Adds the <see cref="SaveGames"/> resource on <see cref="AppConfig.SaveStorage"/>, or by default on files in
 /// <see cref="AppConfig.DataDirectory"/> (or the default per-user folder). <see cref="App"/> adds it automatically
 /// (<see cref="DefaultPlugins.Persistence"/>); it is headless and touches storage only when a game saves or loads.
+/// It also inserts the no-op platform services (<see cref="Platform.NoAchievements"/>, <see cref="Platform.NoRichPresence"/>)
+/// that a platform plugin such as <c>Yeti.Steam</c> replaces.
 /// </summary>
 public sealed class PersistencePlugin : IPlugin
 {
     /// <inheritdoc />
-    public void Build(App app) =>
+    public void Build(App app)
+    {
         app.Resources.GetOrInsert(() => new SaveGames(
             app.Config.SaveStorage ?? new FileSaveStorage(app.Config.DataDirectory ?? SaveGames.GetDefaultDataDirectory(app.Config.Name)),
             app.Config.Name,
             app.CreateLogger<SaveGames>()));
+        app.Resources.GetOrInsert<Platform.IAchievements>(() => new Platform.NoAchievements(app.CreateLogger<Platform.NoAchievements>()));
+        app.Resources.GetOrInsert<Platform.IRichPresence>(() => new Platform.NoRichPresence(app.CreateLogger<Platform.NoRichPresence>()));
+    }
 }

@@ -201,6 +201,14 @@ public sealed class SceneManager
     /// <summary>The number of loaded (spawned) instances.</summary>
     public int LoadedCount => _loaded.Count;
 
+    /// <summary>The paths of the loaded scenes, oldest first (crash reports). Allocates; not for per-frame use.</summary>
+    internal string[] LoadedPaths()
+    {
+        var paths = new string[_loaded.Count];
+        for (var i = 0; i < paths.Length; i++) paths[i] = _loaded[i].Path;
+        return paths;
+    }
+
     /// <summary>
     /// Starts loading the scene at <paramref name="path"/> (relative to <see cref="AssetServer.Root"/>) and returns its
     /// instance. It is spawned at a later frame boundary; watch <see cref="Events"/> or <see cref="IsLoaded"/>.

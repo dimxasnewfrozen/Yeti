@@ -4,3 +4,6 @@
 *.cmd text eol=crlf
 *.navmesh binary
 *.terrain binary
+*.glb binary
+*.ktx2 binary
+*.fbx binary

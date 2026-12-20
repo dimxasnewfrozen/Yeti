@@ -79,6 +79,7 @@ internal sealed class ClientRunner : IAppRunner
         if (audio && !platform.Audio.Ready && platform.Audio.HasDevice)
             app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         _window.Opened(surface, platform.HasGpu); // applies fullscreen, monitor and frame cap from the config
+        AddCrashContext(app, platform.Name, device?.Name);
         var fixedDelta = FixedDelta.FromEnvironment();
         if (fixedDelta > 0)
             app.Log.LogInformation("YETI_DEBUG_FIXED_DELTA: every frame advances {Delta} s, whatever the real frame time.", fixedDelta);
@@ -138,6 +139,21 @@ internal sealed class ClientRunner : IAppRunner
             surface.Close();
             platform.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Client details for crash reports (D-075): the backend and device names are cached now, because a crash handler
+    /// must not call into the GPU; the window values are plain fields read when a report is written.
+    /// </summary>
+    private void AddCrashContext(App app, string backend, string? device)
+    {
+        if (!app.Resources.TryGet<Diagnostics.CrashReports>(out var crashes)) return;
+        var gpu = device ?? "none";
+        var window = _window;
+        crashes.AddContext("client.backend", () => backend);
+        crashes.AddContext("client.device", () => gpu);
+        crashes.AddContext("client.window", () => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{window.Width}x{window.Height} scale {window.ContentScale} monitor {window.MonitorIndex}{(window.Fullscreen ? " fullscreen" : "")}"));
     }
 
 #if DEBUG

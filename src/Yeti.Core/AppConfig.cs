@@ -55,6 +55,13 @@ public sealed record AppConfig
     public Persistence.ISaveStorage? SaveStorage { get; init; }
 
     /// <summary>
+    /// Crash reporting (<see cref="Diagnostics.CrashReportPlugin"/>, on by default through
+    /// <see cref="Yeti.DefaultPlugins.CrashReports"/>): the folder, how many reports are kept, the log ring, dumps, stderr
+    /// and the upload hook. Every value has a documented default.
+    /// </summary>
+    public Diagnostics.CrashReportConfig CrashReports { get; init; } = new();
+
+    /// <summary>
     /// Which built-in plugins the <see cref="App"/> constructor adds; <see cref="Yeti.DefaultPlugins.All"/> by default.
     /// Clear a flag to leave that plugin out, e.g. <c>DefaultPlugins.All &amp; ~DefaultPlugins.Input</c>. The
     /// <see cref="Yeti.DefaultPlugins"/> remarks list what each adds and needs.
