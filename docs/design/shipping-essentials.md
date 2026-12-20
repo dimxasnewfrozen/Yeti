@@ -1,6 +1,6 @@
 # M21 design: shipping essentials
 
-Status: **proposal** (design spike for the M21 "Shipping essentials" list). Author: orchestrator spike. Date: 2026-12-19.
+Status: **implemented** (D-075, PR #10, merged 2026-12-20). Originally the M21 design spike; kept as the design record. Author: orchestrator spike. Date: 2026-12-19.
 
 **Scope.** This doc covers six features that any released game needs: settings and rebinding, crash reporting, compressed textures and streaming, FBX import, Steamworks, and macOS. For each one it gives the design, the library options (verified on NuGet and GitHub on 2026-12-19), a recommendation, mergeable steps and risks. It ends with an ordered M21 plan, the approvals the human must give (AGENTS rule 8), and open questions.
 

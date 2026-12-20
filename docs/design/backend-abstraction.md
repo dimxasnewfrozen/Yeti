@@ -1,6 +1,6 @@
 # M19 design: render and platform backend abstraction
 
-Status: **proposal** (design spike for M19, to be recorded as D-073). Author: client-engineer. Date: 2026-12-19.
+Status: **implemented** (D-073, PR #8, merged 2026-12-19). Originally the M19 design spike; kept as the design record. Author: client-engineer. Date: 2026-12-19.
 
 **Goal.** Move every raylib/rlgl/OpenGL call in `Yeti.Client` and `Yeti.Editor` behind internal interfaces, so that M20 can add an SDL3 GPU backend (Vulkan first) without forking the renderers. Two hard constraints:
 

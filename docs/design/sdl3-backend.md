@@ -1,6 +1,6 @@
 # M20 design: the SDL3 GPU backend
 
-Status: **proposal** (design spike for M20, D-074). Author: client-engineer. Date: 2026-12-19.
+Status: **implemented** (D-074, PR #9, merged 2026-12-20). Originally the M20 design spike; kept as the design record. Author: client-engineer. Date: 2026-12-19.
 
 **Goal.** Add `Yeti.Backend.Sdl3`, a second implementation of the M19 contracts (`IPlatform`, `IGpuDevice`/`ICommandList`, `IAssetImporters`), using SDL3's window, input and GPU API over **Vulkan on Windows and Linux**. Games opt in with `WindowConfig.Backend = Sdl3Backend.Create()`. Raylib stays the default until the SDL3 goldens match within the tolerance in 7.2.
 

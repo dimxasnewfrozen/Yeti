@@ -16,6 +16,7 @@ Because of the server requirement, `Yeti.Core` (and physics, net and game `*.Sha
 
 **D-005: Raylib-cs 8.1 with rlImGui-cs 3.2** (2026-12-16)
 rlImGui-cs declares a dependency on Raylib-cs 7.0.1. Running it on 8.1 was verified by a client smoke run with the overlay rendering. If an incompatibility shows up, fall back to Raylib-cs 7.0.2. (M1 note: Raylib-cs 8.1.0 bundles raylib **6.0**. Its `GetGamepadAxisMovement` applies no deadzone of its own; raylib 5.0 did. Recheck this whenever the Raylib-cs version changes.)
+*Superseded (rlImGui-cs) by D-073's S10 addendum: the editor draws ImGui with Yeti's own renderer, and rlImGui-cs was removed.*
 
 **D-006: Agent team** (2026-12-16)
 The work is done by an orchestrator, which runs as the main session, plus six specialists: core, client, physics, netcode, tools and qa. Their ownership is set in AGENTS.md. Agents running in parallel each use a git worktree. Milestone branches merge to `main` only after the human approves.
@@ -67,13 +68,14 @@ The human chose Box3D: Erin Catto's 3D engine, a fork of Box2D (MIT, C17), throu
 - **Risk:** Box3D is young (0.1.x) and its API may churn. It is hidden behind `Yeti.Physics3D` (`PrivateAssets="compile"`), so a later swap doesn't affect games.
 - **Native library:** unlike Box2D.NET it isn't pure C#. The Linux server container must have the linux-x64 native (shipped in the package's runtimes folder).
 - **3D conventions:** right-handed, **y-up**, meters. Gravity (0, -9.81, 0). A camera looks down its local -Z.
+*Superseded by D-020 (BepuPhysics v2); the 3D conventions still apply.*
 
 **D-019: 3D rendering conventions** (2026-12-16, M3)
 - 3D cameras use Yeti's own OpenGL-style view and projection matrices, overriding raylib's, so that picking (`ScreenRay`, `WorldToScreen`) matches what's drawn exactly.
 - 2D and 3D cameras sort together by `Order`.
 - Primitive meshes are centered on the origin. `OrthoSize` is the full visible height.
 - Record `Draw` world and 3D commands in `Update`; `RenderUI` is too late for them.
-- Box3D's Debug builds load the asserting native library (`box3dd`).
+- Box3D's Debug builds load the asserting native library (`box3dd`). *Superseded by D-020: Box3D is gone, so this no longer applies.*
 
 **D-020: BepuPhysics v2 for 3D physics, superseding D-018** (2026-12-16, M3)
 Box3D's Linux native needs glibc 2.43, newer than the standard .NET Linux images, Ubuntu 24.04 and the CI runners, so it breaks D-004 (Linux servers). The human chose **BepuPhysics v2** (`2.5.0-beta.33`, Apache-2.0), following Stride's pattern.
@@ -974,6 +976,7 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
 
   The design spike pins the exact NuGet packages and native-binary sourcing; any package that isn't covered by these four needs approval again.
 - **Selection:** opt in with `WindowConfig.Backend = Sdl3Backend.Create()` (a direct `Yeti.Backend.Sdl3` reference). Raylib stays the default until the SDL3 backend matches the raylib goldens within a documented tolerance.
+  - *Note (M23a): raylib stayed the default after M20 reached that parity; D-077 makes native Vulkan the default from M23a.*
 - **Carried from the D-073 addenda:**
   - SDL3 Y and depth conventions, through `yeti_platform.glsl` and a vertex z fix-up
   - atlases are never flipped, and `yetiNdcToUv` covers them
@@ -1059,7 +1062,7 @@ Design in `docs/design/shipping-essentials.md`.
   - **Scatter:** `ScatterPrototype.FadeDistance` fades instances out with the LOD dither.
   - **Entity builder:** `World.Build()` creates an entity with any number of components and tags.
   - **Change tracking:** `IChangeTracked` on `TileSet` bumps `Revision` after Inspector edits.
-  - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override.
+  - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override. *Superseded: SDL3 implements it since M21 (the compressed-textures addendum below), and since M23a it has no default body, so every device must.*
 - **Reverb send bus:** reverb zones now process only the sounds in them. Each voice sends by its own position, or by the listener's if it has none. `AudioPlayer.SetBusReverbSend` sets each bus's send: 1 for Master, Sfx and new buses, 0 for Music and UI. There is one shared reverb whose character follows the listener's zones. On raylib each sending voice gets a read-only tap (64 slots) feeding a sub-mix; past 64 sending voices, the extras stay dry.
 - **Addendum to D-074 (M21 performance and CI):**
   - **Present mode:** without vsync, SDL3 uses mailbox, falling back to immediate. Windowed immediate cost about 0.3 ms per frame on NVIDIA/Windows.
@@ -1149,7 +1152,7 @@ Design in `docs/design/advanced-visuals.md`.
   - **3D textures** can't be render targets, read back or copied.
   - The lavapipe job's `--device-selftest` runs the compute cases under validation layers.
 - **S2/S6 addendum (merged e7b5a0b):**
-  - **IBL:** octahedral 2D maps (the device has no cubemaps) in one Rgba16F atlas on texture unit 12, so custom renderables now have units 5–11.
+  - **IBL:** octahedral 2D maps (the device has no cubemaps) in one Rgba16F atlas on texture unit 12, so custom renderables now have units 5–11. *Superseded by the S4/S5 addendum: units 9–11 carry the motion data, last frame's bones and SSR, so custom renderables have 5–8.*
   - **PBR defaults:** roughness 0.8, and `Ibl.MatchAmbient` on, which scales the sky's diffuse light to `Lighting.Ambient` so existing scenes keep their brightness. Lighting is done in linear space inside the lit shader.
   - **Probes:** each camera uses its 4 nearest probes.
   - **GPU particles:** opt-in per emitter (`ParticleSimulation.Cpu` by default, so existing scenes don't change). Each dependent dispatch runs in its own compute pass, because SDL doesn't order dispatches within a pass. Live counts are estimates, with no readback.
