@@ -1,0 +1,77 @@
+name: build-natives
+
+# The yeti_fbx native library (D-075 A3, docs/design/shipping-essentials.md 4.1): ufbx v0.23.2 (vendored in native/ufbx,
+# MIT or Unlicense) plus Yeti's flat C wrapper (yeti_fbx.c, MIT), built from source for win-x64 (MSVC) and linux-x64
+# (gcc on Ubuntu 22.04, for an older glibc). Each job checks the vendored sources against native/ufbx/SOURCES.sha256,
+# builds, runs the FBX tests against the fresh library, and uploads it with its SHA-256 as an artifact. Nothing is
+# committed or pushed: until the natives are committed (NATIVE-VERSIONS.md), ci.yml builds them the same way before its
+# tests. Manual, or on a change under native/ufbx.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['native/ufbx/**', '.github/workflows/build-natives.yml']
+  pull_request:
+    paths: ['native/ufbx/**', '.github/workflows/build-natives.yml']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  yeti-fbx:
+    name: yeti_fbx (${{ matrix.rid }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            file: yeti_fbx.dll
+          - os: ubuntu-22.04
+            rid: linux-x64
+            file: libyeti_fbx.so
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Vendored ufbx matches its pinned hashes
+        shell: pwsh
+        run: |
+          $bad = 0
+          foreach ($line in Get-Content native/ufbx/SOURCES.sha256) {
+            $hash, $name = $line -split '\s+', 2
+            $actual = (Get-FileHash "native/ufbx/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $hash) { Write-Host "::error::$name is $actual, expected $hash"; $bad++ }
+          }
+          exit $bad
+      - name: Build (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./native/ufbx/build.ps1
+      - name: Build (Linux, gcc)
+        if: runner.os == 'Linux'
+        run: |
+          gcc --version | head -1
+          bash native/ufbx/build.sh
+          # Only yeti_fbx_* is exported, and it needs nothing beyond libc and libm.
+          nm -D --defined-only src/Yeti.Import.Fbx/runtimes/linux-x64/native/libyeti_fbx.so | awk '$2 == "T" { print $3 }' | grep -v '^yeti_fbx_' && exit 1 || true
+          ldd src/Yeti.Import.Fbx/runtimes/linux-x64/native/libyeti_fbx.so
+      - name: FBX tests against the fresh library
+        run: dotnet test --project tests/Yeti.Import.Tests -c Release --filter-class "Yeti.Import.Tests.FbxImportTests"
+      - name: Hash
+        shell: bash
+        run: |
+          cd src/Yeti.Import.Fbx/runtimes/${{ matrix.rid }}/native
+          sha256sum ${{ matrix.file }} | tee ${{ matrix.file }}.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yeti-fbx-${{ matrix.rid }}
+          path: src/Yeti.Import.Fbx/runtimes/${{ matrix.rid }}/native/
+          retention-days: 30

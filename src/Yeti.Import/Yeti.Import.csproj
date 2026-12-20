@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M21 CT3 (D-075, docs/design/shipping-essentials.md 3.3): the build-time import pipeline. Processors turn source
+       assets into products (textures to BC-compressed KTX2; Yeti.Import.Fbx adds FBX to GLB), cached by content hash.
+       Games reference it with PrivateAssets="all": it never reaches a published game. Headless: no graphics library. -->
+  <PropertyGroup>
+    <PackageId>Yeti.Import</PackageId>
+    <Description>Yeti's build-time asset import pipeline: processors, per-asset sidecar settings, a content-hash cache, and the texture processor (BC7/BC5/BC4/BC1 into KTX2). Build time only; reference with PrivateAssets="all".</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+    <!-- D-075 A1: build time only, hidden from games (rule 2). -->
+    <PackageReference Include="BCnEncoder.Net" PrivateAssets="compile" />
+    <PackageReference Include="CommunityToolkit.HighPerformance" PrivateAssets="compile" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Import.Fbx" />
+    <InternalsVisibleTo Include="Yeti.Import.Tests" />
+  </ItemGroup>
+</Project>

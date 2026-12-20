@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M21 FB1/FB2 (D-075 A3, docs/design/shipping-essentials.md 4): FBX to GLB at import time, with ufbx v0.23.2 behind
+       Yeti's flat C wrapper (native/ufbx/yeti_fbx.c). Build time only by default (PrivateAssets="all"); a game that
+       opts into runtime FBX (FbxRuntimeFiles) references it normally and ships the native library. Headless. -->
+  <PropertyGroup>
+    <PackageId>Yeti.Import.Fbx</PackageId>
+    <Description>Yeti FBX import: converts FBX models to glTF binary (meshes, skinning, baked animations, materials) with ufbx, at import time or, opt-in, at run time. Native library: yeti_fbx (ufbx, MIT).</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Import/Yeti.Import.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The natives are built from native/ufbx by native/ufbx/build.ps1 (win-x64) and build.sh (linux-x64, osx), locally or
+         in CI (build-natives.yml); they aren't committed yet (NATIVE-VERSIONS.md). Copied next to the assembly for project
+         references and tests, and packed under runtimes/ so NuGet resolves them per RID. -->
+    <None Include="runtimes/**/*" Pack="true" PackagePath="runtimes/" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../native/ufbx/LICENSE-ufbx" Pack="true" PackagePath="LICENSE-ufbx" Link="LICENSE-ufbx" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Import.Tests" />
+  </ItemGroup>
+</Project>
