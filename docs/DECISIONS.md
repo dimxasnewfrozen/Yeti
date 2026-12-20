@@ -1178,3 +1178,31 @@ Design in `docs/design/advanced-visuals.md`.
   - **Look:** Forest and Sandbox3D switched from ACES to AgX, the human's choice (ACES on linear light over-saturated browns). The engine default stays `ToneMapper.None`.
 - **CI addendum (PR #11):** SDL_gpu's Vulkan backend binds read-only storage textures as sampled images. Lavapipe's validation layers caught VUID-07990, which NVIDIA's driver tolerates. The SDL3 toolchain now rewrites `readonly image*` declarations into `texture*` + `texelFetch`/`textureSize` (ShaderAbi 5), so shader sources keep the `imageLoad` convention. The device self-test now checks this path.
 - **glTF colours under Classic (the human's choice, 2026-12-20):** the glTF colour fix applies everywhere, PBR and `Classic`. glTF colours are now correct per the specification in both models. This is the one way `Classic` differs from the pre-M22 look: glTF models are lighter there. Documented in the rendering guide.
+
+## D-077: Renderer v2 on native Vulkan (2026-12-20, M23)
+Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yeti over a new Vulkan-first project: about 110k of the 165k engine lines don't depend on the GPU API.
+- **Backends:**
+  - **Native Vulkan** (`Yeti.Backend.Vulkan`) is primary on Windows and Linux, at contract v2's full tier.
+  - **SDL3** is the portable path: macOS/Metal, and GPUs below the native baseline.
+  - **raylib/GL 3.3 is frozen.** It keeps working and its M22 paths stay, but it gets no new features. New features have no GL or SDL3 path; they fall back to the M22 behaviour.
+- **Contract v2 (internal):** Vulkan-native conventions with reverse-Z, a global bindless heap (classic descriptor indexing), buffer device addresses, one pipeline layout with 128 B of push constants, and per-draw data in storage. Graphics, compute, mesh and RT pipelines; direct recording; a timeline semaphore with 2 frames in flight, synchronization2 and dynamic rendering; GPU timestamps.
+- **Render graph** in `Yeti.Backend`: passes declare reads and writes; barriers, transients, compute-pass splitting and timestamps are derived.
+- **Migration:**
+  - The native device first runs today's renderer through a temporary v1 shim, to reach parity.
+  - A generic adapter runs v2's portable tier on the v1 devices.
+  - Features move one at a time, and their SDL_gpu workarounds are deleted on the full tier.
+  - The shim is removed at the end of M23b.
+- **Approvals (2026-12-20):**
+  - **Vortice.Vulkan 3.4.0** (MIT, managed only) and **Vortice.VulkanMemoryAllocator 1.9.0** (MIT, wraps VMA 3.4.0, small natives): the human chose Vortice over Silk.NET.Vulkan 2.23 (no net10 build; 2.x in maintenance, 3.x has no Vulkan package yet).
+  - **meshoptimizer v1.3:** not yet approved. It's needed at step A7, and asked for then.
+- **The human's answers:**
+  - **Q1:** split into M23a (native device and render graph, bindless, core renderer, meshlets/mesh shaders) and M23b (RT shadows, reflections and AO, RT GI, VRS, the rest of the migration, the Showcase).
+  - **Q4:** native Vulkan becomes the default on Windows/Linux from M23a's merge, once parity is proven. SDL3 is used on macOS and below the baseline; raylib only on request.
+  - **Q5:** GLSL 330 custom shaders keep working through M23, are deprecated in M23b with a migration guide, and are removed no earlier than M24.
+- **Defaults taken (no objection):**
+  - **Baseline:** Vulkan 1.3 + descriptor indexing + buffer device address + `drawIndirectCount`; mesh, RT and VRS optional.
+  - **Goldens:** native goldens are re-baselined once, after the human looks.
+  - **Projects:** `Yeti.Backend.Vulkan` references `Yeti.Backend.Sdl3` (no split).
+  - **CI:** pinned to `ubuntu-26.04` (Mesa 26.2.4 lavapipe: Vulkan 1.4, mesh, AS, ray query, RT pipeline; no VRS), with validation and synchronization validation.
+  - **Tools:** lavapipe, the validation layers and the LunarG SDK are tools, not shipped dependencies.
+- **First, a tech-debt cleanup** on the same branch: dead code, deprecated shims and stale docs from earlier pivots.
