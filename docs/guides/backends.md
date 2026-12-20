@@ -7,9 +7,9 @@ setting, not a port. There are two:
 | | **raylib** (default) | **SDL3** (opt in, M20) |
 |---|---|---|
 | Window and input | raylib (GLFW) | SDL3 |
-| Graphics | OpenGL 3.3 | SDL's GPU API on **Vulkan** |
-| Platforms | Windows, Linux (also a browser and mobile path) | Windows and Linux, with a Vulkan driver |
-| Shaders | GLSL 330, compiled by the driver | the same GLSL 330, compiled to SPIR-V by Yeti (cached) |
+| Graphics | OpenGL 3.3 | SDL's GPU API on **Vulkan**; **Metal** on macOS ([experimental](#macos-experimental)) |
+| Platforms | Windows, Linux (also a browser and mobile path) | Windows and Linux, with a Vulkan driver; macOS 12+, experimental |
+| Shaders | GLSL 330, compiled by the driver | the same GLSL 330, compiled to SPIR-V by Yeti (and translated to MSL on macOS; cached) |
 | Audio, image and font decoding | raylib | raylib (the same code, so it sounds and decodes the same) |
 | GPU timings in the profiler | yes | "GPU n/a" (SDL3 has no timestamp queries) |
 | Model formats | glTF/GLB, OBJ, IQM, VOX, M3D | glTF/GLB, OBJ |
@@ -116,8 +116,9 @@ Hot reload works as on raylib: save the file and it recompiles.
 
 `Yeti.Backend.Sdl3` brings SDL3, glslang and SPIRV-Cross as native libraries. Its packages ship natives for many
 platforms (Android, macOS, ARM), which an ordinary `dotnet build` or `dotnet run` would copy into `bin/` for every one
-of them: about 200 MB. So the package carries a build target (`buildTransitive`) that keeps only the **win-x64** and
-**linux-x64** natives, the platforms the backend supports, and the one `libSDL3.so` SDL3 loads. It prunes only the SDL3
+of them: about 200 MB. So the package carries a build target (`buildTransitive`) that keeps only the **win-x64**,
+**linux-x64** and **macOS** (`osx-arm64`, `osx-x64`, and SPIRV-Cross's universal `osx`) natives, the platforms the
+backend supports, and the one `libSDL3.so`/`libSDL3.dylib` SDL3 loads (the macOS natives add about 33 MB to `bin/`). It prunes only the SDL3
 backend's own packages (SDL3, glslang, SPIRV-Cross): raylib's natives belong to the raylib backend, which the same game
 may run on, so they stay for every platform raylib supports (macOS and win-x86 included). Two properties override it
 in your project:
@@ -125,7 +126,7 @@ in your project:
 | Property | Default | What |
 |---|---|---|
 | `YetiSdl3PruneNatives` | `true` | `false` keeps every native the packages ship |
-| `YetiSdl3NativeRids` | `win-x64;linux-x64` | the RIDs to keep, separated by `;` |
+| `YetiSdl3NativeRids` | `win-x64;linux-x64;osx-arm64;osx-x64;osx` | the RIDs to keep, separated by `;` (drop the `osx` ones if you never run on a Mac) |
 
 A RID-specific publish (`publish.cmd`/`publish.sh`, `YetiPublish`, or `dotnet publish -r linux-x64`) copies only that
 RID's natives anyway. What SDL3 adds to a published game: about **14 MB on win-x64** (SDL3, glslang, SPIRV-Cross,
@@ -141,6 +142,60 @@ RID's natives:
 ```
 
 Dedicated servers never reference a client backend; `tools/check-headless.ps1` checks that for the samples.
+
+## macOS (experimental)
+
+Since M21 the SDL3 backend runs on macOS through SDL's **Metal** driver. It is **experimental**: CI builds it and
+checks its shaders, but **nobody has seen it render yet**, because the team has no Mac. Treat it as a preview until
+the checks below have been done on a real Mac. (The raylib backend also runs on macOS, on Apple's deprecated
+OpenGL 4.1, best effort: no BC7 in hardware there, so BC7 textures decode on the CPU.)
+
+**How it works.** On macOS the backend asks SDL for the `metal` driver. Your GLSL is compiled to SPIR-V exactly as on
+Vulkan, then **SPIRV-Cross translates it to Metal Shading Language** (MSL 2.1 for macOS), and SDL compiles the MSL
+when it creates the shader. Nothing changes in your shaders:
+
+- **Bindings** follow SDL's Metal rules: a stage's sampler slot *i* is `[[texture(i)]]` and `[[sampler(i)]]`, the
+  uniform block is `[[buffer(0)]]`, and vertex inputs come through `[[stage_in]]`, so they never collide with the
+  vertex buffers SDL binds from `[[buffer(14)]]`. Samplers that share a texture unit (the terrain's layer normals)
+  become one Metal argument, because Metal arguments need distinct indices.
+- **Conventions** are Vulkan's: SDL gives Metal the same normalized device coordinates (depth 0..1, Y up) and the same
+  framebuffer and texture origins (top left) as Vulkan, so Yeti's flipped-framebuffer layout (D-074) carries over
+  unchanged: `gl_FragCoord`, `gl_FrontFacing`, texture coordinates and depth mean what they mean on raylib.
+- **Depth:** Apple silicon has no 24-bit depth, so `Depth24` targets are 32-bit float there, as on GPUs without D24
+  elsewhere.
+- **Compressed textures:** BC1/BC4/BC5/BC7 are used when Metal reports BC support (Apple silicon on macOS 11+ does);
+  otherwise they decode on the CPU, as on any device without them.
+- **The shader cache** keys entries by language as well, so a program's SPIR-V and MSL never mix. The precompiled seed
+  stays SPIR-V: on a Mac, a seeded program is translated to MSL at load (about a millisecond per stage) and the MSL is
+  cached on disk, so later runs read it directly. Metal compiles the MSL itself either way.
+- **Metal API validation:** run with `MTL_DEBUG_LAYER=1` to have Metal check every call.
+
+**What is verified (CI, the `macos` job on `macos-latest`):**
+
+- The whole solution builds on macOS, the non-GUI tests pass, and the headless server runs.
+- The macOS natives load: SDL3, glslang, SPIRV-Cross, and raylib's image and audio decoding.
+- Every engine program (the 18 default programs and the device's clear programs) translates to MSL with SDL's binding
+  indices, and **each MSL file compiles with Xcode's `metal`**. The same translation and index checks also run on
+  Windows and Linux in the unit tests.
+- The device self-test runs on Metal **when the runner can create a Metal device**. Hosted Mac runners are virtual
+  machines, so it may be reported as skipped (with SDL's reason), and a failure there doesn't fail the build yet.
+
+**What is not verified:** that anything renders correctly. No golden scene, sample or editor session has been seen on
+Metal, and nothing has been run on a real Mac's GPU, Retina display or audio device.
+
+**The human check on a real Mac (Apple silicon, macOS 12 or later):**
+
+1. `cd samples/Sandbox3D.Client && MTL_DEBUG_LAYER=1 dotnet run -- --backend sdl3 --device-selftest` prints
+   "Device self-test ... PASS" with "SDL3 Metal".
+2. Run Sandbox3D, Platformer and Forest with `--backend sdl3`: the image is upright, front faces aren't culled,
+   shadows, SSAO, fog, the sky and terrain look as on Windows, and Metal's validation reports nothing.
+3. Capture the goldens with `tools/capture-goldens.ps1` and compare them with the Windows SDL3 captures within the
+   cross-backend rule (`tools/compare-shots --tolerance`).
+4. Check Retina scaling: a window at 2× density is sharp and UI hit-testing lines up with the cursor.
+5. Check audio plays (it is raylib's, as on the other platforms) and gamepads work.
+
+Packaging a Mac `.app`, code signing and notarization are covered separately (`Yeti.Build`), and are human checks on
+a Mac too.
 
 ## Known differences
 
@@ -176,7 +231,8 @@ Other limits on SDL3 today:
 - The GPU profiler shows "GPU n/a": SDL's GPU API has no timestamp queries.
 - IQM, VOX and M3D models don't load (glTF/GLB and OBJ do); they raise a clear error.
 - The largest texture is assumed to be 8192×8192, because SDL can't report the real limit.
-- macOS (Metal) and Direct3D 12 aren't supported; SDL3 runs on Vulkan only.
+- Direct3D 12 isn't supported (SDL's D3D12 driver needs the closed-source `dxil.dll`). macOS runs on Metal, but is
+  [experimental](#macos-experimental).
 - Text input is always on (as raylib's character queue is), so on some platforms an input method's candidate window
   or an on-screen keyboard can appear while no text field has focus. The editor places the candidate window next to
   its focused field; turning text input off between fields is a later improvement.
