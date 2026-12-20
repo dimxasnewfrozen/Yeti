@@ -18,10 +18,28 @@ internal sealed class CameraState
 
 /// <summary>
 /// The showcase camera: free flight (hold the right mouse button to look, WASD, Q/E down and up, Shift faster) or a walk
-/// on the ground (Tab), with the procedural sky, fog, SSAO, bloom and ACES tone mapping.
+/// on the ground (Tab), with the procedural sky, fog and the M22 post stack (<see cref="Post"/>).
 /// </summary>
 internal static class FlyCamera
 {
+    /// <summary>
+    /// The camera's post stack (M22 S3): GTAO, auto-exposure, energy-conserving bloom and AgX, with depth of field ready
+    /// (off; the panel turns it on). The exposure follows the night-to-dawn light: at night it opens up by at most
+    /// 2.5 EV over the darkest reading it follows (EV -2.5), so the night stays a night, and it closes down slowly at
+    /// sunrise; the meter favours the centre, so the bright sky doesn't darken the valley.
+    /// </summary>
+    public static PostProcess Post() => new()
+    {
+        AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.8f, Intensity = 1.1f },
+        AutoExposure = new AutoExposure
+        {
+            Enabled = true, MinEv = -2.5f, MaxEv = 4f, Compensation = 0f, SpeedUp = 1.5f, SpeedDown = 0.8f, Metering = MeteringMode.CentreWeighted,
+        },
+        Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 0f, Intensity = 0.04f, Radius = 1.1f },
+        ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
+        DepthOfField = new DepthOfField { AutoFocus = true, Aperture = 0.25f, FocusRange = 0.5f },
+    };
+
     public static void Add(App app, ShowcaseOptions options)
     {
         var state = app.Resources.Insert(new CameraState());
@@ -34,12 +52,7 @@ internal static class FlyCamera
                 : (new Vector3(1f, 13.5f, 36f), -0.55f, -0.16f);
             state.Camera = a.World.CreateEntity(new Transform3D(state.Position), new Camera3D { Far = 1200f, FieldOfView = 60f },
                 new Sky { SunSize = 2.2f, SunGlow = 0.6f },
-                new PostProcess
-                {
-                    Ssao = new Ssao { Enabled = true, Radius = 0.8f, Intensity = 1.1f },
-                    Bloom = new Bloom { Enabled = true, Threshold = 1f, Intensity = 0.5f, Radius = 1.1f },
-                    ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.05f },
-                },
+                Post(),
                 new Name("Camera"));
         });
         app.AddSystem(Phase.Update, new FlyCameraSystem(state, walk, app.Resources.Get<InputDevices>(), app.Resources.Get<TerrainQueries>()), SystemOrder.Late);

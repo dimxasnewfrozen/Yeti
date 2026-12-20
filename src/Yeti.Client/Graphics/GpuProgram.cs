@@ -93,6 +93,19 @@ internal sealed class GpuProgram
         _deferredHigh |= block.DirtyHigh;
     }
 
+    /// <summary>
+    /// Keeps the members written to <paramref name="writer"/> for this program's next <see cref="Begin"/> inside a frame
+    /// instead of pushing them now (M22 S3): for full-screen passes, whose batch pushes its matrices inside the render
+    /// pass, so these values go out with them. The device contract (D-076 S1) takes uniform pushes inside a pass only.
+    /// </summary>
+    public void Stage(scoped in UniformWriter writer)
+    {
+        if (!Ok) return;
+        var block = writer.Done();
+        _deferred |= block.Dirty;
+        _deferredHigh |= block.DirtyHigh;
+    }
+
     /// <summary>Sets one <c>float</c>.</summary>
     public void Set(int member, float value)
     {

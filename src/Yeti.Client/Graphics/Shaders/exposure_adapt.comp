@@ -1,0 +1,51 @@
+#version 450
+// Yeti auto-exposure, histogram adaptation (M22 S3; one group): the mean EV of the histogram without its darkest and
+// brightest parts (ExposureMath.HistogramMean), clamped to the exposure's range, moves the camera's adapted EV
+// exponentially (ExposureMath.Adapt) into the new state, and the bins are cleared for the next frame.
+layout(local_size_x = 256) in;
+
+layout(std430, binding = 0) buffer Histogram { uint bins[256]; };
+layout(rgba32f, binding = 1) writeonly uniform image2D state;
+
+uniform sampler2D previous;   // the camera's adapted EV last frame, 1x1
+uniform vec2 meterRange;      // the meter's EV range
+uniform vec2 evRange;         // the exposure's EV range
+uniform vec2 keep;            // the kept part of the weight: low, high (0..1)
+uniform vec3 speed;           // x: up, y: down (per second), z: the frame's seconds
+uniform int snap;             // 1: no history: take the target
+
+shared uint counts[256];
+
+void main()
+{
+    uint i = gl_LocalInvocationIndex;
+    counts[i] = bins[i];
+    bins[i] = 0u;
+    barrier();
+    if (i != 0u) return;
+    float total = 0.0;
+    for (int b = 0; b < 256; b++) total += float(counts[b]);
+    float last = texelFetch(previous, ivec2(0), 0).r;
+    float target = snap != 0 ? 0.0 : last;
+    if (total > 0.0)
+    {
+        float from = total * keep.x, to = total * keep.y, seen = 0.0, sum = 0.0, weight = 0.0;
+        float width = (meterRange.y - meterRange.x) / 256.0;
+        for (int b = 0; b < 256; b++)
+        {
+            float count = float(counts[b]);
+            float take = max(0.0, min(seen + count, to) - max(seen, from));
+            seen += count;
+            sum += take * (meterRange.x + (float(b) + 0.5) * width);
+            weight += take;
+        }
+        if (weight > 0.0) target = clamp(sum / weight, evRange.x, evRange.y);
+    }
+    float ev = target;
+    if (snap == 0)
+    {
+        float rate = target > last ? speed.x : speed.y;
+        ev = rate > 0.0 && speed.z > 0.0 ? last + (target - last) * (1.0 - exp(-speed.z * rate)) : last;
+    }
+    imageStore(state, ivec2(0), vec4(ev, 0.0, 0.0, 1.0));
+}

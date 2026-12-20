@@ -13,6 +13,7 @@ using Yeti.Graphics;
 //   --hour H                 start at hour H (default 7.5: just after sunrise)
 //   --view huts|valley       the starting viewpoint (default huts)
 //   --classic                start with Lighting.Model = Classic
+//   --dof                    start with depth of field on (auto focus)
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
@@ -54,6 +55,7 @@ namespace Showcase
         public string View = "huts";
         public double Smoke = -1;
         public bool Classic;
+        public bool Dof;
 
         public static ShowcaseOptions Parse(string[] args)
         {
@@ -64,6 +66,7 @@ namespace Showcase
                 View = After("--view") ?? "huts",
                 Smoke = After("--smoke") is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : -1,
                 Classic = args.Contains("--classic"),
+                Dof = args.Contains("--dof"),
             };
         }
     }

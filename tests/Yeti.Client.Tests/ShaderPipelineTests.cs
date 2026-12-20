@@ -331,6 +331,13 @@ public class ShaderPipelineTests
             ("post.vert", "bloom_up.frag", ""),
             ("post.vert", "ssao.frag", ""),
             ("post.vert", "ssao_blur.frag", ""),
+            // M22 S3: GTAO, the fragment auto-exposure meter and depth of field
+            ("post.vert", "gtao.frag", ""),
+            ("post.vert", "exposure_lum.frag", ""),
+            ("post.vert", "exposure_reduce.frag", ""),
+            ("post.vert", "exposure_adapt.frag", ""),
+            ("post.vert", "dof_prepare.frag", ""),
+            ("post.vert", "dof_bokeh.frag", ""),
         ];
         var programs = new Dictionary<string, GpuProgram>();
         foreach (var (vertex, fragment, d) in pairs)
@@ -359,14 +366,21 @@ public class ShaderPipelineTests
         Assert.True(programs["sky.frag"].Find("fog", UniformType.Vec4) >= 0);
         Assert.True(programs["ssao.frag"].Find("fog", UniformType.Vec3) >= 0 && programs["ssao.frag"].Find("depthStep", UniformType.Float) >= 0);
         Assert.True(programs["ssao_blur.frag"].Find("depthTexel", UniformType.Vec2) >= 0);
+        // M22 S3: the composite's new inputs, with the types PostProcessor writes.
+        Assert.True(post.Find("dofLens", UniformType.Vec4) >= 0 && post.Find("autoExposure", UniformType.Int) >= 0
+            && post.Find("bloomScale", UniformType.Float) >= 0 && post.Find("invProjection", UniformType.Mat4) >= 0);
+        Assert.True(post.Reflection.FindTexture("exposureTex") >= 0 && post.Reflection.FindTexture("dirtTex") >= 0);
+        Assert.True(programs["exposure_adapt.frag"].Find("speed", UniformType.Vec3) >= 0);
     }
 
     /// <summary>
     /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
     /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
     /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
-    /// below the horizon, the SSAO texel clamp) and M22 S2 (PBR, image-based lighting, the sky capture), which
-    /// change the sources, not the preprocessing.
+    /// below the horizon, the SSAO texel clamp), M22 S2 (PBR, image-based lighting, the sky capture) and M22 S3 (the
+    /// post stack: the composite's linear decode, exposure, AgX and ACES fitted, depth of field and lens dirt; bloom's
+    /// decode; and the new GTAO, exposure and depth-of-field shaders, added to the list), which change the sources, not
+    /// the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -378,6 +392,7 @@ public class ShaderPipelineTests
             "decal.vert", "decal.frag", "impostor.vert", "impostor.frag", "impostor_depth.frag", "impostor_bake.vert",
             "impostor_bake.frag", "sky.vert", "sky.frag", "post.vert", "post_final.frag", "bloom_down.frag", "bloom_up.frag",
             "ssao.frag", "ssao_blur.frag", "ibl_filter.frag",
+            "gtao.frag", "exposure_lum.frag", "exposure_reduce.frag", "exposure_adapt.frag", "dof_prepare.frag", "dof_bokeh.frag",
         ];
         var all = new System.Text.StringBuilder();
         foreach (var name in sources)
@@ -390,7 +405,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "EEFD84FECF889E39B19980790FFB98BD2828C07513E73CF61FA9A5746B73A82B";
+    private const string GlEngineShadersHash = "E5594480354200A5486C9EA90DC5C393F6F700B3C1C5E229E6C6DBF0A72B2F5C";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
