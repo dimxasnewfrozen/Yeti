@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M21 ST1 (D-075, docs/design/shipping-essentials.md 5): Steamworks through Yeti's own P/Invoke over Valve's flat C API.
+       Headless and optional: only Core, no package dependency, and Valve's library is loaded at run time only when
+       SteamPlugin is added. Valve's files are never part of this project or its package (D-075 exception). -->
+  <PropertyGroup>
+    <PackageId>Yeti.Steam</PackageId>
+    <Description>Yeti Steamworks integration: achievements and stats, rich presence, overlay events and Steam Cloud saves, through Yeti's own binding of Valve's flat API. Opt-in (SteamPlugin) and safe without Steam. Valve's steam_api library is not included: copy it from your Steamworks SDK.</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Steam.Tests" />
+  </ItemGroup>
+</Project>
