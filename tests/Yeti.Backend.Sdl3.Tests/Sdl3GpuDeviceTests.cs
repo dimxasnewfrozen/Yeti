@@ -289,6 +289,37 @@ public class Sdl3GpuDeviceTests
     }
 
     [Fact]
+    public void An_unfed_instance_matrix_gets_a_defaults_attribute_on_each_of_its_four_locations()
+    {
+        // Vulkan requires an attribute for every location a vertex input occupies (VUID-...-Input-07904): lavapipe's
+        // validation caught the instance mat4 (10..13) fed only at 10 on a non-instanced draw.
+        const string vertex = """
+            #version 330
+            in vec2 vertexPosition;
+            in mat4 instanceTransform;
+            uniform int instancing;
+            void main() { vec4 p = vec4(vertexPosition, 0.0, 1.0); gl_Position = instancing == 1 ? instanceTransform * p : p; }
+            """;
+        const string fragment = """
+            #version 330
+            out vec4 finalColor;
+            void main() { finalColor = vec4(1.0); }
+            """;
+        var (device, api) = Make();
+        var c = device.Conventions;
+        var result = device.CreateShader(new ShaderDesc(ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, c),
+            ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, "", _ => null, c), "matrix"));
+        Assert.True(result.Ok, result.Log);
+        Pipeline(device, result.Shader);
+        var (_, attributes, _) = api.Pipelines[^1];
+        for (var location = AttributeLocations.InstanceTransform; location < AttributeLocations.InstanceTransform + 4; location++)
+        {
+            var column = Assert.Single(attributes, a => a.Location == (uint)location);
+            Assert.Equal((1u, SDL.GPUVertexElementFormat.Float4), (column.BufferSlot, column.Format));
+        }
+    }
+
+    [Fact]
     public void Per_instance_streams_are_offset_by_the_first_instance_and_draws_start_at_instance_zero()
     {
         var (device, api) = Make();

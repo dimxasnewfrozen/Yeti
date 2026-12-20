@@ -30,6 +30,27 @@ public class ShaderToolchainTests
 
     private static uint[] Words(Sdl3CompiledStage stage) => MemoryMarshal.Cast<byte, uint>(stage.Spirv).ToArray();
 
+    [Fact]
+    public void Declared_but_unused_vertex_inputs_are_reflected_so_the_device_can_feed_them()
+    {
+        // Vulkan needs an attribute for every declared vertex input (VUID-...-Input-07904); lavapipe's validation caught an
+        // unused instanceColor that "active only" reflection had left out.
+        const string vertex = """
+            #version 330
+            in vec3 vertexPosition;
+            in vec4 instanceColor;
+            void main() { gl_Position = vec4(vertexPosition, 1.0); }
+            """;
+        const string fragment = """
+            #version 330
+            out vec4 finalColor;
+            void main() { finalColor = vec4(1.0); }
+            """;
+        var result = Compile(vertex, fragment);
+        Assert.True(result.Ok, result.Log);
+        Assert.Contains(result.Program!.Reflection.Inputs, i => i.Location == AttributeLocations.InstanceColor);
+    }
+
     // ------------------------------------------------------------------ every program
 
     [Fact]

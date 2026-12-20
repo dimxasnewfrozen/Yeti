@@ -84,7 +84,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
     /// The version of the toolchain's own rules (rewrites, options, patching, the value format). Part of every cache
     /// key: bump it whenever compiled output would change, then re-run <c>tools/sdl3-shader-seed</c>.
     /// </summary>
-    public const int ShaderAbi = 1;
+    public const int ShaderAbi = 2;
 
     /// <summary>
     /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend

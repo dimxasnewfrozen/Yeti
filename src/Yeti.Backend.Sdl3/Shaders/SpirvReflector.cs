@@ -85,7 +85,12 @@ internal static unsafe class SpirvReflector
 
             foreach (var s in spvc_resources_get_resource_list_for_type(resources, ResourceType.SampledImage))
                 info.Samplers.Add(new SpirvSampler(s.GetName(), Offset(compiler, s.id, SpvDecoration.DescriptorSet), Offset(compiler, s.id, SpvDecoration.Binding)));
-            foreach (var v in spvc_resources_get_resource_list_for_type(resources, ResourceType.StageInput))
+            // Inputs are the exception: Vulkan needs a vertex attribute for every input the entry point declares, used or
+            // not (VUID-VkGraphicsPipelineCreateInfo-Input-07904, caught by lavapipe on an unused instanceColor), so the
+            // device's defaults stream must see all of them.
+            spvc_resources all;
+            Check(spvc_compiler_create_shader_resources(compiler, &all), "list all the resources", context);
+            foreach (var v in spvc_resources_get_resource_list_for_type(all, ResourceType.StageInput))
                 info.Inputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
             foreach (var v in spvc_resources_get_resource_list_for_type(resources, ResourceType.StageOutput))
                 info.Outputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
