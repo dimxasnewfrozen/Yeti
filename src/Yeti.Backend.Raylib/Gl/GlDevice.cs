@@ -457,13 +457,27 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             _ringBuffers.Clear();
             _ringChunkOf.Clear();
         }
+        CollectDestroyed();
+        _inFrame = false;
+        Frame++;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>GL orders deletes after the commands already issued, so everything destroyed so far can go now.</remarks>
+    public void CollectIdle()
+    {
+        if (_inFrame) throw new InvalidOperationException("CollectIdle inside a frame.");
+        CollectDestroyed();
+    }
+
+    /// <summary>Deletes the destroyed buffers' VAOs and frees every object destroyed in this frame or earlier.</summary>
+    private void CollectDestroyed()
+    {
         DeleteDeadVaos();
         _buffers.Collect(Frame);
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
-        _inFrame = false;
-        Frame++;
     }
 
     /// <inheritdoc />

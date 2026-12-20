@@ -94,6 +94,24 @@ public class GpuDeviceTests
     }
 
     [Fact]
+    public void A_minimized_window_still_frees_destroyed_objects()
+    {
+        using var device = new RecordingDevice();
+        var texture = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8));
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var commands = device.BeginFrame(0, 0); // minimized: no frame
+            Assert.Null(commands);
+            if (frame == 0) device.Destroy(texture); // e.g. a streamed cell unloading while minimized
+            ClientRunner.FinishDeviceFrame(device, commands);
+            Assert.Equal(0, device.PendingDestroys);
+        }
+        var again = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8));
+        Assert.Equal(GpuHandle.Index(texture.Value), GpuHandle.Index(again.Value)); // the slot was reused
+        ClientRunner.FinishDeviceFrame(null, null); // no device: nothing to do
+    }
+
+    [Fact]
     public void Recording_device_frees_destroyed_objects_at_the_end_of_the_frame()
     {
         using var device = new RecordingDevice();

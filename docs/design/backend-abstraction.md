@@ -147,6 +147,7 @@ internal interface IGpuDevice : IDisposable
 
     ICommandList BeginFrame(int width, int height);        // acquires the swapchain image; null when minimized
     void EndFrame(ICommandList cmd);                       // submits and presents; completes due readbacks and timers
+    void CollectIdle();                                    // M21: a frame with no BeginFrame (minimized) still frees what the GPU is done with
 }
 
 internal interface ICommandList

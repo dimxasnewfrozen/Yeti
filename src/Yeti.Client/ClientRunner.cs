@@ -118,7 +118,7 @@ internal sealed class ClientRunner : IAppRunner
                         if (commands != null) commands.Readback(default, image => SaveScreenshot(app, path, image));
                         else app.Log.LogWarning("Screenshot {Path} skipped: there is no GPU device frame.", path);
                     }
-                    if (commands != null) device!.EndFrame(commands);
+                    FinishDeviceFrame(device, commands);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
                 {
@@ -145,6 +145,17 @@ internal sealed class ClientRunner : IAppRunner
 #else
     private const bool DebugBuild = false;
 #endif
+
+    /// <summary>
+    /// Ends the device's frame, or, when there was none (minimized: <see cref="IGpuDevice.BeginFrame"/> returned null),
+    /// lets it free what was destroyed meanwhile (<see cref="IGpuDevice.CollectIdle"/>).
+    /// </summary>
+    internal static void FinishDeviceFrame(IGpuDevice? device, ICommandList? commands)
+    {
+        if (device == null) return;
+        if (commands != null) device.EndFrame(commands);
+        else device.CollectIdle();
+    }
 
     /// <summary>
     /// The debug switch <c>YETI_DEBUG_DEVICE_SELFTEST=1</c>: after startup, run <see cref="DeviceSelfTest"/> on the GPU
