@@ -58,6 +58,18 @@ public class BcdecTests
         Assert.Throws<ArgumentException>(() => Bcdec.DecodeLevel(TextureFormat.Rgba8, blocks, 4, 4));
     }
 
+    [Fact]
+    public void The_device_self_test_blocks_decode_to_the_colours_it_expects()
+    {
+        foreach (var (format, block, color) in DeviceSelfTest.CompressedBlocks())
+        {
+            var rgba = new byte[64];
+            Bcdec.DecodeBlock(format, block, rgba, 16);
+            for (var texel = 0; texel < 16; texel++)
+                Assert.Equal(color, new Color(rgba[texel * 4], rgba[texel * 4 + 1], rgba[texel * 4 + 2], rgba[texel * 4 + 3]));
+        }
+    }
+
     private const string Vectors = """
         bc1 275efa950e738185 77c288ff000000005ac63aff5ac63aff000000005ac63aff0000000094bed6ff94bed6ff5ac63aff5ac63aff77c288ff94bed6ff94bed6ff5ac63aff77c288ff
         bc1 758b758b413a1188 8c6dadff8c6dadff8c6dadff8c6dadff8c6dadff8c6dadff000000008c6dadff8c6dadff8c6dadff8c6dadff8c6dadff8c6dadff8c6dadff8c6dadff8c6dadff
