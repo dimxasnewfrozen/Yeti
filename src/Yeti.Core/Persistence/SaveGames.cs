@@ -113,12 +113,22 @@ public sealed class SaveGames
     /// <summary>The serializer options for save data and settings. Change them before the first save or load.</summary>
     public JsonSerializerOptions JsonOptions { get; }
 
-    /// <summary>The default data folder for an app name: <c>ApplicationData/&lt;sanitised name&gt;</c>.</summary>
-    public static string GetDefaultDataDirectory(string appName)
+    /// <summary>
+    /// The default data folder for an app name: <c>&lt;root&gt;/&lt;sanitised name&gt;</c>, where the root is
+    /// <c>%APPDATA%</c> on Windows, <c>~/Library/Application Support</c> on macOS (Apple's convention; .NET's
+    /// <c>ApplicationData</c> there is <c>~/.config</c>), and <c>$XDG_CONFIG_HOME</c> or <c>~/.config</c> on Linux.
+    /// </summary>
+    public static string GetDefaultDataDirectory(string appName) =>
+        Path.Combine(DataRoot(OperatingSystem.IsMacOS(),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify)),
+            SanitizeFolderName(appName));
+
+    /// <summary>The folder data folders go in, from the OS and its special folders (testable on any OS).</summary>
+    internal static string DataRoot(bool macOS, string? applicationData, string? home)
     {
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-        if (string.IsNullOrEmpty(root)) root = Path.Combine(AppContext.BaseDirectory, "data");
-        return Path.Combine(root, SanitizeFolderName(appName));
+        if (macOS && !string.IsNullOrEmpty(home)) return Path.Combine(home, "Library", "Application Support");
+        return string.IsNullOrEmpty(applicationData) ? Path.Combine(AppContext.BaseDirectory, "data") : applicationData;
     }
 
     /// <summary>

@@ -169,6 +169,43 @@ public sealed class PublishPipelineTests(PublishPipelineTests.Game game) : IClas
         Assert.Contains("no steam_api library for linux-arm64", noRid.Output);
     }
 
+    [Fact]
+    public void An_osx_publish_is_an_app_bundle()
+    {
+        var (run, output) = game.Publish("mac", "-r", "osx-arm64", "-p:PublishReadyToRun=false", "-p:YetiAppVersion=1.4.0-rc.2",
+            "-p:YetiMacBundleId=com.yeti.pub3d", "-p:YetiTextureCompression=none");
+        Assert.True(run.ExitCode == 0, run.ToString());
+        var bundle = Path.Combine(output, "Pub3D.app");
+        Assert.Equal([bundle], Directory.GetFileSystemEntries(output)); // nothing left beside the bundle
+        var contents = Path.Combine(bundle, "Contents");
+        Assert.True(File.Exists(Path.Combine(contents, "MacOS", "Pub3D.Client"))); // the apphost
+        Assert.True(File.Exists(Path.Combine(contents, "MacOS", "Pub3D.Client.dll")));
+        Assert.True(File.Exists(Path.Combine(contents, "Resources", "assets.yetipak")));
+        Assert.False(Directory.Exists(Path.Combine(contents, "MacOS", "assets")));
+        Assert.Equal("APPL????", File.ReadAllText(Path.Combine(contents, "PkgInfo")));
+
+        var plist = System.Xml.Linq.XDocument.Load(Path.Combine(contents, "Info.plist"));
+        var dict = plist.Root!.Element("dict")!.Elements().ToList();
+        string? Value(string key) => dict.SkipWhile(e => e.Value != key || e.Name != "key").Skip(1).FirstOrDefault()?.Value;
+        Assert.Equal("Pub3D.Client", Value("CFBundleExecutable"));
+        Assert.Equal("com.yeti.pub3d", Value("CFBundleIdentifier"));
+        Assert.Equal("1.4.0", Value("CFBundleShortVersionString"));
+        Assert.Equal("1.4.0", Value("CFBundleVersion"));
+        Assert.Equal("12.0", Value("LSMinimumSystemVersion"));
+        Assert.Equal("Pub3D", Value("CFBundleName"));
+
+        if (OperatingSystem.IsMacOS())
+        {
+            // Ad-hoc signed by the publish, inside out; CI's macOS job runs this.
+            var verify = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("codesign", ["--verify", "--deep", "--strict", "--verbose=2", bundle])
+            { RedirectStandardError = true })!;
+            var log = verify.StandardError.ReadToEnd();
+            verify.WaitForExit();
+            Assert.True(verify.ExitCode == 0, log);
+        }
+        else Assert.Contains("is laid out but not signed", run.Output);
+    }
+
     private static byte[] ReadAll(ZipArchiveEntry entry)
     {
         using var stream = entry.Open();

@@ -322,6 +322,29 @@ jobs:
           retention-days: 14
       - name: Headless server smoke test
         run: dotnet run -c Release --no-build --project samples/Bounce.Server -- --ticks 120
+      # M21 MO3: a yeti-3d game (engine source) published as an ad-hoc signed .app: layout, Info.plist, codesign.
+      - name: App bundle (yeti-3d template, osx-arm64, ad-hoc signed)
+        run: |
+          set -e
+          work="$RUNNER_TEMP/bundle"; rm -rf "$work"; mkdir -p "$work"
+          dotnet new install templates/content --debug:custom-hive "$work/hive"
+          dotnet new yeti-3d -n MacGame -o "$work/MacGame" --YetiSource "$GITHUB_WORKSPACE/src" --debug:custom-hive "$work/hive"
+          dotnet publish "$work/MacGame/MacGame.Client/MacGame.Client.csproj" -c Release -r osx-arm64 -o "$work/out" \
+            -p:YetiAssetPack=zip -p:YetiAppVersion=1.0.0 -p:YetiMacBundleId=dev.yeti.macgame -nologo
+          app="$work/out/MacGame.app"
+          for f in Contents/Info.plist Contents/PkgInfo Contents/MacOS/MacGame.Client Contents/MacOS/MacGame.Client.dll \
+                   Contents/MacOS/libraylib.dylib Contents/Resources/assets.yetipak; do
+            test -e "$app/$f" || { echo "::error::Missing $f in the bundle"; ls -R "$app" | head -50; exit 1; }
+          done
+          test "$(ls "$work/out")" = "MacGame.app" || { echo "::error::Files left beside the bundle"; ls "$work/out"; exit 1; }
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = "MacGame.Client"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = "dev.yeti.macgame"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -q 'Signature=adhoc'
+          # Best effort: the bundled game starts headless enough to load its assets from Contents/Resources.
+          perl -e 'alarm shift; exec @ARGV' 60 "$app/Contents/MacOS/MacGame.Client" --smoke 2 > "$work/run.log" 2>&1 || true
+          cat "$work/run.log" | head -40
       - name: Every engine program to MSL (sdl3-shader-seed --msl)
         run: dotnet run --project tools/sdl3-shader-seed -c Release --no-build -- --msl artifacts/macos/msl
       # What SDL hands Metal at run time (newLibraryWithSource, the OS's default language version; macOS 12 is the

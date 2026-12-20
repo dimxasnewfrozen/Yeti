@@ -7,8 +7,10 @@ namespace Yeti.Assets;
 public sealed record AssetConfig
 {
     /// <summary>
-    /// The directory relative asset paths resolve against. <c>null</c> (the default) means
-    /// <c>&lt;AppContext.BaseDirectory&gt;/assets</c> if that directory exists, otherwise the base directory.
+    /// The directory relative asset paths resolve against. <c>null</c> (the default) means <c>&lt;content&gt;/assets</c> if
+    /// that directory exists, otherwise the content directory itself. The content directory is
+    /// <see cref="AppContext.BaseDirectory"/>, or, in a macOS app bundle (the game runs from
+    /// <c>Game.app/Contents/MacOS/</c>), <c>Game.app/Contents/Resources</c>, where Yeti.Build puts the assets and the pack.
     /// </summary>
     public string? Root { get; init; }
 
@@ -78,13 +80,34 @@ public sealed record AssetConfig
     /// </remarks>
     public string? PackFile { get; init; }
 
+    /// <summary>Where the default asset folder and pack are: the app folder, or a macOS bundle's <c>Contents/Resources</c>.</summary>
+    internal static string ContentDirectory { get; } = ContentDirectoryFor(AppContext.BaseDirectory);
+
+    /// <summary>
+    /// <paramref name="baseDirectory"/>, or, when it is a macOS bundle's <c>*.app/Contents/MacOS</c> folder with a
+    /// <c>Contents/Resources</c> folder beside it, that Resources folder (any OS, so it is testable everywhere).
+    /// </summary>
+    internal static string ContentDirectoryFor(string baseDirectory)
+    {
+        var dir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
+        var contents = Path.GetDirectoryName(dir);
+        var bundle = contents is null ? null : Path.GetDirectoryName(contents);
+        if (bundle is not null && Path.GetFileName(dir) == "MacOS" && Path.GetFileName(contents) == "Contents"
+            && bundle.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
+        {
+            var resources = Path.Combine(contents!, "Resources");
+            if (Directory.Exists(resources)) return resources + Path.DirectorySeparatorChar;
+        }
+        return baseDirectory;
+    }
+
     /// <summary>The root directory after applying the default (an absolute path).</summary>
     internal string ResolveRoot()
     {
         if (!string.IsNullOrEmpty(Root))
-            return Path.GetFullPath(Root, AppContext.BaseDirectory);
-        var assets = Path.Combine(AppContext.BaseDirectory, "assets");
-        return Path.GetFullPath(Directory.Exists(assets) ? assets : AppContext.BaseDirectory);
+            return Path.GetFullPath(Root, ContentDirectory);
+        var assets = Path.Combine(ContentDirectory, "assets");
+        return Path.GetFullPath(Directory.Exists(assets) ? assets : ContentDirectory);
     }
 
     /// <summary>
@@ -96,10 +119,10 @@ public sealed record AssetConfig
     {
         if (Files is not null) return (ResolveRoot(), Files, null);
         var name = PackFile ?? (AppContext.GetData(PackFileOption) as string is { Length: > 0 } recorded ? recorded : DefaultPackFile);
-        var pack = name.Length > 0 ? Path.GetFullPath(name, AppContext.BaseDirectory) : null;
+        var pack = name.Length > 0 ? Path.GetFullPath(name, ContentDirectory) : null;
         if (pack is null || !File.Exists(pack)) return (ResolveRoot(), DiskFileProvider.Instance, null);
 
-        var root = Path.GetFullPath(string.IsNullOrEmpty(Root) ? "assets" : Root, AppContext.BaseDirectory);
+        var root = Path.GetFullPath(string.IsNullOrEmpty(Root) ? "assets" : Root, ContentDirectory);
         ZipFileProvider zip;
         try { zip = new ZipFileProvider(pack, root); }
         catch (InvalidDataException e)
