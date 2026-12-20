@@ -154,11 +154,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.FixedUpdate, new Animation.RootMotionTransformSystem(), SystemOrder.BeforePhysics);
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
-<<<<<<< HEAD
-        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality };
-=======
-        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Streaming = streaming };
->>>>>>> m21-textures
+        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);

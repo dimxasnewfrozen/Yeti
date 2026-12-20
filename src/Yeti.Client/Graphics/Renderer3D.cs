@@ -707,13 +707,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var streaming = Streaming is { StreamedCount: > 0 } s ? s : null;
         foreach (ref readonly var item in items)
         {
-<<<<<<< HEAD
             if (!Visible(item, view, frustum, CullScale)) continue;
-=======
-            if (!Visible(item, view, frustum)) continue;
             if (streaming != null && _kinds[item.Kind].StreamedTexture(item.Payload) is > 0 and var texture)
                 streaming.ReportId(texture, ProjectedDiameter(view, item.Center, item.Radius));
->>>>>>> m21-textures
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;
