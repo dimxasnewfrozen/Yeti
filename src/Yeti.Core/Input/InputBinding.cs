@@ -47,7 +47,7 @@ public enum AxisDirection : sbyte
 /// <summary>
 /// One physical control: a key, a mouse button, a gamepad button, or a gamepad axis (whole or one direction). A plain
 /// value, so it can be compared, listed, saved (<see cref="ToString"/>/<see cref="TryParse"/>) and shown
-/// (<c>InputNames</c>). <c>default</c> is <see cref="None"/>, an unbound part.
+/// (<see cref="InputNames"/>). <c>default</c> is <see cref="None"/>, an unbound part.
 /// </summary>
 /// <param name="Device">The device.</param>
 /// <param name="Code">The <see cref="Key"/>, <see cref="MouseButton"/>, <see cref="Input.GamepadButton"/> or <see cref="Input.GamepadAxis"/> value.</param>
