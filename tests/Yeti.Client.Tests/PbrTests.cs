@@ -153,6 +153,46 @@ public class PbrTests
     }
 
     [Fact]
+    public void Gltf_base_colours_and_vertex_colours_become_display_colours_so_pbr_decodes_the_files_linear_values()
+    {
+        // The hue bug after M22 S2: glTF's baseColorFactor is linear light, and the importers keep it as raylib does (the
+        // factor times 255), which every Yeti tint treats as a display colour. The robot's (0.738, 0.364, 0.048) became
+        // the albedo (188, 92, 12), which PBR decoded a second time: an orange-red robot instead of an amber one.
+        var dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "Yeti.slnx"))) dir = Path.GetDirectoryName(dir)!;
+        var robot = GltfMaterials.Json(File.ReadAllBytes(Path.Combine(dir, "samples/Sandbox3D.Client/assets/robot.glb"))).ToArray();
+        var extras = GltfExtras.Parse(robot);
+        Assert.Equal(3, extras.BaseColor.Length);
+        var factor = extras.BaseColor[0]!.Value;
+        Assert.Equal(0.7379105f, factor.X, 1e-6f);
+
+        var asset = new ModelAsset { Gltf = extras };
+        asset.Native.Materials = new MaterialData[4];
+        asset.Native.Materials[1].Maps[0].Color = new Color(188, 92, 12, 255); // what both importers give
+        ModelLoader.ApplyGltf(asset);
+        var albedo = asset.Native.Materials[1].Maps[0].Color;
+        Assert.Equal(new Color(222, 161, 64, 255), albedo);
+        Assert.Equal(new Color(0, 0, 0, 0), asset.Native.Materials[0].Maps[0].Color); // raylib's default material: untouched
+        // The lit shader's decode gives the file's linear factor back (to within a byte's rounding).
+        var linear = PbrSurface.ToLinear(albedo);
+        Assert.Equal(factor.X, linear.X, 0.01f);
+        Assert.Equal(factor.Y, linear.Y, 0.01f);
+        Assert.Equal(factor.Z, linear.Z, 0.005f);
+
+        // A material without baseColorFactor keeps the importer's colour; alpha is coverage, kept linear.
+        var json = """{"materials":[{"pbrMetallicRoughness":{"roughnessFactor":1}},{"pbrMetallicRoughness":{"baseColorFactor":[1,0.5,0,0.5]}}]}""";
+        extras = GltfExtras.Parse(Encoding.UTF8.GetBytes(json));
+        Assert.Null(extras.BaseColor[0]);
+        Assert.Equal(new Color(255, 186, 0, 128), GltfExtras.ToDisplay(extras.BaseColor[1]!.Value));
+
+        // COLOR_0 is linear too: RGB re-encoded in place, alpha kept.
+        byte[] colors = [0, 128, 255, 77, 12, 92, 188, 255];
+        GltfExtras.VertexColorsToDisplay(colors);
+        Assert.Equal([0, 186, 255, 77, 64, 160, 222, 255], colors); // (12, 92, 188): the robot's factor as bytes
+        GltfExtras.VertexColorsToDisplay(null);
+    }
+
+    [Fact]
     public void Generated_tangents_follow_the_uvs_and_are_unit_and_perpendicular()
     {
         // A quad in XZ facing up, u along +X and v along +Z (v grows down the image): the tangent is +X, and the
