@@ -397,7 +397,19 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
 6. [ ] **Clustered lighting:** hundreds of lights.
 7. [ ] **GPU particles:** compute simulation, depth collision, and large counts.
 8. [ ] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom.
-9. [ ] Docs, goldens, review, then a PR merged on green CI.
+9. [ ] **Showcase sample** (approved 2026-12-20), built alongside items 1–8 so each feature lands with a scene that uses it:
+   - a night-to-dawn valley whose time-of-day slider drives the PBR/IBL lighting and the sky
+   - volumetric fog with light shafts through the trees
+   - hundreds of thousands of grass blades and trees, placed and culled on the GPU
+   - about a million compute particles: fireflies, embers and rain
+   - hundreds of clustered lights, such as lanterns and campfire sparks
+   - TAA and the post stack
+   - an on-screen panel that toggles each feature and shows its GPU cost
+
+   It doubles as the pitch demo and the deck's video. The design spike decides whether it also runs on raylib/GL, with fallbacks.
+10. [ ] Docs, goldens, review, then a PR merged on green CI.
+
+**Out of scope:** hardware ray tracing, mesh shaders, bindless resources and variable-rate shading. SDL_gpu doesn't expose them, and they would need a raw Vulkan backend, which would be its own milestone after M22.
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
