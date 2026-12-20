@@ -7,7 +7,7 @@ namespace Yeti.Tools.Sdl3ShaderSeed;
 /// <c>--msl &lt;dir&gt;</c> (M21 MO2): every engine program (<see cref="EnginePrograms.All"/>) and the SDL3 device's
 /// clear programs, compiled and translated to MSL exactly as the Metal device does, with SDL's argument indices
 /// checked (<see cref="Sdl3MslTranslator.CheckIndices(Sdl3CompiledProgram)"/>), written as <c>&lt;name&gt;.vert.metal</c> and
-/// <c>&lt;name&gt;.frag.metal</c>; M22: the device self-test's compute shaders as <c>&lt;name&gt;.comp.metal</c>. On macOS
+/// <c>&lt;name&gt;.frag.metal</c>; M22: the device self-test's compute shaders and the engine's kernels (S6) as <c>&lt;name&gt;.comp.metal</c>. On macOS
 /// CI, Xcode's <c>metal</c> compiles each file. Exit 0, or 1 on any failure.
 /// </summary>
 internal static class MslExport
@@ -32,7 +32,7 @@ internal static class MslExport
             Console.WriteLine($"{name}: {file}.vert.metal ({program.Vertex.NumSamplers} samplers, {program.Vertex.UniformBytes} uniform bytes), "
                 + $"{file}.frag.metal ({program.Fragment.NumSamplers} samplers, {program.Fragment.UniformBytes} uniform bytes)");
         }
-        var computes = Yeti.Backend.Sdl3.Sdl3ShaderSeed.ComputeToMsl();
+        var computes = Yeti.Backend.Sdl3.Sdl3ShaderSeed.ComputeToMsl(EnginePrograms.Kernels(), EnginePrograms.Include);
         foreach (var (name, shader, log) in computes)
         {
             if (shader == null)

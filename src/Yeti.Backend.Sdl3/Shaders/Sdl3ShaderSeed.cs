@@ -125,13 +125,18 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
-    /// M22: the device self-test's compute shaders, compiled and translated to MSL kernels as the Metal device does (the
-    /// engine has no compute shaders of its own yet), for <c>tools/sdl3-shader-seed --msl</c>.
+    /// M22: the device self-test's compute shaders and <paramref name="kernels"/> (the engine's, raw sources prepared
+    /// with <paramref name="include"/>), compiled and translated to MSL kernels as the Metal device does, for
+    /// <c>tools/sdl3-shader-seed --msl</c>.
     /// </summary>
-    public static List<(string Name, Sdl3CompiledCompute? Shader, string Log)> ComputeToMsl()
+    public static List<(string Name, Sdl3CompiledCompute? Shader, string Log)> ComputeToMsl(IEnumerable<(string Name, string Source)>? kernels = null,
+        Func<string, string?>? include = null)
     {
         var results = new List<(string, Sdl3CompiledCompute?, string)>();
-        foreach (var desc in DeviceSelfTest.ComputePrograms(GpuConventions.Sdl3))
+        var descs = new List<ComputeShaderDesc>(DeviceSelfTest.ComputePrograms(GpuConventions.Sdl3));
+        foreach (var (name, source) in kernels ?? [])
+            descs.Add(new ComputeShaderDesc(ShaderPreprocessor.PrepareCompute(source, "", include ?? (_ => null), GpuConventions.Sdl3), name));
+        foreach (var desc in descs)
         {
             var result = Sdl3ShaderCompiler.CompileComputeUncached(desc, Sdl3ShaderTarget.Msl);
             results.Add((desc.Name ?? "compute", result.Shader, result.Log));

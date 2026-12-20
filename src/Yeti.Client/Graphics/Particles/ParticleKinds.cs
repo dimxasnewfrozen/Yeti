@@ -168,7 +168,7 @@ internal sealed class ParticleKind2D(ParticleRenderer renderer) : RenderableKind
         ClearPayload();
         foreach (var pool in _particles.Pools)
         {
-            if (pool.Is3D || pool.Count == 0) continue;
+            if (pool.Is3D || pool.Count == 0 || pool.GpuSlot >= 0) continue;
             Vector2 min, max;
             if (pool.Config.Space == ParticleSpace.Local)
             {
@@ -240,7 +240,7 @@ internal sealed class ParticleKind3D(ParticleRenderer renderer) : RenderableKind
         ClearPayload();
         foreach (var pool in _particles.Pools)
         {
-            if (!pool.Is3D || pool.Count == 0 || pool.Config.Mesh.IsValid) continue; // mesh particles: MeshParticleKind3D
+            if (!pool.Is3D || pool.Count == 0 || pool.Config.Mesh.IsValid || pool.GpuSlot >= 0) continue; // mesh particles: MeshParticleKind3D; GPU: GpuParticleKind3D
             var center = (pool.Min + pool.Max) * 0.5f;
             var radius = (pool.Max - pool.Min).Length() * 0.5f;
             if (pool.Config.Space == ParticleSpace.Local)

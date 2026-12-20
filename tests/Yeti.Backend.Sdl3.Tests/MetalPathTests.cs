@@ -27,7 +27,7 @@ public class MetalPathTests
     public void Every_engine_program_and_clear_program_translates_to_msl_with_sdls_metal_indices()
     {
         var all = Msl.Value;
-        Assert.Equal(18 + 5, all.Count); // the seeded engine programs and the device's clear programs (0..4 colour targets)
+        Assert.Equal(19 + 5, all.Count); // the seeded engine programs (M22 S6: + particles gpu) and the device's clear programs (0..4 colour targets)
         foreach (var (name, program, log) in all)
         {
             Assert.True(program != null, $"{name}: {log}");
@@ -39,8 +39,9 @@ public class MetalPathTests
                 var text = Text(stage);
                 Assert.Contains("#include <metal_stdlib>", text, StringComparison.Ordinal);
                 Assert.Contains($"{kind} ", text, StringComparison.Ordinal);
-                // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]].
-                Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
+                // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]]. Storage
+                // buffers (M22 S6: particles gpu) take SDL's lower indices, which CheckIndices verified above.
+                if (program.Reflection.Storage.Count == 0) Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
             }
         }
     }

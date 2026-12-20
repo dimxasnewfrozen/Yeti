@@ -1,0 +1,55 @@
+#version 450
+// GPU particles, sorting 2/3: the bitonic steps whose stride fits in a group, in shared memory: each group sorts 512
+// consecutive pairs. With blockSize 0, every block size up to 512 (the first pass); otherwise the strides 256..1 of
+// that block size.
+layout(local_size_x = 256) in;
+
+layout(std430, binding = 11) buffer Pairs { uvec2 pairs[]; };
+
+uniform int blockSize;
+uniform int count;
+
+shared uvec2 cache[512];
+
+void compareExchange(uint t, uint j, uint k, uint base)
+{
+    uint lo = 2u * j * (t / j) + (t % j);
+    uint hi = lo + j;
+    bool ascending = ((base + lo) & k) == 0u;
+    uvec2 a = cache[lo];
+    uvec2 b = cache[hi];
+    if ((a.x > b.x) == ascending)
+    {
+        cache[lo] = b;
+        cache[hi] = a;
+    }
+}
+
+void main()
+{
+    uint t = gl_LocalInvocationID.x;
+    uint base = gl_WorkGroupID.x * 512u;
+    if (base >= uint(count)) return;
+    cache[t] = pairs[base + t];
+    cache[t + 256u] = pairs[base + t + 256u];
+    barrier();
+    if (blockSize == 0)
+    {
+        for (uint k = 2u; k <= 512u; k <<= 1)
+            for (uint j = k >> 1; j > 0u; j >>= 1)
+            {
+                compareExchange(t, j, k, base);
+                barrier();
+            }
+    }
+    else
+    {
+        for (uint j = 256u; j > 0u; j >>= 1)
+        {
+            compareExchange(t, j, uint(blockSize), base);
+            barrier();
+        }
+    }
+    pairs[base + t] = cache[t];
+    pairs[base + t + 256u] = cache[t + 256u];
+}

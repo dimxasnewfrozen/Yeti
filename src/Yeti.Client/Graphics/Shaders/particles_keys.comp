@@ -1,0 +1,38 @@
+#version 450
+// GPU particles, sorting 1/3 (per camera): a key per draw-list entry, the emitter slot in the top 8 bits (so each
+// emitter's range stays where it is) and, for sorted emitters, the distance along the camera's forward axis, far first.
+// Entries past the live count get the largest key, so they sort to the end of the power-of-two range.
+#include "particles_common.glsl"
+layout(local_size_x = 256) in;
+
+layout(std430, binding = 0) readonly buffer Particles { Particle particles[]; };
+layout(std430, binding = 4) readonly buffer Counters { int deadCount; int aliveCount; int nextCount; int spare; };
+layout(std430, binding = 6) readonly buffer Emitters { Emitter emitters[]; };
+layout(std430, binding = 10) readonly buffer DrawList { uint drawList[]; };
+layout(std430, binding = 11) buffer Pairs { uvec2 pairs[]; };
+
+uniform vec3 eye;
+uniform vec3 forward;
+uniform int count;
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(count)) return;
+    if (i >= uint(aliveCount))
+    {
+        pairs[i] = uvec2(0xFFFFFFFFu, 0u);
+        return;
+    }
+    uint index = drawList[i];
+    Particle p = particles[index];
+    uint slot = p.meta & 0xFFu;
+    uint depth = 0u;
+    if (emitters[slot].misc.x > 0.5)
+    {
+        vec3 world = emitters[slot].shape.w > 0.5 ? (emitters[slot].matrix * vec4(p.position, 1.0)).xyz : p.position;
+        float distance = max(dot(world - eye, forward), 0.0);
+        depth = 0xFFFFFEu - min(floatBitsToUint(distance) >> 7, 0xFFFFFEu); // below the padding's key
+    }
+    pairs[i] = uvec2((slot << 24) | depth, index);
+}

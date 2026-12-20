@@ -83,6 +83,46 @@ public enum ParticleLook
     Soft,
 }
 
+/// <summary>
+/// Where an emitter's particles are simulated (M22 S6, D-076 D1): on the CPU (every backend, every emitter kind) or in
+/// compute on the GPU (SDL3; 3D billboard emitters). Configure the GPU side with <see cref="Particles.Gpu"/>.
+/// </summary>
+public enum ParticleSimulation
+{
+    /// <summary>On the CPU, as before M22. The default.</summary>
+    Cpu,
+
+    /// <summary>
+    /// On the GPU when it can run there: the device has compute (<c>GpuCaps.Compute</c>, SDL3), the emitter is a 3D
+    /// billboard emitter (no <see cref="ParticleEmitter.Mesh"/>), the GPU budget isn't 0
+    /// (<see cref="GpuParticleSettings.Capacity"/>, <see cref="RenderQuality.MaxGpuParticles"/>) and an emitter slot is
+    /// free. Otherwise on the CPU, quietly.
+    /// </summary>
+    Auto,
+
+    /// <summary>
+    /// Like <see cref="Auto"/>, but falling back to the CPU logs one warning (on raylib/GL, which has no compute, for a 2D
+    /// or mesh emitter, or with no slot free).
+    /// </summary>
+    Gpu,
+}
+
+/// <summary>
+/// What a GPU-simulated particle does when it reaches the scene's depth buffer (last frame's, from the last camera that
+/// drew GPU particles with a depth texture). The CPU simulation ignores it.
+/// </summary>
+public enum ParticleCollision
+{
+    /// <summary>Particles pass through everything. The default.</summary>
+    None,
+
+    /// <summary>Particles bounce off the surface, keeping <see cref="ParticleEmitter.Bounciness"/> of their speed into it.</summary>
+    Bounce,
+
+    /// <summary>Particles die where they hit (rain, sparks).</summary>
+    Kill,
+}
+
 /// <summary>A random range: each particle picks a value between <see cref="Min"/> and <see cref="Max"/>.</summary>
 public struct ParticleRange
 {
@@ -472,6 +512,40 @@ public struct ParticleEmitter : IComponent
     /// <summary>Whether mesh particles cast shadows. Default false (many small casters are costly).</summary>
     public bool MeshCastShadows;
 
+    // ------------------------------------------------------------ GPU simulation (M22 S6)
+
+    /// <summary>
+    /// Where the particles are simulated. Default <see cref="ParticleSimulation.Cpu"/>. GPU emitters keep every setting
+    /// above (emission, shapes, curves, sheets, blend, lighting, fog), are capped by <see cref="GpuParticleSettings.Capacity"/>
+    /// instead of <see cref="Particles.MaxParticlesPerEmitter"/>, and report an estimated <see cref="Particles.Count"/>
+    /// (the GPU's own count is never read back).
+    /// </summary>
+    public ParticleSimulation Simulation;
+
+    /// <summary>
+    /// GPU only: the strength of curl-noise turbulence, an acceleration in units per second² added to
+    /// <see cref="Gravity"/> (wind gusts, swirling smoke, fireflies). Default 0 (none).
+    /// </summary>
+    public float Turbulence;
+
+    /// <summary>GPU only: the turbulence's spatial frequency, in noise cells per unit: higher swirls are smaller. Default 0.5.</summary>
+    public float TurbulenceFrequency;
+
+    /// <summary>GPU only: how fast the turbulence field drifts upward through the noise, in cells per second. Default 0.3.</summary>
+    public float TurbulenceScroll;
+
+    /// <summary>GPU only: what particles do at the scene's depth buffer. Default <see cref="ParticleCollision.None"/>. World-space emitters only.</summary>
+    public ParticleCollision Collision;
+
+    /// <summary>GPU only: the share of speed into a surface a <see cref="ParticleCollision.Bounce"/> keeps (0 stops, 1 is elastic). Default 0.5.</summary>
+    public float Bounciness;
+
+    /// <summary>
+    /// GPU only: how far behind a surface (along the camera's view, in world units) a particle still counts as touching it;
+    /// further behind, it is taken to be hidden behind it instead. Default 0.5.
+    /// </summary>
+    public float CollisionThickness;
+
     /// <summary>Creates an emitter with the defaults listed on each field: 10 soft white particles per second, looping.</summary>
     public ParticleEmitter()
     {
@@ -491,5 +565,9 @@ public struct ParticleEmitter : IComponent
         SheetRows = 1;
         Look = ParticleLook.Soft;
         MeshMaterial = new Material();
+        TurbulenceFrequency = 0.5f;
+        TurbulenceScroll = 0.3f;
+        Bounciness = 0.5f;
+        CollisionThickness = 0.5f;
     }
 }

@@ -43,6 +43,19 @@ internal sealed class ParticlePool
     /// <summary>Bounds of the particles (including their size) in simulation space.</summary>
     public Vector3 Min, Max;
 
+    // M22 S6: GPU simulation. The particles live on the GPU; Count is an estimate (see SpawnGpu).
+    /// <summary>The emitter slot on the GPU, or -1 while simulated on the CPU.</summary>
+    public int GpuSlot = -1;
+    /// <summary>The GPU simulation holding the slot.</summary>
+    public GpuParticles? Gpu;
+    /// <summary>While prewarming on the GPU: how many 1/30 s steps ago this step's spawns were born.</summary>
+    public int PrewarmSteps;
+    // The spawns still possibly alive: age, count, longest lifetime and where they were spawned (simulation space).
+    public float[] SpawnAge = new float[16], SpawnLife = new float[16];
+    public int[] SpawnCount = new int[16];
+    public Vector3[] SpawnAt = new Vector3[16];
+    public int SpawnEntries;
+
     public void Reset(Entity owner)
     {
         Count = 0;
@@ -56,7 +69,108 @@ internal sealed class ParticlePool
         Is3D = false;
         Order = default;
         Min = Max = Vector3.Zero;
+        GpuSlot = -1;
+        Gpu = null;
+        PrewarmSteps = 0;
+        SpawnEntries = 0;
     }
+
+    /// <summary>
+    /// Queues <paramref name="n"/> GPU spawns (fewer when the emitter is full), counting them towards the estimate: a
+    /// spawn counts as alive until its emitter's longest lifetime has passed.
+    /// </summary>
+    public void SpawnGpu(int n, Vector3? at)
+    {
+        var limit = Math.Clamp(Config.MaxParticles, 0, Limit);
+        n = Math.Min(n, limit - Count);
+        if (n <= 0 || Gpu == null) return;
+        Count += n;
+        var life = MathF.Max(MathF.Max(Config.Lifetime.Min, Config.Lifetime.Max), 0.001f);
+        var where = at ?? (Config.Space == ParticleSpace.World ? Matrix.Translation : Vector3.Zero);
+        var age = PrewarmSteps * (1f / 30f);
+        if (SpawnEntries > 0)
+        {
+            var last = SpawnEntries - 1;
+            if (SpawnAge[last] == age && SpawnLife[last] == life && SpawnAt[last] == where)
+            {
+                SpawnCount[last] += n;
+                Gpu.AddSpawn(GpuSlot, n, at, PrewarmSteps, NextSeed());
+                return;
+            }
+        }
+        if (SpawnEntries == SpawnAge.Length)
+        {
+            var size = SpawnEntries * 2;
+            Array.Resize(ref SpawnAge, size);
+            Array.Resize(ref SpawnLife, size);
+            Array.Resize(ref SpawnCount, size);
+            Array.Resize(ref SpawnAt, size);
+        }
+        SpawnAge[SpawnEntries] = age;
+        SpawnLife[SpawnEntries] = life;
+        SpawnCount[SpawnEntries] = n;
+        SpawnAt[SpawnEntries] = where;
+        SpawnEntries++;
+        Gpu.AddSpawn(GpuSlot, n, at, PrewarmSteps, NextSeed());
+    }
+
+    private uint NextSeed()
+    {
+        Next();
+        return Rng;
+    }
+
+    /// <summary>
+    /// Ages the GPU estimate by <paramref name="dt"/>: drops spawns older than their longest lifetime (plus a frame's
+    /// rounding), then sets <see cref="Count"/> and the bounds every particle can have reached.
+    /// </summary>
+    public void AgeGpu(float dt)
+    {
+        ref readonly var c = ref Config;
+        var write = 0;
+        var count = 0;
+        var lo = new Vector3(float.MaxValue);
+        var hi = new Vector3(float.MinValue);
+        var oldest = 0f;
+        for (var i = 0; i < SpawnEntries; i++)
+        {
+            var age = SpawnAge[i] + dt;
+            if (age > SpawnLife[i] + 0.01f) continue;
+            SpawnAge[write] = age;
+            SpawnLife[write] = SpawnLife[i];
+            SpawnCount[write] = SpawnCount[i];
+            SpawnAt[write] = SpawnAt[i];
+            count += SpawnCount[i];
+            lo = Vector3.Min(lo, SpawnAt[i]);
+            hi = Vector3.Max(hi, SpawnAt[i]);
+            oldest = MathF.Max(oldest, SpawnLife[i]);
+            write++;
+        }
+        SpawnEntries = write;
+        Count = count;
+        if (count == 0)
+        {
+            Min = Max = Vector3.Zero;
+            return;
+        }
+        // How far a particle can get from where it spawned: the shape, its speed, gravity and turbulence over its life,
+        // and half its largest size.
+        var scale = c.Space == ParticleSpace.World ? RenderQueue3D.MaxScale(Matrix) : 1f;
+        var shape = c.Shape switch
+        {
+            ParticleShape.Sphere or ParticleShape.Cone => MathF.Abs(c.Radius),
+            ParticleShape.Box => (c.BoxSize * 0.5f).Length(),
+            _ => 0f,
+        } * scale;
+        var speed = MathF.Max(MathF.Abs(c.Speed.Min), MathF.Abs(c.Speed.Max)) * scale;
+        var push = c.Gravity.Length() + MathF.Abs(c.Turbulence);
+        var size = MathF.Max(MathF.Abs(c.Size.Min), MathF.Abs(c.Size.Max)) * Particles.MaxSizeFactor(c.SizeOverLifetime);
+        var reach = shape + speed * oldest + 0.5f * push * oldest * oldest + size * 0.5f;
+        if (!float.IsFinite(reach)) reach = 1e6f;
+        Min = lo - new Vector3(reach);
+        Max = hi + new Vector3(reach);
+    }
+
 
     public float Next()
     {
@@ -97,6 +211,25 @@ public sealed class Particles
 
     internal Particles() { }
 
+    private bool _warnedFallback, _warnedKind, _warnedSlots;
+
+    /// <summary>
+    /// The GPU simulation's settings (M22 S6): capacity, emitter slots, sorting. Emitters opt in with
+    /// <see cref="ParticleEmitter.Simulation"/>.
+    /// </summary>
+    public GpuParticleSettings Gpu { get; } = new();
+
+    /// <summary>What the GPU simulation did last frame: availability, capacity, emitters and the estimated live count.</summary>
+    public GpuParticleStats GpuStats => GpuSim is { } g
+        ? new GpuParticleStats(g.Available, g.Available ? g.Capacity : 0, g.EmitterCount, g.EstimatedAlive, g.LastSpawned, g.ComputePasses)
+        : default;
+
+    /// <summary>The GPU simulation (set by the client plugin; null: every emitter runs on the CPU).</summary>
+    internal GpuParticles? GpuSim { get; set; }
+
+    /// <summary>Where warnings go (a GPU emitter falling back to the CPU); set by the client plugin.</summary>
+    internal Action<string>? Warning { get; set; }
+
     /// <summary>The quality caps (M21), set by the client.</summary>
     internal RenderQuality? Quality { get; set; }
 
@@ -135,7 +268,7 @@ public sealed class Particles
 
     private int _maxLights = 4;
 
-    /// <summary>The live particles of every emitter together.</summary>
+    /// <summary>The live particles of every emitter together (GPU emitters: their estimate, see <see cref="Count"/>).</summary>
     public int TotalCount
     {
         get
@@ -163,13 +296,21 @@ public sealed class Particles
     {
         if (!TryGetOrCreate(emitter, out var pool)) return;
         pool.Playing = false;
-        if (clear) pool.Count = 0;
+        if (clear) ClearPool(pool);
     }
 
     /// <summary>Removes every live particle at once; playback carries on.</summary>
     public void Clear(Entity emitter)
     {
-        if (TryGetOrCreate(emitter, out var pool)) pool.Count = 0;
+        if (TryGetOrCreate(emitter, out var pool)) ClearPool(pool);
+    }
+
+    private static void ClearPool(ParticlePool pool)
+    {
+        pool.Count = 0;
+        if (pool.GpuSlot < 0) return;
+        pool.SpawnEntries = 0;
+        pool.Gpu?.Clear(pool.GpuSlot);
     }
 
     /// <summary>Spawns <paramref name="count"/> particles now, from the emitter's shape, whether it is playing or not.</summary>
@@ -177,7 +318,7 @@ public sealed class Particles
     {
         if (count <= 0 || !TryGetOrCreate(emitter, out var pool)) return;
         pool.Started = true;
-        for (var i = 0; i < count; i++) Spawn(pool, null);
+        SpawnMany(pool, count, null);
     }
 
     /// <summary>
@@ -192,13 +333,16 @@ public sealed class Particles
         Vector3? at = position;
         if (pool.Config.Space != ParticleSpace.World)
             at = Matrix4x4.Invert(pool.Matrix, out var inverse) ? Vector3.Transform(position, inverse) : null;
-        for (var i = 0; i < count; i++) Spawn(pool, at);
+        SpawnMany(pool, count, at);
     }
 
     /// <summary>Whether the emitter is emitting (its live particles don't count).</summary>
     public bool IsPlaying(Entity emitter) => TryGet(emitter, out var pool) && pool.Playing;
 
-    /// <summary>The emitter's live particles.</summary>
+    /// <summary>
+    /// The emitter's live particles. For a GPU-simulated emitter (<see cref="ParticleEmitter.Simulation"/>) an estimate
+    /// that never reads the GPU back: every particle spawned within the emitter's longest lifetime, an upper bound.
+    /// </summary>
     public int Count(Entity emitter) => TryGet(emitter, out var pool) ? pool.Count : 0;
 
     private bool TryGet(Entity emitter, out ParticlePool pool)
@@ -220,6 +364,7 @@ public sealed class Particles
             pool.Stamp = _frame;
         }
         Refresh(pool, emitter, emitter.Get<ParticleEmitter>());
+        Route(pool);
         if (isNew) Prewarm(pool);
         return true;
     }
@@ -245,6 +390,7 @@ public sealed class Particles
         if (_byEntity.TryGetValue(pool.Owner.Id, out var mapped) && mapped == pool) _byEntity.Remove(pool.Owner.Id);
         _pools[index] = _pools[^1];
         _pools.RemoveAt(_pools.Count - 1);
+        pool.Gpu?.Release(pool); // its GPU particles vanish with it, as the CPU's do
         pool.Count = 0;
         pool.Owner = default;
         pool.Config = default; // drop nothing big, but keep the arrays for the next emitter
@@ -272,7 +418,14 @@ public sealed class Particles
         if (!pool.Playing || !config.Prewarm || !config.Loop) return;
         var duration = MathF.Max(config.Duration, 0.01f);
         const float step = 1f / 30f;
-        for (var t = 0f; t < duration; t += step) Step(pool, step);
+        var steps = 0;
+        for (var t = 0f; t < duration; t += step) steps++;
+        for (var k = 0; k < steps; k++)
+        {
+            pool.PrewarmSteps = steps - k; // GPU spawns of this step are born that long before the first frame
+            Step(pool, step);
+        }
+        pool.PrewarmSteps = 0;
     }
 
     private static void Refresh(ParticlePool pool, Entity entity, in ParticleEmitter config)
@@ -305,6 +458,11 @@ public sealed class Particles
     internal void Simulate(Query<ParticleEmitter, RenderMatrix> query, float dt, CommandBuffer deletes)
     {
         _frame++;
+        if (GpuSim is { } gpu)
+        {
+            gpu.BeginParticleFrame();
+            gpu.FrameDelta = dt;
+        }
         foreach (var chunk in query.Chunks)
         {
             var emitters = chunk.Span1;
@@ -316,11 +474,11 @@ public sealed class Particles
                 var isNew = !TryFind(entity, out var pool);
                 if (isNew) pool = Create(entity, config, autoPlay: true);
                 pool.Stamp = _frame;
-                pool.Limit = Math.Min(_maxPerEmitter, Quality?.MaxParticlesPerEmitter ?? int.MaxValue); // M21: the quality tier's cap
                 pool.Config = config;
                 pool.Matrix = matrices[i].Value;
                 pool.Is3D = entity.Has<Transform3D>();
                 pool.Order = entity.TryGet<DrawOrder>(out var order) ? order : default;
+                Route(pool); // M22 S6: CPU or GPU, and the cap that goes with it
 
                 if (isNew) Prewarm(pool);
                 Step(pool, dt);
@@ -333,12 +491,64 @@ public sealed class Particles
         // Recycle the pools of entities that were deleted or lost their emitter (or their transform).
         for (var i = _pools.Count - 1; i >= 0; i--)
             if (_pools[i].Stamp != _frame) Recycle(i);
+        GpuSim?.EndParticleFrame();
+    }
+
+    /// <summary>
+    /// Decides where <paramref name="pool"/> simulates this frame (<see cref="ParticleEmitter.Simulation"/>), moving it
+    /// between the CPU and a GPU slot when that changes (its live particles are dropped), and sets its cap: the GPU
+    /// capacity on the GPU, else the per-emitter caps. Returns whether it is on the GPU.
+    /// </summary>
+    private bool Route(ParticlePool pool)
+    {
+        ref readonly var config = ref pool.Config;
+        var mode = config.Simulation;
+        var sim = GpuSim;
+        var kindOk = pool.Is3D && !config.Mesh.IsValid;
+        var want = mode != ParticleSimulation.Cpu && kindOk && sim is { Available: true };
+        var onGpu = pool.GpuSlot >= 0;
+        if (want && !onGpu)
+        {
+            if (sim!.TryAssign(pool)) onGpu = true;
+            else if (mode == ParticleSimulation.Gpu && !_warnedSlots)
+            {
+                _warnedSlots = true;
+                Warning?.Invoke($"More than {Gpu.MaxEmitters} GPU particle emitters (Particles.Gpu.MaxEmitters): the rest simulate on the CPU.");
+            }
+        }
+        else if (!want && onGpu)
+        {
+            pool.Gpu?.Release(pool);
+            onGpu = false;
+        }
+        if (!onGpu && mode == ParticleSimulation.Gpu)
+        {
+            if (!kindOk && !_warnedKind)
+            {
+                _warnedKind = true;
+                Warning?.Invoke("GPU particle simulation draws 3D billboards only: 2D and mesh emitters with Simulation = Gpu run on the CPU.");
+            }
+            else if (kindOk && !_warnedFallback && (sim == null || !sim.Available))
+            {
+                _warnedFallback = true;
+                Warning?.Invoke(sim is { HasCompute: true }
+                    ? "GPU particles are unavailable (no GPU capacity at this quality tier, or the kernels failed to compile): emitters with Simulation = Gpu run on the CPU."
+                    : "This GPU backend has no compute shaders (raylib/OpenGL 3.3): emitters with Simulation = Gpu run on the CPU.");
+            }
+        }
+        pool.Limit = onGpu ? sim!.Capacity : Math.Min(_maxPerEmitter, Quality?.MaxParticlesPerEmitter ?? int.MaxValue); // M21: the quality tier's cap
+        return onGpu;
     }
 
     private static void Step(ParticlePool pool, float dt)
     {
         ref readonly var config = ref pool.Config;
         if (pool.Playing && dt > 0) Emit(pool, dt);
+        if (pool.GpuSlot >= 0)
+        {
+            pool.AgeGpu(pool.PrewarmSteps > 0 ? 0f : dt); // prewarm spawns are born with their age
+            return;
+        }
 
         // Move and age; stable compaction keeps spawn order (no popping when particles overlap).
         var gravity = config.Gravity * dt;
@@ -378,7 +588,7 @@ public sealed class Particles
             pool.Accumulator += config.Rate * dt;
             var n = (int)pool.Accumulator;
             pool.Accumulator -= n;
-            for (var i = 0; i < n; i++) Spawn(pool, null);
+            SpawnMany(pool, n, null);
         }
 
         var bursts = config.Bursts;
@@ -395,7 +605,7 @@ public sealed class Particles
                 if (once ? fired >= 1 : burst.Cycles > 0 && fired >= burst.Cycles) break;
                 var at = burst.Time + (once ? 0 : fired * interval);
                 if (at > pool.Time || at >= duration && fired > 0) break;
-                for (var i = 0; i < burst.Count; i++) Spawn(pool, null);
+                SpawnMany(pool, burst.Count, null);
                 pool.Fired[b] = fired + 1;
             }
         }
@@ -413,7 +623,7 @@ public sealed class Particles
         }
     }
 
-    private static float MaxSizeFactor(in ParticleCurve curve)
+    internal static float MaxSizeFactor(in ParticleCurve curve)
     {
         var count = Math.Min(curve.Count, ParticleCurve.MaxKeys);
         if (count <= 0) return 1f;
@@ -422,6 +632,17 @@ public sealed class Particles
         if (count > 2) max = MathF.Max(max, MathF.Abs(curve.Key2.Value));
         if (count > 3) max = MathF.Max(max, MathF.Abs(curve.Key3.Value));
         return max;
+    }
+
+    /// <summary>Spawns <paramref name="n"/> particles (see <see cref="Spawn"/>): on the CPU one by one, on the GPU as one batch.</summary>
+    private static void SpawnMany(ParticlePool pool, int n, Vector3? at)
+    {
+        if (pool.GpuSlot >= 0)
+        {
+            pool.SpawnGpu(n, at);
+            return;
+        }
+        for (var i = 0; i < n; i++) Spawn(pool, at);
     }
 
     /// <summary>
