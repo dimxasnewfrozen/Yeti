@@ -144,6 +144,16 @@ var zone = scenes.Spawn(scenes.Load("goal-zone.scene.json"), app.World, default,
 zone.Get<Transform3D>().Position = new Vector3(7, 1, 0);
 ```
 
+**When content arrives.** A linked instance gets its content when it spawns if its source is loaded. A scene loaded with `LoadAsync` or through the `SceneManager` loads its links in the background, so their content fills in on a later frame. Code that must see the content, such as a save game that removes the enemies you defeated, waits for `scenes.LinksReady(roots)`:
+
+```csharp
+scenes.SpawnAll(level, world, roots);
+if (scenes.LinksReady(roots)) ApplySave(save);
+else pendingSave = save;   // check LinksReady again in a later step, then apply it
+```
+
+A link whose source failed to load, or is empty, counts as ready.
+
 ### Make Local
 
 **Make Local** (right-click a linked instance, or in the Inspector) turns it into plain entities: the link is removed and the content becomes ordinary authored entities that you can edit and that are saved in full. It's undoable. Use it when one instance needs to differ from the prefab.

@@ -17,6 +17,16 @@ public sealed record AppConfig
     /// </summary>
     public int MaxFixedStepsPerFrame { get; init; } = 8;
 
+    /// <summary>
+    /// How many frames after the first frame that runs fixed steps still count as startup, so dropping their
+    /// backlog isn't logged as "simulation fell behind". Default 1. Frames up to and including the first one with
+    /// fixed steps are always exempt: their deltas cover startup, scene loading and the first render. The frames
+    /// after it cover the first fixed steps, where physics worlds and streamed content are usually built. The backlog
+    /// is still capped by <see cref="MaxFixedStepsPerFrame"/> and dropped as usual; only the warning is skipped. Set 0
+    /// to warn from the frame after the first fixed steps, or raise it for a game that builds more over its opening frames.
+    /// </summary>
+    public int StartupGraceFrames { get; init; } = 1;
+
     /// <summary>Largest frame delta accepted, in seconds (e.g. after a breakpoint or a hitch).</summary>
     public double MaxFrameDelta { get; init; } = 0.25;
 

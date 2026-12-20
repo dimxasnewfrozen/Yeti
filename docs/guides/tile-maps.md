@@ -165,7 +165,7 @@ Select the `.tileset.data.json` file in the **Assets** panel to edit the tileset
 
 With `SolidByDefault` on (the default), every painted tile on a collision layer collides except the ones marked `Passable`, such as decoration or ladders. Turn it off to make only the tiles marked `Solid` collide.
 
-**Changes and collision.** Drawing reads the tileset every frame. Tile collision rebuilds when the tileset's `Revision` changes or the file reloads. Code that changes `Tiles` in place calls `tileSet.MarkChanged()`. The Inspector edits the tileset in place without that, so a solidity change reaches collision when the file reloads: save it while hot reload is on, as it is in YetiEditor.
+**Changes and collision.** Drawing reads the tileset every frame. Tile collision rebuilds when the tileset's `Revision` changes or the file reloads. Code that changes `Tiles` in place calls `tileSet.MarkChanged()`. The editor's Inspector does that after each edit, so a solidity change reaches collision at once, before you save. (`TileSet` implements `IChangeTracked`; your own data asset classes can too, to hear about Inspector edits.)
 
 ## Collision
 

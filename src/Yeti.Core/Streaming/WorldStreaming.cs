@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Yeti.Assets;
 using Yeti.Scenes;
 using Yeti.Transforms;
@@ -254,6 +255,7 @@ public sealed class WorldStreamer
     private readonly SceneManager _manager;
     private readonly World _world;
     private readonly AssetServer? _assets;
+    private readonly ILogger _log;
     private readonly Dictionary<int, int> _byInstance = new();
     private readonly Dictionary<StreamingCell, int> _byCell = new();
     private readonly List<Entity> _roots = [];
@@ -271,7 +273,10 @@ public sealed class WorldStreamer
     /// <param name="world">The world cells spawn into (the manager's).</param>
     /// <param name="manager">The scene manager that loads and unloads the cells.</param>
     /// <param name="assets">Checks which <see cref="StreamingWorld.Pattern"/> files exist; null treats them all as existing.</param>
-    /// <param name="log">Where load failures are logged; null discards them.</param>
+    /// <param name="log">
+    /// Where the streamer notes a failed cell and when it retries it (Information; the scene manager already logs the
+    /// load error itself); null discards them.
+    /// </param>
     public WorldStreamer(World world, SceneManager manager, AssetServer? assets = null, ILogger? log = null)
     {
         ArgumentNullException.ThrowIfNull(world);
@@ -279,6 +284,7 @@ public sealed class WorldStreamer
         _world = world;
         _manager = manager;
         _assets = assets;
+        _log = log ?? NullLogger.Instance;
     }
 
     /// <summary>The world being streamed, or null before <see cref="Use"/>.</summary>
@@ -473,6 +479,8 @@ public sealed class WorldStreamer
                     cell.State = StreamingCellState.Failed;
                     cell.Instance = default;
                     cell.RetryAt = realTime + Math.Max(0, RetryDelay);
+                    _log.LogInformation("World streaming: cell ({X}, {Y}) ({Scene}) failed to load; retrying in {Delay:0.#} s while it is in range",
+                        key.X, key.Y, cell.Chunk.Scene, Math.Max(0, RetryDelay));
                     Raise(new StreamingEvent(StreamingEventKind.Failed, key, e.Instance, cell.Chunk.Scene, e.Error));
                     break;
             }

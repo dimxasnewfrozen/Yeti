@@ -223,9 +223,16 @@ internal sealed class AssetInspector
         {
             _fields.TakeAssetChanges(); // the data asset holds the new handles; Save writes their paths
             if (_dataBox != null) _data.SetData(_dataId, _dataBox);
+            AfterEdit(target);
             _dataDirty = true;
         }
         if (_fields.Error is { } error) ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), error);
+    }
+
+    /// <summary>Announces an in-place edit to a data asset that tracks changes (<see cref="IChangeTracked"/>, e.g. a tileset's revision).</summary>
+    internal static void AfterEdit(object target)
+    {
+        if (target is IChangeTracked tracked) tracked.MarkChanged();
     }
 
     private bool ReloadedNow()

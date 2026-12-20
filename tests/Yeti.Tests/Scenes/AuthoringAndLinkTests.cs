@@ -143,6 +143,32 @@ public class LinkedSceneTests
     }
 
     [Fact]
+    public void LinksReady_waits_for_links_whose_source_is_still_loading()
+    {
+        using var test = TestApp.Create();
+        test.Files.Write("enemy.scene.json", One(1, "Enemy"));
+        var source = test.Scenes.LoadAsync("enemy.scene.json"); // parsed on a worker: not loaded yet
+        var level = test.World.CreateEntity(new Name("Level"));
+        var link = test.World.CreateEntity(new Name("Enemy A"), new SceneLink { Scene = source });
+        level.AddChild(link);
+        test.Scenes.RefreshLinks(test.World, source); // nothing to fill yet
+        Assert.False(test.Scenes.LinksReady(level)); // its content comes on a later frame
+        Assert.Empty(test.FindAll("Enemy"));
+
+        test.WaitForAssets();
+        test.Step(); // the link system fills it in First
+        Assert.True(test.Scenes.LinksReady([level, link]));
+        Assert.Equal(link, test.Find("Enemy").Parent);
+
+        // Ready also for links that will never fill: a failed source, or no source.
+        var broken = test.World.CreateEntity(new SceneLink { Scene = test.Scenes.LoadAsync("missing.scene.json") });
+        test.WaitForAssets();
+        Assert.True(test.Scenes.LinksReady(broken));
+        Assert.True(test.Scenes.LinksReady(test.World.CreateEntity(new SceneLink())));
+        Assert.True(test.Scenes.LinksReady(default(Entity)));
+    }
+
+    [Fact]
     public void Reloading_the_source_refreshes_content_and_keeps_the_root_transform_parent_and_extras()
     {
         using var test = TestApp.Create();

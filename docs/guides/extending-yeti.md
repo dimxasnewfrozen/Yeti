@@ -57,7 +57,7 @@ Most behaviour is a setting on a config record passed to a plugin. A few example
 
 | What | Where |
 |---|---|
-| Fixed tick rate, max steps per frame | `AppConfig.FixedHz`, `MaxFixedStepsPerFrame` |
+| Fixed tick rate, max steps per frame, startup frames exempt from "fell behind" | `AppConfig.FixedHz`, `MaxFixedStepsPerFrame`, `StartupGraceFrames` (default 1) |
 | Save folder, save storage | `AppConfig.DataDirectory`, `AppConfig.SaveStorage` (`ISaveStorage`) |
 | Asset folder, hot reload, loader concurrency | `AppConfig.Assets` (`AssetConfig`) |
 | 2D gravity, pixels per meter, tile collision | `Physics2DConfig` |

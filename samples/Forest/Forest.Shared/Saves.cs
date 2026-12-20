@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Yeti;
 using Yeti.Atmosphere;
@@ -91,13 +92,25 @@ public static class ForestSaves
 /// <see cref="WorldSetupSystem"/> find the characters, then applies the save. The navmesh is kept
 /// (the level's static geometry is the same).
 /// </summary>
+/// <remarks>
+/// The save goes on top only once every linked instance in the level has its content (<see cref="Scenes.LinksReady(ReadOnlySpan{Entity})"/>):
+/// a prefab whose source is still loading spawns its characters on a later frame, and "delete the defeated" must see them.
+/// </remarks>
 public sealed class SaveLoadSystem(ForestGame game) : GameSystem
 {
     private readonly List<Entity> _doomed = [];
+    private ForestSaveData? _applying; // the level is respawned; the save waits for its linked instances
 
     /// <inheritdoc />
     protected override void OnUpdate()
     {
+        if (_applying is { } waiting)
+        {
+            if (!Resources.Get<Scenes>().LinksReady(CollectionsMarshal.AsSpan(game.LevelRoots))) return;
+            _applying = null;
+            Apply(waiting);
+            return;
+        }
         if (game.PendingLoad is not { } data || !game.Scene.IsValid) return;
         game.PendingLoad = null;
         var scenes = Resources.Get<Scenes>();
@@ -115,9 +128,19 @@ public sealed class SaveLoadSystem(ForestGame game) : GameSystem
         game.LevelRoots.Clear();
         game.LevelRoots.AddRange(roots);
         game.Generation++;
-        WorldSetupSystem.Prepare(World, game);
+        if (!scenes.LinksReady(roots))
+        {
+            _applying = data; // a linked prefab is still loading: apply the save once it has spawned
+            return;
+        }
+        Apply(data);
+    }
 
-        // The save on top of the fresh level.
+    /// <summary>The save on top of the fresh level: the player, the clock, the defeated enemies, the items and the quest.</summary>
+    private void Apply(ForestSaveData data)
+    {
+        var runner = Resources.Get<DialogueRunner>();
+        WorldSetupSystem.Prepare(World, game);
         var p = data.Player;
         if (game.Player.IsAlive && p.Length >= 4)
         {

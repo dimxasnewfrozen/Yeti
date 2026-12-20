@@ -84,7 +84,7 @@ public struct TileSetTile
 /// <see cref="MarkChanged"/> so tile colliders rebuild.
 /// </remarks>
 [DataAsset, SceneName("yeti.tileset")]
-public sealed class TileSet
+public sealed class TileSet : IChangeTracked
 {
     /// <summary>The tileset image, relative to <see cref="AssetServer.Root"/>. Loaded by the client only.</summary>
     [AssetPath] public string Image = "";
@@ -126,7 +126,7 @@ public sealed class TileSet
     /// <summary>Increases with <see cref="MarkChanged"/>; tile colliders rebuild when it changes.</summary>
     public int Revision { get; private set; }
 
-    /// <summary>Records an in-place change of the data (tile solidity, size), so tile colliders rebuild.</summary>
+    /// <summary>Records an in-place change of the data (tile solidity, size), so tile colliders rebuild. The editor's Inspector calls it after each edit.</summary>
     public void MarkChanged()
     {
         Revision++;

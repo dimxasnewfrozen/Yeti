@@ -7,7 +7,7 @@ namespace Yeti.Backend;
 /// <para>By default it is a missing device: <see cref="Ready"/> stays false, so sounds and music load silent and play
 /// nothing, exactly as on a machine without audio output. <see cref="HasDevice"/> is false, so the runner doesn't warn.</para>
 /// <para>With <c>simulateDevice</c> it acts as an open device that outputs nothing but remembers what it was told: each
-/// voice's and stream's volume, pan, pitch and play state, and the mix hook. Tests run Yeti's mixer (buses, pausing,
+/// voice's and stream's volume, pan, pitch, send and play state, and the send-bus hook. Tests run Yeti's mixer (buses, pausing,
 /// voice stealing, music fades, sources) against it. Voices and streams play until stopped or until a test calls
 /// <see cref="Finish(AudioVoice)"/>; decoding accepts any non-empty data with a length of 0 seconds.</para>
 /// <para>Not thread-safe beyond what <see cref="IAudioBackend"/> asks: decoding from workers is.</para>
@@ -52,8 +52,8 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     /// <summary>Streams opened and not yet released.</summary>
     public int LiveStreams => _streams.Count;
 
-    /// <summary>How many mix processors are hooked now.</summary>
-    public int MixProcessors { get; private set; }
+    /// <summary>How many send-bus processors are hooked now.</summary>
+    public int SendProcessors { get; private set; }
 
     /// <summary>Every live voice's state, for tests.</summary>
     public IEnumerable<VoiceState> Voices => _voices.Values;
@@ -187,6 +187,12 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
         if (_voices.TryGetValue(voice.Id, out var v)) v.Pitch = pitch;
     }
 
+    /// <inheritdoc />
+    public void SetSend(AudioVoice voice, float level)
+    {
+        if (_voices.TryGetValue(voice.Id, out var v)) v.Send = level;
+    }
+
     // ---------------------------------------------------------------- music
 
     /// <inheritdoc />
@@ -256,13 +262,13 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
     /// <inheritdoc />
     public float GetTimePlayed(AudioStream stream) => 0f;
 
-    // ---------------------------------------------------------------- mix
+    // ---------------------------------------------------------------- send bus
 
     /// <inheritdoc />
-    public unsafe void AttachMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process) => MixProcessors++;
+    public unsafe void AttachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => SendProcessors++;
 
     /// <inheritdoc />
-    public unsafe void DetachMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process) => MixProcessors = Math.Max(0, MixProcessors - 1);
+    public unsafe void DetachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => SendProcessors = Math.Max(0, SendProcessors - 1);
 
     /// <summary>What a simulated voice was told.</summary>
     internal sealed class VoiceState(AudioVoice voice, AudioClip clip)
@@ -290,6 +296,9 @@ internal sealed class SilentAudio(bool simulateDevice = false) : IAudioBackend
 
         /// <summary>The last pitch set (1 until set).</summary>
         public float Pitch { get; set; } = 1f;
+
+        /// <summary>The last send level set (0 until set).</summary>
+        public float Send { get; set; }
     }
 
     /// <summary>What a simulated stream was told.</summary>

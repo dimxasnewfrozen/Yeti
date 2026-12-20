@@ -60,8 +60,9 @@ public struct TileMapLayer
 /// <remarks>
 /// <para>
 /// <b>Coordinates.</b> Cell (x, y) covers <c>[x, x+1) × [y, y+1)</c> times the cell size, from the entity's origin plus
-/// the layer's <see cref="TileMapLayer.Offset"/>, +Y down. The entity's rotation is not supported for drawing; its
-/// position and scale are. Tiles larger than a cell are bottom-aligned to it, as in Tiled.
+/// the layer's <see cref="TileMapLayer.Offset"/>, +Y down. The renderer applies the entity's position, rotation and
+/// scale; Yeti.Physics2D's collision applies position and rotation but not scale; the editor's grid and painting apply
+/// position and scale but not rotation. Tiles larger than a cell are bottom-aligned to it, as in Tiled.
 /// </para>
 /// <para>
 /// <b>Objects.</b> A tile map holds tiles only. Place spawn points, pickups, enemies and triggers as ordinary entities

@@ -117,6 +117,16 @@ internal interface IGpuDevice : IDisposable
     /// finished. Presenting is the window's (<see cref="IWindowSurface.Present"/>).
     /// </summary>
     void EndFrame(ICommandList commands);
+
+    /// <summary>
+    /// Called instead of a frame when <see cref="BeginFrame"/> returned null (a minimized window): frees objects
+    /// destroyed since the last frame once the GPU has finished every frame that may use them, so a game that keeps
+    /// streaming or rebuilding GPU objects while minimized doesn't hold them all until it is restored. The default does
+    /// nothing (objects then wait for the next <see cref="EndFrame"/>).
+    /// </summary>
+    void CollectIdle()
+    {
+    }
 }
 
 /// <summary>

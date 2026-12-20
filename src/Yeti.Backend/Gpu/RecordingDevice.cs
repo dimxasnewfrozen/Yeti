@@ -446,6 +446,16 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
+    public void CollectIdle()
+    {
+        if (_inFrame) throw new InvalidOperationException("CollectIdle inside a frame.");
+        _buffers.Collect(Frame);
+        _textures.Collect(Frame);
+        _shaders.Collect(Frame);
+        _pipelines.Collect(Frame);
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
         _buffers.Clear();

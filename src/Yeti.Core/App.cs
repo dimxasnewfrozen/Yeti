@@ -29,6 +29,7 @@ public sealed class App
     private readonly ILoggerFactory _loggerFactory;
     private State _state = State.Building;
     private double _accumulator;
+    private long _firstFixedFrame; // the frame that ran the first fixed steps; 0 until then
     private readonly Diagnostics.FrameProfiler _profiler = new();
 
     /// <summary>Creates an app. It runs headless unless a plugin replaces <see cref="Runner"/>.</summary>
@@ -275,10 +276,11 @@ public sealed class App
                 RunFixedStep();
                 steps++;
             }
+            if (steps > 0 && _firstFixedFrame == 0) _firstFixedFrame = Time.Frame;
             if (steps == Config.MaxFixedStepsPerFrame && _accumulator >= Time.FixedDelta)
             {
-                if (Time.Frame > 1) // the first frame includes startup/loading time; not a real hitch
-                    Log.LogWarning("Simulation fell behind; dropped {Seconds:F3}s", _accumulator);
+                if (!InStartupGrace())
+                    Log.LogWarning("Simulation fell behind on frame {Frame}; dropped {Seconds:F3}s", Time.Frame, _accumulator);
                 _accumulator %= Time.FixedDelta;
             }
             // Paused mid-frame, the leftover can exceed one step; it is kept for after unpausing.
@@ -291,6 +293,15 @@ public sealed class App
         RunPhase(Phase.Update, frameDelta);
         RunPhase(Phase.PostUpdate, frameDelta);
     }
+
+    /// <summary>
+    /// Whether this frame's catch-up is startup work rather than a hitch: every frame up to the one that ran the
+    /// first fixed steps (their deltas cover startup, scene loading and the first render), plus
+    /// <see cref="AppConfig.StartupGraceFrames"/> frames after it (whose deltas cover the first fixed steps, where
+    /// physics worlds and streamed content are typically built).
+    /// </summary>
+    private bool InStartupGrace() =>
+        _firstFixedFrame == 0 || Time.Frame <= _firstFixedFrame + Config.StartupGraceFrames;
 
     private void RunFixedStep()
     {

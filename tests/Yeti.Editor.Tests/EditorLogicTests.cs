@@ -403,4 +403,18 @@ public sealed class EditorLogicTests : IDisposable
         Assert.Null(UiLayoutTool.StackHint(free));
         Assert.Null(UiLayoutTool.StackHint(stack));
     }
+
+    [Fact]
+    public void An_inspector_edit_to_a_tileset_bumps_its_revision()
+    {
+        var tileSet = new Yeti.Tilemaps.TileSet { Tiles = [new Yeti.Tilemaps.TileSetTile { Id = 3 }] };
+        Assert.True(tileSet.TryGetTile(3, out _));
+        var revision = tileSet.Revision;
+        // What the Inspector's field editor does: change a field in place, then announce it.
+        tileSet.Tiles = [new Yeti.Tilemaps.TileSetTile { Id = 5, Solidity = Yeti.Tilemaps.TileSolidity.Passable }];
+        AssetInspector.AfterEdit(tileSet);
+        Assert.Equal(revision + 1, tileSet.Revision); // tile collision rebuilds on a new revision
+        Assert.True(tileSet.TryGetTile(5, out var tile) && tile.Solidity == Yeti.Tilemaps.TileSolidity.Passable);
+        AssetInspector.AfterEdit(new object()); // data assets that don't track changes are left alone
+    }
 }

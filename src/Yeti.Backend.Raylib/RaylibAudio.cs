@@ -8,7 +8,8 @@ namespace Yeti.Backend.Raylib;
 
 /// <summary>
 /// raylib's audio (raudio, miniaudio underneath) behind <see cref="IAudioBackend"/>: waves decoded on workers, sounds
-/// and their aliases as clips and voices, music streams over native copies of the file, and the mixed-audio processor.
+/// and their aliases as clips and voices, music streams over native copies of the file, and the send bus
+/// (<see cref="RaylibSendBus"/>: per-voice stream processors that feed a sub-mix, and the mixed-audio processor).
 /// </summary>
 /// <remarks>
 /// raudio's device is global to the process, so <see cref="Ready"/> is raylib's, shared by every App, as before. Handles
@@ -21,6 +22,7 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     private readonly HandleTable<RlSound> _clips = new();
     private readonly HandleTable<RlSound> _voices = new();
     private readonly HandleTable<StreamEntry> _streams = new();
+    private readonly Dictionary<int, float> _volumes = []; // each voice's last volume, for its send
 
     /// <inheritdoc />
     public string Name => "raylib";
@@ -98,6 +100,9 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     /// <inheritdoc />
     public void ReleaseVoice(AudioVoice voice)
     {
+        if (!_voices.Contains(voice.Id)) return;
+        RaylibSendBus.Release(_voices.Get(voice.Id)); // its tap first: it reads the alias's buffer
+        _volumes.Remove(voice.Id);
         if (_voices.Remove(voice.Id, out var alias)) Rl.UnloadSoundAlias(alias);
     }
 
@@ -117,13 +122,26 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     public bool IsPlaying(AudioVoice voice) => Rl.IsSoundPlaying(_voices.Get(voice.Id));
 
     /// <inheritdoc />
-    public void SetVolume(AudioVoice voice, float volume) => Rl.SetSoundVolume(_voices.Get(voice.Id), volume);
+    public void SetVolume(AudioVoice voice, float volume)
+    {
+        Rl.SetSoundVolume(_voices.Get(voice.Id), volume);
+        if (!_voices.Contains(voice.Id)) return;
+        _volumes[voice.Id] = volume;
+        RaylibSendBus.SetVolume(_voices.Get(voice.Id), volume);
+    }
 
     /// <inheritdoc />
     public void SetPan(AudioVoice voice, float pan) => Rl.SetSoundPan(_voices.Get(voice.Id), pan);
 
     /// <inheritdoc />
     public void SetPitch(AudioVoice voice, float pitch) => Rl.SetSoundPitch(_voices.Get(voice.Id), pitch);
+
+    /// <inheritdoc />
+    public void SetSend(AudioVoice voice, float level)
+    {
+        if (!_voices.Contains(voice.Id)) return;
+        RaylibSendBus.SetLevel(_voices.Get(voice.Id), level, _volumes.TryGetValue(voice.Id, out var v) ? v : 1f);
+    }
 
     // ---------------------------------------------------------------- music
 
@@ -184,13 +202,13 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     /// <inheritdoc />
     public float GetTimePlayed(AudioStream stream) => Rl.GetMusicTimePlayed(_streams.Get(stream.Id).Music);
 
-    // ---------------------------------------------------------------- mix
+    // ---------------------------------------------------------------- send bus
 
     /// <inheritdoc />
-    public void AttachMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process) => Rl.AttachAudioMixedProcessor(process);
+    public void AttachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => RaylibSendBus.Attach(process);
 
     /// <inheritdoc />
-    public void DetachMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process) => Rl.DetachAudioMixedProcessor(process);
+    public void DetachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process) => RaylibSendBus.Detach(process);
 
     private struct StreamEntry
     {

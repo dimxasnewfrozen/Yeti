@@ -20,6 +20,8 @@ public sealed class World
     // Maps the storage back to its World, for Entity.World. Read rarely, never on a hot path.
     private static readonly ConditionalWeakTable<EntityStore, World> Worlds = new();
 
+    private readonly Stack<EntityBuilder.State> _builders = new();
+
     /// <summary>Creates an empty world.</summary>
     public World()
     {
@@ -88,7 +90,7 @@ public sealed class World
         => new(Store.CreateEntity(c1, c2, c3, c4, c5));
 
     /// <summary>Creates an entity with six components, in a single structural change.</summary>
-    /// <remarks>Overloads go up to eight components; add more with <c>Add</c> afterwards (one structural change each).</remarks>
+    /// <remarks>Overloads go up to eight components; for more, use <see cref="Build"/>, which takes any number in one structural change.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Entity CreateEntity<T1, T2, T3, T4, T5, T6>(in T1 c1, in T2 c2, in T3 c3, in T4 c4, in T5 c5, in T6 c6)
         where T1 : struct, IComponent
@@ -125,6 +127,20 @@ public sealed class World
         where T7 : struct, IComponent
         where T8 : struct, IComponent
         => new(Store.CreateEntity(c1, c2, c3, c4, c5, c6, c7, c8));
+
+    /// <summary>
+    /// Starts an entity with any number of components and tags, created in a single structural change by
+    /// <see cref="EntityBuilder.Create"/>: <c>world.Build().With(a).With(b).WithTag&lt;T&gt;().Create()</c>.
+    /// </summary>
+    /// <remarks>
+    /// The builder's buffers are pooled by the world, so building allocates nothing once warm. Finish every builder
+    /// with <see cref="EntityBuilder.Create"/>, which returns it to the pool; one that is dropped unfinished is only
+    /// garbage-collected, and the pool makes a new one next time.
+    /// </remarks>
+    public EntityBuilder Build() => new(_builders.Count > 0 ? _builders.Pop() : new EntityBuilder.State(this));
+
+    /// <summary>Takes back a finished builder's buffers.</summary>
+    internal void ReturnBuilder(EntityBuilder.State state) => _builders.Push(state);
 
     /// <summary>Gets the live entity with <paramref name="id"/>.</summary>
     /// <exception cref="ArgumentException">No live entity has that id.</exception>
