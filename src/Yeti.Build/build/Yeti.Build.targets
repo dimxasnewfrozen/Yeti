@@ -511,7 +511,7 @@
     </YetiMacBundleLayout>
 
     <PropertyGroup>
-      <_YetiMacSignArgs Condition="'$(YetiMacSignIdentity)' == ''">--force --sign -</_YetiMacSignArgs>
+      <_YetiMacSignArgs Condition="'$(YetiMacSignIdentity)' == ''">--force --timestamp=none --sign -</_YetiMacSignArgs>
       <_YetiMacSignArgs Condition="'$(YetiMacSignIdentity)' != ''">--force --timestamp --options runtime --entitlements &quot;$(YetiMacEntitlements)&quot; --sign &quot;$(YetiMacSignIdentity)&quot;</_YetiMacSignArgs>
       <_YetiMacZip>$(_YetiPublishDir)$(YetiMacBundleName)-notarize.zip</_YetiMacZip>
     </PropertyGroup>

@@ -538,7 +538,7 @@ Game.app/Contents/
   - **Properties:** `YetiRids` accepts `osx-arm64` and `osx-x64`, and `YetiMacBundle=true` (default for osx RIDs) produces the bundle.
   - **Universal binaries** (lipo of the apphost and every dylib) come later. M21 publishes per architecture, arm64 first.
 - **Signing and notarization:** only on a macOS host. These are the game's credentials, so Yeti only provides the properties.
-  - **Without an identity:** `codesign --force --sign -` (ad-hoc) on every Mach-O, inside-out, then the bundle. Apple silicon refuses to run unsigned arm64 code.
+  - **Without an identity:** `codesign --force --timestamp=none --sign -` (ad-hoc) on every Mach-O, inside-out, then the bundle. Apple silicon refuses to run unsigned arm64 code.
   - **With `YetiMacSignIdentity`** (a "Developer ID Application: …" identity): `codesign --force --options runtime --timestamp --entitlements <YetiMacEntitlements> --sign <identity>`, inside-out.
   - **Default entitlements** for the .NET hardened runtime: `com.apple.security.cs.allow-jit`, plus `allow-unsigned-executable-memory` if CoreCLR needs it (check). No `disable-library-validation`, because every dylib is signed with the same identity.
   - **With `YetiMacNotaryProfile`** (a `notarytool store-credentials` keychain profile): `ditto -c -k --keepParent Game.app Game.zip`, then `xcrun notarytool submit Game.zip --keychain-profile <profile> --wait`, then `xcrun stapler staple Game.app`.

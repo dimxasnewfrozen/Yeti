@@ -168,7 +168,7 @@ crash reports go to `~/Library/Application Support/<Name>` (Apple's convention).
 every file in `Contents/MacOS` (Valve's library is re-signed with your identity), then the bundle, then
 `codesign --verify --deep --strict`.
 
-- **Ad-hoc** (no identity, the default): `codesign --force --sign -`. Apple silicon refuses to run unsigned arm64 code,
+- **Ad-hoc** (no identity, the default): `codesign --force --timestamp=none --sign -`. Apple silicon refuses to run unsigned arm64 code,
   so this is the minimum. Fine for your own Macs and for Steam (Steam-installed games aren't quarantined), but a
   downloaded ad-hoc app is blocked by Gatekeeper.
 - **Developer ID** (`YetiMacSignIdentity`): `--options runtime --timestamp --entitlements <file>`, the hardened runtime
