@@ -361,7 +361,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
 The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
 
 **M20 hardening**
-- [ ] The `sdl3-lavapipe` CI job is green on GitHub, with validation layers and no validation errors. Linux natives load, and the shader seed verifies on Linux.
+- [x] The `sdl3-lavapipe` CI job is green on GitHub, with validation layers and no validation errors. Linux natives load, and the shader seed verifies on Linux.
 - [x] Profile and close SDL3's overhead (Forest overview: 1.51 vs 1.19 ms on raylib). Suspects are the record-and-replay step, the back-buffer blit, and pipeline or descriptor churn.
 - [ ] Write a human-check list for SDL3 (DPI at 100 % and 150 %, wheel, touch, fullscreen mouse delta, the editor on SDL3, gamepads) and record the results.
 
@@ -375,15 +375,15 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 - [x] Reverb zones affect only the sounds in them, not the whole mix.
 - [x] Tileset Inspector edits bump `Revision`.
 - [x] Fix the stale `TileMap2D` rotation doc and the unused `WorldStreamer` `log` parameter.
-- [ ] The GPU device collects destroyed objects while minimised.
+- [x] The GPU device collects destroyed objects while minimised.
 
 **Shipping essentials**
-- [ ] **Settings and rebinding:** a runtime settings model and an optional default UI. It covers graphics (resolution, window mode, vsync, MSAA, quality tiers, backend), audio buses, and key and gamepad rebinding saved per player. It is mechanism, not policy: the game owns the look.
-- [ ] **Crash reporting:** unhandled-exception capture, a log ring buffer, system info and a minidump, written to a crash folder. Optional upload is left to the game. No new library.
-- [ ] **Compressed textures:** BC7/BC5 on desktop, chosen at publish time by `Yeti.Build`, plus texture streaming (mip residency by distance and budget). Library choice (e.g. Basis Universal, bc7enc) needs approval.
-- [ ] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
-- [ ] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
-- [ ] **macOS:** Metal through SDL3, MSL from SPIRV-Cross, and a CI build.
+- [x] **Settings and rebinding:** a runtime settings model and an optional default UI. It covers graphics (resolution, window mode, vsync, MSAA, quality tiers, backend), audio buses, and key and gamepad rebinding saved per player. It is mechanism, not policy: the game owns the look.
+- [x] **Crash reporting:** unhandled-exception capture, a log ring buffer, system info and a minidump, written to a crash folder. Optional upload is left to the game. No new library.
+- [x] **Compressed textures:** BC7/BC5 on desktop, chosen at publish time by `Yeti.Build`, plus texture streaming (mip residency by distance and budget). Library choice (e.g. Basis Universal, bc7enc) needs approval.
+- [x] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
+- [x] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
+- [x] **macOS (experimental):** Metal through SDL3, MSL from SPIRV-Cross, `.app` bundles and signing, and a CI build. A human check on a real Mac is still to do.
 - [ ] Review, then a PR merged on green CI.
 
 ## M22: Advanced visuals (planned)
