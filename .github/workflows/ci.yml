@@ -250,8 +250,14 @@ jobs:
           test -n "$id"
           gh run download "$id" --repo "$GITHUB_REPOSITORY" -n sdl3-lavapipe -D artifacts/previous
           test -f artifacts/previous/sandbox3d-smoke.png && echo "found=true" >> "$GITHUB_OUTPUT"
+      # A deliberate look change (e.g. M22's PBR) is declared with the PR label `look-change`, or `[look-change]` in the
+      # pushed head commit's message (the merge commit on main): the comparison is skipped, and that run's capture becomes
+      # the next reference once it is green on main.
+      - name: Look change declared (comparison skipped)
+        if: steps.previous.outputs.found == 'true' && (contains(github.event.pull_request.labels.*.name, 'look-change') || contains(github.event.head_commit.message, '[look-change]'))
+        run: echo "::notice title=Look change::The comparison with the previous green capture is skipped (look-change declared)."
       - name: Compare with the previous green capture (cross-backend tolerance)
-        if: steps.previous.outputs.found == 'true'
+        if: steps.previous.outputs.found == 'true' && !contains(github.event.pull_request.labels.*.name, 'look-change') && !contains(github.event.head_commit.message, '[look-change]')
         run: dotnet run --project tools/compare-shots -c Release -- artifacts/previous/sandbox3d-smoke.png artifacts/sdl3/sandbox3d-smoke.png --tolerance --diff artifacts/sdl3/diff
       - uses: actions/upload-artifact@v4
         if: always()
