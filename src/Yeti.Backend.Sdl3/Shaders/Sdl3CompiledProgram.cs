@@ -34,8 +34,8 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
 {
     private static ReadOnlySpan<byte> Magic => "YSPV"u8;
 
-    /// <summary>The version of <see cref="Serialize"/>'s format.</summary>
-    private const int FormatVersion = 1;
+    /// <summary>The version of <see cref="Serialize"/>'s format (2: values validated on read, M20).</summary>
+    private const int FormatVersion = 2;
 
     /// <summary>The program as bytes (the cache's and the seed's value format).</summary>
     public byte[] Serialize()
@@ -74,8 +74,14 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
         return stream.ToArray();
     }
 
-    /// <summary>Reads <see cref="Serialize"/>'s bytes back.</summary>
-    /// <exception cref="InvalidDataException">The bytes aren't a program in this format.</exception>
+    /// <summary>
+    /// Reads <see cref="Serialize"/>'s bytes back, checking that every value is one the compiler could have written:
+    /// SPIR-V with its magic number and header, sampler units 0..15 ascending (at most
+    /// <see cref="Sdl3ShaderCompiler.MaxSamplersPerStage"/>), and uniform byte counts that are multiples of 16 within the
+    /// block and <see cref="Sdl3ShaderCompiler.MaxStageUniformBytes"/>. A damaged cache entry is then a miss, not a crash
+    /// or a wrong binding later.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The bytes aren't a program in this format, or a value is out of range.</exception>
     public static Sdl3CompiledProgram Deserialize(ReadOnlySpan<byte> bytes)
     {
         try
@@ -95,12 +101,32 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
             var inputs = new VertexInput[Count(r)];
             for (var i = 0; i < inputs.Length; i++) inputs[i] = new VertexInput(r.ReadString(), r.ReadInt32());
             if (stream.Position != stream.Length) throw new InvalidDataException("Trailing bytes after a compiled SDL3 program.");
+            if (blockSize < 0) throw new InvalidDataException($"A uniform block of {blockSize} bytes.");
+            Validate(vertex, blockSize, "vertex");
+            Validate(fragment, blockSize, "fragment");
             return new Sdl3CompiledProgram(vertex, fragment, ShaderReflection.FromLayout(members, blockSize, samplers, inputs));
         }
         catch (Exception e) when (e is EndOfStreamException or ArgumentException or IOException)
         {
             throw new InvalidDataException("A compiled SDL3 program is damaged: " + e.Message, e);
         }
+    }
+
+    /// <summary>Checks a read stage's values (see <see cref="Deserialize"/>).</summary>
+    private static void Validate(Sdl3CompiledStage stage, int blockSize, string name)
+    {
+        var spirv = stage.Spirv;
+        if (spirv.Length < 20 || BitConverter.ToUInt32(spirv, 0) != 0x07230203u)
+            throw new InvalidDataException($"The {name} stage's SPIR-V has no SPIR-V header.");
+        var units = stage.SamplerUnits;
+        if (units.Length > Sdl3ShaderCompiler.MaxSamplersPerStage)
+            throw new InvalidDataException($"The {name} stage has {units.Length} sampler slots.");
+        for (var i = 0; i < units.Length; i++)
+            if (units[i] is < 0 or > 15 || (i > 0 && units[i] <= units[i - 1]))
+                throw new InvalidDataException($"The {name} stage's sampler units aren't 0..15 ascending ({string.Join(", ", units)}).");
+        var limit = Math.Min((blockSize + 15) & ~15, Sdl3ShaderCompiler.MaxStageUniformBytes);
+        if (stage.UniformBytes < 0 || stage.UniformBytes % 16 != 0 || stage.UniformBytes > limit)
+            throw new InvalidDataException($"The {name} stage pushes {stage.UniformBytes} uniform bytes (at most {limit}, in 16s).");
     }
 
     private static void WriteStage(BinaryWriter w, Sdl3CompiledStage stage)

@@ -52,11 +52,18 @@ public class Sdl3BackendTests
     {
         var natives = Path.Combine(AppContext.BaseDirectory, "runtimes");
         Assert.True(Directory.Exists(natives), natives);
-        var rids = Directory.GetDirectories(natives).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(["linux-x64", "win-x64"], rids);
-        var linux = Directory.GetFiles(Path.Combine(natives, "linux-x64", "native")).Select(Path.GetFileName).Order(StringComparer.Ordinal);
-        Assert.Equal(["libSDL3.so", "libglslang.so", "libraylib.so", "libspirv-cross.so"], linux); // raylib: audio and decoding
-        var windows = Directory.GetFiles(Path.Combine(natives, "win-x64", "native")).Select(Path.GetFileName);
-        Assert.Contains("SDL3.dll", windows);
+        // The SDL3 backend's own natives: win-x64 and linux-x64 only, and one libSDL3.so.
+        var backend = Directory.GetFiles(natives, "*", SearchOption.AllDirectories)
+            .Where(f => Path.GetFileName(f).Contains("sdl3", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(f).Contains("glslang", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(f).Contains("spirv-cross", StringComparison.OrdinalIgnoreCase))
+            .Select(f => Path.GetRelativePath(natives, f).Replace(Path.DirectorySeparatorChar, '/'))
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(["linux-x64/native/libSDL3.so", "linux-x64/native/libglslang.so", "linux-x64/native/libspirv-cross.so",
+            "win-x64/native/SDL3.dll", "win-x64/native/glslang.dll", "win-x64/native/spirv-cross.dll"], backend);
+        // raylib's natives belong to the raylib backend and are kept for every platform it ships (M20 review).
+        Assert.True(File.Exists(Path.Combine(natives, "linux-x64", "native", "libraylib.so")));
+        Assert.True(Directory.GetFiles(natives, "libraylib.dylib", SearchOption.AllDirectories).Length > 0);
+        Assert.True(File.Exists(Path.Combine(natives, "win-x86", "native", "raylib.dll")));
     }
 }

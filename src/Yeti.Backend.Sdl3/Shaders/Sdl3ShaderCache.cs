@@ -9,7 +9,10 @@ namespace Yeti.Backend.Sdl3;
 /// </summary>
 internal sealed class Sdl3ShaderCache
 {
-    private static ReadOnlySpan<byte> Magic => "YSC1"u8;
+    // An entry: the magic, the key, a SHA-256 of the value, the value (Sdl3CompiledProgram.Serialize).
+    private static ReadOnlySpan<byte> Magic => "YSC2"u8;
+
+    private const int HashBytes = 32;
 
     /// <summary>A cache over <paramref name="directory"/> (null: no disk cache) and <paramref name="seed"/> (null: none).</summary>
     public Sdl3ShaderCache(string? directory, Sdl3ShaderSeed? seed)
@@ -63,10 +66,14 @@ internal sealed class Sdl3ShaderCache
         {
             var bytes = File.ReadAllBytes(PathOf(key));
             var keyBytes = Convert.FromHexString(key);
-            if (bytes.Length < Magic.Length + keyBytes.Length || !bytes.AsSpan(0, Magic.Length).SequenceEqual(Magic)
+            var header = Magic.Length + keyBytes.Length + HashBytes;
+            if (bytes.Length < header || !bytes.AsSpan(0, Magic.Length).SequenceEqual(Magic)
                 || !bytes.AsSpan(Magic.Length, keyBytes.Length).SequenceEqual(keyBytes))
                 return false;
-            program = Sdl3CompiledProgram.Deserialize(bytes.AsSpan(Magic.Length + keyBytes.Length));
+            var value = bytes.AsSpan(header);
+            if (!SHA256.HashData(value).AsSpan().SequenceEqual(bytes.AsSpan(Magic.Length + keyBytes.Length, HashBytes)))
+                return false; // damaged on disk: a miss, recompiled and rewritten
+            program = Sdl3CompiledProgram.Deserialize(value);
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or NotSupportedException)
@@ -86,9 +93,11 @@ internal sealed class Sdl3ShaderCache
             System.IO.Directory.CreateDirectory(Directory);
             using (var file = File.Create(temp))
             {
+                var value = program.Serialize();
                 file.Write(Magic);
                 file.Write(Convert.FromHexString(key));
-                file.Write(program.Serialize());
+                file.Write(SHA256.HashData(value));
+                file.Write(value);
             }
             File.Move(temp, path, overwrite: true);
             return true;
@@ -103,6 +112,21 @@ internal sealed class Sdl3ShaderCache
             {
                 // Best effort.
             }
+            return false;
+        }
+    }
+
+    /// <summary>Deletes the disk entry under <paramref name="key"/> (one SDL rejected); the seed is left alone. False if it couldn't.</summary>
+    public bool Remove(string key)
+    {
+        if (Directory == null) return false;
+        try
+        {
+            File.Delete(PathOf(key));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
             return false;
         }
     }

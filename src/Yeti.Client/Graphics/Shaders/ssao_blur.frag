@@ -18,7 +18,8 @@ out vec4 finalColor;
 // exactly on texel edges, from picking either neighbour by rounding (M20; as ssao.frag).
 float viewZ(vec2 uv)
 {
-    ivec2 t = ivec2(floor(uv / depthTexel + 0.25));
+    // Clamped: texelFetch outside the texture is undefined.
+    ivec2 t = clamp(ivec2(floor(uv / depthTexel + 0.25)), ivec2(0), textureSize(depthTex, 0) - 1);
     float d = texelFetch(depthTex, t, 0).r;
     uv = (vec2(t) + 0.5) * depthTexel;
     vec2 ndc = (uv - viewRect.xy) / viewRect.zw * 2.0 - 1.0;

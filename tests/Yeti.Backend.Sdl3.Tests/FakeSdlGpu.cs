@@ -55,7 +55,19 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
 
     public nint CreateSampler(in SDL.GPUSamplerCreateInfo info) => New("Sampler");
 
-    public nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> spirv) => New($"Shader {info.Stage} samplers={info.NumSamplers} ubos={info.NumUniformBuffers}");
+    /// <summary>How many more shader creations fail (return 0, as SDL does for SPIR-V it rejects).</summary>
+    public int RejectShaders { get; set; }
+
+    public nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> spirv)
+    {
+        if (RejectShaders > 0)
+        {
+            RejectShaders--;
+            Log.Add($"RejectShader {info.Stage}");
+            return 0;
+        }
+        return New($"Shader {info.Stage} samplers={info.NumSamplers} ubos={info.NumUniformBuffers}");
+    }
 
     public nint CreatePipeline(in SDL.GPUGraphicsPipelineCreateInfo info, ReadOnlySpan<SDL.GPUVertexBufferDescription> buffers,
         ReadOnlySpan<SDL.GPUVertexAttribute> attributes, ReadOnlySpan<SDL.GPUColorTargetDescription> targets)
@@ -64,8 +76,12 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
         return New("Pipeline");
     }
 
+    /// <summary>When set, transfer buffers can't be created (return 0, as SDL does when out of memory).</summary>
+    public bool FailTransfers { get; set; }
+
     public nint CreateTransferBuffer(SDL.GPUTransferBufferUsage usage, uint size)
     {
+        if (FailTransfers) return 0;
         var id = New($"Transfer {usage} {size}");
         _transfers[id] = ((nint)NativeMemory.AllocZeroed(size), size);
         return id;
@@ -103,6 +119,8 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
     public nint AcquireCommandBuffer() => New("CommandBuffer");
 
     public void Submit(nint commandBuffer) => Log.Add($"Submit {commandBuffer}");
+
+    public void Cancel(nint commandBuffer) => Log.Add($"Cancel {commandBuffer}");
 
     public nint SubmitAndAcquireFence(nint commandBuffer)
     {

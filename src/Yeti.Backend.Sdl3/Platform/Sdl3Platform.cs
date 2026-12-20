@@ -156,6 +156,7 @@ internal sealed class Sdl3Platform : IPlatform
                     break;
                 case SDL.EventType.KeyDown when _window.ExitOnEscape && e.Key.Scancode == SDL.Scancode.Escape && !e.Key.Repeat:
                     CloseRequested = true;
+                    _input.Handle(e); // the key still reaches input (raylib reports it too)
                     break;
                 case >= SDL.EventType.DisplayFirst and <= SDL.EventType.DisplayLast:
                     _window.DisplaysChanged();

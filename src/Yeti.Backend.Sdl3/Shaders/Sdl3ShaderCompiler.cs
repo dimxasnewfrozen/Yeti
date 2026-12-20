@@ -28,8 +28,8 @@
 //      stages and varyings get matching locations by name. SPIR-V per stage with the optimizer on.
 //   3. SPIRV-Cross (SpirvReflector): the block (members, offsets, strides, size, the active range per stage), the
 //      samplers and the stage inputs.
-//   4. Checks: the block is identical in both stages; it fits in MaxUniformBlockBytes (16 KB, Vulkan's guaranteed
-//      maxUniformBufferRange); every sampler reads a unit 0..15.
+//   4. Checks: the block is identical in both stages; each stage reads at most MaxStageUniformBytes of it (4 KB, the
+//      range SDL 3.4 binds every uniform descriptor with); every sampler reads a unit 0..15.
 //   5. Units and slots: ShaderReflection.FromLayout assigns units by name (TextureUnits), as on GL. Per stage, the
 //      distinct units its samplers read, ascending, are its slots; samplers sharing a unit alias one binding
 //      (terrain: 17 samplers, 13 fragment slots).
@@ -86,8 +86,14 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
     /// </summary>
     public const int ShaderAbi = 1;
 
-    /// <summary>The largest uniform block a program may have: Vulkan's guaranteed <c>maxUniformBufferRange</c>.</summary>
-    public const int MaxUniformBlockBytes = 16384;
+    /// <summary>
+    /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend
+    /// binds every uniform descriptor with this range (<c>MAX_UBO_SECTION_SIZE</c>, SDL_gpu_vulkan.c in release-3.4.20,
+    /// written as each descriptor's <c>range</c>), so a read past it is outside the bound buffer: undefined, even where
+    /// a driver doesn't enforce it. Every <c>Lighting</c> configuration the engine accepts keeps lit within it (its
+    /// light arrays are capped at <c>Lighting.LightUniformBudget</c>).
+    /// </summary>
+    public const int MaxStageUniformBytes = 4096;
 
     /// <summary>SDL's sampler slots per stage (<c>MAX_TEXTURE_SAMPLERS_PER_STAGE</c>).</summary>
     public const int MaxSamplersPerStage = 16;
@@ -116,6 +122,20 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
         if (Cache == null) return CompileUncached(desc);
         var key = Sdl3ShaderCache.Key(desc);
         if (Cache.TryGet(key, out var cached, out var origin)) return new Sdl3ShaderResult(cached, "", origin);
+        var result = CompileUncached(desc);
+        if (result.Program != null) Cache.Put(key, result.Program);
+        return result;
+    }
+
+    /// <summary>
+    /// Deletes <paramref name="desc"/>'s disk-cache entry and compiles it again (storing the result): for an entry that
+    /// read back fine but SDL rejected.
+    /// </summary>
+    public Sdl3ShaderResult Recompile(in ShaderDesc desc)
+    {
+        if (Cache == null) return CompileUncached(desc);
+        var key = Sdl3ShaderCache.Key(desc);
+        Cache.Remove(key);
         var result = CompileUncached(desc);
         if (result.Program != null) Cache.Put(key, result.Program);
         return result;
@@ -250,10 +270,12 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
                 return Fail($"{name}: the uniform '{m.Name}' has a different layout in the two stages ({other} vs {m}); the stages must share one block.");
         }
         var blockSize = Math.Max(vertex.BlockSize, fragment.BlockSize);
-        if (blockSize > MaxUniformBlockBytes)
-            return Fail($"{name}: the program's uniforms take {blockSize:N0} bytes, more than the {MaxUniformBlockBytes:N0} bytes the SDL3 backend allows "
-                + "(Vulkan's guaranteed uniform buffer range). For a 3D surface shader, lower the Lighting light limits (MaxPointLights, MaxSpotLights, "
-                + "MaxDirectionalLights, MaxShadowedSpotLights, MaxShadowedPointLights); otherwise shrink the shader's uniform arrays.");
+        foreach (var (info, stage) in (ReadOnlySpan<(SpirvStageInfo, string)>)[(vertex, "vertex"), (fragment, "fragment")])
+            if (info.ActiveBytes > MaxStageUniformBytes)
+                return Fail($"{name}: the {stage} stage reads {info.ActiveBytes:N0} bytes of uniforms, more than the {MaxStageUniformBytes:N0} bytes "
+                    + "the SDL3 backend can bind for one stage (SDL 3.4 binds 4 KB of uniforms per draw). For a 3D surface shader, lower the Lighting "
+                    + "light limits (MaxPointLights, MaxSpotLights, MaxDirectionalLights, MaxShadowedSpotLights, MaxShadowedPointLights); otherwise "
+                    + "shrink the shader's uniform arrays or move data into a texture.");
 
         // Samplers, program-wide, in declaration order (vertex first), split arrays as their original array.
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);

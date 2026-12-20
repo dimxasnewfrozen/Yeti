@@ -12,30 +12,52 @@ internal sealed partial class Sdl3GpuDevice
     /// Submits pending load-time uploads, then replays the frame into one command buffer: the leading copy pass (the
     /// transient ring and every in-frame upload), the stream in order, the MSAA resolve and the flipped blit to the
     /// swapchain (SDL presents on submit). With readbacks it waits for the frame's fence and delivers them here.
-    /// Finally it frees objects destroyed up to this frame (SDL defers the real release until the GPU is done).
+    /// Finally it frees objects destroyed up to this frame (SDL defers the real release until the GPU is done). If the
+    /// replay fails, the command buffer is cancelled (or submitted, once the swapchain was acquired, which SDL requires),
+    /// the readbacks' download buffers are released and the error propagates.
     /// </remarks>
     public void EndFrame(ICommandList commands)
     {
         if (!_inFrame || !ReferenceEquals(commands, this)) throw new InvalidOperationException("EndFrame without a matching BeginFrame.");
         if (_inPass) throw new InvalidOperationException("EndFrame inside a render pass.");
+        nint cmd = 0;
+        var submitted = false;
+        _swapchainAcquired = false;
         try
         {
             FlushLoads(); // load-time uploads made during the frame: ordered before it on the queue
-            var cmd = _api.AcquireCommandBuffer();
+            cmd = _api.AcquireCommandBuffer();
             var stagingBase = StageFrame(cmd);
             Replay(_frame, cmd, hoisted: true, _staging, stagingBase);
             Present(cmd);
-            if (_frame.Readbacks.Count == 0) _api.Submit(cmd);
+            if (_frame.Readbacks.Count == 0)
+            {
+                submitted = true;
+                _api.Submit(cmd);
+            }
             else
             {
+                submitted = true;
                 var fence = _api.SubmitAndAcquireFence(cmd);
                 if (fence != 0) _api.WaitForFence(fence);
                 DeliverReadbacks(_frame.Readbacks);
                 if (fence != 0) _api.ReleaseFence(fence);
             }
         }
+        catch when (cmd != 0 && !submitted)
+        {
+            if (_swapchainAcquired) _api.Submit(cmd); // SDL forbids cancelling once a swapchain texture is acquired
+            else _api.Cancel(cmd);
+            throw;
+        }
         finally
         {
+            foreach (var r in _frame.Readbacks)
+            {
+                if (r.Transfer == 0) continue; // delivered (and released), or never replayed
+                _api.ReleaseTransferBuffer(r.Transfer);
+                r.Transfer = 0;
+            }
             _frame.Clear();
             for (var i = 0; i < _ringUsed.Count; i++) _ringUsed[i] = 0;
             if (_ring.Reset())
@@ -254,7 +276,9 @@ internal sealed partial class Sdl3GpuDevice
     private void Present(nint cmd)
     {
         if (_backSamples > 1) ResolveWindow(cmd);
-        if (!_api.AcquireSwapchain(cmd, out var swapchain, out var width, out var height) || swapchain == 0) return;
+        var acquired = _api.AcquireSwapchain(cmd, out var swapchain, out var width, out var height);
+        _swapchainAcquired = acquired;
+        if (!acquired || swapchain == 0) return;
         var sameSize = width == _backWidth && height == _backHeight;
         var blit = new SDL.GPUBlitInfo
         {
@@ -323,7 +347,8 @@ internal sealed partial class Sdl3GpuDevice
     private void FlushLoads()
     {
         if (_load.IsEmpty) return;
-        nint transfer = 0;
+        nint transfer = 0, cmd = 0;
+        var submitted = false;
         try
         {
             if (_load.UploadBytes > 0)
@@ -332,9 +357,17 @@ internal sealed partial class Sdl3GpuDevice
                 _load.Uploads.CopyTo(Map(transfer, cycle: false, _load.UploadBytes));
                 _api.Unmap(transfer);
             }
-            var cmd = _api.AcquireCommandBuffer();
+            cmd = _api.AcquireCommandBuffer();
             Replay(_load, cmd, hoisted: false, transfer, 0);
+            submitted = true;
             _api.Submit(cmd);
+        }
+        catch (Exception e)
+        {
+            if (cmd != 0 && !submitted) _api.Cancel(cmd);
+            // Not silent: the textures and buffers these were for keep their old (or undefined) contents.
+            Warning?.Invoke($"{_load.Commands.Count} load-time upload(s) ({_load.UploadBytes:N0} bytes) were dropped: {e.Message}");
+            throw;
         }
         finally
         {

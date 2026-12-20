@@ -56,6 +56,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private uint _stagingSize;
     private bool? _vsync;
     private bool _inFrame;
+    private bool _swapchainAcquired; // this frame's command buffer holds a swapchain texture: it must be submitted, not cancelled
     private bool _disposed;
 
     // The window's back buffer (design 2.8): colour (MSAA when asked), its resolve texture, and depth.
@@ -233,24 +234,38 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <inheritdoc />
     /// <remarks>
     /// The SDL3 toolchain (<see cref="Sdl3ShaderCompiler"/>): the embedded seed, then the per-user disk cache
-    /// (<see cref="DeviceOptions.ShaderCacheDirectory"/>), then glslang; then one <c>SDL_GPUShader</c> per stage.
+    /// (<see cref="DeviceOptions.ShaderCacheDirectory"/>), then glslang; then one <c>SDL_GPUShader</c> per stage. A
+    /// disk-cache entry SDL rejects is deleted and the program compiled again, once.
     /// </remarks>
     public ShaderResult CreateShader(in ShaderDesc desc)
     {
         var result = _compiler.Compile(desc);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
-        var program = result.Program!;
-        var vertex = CreateStage(program.Vertex, SDL.GPUShaderStage.Vertex);
-        var fragment = vertex == 0 ? 0 : CreateStage(program.Fragment, SDL.GPUShaderStage.Fragment);
-        if (vertex == 0 || fragment == 0)
+        if (!CreateStages(result.Program!, out var vertex, out var fragment, out var error) && result.Origin == Sdl3ShaderOrigin.Disk)
         {
-            var error = _api.LastError;
-            if (vertex != 0) _api.ReleaseShader(vertex);
-            return new ShaderResult(default, null, $"{desc.Name ?? "shader"}: SDL3 rejected the compiled SPIR-V: {error}");
+            Warning?.Invoke($"{desc.Name ?? "shader"}: SDL3 rejected the shader cache's copy ({error}); compiling it again.");
+            result = _compiler.Recompile(desc);
+            if (!result.Ok) return new ShaderResult(default, null, result.Log);
+            CreateStages(result.Program!, out vertex, out fragment, out error);
         }
+        if (vertex == 0) return new ShaderResult(default, null, $"{desc.Name ?? "shader"}: SDL3 rejected the compiled SPIR-V: {error}");
+        var program = result.Program!;
         var record = new Sdl3ProgramRecord(vertex, fragment, program);
         var handle = new GpuShader(_shaders.Add(record));
         return new ShaderResult(handle, program.Reflection, "");
+    }
+
+    /// <summary>Both stages' <c>SDL_GPUShader</c>s; false (none kept, <paramref name="error"/> set) if SDL rejects either.</summary>
+    private bool CreateStages(Sdl3CompiledProgram program, out nint vertex, out nint fragment, out string error)
+    {
+        error = "";
+        vertex = CreateStage(program.Vertex, SDL.GPUShaderStage.Vertex);
+        fragment = vertex == 0 ? 0 : CreateStage(program.Fragment, SDL.GPUShaderStage.Fragment);
+        if (vertex != 0 && fragment != 0) return true;
+        error = _api.LastError;
+        if (vertex != 0) _api.ReleaseShader(vertex);
+        vertex = fragment = 0;
+        return false;
     }
 
     private nint CreateStage(Sdl3CompiledStage stage, SDL.GPUShaderStage kind)
@@ -378,6 +393,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         var destination = _textures.Get(copy.Destination.Value);
         if (source.Format != destination.Format)
             throw new ArgumentException($"CopyTexture between {source.Desc.Format} and {destination.Desc.Format}: the formats must match.", nameof(copy));
+        if (source.Desc.SampleCount != destination.Desc.SampleCount)
+            throw new ArgumentException($"CopyTexture from a {source.Desc.SampleCount}-sample to a {destination.Desc.SampleCount}-sample texture: SDL3 copies "
+                + "can't resolve multisampling; resolve in the render pass instead (ColorAttachment with StoreOp.Resolve and a resolve texture).", nameof(copy));
         var r = copy.Region;
         return new Sdl3Command { Op = Sdl3Op.Copy, Source = source.Native, Target = destination.Native, I0 = r.X, I1 = r.Y, I2 = r.Width, I3 = r.Height };
     }

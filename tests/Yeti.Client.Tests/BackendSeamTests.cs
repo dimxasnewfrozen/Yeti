@@ -48,6 +48,17 @@ public class BackendSeamTests
     }
 
     [Fact]
+    public void A_device_that_cannot_be_created_closes_the_window_and_shuts_the_platform_down()
+    {
+        var backend = new NullBackend(new NullPlatformOptions { FailDevice = true });
+        var app = new App(new AppConfig { Name = "NoDevice" });
+        app.AddPlugin(new ClientPlugin(new WindowConfig { Backend = backend }));
+        Assert.Throws<InvalidOperationException>(app.Run);
+        Assert.True(backend.Platform!.Surface.Closed);
+        Assert.True(backend.Platform.Disposed);
+    }
+
+    [Fact]
     public void Null_backend_runs_a_client_app_headlessly()
     {
         var backend = new NullBackend(new NullPlatformOptions { Size = (800, 600), FrameStep = 0.02 });
