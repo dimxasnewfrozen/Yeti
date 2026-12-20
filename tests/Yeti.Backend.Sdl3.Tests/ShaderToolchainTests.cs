@@ -564,6 +564,138 @@ public class ShaderToolchainTests
         Assert.Contains("undefinedThing", result.Log, StringComparison.Ordinal);
     }
 
+    private const uint OpName = 5, OpTypeImage = 25, OpTypePointer = 32, OpVariable = 59;
+
+    /// <summary>
+    /// The image type of the variable <paramref name="name"/> in SPIR-V: its <c>Dim</c> (1 = 2D, 2 = 3D), <c>Sampled</c>
+    /// (1 = sampled image, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; 2 = storage image) and <c>Image Format</c> (0 = Unknown).
+    /// </summary>
+    private static (uint Dim, uint Sampled, uint Format) ImageOf(byte[] code, string name)
+    {
+        var words = MemoryMarshal.Cast<byte, uint>(code).ToArray();
+        uint id = 0;
+        var images = new Dictionary<uint, (uint, uint, uint)>();
+        var pointers = new Dictionary<uint, uint>();
+        var variables = new Dictionary<uint, uint>();
+        for (var at = 5; at < words.Length;)
+        {
+            var count = (int)(words[at] >> 16);
+            var op = words[at] & 0xFFFF;
+            if (op == OpName && System.Text.Encoding.UTF8.GetString(MemoryMarshal.AsBytes(words.AsSpan(at + 2, count - 2))).TrimEnd('\0') == name) id = words[at + 1];
+            else if (op == OpTypeImage) images[words[at + 1]] = (words[at + 3], words[at + 7], words[at + 8]);
+            else if (op == OpTypePointer) pointers[words[at + 1]] = words[at + 3];
+            else if (op == OpVariable) variables[words[at + 2]] = words[at + 1];
+            at += count;
+        }
+        Assert.True(id != 0, $"no variable '{name}'");
+        return images[pointers[variables[id]]];
+    }
+
+    private const string ReadOnlyImagesSource = """
+        #version 450
+        layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+        layout(r32f, binding = 4) readonly uniform image2D depth; // read-only 2D: imageLoad and imageSize
+        layout(binding = 1, rgba16f) uniform readonly image3D volume;
+        layout(rgba16f, binding = 0) writeonly uniform image3D result;
+        layout(std430, binding = 2) readonly buffer In { vec4 inValues[]; };
+        uniform sampler2D texture0;
+        void main()
+        {
+            ivec3 p = ivec3(gl_GlobalInvocationID);
+            ivec2 size = imageSize(depth);
+            vec4 v = imageLoad(volume, clamp(p, ivec3(0), imageSize(volume) - 1))
+                + imageLoad(depth, min(p.xy, size - 1)).rrrr + inValues[p.x] + textureLod(texture0, vec2(0.5), 0.0);
+            imageStore(result, p, v);
+        }
+        """;
+
+    [Fact]
+    public void Read_only_storage_images_compile_to_sampled_images_at_sdls_compute_bindings()
+    {
+        // SDL_gpu binds read-only storage textures as VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE (lavapipe's validation layers:
+        // VUID-VkComputePipelineCreateInfo-layout-07990), so the SPIR-V must declare sampled images, without a format.
+        var result = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc(ReadOnlyImagesSource));
+        Assert.True(result.Ok, result.Log);
+        var c = result.Shader!;
+        Assert.Equal((1u, 1u, 0u), ImageOf(c.Code, "depth"));
+        Assert.Equal((2u, 1u, 0u), ImageOf(c.Code, "volume"));
+        Assert.Equal(2u, ImageOf(c.Code, "result").Sampled); // read-write (compute) storage stays a storage image
+        Assert.Equal([1, 4], c.ReadOnlyTextures);
+        Assert.Equal([0], c.ReadWriteTextures);
+        Assert.Contains(new StorageSlot("depth", 4, true, false), c.Reflection.Storage);
+        Assert.Contains(new StorageSlot("volume", 1, true, false), c.Reflection.Storage);
+
+        // Set 0: the sampler, then the read-only textures by slot, then the read-only buffers; set 1: the written image.
+        var layout = Layout(c.Code);
+        Assert.Equal((0u, 0u), layout["texture0"]);
+        Assert.Equal((0u, 1u), layout["volume"]);
+        Assert.Equal((0u, 2u), layout["depth"]);
+        Assert.Equal((0u, 3u), layout["In"]);
+        Assert.Equal((1u, 0u), layout["result"]);
+
+        // Metal: [[texture]] sampled 0, read-only 1..2 (in slot order), read-write 3.
+        var msl = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc(ReadOnlyImagesSource), Sdl3ShaderTarget.Msl);
+        Assert.True(msl.Ok, msl.Log);
+        var text = System.Text.Encoding.UTF8.GetString(msl.Shader!.Code);
+        Assert.Matches(@"texture3d<float> volume \[\[texture\(1\)\]\]", text);
+        Assert.Matches(@"texture2d<float> depth \[\[texture\(2\)\]\]", text);
+        Assert.Contains("result [[texture(3)]]", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_read_only_storage_image_in_a_fragment_stage_is_a_sampled_image_after_the_samplers()
+    {
+        const string vertex = """
+            #version 330
+            in vec3 vertexPosition;
+            void main() { gl_Position = vec4(vertexPosition, 1.0); }
+            """;
+        const string fragment = """
+            #version 330
+            #extension GL_ARB_shading_language_420pack : require
+            #extension GL_ARB_shader_image_load_store : require
+            layout(rgba16f, binding = 12) readonly uniform image3D fogVolume; // as yeti_fog.glsl
+            uniform sampler2D texture0;
+            out vec4 finalColor;
+            void main()
+            {
+                ivec3 size = imageSize(fogVolume);
+                finalColor = texture(texture0, vec2(0.5)) * imageLoad(fogVolume, size / 2);
+            }
+            """;
+        var result = Compile(vertex, fragment);
+        Assert.True(result.Ok, result.Log);
+        var p = result.Program!;
+        Assert.Equal((2u, 1u, 0u), ImageOf(p.Fragment.Code, "fogVolume"));
+        Assert.Equal([12], p.Fragment.StorageTextureSlots);
+        Assert.Equal([new StorageSlot("fogVolume", 12, true, false)], p.Reflection.Storage);
+        var layout = Layout(p.Fragment.Code);
+        Assert.Equal((2u, 0u), layout["texture0"]);
+        Assert.Equal((2u, 1u), layout["fogVolume"]); // SDL's fragment set 2: samplers, then read-only storage textures
+    }
+
+    [Fact]
+    public void The_read_only_image_rewrite_keeps_lines_and_comments_and_refuses_other_uses()
+    {
+        const string source = "#version 450\n// imageLoad(a, p) in a comment stays\nlayout(r32f, binding = 3) readonly uniform highp image2D a; // trailing\n"
+            + "layout(r32f, binding = 1) writeonly uniform image2D b;\nvoid main() { imageStore(b, ivec2(0), imageLoad(a, ivec2(imageSize(a).x - 1, (1 + 2))) /* imageSize(a) */); }\n";
+        var text = Sdl3ShaderRewrites.ReadOnlyImagesAsTextures(source, out var error);
+        Assert.True(text != null, error);
+        Assert.Contains("// imageLoad(a, p) in a comment stays", text, StringComparison.Ordinal);
+        Assert.Contains(Sdl3ShaderRewrites.SamplerlessExtension + "\n#line 3 0\nlayout(binding = 3) uniform highp texture2D a; // trailing\n", text, StringComparison.Ordinal);
+        Assert.Contains("layout(r32f, binding = 1) writeonly uniform image2D b;", text, StringComparison.Ordinal);
+        Assert.Contains("imageStore(b, ivec2(0), texelFetch(a, ivec2(textureSize(a, 0).x - 1, (1 + 2)), 0) /* imageSize(a) */)", text, StringComparison.Ordinal);
+        // Without a read-only image, the source is untouched (the GL hash and other programs' SPIR-V don't change).
+        var plain = ComputeSource.Replace("readonly uniform", "uniform", StringComparison.Ordinal);
+        Assert.Same(plain, Sdl3ShaderRewrites.ReadOnlyImagesAsTextures(plain, out _));
+
+        const string passed = "#version 450\nlayout(local_size_x = 1) in;\nlayout(r32f, binding = 0) readonly uniform image2D a;\n"
+            + "layout(std430, binding = 1) buffer O { float o; };\nfloat f(readonly image2D i) { return imageLoad(i, ivec2(0)).r; }\nvoid main() { o = f(a); }\n";
+        var refused = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc(passed));
+        Assert.False(refused.Ok);
+        Assert.Contains("read-only storage image 'a'", refused.Log, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Compute_and_storage_programs_translate_to_msl_with_sdls_metal_indices()
     {

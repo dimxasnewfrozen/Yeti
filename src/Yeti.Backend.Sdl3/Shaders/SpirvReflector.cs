@@ -13,7 +13,8 @@ internal readonly record struct SpirvSampler(string Name, int SetWord, int Bindi
 
 /// <summary>
 /// A storage buffer or image a stage statically uses (M22): its name, the slot its <c>layout(binding = N)</c> gave, whether
-/// it is written (no <c>NonWritable</c> decoration), and where its set and binding literals are in the words.
+/// it is written (no <c>NonWritable</c> decoration; a read-only image is a separate sampled image, never written), and
+/// where its set and binding literals are in the words.
 /// </summary>
 internal readonly record struct SpirvStorage(string Name, int Binding, bool Texture, bool Writable, int SetWord, int BindingWord);
 
@@ -48,10 +49,10 @@ internal sealed class SpirvStageInfo
     /// <summary>Block members of types Yeti can't write (structs, <c>mat2</c>, ...): left out of the reflection, as GL leaves them unsettable.</summary>
     public List<string> Unsupported { get; } = [];
 
-    /// <summary>Resources SDL3 programs can't use (separate images and samplers), by name.</summary>
+    /// <summary>Resources SDL3 programs can't use (separate samplers, texel buffers, read-only storage images), by name.</summary>
     public List<string> UnsupportedResources { get; } = [];
 
-    /// <summary>The storage buffers and images (M22), in SPIR-V order.</summary>
+    /// <summary>The storage buffers and images (M22): buffers, then separate images (read-only storage textures), then storage images.</summary>
     public List<SpirvStorage> Storage { get; } = [];
 
     /// <summary>A compute stage's workgroup size (<c>LocalSize</c>); (0, 0, 0) for other stages.</summary>
@@ -108,12 +109,27 @@ internal static unsafe class SpirvReflector
                 info.Outputs.Add(new SpirvVariable(v.GetName(), Location(compiler, v.id)));
             // Loose uniforms of opaque types SDL can't bind (separate images and samplers, storage) are rejected by the
             // compiler from these counts.
-            info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateImage));
             info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateSamplers));
             foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.StorageBuffer))
                 info.Storage.Add(StorageOf(compiler, r, texture: false));
+            // SDL_gpu binds a read-only storage texture as a sampled image (VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, HLSL's
+            // Texture2D): a separate image (Sdl3ShaderRewrites turns readonly image2D/3D into texture2D/3D). A
+            // NonWritable storage image would be a STORAGE_IMAGE descriptor SDL never creates (VUID-...-layout-07990).
+            foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.SeparateImage))
+            {
+                if (spvc_type_get_image_dimension(spvc_compiler_get_type_handle(compiler, r.type_id)) == SpvDim.Buffer)
+                    info.UnsupportedResources.Add(r.GetName() + " (texel buffer)");
+                else
+                    info.Storage.Add(StorageOf(compiler, r, texture: true, separate: true));
+            }
             foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.StorageImage))
-                info.Storage.Add(StorageOf(compiler, r, texture: true));
+            {
+                var image = StorageOf(compiler, r, texture: true);
+                if (image.Writable) info.Storage.Add(image);
+                else
+                    info.UnsupportedResources.Add(r.GetName() + " (a read-only storage image SDL binds as a sampled image: declare it "
+                        + "'layout(format, binding = N) readonly uniform image2D/image3D name;' on one line and read it with imageLoad/imageSize)");
+            }
             if (spvc_compiler_get_execution_model(compiler) == SpvExecutionModel.GLCompute)
                 info.WorkgroupSize = ((int)spvc_compiler_get_execution_mode_argument_by_index(compiler, SpvExecutionMode.LocalSize, 0),
                     (int)spvc_compiler_get_execution_mode_argument_by_index(compiler, SpvExecutionMode.LocalSize, 1),
@@ -127,12 +143,13 @@ internal static unsafe class SpirvReflector
     }
 
     /// <summary>
-    /// A storage resource: an image is written unless the variable is <c>NonWritable</c> (<c>readonly</c>); a buffer
+    /// A storage resource: a separate (sampled) image is read-only; a storage image is written unless the variable is
+    /// <c>NonWritable</c> (<c>readonly</c>); a buffer
     /// unless the variable or every member of its block is (glslang decorates the members).
     /// </summary>
-    private static SpirvStorage StorageOf(spvc_compiler compiler, in spvc_reflected_resource r, bool texture)
+    private static SpirvStorage StorageOf(spvc_compiler compiler, in spvc_reflected_resource r, bool texture, bool separate = false)
     {
-        var writable = !spvc_compiler_has_decoration(compiler, r.id, SpvDecoration.NonWritable);
+        var writable = !separate && !spvc_compiler_has_decoration(compiler, r.id, SpvDecoration.NonWritable);
         if (!texture && writable)
         {
             var type = spvc_compiler_get_type_handle(compiler, r.base_type_id);

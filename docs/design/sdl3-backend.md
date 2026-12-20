@@ -270,6 +270,7 @@ The contract is record-then-submit (D-073). SDL3 has no CPU-visible vertex memor
 
    Verified: 200 in, 200 out; `yeti_vertex.glsl` compiles unchanged. This settles D-073 S7c's "uint input or widen on upload" in favour of the uint input: no upload change, and 4 bytes per vertex instead of 16.
 3. **Sampler arrays** are split (2.6 #5).
+3b. **Read-only storage images** (M22 fix): SDL_gpu binds a read-only storage texture, in graphics and compute stages, as a sampled image (`VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE`, HLSL `Texture2D` semantics). `Sdl3ShaderRewrites` turns `layout(fmt, binding = N) readonly uniform image2D/image3D x;` into `layout(binding = N) uniform texture2D/texture3D x;` (with `GL_EXT_samplerless_texture_functions`), `imageLoad(x, p)` into `texelFetch(x, p, 0)` and `imageSize(x)` into `textureSize(x, 0)`; `SpirvReflector` counts separate images as read-only storage textures. Shaders keep writing `readonly image*` with `imageLoad`/`imageSize` (used directly, not passed to functions); read-write compute images stay storage images.
 4. **`#version 330` stays.** glslang accepts it with `ClientType.Vulkan` and `VulkanRulesRelaxed`, so the source isn't rewritten to 450: no layout qualifiers are added by hand.
 
 **Compiler settings (Glslang.NET):**

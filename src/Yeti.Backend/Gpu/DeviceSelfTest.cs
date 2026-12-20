@@ -9,7 +9,8 @@ namespace Yeti.Backend;
 /// <c>--device-selftest</c> flag): renders into a 64×64 off-screen target and reads it back. It covers buffer creation
 /// and upload, a shader with uniforms pushed per draw, a pipeline, a cleared pass, a scissored <c>ClearRect</c>, an
 /// indexed draw from the transient ring, readback, and deferred destruction. M22: with <see cref="GpuCaps.Compute"/>,
-/// compute passes that fill a storage buffer and indirect arguments, then a storage texture and a 3D texture from it,
+/// compute passes that fill a storage buffer and indirect arguments, then a storage texture and a 3D texture from it
+/// (read back as read-only storage textures by a third),
 /// read by an indirect draw (storage buffer and both textures in its fragment shader); without, they are reported
 /// skipped. Needs a GPU: on the <see cref="RecordingDevice"/> the pixels are zeros and it fails.
 /// </summary>
@@ -111,6 +112,25 @@ internal static class DeviceSelfTest
         }
         """;
 
+    // Pass 3 reads both back as read-only storage textures (imageSize, imageLoad) into a buffer: what SDL_gpu binds as
+    // sampled images (VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE), so the validation layers in CI check the descriptor types.
+    internal const string ComputeProbeSource = """
+        #version 450
+        layout(local_size_x = 1) in;
+        layout(rgba8, binding = 0) readonly uniform image2D image;
+        layout(rgba8, binding = 1) readonly uniform image3D volume;
+        layout(std430, binding = 0) buffer Probe { uint probe[]; };
+        void main()
+        {
+            ivec2 s = imageSize(image);
+            ivec3 v = imageSize(volume);
+            probe[0] = uint(s.x * 10 + s.y);
+            probe[1] = uint(v.x * 100 + v.y * 10 + v.z);
+            probe[2] = uint(imageLoad(image, ivec2(3, 3)).g * 255.0 + 0.5);
+            probe[3] = uint(imageLoad(volume, ivec3(1, 1, 1)).b * 255.0 + 0.5);
+        }
+        """;
+
     internal const string StorageVertexSource = """
         #version 450
         in vec2 vertexPosition;
@@ -140,6 +160,7 @@ internal static class DeviceSelfTest
     [
         new(ShaderPreprocessor.PrepareCompute(ComputeFillSource, "", _ => null, conventions), "device self-test fill"),
         new(ShaderPreprocessor.PrepareCompute(ComputeImageSource, "", _ => null, conventions), "device self-test image"),
+        new(ShaderPreprocessor.PrepareCompute(ComputeProbeSource, "", _ => null, conventions), "device self-test probe"),
     ];
 
     /// <summary>The outcome.</summary>
@@ -509,10 +530,11 @@ internal static class DeviceSelfTest
         var programs = ComputePrograms(conventions);
         var fill = device.CreateComputeShader(programs[0]);
         var image = device.CreateComputeShader(programs[1]);
+        var probe = device.CreateComputeShader(programs[2]);
         var draw = device.CreateShader(StorageProgram(conventions));
-        check(fill.Ok && image.Ok && draw.Ok, "compute: the compute shaders and the storage-reading program compile"
-            + (fill.Ok ? "" : ": " + fill.Log) + (image.Ok ? "" : ": " + image.Log) + (draw.Ok ? "" : ": " + draw.Log));
-        if (!fill.Ok || !image.Ok || !draw.Ok) return;
+        check(fill.Ok && image.Ok && probe.Ok && draw.Ok, "compute: the compute shaders and the storage-reading program compile"
+            + (fill.Ok ? "" : ": " + fill.Log) + (image.Ok ? "" : ": " + image.Log) + (probe.Ok ? "" : ": " + probe.Log) + (draw.Ok ? "" : ": " + draw.Log));
+        if (!fill.Ok || !image.Ok || !probe.Ok || !draw.Ok) return;
         var fillReflection = fill.Reflection!;
         check(fillReflection.WorkgroupSize == (64, 1, 1) && image.Reflection!.WorkgroupSize == (4, 4, 1),
             $"compute: workgroup sizes reflect ({fillReflection.WorkgroupSize}, {image.Reflection!.WorkgroupSize})");
@@ -522,9 +544,11 @@ internal static class DeviceSelfTest
         var args = device.CreateBuffer(new BufferDesc(IndirectArgs.DrawBytes, BufferUsage.Storage | BufferUsage.Indirect, Name: "self-test args"));
         var storageImage = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.Storage, Name: "self-test image"));
         var volume = device.CreateTexture(new TextureDesc(2, 2, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.Storage, Name: "self-test volume", Depth: 2));
+        var probed = device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage, Name: "self-test probe"));
         var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test compute"));
         var fillPipeline = device.GetComputePipeline(new ComputePipelineDesc(fill.Shader));
         var imagePipeline = device.GetComputePipeline(new ComputePipelineDesc(image.Shader));
+        var probePipeline = device.GetComputePipeline(new ComputePipelineDesc(probe.Shader));
         var pipeline = device.GetPipeline(new PipelineDesc(draw.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
             CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8)));
 
@@ -547,6 +571,11 @@ internal static class DeviceSelfTest
         cmd.BindComputePipeline(imagePipeline);
         cmd.BindStorage([StorageBinding.Of(0, values)]);
         cmd.Dispatch(1, 1, 2);
+        cmd.EndComputePass();
+        cmd.BeginComputePass([StorageBinding.Of(0, probed)], "self-test probe");
+        cmd.BindComputePipeline(probePipeline);
+        cmd.BindStorage([StorageBinding.Of(0, storageImage), StorageBinding.Of(1, volume)]);
+        cmd.Dispatch(1);
         cmd.EndComputePass();
         cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 0, 255)), Name: "self-test indirect"));
         cmd.BindPipeline(pipeline);
@@ -573,13 +602,22 @@ internal static class DeviceSelfTest
         check(wrong < 0, wrong < 0 ? "compute: the storage buffer reads back as values[i] = 3i + 7"
             : $"compute: values[{wrong}] read back as {MemoryMarshal.Read<uint>(read.AsSpan(wrong * 4))}, not {wrong * 3 + 7}");
 
+        // 4×4 and 2×2×2 (imageSize), green 200 from values[1] = 10, blue 0.6 in slice 1 (imageLoad).
+        var probes = device.ReadBufferForTests(probed, 0, 16);
+        var got = new uint[4];
+        for (var i = 0; i < 4; i++) got[i] = MemoryMarshal.Read<uint>(probes.AsSpan(i * 4));
+        check(got is [44, 222, 200, 153], "compute: read-only storage textures read back their sizes and texels (44, 222, 200, 153): "
+            + string.Join(", ", got));
+
         device.Destroy(values);
         device.Destroy(args);
+        device.Destroy(probed);
         device.Destroy(storageImage);
         device.Destroy(volume);
         device.Destroy(target);
         device.Destroy(fill.Shader);
         device.Destroy(image.Shader);
+        device.Destroy(probe.Shader);
         device.Destroy(draw.Shader);
     }
 

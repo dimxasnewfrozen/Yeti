@@ -21,7 +21,10 @@
 //
 // What Compile does, in order:
 //   1. Sdl3ShaderRewrites: uvec4 bone-index input with a widening macro (UByte4/UShort4 streams), sampler arrays
-//      split into name_0..name_{n-1} (constant indices only), gl_PointSize = 1.0 in the vertex wrapper.
+//      split into name_0..name_{n-1} (constant indices only), gl_PointSize = 1.0 in the vertex wrapper, and read-only
+//      storage images declared as sampled images without a sampler (texture2D/texture3D; imageLoad -> texelFetch,
+//      imageSize -> textureSize), because SDL_gpu binds read-only storage textures as VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+//      (HLSL Texture2D semantics) in graphics and compute alike. Read-write (compute) storage images stay images.
 //   2. glslang (Glslang.NET): GLSL 330 as Vulkan 1.0 / SPIR-V 1.0 with VulkanRulesRelaxed | AutoMapBindings |
 //      AutoMapLocations, messages SpvRules | VulkanRules, the default uniform block at set 1 binding 0; both stages
 //      linked in one program, then MapIO, so loose uniforms merge into one std140 block with the same offsets in both
@@ -42,7 +45,9 @@
 // it alone, reflects it the same way (plus the storage resources and the LocalSize workgroup size), and patches it to
 // SDL's compute layout: set 0 samplers, then read-only storage textures, then read-only storage buffers; set 1
 // read-write storage textures, then read-write storage buffers; set 2 the uniform block. "Read-only" is GLSL's
-// readonly (SPIR-V NonWritable). Its cache key has its own prefix, and it never comes from the seed.
+// readonly (SPIR-V NonWritable) for buffers; a read-only image is a separate (sampled) image after the rewrite in step 1,
+// which SpirvReflector counts as a read-only storage texture. Its cache key has its own prefix, and it never comes from
+// the seed.
 //
 // Targets (M21 MO1): the compiler makes SPIR-V for SDL's Vulkan driver, or, with Sdl3ShaderTarget.Msl, translates that
 // SPIR-V to MSL for SDL's Metal driver (Sdl3MslTranslator: same slots, SDL's Metal argument indices, entry main0).
@@ -107,7 +112,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     /// The version of the toolchain's own rules (rewrites, options, patching, the value format). Part of every cache
     /// key: bump it whenever compiled output would change, then re-run <c>tools/sdl3-shader-seed</c>.
     /// </summary>
-    public const int ShaderAbi = 4; // 3: the value format carries the target and entry points (M21 MO1); 4: storage and compute (M22)
+    public const int ShaderAbi = 5; // 3: the value format carries the target and entry points (M21 MO1); 4: storage and compute (M22); 5: read-only storage images as sampled images
 
     /// <summary>
     /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend
@@ -488,7 +493,9 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     {
         var name = desc.Name ?? "compute shader";
         if (string.IsNullOrWhiteSpace(desc.Source)) return FailCompute($"{name}: no source.");
-        using var shader = Parse(desc.Source, GL.ShaderStage.Compute, ComputeUniformSet, 450, out var error);
+        var source = Sdl3ShaderRewrites.ReadOnlyImagesAsTextures(desc.Source, out var error);
+        if (source == null) return FailCompute($"{name}: {error}");
+        using var shader = Parse(source, GL.ShaderStage.Compute, ComputeUniformSet, 450, out error);
         if (shader == null) return FailCompute($"{name}: compute stage: {error}");
         uint[] words;
         using (var program = new GL.Program())
