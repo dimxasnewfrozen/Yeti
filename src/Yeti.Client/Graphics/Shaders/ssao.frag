@@ -36,10 +36,11 @@ vec3 viewPosAt(vec2 uv, float d)
 
 // The depth texel under uv (M20). At half resolution every occlusion pixel's centre falls exactly on the edge between
 // two depth texels, where nearest sampling picks either one depending on the last bit of rounding: banding, and a
-// different picture per GPU API. The quarter-texel shift moves the choice away from the edge.
+// different picture per GPU API. The quarter-texel shift moves the choice away from the edge. Clamped to the texture:
+// texelFetch outside it is undefined (the image's first and last columns and rows reach one texel past it).
 ivec2 depthTexelAt(vec2 uv)
 {
-    return ivec2(floor(uv / depthTexel + 0.25));
+    return clamp(ivec2(floor(uv / depthTexel + 0.25)), ivec2(0), textureSize(texture0, 0) - 1);
 }
 
 // The view-space position of the depth texel under uv, rebuilt at that texel's centre.
@@ -63,8 +64,12 @@ void main()
     vec3 pl = viewPosAt(uv - vec2(depthTexel.x, 0.0));
     vec3 pu = viewPosAt(uv + vec2(0.0, depthTexel.y));
     vec3 pd = viewPosAt(uv - vec2(0.0, depthTexel.y));
-    vec3 dx = abs(pr.z - p.z) < abs(p.z - pl.z) ? pr - p : p - pl;
-    vec3 dy = abs(pu.z - p.z) < abs(p.z - pd.z) ? pu - p : p - pd;
+    // The smaller one-sided difference, or the only one at the image's edge (where the clamped neighbour is this texel).
+    ivec2 at = depthTexelAt(uv), last = textureSize(texture0, 0) - 1;
+    bool right = at.x == 0 || (at.x < last.x && abs(pr.z - p.z) < abs(p.z - pl.z));
+    bool up = at.y == 0 || (at.y < last.y && abs(pu.z - p.z) < abs(p.z - pd.z));
+    vec3 dx = right ? pr - p : p - pl;
+    vec3 dy = up ? pu - p : p - pd;
     vec3 n = normalize(cross(dx, dy));
     if (dot(n, -p) < 0.0) n = -n; // face the camera
 
