@@ -85,6 +85,9 @@ A game is usually split into three projects, as in the `samples/Bounce.*` sample
 | 3D physics | [BepuPhysics v2](https://github.com/bepu/bepuphysics2) | Apache-2.0 | Physics3D (D-020) |
 | Tilemaps | [DotTiled](https://github.com/dcronqvist/DotTiled) | MIT | Tiled |
 | Navigation | [DotRecast](https://github.com/ikpil/DotRecast) | zlib | Navigation (M17, D-057) |
+| Texture encoding (BC1-BC7, build time only) | [BCnEncoder.Net](https://github.com/Nominom/BCnEncoder.NET) 2.3.0 + CommunityToolkit.HighPerformance 8.4.0 | MIT or Unlicense / MIT | Import (M21, D-075 A1); never in a published game |
+| FBX import | [ufbx](https://github.com/ufbx/ufbx) v0.23.2, vendored in `native/ufbx` and built by Yeti's CI behind its own `yeti_fbx` C wrapper | MIT or Unlicense | Import.Fbx (M21, D-075 A3); ships only with games that opt into runtime FBX |
+| Steamworks | Valve's `steam_api` redistributable, through Yeti's own P/Invoke (no third-party binding) | Proprietary: rule-8 exception, D-075 | Steam (M21). Supplied by the game developer from their own SDK; never in Yeti's repo, packages or CI artifacts |
 | Tests | xUnit v3 on Microsoft.Testing.Platform | Apache-2.0 | tests |
 | Benchmarks | [BenchmarkDotNet](https://github.com/dotnet/BenchmarkDotNet) | MIT | benchmarks (dev only) |
 

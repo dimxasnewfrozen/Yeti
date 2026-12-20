@@ -21,6 +21,9 @@
             "Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj",
             "Yeti.Tiled/Yeti.Tiled.csproj",
             "Yeti.Net/Yeti.Net.csproj",
+            "Yeti.Import/Yeti.Import.csproj",
+            "Yeti.Import.Fbx/Yeti.Import.Fbx.csproj",
+            "Yeti.Steam/Yeti.Steam.csproj",
             "Yeti.Testing/Yeti.Testing.csproj"
           ]
         }

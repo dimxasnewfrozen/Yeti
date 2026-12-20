@@ -161,7 +161,15 @@ public sealed class ImportCacheTests : IDisposable
     [Fact]
     public void Import_assemblies_expose_no_third_party_types()
     {
-        Assert.Empty(Yeti.Testing.SdkBoundary.FindViolations(typeof(ImportPipeline).Assembly, [.. Yeti.Testing.SdkBoundary.ForbiddenNamespaces, "BCnEncoder", "CommunityToolkit"]));
-        Assert.Empty(Yeti.Testing.SdkBoundary.FindViolations(typeof(Fbx.FbxConverter).Assembly, [.. Yeti.Testing.SdkBoundary.ForbiddenNamespaces, "BCnEncoder", "CommunityToolkit"]));
+        Assert.Empty(Yeti.Testing.SdkBoundary.FindViolations(typeof(ImportPipeline).Assembly));
+        Assert.Empty(Yeti.Testing.SdkBoundary.FindViolations(typeof(Fbx.FbxConverter).Assembly));
+    }
+
+    [Fact]
+    public void Only_yeti_import_references_the_encoder()
+    {
+        var root = Yeti.Testing.SdkBoundary.FindRepoRoot(AppContext.BaseDirectory);
+        Assert.NotNull(root);
+        Assert.Empty(Yeti.Testing.SdkBoundary.FindImportPackageReferences(root));
     }
 }

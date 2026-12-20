@@ -5,7 +5,7 @@
 .DESCRIPTION
     Scans every samples/**/*.cs file (bin/ and obj/ excluded) for the namespaces of the libraries Yeti hides:
     Raylib_cs, Friflo, Box2D, Box3D, DotTiled, ImGuiNET, BepuPhysics, BepuUtilities, LiteNetLib, DotRecast, and the SDL3
-    backend's SDL3, Glslang, Vortice and SharpGLTF. A file fails if it
+    backend's SDL3, Glslang, Vortice and SharpGLTF, and Yeti.Import's BCnEncoder and CommunityToolkit. A file fails if it
       1. has a using directive for one of them (plain, static, alias or global), or
       2. uses a qualified name that starts with one of them (Raylib_cs.Raylib.DrawText, global::Friflo.Engine.ECS.Entity).
     Comments are ignored. Samples may use only Yeti.*, System.Numerics and the BCL.
@@ -15,7 +15,9 @@
     (D-073, since the M19 cut-over S11). Yeti.Client and Yeti.Editor reach raylib only through the backend's interfaces,
     and the SDL3 backend reaches raylib's audio and decoders only through its Yeti.Backend.Raylib project reference.
     Likewise the SDL3 backend's libraries (SDL3-CS and its native packages, Glslang.NET, Vortice.SpirvCross,
-    Vortice.SPIRV, SharpGLTF.Core) may be referenced only by Yeti.Backend.Sdl3 and Yeti.Backend.Sdl3.Tests (D-074).
+    Vortice.SPIRV, SharpGLTF.Core) may be referenced only by Yeti.Backend.Sdl3 and Yeti.Backend.Sdl3.Tests (D-074); SharpGLTF.Core
+    also by Yeti.Import.Tests, which reads converted GLB files with it. The build-time texture encoder (BCnEncoder.Net,
+    CommunityToolkit.HighPerformance; D-075) may be referenced only by Yeti.Import and Yeti.Import.Tests.
     Exits 0 when clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7 (Windows and Linux).
 
 .EXAMPLE
@@ -33,7 +35,7 @@ if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = (Resolve-Path $Root).Path.TrimEnd('\', '/')
 
 $forbidden = @('Raylib_cs', 'Friflo', 'Box2D', 'Box3D', 'DotTiled', 'ImGuiNET', 'BepuPhysics', 'BepuUtilities', 'LiteNetLib', 'DotRecast',
-    'SDL3', 'Glslang', 'Vortice', 'SharpGLTF')
+    'SDL3', 'Glslang', 'Vortice', 'SharpGLTF', 'BCnEncoder', 'CommunityToolkit')
 $ns = '(?:' + (($forbidden | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
 
 # using Raylib_cs;  using static Raylib_cs.Raylib;  using Rl = Raylib_cs.Color;  global using Friflo.Engine.ECS;
@@ -58,8 +60,13 @@ $raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Backend.Raylib.Tests.cspr
 $sdl3Allowed = @('Yeti.Backend.Sdl3.csproj', 'Yeti.Backend.Sdl3.Tests.csproj')
 $packageRules = @(
     @{ Packages = @('Raylib-cs'); Allowed = $raylibAllowed; Why = 'only the raylib backend may (D-073)' },
-    @{ Packages = @('SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
-       Allowed = $sdl3Allowed; Why = 'only the SDL3 backend may (D-074)' }
+    @{ Packages = @('SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV')
+       Allowed = $sdl3Allowed; Why = 'only the SDL3 backend may (D-074)' },
+    @{ Packages = @('SharpGLTF.Core'); Allowed = $sdl3Allowed + @('Yeti.Import.Tests.csproj')
+       Why = 'only the SDL3 backend (D-074) and the FBX converter tests may' },
+    # M21 (D-075 A1): the texture encoder runs at build time only, inside Yeti.Import.
+    @{ Packages = @('BCnEncoder.Net', 'CommunityToolkit.HighPerformance'); Allowed = @('Yeti.Import.csproj', 'Yeti.Import.Tests.csproj')
+       Why = 'only Yeti.Import may (build time only, D-075)' }
 )
 $projects = @(Get-ChildItem -Path $Root -Recurse -File -Filter '*.csproj' | Where-Object { -not $generated.IsMatch($_.FullName) })
 foreach ($proj in $projects) {

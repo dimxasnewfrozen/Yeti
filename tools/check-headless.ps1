@@ -37,6 +37,11 @@ $headless = @(
     'src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj',
     'src/Yeti.Dialogue/Yeti.Dialogue.csproj',
     'src/Yeti.Testing/Yeti.Testing.csproj',
+    # M21 (D-075): Steam is optional and runs on servers (Valve's library is loaded only by SteamPlugin, at run time);
+    # the build-time import packages must not pull in graphics either.
+    'src/Yeti.Steam/Yeti.Steam.csproj',
+    'src/Yeti.Import/Yeti.Import.csproj',
+    'src/Yeti.Import.Fbx/Yeti.Import.Fbx.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
     'samples/Bounce.Server/Bounce.Server.csproj',
     'samples/Platformer.Shared/Platformer.Shared.csproj',
