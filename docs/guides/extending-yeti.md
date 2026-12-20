@@ -221,6 +221,8 @@ var touchJumpHeld = false; // set by your own on-screen button
 var jump = actions.Button("jump").Bind(Key.Space).Bind(() => touchJumpHeld ? 1f : 0f);
 ```
 
+Bindings are also plain values. `InputAction.Bindings` lists them as `InputBinding`s of `InputControl`s, and `SetControl`, `SetBinding`, `AddBinding`, `RemoveBinding` and `ResetBindings` change them, so players can rebind any action. `InputRebinder` listens for the next key or button, `InputActions.FindConflicts` reports clashes within a `ConflictGroup`, `InputNames` names controls for display (Xbox, PlayStation or Nintendo labels, and the player's keyboard layout on SDL3), and `InputBindingsPlugin` saves only the player's changes. Sources and delegates stay game-owned and aren't rebindable. See [Settings and rebinding](settings-and-rebinding.md).
+
 ## Save storage
 
 Save games and settings go through `ISaveStorage` (`AppConfig.SaveStorage`). The default writes atomic local files. Plug in your own for cloud saves, encryption or a console's save API.

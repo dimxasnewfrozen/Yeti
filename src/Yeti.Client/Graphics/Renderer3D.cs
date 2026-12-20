@@ -221,6 +221,12 @@ internal abstract class RenderableKind3D<TPayload> : RenderableKind3D
 internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipeline pipeline, IReadOnlyList<RenderableKind3D> kinds)
 {
     private readonly RenderQueue3D _queue = new();
+
+    /// <summary>The quality caps (M21): shadow resolution, cascades and distance, and the cull distance scale.</summary>
+    public RenderQuality? Quality { get; init; }
+
+    private float CullScale => Quality?.CullScale ?? 1f;
+
     private readonly ShadowMap _shadows = new();
     private readonly LocalShadows _local = new();
     private RenderableKind3D[] _kinds = [];
@@ -439,7 +445,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _local.SpotCount = _local.PointCount = 0;
         _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
         foreach (var kind in _kinds) kind.BeginView(view);
-        var settings = lighting.Shadows;
+        var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // M21: the quality tier's caps
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
         // Every caster the camera's layers include, in batch order; each tile then keeps those in its frustum.
@@ -448,7 +454,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _casterCount = 0;
         foreach (ref readonly var item in items)
             if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0
-                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius)) // M18
+                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, CullScale)) // M18
                 _casters[_casterCount++] = item;
         _casters.AsSpan(0, _casterCount).Sort(new OpaqueComparer());
 
@@ -694,7 +700,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         int opaque = 0, transparent = 0;
         foreach (ref readonly var item in items)
         {
-            if (!Visible(item, view, frustum)) continue;
+            if (!Visible(item, view, frustum, CullScale)) continue;
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;
@@ -730,9 +736,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// Whether a queued item draws for a camera: on one of its layers, in its frustum, and within its layer's
     /// <see cref="Camera3D.LayerCullDistances"/> (M18). The same test for every kind: meshes, terrain chunks, scatter chunks.
     /// </summary>
-    internal static bool Visible(in RenderItem3D item, in CameraView view, in Frustum frustum) =>
+    internal static bool Visible(in RenderItem3D item, in CameraView view, in Frustum frustum, float cullScale = 1f) =>
         (item.LayerBit & view.LayerMask) != 0 && frustum.Intersects(item.Center, item.Radius)
-        && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius);
+        && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, cullScale);
 
     /// <summary>Moves the items on <paramref name="layers"/> to the front; returns how many there are. Order isn't kept (sort after).</summary>
     internal static int PartitionByLayer(Span<RenderItem3D> items, uint layers)

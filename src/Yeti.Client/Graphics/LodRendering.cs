@@ -189,7 +189,15 @@ internal sealed class LodView
     public int Camera;
     /// <summary>The camera's <see cref="Camera3D.LayerCullDistances"/> (M18), for kinds that cull per instance.</summary>
     public float[]? LayerCullDistances;
+    /// <summary>The app's quality caps (M21), set by the kind when it attaches.</summary>
+    public RenderQuality? Quality;
     public readonly LodStates States = new();
+    /// <summary>The quality tier's LOD bias multiplier (M21), set by the kind each view.</summary>
+    public float QualityBias = 1f;
+    /// <summary>The quality tier's cull distance scale (M21).</summary>
+    public float CullScale = 1f;
+    /// <summary>The quality tier's scatter density (M21).</summary>
+    public float Density = 1f;
 
     public void Begin(in CameraView view)
     {
@@ -200,6 +208,9 @@ internal sealed class LodView
         Camera = view.Entity.Id;
         LayerCullDistances = view.LayerCullDistances;
         States.Use(Camera);
+        QualityBias = Quality?.LodScale ?? 1f;
+        CullScale = Quality?.CullScale ?? 1f;
+        Density = Quality?.ScatterDensity ?? 1f;
     }
 
     /// <summary>
@@ -210,7 +221,7 @@ internal sealed class LodView
     {
         if (!settings.Enabled) return new LodChoice { Slot = 0, Next = -1 };
         var distance = Vector3.Distance(center, Position);
-        var s = LodMath.Measure(group.Metric, radius, distance, ProjScale, Orthographic, settings.Bias > 0 ? settings.Bias : 1f);
+        var s = LodMath.Measure(group.Metric, radius, distance, ProjScale, Orthographic, (settings.Bias > 0 ? settings.Bias : 1f) * QualityBias);
         var previous = slot >= 0 ? States.Get(slot) : -1;
         var choice = LodChoice.Choose(s, thresholds, previous, group.Hysteresis, group.FadeBand, settings.ForceLevel);
         if (store && slot >= 0 && group.FadeBand <= 0) States.Set(slot, choice.Slot, Camera);
@@ -226,7 +237,7 @@ internal sealed class LodView
     {
         if (!settings.Enabled) return new LodChoice { Slot = 0, Next = -1 };
         var distance = Vector3.Distance(center, Position);
-        var s = LodMath.Measure(group.Metric, radius, distance, ProjScale, Orthographic, settings.Bias > 0 ? settings.Bias : 1f);
+        var s = LodMath.Measure(group.Metric, radius, distance, ProjScale, Orthographic, (settings.Bias > 0 ? settings.Bias : 1f) * QualityBias);
         var choice = LodChoice.Choose(s, thresholds, state - 1, group.Hysteresis, group.FadeBand, settings.ForceLevel);
         if (store && group.FadeBand <= 0) state = (byte)Math.Clamp(choice.Slot + 1, 0, 255);
         return choice;
@@ -286,6 +297,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         _models = app.Resources.Get<Models>();
         _textures = app.Resources.Get<Textures>();
         _lods = app.Resources.Get<Lods>();
+        _view.Quality = app.Resources.TryGet<RenderQuality>(out var quality) ? quality : null; // M21
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _shader = shader;
         _time = app.Time;

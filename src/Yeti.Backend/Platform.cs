@@ -70,6 +70,29 @@ internal interface IPlatform : IDisposable
 
     /// <summary>Processes window and input events. Called at the start of each frame (raylib polls inside <see cref="IWindowSurface.Present"/>).</summary>
     void PumpEvents();
+
+    /// <summary>
+    /// The name of <paramref name="key"/> (a physical position) in the current keyboard layout, such as "Z" for
+    /// <see cref="Key.W"/> on AZERTY, or null when the platform doesn't know the layout (raylib) or the window isn't open
+    /// yet. Feeds <c>InputNames.KeyNames</c> (M21 SR4). Main thread.
+    /// </summary>
+    string? KeyName(Key key) => null;
+}
+
+/// <summary>Guesses a gamepad's button layout from its name, for platforms that report only a name (raylib/GLFW).</summary>
+internal static class GamepadLayoutNames
+{
+    /// <summary>Xbox, PlayStation or Nintendo when the name says so; <see cref="GamepadLayout.Generic"/> otherwise.</summary>
+    public static GamepadLayout FromName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return GamepadLayout.Generic;
+        static bool Has(string n, string part) => n.Contains(part, StringComparison.OrdinalIgnoreCase);
+        if (Has(name, "xbox") || Has(name, "xinput") || Has(name, "x-box")) return GamepadLayout.Xbox;
+        if (Has(name, "playstation") || Has(name, "dualshock") || Has(name, "dualsense") || Has(name, "ps3") || Has(name, "ps4")
+            || Has(name, "ps5") || Has(name, "sony")) return GamepadLayout.PlayStation;
+        if (Has(name, "nintendo") || Has(name, "switch") || Has(name, "joy-con") || Has(name, "joycon")) return GamepadLayout.Nintendo;
+        return GamepadLayout.Generic;
+    }
 }
 
 /// <summary>

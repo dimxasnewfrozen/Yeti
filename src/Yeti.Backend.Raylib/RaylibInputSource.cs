@@ -15,6 +15,8 @@ namespace Yeti.Backend.Raylib;
 internal sealed class RaylibInputSource : IPlatformInput
 {
     private readonly int[] _touchIds = new int[16];
+    private readonly bool[] _padSeen = new bool[InputDevices.MaxGamepads];
+    private readonly GamepadLayout[] _padLayouts = new GamepadLayout[InputDevices.MaxGamepads];
     private bool _focused = true;
 
     private static readonly Key[] Keys = RaylibInputMapping.PollableKeys();
@@ -39,7 +41,18 @@ internal sealed class RaylibInputSource : IPlatformInput
         {
             var connected = Rl.IsGamepadAvailable(pad);
             devices.SetGamepadConnected(pad, connected);
-            if (!connected) continue;
+            if (!connected)
+            {
+                _padSeen[pad] = false;
+                continue;
+            }
+            if (!_padSeen[pad])
+            {
+                // M21 SR4: raylib reports only a name, so the layout is a guess from it (once per connect).
+                _padSeen[pad] = true;
+                _padLayouts[pad] = GamepadLayoutNames.FromName(Rl.GetGamepadName_(pad));
+            }
+            devices.SetGamepadLayout(pad, _padLayouts[pad]);
 
             for (var b = RaylibInputMapping.FirstGamepadButton; b <= RaylibInputMapping.LastGamepadButton; b++)
                 devices.SetGamepadButton(pad, (Yeti.Input.GamepadButton)b, Rl.IsGamepadButtonDown(pad, (RlGamepadButton)b));

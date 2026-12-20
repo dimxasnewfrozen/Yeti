@@ -151,7 +151,7 @@ internal static class ScatterCulling
     /// </summary>
     public static int Cull(ReadOnlySpan<ScatterInstance> instances, ReadOnlySpan<Matrix4x4> matrices, in Matrix4x4 field, bool identity,
         float fieldScale, ReadOnlySpan<ScatterBounds> prototypes, in Frustum frustum, Vector3 eye, bool shadows, Span<int> visible,
-        float[]? layerDistances = null, uint layerBit = 0)
+        float[]? layerDistances = null, uint layerBit = 0, float distanceScale = 1f, float density = 1f)
     {
         var n = 0;
         for (var i = 0; i < instances.Length && n < visible.Length; i++)
@@ -163,10 +163,11 @@ internal static class ScatterCulling
             if (!proto.Valid || (shadows && !proto.CastShadows)) continue;
             var world = identity ? matrices[i] : matrices[i] * field;
             var center = Vector3.Transform(proto.Center, world);
-            if (Vector3.DistanceSquared(center, eye) > proto.DrawDistanceSquared) continue;
+            if (Vector3.DistanceSquared(center, eye) > proto.DrawDistanceSquared * distanceScale * distanceScale) continue;
+            if (!RenderQuality.KeepInstance(i, density)) continue; // M21: the quality tier thins scatter evenly
             var radius = proto.Radius * (instance.Scale > 0 ? instance.Scale : 1f) * fieldScale;
             if (!frustum.Intersects(center, radius)) continue;
-            if (!DistanceCulling.Visible(layerDistances, layerBit, eye, center, radius)) continue;
+            if (!DistanceCulling.Visible(layerDistances, layerBit, eye, center, radius, distanceScale)) continue;
             visible[n++] = i;
         }
         return n;
@@ -275,6 +276,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
         _models = app.Resources.Get<Models>();
         _textures = app.Resources.Get<Textures>();
         _lods = app.Resources.Get<Lods>();
+        _view.Quality = app.Resources.TryGet<RenderQuality>(out var quality) ? quality : null; // M21
         _impostors = app.Resources.Get<Impostors>().Renderer!;
         _pipeline = app.Resources.Get<RenderPipeline>();
         app.Resources.TryGet(out _occluders);
@@ -386,7 +388,7 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
             if (_visible.Length < instances.Length) _visible = new int[Math.Max(instances.Length, _visible.Length * 2)];
             var matrices = chunk.Matrices;
             var count = ScatterCulling.Cull(instances, matrices, field.World, field.Identity, field.Scale,
-                field.Bounds.AsSpan(0, field.Prototypes.Length), frustum, _view.Position, depth, _visible, _view.LayerCullDistances, item.LayerBit);
+                field.Bounds.AsSpan(0, field.Prototypes.Length), frustum, _view.Position, depth, _visible, _view.LayerCullDistances, item.LayerBit, _view.CullScale, _view.Density);
             // Per instance, per camera: the last LOD level (hysteresis) and the occluder fade.
             var states = _view.States.Instances(field.Entity, chunk, instances.Length, frame);
             for (var v = 0; v < count; v++)

@@ -180,6 +180,10 @@ foreach (var e in grids.Events)
 
 Hovering a slot with a `Tooltip`, or a widget with a `UiTooltip`, shows the text after `UiTheme.TooltipDelay` (0.4 s). While navigating with keys or a gamepad, the focused widget's (or selected slot's) tooltip shows beside it. Tooltip text may use markup; its colors, size and wrap width are on `UiTheme`.
 
+## Settings screens
+
+A settings screen is ordinary UI. `SettingsMenuPlugin` binds one you lay out: it finds elements by `Name` (`graphics.mode`, `audio.Music`, `bindings.list`, `apply`, ...) and connects them to the graphics, audio and input settings, so the look stays yours. `SettingsMenuLayout.Create` gives a plain starting layout. See [Settings and rebinding](settings-and-rebinding.md#the-settings-menu).
+
 ## Limits
 
 - Text is drawn left to right, one glyph per codepoint: right-to-left scripts and shaping are out of scope (see [Localization](localization.md)).

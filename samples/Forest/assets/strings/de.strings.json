@@ -39,10 +39,26 @@
       "save": "Speichern",
       "load": "Laden",
       "language": "English",
+      "settings": "Einstellungen",
       "quit": "Beenden",
       "saved": "Gespeichert.",
       "loaded": "Geladen.",
       "nosave": "Noch kein Spielstand."
+    },
+    "settings": {
+      "title": "Einstellungen",
+      "label": {
+        "resolution": "Auflösung", "display": "Anzeige", "quality": "Qualität", "msaa": "Kantenglättung", "vsync": "VSync",
+        "volume": { "master": "Gesamtlautstärke", "music": "Musik", "sfx": "Effekte" }
+      },
+      "mode": { "windowed": "Fenster", "borderless": "Randlos", "exclusive": "Vollbild" },
+      "quality": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch", "ultra": "Ultra" },
+      "msaa": { "off": "Aus" },
+      "part": { "left": "links", "right": "rechts", "up": "hoch", "down": "runter", "negative": "-", "positive": "+" },
+      "apply": "Übernehmen", "revert": "Zurücksetzen", "defaults": "Standard", "back": "Zurück",
+      "listening": "Taste drücken...", "unbound": "-",
+      "restart": "Einige Änderungen gelten nach einem Neustart.",
+      "fallback": "Der Renderer {0} ist nicht gestartet; der Standard wird verwendet."
     },
     "toast": { "picked": "Das <color=gold>goldene Zahnrad</color> aufgehoben", "defeated": "Gegner besiegt" }
   }

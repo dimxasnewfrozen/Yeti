@@ -1,7 +1,8 @@
 namespace Yeti.Input;
 
 /// <summary>
-/// Adds device-agnostic input: the <see cref="InputDevices"/> and <see cref="InputActions"/> resources
+/// Adds device-agnostic input: the <see cref="InputDevices"/>, <see cref="InputActions"/>, <see cref="InputRebinder"/>
+/// and <see cref="InputNames"/> resources
 /// and the systems that drive them. <see cref="App"/> adds it automatically (unless <see cref="AppConfig.DefaultPlugins"/> leaves it out), so every app has input;
 /// on a headless server nothing writes the devices and every action stays neutral.
 /// </summary>
@@ -12,6 +13,8 @@ namespace Yeti.Input;
 /// later writes device state after it, still in <see cref="Phase.First"/>.</item>
 /// <item><see cref="Phase.PreUpdate"/>: UI capture is applied, then every <see cref="InputAction"/> is
 /// evaluated from the devices.</item>
+/// <item><see cref="Phase.First"/> (engine order + 100): the <see cref="InputRebinder"/> listens and, while it does,
+/// captures every device; it gives the capture back in <see cref="Phase.PreUpdate"/> after the evaluation.</item>
 /// <item><see cref="Phase.FixedUpdate"/>: at the start of each step, latched press/release edges
 /// become <see cref="InputAction.WasPressedFixed"/>/<see cref="InputAction.WasReleasedFixed"/>.</item>
 /// <item><see cref="Phase.Update"/>: on a frame that counted as paused (at its start or mid-frame) and ran
@@ -26,8 +29,13 @@ public sealed class InputPlugin : IPlugin
     {
         var devices = app.Resources.GetOrInsert(() => new InputDevices());
         var actions = app.Resources.GetOrInsert(() => new InputActions());
+        var rebinder = app.Resources.GetOrInsert(() => new InputRebinder(devices, actions));
+        app.Resources.GetOrInsert(() => new InputNames(devices, app.Resources));
         app.AddSystem(Phase.First, new BeginFrameSystem(devices), SystemOrder.Engine);
+        // M21 SR2: after the backend's poll (Engine order) and before the UI's capture (Late).
+        app.AddSystem(Phase.First, new RebindListenSystem(rebinder), SystemOrder.Engine + 100);
         app.AddSystem(Phase.PreUpdate, new EvaluateActionsSystem(actions, devices), SystemOrder.Engine);
+        app.AddSystem(Phase.PreUpdate, new RebindReleaseSystem(rebinder), SystemOrder.Engine + 1);
         app.AddSystem(Phase.FixedUpdate, new LatchFixedSystem(actions), SystemOrder.Engine);
         app.AddSystem(Phase.Update, new DropPausedEdgesSystem(actions, app.Time), SystemOrder.Engine);
     }
@@ -35,6 +43,16 @@ public sealed class InputPlugin : IPlugin
     private sealed class BeginFrameSystem(InputDevices devices) : GameSystem
     {
         protected override void OnUpdate() => devices.BeginFrame();
+    }
+
+    private sealed class RebindListenSystem(InputRebinder rebinder) : GameSystem
+    {
+        protected override void OnUpdate() => rebinder.Listen();
+    }
+
+    private sealed class RebindReleaseSystem(InputRebinder rebinder) : GameSystem
+    {
+        protected override void OnUpdate() => rebinder.Release();
     }
 
     private sealed class EvaluateActionsSystem(InputActions actions, InputDevices devices) : GameSystem
