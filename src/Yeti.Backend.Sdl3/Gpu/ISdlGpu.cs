@@ -74,6 +74,9 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_SubmitGPUCommandBuffer</c>.</summary>
     void Submit(nint commandBuffer);
 
+    /// <summary><c>SDL_CancelGPUCommandBuffer</c>: drops a command buffer unsubmitted (not after a swapchain acquire).</summary>
+    void Cancel(nint commandBuffer);
+
     /// <summary><c>SDL_SubmitGPUCommandBufferAndAcquireFence</c>.</summary>
     nint SubmitAndAcquireFence(nint commandBuffer);
 
@@ -295,6 +298,9 @@ internal sealed unsafe class SdlGpu : ISdlGpu
 
     /// <inheritdoc />
     public void Submit(nint commandBuffer) => SDL.SubmitGPUCommandBuffer(commandBuffer);
+
+    /// <inheritdoc />
+    public void Cancel(nint commandBuffer) => SDL.CancelGPUCommandBuffer(commandBuffer);
 
     /// <inheritdoc />
     public nint SubmitAndAcquireFence(nint commandBuffer) => SDL.SubmitGPUCommandBufferAndAcquireFence(commandBuffer);

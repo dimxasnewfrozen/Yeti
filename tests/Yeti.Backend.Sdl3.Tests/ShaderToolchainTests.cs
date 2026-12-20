@@ -33,24 +33,52 @@ public class ShaderToolchainTests
     // ------------------------------------------------------------------ every program
 
     [Fact]
-    public void Every_engine_program_and_variant_compiles_and_the_max_limit_lit_fits()
+    public void Every_engine_program_compiles_and_each_stage_reads_at_most_4_kb_of_uniforms()
     {
         Assert.Equal(18, Engine.Value.Count);
         foreach (var (name, p) in Engine.Value)
         {
             Assert.True(p.Vertex.Spirv.Length > 20 && p.Fragment.Spirv.Length > 20, name);
             Assert.Equal(0x07230203u, Words(p.Vertex)[0]); // the SPIR-V magic
-            Assert.True(p.Reflection.BlockSize <= Sdl3ShaderCompiler.MaxUniformBlockBytes, name);
+            Assert.True(p.Vertex.UniformBytes <= Sdl3ShaderCompiler.MaxStageUniformBytes, name);
+            Assert.True(p.Fragment.UniformBytes <= Sdl3ShaderCompiler.MaxStageUniformBytes, name);
         }
+    }
 
+    /// <summary>
+    /// SDL 3.4 binds 4 KB of uniforms per stage (MAX_UBO_SECTION_SIZE). Lighting caps its light arrays at 160 vec4 slots
+    /// (2 per directional, 3 per point, 5 per spot, 5 per shadowed spot, 1 per shadowed point light), so lit at any
+    /// configuration it accepts fits; these saturate the budget each way. Every limit at its maximum at once (which
+    /// Lighting refuses) doesn't, and fails with the light settings named.
+    /// </summary>
+    [Theory]
+    [InlineData(1, 51, 1, 0, 0)]   // 160 slots: point lights
+    [InlineData(16, 1, 24, 1, 0)]  // 160: directional and spot lights
+    [InlineData(1, 21, 1, 16, 8)]  // 158: every shadowed light
+    [InlineData(4, 8, 4, 2, 1)]    // the defaults
+    public void Lit_at_any_lighting_budget_fits_in_4_kb_per_stage(int directional, int point, int spot, int shadowedSpot, int shadowedPoint)
+    {
+        var defines = $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {directional}\n#define MAX_POINT {point}\n#define MAX_SPOT {spot}\n"
+            + $"#define MAX_SHADOW_SPOT {Math.Max(1, shadowedSpot)}\n#define MAX_SHADOW_POINT {Math.Max(1, shadowedPoint)}\n#define MAX_CASCADES 4\n";
         foreach (var variant in new[] { ("", "lit"), (EnginePrograms.SkinningDefine, "lit skinned") })
         {
             var result = Sdl3ShaderCompiler.CompileUncached(Sdl3ShaderSeed.Prepare(
-                new Sdl3SeedProgram(variant.Item2, EnginePrograms.Read("lit.vert"), EnginePrograms.Read("lit.frag"), MaxLightDefines, variant.Item1),
+                new Sdl3SeedProgram(variant.Item2, EnginePrograms.Read("lit.vert"), EnginePrograms.Read("lit.frag"), defines, variant.Item1),
                 EnginePrograms.Include));
             Assert.True(result.Ok, result.Log);
-            Assert.InRange(result.Program!.Reflection.BlockSize, 8_000, Sdl3ShaderCompiler.MaxUniformBlockBytes); // 11,360 in the design spike
+            Assert.InRange(result.Program!.Fragment.UniformBytes, 1, Sdl3ShaderCompiler.MaxStageUniformBytes);
+            Assert.InRange(result.Program.Vertex.UniformBytes, 1, Sdl3ShaderCompiler.MaxStageUniformBytes);
         }
+    }
+
+    [Fact]
+    public void Lit_with_every_limit_at_its_maximum_fails_naming_the_light_settings()
+    {
+        var result = Sdl3ShaderCompiler.CompileUncached(Sdl3ShaderSeed.Prepare(
+            new Sdl3SeedProgram("lit", EnginePrograms.Read("lit.vert"), EnginePrograms.Read("lit.frag"), MaxLightDefines), EnginePrograms.Include));
+        Assert.False(result.Ok);
+        Assert.Contains("fragment stage reads", result.Log, StringComparison.Ordinal);
+        Assert.Contains("MaxPointLights", result.Log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -206,16 +234,16 @@ public class ShaderToolchainTests
     // ------------------------------------------------------------------ limits and errors
 
     [Fact]
-    public void A_block_over_16_kb_fails_with_a_message_naming_the_limit_and_the_light_settings()
+    public void A_stage_reading_over_4_kb_fails_with_a_message_naming_the_limit_and_the_light_settings()
     {
-        var ok = Compile(PostVertex, "#version 330\nuniform vec4 big[1000];\nuniform int i;\nout vec4 o;\nvoid main() { o = big[i]; }\n");
-        Assert.True(ok.Ok, ok.Log); // 16,004 bytes
-        var result = Compile(PostVertex, "#version 330\nuniform vec4 big[1100];\nuniform int i;\nout vec4 o;\nvoid main() { o = big[i]; }\n");
+        var ok = Compile(PostVertex, "#version 330\nuniform vec4 big[255];\nuniform int i;\nout vec4 o;\nvoid main() { o = big[i]; }\n");
+        Assert.True(ok.Ok, ok.Log); // 4,084 bytes read
+        var result = Compile(PostVertex, "#version 330\nuniform vec4 big[300];\nuniform int i;\nout vec4 o;\nvoid main() { o = big[i]; }\n");
 
         Assert.False(result.Ok);
         Assert.Equal(Sdl3ShaderOrigin.Failed, result.Origin);
-        Assert.Contains("16,384 bytes", result.Log, StringComparison.Ordinal);
-        Assert.Contains("17,604 bytes", result.Log, StringComparison.Ordinal);
+        Assert.Contains("4,096 bytes", result.Log, StringComparison.Ordinal);
+        Assert.Contains("4,804 bytes", result.Log, StringComparison.Ordinal);
         Assert.Contains("MaxPointLights", result.Log, StringComparison.Ordinal);
     }
 
@@ -251,7 +279,41 @@ public class ShaderToolchainTests
         Assert.Equal("vertexPosition", Sdl3ShaderRewrites.InputName("vertexPosition"));
     }
 
+    [Fact]
+    public void Sampler_arrays_in_comments_are_neither_split_nor_rejected()
+    {
+        var arrays = new List<(string, int)>();
+        const string source = "uniform sampler2D faces[2]; // was: uniform sampler2D old[3];\n"
+            + "/* faces[i] in a comment */\nvoid main() { vec4 a = texture(faces[1], vec2(0.0)); } // faces[k]\n";
+        var text = Sdl3ShaderRewrites.SplitSamplerArrays(source, arrays, out var error);
+        Assert.True(text != null, error);
+        Assert.Contains("uniform sampler2D faces_0, faces_1;", text, StringComparison.Ordinal);
+        Assert.Contains("texture(faces_1,", text, StringComparison.Ordinal);
+        Assert.Contains("// was: uniform sampler2D old[3];", text, StringComparison.Ordinal); // untouched
+        Assert.Contains("/* faces[i] in a comment */", text, StringComparison.Ordinal);
+        Assert.Contains("// faces[k]", text, StringComparison.Ordinal);
+        Assert.Equal([("faces", 2)], arrays);
+        Assert.Equal("ab  \n    c", Sdl3ShaderRewrites.BlankComments("ab//\n/**/c"));
+    }
+
     // ------------------------------------------------------------------ cache and seed
+
+    [Fact]
+    public void A_program_with_values_the_compiler_never_writes_does_not_read_back()
+    {
+        var p = Engine.Value["lit"];
+        Assert.Equal(p.Serialize(), Sdl3CompiledProgram.Deserialize(p.Serialize()).Serialize());
+        Sdl3CompiledProgram[] bad =
+        [
+            p with { Fragment = p.Fragment with { SamplerUnits = [3, 16] } },          // unit out of 0..15
+            p with { Fragment = p.Fragment with { SamplerUnits = [5, 2] } },           // not ascending
+            p with { Vertex = p.Vertex with { UniformBytes = p.Vertex.UniformBytes + 8 } }, // not in 16s
+            p with { Fragment = p.Fragment with { UniformBytes = Sdl3ShaderCompiler.MaxStageUniformBytes + 16 } },
+            p with { Vertex = p.Vertex with { Spirv = new byte[p.Vertex.Spirv.Length] } }, // no SPIR-V magic
+        ];
+        foreach (var program in bad)
+            Assert.Throws<InvalidDataException>(() => Sdl3CompiledProgram.Deserialize(program.Serialize()));
+    }
 
     [Fact]
     public void The_disk_cache_round_trips_and_treats_damage_as_a_miss()
@@ -282,6 +344,13 @@ public class ShaderToolchainTests
             Assert.Equal(Sdl3ShaderOrigin.Compiled, compiler.Compile(desc).Origin);
             Assert.Equal(Sdl3ShaderOrigin.Disk, compiler.Compile(desc).Origin);
             Assert.Throws<InvalidDataException>(() => Sdl3CompiledProgram.Deserialize(new byte[] { 1, 2, 3 }));
+
+            // Damage that keeps the length (a flipped bit in the SPIR-V) fails the entry's hash: a miss, recompiled.
+            var bytes = File.ReadAllBytes(file);
+            bytes[bytes.Length / 2] ^= 0x10;
+            File.WriteAllBytes(file, bytes);
+            Assert.Equal(Sdl3ShaderOrigin.Compiled, compiler.Compile(desc).Origin);
+            Assert.Equal(Sdl3ShaderOrigin.Disk, compiler.Compile(desc).Origin);
         }
         finally
         {

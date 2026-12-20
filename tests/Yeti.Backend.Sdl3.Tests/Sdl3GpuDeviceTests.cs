@@ -69,6 +69,87 @@ public class Sdl3GpuDeviceTests
         api.Log.Select(l => l.Split(' ')[0]).Where(k => kinds.Contains(k)).ToList();
 
     [Fact]
+    public void A_copy_that_would_resolve_multisampling_is_refused_with_the_way_to_do_it()
+    {
+        var (device, _) = Make();
+        using (device)
+        {
+            var msaa = device.CreateTexture(new TextureDesc(64, 64, TextureFormat.Rgba8, TextureUsage.RenderTarget, SampleCount: 4));
+            var single = Target(device);
+            var cmd = device.BeginFrame(64, 64)!;
+            var e = Assert.Throws<ArgumentException>(() => cmd.CopyTexture(new TextureCopy(msaa, single, new RectI(0, 0, 64, 64))));
+            Assert.Contains("StoreOp.Resolve", e.Message, StringComparison.Ordinal);
+            device.EndFrame(cmd);
+        }
+    }
+
+    [Fact]
+    public void A_frame_that_fails_mid_replay_cancels_its_command_buffer_and_a_failed_load_batch_says_so()
+    {
+        var (device, api) = Make();
+        using (device)
+        {
+            var warnings = new List<string>();
+            device.Warning = warnings.Add;
+            var buffer = device.CreateBuffer(new BufferDesc(64, BufferUsage.Vertex));
+            var cmd = device.BeginFrame(64, 64)!;
+            cmd.UpdateBuffer(buffer, 0, new byte[16]); // needs the frame's staging buffer
+            api.FailTransfers = true;
+            Assert.Throws<InvalidOperationException>(() => device.EndFrame(cmd));
+            var acquired = api.Log.Last(l => l.StartsWith("CreateCommandBuffer", StringComparison.Ordinal)).Split(' ')[1];
+            Assert.Contains($"Cancel {acquired}", api.Log);
+            Assert.DoesNotContain($"Submit {acquired}", api.Log);
+
+            // The device still works: the next frame begins and ends.
+            api.FailTransfers = false;
+            device.EndFrame(device.BeginFrame(64, 64)!);
+
+            // A load-time batch that can't get its staging buffer is reported, not dropped silently.
+            device.UploadBuffer(buffer, 0, new byte[16]);
+            api.FailTransfers = true;
+            Assert.Throws<InvalidOperationException>(() => device.BeginFrame(64, 64));
+            Assert.Contains(warnings, w => w.Contains("load-time upload(s)", StringComparison.Ordinal) && w.Contains("dropped", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void A_cache_entry_SDL_rejects_is_deleted_and_compiled_again_once()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "yeti-sdl3-reject-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new DeviceOptions(ShaderCacheDirectory: dir);
+            using (var first = new Sdl3GpuDevice(new FakeSdlGpu(), null, options)) Shader(first); // compiled, written to the cache
+            var file = Assert.Single(Directory.GetFiles(dir));
+            var written = File.GetLastWriteTimeUtc(file);
+
+            var api = new FakeSdlGpu { RejectShaders = 1 }; // SDL refuses the cache's SPIR-V once
+            using var device = new Sdl3GpuDevice(api, null, options);
+            var warnings = new List<string>();
+            device.Warning = warnings.Add;
+            Shader(device);
+            Assert.Contains(warnings, w => w.Contains("rejected the shader cache's copy", StringComparison.Ordinal));
+            Assert.Single(api.Log, l => l.StartsWith("RejectShader", StringComparison.Ordinal));
+            Assert.True(File.Exists(file)); // rewritten by the recompile
+            Assert.True(File.GetLastWriteTimeUtc(file) >= written);
+
+            // Compiled programs SDL rejects aren't retried: the error is reported.
+            var refusing = new FakeSdlGpu { RejectShaders = 10 };
+            using var none = new Sdl3GpuDevice(refusing, null, new DeviceOptions(ShaderCacheDirectory: ""));
+            var c = none.Conventions;
+            var result = none.CreateShader(new ShaderDesc(ShaderPreprocessor.Prepare(Vertex, ShaderStage.Vertex, "", _ => null, c),
+                ShaderPreprocessor.Prepare(Fragment, ShaderStage.Fragment, "", _ => null, c), "test"));
+            Assert.False(result.Ok);
+            Assert.Contains("SDL3 rejected the compiled SPIR-V", result.Log, StringComparison.Ordinal);
+            Assert.Equal(1, refusing.Log.Count(l => l.StartsWith("RejectShader", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Uploads_are_hoisted_into_one_leading_copy_pass_while_copies_and_readbacks_stay_in_place()
     {
         var (device, api) = Make();

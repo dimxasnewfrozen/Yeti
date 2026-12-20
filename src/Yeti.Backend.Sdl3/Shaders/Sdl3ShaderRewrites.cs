@@ -103,11 +103,14 @@ internal static partial class Sdl3ShaderRewrites
     {
         error = "";
         if (!source.Contains("sampler", StringComparison.Ordinal)) return source;
-        var matches = SamplerArrayRegex().Matches(source);
+        // Matched on a copy with comments blanked (same length, so positions carry over): a commented-out declaration or
+        // index isn't rewritten or rejected.
+        var code = BlankComments(source);
+        var matches = SamplerArrayRegex().Matches(code);
         if (matches.Count == 0) return source;
 
         var defines = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (Match d in DefineRegex().Matches(source))
+        foreach (Match d in DefineRegex().Matches(code))
             defines[d.Groups[1].Value] = int.Parse(d.Groups[2].Value, CultureInfo.InvariantCulture);
 
         var text = new StringBuilder(source.Length + 64);
@@ -131,7 +134,8 @@ internal static partial class Sdl3ShaderRewrites
             text.Append(m.Groups["indent"].Value).Append("uniform ").Append(m.Groups["type"].Value).Append(' ');
             for (var i = 0; i < count; i++)
                 text.Append(i == 0 ? "" : ", ").Append(name).Append('_').Append(i.ToString(CultureInfo.InvariantCulture));
-            text.Append(';').Append(m.Groups["rest"].Value);
+            var rest = m.Groups["rest"];
+            text.Append(';').Append(source, rest.Index, rest.Length); // from the source: a trailing comment stays as written
             pos = m.Index + m.Length;
             split.Add((name, count));
         }
@@ -142,8 +146,10 @@ internal static partial class Sdl3ShaderRewrites
         {
             var index = new Regex(@"\b" + Regex.Escape(name) + @"\s*\[\s*(?<k>[^\]]*?)\s*\]", RegexOptions.CultureInvariant);
             string? bad = null;
+            var resultCode = BlankComments(result);
             result = index.Replace(result, im =>
             {
+                if (resultCode[im.Index] == ' ' && !char.IsWhiteSpace(result[im.Index])) return im.Value; // inside a comment
                 var k = im.Groups["k"].Value;
                 if (int.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var i) && i < count)
                     return name + "_" + i.ToString(CultureInfo.InvariantCulture);
@@ -159,6 +165,32 @@ internal static partial class Sdl3ShaderRewrites
             arrays.Add((name, count));
         }
         return result;
+    }
+
+    /// <summary>
+    /// <paramref name="source"/> with every <c>//</c> and <c>/* */</c> comment's characters replaced by spaces (newlines
+    /// kept), so offsets in it are offsets in the source.
+    /// </summary>
+    internal static string BlankComments(string source)
+    {
+        var chars = source.ToCharArray();
+        for (var i = 0; i < chars.Length - 1; i++)
+        {
+            if (chars[i] != '/') continue;
+            if (chars[i + 1] == '/')
+            {
+                for (; i < chars.Length && chars[i] != '\n'; i++) chars[i] = ' ';
+            }
+            else if (chars[i + 1] == '*')
+            {
+                var end = source.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                end = end < 0 ? chars.Length : end + 2;
+                for (; i < end; i++)
+                    if (chars[i] != '\n') chars[i] = ' ';
+                i--;
+            }
+        }
+        return new string(chars);
     }
 
     /// <summary>
