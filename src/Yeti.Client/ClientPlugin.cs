@@ -181,6 +181,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
         renderer3D.Clusters = new ClusteredLights { Warning = lightingWarning };
         renderer3D.ClusterWarning = lightingWarning;
+        // M22 S8: volumetric fog on devices with compute and 3D storage textures (SDL3); the distance fog elsewhere.
+        var clock = app.Time;
+        renderer3D.Fog = new FroxelFog { Warning = lightingWarning, Clock = () => clock.Elapsed };
+        renderer3D.FogWarning = lightingWarning;
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         if (gpuParticles3D != null) gpuParticles3D.Lights = renderer3D;
         renderer3D.ParticlesWantDepth = () => (gpuParticles?.WantsDepth ?? false) || foliage.WantsDepth; // M22 S7: foliage Hi-Z too

@@ -152,6 +152,18 @@ public sealed record QualityTier(string Name)
     /// </summary>
     public bool ClusteredLighting { get; init; } = true;
 
+    /// <summary>
+    /// Whether <see cref="VolumetricFogMode.Auto"/> may draw volumetric fog where the device can (M22 S8, D-076 D6: High and
+    /// Ultra among the default tiers). Default true.
+    /// </summary>
+    public bool VolumetricFog { get; init; } = true;
+
+    /// <summary>
+    /// Whether volumetric fog set to <see cref="VolumetricFogResolution.Auto"/> builds its full grid (M22 S8, D-076 D6:
+    /// Ultra); else half the tiles across and up. Default false.
+    /// </summary>
+    public bool VolumetricFogFullResolution { get; init; }
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>: below 1 drops detail sooner. Default 1.</summary>
     public float LodBias { get; init; } = 1;
 
@@ -211,6 +223,8 @@ public sealed record QualityTier(string Name)
 /// Clustered lighting (M22 S5): from High up (<see cref="ClusteredLightingMode.Auto"/>; Low and Medium keep the uniform light arrays).
 /// Temporal effects (M22 S4): TAA from Medium up, screen-space reflections from High up, at half resolution, and at full
 /// resolution on Ultra (each still runs only where a camera enables it).
+/// Volumetric fog (M22 S8): from High up, at half resolution on High and full on Ultra (it still runs only where
+/// <see cref="Lighting.VolumetricFog"/> enables it).
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -230,7 +244,7 @@ public sealed class QualityTiers
         new("Low")
         {
             ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Gtao = false, Bloom = false, LodBias = 0.6f,
-            ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Taa = false, Ssr = false,
+            ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Taa = false, Ssr = false, VolumetricFog = false,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
@@ -239,7 +253,7 @@ public sealed class QualityTiers
         {
             ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
-            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Ssr = false,
+            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false, Ssr = false, VolumetricFog = false,
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
         },
         new("High") { ShadowResolution = 2048, DepthOfField = false },
@@ -247,6 +261,7 @@ public sealed class QualityTiers
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
             GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f, SsrFullResolution = true,
+            VolumetricFogFullResolution = true,
         },
     ];
 
@@ -350,6 +365,12 @@ public sealed class RenderQuality
     /// <summary>Whether <see cref="ClusteredLightingMode.Auto"/> may light from light clusters (M22 S5; off at Low and Medium). Default true.</summary>
     public bool ClusteredLighting { get; set; } = true;
 
+    /// <summary>Whether <see cref="VolumetricFogMode.Auto"/> may draw volumetric fog (M22 S8; off at Low and Medium). Default true.</summary>
+    public bool VolumetricFog { get; set; } = true;
+
+    /// <summary>Whether volumetric fog in <see cref="VolumetricFogResolution.Auto"/> builds its full grid (M22 S8; the Ultra tier); else half. Default false.</summary>
+    public bool VolumetricFogFullResolution { get; set; }
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
     public float LodBias { get; set; } = 1;
 
@@ -396,6 +417,8 @@ public sealed class RenderQuality
         IblSpecular = tier.IblSpecular;
         ReflectionProbes = tier.ReflectionProbes;
         ClusteredLighting = tier.ClusteredLighting;
+        VolumetricFog = tier.VolumetricFog;
+        VolumetricFogFullResolution = tier.VolumetricFogFullResolution;
         LodBias = tier.LodBias;
         ScatterDensity = tier.ScatterDensity;
         CullDistanceScale = tier.CullDistanceScale;
@@ -413,8 +436,8 @@ public sealed class RenderQuality
         MaxShadowResolution = int.MaxValue;
         MaxShadowCascades = ShadowSettings.MaxCascades;
         ShadowDistanceScale = 1;
-        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = true;
-        SsrFullResolution = false;
+        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = Taa = Ssr = VolumetricFog = true;
+        SsrFullResolution = VolumetricFogFullResolution = false;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

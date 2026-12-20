@@ -338,6 +338,55 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         return false;
     }
 
+    // M22 S8: volumetric fog.
+    /// <summary>The volumetric fog (SDL3 with 3D storage textures); null for none (the distance fog only).</summary>
+    internal FroxelFog? Fog { get; set; }
+
+    /// <summary>Where the one "volumetric fog isn't supported here" warning goes; null drops it.</summary>
+    internal Action<string>? FogWarning { get; set; }
+
+    private bool _fogFrame, _fogUploaded, _viewFog, _fogWarned;
+    private Query<RenderMatrix, FogVolume> _fogVolumes = null!;
+    private FogVolumeSource[] _fogSources = new FogVolumeSource[8];
+
+    /// <summary>Whether the view being drawn has volumetric fog (its surfaces read the volume instead of the distance fog).</summary>
+    internal bool ViewFogged => _viewFog;
+
+    /// <summary>
+    /// The volumetric fog decision: <paramref name="mode"/> asks for it (On; Auto when <paramref name="tierAllows"/>) and
+    /// the device can (<paramref name="available"/>). On where it can't warns once through <paramref name="warning"/>
+    /// (not when a kernel failed to compile: that was logged already).
+    /// </summary>
+    internal static bool DecideFog(VolumetricFogMode mode, bool tierAllows, bool available, bool failed, ref bool warned, Action<string>? warning)
+    {
+        var wanted = mode switch
+        {
+            VolumetricFogMode.On => true,
+            VolumetricFogMode.Auto => tierAllows,
+            _ => false,
+        };
+        if (!wanted) return false;
+        if (available) return true;
+        if (mode == VolumetricFogMode.On && !warned && !failed)
+        {
+            warned = true;
+            warning?.Invoke("Lighting.VolumetricFog is On, but this device has no compute or 3D storage textures (D-076: volumetric fog is SDL3 only); "
+                + "surfaces keep the distance fog (Lighting.Fog).");
+        }
+        return false;
+    }
+
+    private bool FogWanted() =>
+        DecideFog(lighting.VolumetricFog.Mode, Quality?.VolumetricFog ?? true, Fog is { Available: true }, Fog?.Failed ?? false, ref _fogWarned, FogWarning);
+
+    /// <summary>Whether the fog builds at full resolution: <see cref="VolumetricFog.Resolution"/>, Auto by the quality tier.</summary>
+    internal static bool FogFullResolution(VolumetricFogResolution resolution, RenderQuality? quality) => resolution switch
+    {
+        VolumetricFogResolution.Full => true,
+        VolumetricFogResolution.Half => false,
+        _ => quality?.VolumetricFogFullResolution ?? false,
+    };
+
     private Query<RenderMatrix, ReflectionProbe> _probeQuery = null!;
     private long _frame;
     private bool _bakingProbe;
@@ -402,6 +451,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _points = app.World.Query<RenderMatrix, PointLight>();
         _spots = app.World.Query<RenderMatrix, SpotLight>();
         _probeQuery = app.World.Query<RenderMatrix, ReflectionProbe>();
+        _fogVolumes = app.World.Query<RenderMatrix, FogVolume>();
         _kinds = [];
         foreach (var kind in kinds) AddKind(kind);
         SyncCustomKinds();
@@ -429,6 +479,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     {
         Ibl?.Unload();
         Clusters?.Unload();
+        Fog?.Unload();
         Sky?.Unload();
         Decals?.Unload();
         _shadows.Unload();
@@ -464,6 +515,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
         _clusteredFrame = ClustersWanted();
         _clustersUploaded = false;
+        _fogFrame = FogWanted();
+        _fogUploaded = false;
         _allPointCount = 0;
         if (_maxPoint > 0 || _clusteredFrame)
             foreach (var chunk in _points.Chunks)
@@ -528,6 +581,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// </summary>
     public void RenderShadows(in CameraView view)
     {
+        RenderShadowMaps(view);
+        PrepareFog(view); // M22 S8: after the cascades, which shadow the fog; outside any pass
+    }
+
+    private void RenderShadowMaps(in CameraView view)
+    {
         _shadows.Active = false;
         _local.SpotCount = _local.PointCount = 0;
         _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
@@ -582,6 +641,71 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var heat = settings.DebugHeatmap ? 1f / clusters.Settings.HeatmapMaxLights : 0f;
         _viewClustered = clusters.Build(cmd, _clusterView, _spotShadowLights.AsSpan(0, spots), _pointShadowLights.AsSpan(0, points), heat);
         if (_viewClustered) shader.Stats.ClusteredViews++;
+    }
+
+    /// <summary>
+    /// Builds <paramref name="view"/>'s volumetric fog when this frame has it (outside any pass, after its shadow maps):
+    /// the frame's fog volumes on the first camera, then the camera's three passes. Creates the placeholders every
+    /// camera section binds otherwise.
+    /// </summary>
+    private void PrepareFog(in CameraView view)
+    {
+        _viewFog = false;
+        var fog = Fog;
+        if (fog == null) return;
+        fog.Bindings(active: false); // the placeholders, created outside any pass
+        if (!_fogFrame || _bakingProbe || !view.Is3D || fog.DeviceSource()?.FrameCommands is not { } cmd) return;
+        var settings = lighting.VolumetricFog;
+        if (!_fogUploaded)
+        {
+            _fogUploaded = true;
+            var n = 0;
+            foreach (var chunk in _fogVolumes.Chunks)
+            {
+                var ms = chunk.Span1; var vs = chunk.Span2;
+                for (var i = 0; i < ms.Length; i++)
+                {
+                    if (n == _fogSources.Length) Array.Resize(ref _fogSources, n * 2);
+                    _fogSources[n++] = new FogVolumeSource(ms[i].Value, vs[i]);
+                }
+            }
+            if (!fog.Upload(cmd, settings, _fogSources.AsSpan(0, n), view.Position)) return;
+        }
+        var temporal = default(TemporalAntiAliasing);
+        var taa = false;
+        if (view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var post) && post.Enabled && post.TemporalAntiAliasing.Enabled && (Quality?.Taa ?? true))
+        {
+            taa = true;
+            temporal = post.TemporalAntiAliasing;
+        }
+        var ambient = lighting.Ambient;
+        var ground = lighting.GroundAmbient ?? ambient;
+        var iblMode = IblActive ? (lighting.Ibl.MatchAmbient ? 2 : 1) : 0;
+        var clusters = Clusters?.Bindings(_viewClustered) ?? default;
+        var inputs = new FogLightInputs
+        {
+            DirDirection = _dirDirection.AsSpan(0, _dirCount),
+            DirColor = _dirColor.AsSpan(0, _dirCount),
+            ShadowLight = _shadowLight,
+            Shadows = _shadows.Active ? _shadows : null,
+            AmbientUp = LitShader.ToVector(ambient.Color, ambient.Intensity),
+            AmbientDown = LitShader.ToVector(ground.Color, ground.Intensity),
+            IblMode = iblMode,
+            IblDiffuse = iblMode > 0 ? Positive(lighting.Ibl.Intensity) : 0f,
+            IblRows = iblMode > 0 ? Ibl!.Rows : 1,
+            IblAtlas = iblMode > 0 ? shader.MeshDraw.Ibl : default,
+            Clustered = _viewClustered,
+            ClusterLights = clusters.Lights,
+            ClusterCells = clusters.Cells,
+            ClusterIndices = clusters.Indices,
+            Temporal = taa,
+            CutDistance = temporal.CutDistance,
+            CutAngle = temporal.CutAngle,
+            FullResolution = FogFullResolution(settings.Resolution, Quality),
+            CameraKey = view.Entity.IsAlive ? view.Entity.Id : -1,
+        };
+        _viewFog = fog.Build(cmd, view, inputs);
+        if (_viewFog) shader.Stats.FogViews++;
     }
 
     private void RenderCascades(in CameraView view)
@@ -751,6 +875,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         {
             var (lights, cells, indices) = Clusters.Bindings(_viewClustered); // M22 S5: placeholders when not clustered
             meshes.SetClusters(lights, cells, indices);
+        }
+        if (ok && Fog != null)
+        {
+            var (header, volume) = Fog.Bindings(_viewFog); // M22 S8: placeholders when the view has no fog
+            meshes.SetFog(header, volume);
         }
         return ok;
     }

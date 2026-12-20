@@ -86,11 +86,14 @@ public sealed class TemporalDeviceTests
         ImageData? motionImage = null, surfaceImage = null;
         var cmd = device.BeginFrame(Size, Size)!;
         motion.Upload(cmd, device);
+        // M22 S8: and the volumetric fog's header and volume; placeholders (made outside the pass) say "off".
+        var fogOff = new FroxelFog { DeviceSource = () => device }.Bindings(active: false);
         Assert.True(draws.BeginCamera(device, color, depth, target, ViewState.Create(view, projection, offscreen: true, device.Conventions, target, null),
             fullTarget: true, null, targetClear: Color.Black, new GBufferTargets(velocity, surface, camera, motion.Texture)));
         // The lit program reads the light cluster buffers on SDL3 (M22 S5); Renderer3D binds placeholders when a view isn't clustered.
         var off = new ClusteredLights { DeviceSource = () => device }.Bindings(active: false);
         draws.SetClusters(off.Lights, off.Cells, off.Indices);
+        draws.SetFog(fogOff.Header, fogOff.Volume);
         if (slot >= 0) draws.BeginMotion(slot);
         draws.Draw(quad, lit, Matrix4x4.Transpose(now), Color.White, [new TextureBinding(0, device.White)], twoSided: true);
         draws.EndMotion();

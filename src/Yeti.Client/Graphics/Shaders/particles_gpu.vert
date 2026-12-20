@@ -4,8 +4,10 @@
 // fogged colour of ParticleLights (evaluated at the particle's center, half-Lambert, the strongest lights per emitter).
 // M22 S5: while the view lights from its light clusters (yetiClustered), a lit particle takes every light of the
 // cluster its center is in instead of the emitter's uniform lights.
+// M22 S8: a fogged particle takes the camera's volumetric fog at its center while it has one (yeti_fog.glsl).
 #include "particles_common.glsl"
 #include "yeti_clusters.glsl"
+#include "yeti_fog.glsl"
 
 layout(std430, binding = 0) readonly buffer Particles { Particle particles[]; };
 layout(std430, binding = 5) readonly buffer Ranges { uint rangeStart[256]; uint rangeCount[256]; };
@@ -126,6 +128,14 @@ void main()
         }
         color.rgb *= light;
     }
+#ifdef YETI_FOG_VOLUME
+    if (fogged != 0 && yetiFogVolumeActive())
+    {
+        vec4 fog = yetiFogAt(center);
+        color.rgb = additive ? color.rgb * fog.a : yetiToDisplay(yetiToLinear(color.rgb) * fog.a + fog.rgb);
+    }
+    else
+#endif
     if (fogged != 0)
     {
         float visibility = clamp((fogRange.y - distance) / max(fogRange.y - fogRange.x, 1e-4), 0.0, 1.0);

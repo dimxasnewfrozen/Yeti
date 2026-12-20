@@ -59,6 +59,8 @@ public class MetalPathTests
                 var text = Text(stage);
                 foreach (Match m in TextureArg.Matches(text))
                 {
+                    // M22 S8: storage images (the fog's volume) are [[texture]] arguments too, after the samplers' slots.
+                    if (program.Reflection.Storage.Any(s => s.Texture && s.Name == m.Groups[1].Value)) continue;
                     var unit = Unit(program.Reflection, m.Groups[1].Value);
                     Assert.True(unit >= 0, $"{name}: no unit for '{m.Groups[1].Value}'");
                     // SDL binds slot i (texture i, sampler i) to unit SamplerUnits[i] (Sdl3GpuDevice.RecordSamplers).
@@ -86,7 +88,8 @@ public class MetalPathTests
         // need distinct indices, so the aliases read their slot's first variable.
         var terrain = Msl.Value.Single(p => p.Name == "terrain").Program!;
         Assert.Equal(14, terrain.Fragment.NumSamplers);
-        var indices = TextureArg.Matches(Text(terrain.Fragment)).Select(m => m.Groups[2].Value).ToList();
+        // M22 S8: without the fog's storage image, which follows the sampled textures.
+        var indices = TextureArg.Matches(Text(terrain.Fragment)).Where(m => m.Groups[1].Value != "yetiFogVolume").Select(m => m.Groups[2].Value).ToList();
         Assert.Equal(14, indices.Count);
         Assert.Equal(indices.Count, indices.Distinct().Count());
         Assert.DoesNotContain("layerNormal0 [[texture(", Text(terrain.Fragment), StringComparison.Ordinal);

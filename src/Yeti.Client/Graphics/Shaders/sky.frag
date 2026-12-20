@@ -4,8 +4,10 @@
 // faces as 2D textures. Output is linear colour; with post-processing it is HDR, so the sun disk can bloom.
 // With YETI_SKY_CAPTURE defined (M22 S2, the image-based lighting bake) it draws the whole sphere of directions into an
 // octahedral map instead (fragNdc spans the target), in linear light (yetiToLinear of what the camera would show).
-#ifdef YETI_SKY_CAPTURE
 #include "yeti_brdf.glsl"
+#ifndef YETI_SKY_CAPTURE
+// M22 S8: the camera's volumetric fog over the sky at the volume's far end (yeti_fog.glsl; empty without 3D storage).
+#include "yeti_fog.glsl"
 #endif
 in vec2 fragNdc;
 
@@ -114,6 +116,8 @@ void main()
     if (fog.a > 0.5) color = mix(color, fog.rgb, smoothstep(0.0, 0.02, -d.y));
 #ifdef YETI_SKY_CAPTURE
     color = yetiToLinear(color);
+#elif defined(YETI_FOG_VOLUME)
+    if (yetiFogVolumeActive()) color = yetiFogVolumeApply(color, yetiFogView.eye.xyz + d * (yetiFogView.forward.w / max(dot(d, yetiFogView.forward.xyz), 1e-3)));
 #endif
     finalColor = vec4(color, 1.0);
 }

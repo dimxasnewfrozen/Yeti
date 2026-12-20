@@ -383,7 +383,10 @@ public class ShaderPipelineTests
     /// yeti_lighting.glsl's cluster loop and debug overlay behind <c>#ifdef YETI_CLUSTERS</c>, which GL never defines, and
     /// the <c>yeti_clusters.glsl</c> include, empty on GL), and M22 S4 (the motion vectors' and reflections' blocks in
     /// yeti_vertex.glsl, lit.vert, lit.frag and foliage.vert, the specular hook in yeti_lighting.glsl: all inside
-    /// <c>#ifdef YETI_GBUFFER</c>, which GL never defines), which change the sources, not the preprocessing.
+    /// <c>#ifdef YETI_GBUFFER</c>, which GL never defines), and M22 S8 (volumetric fog: the <c>yeti_fog.glsl</c> include,
+    /// empty on GL, in yeti_lighting.glsl and sky.frag, yetiFog's and the sky's volume lookups behind <c>#ifdef
+    /// YETI_FOG_VOLUME</c>, which GL never defines, and sky.frag including yeti_brdf.glsl in both variants), which change
+    /// the sources, not the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -408,7 +411,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "21D7642B3A947C68C69D61BD4650A5772FC0FD65EADF344AAC9DE7B7AA31C40B";
+    private const string GlEngineShadersHash = "7DB922EDAFA55ACAD8D3159A50B81F7658E4FB9CB078F427EE7F58E39575CAB2";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

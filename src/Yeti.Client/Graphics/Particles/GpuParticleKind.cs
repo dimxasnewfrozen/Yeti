@@ -93,9 +93,10 @@ internal sealed class GpuParticleKind3D(ParticleRenderer renderer) : RenderableK
         var result = new GpuParticles.DrawLighting
         {
             Lit = (mode & ParticleLighting.Lit) != 0,
-            Fogged = (mode & ParticleLighting.Fog) != 0 && _lighting.Fog.HasValue,
+            // M22 S8: the camera's volumetric fog (read in the shader), else the distance fog.
+            Fogged = (mode & ParticleLighting.Fog) != 0 && (_lighting.Fog.HasValue || Lights is { ViewFogged: true }),
         };
-        if (result.Fogged)
+        if (result.Fogged && _lighting.Fog.HasValue)
         {
             var fog = _lighting.Fog!.Value;
             result.FogColor = LitShader.ToVector(fog.Color, 1f);

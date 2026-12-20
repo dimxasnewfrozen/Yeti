@@ -31,15 +31,18 @@ internal static class EnginePrograms
     }
 
     /// <summary>
-    /// The engine's includes as an SDL3 device resolves them (<c>GpuProgram.EngineInclude(name, storageBuffers: true)</c>:
-    /// M22 S5, <c>yeti_clusters.glsl</c> with the light clusters' storage buffers); null for other names.
+    /// The engine's includes as an SDL3 device with 3D storage textures resolves them
+    /// (<c>GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true)</c>: M22 S5, <c>yeti_clusters.glsl</c> with
+    /// the light clusters' storage buffers; M22 S8, <c>yeti_fog.glsl</c> with the volumetric fog's header and volume, and
+    /// the fog kernels' <c>fog_common.glsl</c>); null for other names.
     /// </summary>
     public static string? Include(string name) =>
-        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" or "yeti_clusters.glsl" ? Read(name) : null;
+        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" or "yeti_clusters.glsl" or "yeti_fog.glsl"
+            or "fog_common.glsl" ? Read(name) : null;
 
     /// <summary>
     /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>,
-    /// <c>ClusteredLights.KernelFile</c>, <c>PostProcessor.TemporalKernelFiles</c>), named after their files,
+    /// <c>ClusteredLights.KernelFile</c>, <c>PostProcessor.TemporalKernelFiles</c>, <c>FroxelFog.KernelFiles</c>), named after their files,
     /// as raw sources
     /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
@@ -57,6 +60,8 @@ internal static class EnginePrograms
             "clusters_build.comp",
             // PostProcessor.TemporalKernelFiles (M22 S4: the Hi-Z kernels above, shared, and the reflection trace)
             "ssr_trace.comp",
+            // FroxelFog.KernelFiles (M22 S8)
+            "fog_inject.comp", "fog_scatter.comp", "fog_integrate.comp",
         }.Select(f => (f, Read(f))),
     ];
 

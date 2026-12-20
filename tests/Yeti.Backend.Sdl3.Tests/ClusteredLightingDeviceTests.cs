@@ -39,7 +39,8 @@ public sealed class ClusteredLightingDeviceTests
                 var slots = program.Reflection.Storage.Where(s => !s.Texture && s.Slot >= ClusteredLights.SlotLights).Select(s => s.Slot).Order().ToArray();
                 Assert.Equal([ClusteredLights.SlotLights, ClusteredLights.SlotCells, ClusteredLights.SlotIndices], slots);
                 Assert.All(program.Reflection.Storage, s => Assert.False(s.Writable));
-                Assert.True(program.Reflection.Storage.Count <= StorageSlots.PerStage, name);
+                // SDL3's limit is per kind: M22 S8 adds the fog's header (buffer 12) and volume (texture 12).
+                Assert.True(program.Reflection.Storage.Count(s => !s.Texture) <= StorageSlots.PerStage, name);
             }
         }
     }
