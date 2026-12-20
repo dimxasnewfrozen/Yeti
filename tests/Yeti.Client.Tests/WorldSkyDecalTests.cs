@@ -77,6 +77,18 @@ public class WorldSkyDecalTests
     }
 
     [Fact]
+    public void Below_the_horizon_the_sky_shows_the_fog_unless_turned_off()
+    {
+        // M20: infinitely far ground under fog is the fog colour, so a finite terrain seen from above meets it seamlessly.
+        var fog = new Fog(new Color(255, 102, 0), 10f, 100f);
+        Assert.True(new Sky().FogBelowHorizon);
+        var below = SkyRenderer.FogBelowHorizon(new Sky(), fog);
+        Assert.True(Vector4.Distance(new Vector4(1f, 0.4f, 0f, 1f), below) < 1e-5f, below.ToString());
+        Assert.Equal(Vector4.Zero, SkyRenderer.FogBelowHorizon(new Sky(), null));
+        Assert.Equal(Vector4.Zero, SkyRenderer.FogBelowHorizon(new Sky { FogBelowHorizon = false }, fog));
+    }
+
+    [Fact]
     public void Time_of_day_drives_the_sun_light_ambient_fog_and_sky()
     {
         var lighting = new Lighting { Fog = new Fog(Color.White, 10, 100) };

@@ -390,7 +390,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "76817F3C575EFEFB317E39CA9BDC18A3475459A7D2371DE0D672ED5A7F8F663D";
+    private const string GlEngineShadersHash = "6C6A78B865C6F0CCAD2B7B112BC1B7BC0224E273097D87666ACF973D50156BBF";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

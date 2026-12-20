@@ -5,8 +5,9 @@
 // depth's slope (the smaller of the two one-sided differences, so edges don't smear), and a kernel of hemisphere
 // samples, turned by a 4x4 noise tile, is tested against the depth. Writes the visibility (1 = open) to red.
 // The occlusion fades out (M20) where fog covers the surface (occlusion darkens the surface's own light, not the fog
-// in front of it) and where one step of the depth buffer is no longer small next to the radius (far away, the depth
-// can't resolve the radius: the test turns into stripes and seams that follow the depth's rounding).
+// in front of it), where one step of the depth buffer is no longer small next to the radius, and where the radius
+// spans only a few pixels (far away the depth can't resolve the radius: the test turns into stripes, seams and noise
+// that follow the depth's rounding).
 in vec2 fragTexCoord;
 
 uniform sampler2D texture0;   // the scene depth
@@ -88,6 +89,9 @@ void main()
     // How much of the occlusion can show: none under full fog, none where a depth step is a sizeable part of the radius.
     float visible = fog.x > 0.5 ? clamp((fog.z - length(p)) / max(fog.z - fog.y, 0.0001), 0.0, 1.0) : 1.0;
     visible *= 1.0 - smoothstep(0.02 * radius, 0.1 * radius, stepZ);
+    // ...and none where the radius spans too few pixels to resolve (far away it would be the depth's noise).
+    float radiusPixels = radius * abs(projection[1][1]) / max(-p.z, 1e-4) * 0.5 / depthTexel.y;
+    visible *= smoothstep(1.5, 4.0, radiusPixels);
     float ao = 1.0 - occlusion / float(max(sampleCount, 1)) * intensity * visible;
     finalColor = vec4(vec3(clamp(ao, 0.0, 1.0)), 1.0);
 }

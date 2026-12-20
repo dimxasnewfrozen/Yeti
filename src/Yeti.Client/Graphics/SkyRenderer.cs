@@ -51,10 +51,17 @@ internal sealed class SkyRenderer(Textures textures)
     }
 
     /// <summary>
+    /// sky.frag's <c>fog</c>: the fog colour as the lit shaders mix it, and 1 when the sky shows it below the horizon
+    /// (<see cref="Sky.FogBelowHorizon"/> with fog on); zero otherwise.
+    /// </summary>
+    internal static Vector4 FogBelowHorizon(in Sky sky, Fog? fog) =>
+        sky.FogBelowHorizon && fog is { } f ? new Vector4(LitShader.ToVector(f.Color, 1f), 1f) : Vector4.Zero;
+
+    /// <summary>
     /// Draws <paramref name="sky"/> for a camera whose view and (surface) projection are <paramref name="view"/> and
     /// <paramref name="projection"/>. <paramref name="sunTravel"/>/<paramref name="sunColor"/> are the scene's sun light
     /// (direction of travel; color times intensity), used with <see cref="Sky.SunFromLight"/> when
-    /// <paramref name="hasSun"/>. With <paramref name="fog"/>, the sky below the horizon is the fog colour (infinitely far,
+    /// <paramref name="hasSun"/>. With <paramref name="fog"/> and <see cref="Sky.FogBelowHorizon"/>, the sky below the horizon is the fog colour (infinitely far,
     /// fully fogged ground). Must run inside the camera's viewport, before anything else is drawn.
     /// </summary>
     /// <remarks>
@@ -106,7 +113,7 @@ internal sealed class SkyRenderer(Textures textures)
         w.Set(_locSunGlow, Math.Clamp(sky.SunGlow, 0f, 4f));
         w.Set(_locRotation, sky.Rotation * (MathF.PI / 180f));
         w.Set(_locTint, LitShader.ToVector(sky.Tint, exposure));
-        w.Set(_locFog, fog is { } sceneFog ? new Vector4(LitShader.ToVector(sceneFog.Color, 1f), 1f) : Vector4.Zero);
+        w.Set(_locFog, FogBelowHorizon(sky, fog));
         program.Push(w);
 
         batch.Begin(Batch3DTarget.ForCamera(camera), DepthState.None, twoSided: true);
