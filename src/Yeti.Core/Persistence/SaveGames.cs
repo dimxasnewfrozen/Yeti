@@ -67,7 +67,7 @@ public sealed class SaveGames
     }
 
     /// <summary>Creates the resource on any <see cref="ISaveStorage"/>. Games get it from <see cref="App.Resources"/> instead.</summary>
-    /// <param name="storage">Where saves (and settings added with <see cref="PersistenceAppExtensions.AddSettings{T}"/>) are kept.</param>
+    /// <param name="storage">Where saves (and settings added with <see cref="PersistenceAppExtensions.AddSettings{T}(App)"/>) are kept.</param>
     /// <param name="game">The game name written to each save (normally <see cref="AppConfig.Name"/>).</param>
     /// <param name="log">Where warnings go; <c>null</c> discards them.</param>
     public SaveGames(ISaveStorage storage, string game, ILogger? log = null)

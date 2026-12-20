@@ -52,6 +52,8 @@ public sealed class InputAction
     internal const float PressThreshold = 0.5f;
 
     private readonly List<Binding> _bindings = new();
+    private List<Binding>? _defaults;
+    private BindingList? _defaultsView;
     private bool _pendingPressedFixed;
     private bool _pendingReleasedFixed;
 
@@ -59,6 +61,7 @@ public sealed class InputAction
     {
         Name = name;
         Kind = kind;
+        Bindings = new BindingList(_bindings);
     }
 
     /// <summary>The unique name this action was defined with.</summary>
@@ -132,6 +135,171 @@ public sealed class InputAction
     /// <summary>Vector2: the direction (y-down, length ≤ 1). Button and Axis: (<see cref="Value"/>, 0).</summary>
     public Vector2 Vector { get; private set; }
 
+    // ---------------------------------------------------------------- bindings as values (M21 SR1)
+
+    /// <summary>
+    /// The bindings, as values, in the order they were added. A live view (no copy): it reflects every later change.
+    /// Change them with <see cref="SetBinding"/>, <see cref="SetControl"/>, <see cref="AddBinding"/> and
+    /// <see cref="RemoveBinding"/>.
+    /// </summary>
+    public IReadOnlyList<InputBinding> Bindings { get; }
+
+    /// <summary>
+    /// The game's own bindings, which <see cref="ResetBindings"/> returns to. Captured by
+    /// <see cref="InputActions.CaptureDefaults"/> (<c>InputBindingsPlugin</c> calls it once the app has started), or
+    /// automatically by the first edit through this API. Until then it is the current bindings.
+    /// </summary>
+    public IReadOnlyList<InputBinding> DefaultBindings => _defaultsView ?? Bindings;
+
+    /// <summary>
+    /// The name to show for this action (text or a localization key); null shows <see cref="Name"/>. The settings
+    /// menu's binding rows use it.
+    /// </summary>
+    public string? DisplayName { get; set; }
+
+    /// <summary>
+    /// The conflict group: two actions conflict over a control only when they are in the same group
+    /// (<see cref="InputActions.FindConflicts"/>). Default <c>""</c>; the UI's own <c>ui.*</c> actions are in <c>"ui"</c>,
+    /// so binding Enter to "interact" doesn't conflict with <c>ui.submit</c>.
+    /// </summary>
+    public string ConflictGroup
+    {
+        get;
+        set => field = value ?? "";
+    } = "";
+
+    /// <summary>Whether players may rebind it (default true). A settings menu lists only rebindable actions.</summary>
+    public bool Rebindable { get; set; } = true;
+
+    /// <summary>Increases by one every time a binding changes (fluent <c>Bind</c> calls included); compare with a stored value to refresh a display.</summary>
+    public int BindingsVersion { get; private set; }
+
+    /// <summary>Whether the bindings are the defaults (<see cref="DefaultBindings"/>), so nothing needs saving.</summary>
+    public bool IsDefault
+    {
+        get
+        {
+            if (_defaults == null) return true;
+            if (_defaults.Count != _bindings.Count) return false;
+            for (var i = 0; i < _bindings.Count; i++)
+                if (_defaults[i] != _bindings[i]) return false;
+            return true;
+        }
+    }
+
+    /// <summary>Whether <paramref name="binding"/> fits this action's kind: Button takes Single, Axis Single or KeyAxis, Vector2 KeyVector or Stick.</summary>
+    public bool Accepts(InputBinding binding) => binding.Kind switch
+    {
+        InputBindingKind.Single => Kind != InputActionKind.Vector2,
+        InputBindingKind.KeyAxis => Kind == InputActionKind.Axis,
+        InputBindingKind.KeyVector or InputBindingKind.Stick => Kind == InputActionKind.Vector2,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Whether <paramref name="control"/> can go in part <paramref name="part"/> of binding <paramref name="index"/>: the
+    /// part exists, and a Stick takes only gamepad axes. <see cref="InputControl.None"/> always fits (it unbinds the part).
+    /// </summary>
+    public bool CanSetControl(int index, int part, InputControl control)
+    {
+        if ((uint)index >= (uint)_bindings.Count) return false;
+        var b = _bindings[index].Value;
+        if ((uint)part >= (uint)b.PartCount) return false;
+        if (control.IsNone) return true;
+        return b.Kind != InputBindingKind.Stick
+            || control.Device == InputDeviceKind.GamepadAxis && control.Code is >= (int)GamepadAxis.LeftX and <= (int)GamepadAxis.RightY;
+    }
+
+    /// <summary>Replaces binding <paramref name="index"/>. State follows at the next evaluation; a held control reports a fresh press.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No binding at <paramref name="index"/>, or the pad is outside -1..<see cref="InputDevices.MaxGamepads"/>-1.</exception>
+    /// <exception cref="ArgumentException">The binding doesn't fit this action (<see cref="Accepts"/>); Source bindings come only from <see cref="Bind(IInputSource)"/>.</exception>
+    public void SetBinding(int index, InputBinding binding)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)_bindings.Count, nameof(index));
+        Check(binding);
+        EnsureDefaults();
+        _bindings[index] = new Binding(binding);
+        BindingsVersion++;
+    }
+
+    /// <summary>
+    /// Replaces one control of binding <paramref name="index"/> (part 0 of a Single, 0..1 of a KeyAxis, 0..3 of a
+    /// KeyVector: left, right, up, down). For a Stick, any axis of a stick selects that stick.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">No binding <paramref name="index"/> or no part <paramref name="part"/> in it.</exception>
+    /// <exception cref="ArgumentException">The control doesn't fit there (<see cref="CanSetControl"/>).</exception>
+    public void SetControl(int index, int part, InputControl control)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)_bindings.Count, nameof(index));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)part, (uint)_bindings[index].Value.PartCount, nameof(part));
+        if (!CanSetControl(index, part, control))
+            throw new ArgumentException($"Control {control} can't go in part {part} of binding {index} of action '{Name}'.", nameof(control));
+        EnsureDefaults();
+        _bindings[index] = new Binding(_bindings[index].Value.With(part, control));
+        BindingsVersion++;
+    }
+
+    /// <summary>Adds a binding and returns its index.</summary>
+    /// <exception cref="ArgumentException">The binding doesn't fit this action (<see cref="Accepts"/>).</exception>
+    public int AddBinding(InputBinding binding)
+    {
+        Check(binding);
+        EnsureDefaults();
+        Add(binding);
+        return _bindings.Count - 1;
+    }
+
+    /// <summary>Removes binding <paramref name="index"/>; later bindings move down one.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">No binding at <paramref name="index"/>.</exception>
+    public void RemoveBinding(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)_bindings.Count, nameof(index));
+        EnsureDefaults();
+        _bindings.RemoveAt(index);
+        BindingsVersion++;
+    }
+
+    /// <summary>Returns the bindings to <see cref="DefaultBindings"/> (game sources included).</summary>
+    public void ResetBindings()
+    {
+        if (_defaults == null) return; // never changed through this API
+        _bindings.Clear();
+        _bindings.AddRange(_defaults);
+        BindingsVersion++;
+    }
+
+    /// <summary>Takes the current bindings as the defaults.</summary>
+    internal void CaptureDefaults()
+    {
+        _defaults ??= [];
+        _defaults.Clear();
+        _defaults.AddRange(_bindings);
+        _defaultsView ??= new BindingList(_defaults);
+    }
+
+    /// <summary>Whether the defaults were captured (explicitly or by the first edit).</summary>
+    internal bool HasDefaults => _defaults != null;
+
+    private void EnsureDefaults()
+    {
+        if (_defaults == null) CaptureDefaults();
+    }
+
+    private void Add(InputBinding binding, IInputSource? source = null)
+    {
+        _bindings.Add(new Binding(binding, source));
+        BindingsVersion++;
+    }
+
+    private void Check(InputBinding binding)
+    {
+        if (binding.Kind == InputBindingKind.Source)
+            throw new ArgumentException($"Source bindings come from Bind(IInputSource) on action '{Name}'.", nameof(binding));
+        if (!Accepts(binding))
+            throw new ArgumentException($"A {binding.Kind} binding doesn't fit {Kind} action '{Name}'.", nameof(binding));
+        CheckPad(binding.Pad);
+    }
+
     /// <summary>
     /// Binds a key. Button: down while held. Axis: contributes +1 while held
     /// (use <see cref="BindKeys(Key, Key)"/> for a pair).
@@ -140,7 +308,7 @@ public sealed class InputAction
     public InputAction Bind(Key key)
     {
         RequireKind(nameof(Bind), InputActionKind.Button, InputActionKind.Axis);
-        _bindings.Add(new Binding { Type = BindingType.Key, A = (int)key });
+        Add(InputBinding.Single(InputControl.Of(key)));
         return this;
     }
 
@@ -149,7 +317,7 @@ public sealed class InputAction
     public InputAction Bind(MouseButton button)
     {
         RequireKind(nameof(Bind), InputActionKind.Button, InputActionKind.Axis);
-        _bindings.Add(new Binding { Type = BindingType.MouseButton, A = (int)button });
+        Add(InputBinding.Single(InputControl.Of(button)));
         return this;
     }
 
@@ -161,7 +329,7 @@ public sealed class InputAction
     public InputAction Bind(GamepadButton button, int pad = -1)
     {
         RequireKind(nameof(Bind), InputActionKind.Button, InputActionKind.Axis);
-        _bindings.Add(new Binding { Type = BindingType.GamepadButton, A = (int)button, Pad = CheckPad(pad) });
+        Add(InputBinding.Single(InputControl.Of(button), CheckPad(pad)));
         return this;
     }
 
@@ -185,7 +353,7 @@ public sealed class InputAction
     public InputAction Bind(GamepadAxis axis, int pad = -1)
     {
         RequireKind(nameof(Bind), InputActionKind.Button, InputActionKind.Axis);
-        _bindings.Add(new Binding { Type = BindingType.GamepadAxis, A = (int)axis, Pad = CheckPad(pad) });
+        Add(InputBinding.Single(InputControl.Of(axis), CheckPad(pad)));
         return this;
     }
 
@@ -194,7 +362,7 @@ public sealed class InputAction
     public InputAction BindKeys(Key negative, Key positive)
     {
         RequireKind(nameof(BindKeys), InputActionKind.Axis, InputActionKind.Axis);
-        _bindings.Add(new Binding { Type = BindingType.KeyAxis, A = (int)negative, B = (int)positive });
+        Add(InputBinding.Axis(InputControl.Of(negative), InputControl.Of(positive)));
         return this;
     }
 
@@ -206,7 +374,7 @@ public sealed class InputAction
     public InputAction BindKeys(Key left, Key right, Key up, Key down)
     {
         RequireKind(nameof(BindKeys), InputActionKind.Vector2, InputActionKind.Vector2);
-        _bindings.Add(new Binding { Type = BindingType.KeyVector, A = (int)left, B = (int)right, C = (int)up, D = (int)down });
+        Add(InputBinding.Vector(InputControl.Of(left), InputControl.Of(right), InputControl.Of(up), InputControl.Of(down)));
         return this;
     }
 
@@ -218,9 +386,7 @@ public sealed class InputAction
     public InputAction BindStick(GamepadStick stick, int pad = -1)
     {
         RequireKind(nameof(BindStick), InputActionKind.Vector2, InputActionKind.Vector2);
-        var x = stick == GamepadStick.Left ? GamepadAxis.LeftX : GamepadAxis.RightX;
-        var y = stick == GamepadStick.Left ? GamepadAxis.LeftY : GamepadAxis.RightY;
-        _bindings.Add(new Binding { Type = BindingType.Stick, A = (int)x, B = (int)y, Pad = CheckPad(pad) });
+        Add(InputBinding.Stick(stick, CheckPad(pad)));
         return this;
     }
 
@@ -232,7 +398,7 @@ public sealed class InputAction
     public InputAction Bind(IInputSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        _bindings.Add(new Binding { Type = BindingType.Source, Source = source });
+        Add(new InputBinding(InputBindingKind.Source, default), source);
         return this;
     }
 
@@ -246,7 +412,7 @@ public sealed class InputAction
     {
         ArgumentNullException.ThrowIfNull(read);
         RequireKind(nameof(Bind), InputActionKind.Button, InputActionKind.Axis);
-        _bindings.Add(new Binding { Type = BindingType.Source, Source = new FloatSource(read) });
+        Add(new InputBinding(InputBindingKind.Source, default), new FloatSource(read));
         return this;
     }
 
@@ -258,7 +424,7 @@ public sealed class InputAction
     {
         ArgumentNullException.ThrowIfNull(read);
         RequireKind(nameof(Bind), InputActionKind.Vector2, InputActionKind.Vector2);
-        _bindings.Add(new Binding { Type = BindingType.Source, Source = new VectorSource(read) });
+        Add(new InputBinding(InputBindingKind.Source, default), new VectorSource(read));
         return this;
     }
 
@@ -266,6 +432,7 @@ public sealed class InputAction
     public InputAction ClearBindings()
     {
         _bindings.Clear();
+        BindingsVersion++;
         return this;
     }
 
@@ -326,24 +493,29 @@ public sealed class InputAction
         for (var i = 0; i < _bindings.Count; i++)
         {
             var b = _bindings[i];
-            switch (b.Type)
+            if (b.Source != null)
             {
-                case BindingType.Key:
-                    if (devices.IsKeyDownForActions((Key)b.A)) return true;
+                if (b.Source.Read(devices).X > PressThreshold) return true;
+                continue;
+            }
+            var c = b.Value.A;
+            switch (c.Device)
+            {
+                case InputDeviceKind.Keyboard:
+                    if (devices.IsKeyDownForActions((Key)c.Code)) return true;
                     break;
-                case BindingType.MouseButton:
-                    if (devices.IsMouseDownForActions((MouseButton)b.A)) return true;
+                case InputDeviceKind.Mouse:
+                    if (devices.IsMouseDownForActions((MouseButton)c.Code)) return true;
                     break;
-                case BindingType.GamepadButton:
-                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        if (PadButton(devices, pad, (GamepadButton)b.A)) return true;
+                case InputDeviceKind.GamepadButton:
+                    for (var pad = FirstPad(b.Value.Pad); pad <= LastPad(b.Value.Pad, devices); pad++)
+                        if (PadButton(devices, pad, (GamepadButton)c.Code)) return true;
                     break;
-                case BindingType.GamepadAxis:
-                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        if (PadAxis(devices, pad, (GamepadAxis)b.A) > PressThreshold) return true;
-                    break;
-                case BindingType.Source:
-                    if (b.Source!.Read(devices).X > PressThreshold) return true;
+                case InputDeviceKind.GamepadAxis:
+                    // The whole axis presses on its positive half (a trigger, a stick pushed right or down), raw, no deadzone.
+                    var sign = c.Direction == AxisDirection.Negative ? -1f : 1f;
+                    for (var pad = FirstPad(b.Value.Pad); pad <= LastPad(b.Value.Pad, devices); pad++)
+                        if (sign * PadAxis(devices, pad, (GamepadAxis)c.Code) > PressThreshold) return true;
                     break;
             }
         }
@@ -356,31 +528,21 @@ public sealed class InputAction
         for (var i = 0; i < _bindings.Count; i++)
         {
             var b = _bindings[i];
-            switch (b.Type)
+            if (b.Source != null)
             {
-                case BindingType.Key:
-                    best = Larger(best, devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
-                    break;
-                case BindingType.MouseButton:
-                    best = Larger(best, devices.IsMouseDownForActions((MouseButton)b.A) ? 1f : 0f);
-                    break;
-                case BindingType.GamepadButton:
-                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        best = Larger(best, PadButton(devices, pad, (GamepadButton)b.A) ? 1f : 0f);
-                    break;
-                case BindingType.GamepadAxis:
-                    for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
-                        best = Larger(best, ApplyAxisDeadzone(PadAxis(devices, pad, (GamepadAxis)b.A), deadzone));
-                    break;
-                case BindingType.KeyAxis:
-                    var v = (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f);
-                    best = Larger(best, v);
-                    break;
-                case BindingType.Source:
-                    var x = b.Source!.Read(devices).X;
-                    best = Larger(best, float.IsNaN(x) ? 0f : Math.Clamp(x, -1f, 1f));
-                    break;
+                var x = b.Source.Read(devices).X;
+                best = Larger(best, float.IsNaN(x) ? 0f : Math.Clamp(x, -1f, 1f));
+                continue;
             }
+            var v = b.Value;
+            if (v.Kind == InputBindingKind.KeyAxis)
+                best = Larger(best, ReadPart(devices, v.B, v.Pad, deadzone) - ReadPart(devices, v.A, v.Pad, deadzone));
+            else if (v.A.Device == InputDeviceKind.GamepadAxis && v.A.Direction == AxisDirection.None)
+            {
+                for (var pad = FirstPad(v.Pad); pad <= LastPad(v.Pad, devices); pad++)
+                    best = Larger(best, ApplyAxisDeadzone(PadAxis(devices, pad, (GamepadAxis)v.A.Code), deadzone));
+            }
+            else best = Larger(best, ReadPart(devices, v.A, v.Pad, deadzone));
         }
         return best;
     }
@@ -391,32 +553,62 @@ public sealed class InputAction
         for (var i = 0; i < _bindings.Count; i++)
         {
             var b = _bindings[i];
-            if (b.Type == BindingType.KeyVector)
+            if (b.Source != null)
             {
-                var v = new Vector2(
-                    (devices.IsKeyDownForActions((Key)b.B) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.A) ? 1f : 0f),
-                    (devices.IsKeyDownForActions((Key)b.D) ? 1f : 0f) - (devices.IsKeyDownForActions((Key)b.C) ? 1f : 0f));
-                if (v.X != 0 && v.Y != 0) v = Vector2.Normalize(v);
-                sum += v;
+                var s = b.Source.Read(devices);
+                if (float.IsFinite(s.X) && float.IsFinite(s.Y)) sum += s;
+                continue;
             }
-            else if (b.Type == BindingType.Stick)
+            var v = b.Value;
+            if (v.Kind == InputBindingKind.KeyVector)
             {
-                for (var pad = FirstPad(b); pad <= LastPad(b, devices); pad++)
+                var d = new Vector2(
+                    ReadPart(devices, v.B, v.Pad, deadzone) - ReadPart(devices, v.A, v.Pad, deadzone),
+                    ReadPart(devices, v.D, v.Pad, deadzone) - ReadPart(devices, v.C, v.Pad, deadzone));
+                var lengthSq = d.LengthSquared();
+                if (lengthSq > 1f) d /= MathF.Sqrt(lengthSq); // keyboard diagonals are normalised
+                sum += d;
+            }
+            else if (v.Kind == InputBindingKind.Stick && v.A.Device == InputDeviceKind.GamepadAxis)
+            {
+                for (var pad = FirstPad(v.Pad); pad <= LastPad(v.Pad, devices); pad++)
                 {
                     var raw = new Vector2(
-                        PadAxis(devices, pad, (GamepadAxis)b.A),
-                        PadAxis(devices, pad, (GamepadAxis)b.B));
+                        PadAxis(devices, pad, (GamepadAxis)v.A.Code),
+                        PadAxis(devices, pad, (GamepadAxis)v.B.Code));
                     sum += ApplyStickDeadzone(raw, deadzone);
                 }
             }
-            else if (b.Type == BindingType.Source)
-            {
-                var v = b.Source!.Read(devices);
-                if (float.IsFinite(v.X) && float.IsFinite(v.Y)) sum += v;
-            }
         }
-        var lengthSq = sum.LengthSquared();
-        return lengthSq > 1f ? sum / MathF.Sqrt(lengthSq) : sum;
+        var total = sum.LengthSquared();
+        return total > 1f ? sum / MathF.Sqrt(total) : sum;
+    }
+
+    /// <summary>
+    /// One part of a composite (KeyAxis, KeyVector) or a single digital control, 0..1: keys and buttons 0 or 1, an axis
+    /// its half (the positive one when no direction is given) after the axis deadzone. The largest over the pads read.
+    /// </summary>
+    private float ReadPart(InputDevices devices, InputControl c, int padSlot, float deadzone)
+    {
+        switch (c.Device)
+        {
+            case InputDeviceKind.Keyboard:
+                return devices.IsKeyDownForActions((Key)c.Code) ? 1f : 0f;
+            case InputDeviceKind.Mouse:
+                return devices.IsMouseDownForActions((MouseButton)c.Code) ? 1f : 0f;
+            case InputDeviceKind.GamepadButton:
+                for (var pad = FirstPad(padSlot); pad <= LastPad(padSlot, devices); pad++)
+                    if (PadButton(devices, pad, (GamepadButton)c.Code)) return 1f;
+                return 0f;
+            case InputDeviceKind.GamepadAxis:
+                var sign = c.Direction == AxisDirection.Negative ? -1f : 1f;
+                var best = 0f;
+                for (var pad = FirstPad(padSlot); pad <= LastPad(padSlot, devices); pad++)
+                    best = MathF.Max(best, ApplyAxisDeadzone(MathF.Max(0f, sign * PadAxis(devices, pad, (GamepadAxis)c.Code)), deadzone));
+                return best;
+            default:
+                return 0f;
+        }
     }
 
     /// <summary>Zeroes |v| below the deadzone and rescales the rest so it starts near 0 and still reaches 1.</summary>
@@ -439,8 +631,8 @@ public sealed class InputAction
     private static float Larger(float best, float candidate) =>
         MathF.Abs(candidate) > MathF.Abs(best) ? candidate : best;
 
-    private static int FirstPad(in Binding b) => b.Pad < 0 ? 0 : b.Pad;
-    private static int LastPad(in Binding b, InputDevices devices) => b.Pad < 0 ? devices.GamepadCount - 1 : b.Pad;
+    private static int FirstPad(int pad) => pad < 0 ? 0 : pad;
+    private static int LastPad(int pad, InputDevices devices) => pad < 0 ? devices.GamepadCount - 1 : pad;
 
     private static int CheckPad(int pad)
     {
@@ -458,15 +650,21 @@ public sealed class InputAction
                     : $"{method} on action '{Name}' needs a {a} or {b} action, but it is a {Kind}.");
     }
 
-    private enum BindingType : byte { Key, MouseButton, GamepadButton, GamepadAxis, KeyAxis, KeyVector, Stick, Source }
+    /// <summary>One binding: its value, plus the game's source for <see cref="InputBindingKind.Source"/>.</summary>
+    private readonly record struct Binding(InputBinding Value, IInputSource? Source = null);
 
-    /// <summary>One binding. A..D are enum values whose meaning depends on <see cref="Type"/>.</summary>
-    private struct Binding
+    private sealed class BindingList(List<Binding> list) : IReadOnlyList<InputBinding>
     {
-        public BindingType Type;
-        public int A, B, C, D;
-        public int Pad; // -1 = any connected pad
-        public IInputSource? Source; // BindingType.Source
+        public InputBinding this[int index] => list[index].Value;
+
+        public int Count => list.Count;
+
+        public IEnumerator<InputBinding> GetEnumerator()
+        {
+            for (var i = 0; i < list.Count; i++) yield return list[i].Value;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class FloatSource(Func<float> read) : IInputSource

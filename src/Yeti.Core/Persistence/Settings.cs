@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -8,7 +9,7 @@ namespace Yeti.Persistence;
 /// A game-defined settings object (volume, resolution, key bindings, ...) persisted as plain JSON under the key
 /// <c>settings.json</c> of the <see cref="SaveGames.Storage"/>: by default the file
 /// <c>&lt;DataDirectory&gt;/settings.json</c>, next to the <c>saves</c> folder. Add it with
-/// <see cref="PersistenceAppExtensions.AddSettings{T}"/>, which loads it at once, and get it from
+/// <see cref="PersistenceAppExtensions.AddSettings{T}(App)"/>, which loads it at once, and get it from
 /// <see cref="App.Resources"/>. Headless.
 /// </summary>
 /// <remarks>
@@ -71,6 +72,14 @@ public sealed class Settings<T> where T : class, new()
     /// <summary>The key the settings are stored under in <see cref="Storage"/>.</summary>
     public string Key { get; }
 
+    /// <summary>
+    /// Whether <see cref="Save"/> writes only the values that differ from the defaults (a new <typeparamref name="T"/>),
+    /// so a player's file holds just what they changed and a game that ships new defaults reaches every value the player
+    /// never touched. Objects and dictionaries are compared member by member; lists and other values as a whole.
+    /// <see cref="Load"/> lays the file over the defaults either way. Default false (the whole value is written).
+    /// </summary>
+    public bool ChangesOnly { get; init; }
+
     /// <summary>The current settings. Change fields in place, then <see cref="Save"/> or <see cref="NotifyChanged"/>.</summary>
     public T Value { get; private set; } = new();
 
@@ -91,7 +100,7 @@ public sealed class Settings<T> where T : class, new()
         {
             if (Storage.TryRead(Key, out var bytes))
             {
-                loaded = JsonSerializer.Deserialize<T>(bytes, _options);
+                loaded = ChangesOnly ? LoadOverDefaults(bytes) : JsonSerializer.Deserialize<T>(bytes, _options);
                 if (loaded == null) _log.LogWarning("Settings file {Path} is empty; using defaults", Path);
             }
         }
@@ -108,8 +117,65 @@ public sealed class Settings<T> where T : class, new()
     /// <exception cref="IOException">The settings couldn't be written.</exception>
     public void Save()
     {
-        Storage.Write(Key, JsonSerializer.SerializeToUtf8Bytes(Value, _options));
+        Storage.Write(Key, Serialize());
         NotifyChanged();
+    }
+
+    /// <summary>The bytes <see cref="Save"/> writes: the whole value, or with <see cref="ChangesOnly"/> only what differs from the defaults.</summary>
+    public byte[] Serialize()
+    {
+        if (!ChangesOnly) return JsonSerializer.SerializeToUtf8Bytes(Value, _options);
+        var current = JsonSerializer.SerializeToNode(Value, _options) ?? new JsonObject();
+        var defaults = JsonSerializer.SerializeToNode(new T(), _options);
+        var diff = current is JsonObject c && defaults is JsonObject d ? Diff(c, d) : current;
+        return JsonSerializer.SerializeToUtf8Bytes(diff, _options);
+    }
+
+    /// <summary>Whether <see cref="Value"/> differs from the defaults (a new <typeparamref name="T"/>).</summary>
+    public bool IsDefault
+    {
+        get
+        {
+            var current = JsonSerializer.SerializeToNode(Value, _options);
+            var defaults = JsonSerializer.SerializeToNode(new T(), _options);
+            return JsonNode.DeepEquals(current, defaults);
+        }
+    }
+
+    private T? LoadOverDefaults(byte[] bytes)
+    {
+        var file = JsonNode.Parse(bytes);
+        if (file is not JsonObject changes) return file == null ? null : file.Deserialize<T>(_options);
+        var merged = JsonSerializer.SerializeToNode(new T(), _options) as JsonObject ?? new JsonObject();
+        Merge(merged, changes);
+        return merged.Deserialize<T>(_options);
+    }
+
+    /// <summary>The members of <paramref name="current"/> that differ from <paramref name="defaults"/>, recursing into objects.</summary>
+    private static JsonObject Diff(JsonObject current, JsonObject defaults)
+    {
+        var result = new JsonObject();
+        foreach (var (name, value) in current)
+        {
+            if (!defaults.TryGetPropertyValue(name, out var d)) result[name] = value?.DeepClone();
+            else if (value is JsonObject vo && d is JsonObject dobj)
+            {
+                var sub = Diff(vo, dobj);
+                if (sub.Count > 0) result[name] = sub;
+            }
+            else if (!JsonNode.DeepEquals(value, d)) result[name] = value?.DeepClone();
+        }
+        return result;
+    }
+
+    /// <summary>Lays <paramref name="changes"/> over <paramref name="target"/>, recursing into objects.</summary>
+    private static void Merge(JsonObject target, JsonObject changes)
+    {
+        foreach (var (name, value) in changes)
+        {
+            if (value is JsonObject vo && target[name] is JsonObject to) Merge(to, vo);
+            else target[name] = value?.DeepClone();
+        }
     }
 
     /// <summary>Replaces <see cref="Value"/> with the defaults (not saved) and raises <see cref="Changed"/>.</summary>
@@ -136,13 +202,23 @@ public static class PersistenceAppExtensions
     /// it now, so plugins added later can read it while building.
     /// </summary>
     /// <exception cref="InvalidOperationException">There is no <see cref="SaveGames"/> resource (<see cref="DefaultPlugins.Persistence"/> was left out); the message says how to fix it.</exception>
-    public static App AddSettings<T>(this App app) where T : class, new()
+    public static App AddSettings<T>(this App app) where T : class, new() => app.AddSettings<T>("settings.json");
+
+    /// <summary>
+    /// Adds a <see cref="Settings{T}"/> resource stored under <paramref name="key"/> of <see cref="SaveGames.Storage"/>
+    /// (for example <c>settings/graphics.json</c>, so several settings types never overwrite each other) and loads it
+    /// now. With <paramref name="changesOnly"/> it saves only what differs from the defaults
+    /// (<see cref="Settings{T}.ChangesOnly"/>). Does nothing if the resource already exists.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no <see cref="SaveGames"/> resource (<see cref="DefaultPlugins.Persistence"/> was left out); the message says how to fix it.</exception>
+    public static App AddSettings<T>(this App app, string key, bool changesOnly = false) where T : class, new()
     {
         ArgumentNullException.ThrowIfNull(app);
+        ArgumentException.ThrowIfNullOrEmpty(key);
         if (app.Resources.Contains<Settings<T>>()) return app;
         var saves = app.Resources.Require<SaveGames>($"AddSettings<{typeof(T).Name}>",
             "Keep DefaultPlugins.Persistence, or add PersistencePlugin (or a plugin that inserts a SaveGames resource) before AddSettings.");
-        var settings = new Settings<T>(saves.Storage, "settings.json", saves.JsonOptions, app.CreateLogger<Settings<T>>());
+        var settings = new Settings<T>(saves.Storage, key, saves.JsonOptions, app.CreateLogger<Settings<T>>()) { ChangesOnly = changesOnly };
         settings.Load();
         app.Resources.Insert(settings);
         return app;

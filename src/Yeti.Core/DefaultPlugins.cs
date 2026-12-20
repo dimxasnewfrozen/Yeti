@@ -29,7 +29,7 @@ namespace Yeti;
 /// resources. Needs nothing.</description></item>
 /// <item><term><see cref="Persistence"/></term><description><see cref="Yeti.Persistence.PersistencePlugin"/>: the
 /// <see cref="Yeti.Persistence.SaveGames"/> resource. Needs nothing.
-/// <see cref="Yeti.Persistence.PersistenceAppExtensions.AddSettings{T}"/> needs it.</description></item>
+/// <see cref="Yeti.Persistence.PersistenceAppExtensions.AddSettings{T}(App)"/> needs it.</description></item>
 /// <item><term><see cref="Scripts"/></term><description><see cref="Yeti.Scripting.ScriptsPlugin"/>: the
 /// <see cref="Yeti.Scripting.ScriptRunner"/> resource that runs <see cref="Yeti.Scripting.Script"/>s. Needs nothing;
 /// uses the asset server for script asset fields and <see cref="Yeti.Timing.Coroutines"/> for script coroutines when they
