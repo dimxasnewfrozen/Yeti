@@ -98,6 +98,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         Caps = new GpuCaps(
             GlApi.GetInt(GlApi.MaxTextureSize), Math.Max(1, GlApi.GetInt(GlApi.MaxSamples)), GlApi.HasTimerQueries, GlApi.HasSamplers,
             FramesInFlight: 1, DebugGroups: GlApi.PushDebugGroup != null && GlApi.PopDebugGroup != null);
+        FormatSupport = GlFormatSupport.Decide(GlApi.GetInt(MajorVersion), GlApi.GetInt(MinorVersion), GlApi.ExtensionNames(), GlApi.HasCompressedUploads);
         // raylib's 1x1 white texture: adopted, not owned, and no GL call.
         White = AdoptTexture(Rlgl.GetTextureIdDefault(), new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"), owned: false);
         InvalidateState();
@@ -129,6 +130,14 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     /// <inheritdoc />
     public GpuConventions Conventions => GpuConventions.OpenGl;
+
+    /// <summary>The block-compressed formats this context can create (read once at creation).</summary>
+    internal GlFormatSupport FormatSupport { get; }
+
+    /// <inheritdoc />
+    public bool SupportsFormat(TextureFormat format) => FormatSupport.Supports(format);
+
+    private const int MajorVersion = 0x821B, MinorVersion = 0x821C;
 
     /// <inheritdoc />
     public GpuTexture White { get; }
@@ -163,6 +172,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public GpuTexture CreateTexture(in TextureDesc desc)
     {
         if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
+        if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
+        if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GL context doesn't support {desc.Format} (check SupportsFormat).");
         uint id;
         GlApi.GenTextures(1, &id);
         var (internalFormat, format, type) = Formats(desc.Format);
@@ -181,7 +192,12 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.BindTexture(GlApi.Texture2D, id);
             var levels = Math.Max(1, desc.MipLevels);
             for (var level = 0; level < levels; level++)
-                GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, Math.Max(1, desc.Width >> level), Math.Max(1, desc.Height >> level), 0, format, type, null);
+            {
+                var (w, h) = TextureFormats.LevelSize(desc.Width, desc.Height, level);
+                if (desc.Format.IsBlockCompressed()) // storage only (no data): the blocks come with UploadTexture
+                    GlApi.CompressedTexImage2D(GlApi.Texture2D, level, internalFormat, w, h, 0, (int)desc.Format.RegionBytes(w, h), null);
+                else GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, w, h, 0, format, type, null);
+            }
             // The texture's own sampling state (used with a default sampler) is raylib's default: nearest, repeat.
             ApplySampler(DefaultSampler(desc));
             GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMaxLevel, levels - 1);
@@ -543,7 +559,18 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private void WriteTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         ref var t = ref _textures.Get(texture.Value);
-        var (_, format, type) = Formats(t.Desc.Format);
+        var (internalFormat, format, type) = Formats(t.Desc.Format);
+        if (t.Desc.Format.IsBlockCompressed())
+        {
+            if (TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
+            var bytes = (int)t.Desc.Format.RegionBytes(region.Width, region.Height);
+            if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for {region}, whose {t.Desc.Format} blocks need {bytes}.", nameof(pixels));
+            BindScratch(t.Id);
+            fixed (byte* p = pixels)
+                GlApi.CompressedTexSubImage2D(GlApi.Texture2D, region.MipLevel, region.X, region.Y, region.Width, region.Height, internalFormat, bytes, p);
+            EndScratch();
+            return;
+        }
         if (pixels.Length < region.Width * region.Height * t.Desc.Format.BytesPerPixel())
             throw new ArgumentException("Fewer pixels than the region holds.", nameof(pixels));
         BindScratch(t.Id);
@@ -557,6 +584,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         ref var t = ref _textures.Get(texture.Value);
         if (t.Desc.MipLevels <= 1) throw new InvalidOperationException("GenerateMipmaps on a texture created with one mip level.");
+        if (t.Desc.Format.IsBlockCompressed()) throw new InvalidOperationException($"GenerateMipmaps on '{t.Desc.Name}', a {t.Desc.Format} texture: its mips come from the file.");
         BindScratch(t.Id);
         GlApi.GenerateMipmap(GlApi.Texture2D);
         EndScratch();
@@ -566,6 +594,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
+        if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
+            throw new InvalidOperationException("CopyTexture with a block-compressed texture: GL copies through framebuffers, which can't hold one.");
         var depth = source.Desc.Format.IsDepth();
         // A blit is clipped by the scissor: off meanwhile. Outside a pass (where copies belong) nothing needs restoring:
         // the next pass binds its own framebuffer and scissor.
@@ -834,6 +864,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         else
         {
             var t = _textures.Get(source.Value);
+            if (t.Desc.Format.IsBlockCompressed()) throw new InvalidOperationException($"Readback of '{t.Desc.Name}', a {t.Desc.Format} texture: compressed textures can't be read back.");
             (width, height, format) = (t.Desc.Width, t.Desc.Height, t.Desc.Format);
             GlApi.BindFramebuffer(GlApi.ReadFramebuffer, SingleFbo(source, t.Desc));
         }
@@ -1317,6 +1348,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         TextureFormat.R8 => (GlApi.R8, GlApi.Red, GlApi.UnsignedByte),
         TextureFormat.Depth24 => (GlApi.DepthComponent24, GlApi.DepthComponent, GlApi.UnsignedInt),
         TextureFormat.Depth32F => (GlApi.DepthComponent32F, GlApi.DepthComponent, GlApi.Float),
+        TextureFormat.Bc1 => (GlApi.CompressedRgbaS3tcDxt1, 0, 0),
+        TextureFormat.Bc4 => (GlApi.CompressedRedRgtc1, 0, 0),
+        TextureFormat.Bc5 => (GlApi.CompressedRgRgtc2, 0, 0),
+        TextureFormat.Bc7 => (GlApi.CompressedRgbaBptcUnorm, 0, 0),
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Not a texture format."),
     };
 

@@ -60,6 +60,24 @@ internal enum TextureFormat
 
     /// <summary>32-bit float depth.</summary>
     Depth32F,
+
+    /// <summary>
+    /// BC1 (DXT1) RGBA, unsigned normalized: 8 bytes per 4×4 block, 1-bit alpha. GL needs
+    /// <c>EXT_texture_compression_s3tc</c>; check <see cref="IGpuDevice.SupportsFormat"/>.
+    /// </summary>
+    Bc1,
+
+    /// <summary>BC4 (RGTC1) red, unsigned normalized: 8 bytes per 4×4 block (masks, height, roughness). GL 3.0 core.</summary>
+    Bc4,
+
+    /// <summary>BC5 (RGTC2) red-green, unsigned normalized: 16 bytes per 4×4 block (normal maps). GL 3.0 core.</summary>
+    Bc5,
+
+    /// <summary>
+    /// BC7 (BPTC) RGBA, unsigned normalized: 16 bytes per 4×4 block (colour and alpha). GL needs
+    /// <c>ARB_texture_compression_bptc</c> (core from 4.2); check <see cref="IGpuDevice.SupportsFormat"/>.
+    /// </summary>
+    Bc7,
 }
 
 /// <summary>Helpers for <see cref="TextureFormat"/>.</summary>
@@ -80,6 +98,61 @@ internal static class TextureFormats
 
     /// <summary>Whether the format is a depth format.</summary>
     public static bool IsDepth(this TextureFormat format) => format is TextureFormat.Depth24 or TextureFormat.Depth32F;
+
+    /// <summary>
+    /// Whether the format is block-compressed (BC1/BC4/BC5/BC7, M21 CT1; docs/design/shipping-essentials.md 3.2). Such
+    /// textures are sampled only: no render target, multisampling, <see cref="ICommandList.GenerateMipmaps"/> (mips come
+    /// from the file), <see cref="ICommandList.CopyTexture"/> or <see cref="ICommandList.Readback"/>; uploads cover whole
+    /// 4×4 blocks (<see cref="CompressedRegionError"/>).
+    /// </summary>
+    public static bool IsBlockCompressed(this TextureFormat format) => format is TextureFormat.Bc1 or TextureFormat.Bc4 or TextureFormat.Bc5 or TextureFormat.Bc7;
+
+    /// <summary>Bytes per 4×4 block of a block-compressed format (8 for BC1/BC4, 16 for BC5/BC7); 0 otherwise.</summary>
+    public static int BlockBytes(this TextureFormat format) => format switch
+    {
+        TextureFormat.Bc1 or TextureFormat.Bc4 => 8,
+        TextureFormat.Bc5 or TextureFormat.Bc7 => 16,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// The bytes a <paramref name="width"/>×<paramref name="height"/> region holds as uploaded: whole 4×4 blocks for a
+    /// block-compressed format (rows are block rows, top-down), tightly packed pixels otherwise.
+    /// </summary>
+    public static long RegionBytes(this TextureFormat format, int width, int height) => format.IsBlockCompressed()
+        ? (long)((width + 3) / 4) * ((height + 3) / 4) * format.BlockBytes()
+        : (long)width * height * format.BytesPerPixel();
+
+    /// <summary>The size of mip <paramref name="level"/> of a <paramref name="width"/>×<paramref name="height"/> texture (each side at least 1).</summary>
+    public static (int Width, int Height) LevelSize(int width, int height, int level) => (Math.Max(1, width >> level), Math.Max(1, height >> level));
+
+    /// <summary>
+    /// Why an upload of <paramref name="region"/> into a block-compressed texture is illegal, or null when it is legal:
+    /// the region must lie inside its mip level and start on a 4×4 block, and its width and height must be multiples of
+    /// 4 or reach the level's edge. Null for formats that aren't block-compressed.
+    /// </summary>
+    public static string? CompressedRegionError(in TextureDesc desc, in TextureRegion region)
+    {
+        if (!desc.Format.IsBlockCompressed()) return null;
+        if (region.MipLevel < 0 || region.MipLevel >= Math.Max(1, desc.MipLevels)) return $"mip {region.MipLevel} is not one of the texture's {desc.MipLevels} levels";
+        var (w, h) = LevelSize(desc.Width, desc.Height, region.MipLevel);
+        if (region.X < 0 || region.Y < 0 || region.Width <= 0 || region.Height <= 0 || region.X + region.Width > w || region.Y + region.Height > h)
+            return $"{region} is outside the {w}×{h} level";
+        if (region.X % 4 != 0 || region.Y % 4 != 0) return $"{region} doesn't start on a 4×4 block";
+        if ((region.Width % 4 != 0 && region.X + region.Width != w) || (region.Height % 4 != 0 && region.Y + region.Height != h))
+            return $"{region} isn't whole 4×4 blocks (a side that isn't a multiple of 4 must reach the level's edge)";
+        return null;
+    }
+
+    /// <summary>
+    /// Why a texture of <paramref name="desc"/> can't be created, or null: a block-compressed texture is sampled only
+    /// (no render target, no multisampling).
+    /// </summary>
+    public static string? CompressedDescError(in TextureDesc desc) =>
+        !desc.Format.IsBlockCompressed() ? null
+        : (desc.Usage & TextureUsage.RenderTarget) != 0 ? $"a {desc.Format} texture can't be a render target"
+        : desc.SampleCount > 1 ? $"a {desc.Format} texture can't be multisampled"
+        : null;
 }
 
 /// <summary>How a texture is used.</summary>

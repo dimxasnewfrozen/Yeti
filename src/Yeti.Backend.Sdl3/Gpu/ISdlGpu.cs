@@ -86,6 +86,9 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_ReleaseGPUFence</c>.</summary>
     void ReleaseFence(nint fence);
 
+    /// <summary><c>SDL_QueryGPUFence</c>: whether the fence's command buffer has completed (no wait).</summary>
+    bool QueryFence(nint fence);
+
     /// <summary><c>SDL_WaitForGPUIdle</c>.</summary>
     void WaitForIdle();
 
@@ -320,6 +323,9 @@ internal sealed unsafe class SdlGpu : ISdlGpu
 
     /// <inheritdoc />
     public void ReleaseFence(nint fence) => SDL.ReleaseGPUFence(_device, fence);
+
+    /// <inheritdoc />
+    public bool QueryFence(nint fence) => SDL.QueryGPUFence(_device, fence);
 
     /// <inheritdoc />
     public void WaitForIdle() => SDL.WaitForGPUIdle(_device);

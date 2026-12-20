@@ -89,6 +89,9 @@ internal struct Sdl3Command
 
     /// <summary>An upload replaces the whole resource, so SDL may cycle it (no wait on frames in flight).</summary>
     public bool Cycle;
+
+    /// <summary>A texture upload of 4×4 blocks: rows in the staging data are whole blocks, so its pitch rounds up to 4 texels.</summary>
+    public bool Blocks;
 }
 
 /// <summary>A recorded render pass: SDL's target infos, ready for <c>SDL_BeginGPURenderPass</c> (load ops may be patched by a folded clear).</summary>

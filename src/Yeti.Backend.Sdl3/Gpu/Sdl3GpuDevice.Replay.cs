@@ -197,7 +197,10 @@ internal sealed partial class Sdl3GpuDevice
         else
         {
             // Rows top-down, which is SDL's order too: no flip.
-            var source = new SDL.GPUTextureTransferInfo { TransferBuffer = staging, Offset = (uint)(stagingBase + c.Data), PixelsPerRow = (uint)c.I2, RowsPerLayer = (uint)c.I3 };
+            // Block-compressed data is whole 4×4 blocks: the pitch is the region rounded up to blocks (Vulkan wants a
+            // row length that is a multiple of the block width, which an edge mip such as 2×2 isn't).
+            var (pitch, rows) = c.Blocks ? ((c.I2 + 3) & ~3, (c.I3 + 3) & ~3) : (c.I2, c.I3);
+            var source = new SDL.GPUTextureTransferInfo { TransferBuffer = staging, Offset = (uint)(stagingBase + c.Data), PixelsPerRow = (uint)pitch, RowsPerLayer = (uint)rows };
             var region = new SDL.GPUTextureRegion { Texture = c.Target, MipLevel = (uint)c.I4, X = (uint)c.I0, Y = (uint)c.I1, W = (uint)c.I2, H = (uint)c.I3, D = 1 };
             _api.UploadToTexture(copy, source, region, c.Cycle);
         }

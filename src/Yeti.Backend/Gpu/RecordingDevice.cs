@@ -175,6 +175,17 @@ internal enum GpuRule
     /// open: SDL3 would submit it ahead of the whole frame, so in-frame writes go through the frame's command list.
     /// </summary>
     LoadUploadInsideFrame,
+
+    /// <summary>
+    /// A block-compressed texture misused (M21 CT1): created as a render target or multisampled; mipmaps generated,
+    /// copied or read back; or written with a region that isn't whole 4×4 blocks
+    /// (<see cref="TextureFormats.CompressedRegionError"/>) or with fewer bytes than its blocks hold. Checked as it is
+    /// recorded.
+    /// </summary>
+    CompressedTexture,
+
+    /// <summary>A texture created in a format the device doesn't support (<see cref="IGpuDevice.SupportsFormat"/>; checked as it is recorded).</summary>
+    UnsupportedFormat,
 }
 
 /// <summary>One broken rule.</summary>
@@ -231,6 +242,15 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     /// <inheritdoc />
     public GpuConventions Conventions { get; init; } = GpuConventions.OpenGl;
 
+    /// <summary>
+    /// The formats this device pretends not to support (<see cref="SupportsFormat"/>), to test the CPU fallbacks; empty
+    /// by default (every format supported).
+    /// </summary>
+    public IReadOnlyCollection<TextureFormat> UnsupportedFormats { get; init; } = [];
+
+    /// <inheritdoc />
+    public bool SupportsFormat(TextureFormat format) => format != TextureFormat.None && !UnsupportedFormats.Contains(format);
+
     /// <inheritdoc />
     public GpuTexture White { get; }
 
@@ -280,7 +300,14 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     }
 
     /// <inheritdoc />
-    public GpuTexture CreateTexture(in TextureDesc desc) => new(_textures.Add(desc));
+    public GpuTexture CreateTexture(in TextureDesc desc)
+    {
+        if (!SupportsFormat(desc.Format))
+            _recordErrors.Add(new(GpuRule.UnsupportedFormat, Frame, _commands.Count, $"CreateTexture '{desc.Name}': this device doesn't support {desc.Format}."));
+        if (TextureFormats.CompressedDescError(desc) is { } error)
+            _recordErrors.Add(new(GpuRule.CompressedTexture, Frame, _commands.Count, $"CreateTexture '{desc.Name}': {error}."));
+        return new(_textures.Add(desc));
+    }
 
     /// <inheritdoc />
     public GpuSampler GetSampler(in SamplerDesc desc)
@@ -339,6 +366,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public void UploadTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         Check(_textures.IsValid(texture.Value), "UploadTexture: the texture");
+        CheckCompressedWrite(texture, region, pixels.Length, "UploadTexture");
         Add(new(RecordedKind.UploadTexture, Frame)
         {
             Handle = texture.Value, Rect = new RectI(region.X, region.Y, region.Width, region.Height), Mip = region.MipLevel, Size = pixels.Length, Hash = Fnv(pixels),
@@ -349,6 +377,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public void UploadMipmaps(GpuTexture texture)
     {
         Check(_textures.IsValid(texture.Value), "UploadMipmaps: the texture");
+        CheckNotCompressed(texture, "UploadMipmaps");
         Add(new(RecordedKind.UploadMipmaps, Frame) { Handle = texture.Value });
     }
 
@@ -357,6 +386,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     {
         Check(_textures.IsValid(copy.Source.Value), "UploadCopy: the source");
         Check(_textures.IsValid(copy.Destination.Value), "UploadCopy: the destination");
+        CheckNotCompressed(copy.Source, "UploadCopy");
         Add(new(RecordedKind.UploadCopy, Frame) { Handle = copy.Source.Value, Handle2 = copy.Destination.Value, Rect = copy.Region });
     }
 
@@ -480,6 +510,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         Check(_textures.IsValid(texture.Value), "UpdateTexture: the texture");
+        CheckCompressedWrite(texture, region, pixels.Length, "UpdateTexture");
         Add(new(RecordedKind.UpdateTexture, Frame)
         {
             Handle = texture.Value, Rect = new RectI(region.X, region.Y, region.Width, region.Height), Mip = region.MipLevel, Size = pixels.Length, Hash = Fnv(pixels),
@@ -490,6 +521,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public void GenerateMipmaps(GpuTexture texture)
     {
         Check(_textures.IsValid(texture.Value), "GenerateMipmaps: the texture");
+        CheckNotCompressed(texture, "GenerateMipmaps");
         Add(new(RecordedKind.GenerateMipmaps, Frame) { Handle = texture.Value });
     }
 
@@ -498,6 +530,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     {
         Check(_textures.IsValid(copy.Source.Value), "CopyTexture: the source");
         Check(_textures.IsValid(copy.Destination.Value), "CopyTexture: the destination");
+        CheckNotCompressed(copy.Source, "CopyTexture");
         Add(new(RecordedKind.CopyTexture, Frame) { Handle = copy.Source.Value, Handle2 = copy.Destination.Value, Rect = copy.Region });
     }
 
@@ -599,6 +632,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public void Readback(GpuTexture source, Action<ImageData> done)
     {
         if (!source.IsNull) Check(_textures.IsValid(source.Value), "Readback: the texture");
+        if (!source.IsNull) CheckNotCompressed(source, "Readback");
         _readbacks.Add((source, done));
         Add(new(RecordedKind.Readback, Frame) { Handle = source.Value });
     }
@@ -630,7 +664,10 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     ///   <item>every handle is live (<see cref="GpuRule.InvalidHandle"/>, checked as calls are recorded);</item>
     ///   <item>passes are balanced (<see cref="GpuRule.UnbalancedPass"/>);</item>
     ///   <item>load-time uploads (<see cref="IGpuDevice.UploadBuffer"/> and the other <c>Upload*</c> calls) only between
-    ///   frames (<see cref="GpuRule.LoadUploadInsideFrame"/>).</item>
+    ///   frames (<see cref="GpuRule.LoadUploadInsideFrame"/>);</item>
+    ///   <item>block-compressed textures are sampled only and written in whole 4×4 blocks
+    ///   (<see cref="GpuRule.CompressedTexture"/>), in a format the device supports (<see cref="GpuRule.UnsupportedFormat"/>;
+    ///   both checked as calls are recorded).</item>
     /// </list>
     /// Returns every broken rule; empty when the stream is legal.
     /// </summary>
@@ -893,6 +930,23 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     }
 
     private void Add(RecordedCommand command) => _commands.Add(command);
+
+    /// <summary>Records <see cref="GpuRule.CompressedTexture"/> for a write into a block-compressed texture that isn't whole blocks, or is short.</summary>
+    private void CheckCompressedWrite(GpuTexture texture, in TextureRegion region, int bytes, string what)
+    {
+        if (!_textures.TryGet(texture.Value, out var desc) || !desc.Format.IsBlockCompressed()) return;
+        var error = TextureFormats.CompressedRegionError(desc, region);
+        var needed = desc.Format.RegionBytes(region.Width, region.Height);
+        if (error == null && bytes < needed) error = $"{bytes} bytes for {region}, whose {desc.Format} blocks need {needed}";
+        if (error != null) _recordErrors.Add(new(GpuRule.CompressedTexture, Frame, _commands.Count, $"{what} '{desc.Name}': {error}."));
+    }
+
+    /// <summary>Records <see cref="GpuRule.CompressedTexture"/> for an operation block-compressed textures don't allow.</summary>
+    private void CheckNotCompressed(GpuTexture texture, string what)
+    {
+        if (_textures.TryGet(texture.Value, out var desc) && desc.Format.IsBlockCompressed())
+            _recordErrors.Add(new(GpuRule.CompressedTexture, Frame, _commands.Count, $"{what} on '{desc.Name}', a {desc.Format} texture: compressed textures are sampled only."));
+    }
 
     private bool Check(bool valid, string what)
     {
