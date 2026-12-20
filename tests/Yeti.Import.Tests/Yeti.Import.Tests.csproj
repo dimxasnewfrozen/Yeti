@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Import/Yeti.Import.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <!-- Independent check: BCnEncoder.Net's decoder reads the encoded blocks back. -->
+    <PackageReference Include="BCnEncoder.Net" />
+    <PackageReference Include="CommunityToolkit.HighPerformance" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+  </ItemGroup>
+</Project>

@@ -18,6 +18,7 @@
     <Project Path="src/Yeti.Dialogue/Yeti.Dialogue.csproj" />
     <Project Path="src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
     <Project Path="src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
+    <Project Path="src/Yeti.Import/Yeti.Import.csproj" />
     <Project Path="src/Yeti.Build/Yeti.Build.csproj" />
     <Project Path="src/Yeti.Testing/Yeti.Testing.csproj" />
     <Project Path="src/Yeti.EditorApp/Yeti.EditorApp.csproj" />
@@ -58,6 +59,7 @@
     <Project Path="tests/Yeti.Dialogue.Tests/Yeti.Dialogue.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests/Yeti.Editor.Tests.csproj" />
     <Project Path="tests/Yeti.Editor.Tests.Sleeper/Yeti.Editor.Tests.Sleeper.csproj" />
+    <Project Path="tests/Yeti.Import.Tests/Yeti.Import.Tests.csproj" />
     <Project Path="tests/Yeti.Navigation.Tests/Yeti.Navigation.Tests.csproj" />
     <Project Path="tests/Yeti.Net.Tests/Yeti.Net.Tests.csproj" />
     <Project Path="tests/Yeti.Physics2D.Tests/Yeti.Physics2D.Tests.csproj" />
