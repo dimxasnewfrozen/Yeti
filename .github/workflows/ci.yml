@@ -63,6 +63,9 @@ jobs:
         run: pwsh tools/check-sdk-boundary.ps1
       - name: Test (twice on main, to catch flaky tests)
         shell: bash
+        env:
+          # D-075 CR2: the opt-in crash tests (a child process that crashes on purpose, writing dumps) run in CI.
+          YETI_CRASH_TESTS: '1'
         run: |
           for run in $(seq 1 "$TEST_RUNS"); do
             echo "::group::test run $run of $TEST_RUNS"
