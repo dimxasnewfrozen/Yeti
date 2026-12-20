@@ -34,7 +34,7 @@ internal static class EnginePrograms
     public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" ? Read(name) : null;
 
     /// <summary>
-    /// M22 S6: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>), named after their files, as raw sources
+    /// M22 S6: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, and S3's <c>PostProcessor.KernelFiles</c>), named after their files, as raw sources
     /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
     public static IReadOnlyList<(string Name, string Source)> Kernels() =>
@@ -43,6 +43,8 @@ internal static class EnginePrograms
         {
             "particles_emit.comp", "particles_args.comp", "particles_simulate.comp", "particles_prefix.comp", "particles_scatter.comp",
             "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
+            // PostProcessor.KernelFiles (M22 S3)
+            "exposure_histogram.comp", "exposure_adapt.comp",
         }.Select(f => (f, Read(f))),
     ];
 
@@ -88,6 +90,13 @@ internal static class EnginePrograms
             new("bloom_up.frag", Read("post.vert"), Read("bloom_up.frag"), ""),
             new("ssao.frag", Read("post.vert"), Read("ssao.frag"), ""),
             new("ssao_blur.frag", Read("post.vert"), Read("ssao_blur.frag"), ""),
+            // M22 S3: GTAO, the auto-exposure meter (fragment path) and depth of field
+            new("gtao.frag", Read("post.vert"), Read("gtao.frag"), ""),
+            new("exposure_lum.frag", Read("post.vert"), Read("exposure_lum.frag"), ""),
+            new("exposure_reduce.frag", Read("post.vert"), Read("exposure_reduce.frag"), ""),
+            new("exposure_adapt.frag", Read("post.vert"), Read("exposure_adapt.frag"), ""),
+            new("dof_prepare.frag", Read("post.vert"), Read("dof_prepare.frag"), ""),
+            new("dof_bokeh.frag", Read("post.vert"), Read("dof_bokeh.frag"), ""),
             // GpuParticles (M22 S6)
             new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
             // Batch2D

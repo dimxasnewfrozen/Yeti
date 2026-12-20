@@ -104,6 +104,21 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether bloom may run (a camera's <c>PostProcess.Bloom</c> must also enable it). Default true.</summary>
     public bool Bloom { get; init; } = true;
 
+    /// <summary>Whether GTAO may run (a camera's <c>PostProcess.AmbientOcclusion</c> must also enable it; M22, off at Low). Default true.</summary>
+    public bool Gtao { get; init; } = true;
+
+    /// <summary>
+    /// Whether auto-exposure may meter with the compute histogram where the device has compute (M22, D-076 D6: High and
+    /// Ultra); otherwise it averages with fragment passes. Default true.
+    /// </summary>
+    public bool ExposureHistogram { get; init; } = true;
+
+    /// <summary>
+    /// Whether depth of field may run (a camera's <c>PostProcess.DepthOfField</c> must also enable it; M22, D-076 D6:
+    /// only Ultra among the default tiers). Default true.
+    /// </summary>
+    public bool DepthOfField { get; init; } = true;
+
     /// <summary>Whether image-based lighting from the sky may light PBR surfaces (<see cref="Lighting.Ibl"/> must also enable it). Default true.</summary>
     public bool Ibl { get; init; } = true;
 
@@ -148,13 +163,14 @@ public sealed record QualityTier(string Name)
 /// component data is never rewritten.
 /// </summary>
 /// <remarks>
-/// The defaults (<see cref="Defaults"/>): <b>Low</b> (1024 shadows, 2 cascades, half shadow distance, no SSAO or bloom,
+/// The defaults (<see cref="Defaults"/>): <b>Low</b> (1024 shadows, 2 cascades, half shadow distance, no SSAO, GTAO or bloom,
 /// LOD bias 0.6, half scatter, 0.6 cull distance, 2 000 particles, 256 MiB, PBR with the sky's diffuse light but no
 /// image-based reflections or reflection probes), <b>Medium</b> (2048, 3 cascades, 0.75
 /// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
 /// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
 /// GPU particles (M22, D-076 D6): none on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000
-/// on Ultra.
+/// on Ultra. The post stack (M22, D-076 D6): GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
+/// meter with the fragment average), depth of field allowed on Ultra only (it still runs only where a camera enables it).
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -173,7 +189,8 @@ public sealed class QualityTiers
     [
         new("Low")
         {
-            ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Bloom = false, LodBias = 0.6f,
+            ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Gtao = false, Bloom = false, LodBias = 0.6f,
+            ExposureHistogram = false, DepthOfField = false,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
         },
@@ -181,9 +198,9 @@ public sealed class QualityTiers
         {
             ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
-            GpuParticleCapacity = 0,
+            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false,
         },
-        new("High") { ShadowResolution = 2048 },
+        new("High") { ShadowResolution = 2048, DepthOfField = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
@@ -260,6 +277,15 @@ public sealed class RenderQuality
     /// <summary>Whether bloom may run. Default true.</summary>
     public bool Bloom { get; set; } = true;
 
+    /// <summary>Whether GTAO may run (M22). Default true.</summary>
+    public bool Gtao { get; set; } = true;
+
+    /// <summary>Whether auto-exposure may meter with the compute histogram (M22; else the fragment average). Default true.</summary>
+    public bool ExposureHistogram { get; set; } = true;
+
+    /// <summary>Whether depth of field may run (M22). Default true.</summary>
+    public bool DepthOfField { get; set; } = true;
+
     /// <summary>Whether image-based lighting may run (M22). Default true.</summary>
     public bool Ibl { get; set; } = true;
 
@@ -296,6 +322,9 @@ public sealed class RenderQuality
         ShadowDistanceScale = tier.ShadowDistance;
         Ssao = tier.Ssao;
         Bloom = tier.Bloom;
+        Gtao = tier.Gtao;
+        ExposureHistogram = tier.ExposureHistogram;
+        DepthOfField = tier.DepthOfField;
         Ibl = tier.Ibl;
         IblSpecular = tier.IblSpecular;
         ReflectionProbes = tier.ReflectionProbes;
@@ -313,7 +342,7 @@ public sealed class RenderQuality
         MaxShadowResolution = int.MaxValue;
         MaxShadowCascades = ShadowSettings.MaxCascades;
         ShadowDistanceScale = 1;
-        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = true;
+        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

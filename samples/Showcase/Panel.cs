@@ -13,6 +13,9 @@ namespace Showcase;
 internal sealed class PanelState
 {
     public Entity Root, Time, TimeLabel, Pbr, Ibl, Reflections, Probes, Status;
+    public Entity Exposure, ToneMapper, ToneMapperLabel, Ao, AoLabel, Bloom, Dof;
+    public ToneMapper Curve = Yeti.Graphics.ToneMapper.AgX;
+    public int AoMode; // 0 GTAO, 1 SSAO, 2 off
     public float BakedHour = float.NaN;
     public int ShownMinute = -1, ShownProbes = -1;
 }
@@ -20,7 +23,8 @@ internal sealed class PanelState
 /// <summary>
 /// The settings panel (top left; F1 hides it): the time of day (21:00 at the left, through the night and dawn, to 9:00),
 /// a toggle for every M22 feature that exists so far (PBR or Classic lighting, image-based lighting, its reflections,
-/// the reflection probe), and the quality tier through the M21 settings menu's binder (<c>graphics.quality</c>).
+/// the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field), and the
+/// quality tier through the M21 settings menu's binder (<c>graphics.quality</c>).
 /// </summary>
 internal static class Panel
 {
@@ -36,7 +40,7 @@ internal static class Panel
             var world = a.World;
             var lighting = a.Resources.Get<Lighting>();
             var canvas = world.CreateEntity(new UiCanvas { SortOrder = 10 });
-            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 330)), new UiPanel(new Color(14, 16, 22, 215)),
+            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 512)), new UiPanel(new Color(14, 16, 22, 215)),
                 new UiStack(UiAxis.Vertical, 6, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
             canvas.AddChild(state.Root);
             Add(world, state.Root, Text(world, "Yeti showcase", 24));
@@ -50,6 +54,12 @@ internal static class Panel
             state.Ibl = Toggle(world, state.Root, "Image-based lighting", lighting.Ibl.Enabled);
             state.Reflections = Toggle(world, state.Root, "IBL reflections", lighting.Ibl.Specular);
             state.Probes = Toggle(world, state.Root, "Reflection probe", a.Resources.Get<ReflectionProbes>().Enabled);
+            var post = FlyCamera.Post();
+            state.Exposure = Toggle(world, state.Root, "Auto-exposure", post.AutoExposure.Enabled);
+            (state.ToneMapper, state.ToneMapperLabel) = Cycle(world, state.Root, "Tone mapper", "tonemapper");
+            (state.Ao, state.AoLabel) = Cycle(world, state.Root, "Ambient occlusion", "ao");
+            state.Bloom = Toggle(world, state.Root, "Bloom", post.Bloom.Enabled);
+            state.Dof = Toggle(world, state.Root, "Depth of field (auto focus)", options.Dof);
             if (settingsMenu && a.Resources.TryGet<SettingsMenus>(out var menus) && a.Resources.TryGet<GraphicsSettingsState>(out _))
             {
                 // The M21 settings menu's quality row: the binder steps through the tiers and saves the choice.
@@ -105,6 +115,18 @@ internal static class Panel
         return toggle;
     }
 
+    /// <summary>A row with a button that steps through choices; returns the button and its label.</summary>
+    private static (Entity Button, Entity Label) Cycle(World world, Entity parent, string label, string name)
+    {
+        var line = Line(world, parent, label);
+        var button = world.CreateEntity(UiRect.Sized(new Vector2(96, 28)), new UiButton(), new Name(name),
+            new UiLayoutElement { PreferredSize = new Vector2(96, 28) });
+        var text = world.CreateEntity(UiRect.Sized(new Vector2(96, 28)), new UiText("", 16));
+        button.AddChild(text);
+        line.AddChild(button);
+        return (button, text);
+    }
+
     private static Entity Button(World world, string name, string text, float width) =>
         world.CreateEntity(UiRect.Sized(new Vector2(width, 28)), new UiButton(), new UiText(text, 18), new Name(name),
             new UiLayoutElement { PreferredSize = new Vector2(width, 28) });
@@ -115,7 +137,35 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
 {
     private Query<TimeOfDay> _time = null!;
 
+    private static readonly ToneMapper[] Curves = [ToneMapper.AgX, ToneMapper.AcesFitted, ToneMapper.Aces, ToneMapper.Reinhard, ToneMapper.None];
+    private static readonly string[] AoNames = ["GTAO", "SSAO", "off"];
+
     protected override void OnAttach() => _time = App.World.Query<TimeOfDay>();
+
+    /// <summary>The post-stack rows onto the camera's <see cref="PostProcess"/> (M22 S3).</summary>
+    private void ApplyPost()
+    {
+        var events = App.Resources.Get<UiEvents>();
+        if (events.WasClicked(state.ToneMapper)) state.Curve = Curves[(Array.IndexOf(Curves, state.Curve) + 1) % Curves.Length];
+        if (events.WasClicked(state.Ao)) state.AoMode = (state.AoMode + 1) % AoNames.Length;
+        SetLabel(state.ToneMapperLabel, state.Curve.ToString());
+        SetLabel(state.AoLabel, AoNames[state.AoMode]);
+        var camera = App.Resources.Get<CameraState>().Camera;
+        if (!camera.IsAlive || !camera.Has<PostProcess>()) return;
+        ref var post = ref camera.Get<PostProcess>();
+        post.AutoExposure.Enabled = state.Exposure.Get<UiToggle>().Value;
+        post.ToneMapping.Mode = state.Curve;
+        post.AmbientOcclusion.Enabled = state.AoMode != 2;
+        post.AmbientOcclusion.Method = state.AoMode == 1 ? AmbientOcclusionMethod.Ssao : AmbientOcclusionMethod.Gtao;
+        post.Bloom.Enabled = state.Bloom.Get<UiToggle>().Value;
+        post.DepthOfField.Enabled = state.Dof.Get<UiToggle>().Value;
+    }
+
+    private static void SetLabel(Entity label, string text)
+    {
+        ref var t = ref label.Get<UiText>();
+        if (t.Text != text) t.Text = text;
+    }
 
     protected override void OnUpdate()
     {
@@ -133,6 +183,7 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         ibl.Specular = state.Reflections.Get<UiToggle>().Value;
         lighting.Ibl = ibl;
         probes.Enabled = state.Probes.Get<UiToggle>().Value;
+        ApplyPost();
 
         var hour = (Panel.FirstHour + state.Time.Get<UiSlider>().Value * Panel.Hours) % 24f;
         foreach (var chunk in _time.Chunks)

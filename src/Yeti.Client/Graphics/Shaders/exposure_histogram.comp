@@ -1,0 +1,42 @@
+#version 450
+// Yeti auto-exposure, histogram meter (M22 S3; SDL3 with compute, High tier and up): every pixel of the camera's
+// viewport adds its metering weight (x64, in integers) to one of 256 bins over the meter's EV range, through a shared
+// histogram per group. exposure_adapt.comp reads and clears the bins. ExposureMath.Bin mirrors the binning.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(std430, binding = 0) buffer Histogram { uint bins[256]; };
+
+uniform sampler2D sceneColor;
+uniform ivec4 rect;           // the viewport in the scene texture, in pixels: x, y, width, height
+uniform vec2 meterRange;      // the meter's EV range
+uniform int metering;         // 0 average, 1 centre weighted
+uniform int decode;
+
+shared uint local[256];
+
+void main()
+{
+    uint index = gl_LocalInvocationIndex;
+    local[index] = 0u;
+    barrier();
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    if (at.x < rect.z && at.y < rect.w)
+    {
+        vec3 c = texelFetch(sceneColor, rect.xy + at, 0).rgb;
+        if (decode != 0) c = pow(max(c, vec3(0.0)), vec3(2.2));
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float ev = l > 0.0 ? log2(l * 8.0) : meterRange.x;
+        int bin = clamp(int((ev - meterRange.x) / max(meterRange.y - meterRange.x, 1e-5) * 256.0), 0, 255);
+        float w = 1.0;
+        if (metering == 1)
+        {
+            vec2 uv = (vec2(at) + 0.5) / vec2(rect.zw);
+            float r = clamp(length(uv - 0.5) * 1.41421356, 0.0, 1.0);
+            w = 1.0 - smoothstep(0.0, 1.0, r);
+        }
+        uint weight = uint(w * 64.0 + 0.5);
+        if (weight > 0u) atomicAdd(local[bin], weight);
+    }
+    barrier();
+    if (local[index] > 0u) atomicAdd(bins[index], local[index]);
+}
