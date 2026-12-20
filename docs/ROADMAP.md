@@ -391,12 +391,12 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
 
 1. [x] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept. Done in S1 (913ffde); GL reports no compute caps (D-076).
 2. [x] **PBR materials:** metallic-roughness and normal maps, image-based lighting from the sky (irradiance and prefiltered specular), and reflection probes. Done in S2: PBR on both backends, octahedral IBL atlas, box probes, Showcase skeleton.
-3. [ ] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer.
+3. [x] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer. Done in S4, with motion vectors (SDL3 only).
 4. [ ] **Volumetric fog and god rays**, using froxels in compute.
 5. [x] **GPU grass and foliage:** compute culling, indirect draws, wind, and interaction such as grass bending around the player. Done in S7: `FoliageLayer` (procedural ring placement), Hi-Z culling, wind, `FoliageInteractor`; CPU on GL.
-6. [ ] **Clustered lighting:** hundreds of lights.
+6. [x] **Clustered lighting:** hundreds of lights. Done in S5: `Lighting.Clustered`, 16×9×24, 1,024 lights (SDL3; GL keeps 8 point lights).
 7. [x] **GPU particles:** compute simulation, depth collision, and large counts. Done in S6: opt-in per emitter (`ParticleEmitter.Simulation`), CPU on GL.
-8. [ ] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom.
+8. [x] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom. Done in S3 (exposure, AgX/ACES, GTAO, bloom, DoF) and S4 (SSR, SDL3 only).
 9. [ ] **Showcase sample** (approved 2026-12-20), built alongside items 1–8 so each feature lands with a scene that uses it:
    - a night-to-dawn valley whose time-of-day slider drives the PBR/IBL lighting and the sky
    - volumetric fog with light shafts through the trees

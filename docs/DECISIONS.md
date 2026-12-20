@@ -1160,3 +1160,9 @@ Design in `docs/design/advanced-visuals.md`.
   - **AO and DoF:** GTAO is `AmbientOcclusion`'s default method. DoF is capped to the Ultra tier.
   - **Post uniforms** are staged into the pass, because S1's recording device requires uniforms to be pushed inside a pass.
   - **Foliage:** `FoliageLayer` is a new procedural ring placement that reuses the scatter prototypes and brush rules. Painted `.scatter` data stays CPU-only. `FoliagePlacement` defaults to `Cpu`. Hi-Z culling uses last frame's depth, skips objects under 1 m, and is conservative at the screen edges.
+- **S4/S5 addendum:**
+  - **G-buffer-lite (SDL3, only when TAA or SSR is on):** two extra targets, motion (RG16F) and surface normal plus roughness (RGBA16F). Single-output shaders get zero writes to those targets injected, and `ClearRect` clears them to zero.
+  - **Uniform budget:** per-frame motion data lives in a texture on unit 9, with last frame's bones on unit 10, because both stages share the 4 KB uniform block.
+  - **SSR** feeds the lit specular one frame late through unit 11, rather than being composited in post.
+  - **AA:** MSAA never applies to post-processed cameras, so TAA is compared against no anti-aliasing.
+  - **Clustered lighting:** `ClusteredLightingMode` Off/Auto/On, Auto by default (on from the High tier). The cluster view lives in the storage header, not uniforms. The lit shaders read storage slots 13–15 on SDL3, so placeholders are always bound. Each cluster has fixed slots (128 by default).
