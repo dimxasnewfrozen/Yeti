@@ -8,6 +8,13 @@ using Yeti.Input;
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
+/// Makes the GPU device on the SDL3 window (M23, D-077 design D10): the one seam that lets a backend reuse SDL3's
+/// window, input and audio with a device of its own, such as the native Vulkan backend's. <paramref name="window"/> is
+/// already created; the device may claim it.
+/// </summary>
+internal delegate IGpuDevice? Sdl3DeviceFactory(Sdl3WindowSurface window, in DeviceOptions options);
+
+/// <summary>
 /// SDL3's platform services (docs/design/sdl3-backend.md 4): the window (<see cref="Sdl3WindowSurface"/>), input
 /// (<see cref="Sdl3Input"/>), clipboard, cursors, time and SDL's log routed to the app log. Audio is raylib's raudio
 /// (<see cref="RaylibAudio"/>, design 4.3): it needs no raylib window, so only its audio device opens.
@@ -24,6 +31,7 @@ internal sealed class Sdl3Platform : IPlatform
 
     private readonly Sdl3WindowSurface _window;
     private readonly Sdl3Input _input;
+    private readonly Sdl3DeviceFactory _deviceFactory;
     private readonly RaylibAudio _audio = new();
     private readonly nint[] _cursors = new nint[Enum.GetValues<CursorShape>().Length];
     private bool _initialized;
@@ -33,15 +41,28 @@ internal sealed class Sdl3Platform : IPlatform
     private ulong _fpsStart;
     private int _fpsFrames;
 
-    /// <summary>Creates the platform; SDL is initialized later, with the window.</summary>
-    public Sdl3Platform()
+    /// <summary>Creates the platform with the SDL_gpu device; SDL is initialized later, with the window.</summary>
+    public Sdl3Platform() : this("sdl3", Sdl3GpuDevice.Create) { }
+
+    /// <summary>
+    /// Creates the platform for a backend that brings its own GPU device on SDL3's window (M23, design D10): the native
+    /// Vulkan backend. SDL is initialized later, with the window.
+    /// </summary>
+    /// <param name="name">The backend's name, for logs (<see cref="Name"/>).</param>
+    /// <param name="deviceFactory">Makes the device in <see cref="CreateDevice"/>, once the window exists.</param>
+    internal Sdl3Platform(string name, Sdl3DeviceFactory deviceFactory)
     {
+        Name = name;
+        _deviceFactory = deviceFactory;
         _window = new Sdl3WindowSurface(this);
         _input = new Sdl3Input(WindowSize, () => _window.Focused);
     }
 
     /// <inheritdoc />
-    public string Name => "sdl3";
+    public string Name { get; }
+
+    /// <summary>The app log SDL's messages go to, once the window has started SDL (a null logger before).</summary>
+    internal static ILogger Log => _log;
 
     /// <inheritdoc />
     /// <remarks>
@@ -67,9 +88,12 @@ internal sealed class Sdl3Platform : IPlatform
     internal Sdl3WindowSurface Surface => _window;
 
     /// <inheritdoc />
-    /// <remarks>An SDL_gpu device over Vulkan that claims the window (<see cref="Sdl3GpuDevice.Create"/>).</remarks>
+    /// <remarks>
+    /// By default an SDL_gpu device over Vulkan that claims the window (<see cref="Sdl3GpuDevice.Create"/>); a backend
+    /// built on this platform makes its own (<see cref="Sdl3DeviceFactory"/>).
+    /// </remarks>
     /// <exception cref="InvalidOperationException">The window isn't created yet, or there is no Vulkan device.</exception>
-    public IGpuDevice? CreateDevice(in DeviceOptions options) => Sdl3GpuDevice.Create(_window, options);
+    public IGpuDevice? CreateDevice(in DeviceOptions options) => _deviceFactory(_window, options);
 
     /// <inheritdoc />
     public IWindowSurface Window => _window;
