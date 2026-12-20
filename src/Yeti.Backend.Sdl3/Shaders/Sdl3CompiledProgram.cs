@@ -2,10 +2,25 @@ using System.Text;
 
 namespace Yeti.Backend.Sdl3;
 
+/// <summary>The shader language a compiled program is in: what <c>SDL_GetGPUShaderFormats</c> says the device takes.</summary>
+internal enum Sdl3ShaderTarget
+{
+    /// <summary>SPIR-V for SDL's Vulkan driver (Windows, Linux).</summary>
+    Spirv = 0,
+
+    /// <summary>Metal Shading Language source for SDL's Metal driver (macOS, M21 MO1), translated from the SPIR-V by SPIRV-Cross.</summary>
+    Msl = 1,
+}
+
 /// <summary>
-/// One stage of a compiled program, ready for <c>SDL_CreateGPUShader</c> (SPIR-V, entry point <c>main</c>).
+/// One stage of a compiled program, ready for <c>SDL_CreateGPUShader</c>: SPIR-V (entry point <c>main</c>) or MSL
+/// source (entry point <c>main0</c>, SPIRV-Cross's name for it), as the program's <see cref="Sdl3CompiledProgram.Target"/> says.
 /// </summary>
-/// <param name="Spirv">The SPIR-V words as little-endian bytes, with SDL's set and binding layout patched in.</param>
+/// <param name="Code">
+/// The code SDL gets: for SPIR-V, the words as little-endian bytes with SDL's set and binding layout patched in; for MSL,
+/// the UTF-8 source with SDL's Metal argument indices (sampler slot i at <c>[[texture(i)]]</c> and <c>[[sampler(i)]]</c>,
+/// the uniform block at <c>[[buffer(0)]]</c>, vertex inputs through <c>[[stage_in]]</c>).
+/// </param>
 /// <param name="SamplerUnits">
 /// Slot → logical texture unit: binding <c>i</c> of the stage's sampler set reads unit <c>SamplerUnits[i]</c>
 /// (ascending; units several samplers share appear once). <c>num_samplers</c> is its length. At draw, bind the unit
@@ -16,8 +31,12 @@ namespace Yeti.Backend.Sdl3;
 /// most the block size): push that many from the start of the block to slot 0. 0 when the stage reads no uniforms
 /// (<c>num_uniform_buffers</c> = 0).
 /// </param>
-internal sealed record Sdl3CompiledStage(byte[] Spirv, int[] SamplerUnits, int UniformBytes)
+/// <param name="EntryPoint">The entry point's name in <paramref name="Code"/>.</param>
+internal sealed record Sdl3CompiledStage(byte[] Code, int[] SamplerUnits, int UniformBytes, string EntryPoint = Sdl3CompiledStage.SpirvEntryPoint)
 {
+    /// <summary>The entry point of SPIR-V stages.</summary>
+    public const string SpirvEntryPoint = "main";
+
     /// <summary>The number of sampler slots (<c>num_samplers</c>).</summary>
     public int NumSamplers => SamplerUnits.Length;
 
@@ -28,14 +47,16 @@ internal sealed record Sdl3CompiledStage(byte[] Spirv, int[] SamplerUnits, int U
 /// <summary>
 /// A program compiled by <see cref="Sdl3ShaderCompiler"/>: both stages, and the reflection the device returns from
 /// <c>CreateShader</c> (the block layout as SPIRV-Cross reports it, shared by both stages; samplers with their logical
-/// units; vertex inputs with their locations).
+/// units; vertex inputs with their locations), in the language <paramref name="Target"/> names. An MSL program has the
+/// same slot tables, uniform byte counts and reflection as the SPIR-V it was translated from.
 /// </summary>
-internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3CompiledStage Fragment, ShaderReflection Reflection)
+internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3CompiledStage Fragment, ShaderReflection Reflection,
+    Sdl3ShaderTarget Target = Sdl3ShaderTarget.Spirv)
 {
     private static ReadOnlySpan<byte> Magic => "YSPV"u8;
 
-    /// <summary>The version of <see cref="Serialize"/>'s format (2: values validated on read, M20).</summary>
-    private const int FormatVersion = 2;
+    /// <summary>The version of <see cref="Serialize"/>'s format (2: values validated on read, M20; 3: the target and entry points, M21).</summary>
+    private const int FormatVersion = 3;
 
     /// <summary>The program as bytes (the cache's and the seed's value format).</summary>
     public byte[] Serialize()
@@ -45,6 +66,7 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
         {
             w.Write(Magic);
             w.Write(FormatVersion);
+            w.Write((int)Target);
             WriteStage(w, Vertex);
             WriteStage(w, Fragment);
             var r = Reflection;
@@ -76,7 +98,7 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
 
     /// <summary>
     /// Reads <see cref="Serialize"/>'s bytes back, checking that every value is one the compiler could have written:
-    /// SPIR-V with its magic number and header, sampler units 0..15 ascending (at most
+    /// SPIR-V with its magic number and header (or MSL text with its entry point), sampler units 0..15 ascending (at most
     /// <see cref="Sdl3ShaderCompiler.MaxSamplersPerStage"/>), and uniform byte counts that are multiples of 16 within the
     /// block and <see cref="Sdl3ShaderCompiler.MaxStageUniformBytes"/>. A damaged cache entry is then a miss, not a crash
     /// or a wrong binding later.
@@ -90,6 +112,8 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
             using var r = new BinaryReader(stream, Encoding.UTF8);
             if (!r.ReadBytes(4).AsSpan().SequenceEqual(Magic) || r.ReadInt32() != FormatVersion)
                 throw new InvalidDataException("Not a compiled SDL3 program, or an older format.");
+            var target = (Sdl3ShaderTarget)r.ReadInt32();
+            if (target is not (Sdl3ShaderTarget.Spirv or Sdl3ShaderTarget.Msl)) throw new InvalidDataException($"An unknown shader target ({(int)target}).");
             var vertex = ReadStage(r);
             var fragment = ReadStage(r);
             var blockSize = r.ReadInt32();
@@ -102,9 +126,9 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
             for (var i = 0; i < inputs.Length; i++) inputs[i] = new VertexInput(r.ReadString(), r.ReadInt32());
             if (stream.Position != stream.Length) throw new InvalidDataException("Trailing bytes after a compiled SDL3 program.");
             if (blockSize < 0) throw new InvalidDataException($"A uniform block of {blockSize} bytes.");
-            Validate(vertex, blockSize, "vertex");
-            Validate(fragment, blockSize, "fragment");
-            return new Sdl3CompiledProgram(vertex, fragment, ShaderReflection.FromLayout(members, blockSize, samplers, inputs));
+            Validate(vertex, target, blockSize, "vertex");
+            Validate(fragment, target, blockSize, "fragment");
+            return new Sdl3CompiledProgram(vertex, fragment, ShaderReflection.FromLayout(members, blockSize, samplers, inputs), target);
         }
         catch (Exception e) when (e is EndOfStreamException or ArgumentException or IOException)
         {
@@ -113,11 +137,17 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
     }
 
     /// <summary>Checks a read stage's values (see <see cref="Deserialize"/>).</summary>
-    private static void Validate(Sdl3CompiledStage stage, int blockSize, string name)
+    private static void Validate(Sdl3CompiledStage stage, Sdl3ShaderTarget target, int blockSize, string name)
     {
-        var spirv = stage.Spirv;
-        if (spirv.Length < 20 || BitConverter.ToUInt32(spirv, 0) != 0x07230203u)
-            throw new InvalidDataException($"The {name} stage's SPIR-V has no SPIR-V header.");
+        var code = stage.Code;
+        if (target == Sdl3ShaderTarget.Spirv)
+        {
+            if (code.Length < 20 || code.Length % 4 != 0 || BitConverter.ToUInt32(code, 0) != 0x07230203u)
+                throw new InvalidDataException($"The {name} stage's SPIR-V has no SPIR-V header.");
+            if (stage.EntryPoint != Sdl3CompiledStage.SpirvEntryPoint) throw new InvalidDataException($"The {name} stage's SPIR-V entry point is '{stage.EntryPoint}'.");
+        }
+        else if (stage.EntryPoint.Length == 0 || !Sdl3MslTranslator.LooksLikeMsl(code, stage.EntryPoint))
+            throw new InvalidDataException($"The {name} stage isn't MSL with the entry point '{stage.EntryPoint}'.");
         var units = stage.SamplerUnits;
         if (units.Length > Sdl3ShaderCompiler.MaxSamplersPerStage)
             throw new InvalidDataException($"The {name} stage has {units.Length} sampler slots.");
@@ -131,8 +161,9 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
 
     private static void WriteStage(BinaryWriter w, Sdl3CompiledStage stage)
     {
-        w.Write(stage.Spirv.Length);
-        w.Write(stage.Spirv);
+        w.Write(stage.Code.Length);
+        w.Write(stage.Code);
+        w.Write(stage.EntryPoint);
         w.Write(stage.SamplerUnits.Length);
         foreach (var unit in stage.SamplerUnits) w.Write(unit);
         w.Write(stage.UniformBytes);
@@ -141,11 +172,12 @@ internal sealed record Sdl3CompiledProgram(Sdl3CompiledStage Vertex, Sdl3Compile
     private static Sdl3CompiledStage ReadStage(BinaryReader r)
     {
         var length = Count(r);
-        var spirv = r.ReadBytes(length);
-        if (spirv.Length != length || length % 4 != 0) throw new InvalidDataException("Truncated SPIR-V.");
+        var code = r.ReadBytes(length);
+        if (code.Length != length) throw new InvalidDataException("Truncated shader code.");
+        var entry = r.ReadString();
         var units = new int[Count(r)];
         for (var i = 0; i < units.Length; i++) units[i] = r.ReadInt32();
-        return new Sdl3CompiledStage(spirv, units, r.ReadInt32());
+        return new Sdl3CompiledStage(code, units, r.ReadInt32(), entry);
     }
 
     private static int Count(BinaryReader r)

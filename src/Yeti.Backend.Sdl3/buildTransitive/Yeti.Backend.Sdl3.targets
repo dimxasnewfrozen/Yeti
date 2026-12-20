@@ -2,25 +2,28 @@
   <!--
     Yeti.Backend.Sdl3 (M20, D-074; docs/design/sdl3-backend.md 6.1): keeps the SDL3 backend's native libraries to the
     RIDs it supports. A RID-less build (dotnet build / dotnet run) otherwise copies runtimes/*/native for every RID its
-    packages ship: about 200 MB, most of it Android and macOS natives the backend can't use.
+    packages ship: about 200 MB, most of it Android, iOS and Windows-on-Arm natives the backend can't use. macOS is
+    kept since M21 (MO1, D-075: SDL's Metal driver; experimental): osx-arm64 and osx-x64, plus SPIRV-Cross's universal
+    "osx" folder, about 33 MB.
 
     Only the natives this backend's own packages bring are pruned (SDL3-CS, Glslang.NET, Vortice.SpirvCross). Raylib-cs
     is left alone: it belongs to the raylib backend, which a game referencing this package may still run on, on any
     platform raylib supports (macOS, win-x86). The deps.json is generated from the same items, so it stays consistent
-    with bin/. SDL3-CS.Linux ships libSDL3.so three times; only libSDL3.so (the name SDL3-CS loads) is kept.
+    with bin/. SDL3-CS.Linux ships libSDL3.so three times and SDL3-CS.MacOS libSDL3.dylib twice; only libSDL3.so and
+    libSDL3.dylib (the names SDL3-CS loads) are kept.
 
     Settings a game may override in its project:
       YetiSdl3PruneNatives   false keeps every native (default true)
-      YetiSdl3NativeRids     the RIDs to keep, ';'-separated (default win-x64;linux-x64)
+      YetiSdl3NativeRids     the RIDs to keep, ';'-separated (default win-x64;linux-x64;osx-arm64;osx-x64;osx)
   -->
   <PropertyGroup>
     <YetiSdl3PruneNatives Condition="'$(YetiSdl3PruneNatives)' == ''">true</YetiSdl3PruneNatives>
-    <YetiSdl3NativeRids Condition="'$(YetiSdl3NativeRids)' == ''">win-x64;linux-x64</YetiSdl3NativeRids>
+    <YetiSdl3NativeRids Condition="'$(YetiSdl3NativeRids)' == ''">win-x64;linux-x64;osx-arm64;osx-x64;osx</YetiSdl3NativeRids>
   </PropertyGroup>
 
   <Target Name="_YetiSdl3PruneNatives" AfterTargets="ResolvePackageAssets" Condition="'$(YetiSdl3PruneNatives)' == 'true'">
     <PropertyGroup>
-      <_YetiSdl3Packages>;sdl3-cs.windows;sdl3-cs.linux;glslang.net;vortice.spirvcross;</_YetiSdl3Packages>
+      <_YetiSdl3Packages>;sdl3-cs.windows;sdl3-cs.linux;sdl3-cs.macos;glslang.net;vortice.spirvcross;</_YetiSdl3Packages>
       <_YetiSdl3Rids>;$(YetiSdl3NativeRids.ToLowerInvariant());</_YetiSdl3Rids>
     </PropertyGroup>
     <ItemGroup>
@@ -28,13 +31,13 @@
       <_YetiSdl3Pruned Include="@(RuntimeTargetsCopyLocalItems)"
                        Condition="$(_YetiSdl3Packages.Contains(';$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').ToLowerInvariant());'))
                                   and !$(_YetiSdl3Rids.Contains(';$([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)').ToLowerInvariant());'))" />
-      <!-- The duplicate libSDL3.so.0 and libSDL3.so.0.x.y. -->
+      <!-- The duplicates libSDL3.so.0, libSDL3.so.0.x.y and libSDL3.0.dylib. -->
       <_YetiSdl3Pruned Include="@(RuntimeTargetsCopyLocalItems)"
-                       Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' != '' and $([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)').StartsWith('libSDL3.so.'))" />
+                       Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' != '' and ($([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)').StartsWith('libSDL3.so.')) or '%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'libSDL3.0.dylib')" />
       <RuntimeTargetsCopyLocalItems Remove="@(_YetiSdl3Pruned)" />
       <!-- A RID-specific build or publish (-r linux-x64) lists only its RID, under NativeCopyLocalItems. -->
       <_YetiSdl3PrunedNative Include="@(NativeCopyLocalItems)"
-                             Condition="'%(NativeCopyLocalItems.NuGetPackageId)' != '' and $([System.String]::Copy('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)').StartsWith('libSDL3.so.'))" />
+                             Condition="'%(NativeCopyLocalItems.NuGetPackageId)' != '' and ($([System.String]::Copy('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)').StartsWith('libSDL3.so.')) or '%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'libSDL3.0.dylib')" />
       <NativeCopyLocalItems Remove="@(_YetiSdl3PrunedNative)" />
     </ItemGroup>
   </Target>

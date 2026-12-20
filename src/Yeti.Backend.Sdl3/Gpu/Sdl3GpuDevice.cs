@@ -51,6 +51,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private readonly List<int> _ringUsed = [];
     private readonly GpuTexture _black;
     private readonly nint _defaults;
+    private readonly bool _instanceDefaults; // Metal: the defaults stream steps per instance (see DefaultsCapacity)
+    private GpuBuffer _defaultsBuffer; // Metal: the defaults pattern once per instance, grown on demand
+    private int _defaultsInstances;
     private readonly GpuShader[] _clearShaders = new GpuShader[5];
     private HashSet<uint>? _reportedStale;
     private nint _staging;
@@ -80,7 +83,15 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             "" => null,
             var path => path,
         };
-        _compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(cacheDirectory));
+        // SPIR-V for Vulkan; MSL for Metal (M21 MO1), as the device says it takes.
+        var target = (api.ShaderFormats & SDL.GPUShaderFormat.SPIRV) != 0 ? Sdl3ShaderTarget.Spirv
+            : (api.ShaderFormats & SDL.GPUShaderFormat.MSL) != 0 ? Sdl3ShaderTarget.Msl
+            : throw new InvalidOperationException($"The SDL3 GPU device ({api.DriverName}) takes neither SPIR-V nor MSL shaders.");
+        _compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(cacheDirectory), target);
+        // Metal rejects a vertex buffer stride of 0 unless the step function is constant, which SDL 3.4 can't ask for
+        // (SDL_gpu_metal.m copies the pitch into MTLVertexBufferLayoutDescriptor.stride, step rate 1). There the
+        // defaults stream steps per instance over a buffer holding its pattern once per instance.
+        _instanceDefaults = api.DriverName == "metal";
         _buffers = new HandlePool<Sdl3BufferRecord>(b => _api.ReleaseBuffer(b.Native));
         _textures = new HandlePool<Sdl3TextureRecord>(t => _api.ReleaseTexture(t.Native));
         _shaders = new HandlePool<Sdl3ProgramRecord>(p =>
@@ -91,7 +102,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         _pipelines = new PipelineCache<Sdl3PipelineRecord>(CreatePipelineRecord, ReleasePipelineRecord);
         _ring = new TransientRing(Math.Max(1 << 16, options.TransientRingBytes));
 
-        // SDL promises D24 or D32F for depth targets, not both (AMD lacks D24): Depth24 maps to whichever exists.
+        // SDL promises D24 or D32F for depth targets, not both: Depth24 maps to whichever exists. AMD's Vulkan lacks D24, and
+        // so does Metal on Apple silicon (isDepth24Stencil8PixelFormatSupported is false there): both get D32F.
         const SDL.GPUTextureUsageFlags depthUsage = SDL.GPUTextureUsageFlags.DepthStencilTarget | SDL.GPUTextureUsageFlags.Sampler;
         _depth24 = api.SupportsFormat(SDL.GPUTextureFormat.D24Unorm, depthUsage) ? SDL.GPUTextureFormat.D24Unorm : SDL.GPUTextureFormat.D32Float;
         var maxMsaa = 1;
@@ -99,12 +111,13 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (api.SupportsSampleCount(SDL.GPUTextureFormat.R8G8B8A8Unorm, Sdl3Formats.Samples(n)) && api.SupportsSampleCount(_depth24, Sdl3Formats.Samples(n)))
                 maxMsaa = n;
         // SDL 3.4 has no texture-size limit query (design 2.2, open item): 8192 is what every Vulkan desktop GPU allows.
-        // Block-compressed formats (M21 CT1): asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs).
+        // Block-compressed formats (M21 CT1): asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs;
+        // Metal answers supportsBCTextureCompression, true on Apple silicon with macOS 11+). Missing ones decode on the CPU.
         foreach (var format in (ReadOnlySpan<TextureFormat>)[TextureFormat.Bc1, TextureFormat.Bc4, TextureFormat.Bc5, TextureFormat.Bc7])
             if (api.SupportsFormat(Sdl3Formats.Texture(format, _depth24), SDL.GPUTextureUsageFlags.Sampler))
                 _compressedSupport |= 1 << (int)format;
         Caps = new GpuCaps(MaxTextureSize: 8192, MaxMsaa: maxMsaa, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true);
-        Name = $"SDL3 Vulkan ({api.DeviceName})";
+        Name = $"SDL3 {(api.DriverName == "metal" ? "Metal" : "Vulkan")} ({api.DeviceName})";
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));
         UploadTexture(White, new TextureRegion(0, 0, 1, 1), [255, 255, 255, 255]);
@@ -115,13 +128,41 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         ReadOnlySpan<float> defaults = [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1]; // float inputs (0,0,0,1); uvec4 inputs zeros; vertexColor white
         var record = _load.AddUpload(MemoryMarshal.AsBytes(defaults));
         _load.Add(new Sdl3Command { Op = Sdl3Op.UploadBuffer, Target = _defaults, I0 = 0, Data = record, Length = DefaultsBytes });
+        if (_instanceDefaults) DefaultsFor(DefaultsInitialInstances);
+    }
+
+    /// <summary>The instances the Metal defaults buffer holds at first (grown to the next power of two on demand).</summary>
+    internal const int DefaultsInitialInstances = 64;
+
+    /// <summary>The instances the Metal defaults buffer holds now (0 on Vulkan, whose defaults stream has pitch 0).</summary>
+    internal int DefaultsCapacity => _defaultsInstances;
+
+    /// <summary>
+    /// Metal: the defaults buffer's native handle, holding the pattern for at least <paramref name="instances"/> instances.
+    /// A bigger buffer is created with its data hoisted into the frame's uploads (it has no readers yet, as with any
+    /// buffer created mid-frame) and the old one is destroyed after the frames that read it.
+    /// </summary>
+    private nint DefaultsFor(int instances)
+    {
+        if (instances > _defaultsInstances)
+        {
+            var capacity = Math.Max(DefaultsInitialInstances, (int)System.Numerics.BitOperations.RoundUpToPowerOf2((uint)Math.Max(1, instances)));
+            var bytes = new byte[capacity * DefaultsBytes];
+            ReadOnlySpan<float> pattern = [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1];
+            for (var i = 0; i < capacity; i++) MemoryMarshal.AsBytes(pattern).CopyTo(bytes.AsSpan(i * DefaultsBytes));
+            var old = _defaultsBuffer;
+            _defaultsBuffer = CreateBuffer(new BufferDesc(bytes.Length, BufferUsage.Vertex, Name: "vertex defaults (per instance)"), bytes);
+            if (!old.IsNull) Destroy(old);
+            _defaultsInstances = capacity;
+        }
+        return _buffers.Get(_defaultsBuffer.Value).Native;
     }
 
     /// <summary>
-    /// Creates the device for <paramref name="window"/> (already created): a Vulkan SDL_gpu device that claims the
-    /// window. Debug devices ask SDL for Vulkan's validation layers (used when installed).
+    /// Creates the device for <paramref name="window"/> (already created): an SDL_gpu device that claims the window, on
+    /// Vulkan, or on Metal on macOS (M21 MO1). Debug devices ask SDL for Vulkan's validation layers (used when installed).
     /// </summary>
-    /// <exception cref="InvalidOperationException">The window doesn't exist yet, or SDL has no Vulkan device.</exception>
+    /// <exception cref="InvalidOperationException">The window doesn't exist yet, or SDL has no Vulkan (or Metal) device.</exception>
     public static Sdl3GpuDevice Create(Sdl3WindowSurface window, in DeviceOptions options)
     {
         if (window.Handle == 0) throw new InvalidOperationException("The SDL3 GPU device needs the window: create it first (IWindowSurface.Create).");
@@ -271,7 +312,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (!result.Ok) return new ShaderResult(default, null, result.Log);
             CreateStages(result.Program!, out vertex, out fragment, out error);
         }
-        if (vertex == 0) return new ShaderResult(default, null, $"{desc.Name ?? "shader"}: SDL3 rejected the compiled SPIR-V: {error}");
+        if (vertex == 0) return new ShaderResult(default, null, $"{desc.Name ?? "shader"}: SDL3 rejected the compiled {(result.Program!.Target == Sdl3ShaderTarget.Msl ? "MSL" : "SPIR-V")}: {error}");
         var program = result.Program!;
         var record = new Sdl3ProgramRecord(vertex, fragment, program);
         var handle = new GpuShader(_shaders.Add(record));
@@ -282,8 +323,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private bool CreateStages(Sdl3CompiledProgram program, out nint vertex, out nint fragment, out string error)
     {
         error = "";
-        vertex = CreateStage(program.Vertex, SDL.GPUShaderStage.Vertex);
-        fragment = vertex == 0 ? 0 : CreateStage(program.Fragment, SDL.GPUShaderStage.Fragment);
+        var format = program.Target == Sdl3ShaderTarget.Msl ? SDL.GPUShaderFormat.MSL : SDL.GPUShaderFormat.SPIRV;
+        vertex = CreateStage(program.Vertex, SDL.GPUShaderStage.Vertex, format);
+        fragment = vertex == 0 ? 0 : CreateStage(program.Fragment, SDL.GPUShaderStage.Fragment, format);
         if (vertex != 0 && fragment != 0) return true;
         error = _api.LastError;
         if (vertex != 0) _api.ReleaseShader(vertex);
@@ -291,18 +333,18 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         return false;
     }
 
-    private nint CreateStage(Sdl3CompiledStage stage, SDL.GPUShaderStage kind)
+    private nint CreateStage(Sdl3CompiledStage stage, SDL.GPUShaderStage kind, SDL.GPUShaderFormat format)
     {
         var info = new SDL.GPUShaderCreateInfo
         {
-            CodeSize = (nuint)stage.Spirv.Length,
-            Format = SDL.GPUShaderFormat.SPIRV,
+            CodeSize = (nuint)stage.Code.Length,
+            Format = format,
             Stage = kind,
             NumSamplers = (uint)stage.NumSamplers,
             // The clear program pushes its colour to fragment slot 0 like any program; no stage uses more than one block.
             NumUniformBuffers = (uint)stage.NumUniformBuffers,
         };
-        return _api.CreateShader(info, stage.Spirv);
+        return _api.CreateShader(info, stage.Code, stage.EntryPoint);
     }
 
     /// <inheritdoc />

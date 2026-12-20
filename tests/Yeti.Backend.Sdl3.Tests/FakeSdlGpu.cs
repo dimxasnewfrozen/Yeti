@@ -62,6 +62,14 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
 
     public string DeviceName => "fake GPU";
 
+    /// <summary>The SDL driver the fake pretends to be: <c>vulkan</c> (SPIR-V) or <c>metal</c> (MSL).</summary>
+    public string DriverName { get; set; } = "vulkan";
+
+    public SDL.GPUShaderFormat ShaderFormats => DriverName == "metal" ? SDL.GPUShaderFormat.MSL : SDL.GPUShaderFormat.SPIRV;
+
+    /// <summary>Shaders created: their format, entry point and code.</summary>
+    public List<(SDL.GPUShaderFormat Format, string EntryPoint, byte[] Code)> Shaders { get; } = [];
+
     public string LastError => "fake error";
 
     /// <summary>Only the lines from the first one starting with <paramref name="prefix"/> on.</summary>
@@ -99,8 +107,9 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
     /// <summary>How many more shader creations fail (return 0, as SDL does for SPIR-V it rejects).</summary>
     public int RejectShaders { get; set; }
 
-    public nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> spirv)
+    public nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> code, string entryPoint)
     {
+        if (!Quiet) Shaders.Add((info.Format, entryPoint, code.ToArray()));
         if (RejectShaders > 0)
         {
             RejectShaders--;

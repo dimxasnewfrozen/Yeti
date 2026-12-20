@@ -306,6 +306,14 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     private GpuShader ClearShader(int colors)
     {
         if (!_clearShaders[colors].IsNull) return _clearShaders[colors];
+        var result = CreateShader(ClearProgram(colors));
+        if (!result.Ok) throw new InvalidOperationException("The SDL3 clear program failed to compile: " + result.Log);
+        return _clearShaders[colors] = result.Shader;
+    }
+
+    /// <summary>The clear program's description for <paramref name="colors"/> (0..4) colour targets (also translated by the MSL checks).</summary>
+    internal static ShaderDesc ClearProgram(int colors)
+    {
         const string vertex = """
             #version 330
             void main()
@@ -319,11 +327,9 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         fragment.Append("void main()\n{\n");
         for (var i = 0; i < colors; i++) fragment.Append("    yetiClear").Append(i).Append(" = clearColor;\n");
         fragment.Append("}\n");
-        var result = CreateShader(new ShaderDesc(
-            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, Conventions),
-            ShaderPreprocessor.Prepare(fragment.ToString(), ShaderStage.Fragment, "", _ => null, Conventions), $"clear quad ({colors} colours)"));
-        if (!result.Ok) throw new InvalidOperationException("The SDL3 clear program failed to compile: " + result.Log);
-        return _clearShaders[colors] = result.Shader;
+        return new ShaderDesc(
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, "", _ => null, GpuConventions.Sdl3),
+            ShaderPreprocessor.Prepare(fragment.ToString(), ShaderStage.Fragment, "", _ => null, GpuConventions.Sdl3), $"clear quad ({colors} colours)");
     }
 
     // ------------------------------------------------------------------ bindings and draws
@@ -415,7 +421,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0)
     {
-        PrepareDraw(false, firstInstance);
+        PrepareDraw(false, firstInstance, instanceCount);
         _frame.Add(new Sdl3Command { Op = Sdl3Op.Draw, I0 = vertexCount, I1 = instanceCount, I2 = firstVertex });
     }
 
@@ -423,17 +429,18 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0)
     {
-        PrepareDraw(true, firstInstance);
+        PrepareDraw(true, firstInstance, instanceCount);
         _frame.Add(new Sdl3Command { Op = Sdl3Op.DrawIndexed, I0 = indexCount, I1 = instanceCount, I2 = firstIndex, I3 = baseVertex });
     }
 
     /// <summary>
     /// Records what the draw needs that the pass doesn't have yet: vertex streams (per-instance ones offset by
     /// <paramref name="firstInstance"/> × stride, so SDL's first instance stays 0 and <c>gl_InstanceID</c> matches GL),
-    /// the defaults stream, the index buffer, each stage's samplers and the program's uniforms.
+    /// the defaults stream (on Metal, one covering <paramref name="instanceCount"/>), the index buffer, each stage's
+    /// samplers and the program's uniforms.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private void PrepareDraw(bool indexed, int firstInstance)
+    private void PrepareDraw(bool indexed, int firstInstance, int instanceCount)
     {
         RequirePass(indexed ? "DrawIndexed" : "Draw");
         var pipeline = _pipeline ?? throw new InvalidOperationException("A draw with no pipeline bound in this pass.");
@@ -450,10 +457,14 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
             _vertexBound[s] = (buffer, offset);
         }
         var slot = pipeline.DefaultsSlot;
-        if (slot >= 0 && _vertexBound[slot] != (_defaults, 0))
+        if (slot >= 0)
         {
-            _frame.Add(new Sdl3Command { Op = Sdl3Op.BindVertex, I0 = slot, Target = _defaults, I1 = 0 });
-            _vertexBound[slot] = (_defaults, 0);
+            var defaults = _instanceDefaults ? DefaultsFor(instanceCount) : _defaults;
+            if (_vertexBound[slot] != (defaults, 0))
+            {
+                _frame.Add(new Sdl3Command { Op = Sdl3Op.BindVertex, I0 = slot, Target = defaults, I1 = 0 });
+                _vertexBound[slot] = (defaults, 0);
+            }
         }
         if (indexed)
         {
@@ -649,7 +660,11 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         }
         if (attributes.Count > 0 && attributes[^1].BufferSlot == defaultsSlot)
         {
-            buffers.Add(new SDL.GPUVertexBufferDescription { Slot = (uint)defaultsSlot, Pitch = 0, InputRate = SDL.GPUVertexInputRate.Vertex });
+            // Vulkan: pitch 0, every vertex reads the same 48 bytes. Metal rejects stride 0 for per-vertex stepping, so there
+            // it steps per instance over the pattern repeated for each instance (DefaultsFor).
+            buffers.Add(_instanceDefaults
+                ? new SDL.GPUVertexBufferDescription { Slot = (uint)defaultsSlot, Pitch = DefaultsBytes, InputRate = SDL.GPUVertexInputRate.Instance }
+                : new SDL.GPUVertexBufferDescription { Slot = (uint)defaultsSlot, Pitch = 0, InputRate = SDL.GPUVertexInputRate.Vertex });
             record.DefaultsSlot = defaultsSlot;
         }
 

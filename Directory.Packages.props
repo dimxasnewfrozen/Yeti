@@ -25,6 +25,8 @@
     <PackageVersion Include="SDL3-CS" Version="3.4.20" />
     <PackageVersion Include="SDL3-CS.Windows" Version="3.4.20" />
     <PackageVersion Include="SDL3-CS.Linux" Version="3.4.20" />
+    <!-- macOS (M21 MO1, D-075 A6, approved 2026-12-20): SDL3's osx-arm64/osx-x64 natives, zlib -->
+    <PackageVersion Include="SDL3-CS.MacOS" Version="3.4.20" />
     <PackageVersion Include="Glslang.NET" Version="1.2.0" />
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="Vortice.SPIRV" Version="1.0.7" />

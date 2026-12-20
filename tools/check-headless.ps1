@@ -53,7 +53,7 @@ $headless = @(
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET',
     # M20 (D-074): the SDL3 backend's window, GPU, shader-compiler and glTF libraries.
-    'SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
+    'SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'SDL3-CS.MacOS', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor', 'Yeti.Backend')
 # M19 (D-073): every client backend package is graphics, whatever its name after Yeti.Backend.
 $forbiddenProjectPrefix = 'Yeti.Backend.'
