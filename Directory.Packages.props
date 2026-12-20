@@ -31,6 +31,11 @@
     <PackageVersion Include="Vortice.SpirvCross" Version="1.7.0" />
     <PackageVersion Include="Vortice.SPIRV" Version="1.0.7" />
     <PackageVersion Include="SharpGLTF.Core" Version="1.0.7" />
+    <!-- Native Vulkan backend (D-077, approved 2026-12-20; Yeti.Backend.Vulkan only): the Vulkan binding (MIT, managed
+         only; the loader comes with the GPU driver) and the memory allocator (MIT binding over VMA 3.4.0, MIT; small
+         natives, pruned to win-x64 and linux-x64 by the backend's buildTransitive target) -->
+    <PackageVersion Include="Vortice.Vulkan" Version="3.4.0" />
+    <PackageVersion Include="Vortice.VulkanMemoryAllocator" Version="1.9.0" />
     <!-- Build-time import (D-075 A1; Yeti.Import only, never in a published game): BC1-BC7 encoding (MIT OR Unlicense)
          and its dependency (MIT) -->
     <PackageVersion Include="BCnEncoder.Net" Version="2.3.0" />

@@ -31,6 +31,8 @@
   <Import Project="buildTransitive/Yeti.Backend.Sdl3.targets" />
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+    <!-- M23 (D-077 design D10): the native Vulkan backend reuses the platform, importers and shader toolchain, and makes its device through Sdl3Platform's factory seam. -->
+    <InternalsVisibleTo Include="Yeti.Backend.Vulkan" />
     <!-- tools/sdl3-shader-seed builds and verifies the shader seed with the real compiler. -->
     <InternalsVisibleTo Include="Sdl3ShaderSeed" />
   </ItemGroup>

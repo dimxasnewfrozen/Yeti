@@ -11,6 +11,8 @@
     <ProjectReference Include="../../src/Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
     <!-- M20: the samples' backend flag (WindowArgs) picks the SDL3 backend. -->
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- M23: and the native Vulkan backend. -->
+    <ProjectReference Include="../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
     <!-- For the editor SDK-boundary check. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
     <!-- Simulated input for the UI interaction tests. -->
@@ -47,4 +49,5 @@
   </ItemGroup>
   <!-- The SDL3 backend's native pruning (win-x64 and linux-x64 only), which a project reference must import. -->
   <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <Import Project="../../src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
 </Project>

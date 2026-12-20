@@ -13,6 +13,8 @@
     <!-- The contracts are internal through M20 (design Q1): only Yeti's own client, editor and backends implement or use them. -->
     <InternalsVisibleTo Include="Yeti.Backend.Raylib" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3" />
+    <!-- M23 (D-077): the native Vulkan backend implements the same contracts. -->
+    <InternalsVisibleTo Include="Yeti.Backend.Vulkan" />
     <InternalsVisibleTo Include="Yeti.Client" />
     <InternalsVisibleTo Include="Yeti.Editor" />
     <InternalsVisibleTo Include="Yeti.Client.Tests" />

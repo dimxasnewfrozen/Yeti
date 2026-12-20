@@ -9,6 +9,8 @@
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
     <!-- The SDL3 backend, the showcase's default (the backend flag picks raylib). -->
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- M23 (D-077): the native Vulkan backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <ProjectReference Include="../../src/Yeti.Backend.Vulkan/Yeti.Backend.Vulkan.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size and golden-screenshot flags (WindowArgs, SmokeFrames). -->
@@ -28,4 +30,6 @@
   <!-- A Yeti.Backend.Sdl3 package brings this target through buildTransitive; a project reference has to import it:
        it keeps only the win-x64 and linux-x64 natives in bin/ (docs/design/sdl3-backend.md 6.1). -->
   <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <!-- The same for the native Vulkan backend: only the win-x64 and linux-x64 VMA natives. -->
+  <Import Project="../../src/Yeti.Backend.Vulkan/buildTransitive/Yeti.Backend.Vulkan.targets" />
 </Project>
