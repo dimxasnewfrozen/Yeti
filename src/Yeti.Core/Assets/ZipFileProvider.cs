@@ -99,7 +99,81 @@ public sealed class ZipFileProvider : IFileProvider, IDisposable
     public bool Exists(string path) => TryGetEntry(path, out _);
 
     /// <inheritdoc />
-    public Stream OpenRead(string path) => new MemoryStream(ReadAllBytes(path), writable: false);
+    /// <remarks>
+    /// An entry stored without compression (packs store KTX2 files that way) opens as a seekable stream over its bytes
+    /// in the archive, so a reader can read just a range (texture streaming reads single mip levels); each read takes
+    /// the provider's lock. A compressed entry is decompressed whole into memory.
+    /// </remarks>
+    public Stream OpenRead(string path)
+    {
+        if (!TryGetEntry(path, out var entry))
+            throw new FileNotFoundException($"'{path}' is not in the archive mounted at {MountPoint}.", path);
+        lock (_lock)
+        {
+            var stream = entry.Open();
+            if (stream.CanSeek) return new LockedStream(stream, _lock); // stored: a window onto the archive
+            using (stream)
+            {
+                var bytes = new byte[entry.Length];
+                stream.ReadExactly(bytes);
+                return new MemoryStream(bytes, writable: false);
+            }
+        }
+    }
+
+    /// <summary>A stored entry's stream, read under the provider's lock: every entry shares the archive's file position.</summary>
+    private sealed class LockedStream(Stream inner, object gate) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => false;
+
+        public override long Length => inner.Length;
+
+        public override long Position
+        {
+            get
+            {
+                lock (gate) return inner.Position;
+            }
+            set
+            {
+                lock (gate) inner.Position = value;
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            lock (gate) return inner.Read(buffer, offset, count);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            lock (gate) return inner.Read(buffer);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            lock (gate) return inner.Seek(offset, origin);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                lock (gate) inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
 
     /// <inheritdoc />
     public byte[] ReadAllBytes(string path)
