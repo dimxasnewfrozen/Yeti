@@ -1089,3 +1089,11 @@ Design in `docs/design/shipping-essentials.md`.
     - **Cloud saves:** through `SteamCloudStorage : ISaveStorage`.
     - **Restart:** the restart path requests an exit at startup.
     - **Untested:** never run against the real Steam client. That is a human check (AppId 480, `YETI_STEAM_SDK`).
+- **Addendum (M21 settings and rebinding):**
+  - **Bindings:** they are public values (`InputBinding`/`InputControl`) with per-group conflicts (`ConflictGroup`; the UI's own actions are in `"ui"`). Rebinds save as changes from the defaults, per profile.
+  - **Rebinding:** `InputRebinder` reports conflicts and the game resolves them; the default menu swaps.
+  - **Graphics and audio settings:** they save only what the player changed and apply live, except MSAA and the backend, which wait for the next launch (`PendingRestart`).
+  - **Quality tiers:** game-owned data feeding `RenderQuality`, whose defaults cap nothing.
+  - **Backend crash guard:** a marker (`settings/backend-pending`) protects the backend choice. If a non-default backend never presents, the next launch falls back to the default. The internal `LaunchGuard.LastLaunchUnclean` is the seam for crash reports.
+  - **Settings menu:** it binds named elements in the game's own layout (`SettingsMenuBinder`); `SettingsMenuLayout.Create` is the plain default. It has no scrolling, which is a UI limit.
+  - **Forest:** its Esc menu demonstrates it.
