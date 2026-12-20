@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Raylib_cs;
@@ -48,6 +49,16 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private PipelineDesc? _applied;
     private Vao? _vao;
     private VaoKey _vaoKey;
+
+    /// <summary>
+    /// The attribute locations (bit per location, 0..15) whose current generic value may not be the default: GL leaves
+    /// it undefined after a draw that fed the location from an array (NVIDIA keeps the last vertex's value), and raylib's
+    /// loads may set it. See <see cref="FeedUnfedInputs"/>.
+    /// </summary>
+    private uint _attributesDirty = AllAttributes;
+
+    /// <summary>The 16 attribute locations every GL 3.3 context has (<c>GL_MAX_VERTEX_ATTRIBS</c> is at least 16).</summary>
+    private const uint AllAttributes = 0xFFFF;
     private GpuPipeline _pipeline;
     private GlProgram? _program;
     private bool _pipelineCurrent;
@@ -379,6 +390,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _applied = null;
         _pipelineCurrent = false;
         _vao = null;
+        _attributesDirty = AllAttributes;
         _activeUnit = -1;
         Array.Fill(_unitTexture, uint.MaxValue);
         Array.Fill(_unitSampler, uint.MaxValue);
@@ -1024,6 +1036,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
         var vao = _vao;
         if (vao.Id == 0) throw new InvalidOperationException("No vertex array for the pipeline.");
+        FeedUnfedInputs(vao.Fed);
         for (var s = 0; s < streams.Count; s++)
         {
             var slice = _vertex[s];
@@ -1070,6 +1083,28 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         fixed (byte* p = &data[slice.Offset]) GlApi.BufferSubData(GlApi.ArrayBuffer, slice.Offset, slice.Size, p);
     }
 
+    /// <summary>
+    /// Gives the shader inputs this draw's layout doesn't feed (<paramref name="fed"/>: a bit per location) the same
+    /// constants as the SDL3 device's defaults stream: white for <c>vertexColor</c> (raylib's <c>DrawMesh</c> default,
+    /// so a mesh without colours isn't tinted) and (0,0,0,1) for any other input (GL's initial value). Without it an
+    /// unfed input reads the context's current value, which is (0,0,0,1) at first (a colourless mesh drew black) and
+    /// undefined after any draw that fed the location from an array. Only locations that may have changed are set.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private void FeedUnfedInputs(uint fed)
+    {
+        var unfed = _attributesDirty & ~fed;
+        while (unfed != 0)
+        {
+            var location = (uint)BitOperations.TrailingZeroCount(unfed);
+            unfed &= unfed - 1;
+            if (location == AttributeLocations.Color) GlApi.VertexAttrib4f(location, 1f, 1f, 1f, 1f);
+            else GlApi.VertexAttrib4f(location, 0f, 0f, 0f, 1f);
+        }
+        // The fed locations' current values are undefined after the draw.
+        _attributesDirty = fed;
+    }
+
     /// <summary>Deletes the VAOs over buffers destroyed since the last frame.</summary>
     private void DeleteDeadVaos()
     {
@@ -1093,13 +1128,15 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         uint id;
         GlApi.GenVertexArrays(1, &id);
         GlApi.BindVertexArray(id);
+        var fed = 0u;
         foreach (var stream in layout.Streams)
             foreach (var a in stream.Attributes)
             {
                 GlApi.EnableVertexAttribArray((uint)a.Location);
                 GlApi.VertexAttribDivisor((uint)a.Location, stream.PerInstance ? 1u : 0u);
+                if ((uint)a.Location < 32) fed |= 1u << a.Location;
             }
-        return new Vao(id, layout.Streams.Count);
+        return new Vao(id, layout.Streams.Count, fed);
     }
 
     private uint CreateFbo(in FboKey key)
@@ -1433,9 +1470,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public SamplerDesc Sampler;
     }
 
-    private sealed class Vao(uint id, int streams)
+    private sealed class Vao(uint id, int streams, uint fed)
     {
         public uint Id { get; } = id;
+        /// <summary>The attribute locations the layout feeds (a bit per location).</summary>
+        public uint Fed { get; } = fed;
         public (uint Buffer, int Offset)[] Bound { get; } = new (uint, int)[streams];
         /// <summary>The index buffer's device handle bound in the VAO (0: none yet).</summary>
         public uint Index { get; set; }

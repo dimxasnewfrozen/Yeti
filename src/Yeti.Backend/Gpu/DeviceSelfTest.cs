@@ -43,6 +43,29 @@ internal static class DeviceSelfTest
         void main() { finalColor = texture(texture0, vec2(0.5)); }
         """;
 
+    // Reads the inputs a layout may leave unfed: vertexColor (location 3) and vertexTangent (location 4).
+    private const string InputsVertexSource = """
+        #version 330
+        in vec2 vertexPosition;
+        in vec4 vertexColor;
+        in vec4 vertexTangent;
+        uniform vec2 offset;
+        uniform int which;
+        out vec4 input0;
+        void main()
+        {
+            input0 = which == 0 ? vertexColor : vertexTangent;
+            gl_Position = vec4(vertexPosition + offset, 0.0, 1.0);
+        }
+        """;
+
+    private const string InputsFragmentSource = """
+        #version 330
+        in vec4 input0;
+        out vec4 finalColor;
+        void main() { finalColor = input0; }
+        """;
+
     /// <summary>The outcome.</summary>
     /// <param name="Passed">Whether every check passed.</param>
     /// <param name="Report">One line per check.</param>
@@ -134,6 +157,7 @@ internal static class DeviceSelfTest
         }
 
         Compressed(device, layout, vertices, width, height, Check, Expect);
+        UnfedInputs(device, width, height, Check, Expect);
 
         if (behindDevice != null) Transition(device, behindDevice, shader.Shader, reflection, pipeline, vertices, target, width, height, colorMember, modeMember, Check, Expect);
 
@@ -248,6 +272,93 @@ internal static class DeviceSelfTest
             device.Destroy(c.Texture);
             device.Destroy(c.Target);
         }
+        device.Destroy(shader.Shader);
+    }
+
+    /// <summary>
+    /// Shader inputs the layout doesn't feed read the defaults every device gives them: white for <c>vertexColor</c>
+    /// (raylib's <c>DrawMesh</c> default: a mesh without colours isn't tinted) and (0,0,0,1) for any other input, also
+    /// right after a draw that fed both from a buffer (GL leaves the current value undefined then; NVIDIA keeps the last
+    /// vertex's). The GL device once left vertexColor at its current value, so the starter scene of <c>dotnet new
+    /// yeti-3d</c>, with no 2D drawn after it, rendered black.
+    /// </summary>
+    private static void UnfedInputs(IGpuDevice device, int width, int height, Action<bool, string> check,
+        Action<ImageData, int, int, Color, string> expect)
+    {
+        var conventions = device.Conventions;
+        var shader = device.CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(InputsVertexSource, ShaderStage.Vertex, "", _ => null, conventions),
+            ShaderPreprocessor.Prepare(InputsFragmentSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test inputs"));
+        check(shader.Ok, "unfed inputs: the shader compiles" + (shader.Ok ? "" : ": " + shader.Log));
+        if (!shader.Ok) return;
+        var reflection = shader.Reflection!;
+        int offsetMember = reflection.Find("offset"), whichMember = reflection.Find("which");
+        // Fed: position, an RGBA8 colour and a float4 tangent, interleaved (28 bytes). Unfed: position only.
+        var fedLayout = new VertexLayout(new VertexStream(28, false,
+            new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2, 0),
+            new VertexAttribute(AttributeLocations.Color, VertexFormat.UByte4Norm, 8),
+            new VertexAttribute(AttributeLocations.Tangent, VertexFormat.Float4, 12)));
+        var positionLayout = new VertexLayout(new VertexStream(8, false, new VertexAttribute(AttributeLocations.Position, VertexFormat.Float2)));
+        PipelineDesc Desc(VertexLayout layout) => new(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+            CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8));
+        var fed = device.GetPipeline(Desc(fedLayout));
+        var unfed = device.GetPipeline(Desc(positionLayout));
+
+        // One triangle in the lower-left quarter of NDC; the offset moves it to another quarter.
+        ReadOnlySpan<Vector2> corner = [new(-1, -1), new(0, -1), new(-1, 0)];
+        var fedData = new byte[3 * 28];
+        for (var i = 0; i < 3; i++)
+        {
+            var v = fedData.AsSpan(i * 28);
+            MemoryMarshal.Write(v, corner[i]);
+            v[8] = 0;
+            v[9] = 255;
+            v[10] = 0;
+            v[11] = 255; // green
+            MemoryMarshal.Write(v[12..], new Vector4(0f, 0f, 1f, 1f)); // blue
+        }
+        var fedVertices = device.CreateBuffer(new BufferDesc(fedData.Length, BufferUsage.Vertex, Name: "self-test fed inputs"), fedData);
+        var positions = device.CreateBuffer(new BufferDesc(3 * 8, BufferUsage.Vertex, Name: "self-test positions"), MemoryMarshal.AsBytes(corner));
+        var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test inputs"));
+
+        var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
+        if (cmd == null)
+        {
+            check(false, "BeginFrame returned a command list (inputs frame)");
+            return;
+        }
+        Span<byte> block = stackalloc byte[reflection.BlockSize];
+        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, new Color(255, 0, 255, 255)), Name: "self-test inputs"));
+        void Draw(ICommandList c, GpuPipeline pipeline, GpuBuffer buffer, int stride, Vector2 offset, int which, Span<byte> uniformBlock)
+        {
+            c.BindPipeline(pipeline);
+            c.BindVertexBuffers(0, [new BufferSlice(buffer, 0, 3 * stride)]);
+            var w = new UniformWriter(shader.Shader, reflection, uniformBlock);
+            w.Set(offsetMember, offset);
+            w.Set(whichMember, which);
+            c.PushUniforms(w.Done());
+            c.Draw(3);
+        }
+        Draw(cmd, fed, fedVertices, 28, Vector2.Zero, 0, block);                // lower left: the fed colour, green
+        Draw(cmd, unfed, positions, 8, new Vector2(1f, 0f), 0, block);         // lower right: unfed vertexColor
+        Draw(cmd, fed, fedVertices, 28, new Vector2(1f, 1f), 1, block);        // upper right: the fed tangent, blue
+        Draw(cmd, unfed, positions, 8, new Vector2(0f, 1f), 1, block);         // upper left: unfed vertexTangent
+        cmd.EndRenderPass();
+        ImageData? image = null;
+        cmd.Readback(target, i => image = i);
+        device.EndFrame(cmd);
+
+        if (image == null) check(false, "unfed inputs: the readback completed");
+        else
+        {
+            expect(image, 4, 4, new Color(0, 255, 0, 255), "unfed inputs: a fed vertexColor reads the buffer");
+            expect(image, 36, 4, new Color(255, 255, 255, 255), "unfed inputs: an unfed vertexColor reads white");
+            expect(image, 36, 36, new Color(0, 0, 255, 255), "unfed inputs: a fed vertexTangent reads the buffer");
+            expect(image, 4, 36, new Color(0, 0, 0, 255), "unfed inputs: an unfed vertexTangent reads (0,0,0,1)");
+        }
+        device.Destroy(fedVertices);
+        device.Destroy(positions);
+        device.Destroy(target);
         device.Destroy(shader.Shader);
     }
 

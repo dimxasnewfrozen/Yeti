@@ -78,6 +78,7 @@ internal static unsafe class GlApi
     public static delegate* unmanaged<uint, int, int, byte, int, nint, void> VertexAttribPointer;
     public static delegate* unmanaged<uint, void> EnableVertexAttribArray, DisableVertexAttribArray;
     public static delegate* unmanaged<uint, uint, void> VertexAttribDivisor;
+    public static delegate* unmanaged<uint, float, float, float, float, void> VertexAttrib4f;
     public static delegate* unmanaged<int, int, int, int, void> DrawArraysInstanced;
     public static delegate* unmanaged<int, int, int, nint, int, int, void> DrawElementsInstancedBaseVertex;
     public static delegate* unmanaged<int, void> ActiveTexture;
@@ -195,6 +196,7 @@ internal static unsafe class GlApi
             EnableVertexAttribArray = (delegate* unmanaged<uint, void>)Proc("glEnableVertexAttribArray");
             DisableVertexAttribArray = (delegate* unmanaged<uint, void>)Proc("glDisableVertexAttribArray");
             VertexAttribDivisor = (delegate* unmanaged<uint, uint, void>)Proc("glVertexAttribDivisor");
+            VertexAttrib4f = (delegate* unmanaged<uint, float, float, float, float, void>)Proc("glVertexAttrib4f");
             DrawArraysInstanced = (delegate* unmanaged<int, int, int, int, void>)Proc("glDrawArraysInstanced");
             DrawElementsInstancedBaseVertex = (delegate* unmanaged<int, int, int, nint, int, int, void>)Proc("glDrawElementsInstancedBaseVertex");
             ActiveTexture = (delegate* unmanaged<int, void>)Proc("glActiveTexture");
@@ -262,7 +264,7 @@ internal static unsafe class GlApi
                 && DeleteVertexArrays != null && GenBuffers != null && DeleteBuffers != null && GenTextures != null && DeleteTextures != null
                 && GenFramebuffers != null && DeleteFramebuffers != null && BindBuffer != null && BindTexture != null && BindFramebuffer != null
                 && BufferData != null && BufferSubData != null && VertexAttribPointer != null && EnableVertexAttribArray != null
-                && DisableVertexAttribArray != null && VertexAttribDivisor != null && DrawArraysInstanced != null
+                && DisableVertexAttribArray != null && VertexAttribDivisor != null && VertexAttrib4f != null && DrawArraysInstanced != null
                 && DrawElementsInstancedBaseVertex != null && ActiveTexture != null && TexImage2D != null && TexImage2DMultisample != null
                 && TexSubImage2D != null && TexParameteri != null && PixelStorei != null && GenerateMipmap != null && FramebufferTexture2D != null
                 && CheckFramebufferStatus != null && DrawBuffers != null && ReadBuffer != null && BlitFramebuffer != null && ReadPixels != null
