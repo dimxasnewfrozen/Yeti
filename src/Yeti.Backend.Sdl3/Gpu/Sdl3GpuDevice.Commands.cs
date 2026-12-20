@@ -610,14 +610,23 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         {
             if ((uint)input.Location >= (uint)fed.Length || fed[input.Location]) continue;
             var integer = input.Name is "vertexBoneIndices" or "vertexBoneIds"; // uvec4 inputs (Sdl3ShaderRewrites)
-            attributes.Add(new SDL.GPUVertexAttribute
+            // A mat4 input takes four locations, and Vulkan needs an attribute on each (VUID-...-Input-07904; lavapipe's
+            // validation caught the instance matrix on non-instanced draws). Reflection gives only the first location, so
+            // the engine's one matrix input, the instance transform at 10..13 (AttributeLocations), is fed column by column.
+            var columns = input.Location == AttributeLocations.InstanceTransform ? 4 : 1;
+            for (var column = 0; column < columns; column++)
             {
-                Location = (uint)input.Location,
-                BufferSlot = (uint)defaultsSlot,
-                Format = integer ? SDL.GPUVertexElementFormat.Uint4 : SDL.GPUVertexElementFormat.Float4,
-                Offset = integer ? 16u : input.Location == AttributeLocations.Color ? 32u : 0u, // see the defaults buffer
-            });
-            fed[input.Location] = true;
+                var location = input.Location + column;
+                if ((uint)location >= (uint)fed.Length || fed[location]) continue;
+                attributes.Add(new SDL.GPUVertexAttribute
+                {
+                    Location = (uint)location,
+                    BufferSlot = (uint)defaultsSlot,
+                    Format = integer ? SDL.GPUVertexElementFormat.Uint4 : SDL.GPUVertexElementFormat.Float4,
+                    Offset = integer ? 16u : location == AttributeLocations.Color ? 32u : 0u, // see the defaults buffer
+                });
+                fed[location] = true;
+            }
         }
         if (attributes.Count > 0 && attributes[^1].BufferSlot == defaultsSlot)
         {
