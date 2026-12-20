@@ -1061,4 +1061,11 @@ Design in `docs/design/shipping-essentials.md`.
   - **Change tracking:** `IChangeTracked` on `TileSet` bumps `Revision` after Inspector edits.
   - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override.
 - **Reverb send bus:** reverb zones now process only the sounds in them. Each voice sends by its own position, or by the listener's if it has none. `AudioPlayer.SetBusReverbSend` sets each bus's send: 1 for Master, Sfx and new buses, 0 for Music and UI. There is one shared reverb whose character follows the listener's zones. On raylib each sending voice gets a read-only tap (64 slots) feeding a sub-mix; past 64 sending voices, the extras stay dry.
+- **Addendum to D-074 (M21 performance and CI):**
+  - **Present mode:** without vsync, SDL3 uses mailbox, falling back to immediate. Windowed immediate cost about 0.3 ms per frame on NVIDIA/Windows.
+  - **Window pass:** the last window pass resolves MSAA as it stores, and a clear-only window pass folds into the next one.
+  - **Uniforms:** pushed only when their bytes change.
+  - **Profiling:** `YETI_SDL3_PROFILE` is a diagnostic switch.
+  - **Result:** Forest overview is now at or below raylib (medians 1.22 vs 1.36 ms per frame).
+  - **Validation layers:** the lavapipe job's validation layers caught two cases of `VUID-…-Input-07904`. A mat4 input needs an attribute on each of its locations, and every declared vertex input needs one. Both are fixed: reflection now lists all declared inputs, and the shader ABI is 2.
 

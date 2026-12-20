@@ -341,7 +341,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
 - [x] **Editor:** `Yeti.Editor` and its ImGui renderer go through the same layer, so the editor runs on any backend.
 - [x] **Proof:** a headless recording backend with command-stream snapshots; goldens identical to the pre-M19 baseline (apart from a documented 1-LSB driver flicker); Forest smoke flow; benches level with the baseline; docs and guides updated; `pr-reviewer` pass; merged on green CI.
 
-## M20: SDL3 GPU backend (in progress; D-074)
+## M20: SDL3 GPU backend ✅ (merged 2026-12-20 via PR #9; D-074)
 `Yeti.Backend.Sdl3`: a second backend on the M19 contracts, using SDL3's window, input and GPU API over **Vulkan on Windows and Linux**. Games opt in with `WindowConfig.Backend`, and raylib stays the default until the new backend matches it.
 
 - [x] **Design spike** (`docs/design/sdl3-backend.md`): pin the exact libraries and versions, and work out how the native binaries ship (Windows and Linux) and how shaders build (GLSL to SPIR-V at build time, user shaders at load). Map each D-073 convention (Y flip, depth range, bindings, `UByte4`, timestamps), and order the steps.
@@ -355,14 +355,14 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
   - [x] the editor runs on SDL3 (IME area, cursors, clipboard through `IPlatform`)
   - [x] CI builds both backends, and a validation-layer run where available (the `sdl3-lavapipe` job)
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))
-  - [ ] review and a PR merged on green CI
+  - [x] review and a PR merged on green CI
 
 ## M21: Hardening, polish and shipping essentials (in progress; D-075)
 The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
 
 **M20 hardening**
 - [ ] The `sdl3-lavapipe` CI job is green on GitHub, with validation layers and no validation errors. Linux natives load, and the shader seed verifies on Linux.
-- [ ] Profile and close SDL3's overhead (Forest overview: 1.51 vs 1.19 ms on raylib). Suspects are the record-and-replay step, the back-buffer blit, and pipeline or descriptor churn.
+- [x] Profile and close SDL3's overhead (Forest overview: 1.51 vs 1.19 ms on raylib). Suspects are the record-and-replay step, the back-buffer blit, and pipeline or descriptor churn.
 - [ ] Write a human-check list for SDL3 (DPI at 100 % and 150 %, wheel, touch, fullscreen mouse delta, the editor on SDL3, gamepads) and record the results.
 
 **Rough edges**
