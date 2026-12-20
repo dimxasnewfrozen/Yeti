@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Yeti.Graphics;
 
-/// <summary>When the 3D renderer draws volumetric fog (<see cref="VolumetricFog.Mode"/>, M22 S8).</summary>
+/// <summary>When the 3D renderer draws volumetric fog (<see cref="VolumetricFog.Mode"/>).</summary>
 public enum VolumetricFogMode
 {
     /// <summary>Never: surfaces keep the distance fog of <see cref="Lighting.Fog"/>, if any. The default.</summary>
@@ -36,7 +36,7 @@ public enum VolumetricFogResolution
 }
 
 /// <summary>
-/// Volumetric fog and light shafts (<see cref="Lighting.VolumetricFog"/>, M22 S8, D-076): the camera's view, out to
+/// Volumetric fog and light shafts (<see cref="Lighting.VolumetricFog"/>): the camera's view, out to
 /// <see cref="Distance"/>, is cut into a grid of froxels (<see cref="TilesX"/> × <see cref="TilesY"/> screen tiles ×
 /// <see cref="Slices"/> logarithmic depth slices, the light clusters' slicing). Compute passes fill each froxel with fog
 /// (global height fog with animated noise, plus <see cref="FogVolume"/>s), light it (the sun and other directional lights
@@ -220,7 +220,7 @@ public enum FogVolumeShape
 }
 
 /// <summary>
-/// A local patch of fog for <see cref="Lighting.VolumetricFog"/> (M22 S8): put it on an entity with a <c>Transform3D</c>.
+/// A local patch of fog for <see cref="Lighting.VolumetricFog"/>: put it on an entity with a <c>Transform3D</c>.
 /// Its shape is the unit box or sphere scaled and turned by the transform. It adds <see cref="Density"/> to the height fog
 /// inside it, softening towards its surface over <see cref="EdgeFalloff"/>, scatters light with its own
 /// <see cref="Albedo"/>, and can glow by itself (<see cref="Emission"/>: a smouldering mist, a magic cloud).

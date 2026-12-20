@@ -6,7 +6,7 @@ namespace Yeti.Graphics;
 public enum LightingModel
 {
     /// <summary>
-    /// Physically based (M22): metallic-roughness materials with GGX specular (Cook-Torrance: Smith-GGX correlated
+    /// Physically based: metallic-roughness materials with GGX specular (Cook-Torrance: Smith-GGX correlated
     /// visibility, Schlick Fresnel) and an energy-conserving Lambert diffuse, normal, occlusion and emission maps, and
     /// image-based lighting from the sky and the <see cref="ReflectionProbe"/>s. Lights are computed in linear light
     /// from the engine's display colours, so a surface facing a light keeps the brightness <see cref="Classic"/> gives
@@ -15,14 +15,14 @@ public enum LightingModel
     Pbr,
 
     /// <summary>
-    /// The pre-M22 look: Lambert diffuse plus a little Blinn-Phong specular and the hemispheric ambient, in display
-    /// values. Ignores the PBR material inputs and the image-based lighting.
+    /// The original look, from before PBR became the default: Lambert diffuse plus a little Blinn-Phong specular and the
+    /// hemispheric ambient, in display values. Ignores the PBR material inputs and the image-based lighting.
     /// </summary>
     Classic,
 }
 
 /// <summary>
-/// Image-based lighting settings (<see cref="Lighting.Ibl"/>, M22): the sky of the first 3D camera that has a
+/// Image-based lighting settings (<see cref="Lighting.Ibl"/>): the sky of the first 3D camera that has a
 /// <see cref="Sky"/> is captured into an environment map and prefiltered (irradiance, and a specular map per roughness
 /// level); <see cref="LightingModel.Pbr"/> surfaces take their indirect light from it instead of the hemispheric
 /// <see cref="Lighting.Ambient"/>. Without a sky, or with IBL off, the hemispheric ambient stays.
@@ -77,7 +77,7 @@ public struct ImageBasedLighting
 }
 
 /// <summary>
-/// A box-shaped reflection probe (M22): put it on an entity with a <c>Transform3D</c>. Baked on demand
+/// A box-shaped reflection probe: put it on an entity with a <c>Transform3D</c>. Baked on demand
 /// (<see cref="ReflectionProbes.Bake(Entity)"/>), it captures the scene around its position into an environment map, and
 /// <see cref="LightingModel.Pbr"/> surfaces inside its box take their reflections and indirect diffuse light from it,
 /// parallax-corrected to the box, fading out over <see cref="BlendDistance"/> at its faces into the sky's light.
@@ -116,7 +116,7 @@ public struct ReflectionProbe : IComponent
 }
 
 /// <summary>
-/// Bakes <see cref="ReflectionProbe"/>s (M22). A resource the client adds. Baking happens on the GPU at the next frames
+/// Bakes <see cref="ReflectionProbe"/>s. A resource the client adds. Baking happens on the GPU at the next frames
 /// (one probe every two frames: six views of the scene around it, then the filtering), so call it after the scene is
 /// built, or from an editor button.
 /// </summary>

@@ -35,7 +35,7 @@ namespace Yeti.Physics3D;
 /// (<see cref="Transforms.TransformExtensions.EnableInterpolation"/>) for smooth rendering.
 /// </para>
 /// <para>
-/// <b>M18:</b> also adds <see cref="Ragdolls"/> (and the shared <see cref="Animation.SkeletonPoses"/>), and moves character
+/// It also adds <see cref="Ragdolls"/> (and the shared <see cref="Animation.SkeletonPoses"/>), and moves character
 /// controllers whose <see cref="Animation.RootMotion"/> is in <see cref="Animation.RootMotionMode.Controller"/> mode, once
 /// per fixed step at <see cref="SystemOrder.Default"/>.
 /// </para>

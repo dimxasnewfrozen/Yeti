@@ -6,7 +6,7 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// Texture streaming (M21 CT4; docs/design/shipping-essentials.md 3.6): keeps only the mips of KTX2 textures that the
+/// Texture streaming: keeps only the mips of KTX2 textures that the
 /// camera needs, within a memory budget. A client resource, <b>off by default</b>: set <see cref="Enabled"/> before
 /// textures load (for example in <c>app.OnStartup</c>).
 /// </summary>

@@ -32,7 +32,7 @@ namespace Yeti.Editor;
 /// keep input from the game.
 /// </para>
 /// <para>
-/// <b>Authoring (M12, D-043/D-044):</b> opening a scene marks its entities <see cref="Authored"/>, and Save writes only
+/// <b>Authoring:</b> opening a scene marks its entities <see cref="Authored"/>, and Save writes only
 /// authored entities, so what game code spawns at run time stays out of the file (the Hierarchy greys it). Scenes
 /// dragged into the view are placed as linked instances (Alt: a flat copy); their content is read-only, with Make Local
 /// and Open Source Scene. The inspector adds components, tags and scripts from searchable lists, edits scripts and data

@@ -5,8 +5,8 @@ using Yeti.Backend;
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The motion vectors behind <see cref="TemporalAntiAliasing"/> and <see cref="ScreenSpaceReflections"/> (M22 S4,
-/// D-076; SDL3): remembers each drawn entity's transform (and bones) from the last frame, so its surfaces can write
+/// The motion vectors behind <see cref="TemporalAntiAliasing"/> and <see cref="ScreenSpaceReflections"/>
+/// (SDL3): remembers each drawn entity's transform (and bones) from the last frame, so its surfaces can write
 /// where they were. A resource <see cref="Yeti.Client.ClientPlugin"/> adds. It costs nothing while no camera uses either effect.
 /// </summary>
 /// <remarks>

@@ -15,7 +15,7 @@ public enum MeteringMode
 }
 
 /// <summary>
-/// Eye adaptation (M22, see <see cref="PostProcess"/>): meters the scene's average brightness each frame and moves the
+/// Eye adaptation (see <see cref="PostProcess"/>): meters the scene's average brightness each frame and moves the
 /// exposure towards one that brings it to middle grey, over time, like an eye or a camera's auto exposure.
 /// </summary>
 /// <remarks>
@@ -101,7 +101,7 @@ public enum AmbientOcclusionMethod
 }
 
 /// <summary>
-/// Ambient occlusion for a 3D camera (M22, see <see cref="PostProcess"/>): darkens creases, corners and contact points
+/// Ambient occlusion for a 3D camera (see <see cref="PostProcess"/>): darkens creases, corners and contact points
 /// from the scene's depth. GTAO by default, or SSAO; both rebuild positions and normals from the depth, run at half
 /// resolution by default, and are smoothed by a depth-aware (bilateral) blur, with no history between frames.
 /// </summary>
@@ -184,7 +184,7 @@ public struct AmbientOcclusion
 }
 
 /// <summary>
-/// Depth of field for a 3D camera (M22, see <see cref="PostProcess"/>): what is far from the focus distance blurs into
+/// Depth of field for a 3D camera (see <see cref="PostProcess"/>): what is far from the focus distance blurs into
 /// round bokeh, gathered at half resolution and blended back by each pixel's blur size. An artistic choice: off by
 /// default, and the quality tier may forbid it (<see cref="RenderQuality.DepthOfField"/>; only the Ultra default tier
 /// allows it).

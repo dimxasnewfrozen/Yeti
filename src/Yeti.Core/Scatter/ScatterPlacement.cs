@@ -169,7 +169,7 @@ public static class ScatterPlacement
     }
 
     /// <summary>
-    /// A probe that places onto every <see cref="Terrain"/> in the world (M18): the ground height under the point from
+    /// A probe that places onto every <see cref="Terrain"/> in the world: the ground height under the point from
     /// <see cref="TerrainQueries.SampleHeight(Vector3, out float)"/> (the same triangles collision uses) and the smooth
     /// normal there. It misses where no terrain covers the point. Create it once and reuse it: it allocates only here.
     /// </summary>

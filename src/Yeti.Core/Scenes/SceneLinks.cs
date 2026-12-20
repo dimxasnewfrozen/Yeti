@@ -83,7 +83,7 @@ public struct SceneLinkContent : ITag
 [Flags]
 public enum SpawnOptions
 {
-    /// <summary>A flat copy owned by nobody, as before M12: the default for game code.</summary>
+    /// <summary>A flat copy owned by nobody: the default for game code.</summary>
     None = 0,
 
     /// <summary>

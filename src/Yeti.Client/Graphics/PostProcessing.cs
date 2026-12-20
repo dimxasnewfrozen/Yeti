@@ -84,13 +84,13 @@ public enum ToneMapper
     Aces,
 
     /// <summary>
-    /// M22: Stephen Hill's fit of the ACES reference rendering and sRGB output transforms, with the AP1 colour matrices:
+    /// Stephen Hill's fit of the ACES reference rendering and sRGB output transforms, with the AP1 colour matrices:
     /// truer hues than <see cref="Aces"/> (saturated lights desaturate towards white as they brighten).
     /// </summary>
     AcesFitted,
 
     /// <summary>
-    /// M22: Troy Sobotka's AgX (the common minimal fit): a gentle, wide-range curve that rolls very bright, saturated
+    /// Troy Sobotka's AgX (the common minimal fit): a gentle, wide-range curve that rolls very bright, saturated
     /// light smoothly to white without hue shifts. Suits HDR scenes with <see cref="AutoExposure"/>.
     /// </summary>
     AgX,
@@ -116,7 +116,7 @@ public struct Bloom
     public float SoftKnee;
 
     /// <summary>
-    /// M22: how the glow joins the image. False (the default, the pre-M22 bloom): the glow is added on top, scaled by
+    /// How the glow joins the image. False (the default, the original bloom): the glow is added on top, scaled by
     /// <see cref="Intensity"/>. True: the image blends towards the blurred image by <see cref="Intensity"/> (a fraction,
     /// typically 0.02..0.1), so no light is created (physically based bloom; pair it with <see cref="Threshold"/> 0 and
     /// <see cref="AutoExposure"/>).
@@ -124,7 +124,7 @@ public struct Bloom
     public bool EnergyConserving;
 
     /// <summary>
-    /// M22: an optional lens-dirt texture (smudges and dust, black where clean), stretched over the camera's viewport.
+    /// An optional lens-dirt texture (smudges and dust, black where clean), stretched over the camera's viewport.
     /// Where the glow is bright, the dirt lights up. Default none.
     /// </summary>
     public Texture LensDirt;
@@ -146,9 +146,9 @@ public struct Bloom
 /// <summary>Exposure and the HDR-to-display curve (see <see cref="PostProcess"/>).</summary>
 /// <remarks>
 /// <para>Create it with <c>new ToneMapping()</c> for the defaults: no curve, exposure 1.</para>
-/// <para>M22: on 3D cameras with <see cref="LightingModel.Pbr"/> lighting, exposure and the curve work on linear HDR
+/// <para>On 3D cameras with <see cref="LightingModel.Pbr"/> lighting, exposure and the curve work on linear HDR
 /// light (the scene is decoded at the start of the post stack and encoded for the display after the curve); Classic
-/// lighting and 2D cameras keep the pre-M22 behaviour, the curve applied to display values. <see cref="Exposure"/>
+/// lighting and 2D cameras keep the original behaviour, the curve applied to display values. <see cref="Exposure"/>
 /// multiplies <see cref="AutoExposure"/>'s exposure when both are on.</para>
 /// </remarks>
 public struct ToneMapping
@@ -297,19 +297,19 @@ public struct PostProcess : IComponent
     [Obsolete("Use PostProcess.AmbientOcclusion with Method = AmbientOcclusionMethod.Ssao.")]
     public Ssao Ssao;
 
-    /// <summary>M22: ambient occlusion, GTAO by default or SSAO (3D cameras). Takes precedence over <see cref="Ssao"/>.</summary>
+    /// <summary>Ambient occlusion, GTAO by default or SSAO (3D cameras). Takes precedence over <see cref="Ssao"/>.</summary>
     public AmbientOcclusion AmbientOcclusion;
 
-    /// <summary>M22: eye adaptation, an exposure that follows the scene's brightness.</summary>
+    /// <summary>Eye adaptation, an exposure that follows the scene's brightness.</summary>
     public AutoExposure AutoExposure;
 
-    /// <summary>M22: depth of field (3D cameras). Off by default.</summary>
+    /// <summary>Depth of field (3D cameras). Off by default.</summary>
     public DepthOfField DepthOfField;
 
-    /// <summary>M22 S4: temporal anti-aliasing (3D cameras, SDL3). Off by default; it runs first, in linear light.</summary>
+    /// <summary>Temporal anti-aliasing (3D cameras, SDL3). Off by default; it runs first, in linear light.</summary>
     public TemporalAntiAliasing TemporalAntiAliasing;
 
-    /// <summary>M22 S4: screen-space reflections (3D cameras with PBR lighting, SDL3). Off by default.</summary>
+    /// <summary>Screen-space reflections (3D cameras with PBR lighting, SDL3). Off by default.</summary>
     public ScreenSpaceReflections ScreenSpaceReflections;
 
     /// <summary>Exposure and tone-mapping curve.</summary>

@@ -84,12 +84,12 @@ public enum ParticleLook
 }
 
 /// <summary>
-/// Where an emitter's particles are simulated (M22 S6, D-076 D1): on the CPU (every backend, every emitter kind) or in
+/// Where an emitter's particles are simulated: on the CPU (every backend, every emitter kind) or in
 /// compute on the GPU (SDL3; 3D billboard emitters). Configure the GPU side with <see cref="Particles.Gpu"/>.
 /// </summary>
 public enum ParticleSimulation
 {
-    /// <summary>On the CPU, as before M22. The default.</summary>
+    /// <summary>On the CPU, on every backend. The default.</summary>
     Cpu,
 
     /// <summary>

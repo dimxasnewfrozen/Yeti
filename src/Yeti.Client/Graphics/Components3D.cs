@@ -666,7 +666,7 @@ public struct Fog
 /// data, last frame's bones and the reflections while TAA or SSR is on. On SDL3, <c>yeti_lighting.glsl</c> also reads
 /// storage buffers 13..15 (the light clusters) and, with 3D storage textures, storage buffer 12 and storage texture 12
 /// (the volumetric fog's header and volume; no texture unit is used).</para>
-/// <para><b>Lighting model and image-based lighting (M22).</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
+/// <para><b>Lighting model and image-based lighting.</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
 /// <c>sampler2D yetiIbl</c>, <c>vec4 yetiIblParams</c>, <c>int yetiProbeCount</c>, <c>vec4 yetiProbeMin[MAX_PROBES]</c>,
 /// <c>vec4 yetiProbeMax[]</c>, <c>vec4 yetiProbeCenter[]</c>. <c>yeti_lighting.glsl</c>'s <c>yetiLightPbr(albedo, metallic,
 /// roughness, occlusion, position, normal)</c> lights a surface with PBR inputs in the current model; <c>yetiLight</c> is
@@ -764,8 +764,8 @@ public sealed class Lighting
     public Shader Shader { get; set; }
 
     /// <summary>
-    /// How the built-in 3D shaders light surfaces: <see cref="LightingModel.Pbr"/> (the default since M22: metallic-
-    /// roughness materials and image-based lighting) or <see cref="LightingModel.Classic"/> (the pre-M22 look). Can change
+    /// How the built-in 3D shaders light surfaces: <see cref="LightingModel.Pbr"/> (the default: metallic-
+    /// roughness materials and image-based lighting) or <see cref="LightingModel.Classic"/> (the original look). Can change
     /// at any time; every built-in and <c>yeti_lighting.glsl</c> surface follows it.
     /// </summary>
     public LightingModel Model { get; set; } = LightingModel.Pbr;
@@ -777,7 +777,7 @@ public sealed class Lighting
     public ImageBasedLighting Ibl { get; set; } = new();
 
     /// <summary>
-    /// Clustered forward lighting (M22 S5, see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
+    /// Clustered forward lighting (see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
     /// quality tier up, every lit surface takes the point and spot lights of its own cluster of the view, up to about a
     /// thousand lights in all, instead of the camera's strongest <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>.
     /// <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
@@ -785,7 +785,7 @@ public sealed class Lighting
     public ClusteredLighting Clustered { get; set; } = new();
 
     /// <summary>
-    /// Volumetric fog and light shafts (M22 S8, see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
+    /// Volumetric fog and light shafts (see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
     /// volume of height fog and <see cref="FogVolume"/>s lit by the sun through its shadows, the sky and the clustered
     /// lights, which every lit surface and the sky see through. <see cref="VolumetricFogMode.Off"/> by default; while it
     /// runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any time.

@@ -1,7 +1,7 @@
 namespace Yeti.Graphics;
 
 /// <summary>
-/// The GPU particle simulation's settings (M22 S6, D-076): <see cref="Particles.Gpu"/>. Emitters opt in with
+/// The GPU particle simulation's settings: <see cref="Particles.Gpu"/>. Emitters opt in with
 /// <see cref="ParticleEmitter.Simulation"/>; everything here is shared by all of them. Change it at any time from the
 /// main thread; a new <see cref="Capacity"/> takes effect at the next frame and drops the GPU's live particles.
 /// </summary>
