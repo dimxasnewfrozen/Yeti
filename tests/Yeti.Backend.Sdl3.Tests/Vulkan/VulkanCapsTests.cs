@@ -1,3 +1,4 @@
+using Vortice.Vulkan;
 using Yeti.Backend.Vulkan;
 
 namespace Yeti.Backend.Sdl3.Tests.Vulkan;
@@ -199,4 +200,13 @@ public class VulkanCapsTests
         Assert.Equal("1.3.280", device.VersionText);
         Assert.Equal((1, 3), device.Version);
     }
+
+    [Theory]
+    [InlineData(VkResult.ErrorIncompatibleDriver, true)]
+    [InlineData(VkResult.ErrorInitializationFailed, true)]
+    [InlineData(VkResult.ErrorExtensionNotPresent, true)]
+    [InlineData(VkResult.ErrorOutOfHostMemory, false)]
+    [InlineData(VkResult.ErrorLayerNotPresent, false)]
+    public void A_machine_without_a_vulkan_driver_is_unsupported_so_the_app_falls_back(VkResult result, bool noDriver) =>
+        Assert.Equal(noDriver, VulkanInstance.MeansNoDriver(result));
 }

@@ -78,6 +78,10 @@ internal static class VulkanLoader
 /// </summary>
 internal sealed unsafe class VulkanInstance : IDisposable
 {
+    /// <summary>Whether <c>vkCreateInstance</c>'s result means this machine has no usable Vulkan driver (not a bug).</summary>
+    internal static bool MeansNoDriver(VkResult result) =>
+        result is VkResult.ErrorIncompatibleDriver or VkResult.ErrorInitializationFailed or VkResult.ErrorExtensionNotPresent;
+
     /// <summary>The validation layer's name.</summary>
     public const string ValidationLayer = "VK_LAYER_KHRONOS_validation";
 
@@ -195,6 +199,9 @@ internal sealed unsafe class VulkanInstance : IDisposable
         if (sync) create.pNext = &features;
         VkInstance handle;
         var result = vkCreateInstance(&create, &handle);
+        // No usable driver (no ICD installed, or none for this API version): unsupported, so the app falls back to SDL3.
+        if (MeansNoDriver(result))
+            throw new VulkanUnsupportedException($"vkCreateInstance failed: {result} (no usable Vulkan driver)");
         if (result != VkResult.Success) throw new InvalidOperationException($"vkCreateInstance failed: {result}");
 
         var instance = new VulkanInstance(handle, log)
