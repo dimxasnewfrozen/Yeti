@@ -15,6 +15,10 @@ internal static class Sdl3Formats
         TextureFormat.R8 => SDL.GPUTextureFormat.R8Unorm,
         TextureFormat.Depth24 => depth24,
         TextureFormat.Depth32F => SDL.GPUTextureFormat.D32Float,
+        TextureFormat.Bc1 => SDL.GPUTextureFormat.BC1RGBAUnorm,
+        TextureFormat.Bc4 => SDL.GPUTextureFormat.BC4RUnorm,
+        TextureFormat.Bc5 => SDL.GPUTextureFormat.BC5RGUnorm,
+        TextureFormat.Bc7 => SDL.GPUTextureFormat.BC7RGBAUnorm,
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "No SDL texture format."),
     };
 

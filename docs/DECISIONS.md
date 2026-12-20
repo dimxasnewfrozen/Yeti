@@ -1097,3 +1097,13 @@ Design in `docs/design/shipping-essentials.md`.
   - **Backend crash guard:** a marker (`settings/backend-pending`) protects the backend choice. If a non-default backend never presents, the next launch falls back to the default. The internal `LaunchGuard.LastLaunchUnclean` is the seam for crash reports.
   - **Settings menu:** it binds named elements in the game's own layout (`SettingsMenuBinder`); `SettingsMenuLayout.Create` is the plain default. It has no scrolling, which is a UI limit.
   - **Forest:** its Esc menu demonstrates it.
+- **Addendum (M21 compressed textures and streaming):**
+  - **Formats:** BC1/BC4/BC5/BC7 on both devices, checked with `IGpuDevice.SupportsFormat`.
+    - On GL, BC4/BC5 are core, BC7 needs BPTC or GL 4.2, and BC1 needs S3TC.
+    - On SDL3, support comes from `SDL_GPUTextureSupportsFormat`.
+    - Compressed textures are sampled only; `RecordingDevice` enforces this with `CompressedTexture` and `UnsupportedFormat`.
+  - **KTX2:** a bounds-checked reader. When the device lacks a format, a byte-exact C# bcdec port (its licence ships in Yeti.Client) decodes to RGBA8 on the worker.
+  - **sRGB:** sRGB variants upload as UNORM until M22.
+  - **Redirects:** `ImportRedirects` lets a source asset load its import product under the source's key, from `assets/.yeti/imports.json` (`{version:1, redirects:{...}}`).
+  - **Streaming:** `TextureStreaming` is off by default and works within a budget, re-creating textures with more or fewer mips on workers. A texture that no renderer reports is promoted to full detail, so 2D and UI are never blurred.
+  - **Minimised windows:** SDL3's `CollectIdle` submits a fenced empty command buffer and never waits.

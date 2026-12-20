@@ -82,7 +82,11 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
         Note($"Release{what} {id}");
     }
 
-    public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage) => format != SDL.GPUTextureFormat.D24Unorm || HasD24;
+    /// <summary>Formats the fake GPU reports as unsupported (besides D24 without <see cref="HasD24"/>).</summary>
+    public HashSet<SDL.GPUTextureFormat> Unsupported { get; } = [];
+
+    public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage) =>
+        (format != SDL.GPUTextureFormat.D24Unorm || HasD24) && !Unsupported.Contains(format);
 
     public bool SupportsSampleCount(SDL.GPUTextureFormat format, SDL.GPUSampleCount count) => count <= SDL.GPUSampleCount.SampleCount4;
 
@@ -169,6 +173,15 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
 
     public void ReleaseFence(nint fence) => Note("ReleaseFence");
 
+    /// <summary>What <see cref="QueryFence"/> answers: whether the GPU finished the fenced work.</summary>
+    public bool FenceDone { get; set; } = true;
+
+    public bool QueryFence(nint fence)
+    {
+        Note($"QueryFence {fence} {FenceDone}");
+        return FenceDone;
+    }
+
     public void WaitForIdle() => Note("WaitForIdle");
 
     public bool AcquireSwapchain(nint commandBuffer, out nint texture, out uint width, out uint height)
@@ -191,7 +204,7 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
         Note($"UploadToBuffer {destination.Buffer} offset={destination.Offset} size={destination.Size} from={source.Offset} cycle={cycle}");
 
     public void UploadToTexture(nint copyPass, in SDL.GPUTextureTransferInfo source, in SDL.GPUTextureRegion destination, bool cycle) =>
-        Note($"UploadToTexture {destination.Texture} {destination.X},{destination.Y} {destination.W}x{destination.H} mip={destination.MipLevel} from={source.Offset} cycle={cycle}");
+        Note($"UploadToTexture {destination.Texture} {destination.X},{destination.Y} {destination.W}x{destination.H} mip={destination.MipLevel} from={source.Offset} cycle={cycle} pitch={source.PixelsPerRow}x{source.RowsPerLayer}");
 
     public void DownloadFromTexture(nint copyPass, in SDL.GPUTextureRegion source, in SDL.GPUTextureTransferInfo destination)
     {

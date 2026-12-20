@@ -77,6 +77,9 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             Vector3.Transform(bounds.Center, m), bounds.Radius * RenderQueue3D.MaxScale(m), r.CastShadows); // HideShadow per camera
     }
 
+    /// <inheritdoc />
+    public override int StreamedTexture(int payload) => Payloads[payload].Material.Texture.Id;
+
     /// <summary>The occluder fade the current camera applies to a payload.</summary>
     private byte ViewFade(in Item p) => _occluders == null ? (byte)0 : _occluders.ForView(p.Fade, p.FadeViewers);
 

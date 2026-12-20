@@ -60,6 +60,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private bool _swapchainAcquired; // this frame's command buffer holds a swapchain texture: it must be submitted, not cancelled
     private bool _windowResolved; // during replay: the MSAA back buffer's resolve texture holds everything drawn so far
     private bool _disposed;
+    private nint _idleFence; // CollectIdle's last empty submission, until the GPU reaches it
+    private readonly int _compressedSupport; // bit per TextureFormat: the block-compressed formats SDL can sample
 
     // The window's back buffer (design 2.8): colour (MSAA when asked), its resolve texture, and depth.
     private GpuTexture _backColor, _backResolve, _backDepth;
@@ -97,6 +99,10 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (api.SupportsSampleCount(SDL.GPUTextureFormat.R8G8B8A8Unorm, Sdl3Formats.Samples(n)) && api.SupportsSampleCount(_depth24, Sdl3Formats.Samples(n)))
                 maxMsaa = n;
         // SDL 3.4 has no texture-size limit query (design 2.2, open item): 8192 is what every Vulkan desktop GPU allows.
+        // Block-compressed formats (M21 CT1): asked once (Vulkan's textureCompressionBC covers all of them on desktop GPUs).
+        foreach (var format in (ReadOnlySpan<TextureFormat>)[TextureFormat.Bc1, TextureFormat.Bc4, TextureFormat.Bc5, TextureFormat.Bc7])
+            if (api.SupportsFormat(Sdl3Formats.Texture(format, _depth24), SDL.GPUTextureUsageFlags.Sampler))
+                _compressedSupport |= 1 << (int)format;
         Caps = new GpuCaps(MaxTextureSize: 8192, MaxMsaa: maxMsaa, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true);
         Name = $"SDL3 Vulkan ({api.DeviceName})";
 
@@ -135,6 +141,11 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
 
     /// <inheritdoc />
     public GpuConventions Conventions => GpuConventions.Sdl3;
+
+    /// <inheritdoc />
+    /// <remarks>Uncompressed formats always; block-compressed ones as <c>SDL_GPUTextureSupportsFormat</c> answered at creation.</remarks>
+    public bool SupportsFormat(TextureFormat format) =>
+        format != TextureFormat.None && (!format.IsBlockCompressed() || (_compressedSupport & (1 << (int)format)) != 0);
 
     /// <inheritdoc />
     public GpuTexture White { get; }
@@ -194,12 +205,15 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
         if (desc.Width > Caps.MaxTextureSize || desc.Height > Caps.MaxTextureSize)
             throw new ArgumentException($"A {desc.Width}×{desc.Height} texture is larger than {Caps.MaxTextureSize} pixels on a side.", nameof(desc));
+        if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
+        if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GPU doesn't support {desc.Format} (check SupportsFormat).");
         var depth = desc.Format.IsDepth();
         var samples = Math.Max(1, desc.SampleCount);
         SDL.GPUTextureUsageFlags usage = 0;
         if ((desc.Usage & TextureUsage.Sampled) != 0 && samples == 1) usage |= SDL.GPUTextureUsageFlags.Sampler; // MSAA textures only resolve
         if ((desc.Usage & TextureUsage.RenderTarget) != 0) usage |= depth ? SDL.GPUTextureUsageFlags.DepthStencilTarget : SDL.GPUTextureUsageFlags.ColorTarget;
-        if (desc.MipLevels > 1 && !depth) usage |= SDL.GPUTextureUsageFlags.ColorTarget; // SDL_GenerateMipmapsForGPUTexture blits into the levels
+        // SDL_GenerateMipmapsForGPUTexture blits into the levels; compressed mips come from the file (and can't be targets).
+        if (desc.MipLevels > 1 && !depth && !desc.Format.IsBlockCompressed()) usage |= SDL.GPUTextureUsageFlags.ColorTarget;
         if (usage == 0) usage = SDL.GPUTextureUsageFlags.Sampler;
         var format = Sdl3Formats.Texture(desc.Format, _depth24);
         var info = new SDL.GPUTextureCreateInfo
@@ -374,7 +388,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private void RecordTextureUpload(Sdl3Recording into, GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         var t = _textures.Get(texture.Value);
-        var bytes = region.Width * region.Height * Sdl3Formats.BytesPerPixel(t.Format);
+        var blocks = t.Desc.Format.IsBlockCompressed();
+        if (blocks && TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
+        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * Sdl3Formats.BytesPerPixel(t.Format);
         if (region.Width <= 0 || region.Height <= 0) return;
         if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for a {region.Width}×{region.Height} {t.Desc.Format} region ({bytes} needed).", nameof(pixels));
         var levelWidth = Math.Max(1, t.Desc.Width >> region.MipLevel);
@@ -386,7 +402,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         into.Add(new Sdl3Command
         {
             Op = Sdl3Op.UploadTexture, Target = t.Native, I0 = region.X, I1 = region.Y, I2 = region.Width, I3 = region.Height, Data = at, Length = bytes,
-            I4 = region.MipLevel, Cycle = whole,
+            I4 = region.MipLevel, Cycle = whole, Blocks = blocks,
         });
         if (ReferenceEquals(into, _load)) LoadGrew();
     }
@@ -394,6 +410,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private nint MipmapTarget(GpuTexture texture)
     {
         var t = _textures.Get(texture.Value);
+        if (t.Desc.Format.IsBlockCompressed()) throw new InvalidOperationException($"GenerateMipmaps on '{t.Desc.Name}', a {t.Desc.Format} texture: its mips come from the file.");
         return t.Desc.MipLevels > 1 && !t.Desc.Format.IsDepth() ? t.Native : 0;
     }
 
@@ -401,6 +418,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
+        if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
+            throw new ArgumentException("CopyTexture with a block-compressed texture: compressed textures are sampled only (as on GL).", nameof(copy));
         if (source.Format != destination.Format)
             throw new ArgumentException($"CopyTexture between {source.Desc.Format} and {destination.Desc.Format}: the formats must match.", nameof(copy));
         if (source.Desc.SampleCount != destination.Desc.SampleCount)
@@ -428,6 +447,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         if (_inFrame) throw new InvalidOperationException("BeginFrame twice without EndFrame.");
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (width <= 0 || height <= 0 || _window?.Minimized == true) return null;
+        ReleaseIdleFence();
         FlushLoads();
         if (_window != null && _vsync != _window.VSync)
         {
@@ -469,6 +489,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         {
             FlushLoads();
             _api.WaitForIdle();
+            ReleaseIdleFence();
         }
         finally
         {
@@ -486,6 +507,44 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             _api.Dispose();
             _disposed = true;
         }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// SDL3 (M21, D-075): with no frames being submitted, SDL never runs the cleanup that really frees released objects,
+    /// so this does it while minimized, without waiting:
+    /// <list type="number">
+    /// <item>If the previous idle submission hasn't completed (<c>SDL_QueryGPUFence</c>), nothing happens: earlier work
+    /// may still use what was destroyed, and one empty submission at a time is enough.</item>
+    /// <item>Otherwise, when objects are waiting, pending load-time uploads are submitted first (they may name them),
+    /// the objects are released to SDL (which defers each until the command buffers using it complete), and an empty
+    /// command buffer is submitted with a fence, which makes SDL free what earlier submissions no longer use.</item>
+    /// </list>
+    /// </remarks>
+    public void CollectIdle()
+    {
+        if (_inFrame) throw new InvalidOperationException("CollectIdle inside a frame.");
+        if (_disposed) return;
+        if (_idleFence != 0)
+        {
+            if (!_api.QueryFence(_idleFence)) return;
+            ReleaseIdleFence();
+        }
+        if (_buffers.PendingCount + _textures.PendingCount + _shaders.PendingCount + _pipelines.PendingCount == 0) return;
+        FlushLoads();
+        _buffers.Collect(Frame);
+        _textures.Collect(Frame);
+        _shaders.Collect(Frame);
+        _pipelines.Collect(Frame);
+        var cmd = _api.AcquireCommandBuffer();
+        if (cmd != 0) _idleFence = _api.SubmitAndAcquireFence(cmd);
+    }
+
+    private void ReleaseIdleFence()
+    {
+        if (_idleFence == 0) return;
+        _api.ReleaseFence(_idleFence);
+        _idleFence = 0;
     }
 
     /// <summary>The texture to sample for <paramref name="texture"/>: white for a stale handle (M19), reported once per handle.</summary>

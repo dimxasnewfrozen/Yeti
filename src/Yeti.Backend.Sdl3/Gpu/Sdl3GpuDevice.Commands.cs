@@ -529,6 +529,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         {
             var t = _textures.Get(source.Value);
             if (t.Desc.SampleCount > 1) throw new ArgumentException("A multisampled texture can't be read back; resolve it first.", nameof(source));
+            if (t.Desc.Format.IsBlockCompressed()) throw new ArgumentException($"Readback of '{t.Desc.Name}', a {t.Desc.Format} texture: compressed textures can't be read back.", nameof(source));
             record = new Sdl3ReadbackRecord(t.Native, t.Desc.Width, t.Desc.Height, t.Desc.Format, t.Format, false, done);
         }
         _frame.Readbacks.Add(record);

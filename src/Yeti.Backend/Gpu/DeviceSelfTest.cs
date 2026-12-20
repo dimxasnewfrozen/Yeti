@@ -36,6 +36,13 @@ internal static class DeviceSelfTest
         }
         """;
 
+    private const string SampleSource = """
+        #version 330
+        uniform sampler2D texture0;
+        out vec4 finalColor;
+        void main() { finalColor = texture(texture0, vec2(0.5)); }
+        """;
+
     /// <summary>The outcome.</summary>
     /// <param name="Passed">Whether every check passed.</param>
     /// <param name="Report">One line per check.</param>
@@ -126,6 +133,8 @@ internal static class DeviceSelfTest
             Expect(image, 60, 60, new Color(0, 0, 255, 255), "blue clear colour (LoadOp.Clear)");
         }
 
+        Compressed(device, layout, vertices, width, height, Check, Expect);
+
         if (behindDevice != null) Transition(device, behindDevice, shader.Shader, reflection, pipeline, vertices, target, width, height, colorMember, modeMember, Check, Expect);
 
         device.Destroy(vertices);
@@ -141,6 +150,105 @@ internal static class DeviceSelfTest
             var got = img.GetRgba8(x, y);
             Check(got == want, $"pixel ({x},{y}) {what}: {got}");
         }
+    }
+
+    /// <summary>
+    /// One solid 4×4 block per block-compressed format (M21 CT1), with the colour it decodes to on any conforming GPU.
+    /// The BC7 block is mode 6 with equal endpoints, P-bits 1 and every index 0.
+    /// </summary>
+    internal static (TextureFormat Format, byte[] Block, Color Color)[] CompressedBlocks()
+    {
+        var bc7 = new byte[16];
+        var bit = 0;
+        void Put(int value, int bits)
+        {
+            for (var i = 0; i < bits; i++, bit++)
+                if (((value >> i) & 1) != 0) bc7[bit >> 3] |= (byte)(1 << (bit & 7));
+        }
+        Put(1 << 6, 7); // mode 6
+        foreach (var component in (ReadOnlySpan<int>)[100, 50, 25, 127]) // R, G, B, A (7 bits): with P-bit 1, 201, 101, 51, 255
+        {
+            Put(component, 7);
+            Put(component, 7);
+        }
+        Put(1, 1);
+        Put(1, 1); // P-bits; the 63 index bits stay 0
+        return
+        [
+            (TextureFormat.Bc4, [200, 200, 0, 0, 0, 0, 0, 0], new Color(200, 0, 0, 255)),
+            (TextureFormat.Bc5, [200, 200, 0, 0, 0, 0, 0, 0, 100, 100, 0, 0, 0, 0, 0, 0], new Color(200, 100, 0, 255)),
+            (TextureFormat.Bc1, [0x00, 0xF8, 0x00, 0xF8, 0, 0, 0, 0], new Color(255, 0, 0, 255)), // c0 == c1: index 0 is c0, opaque red
+            (TextureFormat.Bc7, bc7, new Color(201, 101, 51, 255)),
+        ];
+    }
+
+    /// <summary>
+    /// Samples an 8×8 texture of each supported block-compressed format (four solid blocks, uploaded at load time) and
+    /// checks the colour read back; unsupported formats are reported as skipped.
+    /// </summary>
+    private static void Compressed(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,
+        Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
+    {
+        var conventions = device.Conventions;
+        var shader = device.CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
+            ShaderPreprocessor.Prepare(SampleSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test sampling"));
+        check(shader.Ok, "compressed: the sampling shader compiles" + (shader.Ok ? "" : ": " + shader.Log));
+        if (!shader.Ok) return;
+        var pipeline = device.GetPipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+            CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8)));
+        var cases = new List<(TextureFormat Format, Color Color, GpuTexture Texture, GpuTexture Target)>();
+        foreach (var (format, block, color) in CompressedBlocks())
+        {
+            if (!device.SupportsFormat(format))
+            {
+                check(true, $"compressed: {format} not supported here (loaders decode it on the CPU)");
+                continue;
+            }
+            var texture = device.CreateTexture(new TextureDesc(8, 8, format, Name: $"self-test {format}"));
+            var blocks = new byte[block.Length * 4];
+            for (var i = 0; i < 4; i++) block.CopyTo(blocks, i * block.Length);
+            device.UploadTexture(texture, new TextureRegion(0, 0, 8, 8), blocks);
+            var target = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: $"self-test {format} target"));
+            cases.Add((format, color, texture, target));
+        }
+        if (cases.Count > 0)
+        {
+            var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
+            if (cmd == null)
+            {
+                check(false, "BeginFrame returned a command list (compressed frame)");
+                return;
+            }
+            var images = new ImageData?[cases.Count];
+            for (var i = 0; i < cases.Count; i++)
+            {
+                var c = cases[i];
+                cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(c.Target, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 0, 0)), Name: "self-test compressed"));
+                cmd.BindPipeline(pipeline);
+                cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
+                cmd.BindTextures([new TextureBinding(0, c.Texture)]);
+                cmd.Draw(3);
+                cmd.EndRenderPass();
+            }
+            for (var i = 0; i < cases.Count; i++)
+            {
+                var at = i;
+                cmd.Readback(cases[i].Target, image => images[at] = image);
+            }
+            device.EndFrame(cmd);
+            for (var i = 0; i < cases.Count; i++)
+            {
+                if (images[i] is { } image) expect(image, 0, 0, cases[i].Color, $"compressed: a {cases[i].Format} block samples as its colour");
+                else check(false, $"compressed: the {cases[i].Format} readback completed");
+            }
+        }
+        foreach (var c in cases)
+        {
+            device.Destroy(c.Texture);
+            device.Destroy(c.Target);
+        }
+        device.Destroy(shader.Shader);
     }
 
     private static void Transition(IGpuDevice device, Action<GpuShader, string, Vector4> behindDevice, GpuShader shader, ShaderReflection reflection,

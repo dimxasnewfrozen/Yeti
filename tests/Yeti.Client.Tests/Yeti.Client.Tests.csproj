@@ -14,6 +14,8 @@
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" />
     <!-- Simulated input for the UI interaction tests. -->
     <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <!-- M21 CT2: the KTX2 loader is tested against real products of the import pipeline (CT3). -->
+    <ProjectReference Include="../../src/Yeti.Import/Yeti.Import.csproj" />
     <!-- M19: the golden-screenshot comparer (PNG codec and per-pixel diff). -->
     <ProjectReference Include="../../tools/compare-shots/CompareShots.csproj" />
     <PackageReference Include="xunit.v3" />

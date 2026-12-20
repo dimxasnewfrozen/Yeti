@@ -46,6 +46,8 @@ internal static unsafe class GlApi
     public const int Timestamp = 0x8E28, QueryResult = 0x8866, QueryResultAvailable = 0x8867;
     public const int DebugSourceApplication = 0x824A, ColorBuffer = 0x1800, DepthBuffer = 0x1801;
     public const int ReadFramebufferBinding = 0x8CAA;
+    public const int Extensions = 0x1F03, NumExtensions = 0x821D;
+    public const int CompressedRgbaS3tcDxt1 = 0x83F1, CompressedRedRgtc1 = 0x8DBB, CompressedRgRgtc2 = 0x8DBD, CompressedRgbaBptcUnorm = 0x8E8C;
 #pragma warning restore CS1591
 
     // ------------------------------------------------------------------ entry points
@@ -81,6 +83,9 @@ internal static unsafe class GlApi
     public static delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void> TexImage2D;
     public static delegate* unmanaged<int, int, int, int, int, byte, void> TexImage2DMultisample;
     public static delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void> TexSubImage2D;
+    public static delegate* unmanaged<int, int, int, int, int, int, int, void*, void> CompressedTexImage2D;
+    public static delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void> CompressedTexSubImage2D;
+    public static delegate* unmanaged<int, uint, byte*> GetStringi;
     public static delegate* unmanaged<int, int, int, void> TexParameteri;
     public static delegate* unmanaged<int, int, void> PixelStorei;
     public static delegate* unmanaged<int, void> GenerateMipmap;
@@ -195,6 +200,9 @@ internal static unsafe class GlApi
             TexImage2DMultisample = (delegate* unmanaged<int, int, int, int, int, byte, void>)Proc("glTexImage2DMultisample");
             TexSubImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void>)Proc("glTexSubImage2D");
             TexParameteri = (delegate* unmanaged<int, int, int, void>)Proc("glTexParameteri");
+            CompressedTexImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexImage2D"); // optional: BCn (M21)
+            CompressedTexSubImage2D = (delegate* unmanaged<int, int, int, int, int, int, int, int, void*, void>)Proc("glCompressedTexSubImage2D");
+            GetStringi = (delegate* unmanaged<int, uint, byte*>)Proc("glGetStringi");
             PixelStorei = (delegate* unmanaged<int, int, void>)Proc("glPixelStorei");
             GenerateMipmap = (delegate* unmanaged<int, void>)Proc("glGenerateMipmap");
             FramebufferTexture2D = (delegate* unmanaged<int, int, int, uint, int, void>)Proc("glFramebufferTexture2D");
@@ -266,6 +274,20 @@ internal static unsafe class GlApi
         {
             _core = false;
         }
+    }
+
+    /// <summary>Whether compressed texture uploads are available (GL 1.3 entry points; always on a GL 3.3 driver).</summary>
+    public static bool HasCompressedUploads => Available && CompressedTexImage2D != null && CompressedTexSubImage2D != null;
+
+    /// <summary>The context's extension names (<c>glGetStringi(GL_EXTENSIONS, i)</c>), read once when the device is created; empty without GL.</summary>
+    public static HashSet<string> ExtensionNames()
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (!Available || GetStringi == null) return names;
+        var count = GetInt(NumExtensions);
+        for (var i = 0; i < count; i++)
+            if (Marshal.PtrToStringUTF8((nint)GetStringi(Extensions, (uint)i)) is { Length: > 0 } name) names.Add(name);
+        return names;
     }
 
     /// <summary><c>glGetIntegerv(name)</c>, or 0 when GL isn't available.</summary>
