@@ -220,6 +220,7 @@ public class WorldStreamerTests
         Settle(test);
         Assert.Equal(StreamingCellState.Failed, streamer.GetState(0, 0));
         Assert.Single(events, e => e.Kind == StreamingEventKind.Failed);
+        Assert.True(test.Log.Contains("cell (0, 0) (missing.scene.json) failed to load; retrying in 3 s"), "the streamer logs the failed cell");
 
         test.Files.Write("missing.scene.json", System.Text.Encoding.UTF8.GetBytes(CellJson));
         test.StepSeconds(1.5); // now past the retry delay (real time)
