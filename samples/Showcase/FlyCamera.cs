@@ -58,6 +58,7 @@ internal static class FlyCamera
             {
                 "valley" => (new Vector3(-40f, 48f, 120f), -0.35f, -0.28f),
                 "meadow" => (new Vector3(44f, 30f, 46f), 0.58f, -0.12f), // walking in the grass east of the village
+                "sunrise" => (new Vector3(-24f, Valley.Height(-24f, 8f) + 3f, 8f), -1.45f, 0.06f), // east into the low sun (M22 S8: the mist's god rays)
                 "spheres" => (new Vector3(8f, Valley.Height(8f, 30f) + 3f, 30f), 0.3f, -0.2f), // the spheres, the stream beside them
                 _ => (new Vector3(1f, 13.5f, 36f), -0.55f, -0.16f),
             };
