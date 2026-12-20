@@ -1166,3 +1166,9 @@ Design in `docs/design/advanced-visuals.md`.
   - **SSR** feeds the lit specular one frame late through unit 11, rather than being composited in post.
   - **AA:** MSAA never applies to post-processed cameras, so TAA is compared against no anti-aliasing.
   - **Clustered lighting:** `ClusteredLightingMode` Off/Auto/On, Auto by default (on from the High tier). The cluster view lives in the storage header, not uniforms. The lit shaders read storage slots 13–15 on SDL3, so placeholders are always bound. Each cluster has fixed slots (128 by default).
+- **S8/S9 addendum:**
+  - **Volumetric fog:** off by default (`VolumetricFogMode.Off`, because fog is the game's look to choose). The volume reaches surfaces through storage buffer 12 (view header) and storage texture 12 (the integrated volume), filtered by hand, because every texture unit is already taken. `GpuCaps.StorageTextures3D` gates it, for Metal.
+  - **Frame-time probe:** `FrameTimeProbe` is the public A/B probe (D4). It settles for 120 frames, then runs 6 alternating pairs of 60-frame windows, dropping 8 frames after each switch, and reports the median "frame time delta".
+  - **Normal maps** rebuild Z from X and Y in the lit, terrain and decal shaders, so two-channel BC5 maps work.
+  - **Showcase assets:** 20.1 MB of CC0 assets from ambientCG and Poly Haven. Textures are PNG because raylib rejects JPEG; publish compresses them to BC7 KTX2, 15.7 MB published. The `--golden night|dawn|rain` presets render at frame 120.
+  - **SDL3 tests:** every SDL3 device test class runs in one non-parallel collection (`Sdl3DeviceCollection`).
