@@ -126,7 +126,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
-            program.SetSurface(0f, false, receiveShadows, meshCutoff);
+            program.SetSurface(0f, false, receiveShadows, PbrSurface.Of(material, White), meshCutoff); // M22 S2: the file's PBR inputs
             ref var map = ref material.Maps[DrawMaterial.Albedo];
             map.Color = Multiply(map.Color, tint);
             // Uniform textures go in maps 1..4 of the draw's copy of the material.
@@ -139,6 +139,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             shader.Stats.MeshDraws++;
         }
     }
+
+    /// <summary>The device's white texture (a model map that holds it has no texture of its own), or null without a device.</summary>
+    internal static GpuTexture White => GpuInterop.HasDevice ? GpuInterop.Device.White : default;
 
     /// <summary>The material of mesh <paramref name="mesh"/>, as a draw's copy.</summary>
     internal static DrawMaterial MeshMaterial(ModelData model, int mesh) =>

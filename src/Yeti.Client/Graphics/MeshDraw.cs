@@ -223,8 +223,11 @@ internal sealed class MeshDraw
     /// <summary>The material maps raylib's <c>DrawMesh</c> binds (<c>MAX_MATERIAL_MAPS</c>); maps 7..9 are cubemaps.</summary>
     public const int MaterialMaps = 12;
 
-    /// <summary>The maps the instanced draw binds: the albedo (0) and the <see cref="MaterialUniforms"/> textures (1..4).</summary>
-    public const int InstancedMaps = LitShader.LastUniformTextureMap + 1;
+    /// <summary>
+    /// The maps the instanced draw binds: the albedo (0), the <see cref="MaterialUniforms"/> textures (1..4) and the
+    /// PBR maps (1..5, M22 S2: emission on 5).
+    /// </summary>
+    public const int InstancedMaps = 6;
 
     private IGpuDevice? _device;
     private ICommandList? _cmd;
@@ -232,7 +235,7 @@ internal sealed class MeshDraw
     private RenderPassDesc _pass;
     private ViewState _view;
     private TargetFormats _targets;
-    private GpuTexture _shadowMap, _localShadowMap;
+    private GpuTexture _shadowMap, _localShadowMap, _ibl;
     private readonly TextureBinding[] _bindings = new TextureBinding[16];
     private readonly BufferSlice[] _slices = new BufferSlice[VertexLayout.MaxStreams];
 
@@ -393,6 +396,12 @@ internal sealed class MeshDraw
         _localShadowMap = local;
     }
 
+    /// <summary>The image-based lighting atlas the lit shaders sample (unit 12, M22 S2), or default for none. Kept until changed.</summary>
+    public void SetIbl(GpuTexture atlas) => _ibl = atlas;
+
+    /// <summary>The atlas <see cref="SetIbl"/> set.</summary>
+    public GpuTexture Ibl => _ibl;
+
     /// <summary>
     /// The pipeline for a lit mesh draw: raylib's 3D state (alpha blending, depth test and write with LessEqual,
     /// counter-clockwise front faces) with the view's culling, none for a two-sided surface. On a depth-only target
@@ -539,6 +548,7 @@ internal sealed class MeshDraw
         foreach (var t in textures) _bindings[n++] = t;
         if (!_shadowMap.IsNull) _bindings[n++] = new TextureBinding(LitShader.ShadowSlot, _shadowMap);
         if (!_localShadowMap.IsNull) _bindings[n++] = new TextureBinding(LitShader.LocalShadowSlot, _localShadowMap);
+        if (!_ibl.IsNull && !_depthOnly) _bindings[n++] = new TextureBinding(TextureUnits.Ibl, _ibl);
         if (n > 0) cmd.BindTextures(_bindings.AsSpan(0, n));
     }
 

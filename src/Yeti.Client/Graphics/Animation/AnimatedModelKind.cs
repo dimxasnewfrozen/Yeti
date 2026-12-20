@@ -179,7 +179,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 var material = ModelRendererKind.MeshMaterial(model, m);
                 var program = ModelRendererKind.LitProgramFor(_shader, first.Shader, skinned);
                 var canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                program.SetSurface(0f, false, first.ReceiveShadows);
+                program.SetSurface(0f, false, first.ReceiveShadows, PbrSurface.Of(material, ModelRendererKind.White)); // M22 S2
                 if (!first.Uniforms.IsEmpty) _shader.ApplyUniforms(program, first.Uniforms, ref material);
                 var count = MeshDraw.MaterialBindings(material, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
                 if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);

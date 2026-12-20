@@ -31,7 +31,7 @@ internal static class EnginePrograms
     }
 
     /// <summary>The engine's includes (<c>GpuProgram.EngineInclude</c>); null for other names.</summary>
-    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? Read(name) : null;
+    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" ? Read(name) : null;
 
     /// <summary>The light-limit defines of a <see cref="Lighting"/> (default limits when null).</summary>
     public static string LightDefines(Lighting? lighting = null)
@@ -66,6 +66,9 @@ internal static class EnginePrograms
             new("impostor bake", Read("impostor_bake.vert"), Read("impostor_bake.frag"), ""),
             // SkyRenderer
             new("sky", Read("sky.vert"), Read("sky.frag"), ""),
+            new("sky capture", Read("sky.vert"), Read("sky.frag"), Const("Yeti.Graphics.SkyRenderer", "CaptureDefine")),
+            // IblRenderer (M22 S2)
+            new("ibl filter", Read("sky.vert"), Read("ibl_filter.frag"), ""),
             // PostProcessing (named after the fragment file, as the client does)
             new("post_final.frag", Read("post.vert"), Read("post_final.frag"), ""),
             new("bloom_down.frag", Read("post.vert"), Read("bloom_down.frag"), ""),

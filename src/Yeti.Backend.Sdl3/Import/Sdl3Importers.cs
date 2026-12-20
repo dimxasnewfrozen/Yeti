@@ -133,6 +133,7 @@ internal sealed class Sdl3Importers : IAssetImporters
             foreach (var texture in created) device.Destroy(texture);
             throw;
         }
+        MeshTangents.Ensure(model, device.White); // M22 S2: normal-mapped meshes without tangents get generated ones
         return model;
     }
 }

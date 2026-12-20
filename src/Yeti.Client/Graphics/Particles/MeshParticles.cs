@@ -116,8 +116,8 @@ internal sealed class MeshParticleKind3D : RenderableKind3D<MeshParticleKind3D.I
             ref readonly var m = ref config.MeshMaterial;
             var texture = m.Texture.IsValid ? _textures.Resolve(m.Texture.Id) : default;
             var program = _shader.Resolve(m.Shader);
-            program.SetSurface(m.Emissive, m.Unlit, true, m.AlphaCutoff);
-            var material = _shader.Material(program, Color.White, texture);
+            var material = _shader.Material(program, m, Color.White, texture, out var pbr);
+            program.SetSurface(m.Emissive, m.Unlit, true, pbr, m.AlphaCutoff);
             _shader.ApplyUniforms(program, m.Uniforms, ref material);
             Instanced(mesh, material, program.Program, program.CanInstance, n, m.TwoSided);
         }

@@ -96,9 +96,9 @@ internal static class LodDraw
         else
         {
             var program = lit.Resolve(material.Shader);
-            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff, fade: program.CanInstance);
             // The instance alpha is the crossfade code, so a translucent material's alpha rides on the material colour.
-            var m = lit.Material(program, new Color(255, 255, 255, material.Albedo.A), texture);
+            var m = lit.Material(program, material, new Color(255, 255, 255, material.Albedo.A), texture, out var pbr);
+            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, pbr, material.AlphaCutoff, fade: program.CanInstance);
             lit.ApplyUniforms(program, material.Uniforms, ref m);
             Instanced(lit, native, m, program.Program, program.CanInstance, items, material.TwoSided);
         }
@@ -134,7 +134,7 @@ internal static class LodDraw
             else
             {
                 var program = ModelRendererKind.LitProgramFor(lit, custom, false);
-                program.SetSurface(0f, false, receiveShadows, meshCutoff, fade: program.CanInstance);
+                program.SetSurface(0f, false, receiveShadows, PbrSurface.Of(material, ModelRendererKind.White), meshCutoff, fade: program.CanInstance);
                 if (!uniforms.IsEmpty) lit.ApplyUniforms(program, uniforms, ref material);
                 // The tint's alpha (a translucent model): the instance alpha is the crossfade code, so it goes on the material.
                 ref var albedoMap = ref material.Maps[DrawMaterial.Albedo];
@@ -474,6 +474,7 @@ internal sealed class LodRendererKind : RenderableKind3D<LodRendererKind.Item>
         ref readonly var x = ref a.Material;
         ref readonly var y = ref b.Material;
         return x.Shader.Id == y.Shader.Id && x.Texture.Id == y.Texture.Id && x.Emissive.Equals(y.Emissive) && x.Unlit == y.Unlit
-               && x.AlphaCutoff == y.AlphaCutoff && x.TwoSided == y.TwoSided && x.Albedo.A == y.Albedo.A && InstanceMath.SameUniforms(x.Uniforms, y.Uniforms);
+               && x.AlphaCutoff == y.AlphaCutoff && x.TwoSided == y.TwoSided && x.Albedo.A == y.Albedo.A && InstanceMath.SameUniforms(x.Uniforms, y.Uniforms)
+               && x.SamePbr(y);
     }
 }

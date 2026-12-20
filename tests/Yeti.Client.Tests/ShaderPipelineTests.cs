@@ -365,7 +365,7 @@ public class ShaderPipelineTests
     /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
     /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
     /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
-    /// below the horizon, the SSAO texel clamp), which
+    /// below the horizon, the SSAO texel clamp) and M22 S2 (PBR, image-based lighting, the sky capture), which
     /// change the sources, not the preprocessing.
     /// </summary>
     [Fact]
@@ -377,7 +377,7 @@ public class ShaderPipelineTests
             "lit.vert", "lit.frag", "shadow.vert", "shadow.frag", "shadow_cutout.frag", "terrain.vert", "terrain.frag",
             "decal.vert", "decal.frag", "impostor.vert", "impostor.frag", "impostor_depth.frag", "impostor_bake.vert",
             "impostor_bake.frag", "sky.vert", "sky.frag", "post.vert", "post_final.frag", "bloom_down.frag", "bloom_up.frag",
-            "ssao.frag", "ssao_blur.frag",
+            "ssao.frag", "ssao_blur.frag", "ibl_filter.frag",
         ];
         var all = new System.Text.StringBuilder();
         foreach (var name in sources)
@@ -390,7 +390,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "D682D7605FCDDFCA1500BE6C67988C8869A95C1845B284728E0E6161AB8771C6";
+    private const string GlEngineShadersHash = "EEFD84FECF889E39B19980790FFB98BD2828C07513E73CF61FA9A5746B73A82B";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

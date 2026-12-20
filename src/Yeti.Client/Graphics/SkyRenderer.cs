@@ -13,41 +13,47 @@ internal sealed class SkyRenderer(Textures textures)
     /// <summary>The first texture unit the sky's images use (5..10: free for custom renderables while the scene draws).</summary>
     public const int FirstUnit = TextureUnits.FirstFree;
 
-    private GpuProgram? _shader;
+    /// <summary>The define that turns sky.frag into the image-based lighting capture (M22 S2).</summary>
+    public const string CaptureDefine = "#define YETI_SKY_CAPTURE 1\n";
+
+    /// <summary>A sky program and its uniform members.</summary>
+    private sealed class SkyProgram(GpuProgram program)
+    {
+        public readonly GpuProgram Program = program;
+        public readonly int InvViewProj = program.Find("invViewProj"), Mode = program.Find("mode"), Zenith = program.Find("zenith"),
+            Horizon = program.Find("horizon"), Ground = program.Find("ground"), Curve = program.Find("horizonCurve"), SunDir = program.Find("sunDir"),
+            SunColor = program.Find("sunColor"), SunCos = program.Find("sunCos"), SunGlow = program.Find("sunGlow"), Rotation = program.Find("rotation"),
+            Tint = program.Find("tint"), Fog = program.Find("fog");
+        // panorama and faces[0..5] read units 5 and 5..10 from the device's table (TextureUnits).
+    }
+
+    private SkyProgram? _sky, _capture;
     private bool _ok;
-    private int _locInvViewProj, _locMode, _locZenith, _locHorizon, _locGround, _locCurve, _locSunDir, _locSunColor, _locSunCos,
-        _locSunGlow, _locRotation, _locTint, _locFog;
+
+    /// <summary>Whether the image-based lighting capture program compiled.</summary>
+    public bool CanCapture => _capture != null;
 
     public void Load(ILogger log)
     {
-        _shader = GpuProgram.Compile(LitShader.ReadResource("sky.vert"), LitShader.ReadResource("sky.frag"), "", "sky", out var glsl);
-        _ok = _shader != null;
+        var shader = GpuProgram.Compile(LitShader.ReadResource("sky.vert"), LitShader.ReadResource("sky.frag"), "", "sky", out var glsl);
+        _ok = shader != null;
         if (!_ok)
         {
             log.LogWarning("The built-in sky shader failed to compile; Sky components are ignored. {Log}", glsl);
             return;
         }
-        _locInvViewProj = _shader!.Find("invViewProj");
-        _locMode = _shader.Find("mode");
-        _locZenith = _shader.Find("zenith");
-        _locHorizon = _shader.Find("horizon");
-        _locGround = _shader.Find("ground");
-        _locCurve = _shader.Find("horizonCurve");
-        _locSunDir = _shader.Find("sunDir");
-        _locSunColor = _shader.Find("sunColor");
-        _locSunCos = _shader.Find("sunCos");
-        _locSunGlow = _shader.Find("sunGlow");
-        _locRotation = _shader.Find("rotation");
-        _locTint = _shader.Find("tint");
-        _locFog = _shader.Find("fog");
-        // panorama and faces[0..5] read units 5 and 5..10 from the device's table (TextureUnits).
+        _sky = new SkyProgram(shader!);
+        var capture = GpuProgram.Compile(LitShader.ReadResource("sky.vert"), LitShader.ReadResource("sky.frag"), CaptureDefine, "sky capture", out glsl);
+        if (capture == null) log.LogWarning("The sky capture shader failed to compile; image-based lighting is off. {Log}", glsl);
+        else _capture = new SkyProgram(capture);
     }
 
     public void Unload()
     {
-        _shader?.Release();
+        _sky?.Program.Release();
+        _capture?.Program.Release();
         _ok = false;
-        _shader = null;
+        _sky = _capture = null;
     }
 
     /// <summary>
@@ -73,9 +79,53 @@ internal sealed class SkyRenderer(Textures textures)
         Batch3D batch, MeshDraw camera, Fog? fog = null)
     {
         if (!_ok || !sky.Enabled || !camera.InCamera) return;
-        var mode = sky.Mode;
-        GpuTexture panorama = default;
         Span<GpuTexture> faces = stackalloc GpuTexture[6];
+        var mode = Images(sky, out var panorama, faces);
+        Matrix4x4.Invert(view * projection, out var inverse);
+        Push(_sky!, sky, mode, inverse, hasSun, sunTravel, sunColor, fog, disk: true);
+
+        batch.Begin(Batch3DTarget.ForCamera(camera), DepthState.None, twoSided: true);
+        batch.SetShader(_sky!.Program);
+        var clamped = GpuInterop.Device.GetSampler(SamplerDesc.ClampedLinear);
+        if (mode == SkyMode.Panorama) batch.Core.SetExtraTexture(FirstUnit, panorama, clamped);
+        else if (mode == SkyMode.Cubemap)
+            for (var i = 0; i < 6; i++) batch.Core.SetExtraTexture(FirstUnit + i, faces[i], clamped);
+        batch.ClipQuad();
+        batch.End();
+    }
+
+    /// <summary>
+    /// Draws <paramref name="sky"/> as seen from everywhere into <paramref name="target"/> (an octahedral map, linear
+    /// light, no sun disk: the direct light already has the sun) for the image-based lighting bake (M22 S2): one render
+    /// pass on <paramref name="cmd"/>, outside any other. False when the capture program isn't available.
+    /// </summary>
+    public bool Capture(ICommandList cmd, IGpuDevice device, GpuTexture target, int size, in Sky sky, bool hasSun, Vector3 sunTravel, Vector3 sunColor,
+        Fog? fog)
+    {
+        if (_capture == null) return false;
+        Span<GpuTexture> faces = stackalloc GpuTexture[6];
+        var mode = Images(sky, out var panorama, faces);
+        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 0, 255)), Name: "sky capture"));
+        var rect = new RectI(0, 0, size, size);
+        FullscreenPass.Begin(cmd, device, _capture.Program, new TargetFormats(device.Describe(target).Format), rect);
+        var clamped = device.GetSampler(SamplerDesc.ClampedLinear);
+        Span<TextureBinding> bindings = stackalloc TextureBinding[6];
+        var n = 0;
+        if (mode == SkyMode.Panorama) bindings[n++] = new TextureBinding(FirstUnit, panorama, clamped);
+        else if (mode == SkyMode.Cubemap)
+            for (var i = 0; i < 6; i++) bindings[n++] = new TextureBinding(FirstUnit + i, faces[i], clamped);
+        if (n > 0) cmd.BindTextures(bindings[..n]);
+        Push(_capture, sky, mode, Matrix4x4.Identity, hasSun, sunTravel, sunColor, fog, disk: false); // inside the pass
+        FullscreenPass.Draw(cmd);
+        cmd.EndRenderPass();
+        return true;
+    }
+
+    /// <summary>The mode the sky can draw now (an image that isn't loaded yet falls back to procedural) and its images.</summary>
+    private SkyMode Images(in Sky sky, out GpuTexture panorama, Span<GpuTexture> faces)
+    {
+        var mode = sky.Mode;
+        panorama = default;
         if (mode == SkyMode.Panorama)
         {
             panorama = textures.Native(sky.Panorama.Id).Handle;
@@ -93,37 +143,60 @@ internal sealed class SkyRenderer(Textures textures)
             foreach (var face in faces)
                 if (face.IsNull) mode = SkyMode.Procedural;
         }
+        return mode;
+    }
 
-        Matrix4x4.Invert(view * projection, out var inverse);
+    /// <summary>Writes a sky program's uniforms (pushed now inside a frame, else with its next push).</summary>
+    private static void Push(SkyProgram p, in Sky sky, SkyMode mode, in Matrix4x4 inverse, bool hasSun, Vector3 sunTravel, Vector3 sunColor, Fog? fog,
+        bool disk)
+    {
         var sunDir = SkyMath.TowardsSun(sky, hasSun, sunTravel);
         var sunRgb = sky.SunFromLight && hasSun ? sunColor : LitShader.ToVector(sky.SunColor, 1f);
         var exposure = float.IsFinite(sky.Exposure) && sky.Exposure > 0 ? sky.Exposure : 1f;
 
-        var program = _shader!;
+        var program = p.Program;
         var w = program.Begin();
-        w.Set(_locInvViewProj, Matrix4x4.Transpose(inverse));
-        w.Set(_locMode, (int)mode);
-        w.Set(_locZenith, LitShader.ToVector(sky.Zenith, 1f));
-        w.Set(_locHorizon, LitShader.ToVector(sky.Horizon, 1f));
-        w.Set(_locGround, LitShader.ToVector(sky.Ground, 1f));
-        w.Set(_locCurve, Math.Clamp(float.IsFinite(sky.HorizonCurve) ? sky.HorizonCurve : 0.5f, 0.1f, 4f));
-        w.Set(_locSunDir, sunDir);
-        w.Set(_locSunColor, sunRgb);
-        w.Set(_locSunCos, sky.SunDisk ? SkyMath.SunCos(sky.SunSize) : 2f);
-        w.Set(_locSunGlow, Math.Clamp(sky.SunGlow, 0f, 4f));
-        w.Set(_locRotation, sky.Rotation * (MathF.PI / 180f));
-        w.Set(_locTint, LitShader.ToVector(sky.Tint, exposure));
-        w.Set(_locFog, FogBelowHorizon(sky, fog));
+        w.Set(p.InvViewProj, Matrix4x4.Transpose(inverse));
+        w.Set(p.Mode, (int)mode);
+        w.Set(p.Zenith, LitShader.ToVector(sky.Zenith, 1f));
+        w.Set(p.Horizon, LitShader.ToVector(sky.Horizon, 1f));
+        w.Set(p.Ground, LitShader.ToVector(sky.Ground, 1f));
+        w.Set(p.Curve, Math.Clamp(float.IsFinite(sky.HorizonCurve) ? sky.HorizonCurve : 0.5f, 0.1f, 4f));
+        w.Set(p.SunDir, sunDir);
+        w.Set(p.SunColor, sunRgb);
+        w.Set(p.SunCos, disk && sky.SunDisk ? SkyMath.SunCos(sky.SunSize) : 2f);
+        w.Set(p.SunGlow, Math.Clamp(sky.SunGlow, 0f, 4f));
+        w.Set(p.Rotation, sky.Rotation * (MathF.PI / 180f));
+        w.Set(p.Tint, LitShader.ToVector(sky.Tint, exposure));
+        w.Set(p.Fog, FogBelowHorizon(sky, fog));
         program.Push(w);
+    }
 
-        batch.Begin(Batch3DTarget.ForCamera(camera), DepthState.None, twoSided: true);
-        batch.SetShader(program);
-        var clamped = GpuInterop.Device.GetSampler(SamplerDesc.ClampedLinear);
-        if (mode == SkyMode.Panorama) batch.Core.SetExtraTexture(FirstUnit, panorama, clamped);
-        else if (mode == SkyMode.Cubemap)
-            for (var i = 0; i < 6; i++) batch.Core.SetExtraTexture(FirstUnit + i, faces[i], clamped);
-        batch.ClipQuad();
-        batch.End();
+    /// <summary>
+    /// A hash of everything that changes what <see cref="Capture"/> draws: the sky's fields, the sun it uses, its images
+    /// and the fog colour below the horizon. Equal hashes mean the bake can be skipped.
+    /// </summary>
+    internal int CaptureHash(in Sky sky, bool hasSun, Vector3 sunTravel, Vector3 sunColor, Fog? fog)
+    {
+        Span<GpuTexture> faces = stackalloc GpuTexture[6];
+        var mode = Images(sky, out var panorama, faces);
+        var h = new HashCode();
+        h.Add(mode);
+        h.Add(sky.Zenith);
+        h.Add(sky.Horizon);
+        h.Add(sky.Ground);
+        h.Add(sky.HorizonCurve);
+        h.Add(sky.SunGlow);
+        h.Add(sky.SunFromLight);
+        h.Add(SkyMath.TowardsSun(sky, hasSun, sunTravel));
+        h.Add(sky.SunFromLight && hasSun ? sunColor : LitShader.ToVector(sky.SunColor, 1f));
+        h.Add(sky.Rotation);
+        h.Add(sky.Exposure);
+        h.Add(sky.Tint);
+        h.Add(FogBelowHorizon(sky, fog));
+        h.Add(panorama.Value);
+        foreach (var f in faces) h.Add(f.Value);
+        return h.ToHashCode();
     }
 }
 

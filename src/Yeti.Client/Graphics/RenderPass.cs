@@ -450,8 +450,8 @@ public sealed unsafe class RenderPass
             return;
         }
         var program = lit.Resolve(material.Shader);
-        program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
-        var m = lit.Material(program, material.Albedo, texture);
+        var m = lit.Material(program, material, material.Albedo, texture, out var pbr);
+        program.SetSurface(material.Emissive, material.Unlit, receiveShadows, pbr, material.AlphaCutoff);
         lit.ApplyUniforms(program, material.Uniforms, ref m);
         var count = MeshDraw.MaterialBindings(m, MeshDraw.MaterialMaps, textures);
         lit.MeshDraw.Draw(gpu, program.Program, transform, material.Albedo, textures[..count], material.TwoSided);
@@ -503,8 +503,8 @@ public sealed unsafe class RenderPass
         else
         {
             var program = lit.Resolve(material.Shader);
-            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, material.AlphaCutoff);
-            m = lit.Material(program, Color.White, texture);
+            m = lit.Material(program, material, Color.White, texture, out var pbr);
+            program.SetSurface(material.Emissive, material.Unlit, receiveShadows, pbr, material.AlphaCutoff);
             lit.ApplyUniforms(program, material.Uniforms, ref m);
             gpu = program.Program;
             canInstance = program.CanInstance;
