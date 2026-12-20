@@ -16,7 +16,7 @@ internal sealed class SkyRenderer(Textures textures)
     private GpuProgram? _shader;
     private bool _ok;
     private int _locInvViewProj, _locMode, _locZenith, _locHorizon, _locGround, _locCurve, _locSunDir, _locSunColor, _locSunCos,
-        _locSunGlow, _locRotation, _locTint;
+        _locSunGlow, _locRotation, _locTint, _locFog;
 
     public void Load(ILogger log)
     {
@@ -39,6 +39,7 @@ internal sealed class SkyRenderer(Textures textures)
         _locSunGlow = _shader.Find("sunGlow");
         _locRotation = _shader.Find("rotation");
         _locTint = _shader.Find("tint");
+        _locFog = _shader.Find("fog");
         // panorama and faces[0..5] read units 5 and 5..10 from the device's table (TextureUnits).
     }
 
@@ -53,7 +54,8 @@ internal sealed class SkyRenderer(Textures textures)
     /// Draws <paramref name="sky"/> for a camera whose view and (surface) projection are <paramref name="view"/> and
     /// <paramref name="projection"/>. <paramref name="sunTravel"/>/<paramref name="sunColor"/> are the scene's sun light
     /// (direction of travel; color times intensity), used with <see cref="Sky.SunFromLight"/> when
-    /// <paramref name="hasSun"/>. Must run inside the camera's viewport, before anything else is drawn.
+    /// <paramref name="hasSun"/>. With <paramref name="fog"/>, the sky below the horizon is the fog colour (infinitely far,
+    /// fully fogged ground). Must run inside the camera's viewport, before anything else is drawn.
     /// </summary>
     /// <remarks>
     /// The quad draws through <paramref name="batch"/> in the camera's pass on the device (<paramref name="camera"/>, M19
@@ -61,7 +63,7 @@ internal sealed class SkyRenderer(Textures textures)
     /// an open camera.
     /// </remarks>
     public void Draw(in Sky sky, in Matrix4x4 view, in Matrix4x4 projection, bool hasSun, Vector3 sunTravel, Vector3 sunColor,
-        Batch3D batch, MeshDraw camera)
+        Batch3D batch, MeshDraw camera, Fog? fog = null)
     {
         if (!_ok || !sky.Enabled || !camera.InCamera) return;
         var mode = sky.Mode;
@@ -104,6 +106,7 @@ internal sealed class SkyRenderer(Textures textures)
         w.Set(_locSunGlow, Math.Clamp(sky.SunGlow, 0f, 4f));
         w.Set(_locRotation, sky.Rotation * (MathF.PI / 180f));
         w.Set(_locTint, LitShader.ToVector(sky.Tint, exposure));
+        w.Set(_locFog, fog is { } sceneFog ? new Vector4(LitShader.ToVector(sceneFog.Color, 1f), 1f) : Vector4.Zero);
         program.Push(w);
 
         batch.Begin(Batch3DTarget.ForCamera(camera), DepthState.None, twoSided: true);

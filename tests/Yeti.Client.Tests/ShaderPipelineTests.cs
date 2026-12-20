@@ -354,12 +354,18 @@ public class ShaderPipelineTests
         var post = programs["post_final.frag"];
         Assert.True(post.Find("tint", UniformType.Vec3) >= 0 && post.Find("toneMapper", UniformType.Int) >= 0);
         Assert.Equal(64, programs["ssao.frag"].Reflection.Members[programs["ssao.frag"].Find("kernel")].ArrayLength);
+        // M20: the sky takes the scene's fog (below the horizon), SSAO fades with fog and depth precision, and the blur
+        // reads depth by texel.
+        Assert.True(programs["sky.frag"].Find("fog", UniformType.Vec4) >= 0);
+        Assert.True(programs["ssao.frag"].Find("fog", UniformType.Vec3) >= 0 && programs["ssao.frag"].Find("depthStep", UniformType.Float) >= 0);
+        Assert.True(programs["ssao_blur.frag"].Find("depthTexel", UniformType.Vec2) >= 0);
     }
 
     /// <summary>
     /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
     /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
-    /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither), which
+    /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
+    /// below the horizon), which
     /// change the sources, not the preprocessing.
     /// </summary>
     [Fact]
@@ -384,7 +390,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "EB68960DD54BFBF581B0046A1A1169349765B311C1228CC47FEBF2B3545D1947";
+    private const string GlEngineShadersHash = "76817F3C575EFEFB317E39CA9BDC18A3475459A7D2371DE0D672ED5A7F8F663D";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
