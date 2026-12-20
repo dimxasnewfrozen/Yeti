@@ -357,7 +357,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))
   - [ ] review and a PR merged on green CI
 
-## M21: Hardening, polish and shipping essentials (planned)
+## M21: Hardening, polish and shipping essentials (in progress; D-075)
 The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
 
 **M20 hardening**
@@ -366,15 +366,15 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 - [ ] Write a human-check list for SDL3 (DPI at 100 % and 150 %, wheel, touch, fullscreen mouse delta, the editor on SDL3, gamepads) and record the results.
 
 **Rough edges**
-- [ ] Forest startup no longer logs "fell behind": the first fixed steps get the first-frame exemption.
-- [ ] The save/load reload timing gap is closed: linked enemy prefabs spawning a frame after the load are now covered by "delete defeated".
-- [ ] A character controller can live inside a linked prefab.
-- [ ] Scatter supports distance fade.
-- [ ] `CreateEntity` is no longer capped at 5 components.
-- [ ] The F1 debug overlay is off by default.
-- [ ] Reverb zones affect only the sounds in them, not the whole mix.
-- [ ] Tileset Inspector edits bump `Revision`.
-- [ ] Fix the stale `TileMap2D` rotation doc and the unused `WorldStreamer` `log` parameter.
+- [x] Forest startup no longer logs "fell behind": the first fixed steps get the first-frame exemption.
+- [x] The save/load reload timing gap is closed: linked enemy prefabs spawning a frame after the load are now covered by "delete defeated".
+- [x] A character controller can live inside a linked prefab.
+- [x] Scatter supports distance fade.
+- [x] `CreateEntity` is no longer capped at 5 components.
+- [x] The F1 debug overlay is off by default.
+- [x] Reverb zones affect only the sounds in them, not the whole mix.
+- [x] Tileset Inspector edits bump `Revision`.
+- [x] Fix the stale `TileMap2D` rotation doc and the unused `WorldStreamer` `log` parameter.
 - [ ] The GPU device collects destroyed objects while minimised.
 
 **Shipping essentials**

@@ -1047,3 +1047,18 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - **Importers:** they reject counts, indices and joints outside the file's data, cap clips at 600 s, and contain OBJ side files to their folder.
   - **Failed frames:** a failed SDL3 frame cancels or submits its command buffer and releases readbacks.
 
+## D-075: M21 shipping essentials and rough edges (2026-12-20)
+Design in `docs/design/shipping-essentials.md`.
+- **Approvals given by the human (2026-12-20, AGENTS rule 8):**
+  - **Steamworks:** an exception for Valve's proprietary redistributable (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`). It is copied only from the developer's own Steamworks SDK folder into Steam builds' publish output, and is never stored in Yeti's repo, packages or CI artifacts. The binding is Yeti's own P/Invoke over Valve's C API, with no third-party binding. `Yeti.Steam` stays optional and safe on headless servers.
+  - **macOS:** `SDL3-CS.MacOS` 3.4.20 (zlib), the macOS natives of the already-approved packages (Glslang.NET, Vortice.SpirvCross, Raylib-cs), and a `macos-latest` CI runner with Xcode tools. No Mac is available for a hands-on check, so macOS ships as **experimental**: CI builds it and checks its shaders, but nobody has seen it render.
+  - **Pending:** BCnEncoder.Net (A1), a bcdec C# port (A2) and ufbx v0.23.2 (A3).
+- **Rough edges:**
+  - **Startup grace:** `AppConfig.StartupGraceFrames` (default 1) exempts startup catch-up from the "fell behind" warning.
+  - **Scene ready:** `Scenes.LinksReady` lets saved state be applied after deferred linked content resolves.
+  - **Scatter:** `ScatterPrototype.FadeDistance` fades instances out with the LOD dither.
+  - **Entity builder:** `World.Build()` creates an entity with any number of components and tags.
+  - **Change tracking:** `IChangeTracked` on `TileSet` bumps `Revision` after Inspector edits.
+  - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override.
+- **Reverb send bus:** reverb zones now process only the sounds in them. Each voice sends by its own position, or by the listener's if it has none. `AudioPlayer.SetBusReverbSend` sets each bus's send: 1 for Master, Sfx and new buses, 0 for Music and UI. There is one shared reverb whose character follows the listener's zones. On raylib each sending voice gets a read-only tap (64 slots) feeding a sub-mix; past 64 sending voices, the extras stay dry.
+
