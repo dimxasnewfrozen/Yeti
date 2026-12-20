@@ -661,8 +661,8 @@ public struct Fog
 /// 5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission, raylib's material map numbers). The directional
 /// shadow atlas is on unit 14 and the spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every
 /// shadow-casting light is a tile in one of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while
-/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 5..11 are free for a
-/// custom renderable's own textures. On SDL3, <c>yeti_lighting.glsl</c> also reads storage buffers 13..15 (the light
+/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 5..8 are free for a
+/// custom renderable's own textures (9..11 carry the motion data, last frame's bones and the reflections while TAA or SSR is on). On SDL3, <c>yeti_lighting.glsl</c> also reads storage buffers 13..15 (the light
 /// clusters, M22 S5) and, with 3D storage textures, storage buffer 12 and storage texture 12 (the volumetric fog's header
 /// and volume, M22 S8: no texture unit is used).</para>
 /// <para><b>Lighting model and image-based lighting (M22).</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),

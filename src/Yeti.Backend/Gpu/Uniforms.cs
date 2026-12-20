@@ -280,7 +280,7 @@ internal sealed class ShaderReflection
 /// <summary>
 /// The logical texture units with a fixed meaning (docs/design/backend-abstraction.md 3.1). The documented shader
 /// contract (Components3D, <c>Lighting</c>): 0 the albedo (<c>texture0</c>), 1–4 the material textures (the built-in lit
-/// shader's PBR maps on 1–5), 5–11 free for a custom renderable's own textures, 12 the image-based lighting atlas, 13 the
+/// shader's PBR maps on 1–5), 5–8 free for a custom renderable's own textures, 9–11 the motion data, last frame's bones and the reflections (TAA or SSR, M22 S4), 12 the image-based lighting atlas, 13 the
 /// bone texture, 14 the directional shadow atlas, 15 the spot/point atlas.
 /// The engine's own shaders bind their samplers at the units listed here. A sampler not in the table takes the lowest
 /// unit no other sampler of its program uses. GL sets every sampler to its unit once, after linking; SDL3 (M20) remaps

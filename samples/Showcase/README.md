@@ -51,7 +51,7 @@ time over S seconds after 3 s, then exits), `--frame-times N`, `--rain`, `--tour
   switches the feature off and on over six pairs of 60-frame windows (alternating which comes first, dropping 8 frames
   after each switch), and reports the median difference of the windows' median frame times with its spread. SDL_gpu has
   no GPU timestamps, so this is the whole frame's cost, not a GPU time. Features: `taa`, `ssr`, `ao`, `bloom`, `dof`,
-  `exposure`, `ibl`, `probe`, `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`. `--measure` logs the result and exits.
+  `exposure`, `ibl`, `probe`, `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`, `fog`. `--measure` logs the result and exits.
 
 The night lights (M22 S5, `Lights.cs`): 60 lanterns on posts along both banks of the stream, 40 embers rising from the
 campfire and up to 1,000 fireflies over the valley floor, each a real point light, about 700 in all by default. On SDL3
