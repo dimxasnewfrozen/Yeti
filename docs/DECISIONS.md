@@ -1107,3 +1107,12 @@ Design in `docs/design/shipping-essentials.md`.
   - **Redirects:** `ImportRedirects` lets a source asset load its import product under the source's key, from `assets/.yeti/imports.json` (`{version:1, redirects:{...}}`).
   - **Streaming:** `TextureStreaming` is off by default and works within a budget, re-creating textures with more or fewer mips on workers. A texture that no renderer reports is promoted to full detail, so 2D and UI are never blurred.
   - **Minimised windows:** SDL3's `CollectIdle` submits a fenced empty command buffer and never waits.
+- **Addendum (M21 macOS, experimental):**
+  - **Driver:** SDL's `metal` driver is used on macOS.
+  - **Shaders:** SPIR-V is translated to MSL 2.1 by SPIRV-Cross at load, using SDL's Metal indices: texture and sampler i, uniforms in buffer 0, `stage_in` inputs and the `main0` entry point. The translator checks every index.
+  - **Seed and cache:** the seed stays SPIR-V, with no MSL seed. The cache key includes the target language, and `ShaderAbi` is 3.
+  - **Shared samplers:** samplers that share a binding become one Metal argument.
+  - **Defaults stream:** it steps per instance on Metal, because Metal rejects a stride of 0.
+  - **Packaging:** the osx-arm64 and osx-x64 natives are kept by default (`YetiSdl3NativeRids`).
+  - **CI:** a `macos` job builds, tests the macOS natives, compiles all 23 programs' MSL with `xcrun metal`, and tries the self-test on Metal, marked skipped if the runner has no Metal device.
+  - **Status:** experimental until a human check on a real Mac (MO4). MO3 (the `.app` bundle, signing and notarization) belongs to `Yeti.Build`.
