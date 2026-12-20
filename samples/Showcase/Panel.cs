@@ -17,6 +17,8 @@ internal sealed class PanelState
     public ToneMapper Curve = Yeti.Graphics.ToneMapper.AgX;
     public int AoMode; // 0 GTAO, 1 SSAO, 2 off
     public Entity GpuFoliage, HiZ, Density, FoliageLabel;
+    public Entity Clustered, Heatmap, Fireflies, LightsLabel;
+    public (int Lights, int Views, int Fireflies) ShownLights = (-1, -1, -1);
     public float BakedHour = float.NaN;
     public int ShownMinute = -1, ShownProbes = -1;
     public bool ShownGpu = true;
@@ -44,7 +46,7 @@ internal static class Panel
             var world = a.World;
             var lighting = a.Resources.Get<Lighting>();
             var canvas = world.CreateEntity(new UiCanvas { SortOrder = 10 });
-            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 660)), new UiPanel(new Color(14, 16, 22, 215)),
+            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 790)), new UiPanel(new Color(14, 16, 22, 215)),
                 new UiStack(UiAxis.Vertical, 6, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
             canvas.AddChild(state.Root);
             Add(world, state.Root, Text(world, "Yeti showcase", 24));
@@ -75,6 +77,15 @@ internal static class Panel
             density.AddChild(state.Density);
             state.FoliageLabel = Text(world, "", 15, new Color(170, 180, 195));
             Add(world, state.Root, state.FoliageLabel);
+            // M22 S5: clustered lighting (off: the camera's 8 strongest point lights), its heat map, and the firefly lights.
+            state.Clustered = Toggle(world, state.Root, "Clustered lighting", lighting.Clustered.Mode != ClusteredLightingMode.Off);
+            state.Heatmap = Toggle(world, state.Root, "Light cluster heat map", lighting.Clustered.DebugHeatmap);
+            var fireflies = Line(world, state.Root, "Firefly lights");
+            state.Fireflies = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)),
+                new UiSlider(0f, Lights.MaxFireflies, a.Resources.Get<LightShow>().Count, 10f), new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
+            fireflies.AddChild(state.Fireflies);
+            state.LightsLabel = Text(world, "", 15, new Color(170, 180, 195));
+            Add(world, state.Root, state.LightsLabel);
             if (settingsMenu && a.Resources.TryGet<SettingsMenus>(out var menus) && a.Resources.TryGet<GraphicsSettingsState>(out _))
             {
                 // The M21 settings menu's quality row: the binder steps through the tiers and saves the choice.
@@ -176,6 +187,24 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         post.DepthOfField.Enabled = state.Dof.Get<UiToggle>().Value;
     }
 
+    /// <summary>The clustered-lighting rows (M22 S5): on (On) or off (Off), the heat map, and how many fireflies are lit.</summary>
+    private void ApplyLights(Lighting lighting)
+    {
+        var clustered = lighting.Clustered;
+        clustered.Mode = state.Clustered.Get<UiToggle>().Value ? ClusteredLightingMode.On : ClusteredLightingMode.Off;
+        clustered.DebugHeatmap = state.Heatmap.Get<UiToggle>().Value;
+        lighting.Clustered = clustered;
+        var show = App.Resources.Get<LightShow>();
+        show.Count = (int)state.Fireflies.Get<UiSlider>().Value;
+        var stats = App.Resources.Get<RenderStats>();
+        var shown = (stats.ClusteredLights, stats.ClusteredViews, show.Count);
+        if (shown == state.ShownLights || App.Time.Frame % 15 != 0) return;
+        state.ShownLights = shown;
+        state.LightsLabel.Get<UiText>().Text = stats.ClusteredViews > 0
+            ? string.Create(CultureInfo.InvariantCulture, $"{show.Count} fireflies; {stats.ClusteredLights} lights in clusters")
+            : string.Create(CultureInfo.InvariantCulture, $"{show.Count} fireflies; uniform path ({lighting.MaxPointLights} point lights per camera)");
+    }
+
     private static void SetLabel(Entity label, string text)
     {
         ref var t = ref label.Get<UiText>();
@@ -199,6 +228,7 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         lighting.Ibl = ibl;
         probes.Enabled = state.Probes.Get<UiToggle>().Value;
         ApplyPost();
+        ApplyLights(lighting);
         var foliage = App.Resources.Get<FoliageSettings>();
         var gpu = state.GpuFoliage.Get<UiToggle>().Value;
         if (gpu != state.ShownGpu)

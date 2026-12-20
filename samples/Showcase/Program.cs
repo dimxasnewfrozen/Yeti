@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Showcase;
 using Yeti;
 using Yeti.Client;
@@ -15,6 +16,10 @@ using Yeti.Graphics;
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
 //   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
+//   --fireflies N            light N fireflies (0..1000, default 600)
+//   --no-clustered           start with clustered lighting off (the uniform path: 8 point lights per camera)
+//   --heatmap                start with the light clusters' heat map on
+//   --bench S                v-sync off; after 3 s, log the mean frame time over S seconds and exit (a rough A/B)
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
@@ -28,11 +33,13 @@ if (!golden)
     app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
 var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
 if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
+if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
     .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
 
 Valley.Add(app, options);
 FlyCamera.Add(app, options);
+Lights.Add(app, options); // M22 S5: lanterns, embers and fireflies
 Panel.Add(app, options, settingsMenu: !golden);
 
 if (!Yeti.Samples.SmokeFrames.Add(app, args, "showcase-smoke.png") && options.Smoke > 0)
@@ -42,6 +49,21 @@ if (!Yeti.Samples.SmokeFrames.Add(app, args, "showcase-smoke.png") && options.Sm
     {
         if (app.Time.RealElapsed < options.Smoke) return;
         window.Screenshot("showcase-smoke.png");
+        app.RequestExit();
+    }));
+}
+if (options.Bench > 0)
+{
+    var log = app.Log;
+    var (frames, start) = (0, -1.0);
+    app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
+    {
+        var now = app.Time.RealElapsed;
+        if (now < 3) return;
+        if (start < 0) start = now;
+        frames++;
+        if (now - start < options.Bench) return;
+        log.LogInformation("Bench: {Frames} frames in {Seconds:F1} s, mean frame time {Ms:F2} ms", frames, now - start, (now - start) * 1000 / frames);
         app.RequestExit();
     }));
 }
@@ -59,6 +81,10 @@ namespace Showcase
         public bool Dof;
         public bool CpuFoliage;
         public bool NoHiZ;
+        public int Fireflies = 600;
+        public bool NoClustered;
+        public bool Heatmap;
+        public double Bench = -1;
 
         public static ShowcaseOptions Parse(string[] args)
         {
@@ -72,6 +98,10 @@ namespace Showcase
                 Dof = args.Contains("--dof"),
                 CpuFoliage = args.Contains("--cpu-foliage"),
                 NoHiZ = args.Contains("--no-hiz"),
+                Fireflies = After("--fireflies") is { } f ? int.Parse(f, CultureInfo.InvariantCulture) : 600,
+                NoClustered = args.Contains("--no-clustered"),
+                Heatmap = args.Contains("--heatmap"),
+                Bench = After("--bench") is { } b ? double.Parse(b, CultureInfo.InvariantCulture) : -1,
             };
         }
     }
