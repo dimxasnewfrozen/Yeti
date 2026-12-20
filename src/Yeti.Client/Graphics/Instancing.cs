@@ -76,11 +76,22 @@ public sealed class RenderStats
     /// <summary>Shadow map tiles rendered: one per cascade, spot light and point light face.</summary>
     public int ShadowPasses { get; internal set; }
 
+    /// <summary>
+    /// The 3D cameras lit from light clusters this frame (M22 S5, <see cref="Lighting.Clustered"/>): 0 on the uniform
+    /// path (clustered lighting off, not allowed by the quality tier, or not supported by the device).
+    /// </summary>
+    public int ClusteredViews { get; internal set; }
+
+    /// <summary>The point and spot lights sent to the light clusters this frame (M22 S5).</summary>
+    public int ClusteredLights { get; internal set; }
+
     /// <summary>Draw calls in all: <see cref="MeshDraws"/> + <see cref="InstancedDraws"/>.</summary>
     public int DrawCalls => MeshDraws + InstancedDraws;
 
     internal void Reset()
     {
+        ClusteredViews = 0;
+        ClusteredLights = 0;
         MeshDraws = 0;
         InstancedDraws = 0;
         Instances = 0;

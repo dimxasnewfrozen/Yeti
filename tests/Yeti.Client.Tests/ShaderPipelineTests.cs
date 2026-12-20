@@ -379,8 +379,9 @@ public class ShaderPipelineTests
     /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
     /// below the horizon, the SSAO texel clamp), M22 S2 (PBR, image-based lighting, the sky capture) and M22 S3 (the
     /// post stack: the composite's linear decode, exposure, AgX and ACES fitted, depth of field and lens dirt; bloom's
-    /// decode; and the new GTAO, exposure and depth-of-field shaders, added to the list), which change the sources, not
-    /// the preprocessing.
+    /// decode; and the new GTAO, exposure and depth-of-field shaders, added to the list) and M22 S5 (clustered lighting:
+    /// yeti_lighting.glsl's cluster loop and debug overlay behind <c>#ifdef YETI_CLUSTERS</c>, which GL never defines, and
+    /// the <c>yeti_clusters.glsl</c> include, empty on GL), which change the sources, not the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -405,7 +406,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "E5594480354200A5486C9EA90DC5C393F6F700B3C1C5E229E6C6DBF0A72B2F5C";
+    private const string GlEngineShadersHash = "F095B315904F73CEF4BE0C08602536934F57D48EE241A22439818B4CA7486786";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

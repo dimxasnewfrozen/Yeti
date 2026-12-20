@@ -291,6 +291,53 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>The reflection probes to bake and use; null for none.</summary>
     internal ReflectionProbes? Probes { get; set; }
 
+    // M22 S5: clustered lighting.
+    /// <summary>The light clusters (SDL3); null for none (the uniform light arrays only).</summary>
+    internal ClusteredLights? Clusters { get; set; }
+
+    /// <summary>Where the one "clustered lighting isn't supported here" warning goes; null drops it.</summary>
+    internal Action<string>? ClusterWarning { get; set; }
+
+    private bool _clusteredFrame, _clustersUploaded, _viewClustered, _clusterWarned;
+    private ClusterView _clusterView;
+    private readonly int[] _spotShadowLights = new int[16], _pointShadowLights = new int[8];
+
+    /// <summary>Whether the view being drawn lights from its light clusters (tests).</summary>
+    internal bool ViewClustered => _viewClustered;
+
+    /// <summary>
+    /// Whether this frame lights from clusters: <see cref="Lighting.Clustered"/> asks for it (On, or Auto with the quality
+    /// tier's <see cref="RenderQuality.ClusteredLighting"/>) and the device can build them. On, on a device that can't,
+    /// warns once.
+    /// </summary>
+    private bool ClustersWanted() =>
+        DecideClusters(lighting.Clustered.Mode, Quality?.ClusteredLighting ?? true, Clusters is { Available: true }, Clusters?.Failed ?? false, ref _clusterWarned,
+            ClusterWarning);
+
+    /// <summary>
+    /// The clustered-lighting decision: <paramref name="mode"/> asks for it (On; Auto when <paramref name="tierAllows"/>)
+    /// and the device can (<paramref name="available"/>). On where it can't warns once through <paramref name="warning"/>
+    /// (not when the kernel failed to compile: that was logged already).
+    /// </summary>
+    internal static bool DecideClusters(ClusteredLightingMode mode, bool tierAllows, bool available, bool failed, ref bool warned, Action<string>? warning)
+    {
+        var wanted = mode switch
+        {
+            ClusteredLightingMode.On => true,
+            ClusteredLightingMode.Auto => tierAllows,
+            _ => false,
+        };
+        if (!wanted) return false;
+        if (available) return true;
+        if (mode == ClusteredLightingMode.On && !warned && !failed)
+        {
+            warned = true;
+            warning?.Invoke("Lighting.Clustered is On, but this device has no compute or storage buffers (D-076: clustered lighting is SDL3 only); "
+                + "lit surfaces keep the uniform light arrays (Lighting.MaxPointLights, MaxSpotLights).");
+        }
+        return false;
+    }
+
     private Query<RenderMatrix, ReflectionProbe> _probeQuery = null!;
     private long _frame;
     private bool _bakingProbe;
@@ -381,6 +428,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     public void Unload()
     {
         Ibl?.Unload();
+        Clusters?.Unload();
         Sky?.Unload();
         Decals?.Unload();
         _shadows.Unload();
@@ -414,8 +462,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             }
         }
 
+        _clusteredFrame = ClustersWanted();
+        _clustersUploaded = false;
         _allPointCount = 0;
-        if (_maxPoint > 0)
+        if (_maxPoint > 0 || _clusteredFrame)
             foreach (var chunk in _points.Chunks)
             {
                 var ms = chunk.Span1; var ls = chunk.Span2;
@@ -436,7 +486,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             }
 
         _allSpotCount = 0;
-        if (_maxSpot > 0)
+        if (_maxSpot > 0 || _clusteredFrame)
             foreach (var chunk in _spots.Chunks)
             {
                 var ms = chunk.Span1; var ls = chunk.Span2;
@@ -457,6 +507,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                         Intensity = light.Intensity,
                         Cone = LightSelection.SpotCone(light.InnerAngle, light.OuterAngle),
                         CastShadows = light.CastShadows,
+                        Spot = true,
                     };
                 }
             }
@@ -482,6 +533,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
         foreach (var kind in _kinds) kind.PrepareView(view); // M22: outside any pass
         foreach (var kind in _kinds) kind.BeginView(view);
+        PrepareClusters(view); // M22 S5: outside any pass
         var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // M21: the quality tier's caps
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
@@ -502,6 +554,34 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             SelectLights(view, Frustum.From(view.ViewProjection));
             if (_shadowedSpots + _shadowedPoints > 0 && _local.Ensure(settings)) RenderLocal(view, settings);
         }
+    }
+
+    /// <summary>
+    /// Builds <paramref name="view"/>'s light clusters when this frame lights from them (outside any pass): the frame's
+    /// lights go up at the first camera, then this camera's compute pass. Reflection probe bakes keep the uniform path.
+    /// </summary>
+    private void PrepareClusters(in CameraView view)
+    {
+        _viewClustered = false;
+        var clusters = Clusters;
+        if (!_clusteredFrame || _bakingProbe || clusters == null || !view.Is3D || clusters.DeviceSource()?.FrameCommands is not { } cmd) return;
+        var settings = lighting.Clustered;
+        if (!_clustersUploaded)
+        {
+            _clustersUploaded = true;
+            clusters.Upload(cmd, settings, _allPoints.AsSpan(0, _allPointCount), _allSpots.AsSpan(0, _allSpotCount), view.Position);
+            shader.Stats.ClusteredLights = clusters.LightCount;
+        }
+        _clusterView = ClusteredLights.ViewOf(clusters.Settings, view);
+        // The shadowed lights as the lit pass will pick them (deterministic), as light records for the header.
+        SelectLights(view, Frustum.From(view.ViewProjection));
+        var spots = Math.Min(_shadowedSpots, _spotShadowLights.Length);
+        for (var i = 0; i < spots; i++) _spotShadowLights[i] = clusters.SpotSlot(_spotPicked[i]);
+        var points = Math.Min(_shadowedPoints, _pointShadowLights.Length);
+        for (var i = 0; i < points; i++) _pointShadowLights[i] = clusters.PointSlot(_pointPicked[i]);
+        var heat = settings.DebugHeatmap ? 1f / clusters.Settings.HeatmapMaxLights : 0f;
+        _viewClustered = clusters.Build(cmd, _clusterView, _spotShadowLights.AsSpan(0, spots), _pointShadowLights.AsSpan(0, points), heat);
+        if (_viewClustered) shader.Stats.ClusteredViews++;
     }
 
     private void RenderCascades(in CameraView view)
@@ -662,6 +742,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
             surface.Clear);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
+        if (ok && Clusters != null)
+        {
+            var (lights, cells, indices) = Clusters.Bindings(_viewClustered); // M22 S5: placeholders when not clustered
+            meshes.SetClusters(lights, cells, indices);
+        }
         return ok;
     }
 
@@ -989,7 +1074,13 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             lighting.Fog, _shadowLight, _shadows.Active ? _shadows : null, localShadowed ? _local : null, offscreen);
         PrepareViewEnvironment(view); // M22 S2
         shader.SetEnvironment(lighting.Model, _iblParams, _probeMin.AsSpan(0, _probeCount), _probeMax.AsSpan(0, _probeCount), _probeCenter.AsSpan(0, _probeCount));
+        SetViewClusters();
     }
+
+    /// <summary>Whether the view's programs light from its clusters (M22 S5; the rest of the view is in the cells' header).</summary>
+    private void SetViewClusters() => shader.SetClusters(_viewClustered);
+
+
 
     private void DrawItems(in CameraView view, in Frustum frustum, in RenderSurface surface, in Matrix4x4 viewProjection)
     {

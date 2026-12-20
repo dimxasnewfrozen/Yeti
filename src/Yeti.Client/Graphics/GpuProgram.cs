@@ -179,9 +179,25 @@ internal sealed class GpuProgram
         }
     }
 
-    /// <summary>The engine's GLSL includes (embedded next to its shaders); null for any other name.</summary>
-    public static string? EngineInclude(string name) =>
-        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" ? LitShader.ReadResource(name) : null;
+    /// <summary>
+    /// The engine's GLSL includes (embedded next to its shaders) for a device without storage buffers (GL 3.3):
+    /// <c>yeti_clusters.glsl</c> is empty there (M22 S5); null for any other name.
+    /// </summary>
+    public static string? EngineInclude(string name) => EngineInclude(name, storageBuffers: false);
+
+    /// <summary>
+    /// The engine's GLSL includes for a device with or without <see cref="GpuCaps.StorageBuffers"/>: with them,
+    /// <c>yeti_clusters.glsl</c> (M22 S5: the light clusters' storage buffers, which turn on clustered lighting in
+    /// <c>yeti_lighting.glsl</c>); without, it is empty. Null for any other name.
+    /// </summary>
+    public static string? EngineInclude(string name, bool storageBuffers) => name switch
+    {
+        "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" => LitShader.ReadResource(name),
+        ClusteredLights.IncludeFile => storageBuffers ? LitShader.ReadResource(name) : "",
+        _ => null,
+    };
+
+    private static string? StorageInclude(string name) => EngineInclude(name, storageBuffers: true);
 
     /// <summary>
     /// Preprocesses (<see cref="ShaderPreprocessor.Prepare"/>, with <paramref name="defines"/> and the engine includes)
@@ -191,9 +207,10 @@ internal sealed class GpuProgram
     public static GpuProgram? Compile(IGpuDevice device, string vertex, string fragment, string defines, string name, out string log)
     {
         var conventions = device.Conventions;
+        Func<string, string?> include = device.Caps.StorageBuffers ? StorageInclude : EngineInclude;
         var result = device.CreateShader(new ShaderDesc(
-            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, defines, EngineInclude, conventions),
-            ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, defines, EngineInclude, conventions), name));
+            ShaderPreprocessor.Prepare(vertex, ShaderStage.Vertex, defines, include, conventions),
+            ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, defines, include, conventions), name));
         log = result.Log;
         if (!result.Ok) return null;
         return new GpuProgram(result.Shader, result.Reflection!, name);

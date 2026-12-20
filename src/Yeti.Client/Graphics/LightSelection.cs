@@ -13,6 +13,9 @@ internal struct LightData
 
     /// <summary>Whether the light wants to cast shadows (<see cref="PointLight.CastShadows"/>, <see cref="SpotLight.CastShadows"/>).</summary>
     public bool CastShadows;
+
+    /// <summary>Whether it is a spot light (M22 S5: clustered lighting keeps both kinds in one list).</summary>
+    public bool Spot;
 }
 
 /// <summary>

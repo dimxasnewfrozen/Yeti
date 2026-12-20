@@ -174,6 +174,11 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
+        // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
+        var lightingLog = app.CreateLogger<Lighting>();
+        Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
+        renderer3D.Clusters = new ClusteredLights { Warning = lightingWarning };
+        renderer3D.ClusterWarning = lightingWarning;
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         if (gpuParticles3D != null) gpuParticles3D.Lights = renderer3D;
         renderer3D.ParticlesWantDepth = () => (gpuParticles?.WantsDepth ?? false) || foliage.WantsDepth; // M22 S7: foliage Hi-Z too

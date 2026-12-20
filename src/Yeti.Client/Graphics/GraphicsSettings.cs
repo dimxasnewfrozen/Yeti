@@ -128,6 +128,12 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether baked <see cref="ReflectionProbe"/>s may light surfaces. Default true.</summary>
     public bool ReflectionProbes { get; init; } = true;
 
+    /// <summary>
+    /// Whether <see cref="ClusteredLightingMode.Auto"/> may light from light clusters where the device can build them
+    /// (M22 S5, D-076 D6: High and Ultra among the default tiers). Default true.
+    /// </summary>
+    public bool ClusteredLighting { get; init; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>: below 1 drops detail sooner. Default 1.</summary>
     public float LodBias { get; init; } = 1;
 
@@ -184,6 +190,7 @@ public sealed record QualityTier(string Name)
 /// on Ultra. GPU foliage (M22 S7): none on Low and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8
 /// distance), 524,288 instances on High, 1,048,576 on Ultra with 1.25 density and distance. The post stack (M22, D-076 D6): GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
 /// meter with the fragment average), depth of field allowed on Ultra only (it still runs only where a camera enables it).
+/// Clustered lighting (M22 S5): from High up (<see cref="ClusteredLightingMode.Auto"/>; Low and Medium keep the uniform light arrays).
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -203,7 +210,7 @@ public sealed class QualityTiers
         new("Low")
         {
             ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Gtao = false, Bloom = false, LodBias = 0.6f,
-            ExposureHistogram = false, DepthOfField = false,
+            ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
@@ -212,7 +219,7 @@ public sealed class QualityTiers
         {
             ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
-            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false,
+            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, ClusteredLighting = false,
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
         },
         new("High") { ShadowResolution = 2048, DepthOfField = false },
@@ -311,6 +318,9 @@ public sealed class RenderQuality
     /// <summary>Whether reflection probes may light surfaces (M22; off at the Low tier). Default true.</summary>
     public bool ReflectionProbes { get; set; } = true;
 
+    /// <summary>Whether <see cref="ClusteredLightingMode.Auto"/> may light from light clusters (M22 S5; off at Low and Medium). Default true.</summary>
+    public bool ClusteredLighting { get; set; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
     public float LodBias { get; set; } = 1;
 
@@ -353,6 +363,7 @@ public sealed class RenderQuality
         Ibl = tier.Ibl;
         IblSpecular = tier.IblSpecular;
         ReflectionProbes = tier.ReflectionProbes;
+        ClusteredLighting = tier.ClusteredLighting;
         LodBias = tier.LodBias;
         ScatterDensity = tier.ScatterDensity;
         CullDistanceScale = tier.CullDistanceScale;
@@ -370,7 +381,7 @@ public sealed class RenderQuality
         MaxShadowResolution = int.MaxValue;
         MaxShadowCascades = ShadowSettings.MaxCascades;
         ShadowDistanceScale = 1;
-        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = true;
+        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = ClusteredLighting = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;

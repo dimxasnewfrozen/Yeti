@@ -773,6 +773,14 @@ public sealed class Lighting
     public ImageBasedLighting Ibl { get; set; } = new();
 
     /// <summary>
+    /// Clustered forward lighting (M22 S5, see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
+    /// quality tier up, every lit surface takes the point and spot lights of its own cluster of the view, up to about a
+    /// thousand lights in all, instead of the camera's strongest <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>.
+    /// <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
+    /// </summary>
+    public ClusteredLighting Clustered { get; set; } = new();
+
+    /// <summary>
     /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light, 5
     /// per spot light, 5 per shadowed spot light and 1 per shadowed point light (see the remarks). 160, which keeps a
     /// whole lit shader within about 215 of the 256 slots OpenGL 3.3 guarantees.

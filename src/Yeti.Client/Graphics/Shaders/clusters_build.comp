@@ -1,0 +1,134 @@
+#version 450
+// Clustered lighting (M22 S5, D-076), pass "build", once per camera: one thread per cluster of the view's grid finds
+// the cluster's view-space box (its screen tile between two logarithmic depth slices) and lists, in light order, the
+// point lights whose range sphere touches the box and the spot lights whose cone does too; thread 0 also writes the view
+// header the lit shaders read (yeti_clusters.glsl's YetiClusterView). ClusterMath.cs is the CPU reference of the same
+// math; ClusteredLights.cs keeps the slots and the records.
+layout(local_size_x = 64) in;
+
+struct YetiLight
+{
+    vec4 posRange;   // xyz world position, w range
+    vec4 colorType;  // rgb colour, w: 0 point, 1 spot
+    vec4 dirInner;   // xyz spot direction, w cos(inner half-angle)
+    vec4 extra;      // x cos(outer half-angle)
+};
+
+layout(std430, binding = 0) readonly buffer Lights { YetiLight lights[]; };
+struct ClusterViewHeader
+{
+    mat4 viewProj;
+    ivec4 grid;
+    vec4 depth;
+    ivec4 shadowLights[6];
+};
+
+layout(std430, binding = 1) writeonly buffer Cells { ClusterViewHeader header; uvec2 cells[]; };
+layout(std430, binding = 2) writeonly buffer Indices { uint indices[]; };
+
+uniform mat4 view;              // world to view space (the camera looks down -z)
+uniform mat4 inverseProjection; // clip to view space
+uniform ivec4 grid;             // tiles across, tiles up, depth slices; w: the lights in the buffer
+uniform vec4 depth;             // x: the first slice's near depth, y: slices / ln(far / near), z: lights per cluster, w: heat-map scale
+uniform mat4 viewProj;          // world to clip, for the header
+uniform vec4 shadowLights[6];   // the header's shadowed-light indices (as floats)
+
+shared vec4 lightPos[64];       // view-space position, range
+shared vec4 lightDir[64];       // view-space spot direction, cos(outer half-angle); w < -1 for a point light
+
+vec3 unproject(vec2 ndc, float z)
+{
+    vec4 p = inverseProjection * vec4(ndc, z, 1.0);
+    return p.xyz / p.w;
+}
+
+// The point of the ray through the near and far plane points a and b at view depth d (distance along -z).
+vec3 atDepth(vec3 a, vec3 b, float d)
+{
+    float da = -a.z;
+    float db = -b.z;
+    return mix(a, b, (d - da) / (db - da));
+}
+
+float sliceNear(int z)
+{
+    return z <= 0 ? 0.0 : depth.x * exp(float(z) / depth.y);
+}
+
+void main()
+{
+    int cluster = int(gl_GlobalInvocationID.x);
+    if (cluster == 0)
+    {
+        header.viewProj = viewProj;
+        header.grid = ivec4(grid.xyz, int(depth.z));
+        header.depth = vec4(depth.x, depth.y, depth.w, 0.0);
+        for (int i = 0; i < 6; i++) header.shadowLights[i] = ivec4(round(shadowLights[i]));
+    }
+    int total = grid.x * grid.y * grid.z;
+    bool inGrid = cluster < total;
+    vec3 lo = vec3(0.0), hi = vec3(0.0);
+    if (inGrid)
+    {
+        int x = cluster % grid.x;
+        int y = (cluster / grid.x) % grid.y;
+        int z = cluster / (grid.x * grid.y);
+        vec2 n0 = vec2(x, y) / vec2(grid.xy) * 2.0 - 1.0;
+        vec2 n1 = vec2(x + 1, y + 1) / vec2(grid.xy) * 2.0 - 1.0;
+        float d0 = sliceNear(z);
+        float d1 = sliceNear(z + 1);
+        lo = vec3(1e30);
+        hi = vec3(-1e30);
+        for (int c = 0; c < 4; c++)
+        {
+            vec2 ndc = vec2((c & 1) != 0 ? n1.x : n0.x, (c & 2) != 0 ? n1.y : n0.y);
+            vec3 a = unproject(ndc, -1.0);
+            vec3 b = unproject(ndc, 1.0);
+            vec3 p0 = atDepth(a, b, d0);
+            vec3 p1 = atDepth(a, b, d1);
+            lo = min(lo, min(p0, p1));
+            hi = max(hi, max(p0, p1));
+        }
+    }
+    vec3 center = (lo + hi) * 0.5;
+    float boundRadius = length(hi - lo) * 0.5;
+    uint capacity = uint(depth.z);
+    uint first = uint(max(cluster, 0)) * capacity;
+    uint count = 0u;
+
+    for (int start = 0; start < grid.w; start += 64)
+    {
+        int li = start + int(gl_LocalInvocationID.x);
+        if (li < grid.w)
+        {
+            YetiLight l = lights[li];
+            lightPos[gl_LocalInvocationID.x] = vec4((view * vec4(l.posRange.xyz, 1.0)).xyz, l.posRange.w);
+            lightDir[gl_LocalInvocationID.x] = l.colorType.w > 0.5 ? vec4(normalize(mat3(view) * l.dirInner.xyz), l.extra.x) : vec4(0.0, 0.0, 0.0, -2.0);
+        }
+        barrier();
+        int n = min(64, grid.w - start);
+        if (inGrid)
+            for (int j = 0; j < n; j++)
+            {
+                vec4 p = lightPos[j];
+                vec3 closest = clamp(p.xyz, lo, hi);
+                vec3 d = p.xyz - closest;
+                if (dot(d, d) > p.w * p.w) continue;
+                vec4 s = lightDir[j];
+                if (s.w >= -1.0)
+                {
+                    // The cone against the box's bounding sphere (Wronski 2016): out past its side, its range, or behind it.
+                    vec3 v = center - p.xyz;
+                    float vv = dot(v, v);
+                    float along = dot(v, s.xyz);
+                    float sinOuter = sqrt(max(1.0 - s.w * s.w, 0.0));
+                    float side = s.w * sqrt(max(vv - along * along, 0.0)) - along * sinOuter;
+                    if (side > boundRadius || along > boundRadius + p.w || along < -boundRadius) continue;
+                }
+                if (count < capacity) indices[first + count] = uint(start + j);
+                count++;
+            }
+        barrier();
+    }
+    if (inGrid) cells[cluster] = uvec2(first, count);
+}

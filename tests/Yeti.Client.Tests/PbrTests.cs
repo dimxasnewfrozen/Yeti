@@ -208,8 +208,10 @@ public class PbrTests
     public void Classic_keeps_the_pre_M22_lighting_function_word_for_word()
     {
         var lighting = LitShader.ReadResource("yeti_lighting.glsl").Replace("\r\n", "\n", StringComparison.Ordinal);
-        // yetiLight's body as of M21 (commit e75b5b6), now yetiLightClassic, and the Blinn-Phong term it calls.
-        Assert.Equal("1DEE8869A5B75D9787B6E1A5571BBA662CBE8D96EE8584B1BEF86503959F9213", BodyHash(lighting, "vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)\n"));
+        // yetiLight's body as of M21 (commit e75b5b6), now yetiLightClassic, and the Blinn-Phong term it calls. M22 S5
+        // re-hashed it deliberately: the point and spot loops are unchanged but now the uniform branch of the clustered loop
+        // (#ifdef YETI_CLUSTERS, SDL3 only), and the cascade tint moved, as it was, into yetiDebugOverlays.
+        Assert.Equal("5C998F117CFC16F68DE372613CF70DD015534F1CC99A6FEC3088FC10DA89BE62", BodyHash(lighting, "vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)\n"));
         Assert.Equal("BCB9A0F972E0389DD5169421936471D380FD0B92D5BB8AAAC4EF31DCDBA378C5",
             BodyHash(lighting, "void yetiAddLight(vec3 n, vec3 v, vec3 l, vec3 radiance, inout vec3 diffuse, inout vec3 specular)\n"));
         // Classic in yetiLightPbr (custom shaders, terrain) and in lit.frag (the built-in surface) goes straight to it.
