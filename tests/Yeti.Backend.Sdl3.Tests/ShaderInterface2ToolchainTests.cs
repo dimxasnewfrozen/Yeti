@@ -1,0 +1,160 @@
+using System.Runtime.InteropServices;
+
+namespace Yeti.Backend.Sdl3.Tests;
+
+/// <summary>
+/// M23 A5 (D-077; docs/design/native-vulkan.md D4, D8): shader interface v2 through the toolchains, with no GPU. The full
+/// tier compiles <c>yeti.glsl</c> programs as SPIR-V 1.6 into contract v2's one layout and rejects anything outside it;
+/// the portable tier compiles the same sources with the SDL3 toolchain (push and frame constants as block members, heap
+/// textures on units 0..7, heap buffers at storage slots) and translates them to MSL; ShaderAbi 6 keys the profiles apart.
+/// </summary>
+public class ShaderInterface2ToolchainTests
+{
+    private static ShaderDesc Full(string vertex, string fragment, string defines = "") => new(
+        ShaderInterface2.Prepare(vertex, ShaderStage.Vertex, defines, null, ShaderTarget2.Full),
+        ShaderInterface2.Prepare(fragment, ShaderStage.Fragment, defines, null, ShaderTarget2.Full), "v2 test");
+
+    private static ShaderDesc Portable(string vertex, string fragment, string defines = "") => new(
+        ShaderInterface2.Prepare(vertex, ShaderStage.Vertex, defines, null, ShaderTarget2.Portable, GpuConventions.Sdl3),
+        ShaderInterface2.Prepare(fragment, ShaderStage.Fragment, defines, null, ShaderTarget2.Portable, GpuConventions.Sdl3), "v2 test");
+
+    private static uint[] Words(byte[] code) => MemoryMarshal.Cast<byte, uint>(code).ToArray();
+
+    private const string Stripes = "#define STRIPES 16\n";
+
+    [Fact]
+    public void The_full_tier_compiles_a_v2_program_to_spirv_1_6_in_the_one_layout()
+    {
+        var result = NativeShaderCompiler.CompileUncached(Full(BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, Stripes));
+
+        Assert.True(result.Ok, result.Log);
+        var p = result.Program!;
+        Assert.Equal(Sdl3ShaderTarget.Vulkan, p.Target);
+        Assert.Equal(NativeShaderCompiler.SpirvVersion, Words(p.Fragment.Code)[1]);
+        Assert.Equal(AttributeLocations.Position, p.Reflection.FindInput("vertexPosition"));
+        Assert.Empty(p.Reflection.Members); // no uniform block of its own: push constants and the frame block
+        Assert.Empty(p.Fragment.SamplerUnits); // nothing patched, no slot tables
+        var fragment = SpirvReflector.Reflect(Words(p.Fragment.Code));
+        Assert.Null(NativeShaderCompiler.Interface(fragment, "fragment"));
+        Assert.Contains(fragment.Bindings, b => (b.Set, b.Binding) == (ShaderInterface2.HeapSet, ShaderInterface2.TexturesBinding));
+        Assert.Contains(fragment.Bindings, b => (b.Set, b.Binding) == (ShaderInterface2.HeapSet, ShaderInterface2.SamplersBinding));
+        Assert.Equal(PushConstants.Bytes, fragment.PushConstantBytes);
+    }
+
+    [Fact]
+    public void The_full_tier_compiles_heap_kernels_and_buffer_references()
+    {
+        var kernel = NativeShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(
+            ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "", null, ShaderTarget2.Full), "kernel"));
+        var address = NativeShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(
+            ShaderInterface2.PrepareCompute(BindlessSelfTest.AddressSource, "", null, ShaderTarget2.Full), "address"));
+        var depth = NativeShaderCompiler.CompileUncached(Full(BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment));
+
+        Assert.True(kernel.Ok, kernel.Log);
+        Assert.True(address.Ok, address.Log);
+        Assert.True(depth.Ok, depth.Log);
+        Assert.Equal((64, 1, 1), kernel.Shader!.Reflection.WorkgroupSize);
+        Assert.Equal(Sdl3ShaderTarget.Vulkan, kernel.Shader.Target);
+        var vertex = SpirvReflector.Reflect(Words(depth.Program!.Vertex.Code));
+        Assert.Contains(vertex.Bindings, b => (b.Set, b.Binding) == (ShaderInterface2.FrameSet, 0)); // the frame constants' block
+    }
+
+    [Theory]
+    [InlineData("layout(set = 0, binding = 0) uniform sampler2D albedo;\nout vec4 finalColor;\nvoid main() { finalColor = texture(albedo, vec2(0.5)); }", "through the heap")]
+    [InlineData("layout(set = 2, binding = 0) readonly buffer Extra { uint a[]; } extra;\nout vec4 finalColor;\nvoid main() { finalColor = vec4(float(extra.a[0])); }",
+        "set 2 binding 0")]
+    [InlineData("layout(set = 0, binding = 7) uniform texture2D stray;\nout vec4 finalColor;\nvoid main() { finalColor = texelFetch(stray, ivec2(0), 0); }",
+        "set 0 binding 7")]
+    public void The_full_tier_rejects_resources_outside_the_one_layout(string fragment, string expected)
+    {
+        var result = NativeShaderCompiler.CompileUncached(Full(BindlessSelfTest.DepthVertex, fragment));
+
+        Assert.False(result.Ok);
+        Assert.Contains(expected, result.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_portable_tier_compiles_with_the_sdl3_toolchain_push_and_frame_constants_as_block_members()
+    {
+        var result = Sdl3ShaderCompiler.CompileUncached(Portable(BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, "#define STRIPES 8\n"));
+        var depth = Sdl3ShaderCompiler.CompileUncached(Portable(BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment));
+
+        Assert.True(result.Ok, result.Log);
+        Assert.True(depth.Ok, depth.Log);
+        var r = result.Program!.Reflection;
+        var push = r.Members[r.Find(ShaderInterface2.PushMember)];
+        Assert.Equal((UniformType.IVec4, 8, 16), (push.Type, push.ArrayLength, push.Stride)); // 128 B, the same bytes as the full tier's block
+        Assert.True(r.Find(ShaderInterface2.UnitsMember) >= 0);
+        for (var u = 0; u < ShaderInterface2.PortableTextures; u++) Assert.Equal(u, r.FindTexture(ShaderInterface2.PortableSampler(u)));
+        var frame = depth.Program!.Reflection;
+        Assert.Equal((UniformType.Vec4, 20), (frame.Members[frame.Find(ShaderInterface2.FrameMember)].Type, frame.Members[frame.Find(ShaderInterface2.FrameMember)].ArrayLength));
+        Assert.Equal(FrameConstants.Size, 20 * 16);
+    }
+
+    [Fact]
+    public void A_portable_kernel_takes_its_heap_buffers_at_storage_slots_and_its_textures_on_units()
+    {
+        var result = Sdl3ShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(
+            ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Portable, GpuConventions.Sdl3), "kernel"));
+
+        Assert.True(result.Ok, result.Log);
+        var shader = result.Shader!;
+        Assert.Equal([0], shader.ReadWriteBuffers); // the compute pass's declared write at slot 0
+        Assert.Equal(8, shader.SamplerUnits.Length);
+        Assert.True(shader.Reflection.Find(ShaderInterface2.BuffersMember) >= 0);
+    }
+
+    [Fact]
+    public void Portable_v2_programs_translate_to_msl_with_sdls_argument_indices()
+    {
+        var result = Sdl3ShaderCompiler.CompileUncached(Portable(BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, "#define STRIPES 8\n"), Sdl3ShaderTarget.Msl);
+        var kernel = Sdl3ShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(
+            ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Portable, GpuConventions.Sdl3), "kernel"),
+            Sdl3ShaderTarget.Msl);
+
+        Assert.True(result.Ok, result.Log);
+        Assert.True(kernel.Ok, kernel.Log);
+        Assert.Equal(Sdl3ShaderTarget.Msl, result.Program!.Target);
+        Assert.Empty(Sdl3MslTranslator.CheckIndices(result.Program));
+        Assert.Contains("yetiHeapTexture7", System.Text.Encoding.UTF8.GetString(result.Program.Fragment.Code), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shader_abi_6_keys_the_full_tier_apart_and_its_programs_round_trip_through_the_cache_format()
+    {
+        Assert.Equal(6, Sdl3ShaderCompiler.ShaderAbi); // M23 A5: contract v2's profiles; the seed was regenerated with it
+        var desc = Full(BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment);
+        Assert.NotEqual(Sdl3ShaderCache.Key(desc), NativeShaderCompiler.Key(desc));
+        Assert.Contains("target=vulkan1.3", Sdl3ShaderCompiler.TargetKey(Sdl3ShaderTarget.Vulkan), StringComparison.Ordinal);
+
+        var program = NativeShaderCompiler.CompileUncached(desc).Program!;
+        var back = Sdl3CompiledProgram.Deserialize(program.Serialize());
+        Assert.Equal(Sdl3ShaderTarget.Vulkan, back.Target);
+        Assert.Equal(program.Vertex.Code, back.Vertex.Code);
+
+        var directory = Path.Combine(Path.GetTempPath(), "yeti-native-cache-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var compiler = new NativeShaderCompiler(new Sdl3ShaderCache(directory, null));
+            Assert.Equal(Sdl3ShaderOrigin.Compiled, compiler.Compile(desc).Origin);
+            Assert.Equal(Sdl3ShaderOrigin.Disk, compiler.Compile(desc).Origin);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void A_v2_source_keeps_its_line_numbers_in_errors_on_both_tiers()
+    {
+        const string fragment = "out vec4 finalColor;\nvoid main()\n{\n    finalColor = undefinedThing;\n}\n";
+        var full = NativeShaderCompiler.CompileUncached(Full(BindlessSelfTest.DepthVertex, fragment));
+        var portable = Sdl3ShaderCompiler.CompileUncached(Portable(BindlessSelfTest.DepthVertex, fragment));
+
+        Assert.False(full.Ok);
+        Assert.False(portable.Ok);
+        Assert.Contains("0:4:", full.Log, StringComparison.Ordinal);
+        Assert.Contains("0:4:", portable.Log, StringComparison.Ordinal);
+    }
+}

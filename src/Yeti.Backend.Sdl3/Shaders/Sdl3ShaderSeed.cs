@@ -125,6 +125,29 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
+    /// M23 A5: the bindless self-test's contract v2 programs and kernel, prepared for the portable tier on SDL3
+    /// (<see cref="ShaderInterface2"/>) and translated to MSL as the Metal device does, for <c>--msl</c>: the macOS CI job
+    /// compiles the portable <c>yeti.glsl</c> with Xcode's <c>metal</c>.
+    /// </summary>
+    public static (List<(string Name, Sdl3CompiledProgram? Program, string Log)> Programs, List<(string Name, Sdl3CompiledCompute? Shader, string Log)> Kernels) V2ToMsl()
+    {
+        var c = GpuConventions.Sdl3;
+        var programs = new List<(string, Sdl3CompiledProgram?, string)>();
+        foreach (var (name, vertex, fragment, defines) in (ReadOnlySpan<(string, string, string, string)>)[
+            ("v2 stripes", BindlessSelfTest.StripesVertex, BindlessSelfTest.StripesFragment, "#define STRIPES 8\n"),
+            ("v2 depth", BindlessSelfTest.DepthVertex, BindlessSelfTest.DepthFragment, "")])
+        {
+            var desc = new ShaderDesc(ShaderInterface2.Prepare(vertex, ShaderStage.Vertex, defines, null, ShaderTarget2.Portable, c),
+                ShaderInterface2.Prepare(fragment, ShaderStage.Fragment, defines, null, ShaderTarget2.Portable, c), name);
+            var result = Sdl3ShaderCompiler.CompileUncached(desc, Sdl3ShaderTarget.Msl);
+            programs.Add((name, result.Program, result.Log));
+        }
+        var kernel = Sdl3ShaderCompiler.CompileComputeUncached(new ComputeShaderDesc(
+            ShaderInterface2.PrepareCompute(BindlessSelfTest.KernelSource, "#define YETI_HEAP_BUFFERS 1\n", null, ShaderTarget2.Portable, c), "v2 kernel"), Sdl3ShaderTarget.Msl);
+        return (programs, [("v2 kernel", kernel.Shader, kernel.Log)]);
+    }
+
+    /// <summary>
     /// M22: the device self-test's compute shaders and <paramref name="kernels"/> (the engine's, raw sources prepared
     /// with <paramref name="include"/>), compiled and translated to MSL kernels as the Metal device does, for
     /// <c>tools/sdl3-shader-seed --msl</c>.
