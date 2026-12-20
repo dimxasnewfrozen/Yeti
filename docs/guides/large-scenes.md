@@ -160,7 +160,8 @@ app.OnStartup(a =>
     rock.Lod.Level0.Threshold = 0.05f;                                       // full detail down to 5% of the view...
     rock.Lod.Level1 = new LodLevel(meshes.Sphere(0.6f, 6, 6), 0.01f);        // ...then coarse, culled below 1%
     rock.Lod.FadeBand = 0.2f;
-    rock.DrawDistance = 150f;                                                // and never past 150 m
+    rock.DrawDistance = 150f;                                                // and never past 150 m,
+    rock.FadeDistance = 20f;                                                 // dithering out over the last 20 m
 
     var data = ScatterAsset.LoadNow(a.Resources.Get<AssetServer>(), "level1.scatter");
     a.World.CreateEntity(new Transform3D(), new ScatterRenderer(data, rock));
@@ -172,7 +173,8 @@ Each chunk is culled as a whole, then its instances one by one against the camer
 renderer's `Layer`); each visible instance picks its prototype's LOD level per camera (the crossfade band, or the hysteresis, whose state is
 kept per camera, field and chunk), and the
 levels are drawn instanced. `ScatterPrototype` has the geometry and levels (`Lod`, a `LodGroup` whose `Level0` is
-required), the `Material` (its albedo also tints model levels and impostors), `DrawDistance` (0 for none),
+required), the `Material` (its albedo also tints model levels and impostors), `DrawDistance` (0 for none), `FadeDistance` (a band before the draw distance over which instances dither out with the LOD
+crossfade's dither instead of popping; 0, the default, cuts off at once; shadows stay until the draw distance),
 `CastShadows`, `ReceiveShadows`, and `FadeAsOccluder` with `OccluderOpacity` (instances fade when they hide a camera
 rig's target, see [Cameras](cameras.md#occluders-fade-and-cutaway)).
 

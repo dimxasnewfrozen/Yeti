@@ -39,10 +39,30 @@
       "save": "Save",
       "load": "Load",
       "language": "Deutsch",
+      "settings": "Settings",
       "quit": "Quit",
       "saved": "Saved.",
       "loaded": "Loaded.",
       "nosave": "No save yet."
+    },
+    "settings": {
+      "title": "Settings",
+      "label": {
+        "resolution": "Resolution", "display": "Display", "quality": "Quality", "msaa": "Anti-aliasing", "vsync": "VSync", "backend": "Graphics API",
+        "volume": { "master": "Master volume", "music": "Music volume", "sfx": "Effects volume" }
+      },
+      "mode": { "windowed": "Windowed", "borderless": "Borderless", "exclusive": "Fullscreen" },
+      "quality": { "low": "Low", "medium": "Medium", "high": "High", "ultra": "Ultra" },
+      "msaa": { "off": "Off" },
+      "part": { "left": "left", "right": "right", "up": "forward", "down": "back", "negative": "-", "positive": "+" },
+      "apply": "Apply", "revert": "Revert", "defaults": "Defaults", "back": "Back",
+      "listening": "Press a key...", "unbound": "Unbound",
+      "restart": "Some changes apply after a restart.",
+      "fallback": "The {0} renderer didn't start, so the default is used."
+    },
+    "action": {
+      "camera": "Camera", "move": "Move", "jump": "Jump", "walk": "Walk", "attack": "Punch", "interact": "Interact",
+      "fast-time": "Fast time", "inventory": "Inventory", "menu": "Menu", "language": "Language"
     },
     "toast": { "picked": "Picked up the <color=gold>golden gear</color>", "defeated": "Enemy defeated" }
   }

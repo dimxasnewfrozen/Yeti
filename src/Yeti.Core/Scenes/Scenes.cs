@@ -583,6 +583,48 @@ public sealed class Scenes
         return roots.Count;
     }
 
+    /// <summary>
+    /// Whether every linked instance (<see cref="SceneLink"/>) in the subtrees of <paramref name="roots"/>, at any depth,
+    /// has its content: the "scene ready" signal. A link's content is spawned with it when its source is loaded, but a
+    /// source still loading (a scene loaded with <see cref="LoadAsync"/> or through the <see cref="SceneManager"/>, whose
+    /// links load in the background) fills in on a later frame, in <see cref="Phase.First"/>. Apply saved state, or
+    /// anything else that must see the content, once this is true.
+    /// </summary>
+    /// <remarks>
+    /// A link whose source failed to load, isn't loaded at all, or is empty counts as ready (nothing is coming). With
+    /// <see cref="AutoRefreshLinks"/> off, content arrives only when the game calls <see cref="RefreshLinks"/>. Walks the
+    /// subtrees; meant for a check after spawning, not every frame for a whole world.
+    /// </remarks>
+    public bool LinksReady(ReadOnlySpan<Entity> roots)
+    {
+        foreach (var root in roots)
+            if (!LinksReady(root)) return false;
+        return true;
+    }
+
+    /// <summary><see cref="LinksReady(ReadOnlySpan{Entity})"/> for one subtree.</summary>
+    public bool LinksReady(Entity root)
+    {
+        if (!root.IsAlive) return true;
+        if (root.TryGet<SceneLink>(out var link) && link.Scene.Id is var id and > 0)
+        {
+            switch (_assets.GetState(id))
+            {
+                case LoadState.Loading:
+                    return false;
+                case LoadState.Loaded when _assets.TryGet<Scene>(id, out var source) && source.RootCount > 0:
+                    var filled = false;
+                    foreach (var child in root.Children)
+                        if (child.HasTag<SceneLinkContent>()) { filled = true; break; }
+                    if (!filled) return false; // loaded, spawned before it was: the link system fills it next frame
+                    break;
+            }
+        }
+        foreach (var child in root.Children)
+            if (!LinksReady(child)) return false;
+        return true;
+    }
+
     /// <summary>Re-spawns one linked instance's content (or only fills it when it has none yet).</summary>
     internal void RefreshLink(Entity root, bool onlyIfEmpty)
     {

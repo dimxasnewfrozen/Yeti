@@ -113,3 +113,19 @@ public enum GamepadStick
     /// <summary>The right stick (<see cref="GamepadAxis.RightX"/>, <see cref="GamepadAxis.RightY"/>).</summary>
     Right,
 }
+
+/// <summary>
+/// A gamepad's button layout, for labels and icons (<see cref="InputNames"/>): the same position
+/// (<see cref="GamepadButton.RightFaceDown"/>) is A on Xbox, Cross on PlayStation and B on Nintendo pads.
+/// </summary>
+public enum GamepadLayout : byte
+{
+    /// <summary>Unknown: position names (South, East, ...).</summary>
+    Generic,
+    /// <summary>Xbox style: A, B, X, Y, LB, RT.</summary>
+    Xbox,
+    /// <summary>PlayStation style: Cross, Circle, Square, Triangle, L1, R2.</summary>
+    PlayStation,
+    /// <summary>Nintendo style: B, A, Y, X, L, ZR.</summary>
+    Nintendo,
+}

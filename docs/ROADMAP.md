@@ -341,7 +341,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
 - [x] **Editor:** `Yeti.Editor` and its ImGui renderer go through the same layer, so the editor runs on any backend.
 - [x] **Proof:** a headless recording backend with command-stream snapshots; goldens identical to the pre-M19 baseline (apart from a documented 1-LSB driver flicker); Forest smoke flow; benches level with the baseline; docs and guides updated; `pr-reviewer` pass; merged on green CI.
 
-## M20: SDL3 GPU backend (in progress; D-074)
+## M20: SDL3 GPU backend ✅ (merged 2026-12-20 via PR #9; D-074)
 `Yeti.Backend.Sdl3`: a second backend on the M19 contracts, using SDL3's window, input and GPU API over **Vulkan on Windows and Linux**. Games opt in with `WindowConfig.Backend`, and raylib stays the default until the new backend matches it.
 
 - [x] **Design spike** (`docs/design/sdl3-backend.md`): pin the exact libraries and versions, and work out how the native binaries ship (Windows and Linux) and how shaders build (GLSL to SPIR-V at build time, user shaders at load). Map each D-073 convention (Y flip, depth range, bindings, `UByte4`, timestamps), and order the steps.
@@ -355,35 +355,35 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
   - [x] the editor runs on SDL3 (IME area, cursors, clipboard through `IPlatform`)
   - [x] CI builds both backends, and a validation-layer run where available (the `sdl3-lavapipe` job)
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))
-  - [ ] review and a PR merged on green CI
+  - [x] review and a PR merged on green CI
 
-## M21: Hardening, polish and shipping essentials (planned)
+## M21: Hardening, polish and shipping essentials (in progress; D-075)
 The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
 
 **M20 hardening**
-- [ ] The `sdl3-lavapipe` CI job is green on GitHub, with validation layers and no validation errors. Linux natives load, and the shader seed verifies on Linux.
-- [ ] Profile and close SDL3's overhead (Forest overview: 1.51 vs 1.19 ms on raylib). Suspects are the record-and-replay step, the back-buffer blit, and pipeline or descriptor churn.
+- [x] The `sdl3-lavapipe` CI job is green on GitHub, with validation layers and no validation errors. Linux natives load, and the shader seed verifies on Linux.
+- [x] Profile and close SDL3's overhead (Forest overview: 1.51 vs 1.19 ms on raylib). Suspects are the record-and-replay step, the back-buffer blit, and pipeline or descriptor churn.
 - [ ] Write a human-check list for SDL3 (DPI at 100 % and 150 %, wheel, touch, fullscreen mouse delta, the editor on SDL3, gamepads) and record the results.
 
 **Rough edges**
-- [ ] Forest startup no longer logs "fell behind": the first fixed steps get the first-frame exemption.
-- [ ] The save/load reload timing gap is closed: linked enemy prefabs spawning a frame after the load are now covered by "delete defeated".
-- [ ] A character controller can live inside a linked prefab.
-- [ ] Scatter supports distance fade.
-- [ ] `CreateEntity` is no longer capped at 5 components.
-- [ ] The F1 debug overlay is off by default.
-- [ ] Reverb zones affect only the sounds in them, not the whole mix.
-- [ ] Tileset Inspector edits bump `Revision`.
-- [ ] Fix the stale `TileMap2D` rotation doc and the unused `WorldStreamer` `log` parameter.
-- [ ] The GPU device collects destroyed objects while minimised.
+- [x] Forest startup no longer logs "fell behind": the first fixed steps get the first-frame exemption.
+- [x] The save/load reload timing gap is closed: linked enemy prefabs spawning a frame after the load are now covered by "delete defeated".
+- [x] A character controller can live inside a linked prefab.
+- [x] Scatter supports distance fade.
+- [x] `CreateEntity` is no longer capped at 5 components.
+- [x] The F1 debug overlay is off by default.
+- [x] Reverb zones affect only the sounds in them, not the whole mix.
+- [x] Tileset Inspector edits bump `Revision`.
+- [x] Fix the stale `TileMap2D` rotation doc and the unused `WorldStreamer` `log` parameter.
+- [x] The GPU device collects destroyed objects while minimised.
 
 **Shipping essentials**
-- [ ] **Settings and rebinding:** a runtime settings model and an optional default UI. It covers graphics (resolution, window mode, vsync, MSAA, quality tiers, backend), audio buses, and key and gamepad rebinding saved per player. It is mechanism, not policy: the game owns the look.
-- [ ] **Crash reporting:** unhandled-exception capture, a log ring buffer, system info and a minidump, written to a crash folder. Optional upload is left to the game. No new library.
-- [ ] **Compressed textures:** BC7/BC5 on desktop, chosen at publish time by `Yeti.Build`, plus texture streaming (mip residency by distance and budget). Library choice (e.g. Basis Universal, bc7enc) needs approval.
-- [ ] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
-- [ ] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
-- [ ] **macOS:** Metal through SDL3, MSL from SPIRV-Cross, and a CI build.
+- [x] **Settings and rebinding:** a runtime settings model and an optional default UI. It covers graphics (resolution, window mode, vsync, MSAA, quality tiers, backend), audio buses, and key and gamepad rebinding saved per player. It is mechanism, not policy: the game owns the look.
+- [x] **Crash reporting:** unhandled-exception capture, a log ring buffer, system info and a minidump, written to a crash folder. Optional upload is left to the game. No new library.
+- [x] **Compressed textures:** BC7/BC5 on desktop, chosen at publish time by `Yeti.Build`, plus texture streaming (mip residency by distance and budget). Library choice (e.g. Basis Universal, bc7enc) needs approval.
+- [x] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
+- [x] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
+- [x] **macOS (experimental):** Metal through SDL3, MSL from SPIRV-Cross, `.app` bundles and signing, and a CI build. A human check on a real Mac is still to do.
 - [ ] Review, then a PR merged on green CI.
 
 ## M22: Advanced visuals (planned)
@@ -397,7 +397,46 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
 6. [ ] **Clustered lighting:** hundreds of lights.
 7. [ ] **GPU particles:** compute simulation, depth collision, and large counts.
 8. [ ] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom.
-9. [ ] Docs, goldens, review, then a PR merged on green CI.
+9. [ ] **Showcase sample** (approved 2026-12-20), built alongside items 1–8 so each feature lands with a scene that uses it:
+   - a night-to-dawn valley whose time-of-day slider drives the PBR/IBL lighting and the sky
+   - volumetric fog with light shafts through the trees
+   - hundreds of thousands of grass blades and trees, placed and culled on the GPU
+   - about a million compute particles: fireflies, embers and rain
+   - hundreds of clustered lights, such as lanterns and campfire sparks
+   - TAA and the post stack
+   - an on-screen panel that toggles each feature and shows its GPU cost
+
+   It doubles as the pitch demo and the deck's video. The design spike decides whether it also runs on raylib/GL, with fallbacks.
+10. [ ] Docs, goldens, review, then a PR merged on green CI.
+
+**Out of scope (M23):** hardware ray tracing, mesh shaders, bindless resources and variable-rate shading. SDL_gpu doesn't expose them.
+
+## M23: Native Vulkan and next-gen rendering (planned)
+SDL_gpu has no ray tracing, mesh shaders, bindless resources or variable-rate shading, so this milestone adds a third backend that talks to Vulkan directly. It targets Windows and Linux only, because macOS has no native Vulkan. Every feature is opt-in and checks the hardware at startup, and when a GPU lacks a feature the game falls back to the M22 path instead of failing. The SDL3 backend stays the default.
+
+1. [ ] **Design spike:**
+   - Choose the Vulkan binding. It's a new dependency, so it needs the human's approval; candidates are Vortice.Vulkan and Silk.NET.Vulkan.
+   - Decide the memory allocator: VMA or Yeti's own.
+   - Decide whether to keep SDL3 for the window and input and only replace SDL_gpu with native Vulkan.
+   - Settle the device-contract additions: capability queries, acceleration structures, descriptor heaps, task and mesh pipelines.
+   - Decide how the CI job, which has no ray tracing hardware, stays meaningful.
+   - Record the outcome as a decision entry.
+2. [ ] **`Yeti.Backend.Vulkan` device:**
+   - Vulkan 1.3 with dynamic rendering, synchronization2 and timeline semaphores.
+   - Runs every existing sample and golden at parity with SDL3, and passes the device self-test, including under validation layers on lavapipe.
+3. [ ] **Bindless resources:** descriptor indexing, a single global texture and buffer heap, and materials that refer to textures by index. Draw calls get cheaper and GPU-driven rendering becomes possible.
+4. [ ] **GPU-driven rendering:**
+   - Meshlets built at import time in `Yeti.Import`.
+   - Mesh and task shaders that cull meshlets by frustum, cone and Hi-Z occlusion.
+   - A compute plus multi-draw-indirect fallback for GPUs without mesh shaders.
+5. [ ] **Hardware ray tracing:**
+   - Acceleration structures (BLAS per mesh, TLAS per frame with refits for skinned and moving objects).
+   - Ray-traced shadows and reflections, and ray-traced ambient occlusion.
+   - The M22 shadow maps, screen-space reflections and GTAO stay as the fallbacks.
+6. [ ] **Ray-traced global illumination:** one-bounce diffuse with a probe or radiance cache, temporally denoised. The goal is a real-time GI demo of the forest at dawn.
+7. [ ] **Variable-rate shading:** coarser shading in fog, motion and the screen edges, driven by an image the game can control.
+8. [ ] **Showcase:** each feature switches on and off live in the M22 showcase sample, with a GPU cost readout that compares it with its fallback. Mark this release as a pitch-deck update.
+9. [ ] Docs (backends guide, capability matrix by GPU), goldens, review, then a PR merged on green CI. Human check on an RT-capable GPU (RTX 20-series or RDNA2 and newer).
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.

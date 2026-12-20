@@ -37,16 +37,27 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
     public void Build(App app)
     {
         var config = window ?? new WindowConfig();
+        // M21 SR3: the player's saved graphics settings (GraphicsSettingsPlugin, added first) shape the window and backend.
+        app.Resources.TryGet<GraphicsSettingsState>(out var graphicsSettings);
+        if (graphicsSettings != null) config = graphicsSettings.Prepare(config);
         var features = config.Features;
         app.Resources.Insert(config);
         // M19 (D-073): the backend's platform services (window, input, clipboard). Created now, opened by the runner.
         var backend = config.Backend ?? DefaultBackend();
+        graphicsSettings?.Launched(config, backend.Name);
+        var quality = app.Resources.GetOrInsert(() => new RenderQuality()); // M21: quality caps the renderers read
         var platform = app.Resources.Insert(backend.CreatePlatform());
+        // M21 SR4: key names in the player's keyboard layout, where the backend knows it (SDL3), unless the game set its own.
+        if (app.Resources.TryGet<Yeti.Input.InputNames>(out var inputNames)) inputNames.KeyNames ??= platform.KeyName;
         if (backend.CreateImporters() is { } importers) GpuInterop.Importers = importers; // images, fonts, models: the backend's decoders
         var win = app.Resources.Insert(new Window(config.Title ?? app.Config.Name, config.Width, config.Height));
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
+        // M21 CT4: off until the game turns it on (TextureStreaming.Enabled).
+        var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log) { Quality = quality }); // the budget follows the tier
+        textures.Streaming = streaming;
+        app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
@@ -72,7 +83,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
         pass.SetBatch3D(batch3D);
-        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting); // the fog fades SSAO (M20)
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality }; // the fog fades SSAO (M20)
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = program => lit.Forget(program);
@@ -109,7 +120,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         ParticleKind3D? particles3D = null;
         if ((features & ClientFeatures.Particles) != 0)
         {
-            particles = app.Resources.Insert(new Particles());
+            particles = app.Resources.Insert(new Particles { Quality = quality });
             var particleRenderer = new ParticleRenderer();
             app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame (M20 E1)
             kinds.Add(new ParticleKind2D(particleRenderer));
@@ -143,7 +154,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.FixedUpdate, new Animation.RootMotionTransformSystem(), SystemOrder.BeforePhysics);
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
-        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
+        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);

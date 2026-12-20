@@ -21,6 +21,8 @@
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
     <!-- M20 I1: raylib's imports (written by Yeti.Backend.Raylib.Tests with a window), compared here without a GPU. -->
     <Compile Include="../Shared/ImportSnapshot.cs" Link="Shared/ImportSnapshot.cs" />
+    <!-- M21: steady-state allocation checks (the SDL3 device's frame). -->
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
     <!-- The engine program catalogue the seed tool compiles. -->
     <Compile Include="../../tools/sdl3-shader-seed/EnginePrograms.cs" Link="Shared/EnginePrograms.cs" />
   </ItemGroup>

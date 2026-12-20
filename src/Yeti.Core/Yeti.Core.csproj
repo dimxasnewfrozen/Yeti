@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>Yeti.Core</PackageId>
+    <!-- LibraryImport (crash dumps: dbghelp on Windows, prctl on Linux) generates unsafe marshalling code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>Yeti engine core: ECS, app loop, plugins and fixed-timestep simulation. Headless; no graphics dependency, so it runs on game servers.</Description>
   </PropertyGroup>
   <ItemGroup>

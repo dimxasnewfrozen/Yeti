@@ -459,7 +459,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     {
         if (_failed || !_loaded || !p.Enabled) return false;
         if (is3D && SsaoActive(p.Ssao)) return true;
-        if (p.Bloom.Enabled && p.Bloom.Intensity > 0) return true;
+        if (BloomActive(p.Bloom)) return true;
         if (p.ToneMapping.Mode != ToneMapper.None || (p.ToneMapping.Exposure > 0 && p.ToneMapping.Exposure != 1f)) return true;
         if (p.ColorGrading.Enabled) return true;
         return CountEffects(p.Effects) > 0;
@@ -532,7 +532,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         var scene = new TextureView(b.SceneColor, b.Width, b.Height);
 
         var ao = view.Is3D && SsaoActive(p.Ssao) ? RunSsao(cmd, p.Ssao, b, view, viewRect) : default;
-        var bloom = p.Bloom.Enabled && p.Bloom.Intensity > 0 && b.MipCount > 0;
+        var bloom = BloomActive(p.Bloom) && b.MipCount > 0;
         if (bloom) RunBloom(cmd, p.Bloom, b);
         var bloomTexture = bloom ? b.Mips[0].Texture : default;
 
@@ -637,7 +637,12 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     /// </summary>
     internal const float DepthStep = 1f / ((1 << 24) - 1);
 
-    private bool SsaoActive(in Ssao ssao) => _ssaoOk && ssao.Enabled && ssao.Intensity > 0 && ssao.Radius > 0;
+    private bool SsaoActive(in Ssao ssao) => _ssaoOk && ssao.Enabled && ssao.Intensity > 0 && ssao.Radius > 0 && (Quality?.Ssao ?? true);
+
+    private bool BloomActive(in Bloom bloom) => bloom.Enabled && bloom.Intensity > 0 && (Quality?.Bloom ?? true);
+
+    /// <summary>The quality caps (M21): SSAO and bloom run only where they allow.</summary>
+    internal RenderQuality? Quality { get; set; }
 
     /// <summary>
     /// SSAO for the camera drawn into <paramref name="b"/>: the occlusion pass from the scene depth (full or half size),

@@ -16,7 +16,7 @@ internal static class SdkBoundary
     /// <summary>Third-party namespaces games must never see in a Yeti signature.</summary>
     public static readonly string[] ForbiddenNamespaces =
         ["Friflo", "Raylib_cs", "Box2D", "Box3D", "DotTiled", "ImGuiNET", "BepuPhysics", "BepuUtilities", "LiteNetLib", "DotRecast",
-         "SDL3", "Glslang", "Vortice", "SharpGLTF"];
+         "SDL3", "Glslang", "Vortice", "SharpGLTF", "BCnEncoder", "CommunityToolkit"];
 
     /// <summary>
     /// The only projects that may reference the Raylib-cs package (D-073, M19 S11): the raylib backend and its parity
@@ -27,7 +27,7 @@ internal static class SdkBoundary
 
     /// <summary>The SDL3 backend's libraries (D-074): SDL3, glslang, SPIRV-Cross and SharpGLTF, with their native packages.</summary>
     public static readonly string[] Sdl3Packages =
-        ["SDL3-CS", "SDL3-CS.Windows", "SDL3-CS.Linux", "Glslang.NET", "Vortice.SpirvCross", "Vortice.SPIRV", "SharpGLTF.Core"];
+        ["SDL3-CS", "SDL3-CS.Windows", "SDL3-CS.Linux", "SDL3-CS.MacOS", "Glslang.NET", "Vortice.SpirvCross", "Vortice.SPIRV", "SharpGLTF.Core"];
 
     /// <summary>The only projects that may reference <see cref="Sdl3Packages"/>: the SDL3 backend and its tests.</summary>
     public static readonly string[] Sdl3Allowed = ["Yeti.Backend.Sdl3.csproj", "Yeti.Backend.Sdl3.Tests.csproj"];
@@ -42,7 +42,23 @@ internal static class SdkBoundary
     /// Every project under <paramref name="root"/> that references one of <see cref="Sdl3Packages"/> but isn't in
     /// <see cref="Sdl3Allowed"/>, as "path: package".
     /// </summary>
-    public static List<string> FindSdl3References(string root) => FindPackageReferences(root, Sdl3Packages, Sdl3Allowed);
+    /// <remarks>SharpGLTF.Core is also allowed in <see cref="SharpGltfAlsoAllowed"/>, the import tests, which read converted GLB files with it.</remarks>
+    public static List<string> FindSdl3References(string root) =>
+        FindPackageReferences(root, Sdl3Packages, Sdl3Allowed)
+            .Where(f => !(f.EndsWith(": SharpGLTF.Core", StringComparison.Ordinal) && SharpGltfAlsoAllowed.Any(a => f.Contains(a, StringComparison.Ordinal))))
+            .ToList();
+
+    /// <summary>Test projects that may reference SharpGLTF.Core besides the SDL3 backend: the FBX converter's tests (M21, D-075).</summary>
+    public static readonly string[] SharpGltfAlsoAllowed = ["Yeti.Import.Tests.csproj"];
+
+    /// <summary>The build-time texture encoder and its dependency (D-075 A1).</summary>
+    public static readonly string[] ImportPackages = ["BCnEncoder.Net", "CommunityToolkit.HighPerformance"];
+
+    /// <summary>The only projects that may reference <see cref="ImportPackages"/>: Yeti.Import and its tests.</summary>
+    public static readonly string[] ImportAllowed = ["Yeti.Import.csproj", "Yeti.Import.Tests.csproj"];
+
+    /// <summary>Every project that references one of <see cref="ImportPackages"/> but isn't in <see cref="ImportAllowed"/>.</summary>
+    public static List<string> FindImportPackageReferences(string root) => FindPackageReferences(root, ImportPackages, ImportAllowed);
 
     /// <summary>
     /// Every project under <paramref name="root"/> (bin/ and obj/ skipped) that isn't in <paramref name="allowed"/> and

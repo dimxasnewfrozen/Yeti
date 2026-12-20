@@ -252,6 +252,29 @@ public class LodImpostorScatterTests
     ];
 
     [Fact]
+    public void Scatter_instances_dither_out_over_the_fade_distance()
+    {
+        var proto = new ScatterPrototype { DrawDistance = 100, FadeDistance = 20 };
+        var bounds = new ScatterBounds { DrawDistance = proto.DrawDistance, FadeStart = ScatterFade.Start(proto.DrawDistance, proto.FadeDistance) };
+        Assert.Equal(80f, bounds.FadeStart);
+        Assert.Equal(0, ScatterFade.ForDistance(bounds, 50));    // before the band: solid
+        Assert.Equal(0, ScatterFade.ForDistance(bounds, 80));
+        Assert.Equal(128, ScatterFade.ForDistance(bounds, 90));  // halfway: half the pixels
+        Assert.Equal(255, ScatterFade.ForDistance(bounds, 100)); // at the draw distance: gone
+        // The fade folds into the LOD crossfade code like the occluder fade: half of a full level's pixels.
+        Assert.InRange(LodMath.WithOccluderFade(127, ScatterFade.ForDistance(bounds, 90)), 62, 64);
+        // Off by default, without a draw distance, and a band wider than the draw distance starts at the camera.
+        Assert.Equal(float.PositiveInfinity, ScatterFade.Start(new ScatterPrototype().DrawDistance, new ScatterPrototype().FadeDistance));
+        Assert.Equal(float.PositiveInfinity, ScatterFade.Start(0, 20));
+        Assert.Equal(0f, ScatterFade.Start(10, 20));
+        // Combined with an occluder fade, the kept fractions multiply.
+        Assert.Equal(0, ScatterFade.Combine(0, 0));
+        Assert.Equal(200, ScatterFade.Combine(200, 0));
+        Assert.Equal(255 - 127 * 127 / 255, ScatterFade.Combine(128, 128));
+        Assert.Equal(255, ScatterFade.Combine(255, 10));
+    }
+
+    [Fact]
     public void Scatter_culling_checks_frustum_draw_distance_and_shadows()
     {
         var view = CameraView.From3D(default, new Camera3D { Far = 500 }, new Transform3D(Vector3.Zero).ToMatrix(), 800, 600); // looks down -Z

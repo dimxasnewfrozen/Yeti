@@ -27,6 +27,7 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
     private readonly Func<bool> _focused;
     private readonly nint[] _pads = new nint[InputDevices.MaxGamepads];
     private readonly uint[] _padIds = new uint[InputDevices.MaxGamepads];
+    private readonly GamepadLayout[] _padLayouts = new GamepadLayout[InputDevices.MaxGamepads];
     private readonly int[] _text = new int[256];
     private readonly Finger[] _fingers = new Finger[MaxFingers];
     private int _textCount;
@@ -129,7 +130,9 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         {
             var handle = pad < _pads.Length ? _pads[pad] : 0;
             devices.SetGamepadConnected(pad, handle != 0);
-            if (handle != 0) PollGamepad(devices, pad, handle);
+            if (handle == 0) continue;
+            devices.SetGamepadLayout(pad, _padLayouts[pad]);
+            PollGamepad(devices, pad, handle);
         }
 
         if (readTouch) PollTouch(devices);
@@ -195,6 +198,17 @@ internal sealed unsafe class Sdl3Input : IPlatformInput
         if (handle == 0) return;
         _pads[slot] = handle;
         _padIds[slot] = id;
+        _padLayouts[slot] = LayoutOf(SDL.GetGamepadType(handle));
+    }
+
+    /// <summary>The button layout of an SDL gamepad type (M21 SR4): Xbox, PlayStation, Nintendo (Switch, Joy-Con) or generic.</summary>
+    internal static GamepadLayout LayoutOf(SDL.GamepadType type)
+    {
+        var name = type.ToString(); // once per connect; SDL's names: Xbox360, XboxOne, PS3..PS5, NintendoSwitch*, ...
+        if (name.StartsWith("Xbox", StringComparison.OrdinalIgnoreCase)) return GamepadLayout.Xbox;
+        if (name.StartsWith("PS", StringComparison.OrdinalIgnoreCase)) return GamepadLayout.PlayStation;
+        if (name.StartsWith("Nintendo", StringComparison.OrdinalIgnoreCase)) return GamepadLayout.Nintendo;
+        return GamepadLayout.Generic;
     }
 
     private void CloseGamepad(uint id)

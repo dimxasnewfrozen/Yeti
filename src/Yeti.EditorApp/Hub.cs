@@ -283,7 +283,8 @@ internal sealed partial class HubLayer : IImGuiLayer
     /// <summary>
     /// Installs the shipped templates into the editor's own template hive (<see cref="EditorPaths.TemplateHive"/>, via
     /// <c>--debug:custom-hive</c>), so the user's global <c>dotnet new</c> template list is never changed, then creates
-    /// the project from there and opens it (trusted: the hub made it).
+    /// the project from there and opens it (trusted: the hub made it). Stale and duplicate template registrations from
+    /// other editor builds are pruned first (<see cref="TemplateHive.Prune"/>).
     /// </summary>
     private async Task CreateAsync()
     {
@@ -291,6 +292,8 @@ internal sealed partial class HubLayer : IImGuiLayer
         var target = Path.Combine(_location, _name);
         var hive = EditorPaths.TemplateHive;
         _status = "Installing the project templates...";
+        var pruned = TemplateHive.Prune(hive, EditorPaths.Templates);
+        if (pruned > 0) _log.Add($"Removed {pruned} stale or duplicate template registration(s) from {hive}.");
         if (await Dotnet.RunAsync(EditorPaths.Templates, _log, "new", "install", EditorPaths.Templates, "--force", "--debug:custom-hive", hive) != 0)
         {
             _error = "Could not install the project templates; see the output.";

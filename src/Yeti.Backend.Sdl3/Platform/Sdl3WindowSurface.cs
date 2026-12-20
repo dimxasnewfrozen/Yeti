@@ -72,15 +72,16 @@ internal sealed class Sdl3WindowSurface(Sdl3Platform platform) : IWindowSurface
     public void Create(in WindowOptions options, ILogger log)
     {
         platform.Initialize(log);
-        // Hidden until Show has its monitor and display-scaled size. Vulkan: the GPU device claims the window, and a window
-        // made for Vulkan up front isn't re-created then. Without a Vulkan loader that flag fails, so retry without it (G1
-        // then reports the missing driver).
+        // Hidden until Show has its monitor and display-scaled size. The GPU device claims the window, and a window made
+        // for its driver up front (Vulkan; Metal on macOS) isn't re-created then. Without a Vulkan loader that flag fails,
+        // so retry without it (G1 then reports the missing driver).
         var flags = SDL.WindowFlags.Hidden | SDL.WindowFlags.HighPixelDensity;
         if (options.Resizable) flags |= SDL.WindowFlags.Resizable;
-        var handle = SDL.CreateWindow(options.Title, options.Width, options.Height, flags | SDL.WindowFlags.Vulkan);
+        var metal = SdlGpu.Platform.Driver == "metal";
+        var handle = SDL.CreateWindow(options.Title, options.Width, options.Height, flags | (metal ? SDL.WindowFlags.Metal : SDL.WindowFlags.Vulkan));
         if (handle == 0)
         {
-            log.LogWarning("SDL3 could not create a Vulkan window ({Error}); trying a plain one.", SDL.GetError());
+            log.LogWarning("SDL3 could not create a {Driver} window ({Error}); trying a plain one.", metal ? "Metal" : "Vulkan", SDL.GetError());
             handle = SDL.CreateWindow(options.Title, options.Width, options.Height, flags);
         }
         if (handle == 0) throw new InvalidOperationException("SDL3 could not create the window: " + SDL.GetError());

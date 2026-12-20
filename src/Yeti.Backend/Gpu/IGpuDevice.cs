@@ -18,6 +18,13 @@ internal interface IGpuDevice : IDisposable
     string Name { get; }
 
     /// <summary>
+    /// The real device, for crash reports and support logs: the GL version, renderer and vendor strings, or the GPU name
+    /// SDL3 reports. Read once when the device is created (a crash handler must not call into the driver). Defaults to
+    /// <see cref="Name"/>.
+    /// </summary>
+    string Description => Name;
+
+    /// <summary>
     /// Where the device reports problems it recovers from (a stale texture handle bound, drawn as white); set by the
     /// client runner to the app's log. Debug devices report each problem once; null drops them.
     /// </summary>
@@ -44,8 +51,20 @@ internal interface IGpuDevice : IDisposable
     /// <summary>Creates a buffer, optionally filled with <paramref name="initial"/> (at most <see cref="BufferDesc.Size"/> bytes).</summary>
     GpuBuffer CreateBuffer(in BufferDesc desc, ReadOnlySpan<byte> initial = default);
 
-    /// <summary>Creates a 2D texture (contents undefined until uploaded or rendered).</summary>
+    /// <summary>
+    /// Creates a 2D texture (contents undefined until uploaded or rendered). A block-compressed format
+    /// (<see cref="TextureFormats.IsBlockCompressed"/>) must be supported (<see cref="SupportsFormat"/>) and is sampled
+    /// only: no render target, no multisampling.
+    /// </summary>
     GpuTexture CreateTexture(in TextureDesc desc);
+
+    /// <summary>
+    /// Whether textures of <paramref name="format"/> can be created and sampled (M21 CT1). Every uncompressed format is;
+    /// block-compressed ones depend on the GPU: GL 3.3 has BC4/BC5 in core, BC7 with <c>ARB_texture_compression_bptc</c>
+    /// and BC1 with <c>EXT_texture_compression_s3tc</c>; SDL3 asks <c>SDL_GPUTextureSupportsFormat</c>. Where it is
+    /// false, loaders decode the blocks on the CPU instead (RGBA8).
+    /// </summary>
+    bool SupportsFormat(TextureFormat format);
 
     /// <summary>The sampler for <paramref name="desc"/>, created on first use and then cached.</summary>
     GpuSampler GetSampler(in SamplerDesc desc);
@@ -117,6 +136,16 @@ internal interface IGpuDevice : IDisposable
     /// finished. Presenting is the window's (<see cref="IWindowSurface.Present"/>).
     /// </summary>
     void EndFrame(ICommandList commands);
+
+    /// <summary>
+    /// Called instead of a frame when <see cref="BeginFrame"/> returned null (a minimized window): frees objects
+    /// destroyed since the last frame once the GPU has finished every frame that may use them, so a game that keeps
+    /// streaming or rebuilding GPU objects while minimized doesn't hold them all until it is restored. The default does
+    /// nothing (objects then wait for the next <see cref="EndFrame"/>).
+    /// </summary>
+    void CollectIdle()
+    {
+    }
 }
 
 /// <summary>
@@ -135,13 +164,17 @@ internal interface ICommandList
     /// <summary>Writes <paramref name="data"/> into a buffer at <paramref name="offset"/>. Outside passes only.</summary>
     void UpdateBuffer(GpuBuffer buffer, int offset, ReadOnlySpan<byte> data);
 
-    /// <summary>Writes pixels (rows top-down, tightly packed in the texture's format) into a region. Outside passes only.</summary>
+    /// <summary>
+    /// Writes pixels (rows top-down, tightly packed in the texture's format) into a region. Outside passes only. For a
+    /// block-compressed texture the data is whole 4×4 blocks, block rows top-down, and the region starts on a block and
+    /// covers whole blocks or reaches the level's edge (<see cref="TextureFormats.CompressedRegionError"/>).
+    /// </summary>
     void UpdateTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels);
 
-    /// <summary>Fills a texture's mip levels from level 0. Outside passes only.</summary>
+    /// <summary>Fills a texture's mip levels from level 0. Outside passes only. Not for block-compressed textures (their mips come from the file).</summary>
     void GenerateMipmaps(GpuTexture texture);
 
-    /// <summary>Copies a region between two textures of the same format (colour or depth). Outside passes only.</summary>
+    /// <summary>Copies a region between two textures of the same format (colour or depth). Outside passes only. Not for block-compressed textures.</summary>
     void CopyTexture(in TextureCopy copy);
 
     /// <summary>
@@ -192,7 +225,7 @@ internal interface ICommandList
     void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0);
 
     /// <summary>
-    /// Reads a texture (default = the swapchain, as drawn so far) back to the CPU, rows top-down. Asynchronous:
+    /// Reads a texture (default = the swapchain, as drawn so far; not a block-compressed one) back to the CPU, rows top-down. Asynchronous:
     /// <paramref name="done"/> runs at this frame's <see cref="IGpuDevice.EndFrame"/> or later. Outside passes only.
     /// </summary>
     void Readback(GpuTexture source, Action<ImageData> done);

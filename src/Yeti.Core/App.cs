@@ -26,9 +26,11 @@ public sealed class App
     private readonly HashSet<Type> _pluginTypes = new();
     private readonly List<Action<App>> _startup = new();
     private readonly List<Action<App>> _shutdown = new();
+    private readonly List<Action<App>> _run = new();
     private readonly ILoggerFactory _loggerFactory;
     private State _state = State.Building;
     private double _accumulator;
+    private long _firstFixedFrame; // the frame that ran the first fixed steps; 0 until then
     private readonly Diagnostics.FrameProfiler _profiler = new();
 
     /// <summary>Creates an app. It runs headless unless a plugin replaces <see cref="Runner"/>.</summary>
@@ -71,6 +73,8 @@ public sealed class App
 
         // Built-in plugins, added before the game's so their systems run before any game system in each phase.
         var defaults = Config.DefaultPlugins;
+        // Crash reports first, so its log ring holds what the other plugins log while they build.
+        if ((defaults & DefaultPlugins.CrashReports) != 0) AddPlugin<Diagnostics.CrashReportPlugin>();
         // Transforms: the FixedUpdate snapshot must precede gameplay; propagation leads PostUpdate.
         if ((defaults & DefaultPlugins.Transforms) != 0) AddPlugin<Transforms.TransformPlugin>();
         // Input on client and server alike. On a server nothing writes the devices, so all actions stay neutral.
@@ -190,6 +194,20 @@ public sealed class App
         return this;
     }
 
+    /// <summary>
+    /// Registers a callback that runs when <see cref="Run"/> hands control to the runner, before <see cref="Startup"/>.
+    /// Unlike <see cref="OnStartup"/>, it doesn't run when a test drives the app itself (<see cref="Startup"/> and
+    /// <see cref="Update"/> called directly), so it suits process-wide setup such as crash handlers and files on disk
+    /// (<see cref="Diagnostics.CrashReports"/> arms here).
+    /// </summary>
+    public App OnRun(Action<App> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        EnsureBuilding();
+        _run.Add(action);
+        return this;
+    }
+
     /// <summary>Registers a callback that runs once after the loop ends, in reverse order.</summary>
     public App OnShutdown(Action<App> action)
     {
@@ -202,7 +220,16 @@ public sealed class App
     {
         EnsureBuilding();
         Log.LogInformation("Starting with {Runner}", Runner.GetType().Name);
-        Runner.Run(this);
+        foreach (var action in _run)
+            action(this);
+        try
+        {
+            Runner.Run(this);
+        }
+        catch (Exception exception) when (NoteRunException(exception))
+        {
+            throw; // never reached: the filter only records the exception, and returns false
+        }
     }
 
     /// <summary>Asks the runner to stop after the current frame.</summary>
@@ -275,10 +302,11 @@ public sealed class App
                 RunFixedStep();
                 steps++;
             }
+            if (steps > 0 && _firstFixedFrame == 0) _firstFixedFrame = Time.Frame;
             if (steps == Config.MaxFixedStepsPerFrame && _accumulator >= Time.FixedDelta)
             {
-                if (Time.Frame > 1) // the first frame includes startup/loading time; not a real hitch
-                    Log.LogWarning("Simulation fell behind; dropped {Seconds:F3}s", _accumulator);
+                if (!InStartupGrace())
+                    Log.LogWarning("Simulation fell behind on frame {Frame}; dropped {Seconds:F3}s", Time.Frame, _accumulator);
                 _accumulator %= Time.FixedDelta;
             }
             // Paused mid-frame, the leftover can exceed one step; it is kept for after unpausing.
@@ -291,6 +319,15 @@ public sealed class App
         RunPhase(Phase.Update, frameDelta);
         RunPhase(Phase.PostUpdate, frameDelta);
     }
+
+    /// <summary>
+    /// Whether this frame's catch-up is startup work rather than a hitch: every frame up to the one that ran the
+    /// first fixed steps (their deltas cover startup, scene loading and the first render), plus
+    /// <see cref="AppConfig.StartupGraceFrames"/> frames after it (whose deltas cover the first fixed steps, where
+    /// physics worlds and streamed content are typically built).
+    /// </summary>
+    private bool InStartupGrace() =>
+        _firstFixedFrame == 0 || Time.Frame <= _firstFixedFrame + Config.StartupGraceFrames;
 
     private void RunFixedStep()
     {
@@ -359,6 +396,10 @@ public sealed class App
                 }
             }
         }
+        catch (Exception exception) when (NoteSystemFault(exception, phase, systems))
+        {
+            throw; // never reached: the filter only records which system threw, and returns false
+        }
         finally
         {
             if (phaseMarker >= 0) profiler!.End(phaseMarker);
@@ -367,9 +408,44 @@ public sealed class App
         }
     }
 
+    /// <summary>
+    /// The last exception that escaped a system, with its phase and system (D-075 crash reports). Written by an
+    /// exception filter in <see cref="RunPhase"/>, which runs before any <c>finally</c> unwinds the loop, so it names the
+    /// system that threw; nothing is written while no system throws.
+    /// </summary>
+    internal SystemFault? LastSystemFault { get; private set; }
+
+    /// <summary>
+    /// An exception escaping <see cref="Run"/>, recorded by an exception filter in the first pass, so it is already set
+    /// while the runner's <c>finally</c> shuts the app down (crash reports write their report then, D-075). On .NET 10
+    /// those <c>finally</c> blocks run before <see cref="AppDomain.UnhandledException"/> is raised.
+    /// </summary>
+    internal Exception? RunException { get; private set; }
+
+    private bool NoteRunException(Exception exception)
+    {
+        RunException ??= exception;
+        return false;
+    }
+
+    // An exception filter: it runs in the first pass, before inner finally blocks, so _runningIndex is the system that
+    // threw. Nested phases see the same exception again on the way out; the innermost (first) record wins.
+    private bool NoteSystemFault(Exception exception, Phase phase, List<GameSystem> systems)
+    {
+        if (!ReferenceEquals(LastSystemFault?.Exception, exception) && (uint)_runningIndex < (uint)systems.Count)
+        {
+            var type = systems[_runningIndex].GetType();
+            LastSystemFault = new SystemFault(exception, phase, type.FullName ?? type.Name);
+        }
+        return false;
+    }
+
     private void EnsureBuilding()
     {
         if (_state != State.Building)
             throw new InvalidOperationException("The app is already running; configure it before Run().");
     }
 }
+
+/// <summary>Where an exception escaped the loop: the phase and the system's type name.</summary>
+internal sealed record SystemFault(Exception Exception, Phase Phase, string System);

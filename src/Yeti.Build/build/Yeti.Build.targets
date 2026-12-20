@@ -33,8 +33,9 @@
     <YetiAssetPackFile Condition="'$(YetiAssetPackFile)' == ''">assets.yetipak</YetiAssetPackFile>
     <!-- The asset folder in the publish output that gets packed. -->
     <YetiAssetFolder Condition="'$(YetiAssetFolder)' == ''">assets</YetiAssetFolder>
-    <!-- Files the pack (and YetiZip) store without compression, because they are compressed already. -->
-    <YetiZipStoredExtensions Condition="'$(YetiZipStoredExtensions)' == ''">.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak</YetiZipStoredExtensions>
+    <!-- Files the pack (and YetiZip) store without compression, because they are compressed already. KTX2 is stored so
+         texture streaming can read mip ranges straight from the pack. -->
+    <YetiZipStoredExtensions Condition="'$(YetiZipStoredExtensions)' == ''">.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak;.ktx2</YetiZipStoredExtensions>
     <!-- The time stamp of every zip entry: SOURCE_DATE_EPOCH (Unix seconds) when set, else 1980-01-01. -->
     <YetiZipTimestamp Condition="'$(YetiZipTimestamp)' == ''">$(SOURCE_DATE_EPOCH)</YetiZipTimestamp>
     <!-- Hot reload in published builds: false (default), true, or auto (leave it to AssetConfig's own default). -->
@@ -50,6 +51,36 @@
     <YetiDockerUid Condition="'$(YetiDockerUid)' == ''">1654</YetiDockerUid>
     <YetiDockerfileTemplate Condition="'$(YetiDockerfileTemplate)' == ''">$(MSBuildThisFileDirectory)Dockerfile.server</YetiDockerfileTemplate>
     <YetiDockerfile Condition="'$(YetiDockerfile)' == '' and '$(YetiHeadless)' == 'true' and $(RuntimeIdentifier.StartsWith('linux'))">true</YetiDockerfile>
+    <!-- Crash reports and runtime dumps in the generated Dockerfile: YETI_CRASH_DIR and the DOTNET_DbgMiniDump* variables, /data/crashes (D-075). -->
+    <YetiServerCrashDumps Condition="'$(YetiServerCrashDumps)' == ''">true</YetiServerCrashDumps>
+  </PropertyGroup>
+
+  <!--
+    Asset import at publish (M21 CT3, D-075, docs/design/shipping-essentials.md 3.3): YetiImportAssets runs yeti-import
+    over the published assets/ folder before it is packed. Textures become BC-compressed KTX2 and FBX models GLB; each
+    product replaces its source, and assets/.yeti/imports.json redirects the source's key to it. The tool comes from the
+    Yeti.Import package (its build/Yeti.Import.props sets YetiImportTool), or, with engine source, is built from
+    src/Yeti.Import.Tool.
+  -->
+  <PropertyGroup>
+    <!-- false: publish assets as they are. Headless servers draw nothing, so they skip it. -->
+    <YetiImportAssets Condition="'$(YetiImportAssets)' == '' and '$(YetiHeadless)' == 'true'">false</YetiImportAssets>
+    <YetiImportAssets Condition="'$(YetiImportAssets)' == ''">true</YetiImportAssets>
+    <!-- none | bc: block-compress textures whose settings say auto. The 3D template sets bc, the 2D template none
+         (block compression smears pixel art). Sidecars and <YetiTexture Compression="..."> items apply either way. -->
+    <YetiTextureCompression Condition="'$(YetiTextureCompression)' == ''">none</YetiTextureCompression>
+    <!-- Under bc, auto textures smaller than this on a side stay uncompressed. -->
+    <YetiTextureMinSize Condition="'$(YetiTextureMinSize)' == ''">64</YetiTextureMinSize>
+    <!-- false: .fbx files ship as they are. -->
+    <YetiImportFbx Condition="'$(YetiImportFbx)' == ''">true</YetiImportFbx>
+    <!-- The import cache, shared with the editor and Debug runs: .yeti/import-cache next to yeti.project.json (the
+         game's root), else next to the project. Safe to share (a CI cache) and to delete. -->
+    <_YetiGameRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'yeti.project.json'))</_YetiGameRoot>
+    <YetiImportCacheDir Condition="'$(YetiImportCacheDir)' == '' and '$(_YetiGameRoot)' != ''">$(_YetiGameRoot)/.yeti/import-cache</YetiImportCacheDir>
+    <YetiImportCacheDir Condition="'$(YetiImportCacheDir)' == ''">$(MSBuildProjectDirectory)/.yeti/import-cache</YetiImportCacheDir>
+    <!-- Engine source: build the tool from the checkout this file is in. -->
+    <_YetiImportToolSource>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'Yeti.Import.Tool', 'Yeti.Import.Tool.csproj'))</_YetiImportToolSource>
+    <YetiImportToolProject Condition="'$(YetiImportTool)' == '' and '$(YetiImportToolProject)' == '' and Exists('$(_YetiImportToolSource)')">$(_YetiImportToolSource)</YetiImportToolProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -158,6 +189,87 @@
   </Target>
 
   <!--
+    <YetiTexture Include="../assets/ui/**" Compression="none" /> items: per-texture settings (Compression: none, bc, bc7,
+    bc5, bc4, bc1 or auto; Srgb; Mips; Usage: color, normal or mask; Quality: fast, balanced or best), matched to the
+    published files by source path. A sidecar file (<texture>.import.json) still wins over them.
+  -->
+  <UsingTask TaskName="YetiImportOverrides" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Textures ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <Published ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <AssetFolder ParameterType="System.String" Required="true" />
+      <File ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string prefix = AssetFolder.Replace('\\', '/').Trim('/') + "/";
+        var published = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in Published ?? new ITaskItem[0]) {
+            string rel = (item.GetMetadata("RelativePath") ?? "").Replace('\\', '/');
+            if (rel.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) published[Path.GetFullPath(item.GetMetadata("FullPath"))] = rel.Substring(prefix.Length);
+        }
+        var lines = new List<string>();
+        string[] keys = { "Compression", "Srgb", "Mips", "Usage", "Quality" };
+        foreach (var item in Textures ?? new ITaskItem[0]) {
+            string rel;
+            if (!published.TryGetValue(Path.GetFullPath(item.GetMetadata("FullPath")), out rel)) {
+                Log.LogMessage(MessageImportance.Low, "YetiTexture " + item.ItemSpec + " isn't a published asset; ignored.");
+                continue;
+            }
+            var values = new List<string>();
+            foreach (string key in keys) {
+                string value = item.GetMetadata(key);
+                if (!string.IsNullOrWhiteSpace(value)) values.Add(key.ToLowerInvariant() + "=" + value.Trim());
+            }
+            if (values.Count > 0) lines.Add(rel + "\t" + string.Join(";", values));
+        }
+        lines.Sort(StringComparer.Ordinal);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(File)));
+        System.IO.File.WriteAllLines(File, lines);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="YetiImportAssets" AfterTargets="Publish" BeforeTargets="_YetiPackInputs;_YetiRemoveStalePack"
+          DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiImportAssets)' == 'true'">
+    <PropertyGroup>
+      <_YetiHasAssets Condition="Exists('$(_YetiAssetDir)')">true</_YetiHasAssets>
+    </PropertyGroup>
+    <!-- Engine source: the tool is built with this build's global properties minus the RID ones, as the SDK builds
+         library references, so the engine projects it shares with the game are the same build requests. -->
+    <!-- The game doesn't reference the tool, so its restore never covered it: restore it first (a no-op when current).
+         A fresh session id keeps MSBuild from reusing a cached result evaluated before the assets file existed. -->
+    <MSBuild Condition="'$(_YetiHasAssets)' == 'true' and '$(YetiImportTool)' == '' and '$(YetiImportToolProject)' != ''" Projects="$(YetiImportToolProject)" Targets="Restore"
+             Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishReadyToRun;PublishTrimmed;PublishSingleFile" />
+    <MSBuild Condition="'$(_YetiHasAssets)' == 'true' and '$(YetiImportTool)' == '' and '$(YetiImportToolProject)' != ''" Projects="$(YetiImportToolProject)" Targets="Build"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishReadyToRun;PublishTrimmed;PublishSingleFile">
+      <Output TaskParameter="TargetOutputs" PropertyName="_YetiImportToolBuilt" />
+    </MSBuild>
+    <PropertyGroup>
+      <_YetiImportToolExe Condition="'$(YetiImportTool)' != '' and Exists('$(YetiImportTool)')">$(YetiImportTool)</_YetiImportToolExe>
+      <_YetiImportToolExe Condition="'$(_YetiImportToolExe)' == ''">$(_YetiImportToolBuilt)</_YetiImportToolExe>
+    </PropertyGroup>
+    <Warning Condition="'$(_YetiHasAssets)' == 'true' and '$(_YetiImportToolExe)' == '' and '$(YetiTextureCompression)' != 'none'"
+             Text="$(MSBuildProjectName): YetiTextureCompression=$(YetiTextureCompression), but there is no yeti-import tool, so textures ship uncompressed. Reference it: &lt;PackageReference Include=&quot;Yeti.Import&quot; Version=&quot;...&quot; PrivateAssets=&quot;all&quot; IncludeAssets=&quot;build&quot; /&gt;, or set YetiImportAssets=false." />
+    <PropertyGroup Condition="'$(_YetiHasAssets)' == 'true' and '$(_YetiImportToolExe)' != ''">
+      <_YetiImportDotnet>dotnet</_YetiImportDotnet>
+      <_YetiImportDotnet Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(DOTNET_HOST_PATH)')">$(DOTNET_HOST_PATH)</_YetiImportDotnet>
+      <!-- No trailing separator: it would escape the closing quote. -->
+      <_YetiImportAssetArg>$([System.IO.Path]::GetFullPath('$(_YetiAssetDir).'))</_YetiImportAssetArg>
+      <_YetiImportCacheArg>$([System.IO.Path]::GetFullPath('$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(YetiImportCacheDir)')).'))</_YetiImportCacheArg>
+      <_YetiImportOverrides>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'yeti-import-$(RuntimeIdentifier).txt'))</_YetiImportOverrides>
+      <_YetiImportFbxArg Condition="'$(YetiImportFbx)' == 'false'"> --no-fbx</_YetiImportFbxArg>
+    </PropertyGroup>
+    <YetiImportOverrides Condition="'$(_YetiImportOverrides)' != ''" Textures="@(YetiTexture)" Published="@(ResolvedFileToPublish)" AssetFolder="$(YetiAssetFolder)" File="$(_YetiImportOverrides)" />
+    <Exec Condition="'$(_YetiImportOverrides)' != ''" StandardOutputImportance="high"
+          Command="&quot;$(_YetiImportDotnet)&quot; exec &quot;$(_YetiImportToolExe)&quot; &quot;$(_YetiImportAssetArg)&quot; --cache &quot;$(_YetiImportCacheArg)&quot; --compression $(YetiTextureCompression) --min-size $(YetiTextureMinSize) --overrides &quot;$(_YetiImportOverrides)&quot;$(_YetiImportFbxArg)" />
+  </Target>
+
+  <!--
     -p:YetiAssetPack=zip: assets/ becomes one zip next to the executable, and the loose files go. Incremental: the
     pack is rewritten when a published asset is newer than it, or when the list of assets changed (a file added,
     removed or renamed: the list is kept in obj/).
@@ -190,12 +302,68 @@
     <Delete Files="$(_YetiPackPath)" Condition="Exists('$(_YetiPackPath)')" />
   </Target>
 
+  <!--
+    Steam (M21 ST2, D-075's exception): Valve's steam_api library is proprietary, so Yeti never ships it. A Steam game
+    names its own Steamworks SDK (-p:YetiSteamSdk=C:/sdks/steamworks, or a property in the project), and each publish
+    copies the library for its RID from <sdk>/redistributable_bin into the publish output only: never into bin/, the
+    repo, a package or a CI artifact. YetiSteamSdk may name the SDK folder, its sdk/ subfolder or redistributable_bin.
+    steam_appid.txt is for development (running outside Steam) and is left out of every publish unless
+    YetiSteamAppIdFile=true, as Valve advises.
+  -->
+  <PropertyGroup>
+    <YetiSteamAppIdFile Condition="'$(YetiSteamAppIdFile)' == ''">false</YetiSteamAppIdFile>
+    <!-- A headless server that really uses Steam (game-server APIs, later work) opts in; otherwise steam_api in a server's
+         output fails the headless check. -->
+    <YetiSteamServer Condition="'$(YetiSteamServer)' == ''">false</YetiSteamServer>
+  </PropertyGroup>
+
+  <Target Name="_YetiExcludeSteamAppId" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(YetiSteamAppIdFile)' != 'true'">
+    <ItemGroup>
+      <_YetiSteamAppId Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'steam_appid.txt'" />
+      <ResolvedFileToPublish Remove="@(_YetiSteamAppId)" />
+    </ItemGroup>
+    <Message Importance="high" Condition="'@(_YetiSteamAppId)' != ''" Text="$(MSBuildProjectName): steam_appid.txt left out of the publish (development only; -p:YetiSteamAppIdFile=true keeps it)." />
+  </Target>
+
+  <Target Name="YetiCopySteamLibrary" AfterTargets="Publish" BeforeTargets="YetiCheckHeadless" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiSteamSdk)' != ''">
+    <PropertyGroup>
+      <_YetiSteamRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(YetiSteamSdk)'))</_YetiSteamRoot>
+      <_YetiSteamBin Condition="Exists('$(_YetiSteamRoot)redistributable_bin')">$(_YetiSteamRoot)redistributable_bin/</_YetiSteamBin>
+      <_YetiSteamBin Condition="'$(_YetiSteamBin)' == '' and Exists('$(_YetiSteamRoot)sdk/redistributable_bin')">$(_YetiSteamRoot)sdk/redistributable_bin/</_YetiSteamBin>
+      <_YetiSteamBin Condition="'$(_YetiSteamBin)' == '' and (Exists('$(_YetiSteamRoot)win64') or Exists('$(_YetiSteamRoot)linux64') or Exists('$(_YetiSteamRoot)osx'))">$(_YetiSteamRoot)</_YetiSteamBin>
+      <!-- The RID published for; a RID-less publish runs on this machine's OS. -->
+      <_YetiSteamRid>$(RuntimeIdentifier)</_YetiSteamRid>
+      <_YetiSteamRid Condition="'$(_YetiSteamRid)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</_YetiSteamRid>
+      <_YetiSteamRid Condition="'$(_YetiSteamRid)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx-arm64</_YetiSteamRid>
+      <_YetiSteamRid Condition="'$(_YetiSteamRid)' == ''">linux-x64</_YetiSteamRid>
+      <_YetiSteamLib Condition="'$(_YetiSteamRid)' == 'win-x64'">win64/steam_api64.dll</_YetiSteamLib>
+      <_YetiSteamLib Condition="'$(_YetiSteamRid)' == 'win-x86'">steam_api.dll</_YetiSteamLib>
+      <_YetiSteamLib Condition="'$(_YetiSteamRid)' == 'linux-x64'">linux64/libsteam_api.so</_YetiSteamLib>
+      <_YetiSteamLib Condition="$(_YetiSteamRid.StartsWith('osx'))">osx/libsteam_api.dylib</_YetiSteamLib>
+    </PropertyGroup>
+    <Error Condition="'$(_YetiSteamBin)' == ''"
+           Text="$(MSBuildProjectName): YetiSteamSdk is '$(YetiSteamSdk)', but there is no Steamworks redistributable_bin folder there ($(_YetiSteamRoot)). Point YetiSteamSdk at the folder you unzipped Valve's Steamworks SDK into (it holds sdk/redistributable_bin), or leave it empty to publish without Steam's library." />
+    <Error Condition="'$(_YetiSteamBin)' != '' and '$(_YetiSteamLib)' == ''"
+           Text="$(MSBuildProjectName): Valve's Steamworks SDK has no steam_api library for $(_YetiSteamRid) (it ships win-x64, win-x86, linux-x64 and macOS). Publish for one of those, or leave YetiSteamSdk empty for this RID." />
+    <Error Condition="'$(_YetiSteamLib)' != '' and !Exists('$(_YetiSteamBin)$(_YetiSteamLib)')"
+           Text="$(MSBuildProjectName): Valve's library for $(_YetiSteamRid) is missing from the Steamworks SDK: $(_YetiSteamBin)$(_YetiSteamLib) doesn't exist. Re-download the SDK from partner.steamgames.com, or fix YetiSteamSdk." />
+    <Copy SourceFiles="$(_YetiSteamBin)$(_YetiSteamLib)" DestinationFolder="$(_YetiPublishDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="$(MSBuildProjectName): copied Valve's $([System.IO.Path]::GetFileName('$(_YetiSteamLib)')) for $(_YetiSteamRid) from the Steamworks SDK into the publish output." />
+  </Target>
+
+  <!-- Publishing to a folder that holds an older steam_appid.txt (a dev copy, an earlier publish): it goes too. -->
+  <Target Name="_YetiRemoveSteamAppId" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiSteamAppIdFile)' != 'true'">
+    <Delete Files="$(_YetiPublishDir)steam_appid.txt" Condition="Exists('$(_YetiPublishDir)steam_appid.txt')" />
+  </Target>
+
   <!-- Servers stay headless (AGENTS.md rule 1): no raylib, ImGui, GLFW or Yeti client/editor in the output. -->
   <Target Name="YetiCheckHeadless" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiHeadless)' == 'true'">
     <ItemGroup>
       <_YetiGraphicsFile Include="$(_YetiPublishDir)**/*aylib*;$(_YetiPublishDir)**/*mgui*;$(_YetiPublishDir)**/*mGui*;$(_YetiPublishDir)**/*glfw*;$(_YetiPublishDir)**/Yeti.Client.dll;$(_YetiPublishDir)**/Yeti.Editor.dll;$(_YetiPublishDir)**/Yeti.Backend*.dll" />
+      <!-- Valve's library only when the server opts in (YetiSteamServer=true). -->
+      <_YetiGraphicsFile Include="$(_YetiPublishDir)**/steam_api*;$(_YetiPublishDir)**/libsteam_api*" Condition="'$(YetiSteamServer)' != 'true'" />
     </ItemGroup>
-    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor, a Yeti.Backend package or raylib." />
+    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor, a Yeti.Backend package or raylib, and has Valve's steam_api only with YetiSteamServer=true." />
     <Message Importance="high" Condition="'@(_YetiGraphicsFile)' == ''" Text="$(MSBuildProjectName): headless check passed (no graphics libraries in the output)." />
   </Target>
 
@@ -203,11 +371,160 @@
   <Target Name="YetiWriteDockerfile" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiDockerfile)' == 'true'">
     <PropertyGroup>
       <_YetiDockerImage>$(AssemblyName.ToLowerInvariant()):$(Version.Replace('+', '-'))</_YetiDockerImage>
-      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)').Replace('@UID@', '$(YetiDockerUid)'))</_YetiDockerfileText>
+      <_YetiCrashPrefix Condition="'$(YetiServerCrashDumps)' == 'false'">#</_YetiCrashPrefix>
+      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)').Replace('@UID@', '$(YetiDockerUid)').Replace('@CRASH@', '$(_YetiCrashPrefix)'))</_YetiDockerfileText>
     </PropertyGroup>
     <WriteLinesToFile File="$(_YetiPublishDir)Dockerfile" Lines="$(_YetiDockerfileText)" Overwrite="true" />
     <!-- The build context is the published folder: keep the Dockerfile itself out of the image. -->
     <WriteLinesToFile File="$(_YetiPublishDir).dockerignore" Lines="Dockerfile;.dockerignore" Overwrite="true" />
+  </Target>
+
+  <!--
+    macOS app bundle (M21 MO3, D-075, docs/design/shipping-essentials.md 6.1). A publish for osx-arm64 or osx-x64 becomes
+    <PublishDir>/<YetiMacBundleName>.app:
+      Contents/Info.plist   from the properties below      Contents/PkgInfo
+      Contents/MacOS/       the apphost, managed assemblies and every native library (codesign seals it as code)
+      Contents/Resources/   assets/ or the asset pack, and the icon; the runtime finds them there (AssetConfig.Root)
+    Signing needs a Mac (codesign): ad-hoc by default, because Apple silicon refuses unsigned arm64 code; with
+    YetiMacSignIdentity, Developer ID with the hardened runtime, YetiMacEntitlements and a timestamp; with
+    YetiMacNotaryProfile too, notarized (notarytool) and stapled. Elsewhere the bundle is laid out but unsigned, and the
+    build says so.
+  -->
+  <PropertyGroup>
+    <YetiMacBundle Condition="'$(YetiMacBundle)' == '' and $(RuntimeIdentifier.StartsWith('osx'))">true</YetiMacBundle>
+    <YetiMacBundle Condition="'$(YetiMacBundle)' == ''">false</YetiMacBundle>
+    <_YetiMacProduct>$(AssemblyName)</_YetiMacProduct>
+    <_YetiMacProduct Condition="$(_YetiMacProduct.EndsWith('.Client'))">$(_YetiMacProduct.Substring(0, $([MSBuild]::Subtract($(_YetiMacProduct.Length), 7))))</_YetiMacProduct>
+    <!-- The bundle's folder and display name. -->
+    <YetiMacBundleName Condition="'$(YetiMacBundleName)' == ''">$(_YetiMacProduct)</YetiMacBundleName>
+    <!-- Reverse-DNS and unique to the game: set your own (com.studio.game). The default is only a placeholder. -->
+    <YetiMacBundleId Condition="'$(YetiMacBundleId)' == ''">com.example.$(_YetiMacProduct.ToLowerInvariant().Replace(' ', '-').Replace('_', '-'))</YetiMacBundleId>
+    <YetiMacMinimumSystemVersion Condition="'$(YetiMacMinimumSystemVersion)' == ''">12.0</YetiMacMinimumSystemVersion>
+    <YetiMacCategory Condition="'$(YetiMacCategory)' == ''">public.app-category.games</YetiMacCategory>
+    <!-- An .icns file, or a square PNG (1024 px is best) that a Mac host converts with sips and iconutil. -->
+    <YetiMacIcon Condition="'$(YetiMacIcon)' == ''"></YetiMacIcon>
+    <!-- Empty: ad-hoc signing. "Developer ID Application: Studio (TEAMID)": Developer ID with the hardened runtime. -->
+    <YetiMacSignIdentity Condition="'$(YetiMacSignIdentity)' == ''"></YetiMacSignIdentity>
+    <YetiMacEntitlements Condition="'$(YetiMacEntitlements)' == ''">$(MSBuildThisFileDirectory)Yeti.Mac.entitlements</YetiMacEntitlements>
+    <!-- A notarytool keychain profile (xcrun notarytool store-credentials <profile>); needs YetiMacSignIdentity. -->
+    <YetiMacNotaryProfile Condition="'$(YetiMacNotaryProfile)' == ''"></YetiMacNotaryProfile>
+    <!-- false: lay the bundle out but don't sign it (sign it yourself later). -->
+    <YetiMacSign Condition="'$(YetiMacSign)' == ''">true</YetiMacSign>
+  </PropertyGroup>
+
+  <UsingTask TaskName="YetiMacBundleLayout" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <PublishDirectory ParameterType="System.String" Required="true" />
+      <BundleName ParameterType="System.String" Required="true" />
+      <Executable ParameterType="System.String" Required="true" />
+      <BundleId ParameterType="System.String" Required="true" />
+      <Version ParameterType="System.String" Required="true" />
+      <MinimumSystemVersion ParameterType="System.String" Required="true" />
+      <Category ParameterType="System.String" />
+      <Resources ParameterType="System.String" />
+      <Icon ParameterType="System.String" />
+      <Bundle ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string root = Path.GetFullPath(PublishDirectory);
+        string bundle = Path.Combine(root, BundleName + ".app");
+        if (Directory.Exists(bundle)) Directory.Delete(bundle, true);
+        string contents = Path.Combine(bundle, "Contents");
+        string macos = Path.Combine(contents, "MacOS");
+        string resources = Path.Combine(contents, "Resources");
+        Directory.CreateDirectory(macos);
+        Directory.CreateDirectory(resources);
+        var toResources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string r in (Resources ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) toResources.Add(r.Trim());
+        foreach (string entry in Directory.GetFileSystemEntries(root)) {
+            string name = Path.GetFileName(entry);
+            if (string.Equals(entry.TrimEnd('/', '\\'), bundle, StringComparison.OrdinalIgnoreCase)) continue;
+            string target = Path.Combine(toResources.Contains(name) ? resources : macos, name);
+            if (Directory.Exists(entry)) Directory.Move(entry, target); else File.Move(entry, target);
+        }
+        if (!File.Exists(Path.Combine(macos, Executable))) {
+            Log.LogError("YetiMacBundle: the apphost " + Executable + " isn't in the publish output; a bundle needs UseAppHost=true.");
+            return false;
+        }
+        string iconFile = null;
+        if (!string.IsNullOrEmpty(Icon) && File.Exists(Icon) && Icon.EndsWith(".icns", StringComparison.OrdinalIgnoreCase)) {
+            iconFile = BundleName + ".icns";
+            File.Copy(Icon, Path.Combine(resources, iconFile), true);
+        }
+        Func<string, string> x = v => System.Security.SecurityElement.Escape(v ?? "");
+        var plist = new StringBuilder();
+        plist.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n");
+        Action<string, string> str = (k, v) => plist.Append("  <key>").Append(k).Append("</key>\n  <string>").Append(x(v)).Append("</string>\n");
+        str("CFBundleDevelopmentRegion", "en");
+        str("CFBundleDisplayName", BundleName);
+        str("CFBundleExecutable", Executable);
+        if (iconFile != null) str("CFBundleIconFile", iconFile);
+        str("CFBundleIdentifier", BundleId);
+        str("CFBundleInfoDictionaryVersion", "6.0");
+        str("CFBundleName", BundleName);
+        str("CFBundlePackageType", "APPL");
+        // Apple wants numbers separated by periods in both: the version without its -prerelease or +metadata.
+        string shortVersion = Version.Split('-', '+')[0];
+        str("CFBundleShortVersionString", shortVersion);
+        str("CFBundleVersion", shortVersion);
+        if (!string.IsNullOrEmpty(Category)) str("LSApplicationCategoryType", Category);
+        str("LSMinimumSystemVersion", MinimumSystemVersion);
+        plist.Append("  <key>NSHighResolutionCapable</key>\n  <true/>\n");
+        plist.Append("</dict>\n</plist>\n");
+        File.WriteAllText(Path.Combine(contents, "Info.plist"), plist.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(contents, "PkgInfo"), "APPL????", new UTF8Encoding(false));
+        Bundle = bundle;
+        Log.LogMessage(MessageImportance.High, "YetiMacBundle: " + bundle);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Declared last of the publish steps, so it runs after the import, the pack, Steam and the headless check. -->
+  <Target Name="YetiMacBundle" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiMacBundle)' == 'true'">
+    <PropertyGroup>
+      <_YetiMacOnMac>$([MSBuild]::IsOSPlatform('OSX'))</_YetiMacOnMac>
+      <_YetiMacIconPath Condition="'$(YetiMacIcon)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(YetiMacIcon)'))</_YetiMacIconPath>
+      <_YetiMacIconSet>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'yeti-mac.iconset'))</_YetiMacIconSet>
+      <_YetiMacIcns>$(IntermediateOutputPath)yeti-mac-icon.icns</_YetiMacIcns>
+    </PropertyGroup>
+    <Error Condition="'$(YetiMacNotaryProfile)' != '' and '$(YetiMacSignIdentity)' == ''" Text="$(MSBuildProjectName): YetiMacNotaryProfile needs YetiMacSignIdentity: Apple notarizes Developer ID signed apps only." />
+    <Error Condition="'$(_YetiMacIconPath)' != '' and !Exists('$(_YetiMacIconPath)')" Text="$(MSBuildProjectName): YetiMacIcon '$(YetiMacIcon)' doesn't exist." />
+    <!-- A PNG icon: sips makes the iconset sizes and iconutil the .icns, on a Mac. -->
+    <!-- %24 is a literal $ for the shell (MSBuild would read $( as a property). -->
+    <Exec Condition="'$(_YetiMacOnMac)' == 'true' and '$(_YetiMacIconPath)' != '' and $(_YetiMacIconPath.ToLowerInvariant().EndsWith('.png'))"
+          Command="rm -rf &quot;$(_YetiMacIconSet)&quot; &amp;&amp; mkdir -p &quot;$(_YetiMacIconSet)&quot; &amp;&amp; for s in 16 32 128 256 512; do d=%24((s*2)); sips -z %24s %24s &quot;$(_YetiMacIconPath)&quot; --out &quot;$(_YetiMacIconSet)icon_%24{s}x%24{s}.png&quot; &gt;/dev/null &amp;&amp; sips -z %24d %24d &quot;$(_YetiMacIconPath)&quot; --out &quot;$(_YetiMacIconSet)icon_%24{s}x%24{s}@2x.png&quot; &gt;/dev/null || exit 1; done &amp;&amp; iconutil -c icns &quot;$(_YetiMacIconSet)&quot; -o &quot;$(_YetiMacIcns)&quot;" />
+    <PropertyGroup>
+      <_YetiMacIconUsed Condition="'$(_YetiMacIconPath)' != '' and $(_YetiMacIconPath.ToLowerInvariant().EndsWith('.icns'))">$(_YetiMacIconPath)</_YetiMacIconUsed>
+      <_YetiMacIconUsed Condition="'$(_YetiMacIconUsed)' == '' and Exists('$(_YetiMacIcns)') and '$(_YetiMacIconPath)' != ''">$(_YetiMacIcns)</_YetiMacIconUsed>
+    </PropertyGroup>
+    <Warning Condition="'$(_YetiMacIconPath)' != '' and '$(_YetiMacIconUsed)' == ''" Text="$(MSBuildProjectName): YetiMacIcon is a PNG, which only a Mac converts (iconutil); this bundle has no icon. Use an .icns file to publish from here." />
+
+    <YetiMacBundleLayout PublishDirectory="$(_YetiPublishDir)" BundleName="$(YetiMacBundleName)" Executable="$(AssemblyName)" BundleId="$(YetiMacBundleId)"
+                         Version="$(Version)" MinimumSystemVersion="$(YetiMacMinimumSystemVersion)" Category="$(YetiMacCategory)"
+                         Resources="$(YetiAssetFolder);$(YetiAssetPackFile)" Icon="$(_YetiMacIconUsed)">
+      <Output TaskParameter="Bundle" PropertyName="_YetiMacBundlePath" />
+    </YetiMacBundleLayout>
+
+    <PropertyGroup>
+      <_YetiMacSignArgs Condition="'$(YetiMacSignIdentity)' == ''">--force --timestamp=none --sign -</_YetiMacSignArgs>
+      <_YetiMacSignArgs Condition="'$(YetiMacSignIdentity)' != ''">--force --timestamp --options runtime --entitlements &quot;$(YetiMacEntitlements)&quot; --sign &quot;$(YetiMacSignIdentity)&quot;</_YetiMacSignArgs>
+      <_YetiMacZip>$(_YetiPublishDir)$(YetiMacBundleName)-notarize.zip</_YetiMacZip>
+    </PropertyGroup>
+    <Message Importance="high" Condition="'$(_YetiMacOnMac)' != 'true' and '$(YetiMacSign)' == 'true'"
+             Text="$(MSBuildProjectName): $(YetiMacBundleName).app is laid out but not signed: codesign runs only on a Mac, and Apple silicon won't start unsigned code. On a Mac: codesign --force --deep --sign - &quot;$(YetiMacBundleName).app&quot; (or publish there)." />
+    <!-- Inside out: every file in Contents/MacOS (the apphost, assemblies, dylibs; Valve's steam_api re-signed with the
+         game's identity), then the bundle, which seals Info.plist and Resources. The apphost gets its executable bit back.
+         Existing signatures (the .NET runtime's dylibs come signed) are removed first: replacing one in place can fail
+         with "timestamps differ by N seconds" (seen on CI). Removing fails harmlessly on unsigned files. -->
+    <Exec Condition="'$(_YetiMacOnMac)' == 'true' and '$(YetiMacSign)' == 'true'"
+          Command="chmod +x &quot;$(_YetiMacBundlePath)/Contents/MacOS/$(AssemblyName)&quot; &amp;&amp; { find &quot;$(_YetiMacBundlePath)/Contents/MacOS&quot; -type f -exec codesign --remove-signature {} + 2&gt;/dev/null || true; } &amp;&amp; find &quot;$(_YetiMacBundlePath)/Contents/MacOS&quot; -type f ! -name &quot;$(AssemblyName)&quot; -exec codesign $(_YetiMacSignArgs) {} + &amp;&amp; codesign $(_YetiMacSignArgs) &quot;$(_YetiMacBundlePath)/Contents/MacOS/$(AssemblyName)&quot; &amp;&amp; codesign $(_YetiMacSignArgs) &quot;$(_YetiMacBundlePath)&quot; &amp;&amp; codesign --verify --deep --strict --verbose=2 &quot;$(_YetiMacBundlePath)&quot;" />
+    <Exec Condition="'$(_YetiMacOnMac)' == 'true' and '$(YetiMacSign)' == 'true' and '$(YetiMacNotaryProfile)' != ''"
+          Command="ditto -c -k --keepParent &quot;$(_YetiMacBundlePath)&quot; &quot;$(_YetiMacZip)&quot; &amp;&amp; xcrun notarytool submit &quot;$(_YetiMacZip)&quot; --keychain-profile &quot;$(YetiMacNotaryProfile)&quot; --wait &amp;&amp; xcrun stapler staple &quot;$(_YetiMacBundlePath)&quot; &amp;&amp; rm -f &quot;$(_YetiMacZip)&quot;" />
   </Target>
 
   <!-- ===================================================================== the one command -->

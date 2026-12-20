@@ -54,6 +54,8 @@
     href: ui.md
   - name: Localization
     href: localization.md
+  - name: Settings and rebinding
+    href: settings-and-rebinding.md
   - name: Dialogue
     href: dialogue.md
 - name: Going further
@@ -64,7 +66,15 @@
     href: extending-yeti.md
   - name: Testing your game
     href: testing.md
+  - name: Crash reports
+    href: crash-reports.md
   - name: Choosing a backend (raylib or SDL3)
     href: backends.md
+  - name: Textures and import
+    href: textures-and-import.md
+  - name: FBX
+    href: fbx.md
+  - name: Steam
+    href: steam.md
   - name: Publishing a game
     href: ../PUBLISHING.md

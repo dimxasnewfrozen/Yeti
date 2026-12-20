@@ -9,6 +9,8 @@
     <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- Only for the level importer (TiledLevelImport.cs, the hidden import-tiled flag): reads the Tiled maps. -->
     <ProjectReference Include="../../src/Yeti.Tiled/Yeti.Tiled.csproj" />
+    <!-- M21 ST2: Steam behind the steam flag (SteamHooks.cs). -->
+    <ProjectReference Include="../../src/Yeti.Steam/Yeti.Steam.csproj" />
     <!-- The editor/debug overlay is only referenced in Debug builds. -->
     <ProjectReference Include="../../src/Yeti.Editor/Yeti.Editor.csproj" Condition="'$(Configuration)' == 'Debug'" />
     <!-- Editor self-checks (the editor test flags), a dev tool from tools/Yeti.Editor.Checks: Debug only. -->
@@ -17,6 +19,14 @@
   <ItemGroup>
     <!-- Images, sounds, music and the menu backdrop; the level scenes, prefabs and tileset come with Platformer.Shared. -->
     <None Include="assets/*.png;assets/*.wav;assets/menu.scene.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <PropertyGroup>
+    <!-- M21 ST2: a publish copies Valve's steam_api from your Steamworks SDK when YETI_STEAM_SDK names it (never committed). -->
+    <YetiSteamSdk Condition="'$(YetiSteamSdk)' == ''">$(YETI_STEAM_SDK)</YetiSteamSdk>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- For runs outside Steam (dotnet run with the steam flag): Spacewar's app id. Publishes leave it out (Yeti.Build). -->
+    <None Include="steam_appid.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The samples' shared window-size and golden-screenshot flags (WindowArgs, SmokeFrames). -->

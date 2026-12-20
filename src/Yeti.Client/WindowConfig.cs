@@ -98,4 +98,29 @@ public sealed record WindowConfig
     /// (every run compiles the shaders the engine doesn't ship precompiled). The raylib backend ignores it.
     /// </summary>
     public string? ShaderCacheDirectory { get; init; }
+
+    /// <summary>
+    /// This config with the player's <paramref name="settings"/> laid over it: every field the settings set (size, mode,
+    /// monitor, vsync, frame cap, MSAA) replaces the config's. A size from the settings is in physical pixels, so it also
+    /// turns <see cref="ScaleWithDpi"/> off. The backend isn't applied here: it needs the game's
+    /// <see cref="Graphics.ClientBackends"/>, which <see cref="Graphics.GraphicsSettingsPlugin"/> consults. A game that
+    /// builds its own config without the plugin can call this itself.
+    /// </summary>
+    public WindowConfig With(Graphics.GraphicsSettings? settings)
+    {
+        if (settings == null) return this;
+        var c = this;
+        if (settings.Width is > 0 and var w && settings.Height is > 0 and var h) c = c with { Width = w, Height = h, ScaleWithDpi = false };
+        if (settings.Mode is { } mode)
+        {
+            c = c with { Fullscreen = mode != Graphics.WindowDisplayMode.Windowed };
+            if (mode != Graphics.WindowDisplayMode.Windowed)
+                c = c with { FullscreenMode = mode == Graphics.WindowDisplayMode.Exclusive ? Graphics.FullscreenMode.Exclusive : Graphics.FullscreenMode.Borderless };
+        }
+        if (settings.Monitor is >= 0 and var monitor) c = c with { Monitor = monitor };
+        if (settings.VSync is { } vsync) c = c with { VSync = vsync };
+        if (settings.TargetFps is >= 0 and var fps) c = c with { TargetFps = fps };
+        if (settings.MsaaSamples is >= 0 and var msaa) c = c with { MsaaSamples = msaa };
+        return c;
+    }
 }

@@ -14,7 +14,8 @@ namespace Yeti.UI;
 /// is read directly), <see cref="Submit"/> (Enter, Space, gamepad A) and <see cref="Cancel"/> (Escape, gamepad B),
 /// and for the <see cref="UiOnScreenKeyboard"/> <see cref="KeyboardDelete"/> (gamepad X), <see cref="KeyboardShift"/>
 /// (gamepad Y) and <see cref="KeyboardDone"/> (gamepad Start), unless the game defined actions with those names first.
-/// Rebind them through <c>InputActions</c>. The on-screen keyboard moves with <see cref="Navigate"/> (and the d-pad),
+/// Rebind them through <c>InputActions</c>; they are in the conflict group <c>"ui"</c> (<see cref="InputAction.ConflictGroup"/>)
+/// unless the game set another. The on-screen keyboard moves with <see cref="Navigate"/> (and the d-pad),
 /// types the selected key with <see cref="Submit"/> and closes with <see cref="Cancel"/>. While it is open the UI
 /// captures gamepads from gameplay, so these actions keep reading them (<see cref="InputAction.IgnoresGamepadCapture"/>,
 /// which the UI manages on them: off while someone else, such as the editor, has the gamepads).</para>
@@ -92,6 +93,9 @@ public sealed class UiPlugin : IPlugin
         if (!actions.TryGet(KeyboardDone, out var done))
             done = actions.Button(KeyboardDone).Bind(GamepadButton.MiddleRight);
         var ui = new UiActions(navigate, submit, cancel, delete, shift, done);
+        // M21: the UI's actions conflict only among themselves when players rebind (unless the game grouped them itself).
+        foreach (var action in (ReadOnlySpan<InputAction>)[navigate, submit, cancel, delete, shift, done])
+            if (action.ConflictGroup.Length == 0) action.ConflictGroup = "ui";
 
         app.AddSystem(Phase.First, new UiPointerSystem(frame, focus, capture, devices, keyboard, ui, links), SystemOrder.Late); // after the backend's poll
         app.AddSystem(Phase.PreUpdate, new UiInteractionSystem(frame, focus, events, capture, devices, ui, keyboard, grids, links, tooltip, theme));

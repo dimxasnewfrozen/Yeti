@@ -67,6 +67,93 @@ public sealed class InputActions
     public bool TryGet(string name, [NotNullWhen(true)] out InputAction? action) =>
         _byName.TryGetValue(name, out action);
 
+    /// <summary>Every action, in the order defined. A live view.</summary>
+    public IReadOnlyList<InputAction> All => _all;
+
+    /// <summary>
+    /// Takes every action's current bindings as its defaults (<see cref="InputAction.DefaultBindings"/>), which
+    /// <see cref="InputAction.ResetBindings"/> returns to and saved overrides are compared with.
+    /// <see cref="InputBindingsPlugin"/> calls it once the app has started; a game that defines actions later calls it
+    /// again. Actions already captured are captured again, so call it before applying a player's changes.
+    /// </summary>
+    public void CaptureDefaults()
+    {
+        for (var i = 0; i < _all.Count; i++) _all[i].CaptureDefaults();
+    }
+
+    /// <summary>Captures the defaults of actions that don't have them yet (defined since the last capture).</summary>
+    internal void CaptureMissingDefaults()
+    {
+        for (var i = 0; i < _all.Count; i++)
+            if (!_all[i].HasDefaults) _all[i].CaptureDefaults();
+    }
+
+    /// <summary>Returns every action to its defaults.</summary>
+    public void ResetAll()
+    {
+        for (var i = 0; i < _all.Count; i++) _all[i].ResetBindings();
+    }
+
+    /// <summary>
+    /// Every place <paramref name="control"/> is bound among the actions whose <see cref="InputAction.ConflictGroup"/>
+    /// is <paramref name="group"/>, except <paramref name="except"/> (the place being rebound). Gamepad controls bound
+    /// to different specific pads (<paramref name="pad"/> and the binding's own) don't conflict. Allocates; for settings
+    /// screens, not per frame.
+    /// </summary>
+    public IReadOnlyList<InputConflict> FindConflicts(InputControl control, string group, InputConflict? except = null, int pad = -1)
+    {
+        List<InputConflict> found = [];
+        if (control.IsNone) return found;
+        group ??= "";
+        for (var a = 0; a < _all.Count; a++)
+        {
+            var action = _all[a];
+            if (action.ConflictGroup != group) continue;
+            var bindings = action.Bindings;
+            for (var i = 0; i < bindings.Count; i++)
+            {
+                var b = bindings[i];
+                if (control.IsGamepad && pad >= 0 && b.Pad >= 0 && pad != b.Pad) continue;
+                for (var part = 0; part < b.PartCount; part++)
+                {
+                    var at = new InputConflict(action, i, part);
+                    if (except is { } skip && skip == at) continue;
+                    if (b.PartOverlaps(part, control)) found.Add(at);
+                }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Swaps the controls at two places, for example a rebind's target and the place that conflicted with it. When a
+    /// control can't go in the other place (a key into a Stick), that place is cleared instead. Returns false when it had
+    /// to clear.
+    /// </summary>
+    public bool Swap(InputConflict a, InputConflict b)
+    {
+        var ca = a.Control;
+        var cb = b.Control;
+        var ok = true;
+        ok &= Place(a, cb);
+        ok &= Place(b, ca);
+        return ok;
+    }
+
+    /// <summary>Unbinds the control at <paramref name="at"/> (sets it to <see cref="InputControl.None"/>).</summary>
+    public void Clear(InputConflict at) => at.Action.SetControl(at.BindingIndex, at.Part, InputControl.None);
+
+    private static bool Place(InputConflict at, InputControl control)
+    {
+        if (at.Action.CanSetControl(at.BindingIndex, at.Part, control))
+        {
+            at.Action.SetControl(at.BindingIndex, at.Part, control);
+            return true;
+        }
+        at.Action.SetControl(at.BindingIndex, at.Part, InputControl.None);
+        return false;
+    }
+
     /// <summary>Evaluates every action from the devices. Run by InputPlugin in PreUpdate.</summary>
     internal void Evaluate(InputDevices devices)
     {

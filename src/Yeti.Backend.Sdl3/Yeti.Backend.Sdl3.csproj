@@ -4,7 +4,7 @@
        stay on raylib's CPU code, reached through Yeti.Backend.Raylib (only that project references Raylib-cs). -->
   <PropertyGroup>
     <PackageId>Yeti.Backend.Sdl3</PackageId>
-    <Description>Yeti's SDL3 client backend: SDL3 window and input, SDL_gpu on Vulkan (Windows, Linux). Opt in with WindowConfig.Backend = Sdl3Backend.Create().</Description>
+    <Description>Yeti's SDL3 client backend: SDL3 window and input, SDL_gpu on Vulkan (Windows, Linux) and Metal (macOS, experimental). Opt in with WindowConfig.Backend = Sdl3Backend.Create().</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
@@ -15,13 +15,15 @@
     <PackageReference Include="SDL3-CS" PrivateAssets="compile" />
     <PackageReference Include="SDL3-CS.Windows" PrivateAssets="compile" />
     <PackageReference Include="SDL3-CS.Linux" PrivateAssets="compile" />
+    <!-- macOS natives (M21 MO1, D-075 A6): libSDL3.dylib for osx-arm64 and osx-x64; SDL's Metal driver. -->
+    <PackageReference Include="SDL3-CS.MacOS" PrivateAssets="compile" />
     <PackageReference Include="Glslang.NET" PrivateAssets="compile" />
     <PackageReference Include="Vortice.SpirvCross" PrivateAssets="compile" />
     <PackageReference Include="Vortice.SPIRV" PrivateAssets="compile" />
     <PackageReference Include="SharpGLTF.Core" PrivateAssets="compile" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Keeps only the win-x64 and linux-x64 natives in RID-less bin/ folders (design 6.1, Q9): imported here and by
+    <!-- Keeps only the win-x64, linux-x64 and macOS natives in RID-less bin/ folders (design 6.1, Q9): imported here and by
          every project that references this package (buildTransitive). -->
     <None Include="buildTransitive/Yeti.Backend.Sdl3.targets" Pack="true" PackagePath="buildTransitive/Yeti.Backend.Sdl3.targets" />
   </ItemGroup>

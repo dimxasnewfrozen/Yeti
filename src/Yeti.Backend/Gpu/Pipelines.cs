@@ -419,6 +419,9 @@ internal sealed class PipelineCache<T>(Func<PipelineDesc, T> create, Action<T>? 
     /// <summary>Distinct pipelines created.</summary>
     public int Count => _byDesc.Count;
 
+    /// <summary>Pipelines removed (with their shader) but not yet freed by <see cref="Collect"/>.</summary>
+    public int PendingCount => _pool.PendingCount;
+
     /// <summary>The pipeline for <paramref name="desc"/>, created on first use.</summary>
     public GpuPipeline Get(in PipelineDesc desc)
     {

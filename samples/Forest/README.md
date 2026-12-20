@@ -39,9 +39,10 @@ The standard layout of a game made from a template (`yeti.project.json` opens it
 | F1, F2 | (Debug) stats overlay, editor |
 
 Flags: `--smoke N` (screenshot `forest-smoke.png` after N s and exit), `--smoke-flow`, `--view overview|forest`,
-`--bench` (with `--smoke N`: average frame time), `--top-down`, `--hour H`, `--locale de`, `--continue` (load the last
-save), `--prebaked-navmesh` (load `assets/forest.navmesh`, written by `Forest.Server --save-navmesh <file>`), `--window WxH`,
-`--build-world <dir>`, and in Debug `--editor`, `--dialogue-panel`, `--bt-panel`.
+`--bench` (with `--smoke N`: average frame time), `--top-down`, `--hour H`, `--locale de`, `--settings` (start on the
+pause menu's Settings screen), `--continue` (load the last save), `--prebaked-navmesh` (load `assets/forest.navmesh`,
+written by `Forest.Server --save-navmesh <file>`), `--window WxH`, `--build-world <dir>`, and in Debug `--editor`,
+`--dialogue-panel`, `--bt-panel`.
 
 ## The quest
 

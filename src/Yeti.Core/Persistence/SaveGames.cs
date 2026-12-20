@@ -67,7 +67,7 @@ public sealed class SaveGames
     }
 
     /// <summary>Creates the resource on any <see cref="ISaveStorage"/>. Games get it from <see cref="App.Resources"/> instead.</summary>
-    /// <param name="storage">Where saves (and settings added with <see cref="PersistenceAppExtensions.AddSettings{T}"/>) are kept.</param>
+    /// <param name="storage">Where saves (and settings added with <see cref="PersistenceAppExtensions.AddSettings{T}(App)"/>) are kept.</param>
     /// <param name="game">The game name written to each save (normally <see cref="AppConfig.Name"/>).</param>
     /// <param name="log">Where warnings go; <c>null</c> discards them.</param>
     public SaveGames(ISaveStorage storage, string game, ILogger? log = null)
@@ -113,12 +113,22 @@ public sealed class SaveGames
     /// <summary>The serializer options for save data and settings. Change them before the first save or load.</summary>
     public JsonSerializerOptions JsonOptions { get; }
 
-    /// <summary>The default data folder for an app name: <c>ApplicationData/&lt;sanitised name&gt;</c>.</summary>
-    public static string GetDefaultDataDirectory(string appName)
+    /// <summary>
+    /// The default data folder for an app name: <c>&lt;root&gt;/&lt;sanitised name&gt;</c>, where the root is
+    /// <c>%APPDATA%</c> on Windows, <c>~/Library/Application Support</c> on macOS (Apple's convention; .NET's
+    /// <c>ApplicationData</c> there is <c>~/.config</c>), and <c>$XDG_CONFIG_HOME</c> or <c>~/.config</c> on Linux.
+    /// </summary>
+    public static string GetDefaultDataDirectory(string appName) =>
+        Path.Combine(DataRoot(OperatingSystem.IsMacOS(),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify)),
+            SanitizeFolderName(appName));
+
+    /// <summary>The folder data folders go in, from the OS and its special folders (testable on any OS).</summary>
+    internal static string DataRoot(bool macOS, string? applicationData, string? home)
     {
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-        if (string.IsNullOrEmpty(root)) root = Path.Combine(AppContext.BaseDirectory, "data");
-        return Path.Combine(root, SanitizeFolderName(appName));
+        if (macOS && !string.IsNullOrEmpty(home)) return Path.Combine(home, "Library", "Application Support");
+        return string.IsNullOrEmpty(applicationData) ? Path.Combine(AppContext.BaseDirectory, "data") : applicationData;
     }
 
     /// <summary>
@@ -320,13 +330,19 @@ internal static class AtomicFile
 /// Adds the <see cref="SaveGames"/> resource on <see cref="AppConfig.SaveStorage"/>, or by default on files in
 /// <see cref="AppConfig.DataDirectory"/> (or the default per-user folder). <see cref="App"/> adds it automatically
 /// (<see cref="DefaultPlugins.Persistence"/>); it is headless and touches storage only when a game saves or loads.
+/// It also inserts the no-op platform services (<see cref="Platform.NoAchievements"/>, <see cref="Platform.NoRichPresence"/>)
+/// that a platform plugin such as <c>Yeti.Steam</c> replaces.
 /// </summary>
 public sealed class PersistencePlugin : IPlugin
 {
     /// <inheritdoc />
-    public void Build(App app) =>
+    public void Build(App app)
+    {
         app.Resources.GetOrInsert(() => new SaveGames(
             app.Config.SaveStorage ?? new FileSaveStorage(app.Config.DataDirectory ?? SaveGames.GetDefaultDataDirectory(app.Config.Name)),
             app.Config.Name,
             app.CreateLogger<SaveGames>()));
+        app.Resources.GetOrInsert<Platform.IAchievements>(() => new Platform.NoAchievements(app.CreateLogger<Platform.NoAchievements>()));
+        app.Resources.GetOrInsert<Platform.IRichPresence>(() => new Platform.NoRichPresence(app.CreateLogger<Platform.NoRichPresence>()));
+    }
 }

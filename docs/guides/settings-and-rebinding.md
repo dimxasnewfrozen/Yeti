@@ -1,0 +1,225 @@
+# Settings and rebinding
+
+Every released game needs a settings screen: resolution, fullscreen, quality, volumes and controls the player can change. Yeti gives you the pieces as opt-in plugins. The settings are plain classes saved through `ISaveStorage`, input bindings are plain values the player can rebind, and an optional binder wires a settings screen you lay out yourself. The engine provides the mechanism; the look, the wording and the quality presets stay yours.
+
+All of this is headless except the graphics settings and the menu, so a dedicated server can keep using the same input code.
+
+## Quick start
+
+Add the plugins you want. `GraphicsSettingsPlugin` goes **before** `ClientPlugin`, so the window opens with the saved size, mode, MSAA and backend:
+
+```csharp
+var app = new App(new AppConfig { Name = "My Game" });
+app.AddPlugin(new GraphicsSettingsPlugin())        // settings/graphics.json
+    .AddPlugin(new ClientPlugin(new WindowConfig { Width = 1280, Height = 720 }))
+    .AddPlugin(new AudioSettingsPlugin())           // settings/audio.json
+    .AddPlugin(new InputBindingsPlugin())           // settings/input/default.json
+    .AddPlugin(new SettingsMenuPlugin());           // binds settings screens
+```
+
+Each plugin adds a resource you can use without any menu:
+
+| Resource | What it holds |
+|---|---|
+| `Settings<GraphicsSettings>` | Size, display mode, monitor, vsync, frame cap, MSAA, quality tier, backend |
+| `Settings<AudioSettings>` | A volume and a mute per audio bus, by bus name |
+| `InputBindings` | The player's rebinds of the app's `InputActions` |
+| `GraphicsSettingsState` | What the app launched with, and what waits for a restart |
+| `QualityTiers`, `RenderQuality` | The quality tiers and the caps the renderers read |
+
+## Saving only what the player changed
+
+The settings files hold only the values the player changed. Every `GraphicsSettings` field is optional: `null` means "the game's default", taken from your `WindowConfig`. When you ship a new default, it reaches every player who never touched that value.
+
+This works for any settings class of your own too. Store it under its own key, so it never overwrites the game's `settings.json`:
+
+```csharp
+public sealed class GameplaySettings
+{
+    public float MouseSensitivity = 1;
+    public bool InvertY;
+}
+
+app.AddSettings<GameplaySettings>("settings/gameplay.json", changesOnly: true);
+var gameplay = app.Resources.Get<Settings<GameplaySettings>>();
+gameplay.Value.InvertY = true;
+gameplay.Save(); // writes { "InvertY": true }
+```
+
+With `changesOnly`, objects and dictionaries are compared member by member, and loading lays the file over a fresh default object.
+
+## Graphics settings
+
+Change `Value`, then call `Save()`, or `NotifyChanged()` to preview without saving. The plugin watches `Settings<T>.Version` and applies the change at the next frame:
+
+```csharp
+var graphics = app.Resources.Get<Settings<GraphicsSettings>>();
+graphics.Value.Mode = WindowDisplayMode.Borderless;
+graphics.Value.VSync = false;
+graphics.Value.Quality = "Medium";
+graphics.NotifyChanged();      // a preview: applied now, saved later
+```
+
+- **Applied live:** `Width`/`Height` (physical pixels), `Mode`, `Monitor`, `VSync`, `TargetFps` and `Quality`.
+- **Applied at the next launch:** `MsaaSamples` and `Backend`. `GraphicsSettingsState.PendingRestart()` lists those that differ from what the app launched with, so your menu can say "applies after restart".
+
+If you build your own `WindowConfig` from the settings without the plugin, use `config.With(settings)`.
+
+### Choosing the backend
+
+The game registers the backends it ships, by name. `"raylib"` is always there:
+
+```csharp
+app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Sdl3Backend.Create } });
+```
+
+A player who picks `"sdl3"` gets it at the next launch. **Crash-loop guard:** before opening a window on a backend the settings chose, the plugin stores a marker and removes it once the first frame is presented. If the marker is still there at the next launch, that backend never started (no Vulkan driver, say): the app starts on the game's default, clears the setting, logs a warning and reports the name in `GraphicsSettingsState.BackendFallback`. With crash reports on (the default), the guard asks them first: a launch that exited cleanly before presenting (say, a Steam restart) keeps the backend, while one that left a stale session marker (a native crash, a kill, a hang the player ended) or wrote a crash report falls back. An exception that ends the game loop keeps the marker, and that crash report names the backend being tried (`client.backendTrial`).
+
+### Quality tiers
+
+A tier is data you own. The defaults are `Low`, `Medium`, `High` (the default tier) and `Ultra`; replace or edit them:
+
+```csharp
+var tiers = new QualityTiers(
+[
+    new QualityTier("Potato") { ShadowResolution = 512, ShadowCascades = 1, Ssao = false, Bloom = false, ScatterDensity = 0.3f },
+    new QualityTier("Pretty") { Apply = a => a.Resources.Get<Lods>().ImpostorsEnabled = false },
+])
+{ DefaultTier = "Pretty" };
+app.AddPlugin(new GraphicsSettingsPlugin { Tiers = tiers });
+```
+
+The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` (256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra) is the budget [texture streaming](textures-and-import.md#streaming) follows unless the game sets `TextureStreaming.BudgetBytes`.
+
+## Audio settings
+
+`AudioSettings` maps bus names to volumes and mutes: `"Master"`, `"Music"`, `"Sfx"`, `"UI"` and any bus your game creates. They apply at the first frame (after your startup created its buses) and live whenever they change:
+
+```csharp
+var audio = app.Resources.Get<Settings<AudioSettings>>();
+audio.Value.Volume["Music"] = 0.4f;
+audio.Value.Muted["Sfx"] = true;
+audio.NotifyChanged();
+```
+
+## Input bindings as values
+
+`InputAction.Bindings` lists an action's bindings as `InputBinding` values. Each one is a shape (`Single`, `KeyAxis`, `KeyVector`, `Stick`, or a game `Source`) with up to four `InputControl` parts and a pad slot. A control is a key, a mouse button, a gamepad button, or a gamepad axis (whole, or one direction of it). The fluent `Bind(...)` calls build the same values:
+
+```csharp
+var actions = app.Resources.Get<InputActions>();
+var jump = actions.Button("jump").Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
+var move = actions.Vector2("move").BindKeys(Key.A, Key.D, Key.W, Key.S).BindStick(GamepadStick.Left);
+
+jump.SetControl(0, 0, InputControl.Of(Key.J));                           // Space becomes J
+move.SetControl(0, 2, InputControl.Of(Key.Up));                          // the "up" part of WASD
+jump.SetBinding(1, InputBinding.Single(InputControl.Of(GamepadAxis.RightTrigger)));
+jump.ResetBindings();                                                    // back to the game's defaults
+```
+
+The first edit captures the game's defaults (`DefaultBindings`). `InputBindingsPlugin` also captures them once the app has started, then loads the player's file. That file holds only the differences, with controls written as `Device:Name`, so new defaults you ship reach every action the player never touched:
+
+```json
+{ "version": 1, "actions": { "jump": [ { "index": 0, "controls": ["Keyboard:J"] } ] } }
+```
+
+Call `InputBindings.Save()` to write it.
+
+**Actions defined later.** Rebinds of an action the game hasn't defined yet, such as `level2.interact` before level 2 loads, are kept (`InputBindings.PendingActions`) and written back by every `Save`, so a player's change is never lost. `InputBindingsPlugin` applies them at the start of the frame after the action is defined, once its fluent `Bind` calls have set its defaults. To apply them at once, call `InputBindings.ApplyPending()` right after defining the action. `ResetAll` (the menu's Defaults) drops them too, once saved. For local multiplayer, keep one `InputActions` per player and create one `new InputBindings(actions, storage, "p2")` per profile.
+
+### Listening for a new control
+
+`InputRebinder` listens for the next **new** press: keys held when listening began don't count, and an axis must start at rest and pass `AxisThreshold` (0.6), with its direction. While it listens it captures every device, so neither gameplay nor the UI sees the press. Escape or Start cancels.
+
+```csharp
+var rebinder = app.Resources.Get<InputRebinder>();
+rebinder.Begin(jump, bindingIndex: 0, part: 0);
+
+// Later, in an Update system:
+if (rebinder.Result is { Cancelled: false } result)
+    rebinder.Apply(result, ConflictResolution.Swap); // or Clear, or Allow; or skip Apply to reject it
+```
+
+The rebinder never changes bindings on its own. `result.Conflicts` lists every other place that uses the control, but only among actions in the same `ConflictGroup`. The UI's `ui.*` actions are in `"ui"`, so binding Enter to "interact" doesn't conflict with `ui.submit`. `RebindOptions` limits devices, excludes controls and changes the cancel key.
+
+### Showing controls
+
+`InputNames` gives text and an icon key for any control or binding:
+
+```csharp
+var names = app.Resources.Get<InputNames>();
+var glyph = names.Get(InputControl.Of(GamepadButton.RightFaceDown)); // "A" / "pad.xbox.a" on an Xbox pad
+var text = names.GetText(move, 0);                                   // "W/A/S/D"
+```
+
+- **Gamepads:** labels follow the pad's layout (Xbox, PlayStation, Nintendo or generic). SDL3 reports it; on raylib it is guessed from the pad's name. Force one with `names.LayoutOverride`.
+- **Keyboards:** on SDL3, letters and punctuation follow the player's keyboard layout (the W key reads "Z" on AZERTY). raylib doesn't know the layout and uses Yeti's English names.
+- **Unambiguous names:** the D-pad reads "D-pad Left", a stick direction "Left Stick Left", and the arrow keys "Left Arrow", so a binding never just says "Left".
+- **Localization:** the text is looked up as `input.` plus the icon key (`input.key.space`, `input.pad.ps.cross`) in your string tables. For gamepads, a key without the layout (`input.pad.dpad.left`, `input.pad.ls.up`, `input.pad.ls`) covers every layout at once. The icon key is stable, so you can map it to your own sprites.
+
+An action's name comes from `names.ActionName(action)`: its `DisplayName` (looked up in the string tables when it is a key), or else the last segment of its `Name` made readable (`forest.fast-time` reads "Fast time"). Give your actions display names for real wording and translations:
+
+```csharp
+jump.DisplayName = "action.jump"; // "action": { "jump": "Jump" } in en.strings.json, "Springen" in de
+```
+
+## The settings menu
+
+`SettingsMenuBinder` wires a screen you lay out with Yeti's game UI. It finds elements by `Name` under a root and skips any that are missing, so the look is entirely yours:
+
+| Name | Element | What it does |
+|---|---|---|
+| `graphics.resolution`, `graphics.mode`, `graphics.msaa`, `graphics.quality`, `graphics.backend` | any, with `prev`/`next` buttons and a `value` text inside | Steps through the values; the backend shows its graphics API (`settings.backend.<id>`, else `SettingsMenuOptions.BackendName`: OpenGL for raylib, Vulkan or Metal for sdl3) |
+| `graphics.vsync`, `audio.<bus>.mute` | `UiToggle` | On or off |
+| `audio.<bus>` | `UiSlider` (0..1) | The bus volume |
+| `bindings.list` and `bindings.row` | a container and a hidden row template with `label`, `binding0`, `binding1` | One row per rebindable action (one per part for WASD-style bindings, where a stick shows its direction); click a binding to rebind it. An empty cell reads "Unbound" in a muted colour and is clickable too: it adds a binding |
+| `apply`, `revert`, `defaults` | buttons | Save; go back to what was saved; go back to the game's defaults (saved on Apply) |
+| `status` | `UiText` | What waits for a restart, or a backend fallback |
+
+Changes preview live and are saved only by Apply. `SettingsMenuLayout.Create` builds a plain layout with these names, which you can restyle or replace: a "Settings" heading over two columns, with a Graphics API choice when the game registered more than one backend. Pass the app so it can see the backends and the `Localizer` (or use `Create(world, buses, localizer, backendChoice)`):
+
+```csharp
+app.OnStartup(a =>
+{
+    var canvas = a.World.CreateEntity(new UiCanvas { SortOrder = 50 });
+    var screen = SettingsMenuLayout.Create(a, ["Master", "Music", "Sfx"]);
+    screen.Get<UiPanel>().Color = new Color(30, 20, 40, 240); // your colours
+    canvas.AddChild(screen);
+    a.Resources.Get<SettingsMenus>().Bind(screen, new SettingsMenuOptions
+    {
+        ResolveConflict = _ => ConflictResolution.Clear, // instead of swapping
+    });
+});
+```
+
+Its texts are localization keys with English fallbacks: `settings.title`, `settings.label.*` (`settings.label.backend` is "Graphics API"), `settings.backend.<id>`, `settings.mode.*`, `settings.quality.<tier>`, `settings.msaa.off`, `settings.part.*`, `settings.listening`, `settings.unbound` ("Unbound"), `settings.restart`, `settings.fallback`, `settings.apply`, `settings.revert` and `settings.defaults`. The Forest sample's pause menu has a Settings button that opens this layout restyled, with a Back button of its own, display names for its actions, and the HUD hidden while the menu is open (`samples/Forest/Forest.Client/SettingsScreen.cs`).
+
+## Defaults and how to change them
+
+| Default | Change it with |
+|---|---|
+| Storage keys `settings/graphics.json`, `settings/audio.json`, `settings/input/<profile>.json` | `GraphicsSettingsPlugin.Key`, `AudioSettingsPlugin.Key`, the profile name |
+| Profile `"default"` | `new InputBindingsPlugin("p1")` |
+| Tiers Low/Medium/High/Ultra, default High | `GraphicsSettingsPlugin.Tiers`, `QualityTiers.DefaultTier` |
+| Backends: `"raylib"` | `GraphicsSettingsPlugin.Backends` |
+| Rebinding: all devices, Escape/Start cancel, axis threshold 0.6 | `RebindOptions` |
+| Conflicts: within a `ConflictGroup` (`""`; the UI's `"ui"`), the menu swaps | `InputAction.ConflictGroup`, `SettingsMenuOptions.ResolveConflict` |
+| Menu rows: rebindable actions outside `"ui"` | `InputAction.Rebindable`, `SettingsMenuOptions.ShowAction` |
+| MSAA choices 0/2/4/8; resolutions that fit the monitor | `SettingsMenuOptions.MsaaChoices`, `SettingsMenuOptions.Resolutions` |
+| Backend names: OpenGL (raylib), Vulkan or Metal (sdl3), else the id | `settings.backend.<id>` strings, `SettingsMenuOptions.BackendName` |
+| Action names: the last segment of `Name`, readable | `InputAction.DisplayName` |
+| The default layout's Graphics API row: only with two or more backends | `SettingsMenuLayout.Create(world, ..., backendChoice)` |
+
+## Limits
+
+- MSAA and the backend apply at the next launch on both backends.
+- The resolution list is common 16:9 and 16:10 sizes that fit the current monitor; neither backend lists display modes yet.
+- Yeti's UI has no scrolling, so a binding list longer than its container is clipped. Lay it out with room for your actions, or filter them with `ShowAction`.
+- The default layout's choices are buttons, not a dedicated choice widget.
+
+## See also
+
+- [Game UI](ui.md) for the widgets the menu is made of.
+- [Localization](localization.md) for the string tables.
+- [Choosing a backend](backends.md) for raylib and SDL3.
+- API: [InputAction](xref:Yeti.Input.InputAction), [InputRebinder](xref:Yeti.Input.InputRebinder), [InputNames](xref:Yeti.Input.InputNames), [GraphicsSettings](xref:Yeti.Graphics.GraphicsSettings), [SettingsMenuBinder](xref:Yeti.UI.Settings.SettingsMenuBinder).

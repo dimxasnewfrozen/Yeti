@@ -186,6 +186,12 @@ internal abstract class RenderableKind3D
 
     /// <summary>Draws a run of shadow casters into the shadow atlas pass on the device (depth programs, geometry only).</summary>
     public abstract void DrawDepth(ReadOnlySpan<RenderItem3D> run);
+
+    /// <summary>
+    /// The texture asset id a payload draws with, reported to <see cref="TextureStreaming"/> with its projected size when
+    /// it is visible (M21 CT4); 0 for none. The default reports nothing.
+    /// </summary>
+    public virtual int StreamedTexture(int payload) => 0;
 }
 
 /// <inheritdoc cref="RenderableKind3D"/>
@@ -221,6 +227,12 @@ internal abstract class RenderableKind3D<TPayload> : RenderableKind3D
 internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipeline pipeline, IReadOnlyList<RenderableKind3D> kinds)
 {
     private readonly RenderQueue3D _queue = new();
+
+    /// <summary>The quality caps (M21): shadow resolution, cascades and distance, and the cull distance scale.</summary>
+    public RenderQuality? Quality { get; init; }
+
+    private float CullScale => Quality?.CullScale ?? 1f;
+
     private readonly ShadowMap _shadows = new();
     private readonly LocalShadows _local = new();
     private RenderableKind3D[] _kinds = [];
@@ -439,7 +451,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _local.SpotCount = _local.PointCount = 0;
         _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
         foreach (var kind in _kinds) kind.BeginView(view);
-        var settings = lighting.Shadows;
+        var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // M21: the quality tier's caps
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
         // Every caster the camera's layers include, in batch order; each tile then keeps those in its frustum.
@@ -448,7 +460,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _casterCount = 0;
         foreach (ref readonly var item in items)
             if (item.CastShadows && (item.LayerBit & view.LayerMask) != 0
-                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius)) // M18
+                && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, CullScale)) // M18
                 _casters[_casterCount++] = item;
         _casters.AsSpan(0, _casterCount).Sort(new OpaqueComparer());
 
@@ -692,9 +704,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var items = _queue.Items;
         if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
         int opaque = 0, transparent = 0;
+        var streaming = Streaming is { StreamedCount: > 0 } s ? s : null;
         foreach (ref readonly var item in items)
         {
-            if (!Visible(item, view, frustum)) continue;
+            if (!Visible(item, view, frustum, CullScale)) continue;
+            if (streaming != null && _kinds[item.Kind].StreamedTexture(item.Payload) is > 0 and var texture)
+                streaming.ReportId(texture, ProjectedDiameter(view, item.Center, item.Radius));
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;
@@ -726,13 +741,28 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         DrawRuns(transparentSpan);
     }
 
+    /// <summary>Texture streaming, told which textures visible items draw with (null: none).</summary>
+    public TextureStreaming? Streaming { get; init; }
+
+    /// <summary>
+    /// The diameter in pixels a bounding sphere covers on the camera's viewport: perspective by its distance (never
+    /// closer than the near plane), orthographic by the projection's scale.
+    /// </summary>
+    internal static float ProjectedDiameter(in CameraView view, Vector3 center, float radius)
+    {
+        var scale = view.Projection.M22 * view.ViewportHeight * 0.5f; // pixels per unit at distance 1 (perspective) or per unit (ortho)
+        if (view.Projection.M44 == 1f) return 2f * radius * scale; // orthographic
+        var distance = Math.Max(Vector3.Distance(center, view.Position) - radius, Math.Max(view.Near, 1e-3f));
+        return 2f * radius * scale / distance;
+    }
+
     /// <summary>
     /// Whether a queued item draws for a camera: on one of its layers, in its frustum, and within its layer's
     /// <see cref="Camera3D.LayerCullDistances"/> (M18). The same test for every kind: meshes, terrain chunks, scatter chunks.
     /// </summary>
-    internal static bool Visible(in RenderItem3D item, in CameraView view, in Frustum frustum) =>
+    internal static bool Visible(in RenderItem3D item, in CameraView view, in Frustum frustum, float cullScale = 1f) =>
         (item.LayerBit & view.LayerMask) != 0 && frustum.Intersects(item.Center, item.Radius)
-        && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius);
+        && DistanceCulling.Visible(view.LayerCullDistances, item.LayerBit, view.Position, item.Center, item.Radius, cullScale);
 
     /// <summary>Moves the items on <paramref name="layers"/> to the front; returns how many there are. Order isn't kept (sort after).</summary>
     internal static int PartitionByLayer(Span<RenderItem3D> items, uint layers)

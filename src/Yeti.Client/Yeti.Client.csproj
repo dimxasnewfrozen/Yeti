@@ -16,6 +16,8 @@
   <ItemGroup>
     <!-- Built-in shaders, loaded with GetManifestResourceStream("Yeti.Graphics.Shaders.<file>"). -->
     <EmbeddedResource Include="Graphics/Shaders/*.vert;Graphics/Shaders/*.frag;Graphics/Shaders/*.glsl" LogicalName="Yeti.Graphics.Shaders.%(Filename)%(Extension)" />
+    <!-- M21 (D-075 A2): the C# port of bcdec (MIT or Unlicense) ships its licence. -->
+    <None Include="Graphics/Compression/LICENSE-bcdec.txt" Pack="true" PackagePath="licenses/LICENSE-bcdec.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />

@@ -12,7 +12,7 @@
 //     if (!result.Ok) return new ShaderResult(default, null, result.Log);
 //     var p = result.Program!;
 //     // per stage (p.Vertex, p.Fragment): SDL_CreateGPUShader with
-//     //     code = stage.Spirv, format SPIRV, entrypoint "main",
+//     //     code = stage.Code, format SPIRV or MSL (p.Target), entrypoint stage.EntryPoint ("main" / "main0"),
 //     //     num_samplers = stage.NumSamplers, num_uniform_buffers = stage.NumUniformBuffers (others 0)
 //     // keep p.Reflection (CreateShader's ShaderResult.Reflection, Reflect(shader)), and per stage
 //     //     stage.SamplerUnits   slot -> logical unit: at draw, bind units[SamplerUnits[i]] at slot i
@@ -36,10 +36,15 @@
 //   6. SPIR-V patched in place to SDL's layout: vertex samplers set 0, block set 1; fragment samplers set 2,
 //      block set 3; bindings = slots, block binding 0.
 //
-// Caching (Sdl3ShaderCache): key = SHA-256 of (the two sources, which carry the defines; the compiler options; the
-// Glslang.NET and Vortice.SpirvCross versions; ShaderAbi). Lookups go to the embedded seed of the engine's default
-// programs (Sdl3ShaderSeed, built by tools/sdl3-shader-seed), then to the per-user directory. Any read error is a miss.
-// Bump ShaderAbi whenever these rules or the rewrites change, then re-run the seed tool.
+// Targets (M21 MO1): the compiler makes SPIR-V for SDL's Vulkan driver, or, with Sdl3ShaderTarget.Msl, translates that
+// SPIR-V to MSL for SDL's Metal driver (Sdl3MslTranslator: same slots, SDL's Metal argument indices, entry main0).
+//
+// Caching (Sdl3ShaderCache): key = SHA-256 of (the target language and its options; the two sources, which carry the
+// defines; the compiler options; the Glslang.NET and Vortice.SpirvCross versions; ShaderAbi). Lookups go to the
+// embedded seed of the engine's default programs (Sdl3ShaderSeed, built by tools/sdl3-shader-seed; SPIR-V only), then
+// to the per-user directory. For MSL, a miss translates the seed's SPIR-V when it has the program (else compiles it)
+// and stores the MSL under the MSL key. Any read error is a miss. Bump ShaderAbi whenever these rules or the rewrites
+// change, then re-run the seed tool.
 // =====================================================================================================================
 
 using System.Runtime.InteropServices;
@@ -75,16 +80,16 @@ internal readonly record struct Sdl3ShaderResult(Sdl3CompiledProgram? Program, s
 }
 
 /// <summary>
-/// Compiles a preprocessed GLSL 330 program into SPIR-V for SDL_gpu (see the README at the top of this file). One
-/// instance per device; not thread-safe (call it where the device creates shaders).
+/// Compiles a preprocessed GLSL 330 program into SPIR-V for SDL_gpu, or into MSL through SPIR-V (see the README at the
+/// top of this file). One instance per device; not thread-safe (call it where the device creates shaders).
 /// </summary>
-internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
+internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv)
 {
     /// <summary>
     /// The version of the toolchain's own rules (rewrites, options, patching, the value format). Part of every cache
     /// key: bump it whenever compiled output would change, then re-run <c>tools/sdl3-shader-seed</c>.
     /// </summary>
-    public const int ShaderAbi = 2;
+    public const int ShaderAbi = 3; // 3: the value format carries the target and entry points (M21 MO1)
 
     /// <summary>
     /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend
@@ -113,18 +118,32 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
     /// <summary>The cache in use, if any.</summary>
     public Sdl3ShaderCache? Cache { get; } = cache;
 
+    /// <summary>The language this compiler produces: what the device's SDL driver takes.</summary>
+    public Sdl3ShaderTarget Target { get; } = target;
+
     /// <summary>
     /// Compiles <paramref name="desc"/>: from the seed or the disk cache when they have it, else with glslang (and the
-    /// result goes to the disk cache).
+    /// result goes to the disk cache). For MSL, a seeded program is translated from the seed's SPIR-V.
     /// </summary>
     public Sdl3ShaderResult Compile(in ShaderDesc desc)
     {
-        if (Cache == null) return CompileUncached(desc);
-        var key = Sdl3ShaderCache.Key(desc);
-        if (Cache.TryGet(key, out var cached, out var origin)) return new Sdl3ShaderResult(cached, "", origin);
-        var result = CompileUncached(desc);
+        if (Cache == null) return CompileUncached(desc, Target);
+        var key = Sdl3ShaderCache.Key(desc, Target);
+        if (Cache.TryGet(key, out var cached, out var origin) && cached.Target == Target) return new Sdl3ShaderResult(cached, "", origin);
+        var result = Target == Sdl3ShaderTarget.Spirv ? CompileUncached(desc) : FromSpirv(desc);
         if (result.Program != null) Cache.Put(key, result.Program);
         return result;
+    }
+
+    /// <summary>MSL for <paramref name="desc"/>: the seed's SPIR-V translated when it has the program, else compiled and translated.</summary>
+    private Sdl3ShaderResult FromSpirv(in ShaderDesc desc)
+    {
+        if (Cache?.Seed != null && Cache.Seed.TryGet(Sdl3ShaderCache.Key(desc, Sdl3ShaderTarget.Spirv), out var seeded))
+        {
+            var translated = ToMsl(desc.Name ?? "shader", seeded);
+            return translated.Ok ? translated with { Origin = Sdl3ShaderOrigin.Seed } : translated;
+        }
+        return CompileUncached(desc, Sdl3ShaderTarget.Msl);
     }
 
     /// <summary>
@@ -133,15 +152,35 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
     /// </summary>
     public Sdl3ShaderResult Recompile(in ShaderDesc desc)
     {
-        if (Cache == null) return CompileUncached(desc);
-        var key = Sdl3ShaderCache.Key(desc);
+        if (Cache == null) return CompileUncached(desc, Target);
+        var key = Sdl3ShaderCache.Key(desc, Target);
         Cache.Remove(key);
-        var result = CompileUncached(desc);
+        var result = CompileUncached(desc, Target);
         if (result.Program != null) Cache.Put(key, result.Program);
         return result;
     }
 
-    /// <summary>Compiles <paramref name="desc"/> with glslang, without any cache.</summary>
+    /// <summary>Compiles <paramref name="desc"/> with glslang for <paramref name="target"/>, without any cache.</summary>
+    public static Sdl3ShaderResult CompileUncached(in ShaderDesc desc, Sdl3ShaderTarget target)
+    {
+        var result = CompileUncached(desc);
+        return target == Sdl3ShaderTarget.Spirv || !result.Ok ? result : ToMsl(desc.Name ?? "shader", result.Program!);
+    }
+
+    /// <summary>Translates a compiled SPIR-V program to MSL (<see cref="Sdl3MslTranslator"/>), keeping its origin.</summary>
+    private static Sdl3ShaderResult ToMsl(string name, Sdl3CompiledProgram spirv)
+    {
+        try
+        {
+            return new Sdl3ShaderResult(Sdl3MslTranslator.Translate(spirv), "", Sdl3ShaderOrigin.Compiled);
+        }
+        catch (InvalidDataException e)
+        {
+            return Fail($"{name}: MSL: {e.Message}");
+        }
+    }
+
+    /// <summary>Compiles <paramref name="desc"/> with glslang to SPIR-V, without any cache.</summary>
     public static Sdl3ShaderResult CompileUncached(in ShaderDesc desc)
     {
         var name = desc.Name ?? "shader";
@@ -385,7 +424,17 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null)
 
     private static Sdl3ShaderResult Fail(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
 
-    /// <summary>The program's text as SHA-256 input (also what the cache key hashes).</summary>
-    internal static byte[] KeyBytes(in ShaderDesc desc) =>
-        Encoding.UTF8.GetBytes("yeti-sdl3-shader\n" + CompilerVersion + "\n" + Options + "\n" + desc.VertexSource + "\0" + desc.FragmentSource);
+    /// <summary>
+    /// The program's text as SHA-256 input (what the cache key hashes): the target language and its options first, so
+    /// a program's SPIR-V and MSL never share a key.
+    /// </summary>
+    internal static byte[] KeyBytes(in ShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv) =>
+        Encoding.UTF8.GetBytes("yeti-sdl3-shader\n" + TargetKey(target) + "\n" + CompilerVersion + "\n" + Options + "\n" + desc.VertexSource + "\0" + desc.FragmentSource);
+
+    /// <summary>The target's part of the cache key.</summary>
+    internal static string TargetKey(Sdl3ShaderTarget target) => target switch
+    {
+        Sdl3ShaderTarget.Msl => "target=msl;" + Sdl3MslTranslator.Options,
+        _ => "target=spirv",
+    };
 }

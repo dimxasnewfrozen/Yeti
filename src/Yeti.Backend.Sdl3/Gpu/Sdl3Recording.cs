@@ -89,6 +89,9 @@ internal struct Sdl3Command
 
     /// <summary>An upload replaces the whole resource, so SDL may cycle it (no wait on frames in flight).</summary>
     public bool Cycle;
+
+    /// <summary>A texture upload of 4×4 blocks: rows in the staging data are whole blocks, so its pitch rounds up to 4 texels.</summary>
+    public bool Blocks;
 }
 
 /// <summary>A recorded render pass: SDL's target infos, ready for <c>SDL_BeginGPURenderPass</c> (load ops may be patched by a folded clear).</summary>
@@ -111,6 +114,12 @@ internal sealed class Sdl3PassRecord
 
     /// <summary>A debug label, or null.</summary>
     public string? Name;
+
+    /// <summary>Whether it draws to the window's back buffer (<see cref="RenderPassDesc.IsSwapchain"/>).</summary>
+    public bool Window;
+
+    /// <summary>Not replayed: an empty window pass whose load ops were folded into the next window pass.</summary>
+    public bool Skip;
 }
 
 /// <summary>A recorded readback.</summary>
@@ -210,6 +219,8 @@ internal sealed class Sdl3Recording
             pass.HasDepth = false;
             pass.ColorCount = 0;
             pass.Name = null;
+            pass.Window = false;
+            pass.Skip = false;
         }
         else pass = new Sdl3PassRecord();
         Passes.Add(pass);

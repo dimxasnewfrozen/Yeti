@@ -32,11 +32,11 @@ public struct ReverbSettings
 }
 
 /// <summary>
-/// A space with its own reverb (a cave, a hall, a tunnel): while the listener is inside, the mix gets
-/// <see cref="Settings"/>; over <see cref="BlendDistance"/> meters outside it fades out, and overlapping zones blend by
-/// weight (<see cref="AudioZoneMath.Blend"/>). On an entity with a transform, like <see cref="AmbienceZone"/>.
+/// A space with its own reverb (a cave, a hall, a tunnel): sounds inside it get <see cref="Settings"/>; over
+/// <see cref="BlendDistance"/> meters outside it fades out, and overlapping zones blend by weight
+/// (<see cref="AudioZoneMath.Blend"/>). On an entity with a transform, like <see cref="AmbienceZone"/>.
 /// </summary>
-/// <remarks>See <see cref="AudioReverb"/> for what the reverb applies to and its limits.</remarks>
+/// <remarks>See <see cref="AudioReverb"/> for which sounds the reverb applies to.</remarks>
 public struct ReverbZone : IComponent
 {
     /// <summary>Box (default) or sphere.</summary>
@@ -66,16 +66,25 @@ public struct ReverbZone : IComponent
 
 /// <summary>
 /// The reverb that <see cref="ReverbZone"/>s drive: a small Schroeder/Freeverb-style reverb (eight comb and four allpass
-/// filters per channel) run by Yeti on the audio thread. A resource added with audio (<see cref="Client.ClientFeatures.Audio"/>).
+/// filters per channel) run by Yeti on the audio thread, on a send bus that only the sounds in reverb zones feed. A
+/// resource added with audio (<see cref="Client.ClientFeatures.Audio"/>).
 /// </summary>
 /// <remarks>
-/// <para><b>Why Yeti's own.</b> raylib's audio layer (miniaudio underneath) offers no reverb, so Yeti processes the mix
-/// itself through the audio backend's mix hook (raylib's mixed-audio processor).</para>
-/// <para><b>Limitation: it reverbs the whole mix.</b> raylib's processor hooks either see the final mix or one stream
-/// before its volume and pan, with no way to tell which stream called, so there is no per-bus send: music and UI sounds
-/// in a reverb zone are reverberated too. Keep zone <see cref="ReverbSettings.Wet"/> levels modest, or lower
-/// <see cref="MaxWet"/> while menus are up. The processor is attached only while some zone is heard (or
-/// <see cref="Override"/> is set) and costs nothing otherwise.</para>
+/// <para><b>What is reverberated (M21).</b> Each voice sends to the reverb by where it is: an <see cref="AudioSource"/>
+/// with <see cref="AudioSource.Spatial"/> by its own position, any other voice (<see cref="AudioPlayer.Play"/>, ambience)
+/// by the listener's, since it is heard where the listener is. Its send level is the blended
+/// <see cref="ReverbSettings.Wet"/> of the zones at that position (0 outside every zone), times its bus's reverb send
+/// (<see cref="AudioPlayer.SetBusReverbSend"/>: 1 by default, 0 on <see cref="AudioBus.Music"/> and
+/// <see cref="AudioBus.UI"/>, so music and menus stay dry), capped by <see cref="MaxWet"/>. A sound in a cave is
+/// reverberated even when the listener stands outside; a sound outside isn't, even when the listener stands inside.</para>
+/// <para><b>One reverb.</b> All sends share one reverb, whose character (<see cref="ReverbSettings.RoomSize"/>,
+/// <see cref="ReverbSettings.Damping"/>, <see cref="ReverbSettings.Width"/>) is the blend of the zones around the
+/// listener, or, while the listener is in none, of the zones that are sending, weighted by how much they send. It glides
+/// over <see cref="GlideTime"/>.</para>
+/// <para><b>Why Yeti's own.</b> raylib's audio layer (miniaudio underneath) offers no reverb, so the audio backend gives
+/// Yeti a send bus (on raylib, per-voice taps into a sub-mix that is processed and added to the final mix) and Yeti runs
+/// the reverb on it. A backend may cap how many voices send at once (raylib: 64); beyond that, voices stay dry. The
+/// processor is attached only while some voice sends (or its tail still rings) and costs nothing otherwise.</para>
 /// <para><b>Several Apps in one process</b> (tests, an editor beside a game) share the audio device, so they share this
 /// reverb: the hook stays attached while any App needs it, and the settings applied last win.</para>
 /// </remarks>
@@ -84,36 +93,95 @@ public sealed class AudioReverb
     private readonly IAudioBackend _backend;
     private bool _attached;
 
+    // The zones, refreshed by ReverbSystem each frame and read when the player applies its voices' sends.
+    private Zone[] _zones = new Zone[8];
+    private int _zoneCount;
+    private bool _sending;
+
     internal AudioReverb(IAudioBackend backend) => _backend = backend;
 
     /// <summary>Whether reverb zones apply. Default true.</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>A cap on the wet level from zones, 0..1 (e.g. lower it in menus). Default 1.</summary>
+    /// <summary>A cap on each sound's send (its wet level) from zones, 0..1 (e.g. lower it in menus). Default 1.</summary>
     public float MaxWet { get; set; } = 1f;
 
-    /// <summary>Seconds the reverb takes to glide to new settings as the listener moves. Default 0.5.</summary>
+    /// <summary>Seconds the reverb's character takes to glide to new settings as the listener moves. Default 0.5.</summary>
     public float GlideTime { get; set; } = 0.5f;
 
-    /// <summary>Settings to use instead of the zones' (a flashback, an underwater effect); null (the default) uses the zones.</summary>
+    /// <summary>
+    /// Settings to use instead of the zones' (a flashback, an underwater effect): every voice whose bus sends
+    /// (<see cref="AudioPlayer.SetBusReverbSend"/>) gets its <see cref="ReverbSettings.Wet"/>, wherever it is. Null (the
+    /// default) uses the zones.
+    /// </summary>
     public ReverbSettings? Override { get; set; }
 
-    /// <summary>The settings the mix gets now (after blending and gliding).</summary>
+    /// <summary>
+    /// The reverb's character now (after blending and gliding). Its <see cref="ReverbSettings.Wet"/> is the send of a
+    /// sound at the listener (a non-positional sound on a bus with send 1).
+    /// </summary>
     public ReverbSettings Current { get; internal set; } = new() { Wet = 0f };
 
     /// <summary>Whether the processor is attached to the audio device now.</summary>
     public bool Active => _attached;
 
-    internal void Apply(in ReverbSettings settings)
+    /// <summary>
+    /// The send level of a sound at <paramref name="position"/> on a bus whose effective reverb send is 1: the blended
+    /// wet level of the zones there (or the <see cref="Override"/>'s), capped by <see cref="MaxWet"/>; 0 while disabled.
+    /// </summary>
+    public float SendAt(Vector3 position)
+    {
+        if (!Enabled) return 0f;
+        var cap = Math.Clamp(MaxWet, 0f, 1f);
+        if (Override is { } o) return Math.Clamp(o.Wet, 0f, cap);
+        float total = 0f, wet = 0f;
+        for (var i = 0; i < _zoneCount; i++)
+        {
+            ref readonly var z = ref _zones[i];
+            var w = AudioZoneMath.Weight(AudioZoneMath.Distance(z.Shape, z.Size, z.Radius, z.World, position), z.BlendDistance);
+            if (!(w > 0f)) continue;
+            total += w;
+            wet += w * z.Settings.Wet;
+        }
+        return total > 0f ? Math.Clamp(wet / Math.Max(1f, total), 0f, cap) : 0f;
+    }
+
+    /// <summary>A voice sends <paramref name="level"/> from <paramref name="position"/>: counted for the character while the listener is in no zone.</summary>
+    internal void Heard(Vector3 position, float level)
+    {
+        if (!(level > 0f)) return;
+        _sending = true;
+        for (var i = 0; i < _zoneCount; i++)
+        {
+            ref var z = ref _zones[i];
+            z.Heard += level * AudioZoneMath.Weight(AudioZoneMath.Distance(z.Shape, z.Size, z.Radius, z.World, position), z.BlendDistance);
+        }
+    }
+
+    /// <summary>The zones from this frame on (ReverbSystem); returns whether any voice sent since the last call, and the heard weights.</summary>
+    internal bool TakeZones(ReadOnlySpan<Zone> zones, Span<float> heard)
+    {
+        for (var i = 0; i < _zoneCount && i < heard.Length; i++) heard[i] = _zones[i].Heard;
+        if (_zones.Length < zones.Length) _zones = new Zone[Math.Max(zones.Length, _zones.Length * 2)];
+        zones.CopyTo(_zones);
+        for (var i = 0; i < zones.Length; i++) _zones[i].Heard = 0f;
+        _zoneCount = zones.Length;
+        var sending = _sending;
+        _sending = false;
+        return sending;
+    }
+
+    internal void Apply(in ReverbSettings settings, bool sending)
     {
         Current = settings;
-        var wanted = settings.Wet > 1e-4f && _backend.Ready;
+        var wanted = sending && _backend.Ready;
         if (wanted && !_attached)
         {
             ReverbProcessor.Attach(_backend);
             _attached = true;
         }
-        ReverbProcessor.Set(settings);
+        // The sends carry each sound's wet level; the reverb itself runs at full level while enabled.
+        ReverbProcessor.Set(settings with { Wet = Enabled ? 1f : 0f });
         if (!wanted && _attached && ReverbProcessor.Silent)
         {
             ReverbProcessor.Detach();
@@ -127,56 +195,104 @@ public sealed class AudioReverb
         ReverbProcessor.Detach();
         _attached = false;
     }
+
+    /// <summary>One reverb zone this frame, in world space.</summary>
+    internal struct Zone
+    {
+        public AudioZoneShape Shape;
+        public Vector3 Size;
+        public float Radius;
+        public float BlendDistance;
+        public Matrix4x4 World;
+        public ReverbSettings Settings;
+        public float Heard;
+    }
 }
 
-/// <summary>Blends the <see cref="ReverbZone"/>s around the listener into <see cref="AudioReverb"/> each frame.</summary>
+/// <summary>
+/// Gathers the <see cref="ReverbZone"/>s into <see cref="AudioReverb"/> each frame (for the voices' sends) and blends the
+/// reverb's character from the zones around the listener, or the zones that sent while the listener is in none.
+/// </summary>
 internal sealed class ReverbSystem(AudioPlayer audio, AudioReverb reverb) : QuerySystem<ReverbZone, RenderMatrix>
 {
     private float[] _weights = new float[8];
+    private float[] _heard = new float[8];
     private ReverbSettings[] _settings = new ReverbSettings[8];
+    private AudioReverb.Zone[] _zones = new AudioReverb.Zone[8];
     private ReverbSettings _current = new() { Wet = 0f };
 
     protected override void OnUpdate()
     {
         var count = Query.Count;
-        if (count == 0 && reverb.Override == null && !reverb.Active) return;
         if (_weights.Length < count)
         {
-            _weights = new float[Math.Max(count, _weights.Length * 2)];
-            _settings = new ReverbSettings[_weights.Length];
+            var size = Math.Max(count, _weights.Length * 2);
+            _weights = new float[size];
+            _heard = new float[size];
+            _settings = new ReverbSettings[size];
+            _zones = new AudioReverb.Zone[size];
         }
         var n = 0;
-        if (reverb.Enabled && audio.TryGetListener(out var listener, out _))
-            foreach (var chunk in Query.Chunks)
+        var hasListener = audio.TryGetListener(out var listener, out _);
+        foreach (var chunk in Query.Chunks)
+        {
+            var zones = chunk.Span1;
+            var matrices = chunk.Span2;
+            for (var i = 0; i < chunk.Length; i++)
             {
-                var zones = chunk.Span1;
-                var matrices = chunk.Span2;
-                for (var i = 0; i < chunk.Length; i++)
+                ref readonly var z = ref zones[i];
+                _zones[n] = new AudioReverb.Zone
                 {
-                    ref readonly var z = ref zones[i];
-                    _weights[n] = AudioZoneMath.Weight(AudioZoneMath.Distance(z.Shape, z.Size, z.Radius, matrices[i].Value, listener), z.BlendDistance);
-                    _settings[n] = z.Settings;
-                    n++;
-                }
+                    Shape = z.Shape, Size = z.Size, Radius = z.Radius, BlendDistance = z.BlendDistance, World = matrices[i].Value, Settings = z.Settings,
+                };
+                _weights[n] = hasListener ? AudioZoneMath.Weight(AudioZoneMath.Distance(z.Shape, z.Size, z.Radius, matrices[i].Value, listener), z.BlendDistance) : 0f;
+                _settings[n] = z.Settings;
+                n++;
             }
-        var target = reverb.Override ?? AudioZoneMath.Blend(_weights.AsSpan(0, n), _settings.AsSpan(0, n));
-        target.Wet = Math.Clamp(target.Wet, 0f, Math.Clamp(reverb.MaxWet, 0f, 1f));
-        if (!reverb.Enabled) target.Wet = 0f;
+        }
+        Array.Clear(_heard);
+        var sending = reverb.TakeZones(_zones.AsSpan(0, n), _heard); // what the voices sent from the zones last frame
+        if (count == 0 && reverb.Override == null && !reverb.Active) return;
+
+        ReverbSettings target;
+        if (reverb.Override is { } o) target = o;
+        else
+        {
+            var atListener = AudioZoneMath.Blend(_weights.AsSpan(0, n), _settings.AsSpan(0, n));
+            target = atListener;
+            if (!(atListener.Wet > 0f) && sending)
+            {
+                // The listener is in no zone, but sounds in zones send: the character of the zones they are in.
+                var heard = AudioZoneMath.Blend(Normalized(_heard.AsSpan(0, n)), _settings.AsSpan(0, n));
+                target = heard with { Wet = 0f };
+            }
+        }
+        target.Wet = reverb.Enabled ? Math.Clamp(target.Wet, 0f, Math.Clamp(reverb.MaxWet, 0f, 1f)) : 0f;
         var dt = (float)App.Time.RealDelta;
         var k = reverb.GlideTime > 0f ? Math.Clamp(dt / reverb.GlideTime, 0f, 1f) : 1f;
         _current.RoomSize += (target.RoomSize - _current.RoomSize) * k;
         _current.Damping += (target.Damping - _current.Damping) * k;
         _current.Width += (target.Width - _current.Width) * k;
-        _current.Wet += (target.Wet - _current.Wet) * k;
-        if (target.Wet <= 0f && _current.Wet < 1e-4f) _current.Wet = 0f;
-        reverb.Apply(_current);
+        _current.Wet = target.Wet; // a sound at the listener's send; the voices' sends glide on the audio thread
+        reverb.Apply(_current, sending && reverb.Enabled);
+    }
+
+    /// <summary>Scales heard weights so the largest is 1 (only their ratios matter for the character).</summary>
+    private static Span<float> Normalized(Span<float> heard)
+    {
+        var max = 0f;
+        foreach (var h in heard) max = Math.Max(max, h);
+        if (max > 0f)
+            for (var i = 0; i < heard.Length; i++) heard[i] /= max;
+        return heard;
     }
 }
 
 /// <summary>
 /// The reverb DSP: Freeverb's structure (eight parallel lowpass-feedback combs into four series allpasses per channel,
 /// the right channel's delays offset by a stereo spread). Managed and allocation-free per block; its state is static
-/// because the backend's mix hook (raylib's mixed processor) is a plain function pointer with no user data.
+/// because the backend's send-bus hook is a plain function pointer with no user data. It reads the send sub-mix and adds
+/// its tail into the final mix; the dry sounds pass untouched.
 /// </summary>
 internal static unsafe class ReverbProcessor
 {
@@ -206,8 +322,8 @@ internal static unsafe class ReverbProcessor
     public static void Set(in ReverbSettings settings) => Instance.SetParameters(settings);
 
     /// <summary>
-    /// Adds a user: the first one hooks the mix through <paramref name="backend"/>. The audio device, and so its one
-    /// mix hook, is shared by every App in the process, so the hook is reference-counted: one App detaching doesn't
+    /// Adds a user: the first one hooks the send bus through <paramref name="backend"/>. The audio device, and so its one
+    /// send bus, is shared by every App in the process, so the hook is reference-counted: one App detaching doesn't
     /// remove another's reverb. The last user unhooks it through the backend that hooked it.
     /// </summary>
     public static void Attach(IAudioBackend backend)
@@ -217,27 +333,27 @@ internal static unsafe class ReverbProcessor
             if (_users++ > 0) return;
             Instance.Clear();
             _hooked = backend;
-            backend.AttachMixProcessor(&Process);
+            backend.AttachSendProcessor(&Process);
         }
     }
 
-    /// <summary>Removes a user: the last one unhooks the mix.</summary>
+    /// <summary>Removes a user: the last one unhooks the send bus.</summary>
     public static void Detach()
     {
         lock (Gate)
         {
             if (_users == 0 || --_users > 0) return;
-            _hooked?.DetachMixProcessor(&Process);
+            _hooked?.DetachSendProcessor(&Process);
             _hooked = null;
         }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void Process(void* buffer, uint frames)
+    private static void Process(float* send, float* mix, uint frames)
     {
         try
         {
-            Instance.Process(new Span<float>(buffer, (int)frames * 2));
+            Instance.Process(new ReadOnlySpan<float>(send, (int)frames * 2), new Span<float>(mix, (int)frames * 2));
             _silent = Instance.TailEnergy < 1e-7f;
         }
         catch
@@ -296,33 +412,37 @@ internal static unsafe class ReverbProcessor
         }
 
         /// <summary>Adds the reverb of <paramref name="samples"/> (interleaved stereo floats) into them, in place.</summary>
-        public void Process(Span<float> samples)
+        public void Process(Span<float> samples) => Process(samples, samples);
+
+        /// <summary>
+        /// Adds the reverb of <paramref name="input"/> (the send sub-mix) into <paramref name="output"/> (the mix), both
+        /// interleaved stereo floats of the same length. They may be the same buffer.
+        /// </summary>
+        public void Process(ReadOnlySpan<float> input, Span<float> output)
         {
             float feedback = _feedback, damp = _damp, width = _width, wetTarget = _wet;
             var energy = 0f;
-            var frames = samples.Length / 2;
+            var frames = Math.Min(input.Length, output.Length) / 2;
             for (var f = 0; f < frames; f++)
             {
                 // Glide the wet level per sample: no zipper noise when zones change.
                 _wetNow += (wetTarget - _wetNow) * 0.0005f;
                 var wet1 = _wetNow * (width * 0.5f + 0.5f);
                 var wet2 = _wetNow * ((1f - width) * 0.5f);
-                var left = samples[2 * f];
-                var right = samples[2 * f + 1];
-                var input = (left + right) * FixedGain;
+                var mono = (input[2 * f] + input[2 * f + 1]) * FixedGain;
                 float outL = 0, outR = 0;
                 for (var c = 0; c < 8; c++)
                 {
-                    outL += Comb(_combL[c], ref _combIndexL[c], ref _filterL[c], input, feedback, damp);
-                    outR += Comb(_combR[c], ref _combIndexR[c], ref _filterR[c], input, feedback, damp);
+                    outL += Comb(_combL[c], ref _combIndexL[c], ref _filterL[c], mono, feedback, damp);
+                    outR += Comb(_combR[c], ref _combIndexR[c], ref _filterR[c], mono, feedback, damp);
                 }
                 for (var a = 0; a < 4; a++)
                 {
                     outL = Allpass(_allL[a], ref _allIndexL[a], outL);
                     outR = Allpass(_allR[a], ref _allIndexR[a], outR);
                 }
-                samples[2 * f] = left + outL * wet1 + outR * wet2;
-                samples[2 * f + 1] = right + outR * wet1 + outL * wet2;
+                output[2 * f] += outL * wet1 + outR * wet2;
+                output[2 * f + 1] += outR * wet1 + outL * wet2;
                 energy += outL * outL + outR * outR;
             }
             TailEnergy = frames > 0 ? energy / frames : 0f;

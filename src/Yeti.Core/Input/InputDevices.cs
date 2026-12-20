@@ -98,6 +98,7 @@ public sealed class InputDevices
     private readonly bool[] _prevMouse = new bool[MouseButtonCount];
     private int _gamepadCount;
     private bool[] _padConnected = [];
+    private GamepadLayout[] _padLayouts = [];
     private bool[] _padButtons = [];
     private bool[] _prevPadButtons = [];
     private float[] _padAxes = [];
@@ -130,6 +131,7 @@ public sealed class InputDevices
             ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxGamepads);
             _gamepadCount = value;
             _padConnected = new bool[value];
+            _padLayouts = new GamepadLayout[value];
             _padButtons = new bool[value * GamepadButtonCount];
             _prevPadButtons = new bool[value * GamepadButtonCount];
             _padAxes = new float[value * GamepadAxisCount];
@@ -448,6 +450,18 @@ public sealed class InputDevices
         IsGamepadConnected(pad) && (uint)axis < GamepadAxisCount
             ? _padAxes[pad * GamepadAxisCount + (int)axis]
             : 0f;
+
+    /// <summary>
+    /// The button layout of the pad in slot <paramref name="pad"/>, for showing the right labels (A or Cross); the backend
+    /// sets it when the pad connects. <see cref="GamepadLayout.Generic"/> when unknown or nothing is connected.
+    /// </summary>
+    public GamepadLayout GetGamepadLayout(int pad) => IsGamepadConnected(pad) ? _padLayouts[pad] : GamepadLayout.Generic;
+
+    /// <summary>Sets the button layout of the pad in slot <paramref name="pad"/> (backends, tests). Ignored for a slot that isn't tracked.</summary>
+    public void SetGamepadLayout(int pad, GamepadLayout layout)
+    {
+        if (HasPad(pad)) _padLayouts[pad] = layout;
+    }
 
     /// <summary>Whether slot <paramref name="pad"/> is tracked (below <see cref="GamepadCount"/>); throws outside 0..<see cref="MaxGamepads"/>-1.</summary>
     private bool HasPad(int pad)

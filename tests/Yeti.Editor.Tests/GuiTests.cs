@@ -130,6 +130,27 @@ public sealed class YetiEditorSmokeTests
     }
 
     [Fact]
+    public void The_3d_template_starter_scene_is_lit()
+    {
+        // The starter scene (a sun, a green ground and a blue cube from yeti:mesh/, which have no vertex colours) once
+        // rendered black on the GL device: it left vertexColor at the context's current value, (0,0,0,1), where raylib's
+        // DrawMesh had set white. Samples didn't show it, because raylib's mesh loading sets that value as it uploads.
+        Assert.SkipUnless(Gui.Enabled, "GUI test: set YETI_GUI_TESTS=1");
+        using var dir = new TempDir();
+        AssertPassed(Smoke(dir, "yeti-3d", 600), "SMOKE PASS: project opened");
+        var shot = Yeti.Tools.CompareShots.Png.Load(Path.Combine(dir.Path, "yeti-editor-project.png"));
+        var green = 0;
+        for (var i = 0; i < shot.Pixels.Length; i += 4)
+        {
+            int r = shot.Pixels[i], g = shot.Pixels[i + 1], b = shot.Pixels[i + 2];
+            if (g > 120 && g > r + 40 && g > b + 40) green++;
+        }
+        // The lit ground covers about a third of the window; black geometry gives none.
+        var fraction = green / (double)(shot.Width * shot.Height);
+        Assert.True(fraction > 0.05, $"only {fraction:P1} of the project screenshot is the ground's green: the starter scene isn't lit");
+    }
+
+    [Fact]
     public void The_close_button_asks_about_unsaved_changes()
     {
         Assert.SkipUnless(Gui.Enabled, "GUI test: set YETI_GUI_TESTS=1");

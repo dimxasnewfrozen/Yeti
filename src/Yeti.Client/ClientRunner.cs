@@ -79,6 +79,7 @@ internal sealed class ClientRunner : IAppRunner
         if (audio && !platform.Audio.Ready && platform.Audio.HasDevice)
             app.Log.LogWarning("No audio device could be opened; the game runs silent (sounds and music load, but play nothing).");
         _window.Opened(surface, platform.HasGpu); // applies fullscreen, monitor and frame cap from the config
+        AddCrashContext(app, platform.Name, device?.Description);
         var fixedDelta = FixedDelta.FromEnvironment();
         if (fixedDelta > 0)
             app.Log.LogInformation("YETI_DEBUG_FIXED_DELTA: every frame advances {Delta} s, whatever the real frame time.", fixedDelta);
@@ -118,7 +119,7 @@ internal sealed class ClientRunner : IAppRunner
                         if (commands != null) commands.Readback(default, image => SaveScreenshot(app, path, image));
                         else app.Log.LogWarning("Screenshot {Path} skipped: there is no GPU device frame.", path);
                     }
-                    if (commands != null) device!.EndFrame(commands);
+                    FinishDeviceFrame(device, commands);
                 }
                 else if (_window.TakeScreenshotRequest() is { } path)
                 {
@@ -140,11 +141,37 @@ internal sealed class ClientRunner : IAppRunner
         }
     }
 
+    /// <summary>
+    /// Client details for crash reports (D-075): the backend and device names are cached now, because a crash handler
+    /// must not call into the GPU; the window values are plain fields read when a report is written.
+    /// </summary>
+    private void AddCrashContext(App app, string backend, string? device)
+    {
+        if (!app.Resources.TryGet<Diagnostics.CrashReports>(out var crashes)) return;
+        var gpu = device ?? "none";
+        var window = _window;
+        crashes.AddContext("client.backend", () => backend);
+        crashes.AddContext("client.device", () => gpu);
+        crashes.AddContext("client.window", () => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{window.Width}x{window.Height} scale {window.ContentScale} monitor {window.MonitorIndex}{(window.Fullscreen ? " fullscreen" : "")}"));
+    }
+
 #if DEBUG
     private const bool DebugBuild = true;
 #else
     private const bool DebugBuild = false;
 #endif
+
+    /// <summary>
+    /// Ends the device's frame, or, when there was none (minimized: <see cref="IGpuDevice.BeginFrame"/> returned null),
+    /// lets it free what was destroyed meanwhile (<see cref="IGpuDevice.CollectIdle"/>).
+    /// </summary>
+    internal static void FinishDeviceFrame(IGpuDevice? device, ICommandList? commands)
+    {
+        if (device == null) return;
+        if (commands != null) device.EndFrame(commands);
+        else device.CollectIdle();
+    }
 
     /// <summary>
     /// The debug switch <c>YETI_DEBUG_DEVICE_SELFTEST=1</c>: after startup, run <see cref="DeviceSelfTest"/> on the GPU

@@ -131,7 +131,7 @@ public class AudioBackendTests
         // The runner started and shut the audio down, and nothing was left behind.
         var silent = backend.Platform!.SilentAudio;
         Assert.False(silent.Started);
-        Assert.Equal((0, 0, 0, 0, 0), (silent.LiveWaves, silent.LiveClips, silent.LiveVoices, silent.LiveStreams, silent.MixProcessors));
+        Assert.Equal((0, 0, 0, 0, 0), (silent.LiveWaves, silent.LiveClips, silent.LiveVoices, silent.LiveStreams, silent.SendProcessors));
     }
 
     [Fact]
@@ -262,11 +262,74 @@ public class AudioBackendTests
         rig.App.World.CreateEntity(new Transform3D(), new ReverbZone());
         rig.App.World.CreateEntity(new Transform3D(new Vector3(1, 0, 0))).AddTag<AudioListener>();
         rig.Frame();
+        var reverbNow = rig.App.Resources.Get<AudioReverb>();
+        Assert.False(reverbNow.Active); // a zone with nothing sounding in it: no hook
+        rig.Player.Play(rig.Hit); // heard at the listener, inside the zone
+        rig.Frame();
+        rig.Frame();
         var reverb = rig.App.Resources.Get<AudioReverb>();
         Assert.True(reverb.Active);
-        Assert.Equal(1, rig.Silent.MixProcessors);
+        Assert.Equal(1, rig.Silent.SendProcessors);
         rig.Dispose();
-        Assert.Equal(0, rig.Silent.MixProcessors);
+        Assert.Equal(0, rig.Silent.SendProcessors);
+    }
+
+    [Fact]
+    public void Reverb_zones_reverberate_only_the_sounds_inside_them()
+    {
+        using var rig = new Rig();
+        var reverb = rig.App.Resources.Get<AudioReverb>();
+        var world = rig.App.World;
+        world.CreateEntity(new Transform3D(), new ReverbZone { Settings = new ReverbSettings { Wet = 0.5f } }); // a 10 m box, 3 m blend
+        var listener = world.CreateEntity(new Transform3D(new Vector3(50, 0, 0)));
+        listener.AddTag<AudioListener>();
+        world.CreateEntity(new Transform3D(new Vector3(1, 0, 0)), new AudioSource { Sound = rig.Hit, Loop = true, Spatial = true, MaxDistance = 100 });
+        world.CreateEntity(new Transform3D(new Vector3(30, 0, 0)), new AudioSource { Sound = rig.Hit, Loop = true, Spatial = true, MaxDistance = 100 });
+        rig.Frame();
+        rig.Frame(); // the zones are gathered after the first voices start
+        float[] Sends() => [.. rig.Silent.Voices.Select(v => v.Send).Order()];
+
+        // The listener stands outside: the source in the zone sends, the one outside doesn't.
+        Assert.Equal([0f, 0.5f], Sends());
+        Assert.True(reverb.Active);
+        Assert.Equal(0f, reverb.Current.Wet); // a sound at the listener would be dry
+
+        // Sounds without a position are heard at the listener (outside: dry); UI sounds never send.
+        rig.Player.Play(rig.Hit, bus: AudioBus.UI);
+        rig.Player.Play(rig.Hit);
+        rig.Frame();
+        Assert.Equal([0f, 0f, 0f, 0.5f], Sends());
+
+        // The listener walks in: the plain sfx sends now; UI stays dry, and the source outside too.
+        listener.Get<Transform3D>().Position = Vector3.Zero;
+        rig.Frame();
+        rig.Frame();
+        Assert.Equal([0f, 0f, 0.5f, 0.5f], Sends());
+
+        // A bus's reverb send scales its voices'; Music and UI default to 0.
+        Assert.Equal((1f, 0f, 0f), (rig.Player.GetBusReverbSend(AudioBus.Sfx), rig.Player.GetBusReverbSend(AudioBus.Music), rig.Player.GetBusReverbSend(AudioBus.UI)));
+        rig.Player.SetBusReverbSend(AudioBus.Sfx, 0.5f);
+        Assert.Equal([0f, 0f, 0.25f, 0.25f], Sends());
+        reverb.Enabled = false;
+        rig.Frame();
+        Assert.All(Sends(), s => Assert.Equal(0f, s));
+    }
+
+    [Fact]
+    public void The_reverb_reads_the_send_bus_and_leaves_the_dry_mix_alone()
+    {
+        var reverb = new ReverbProcessor.Reverb();
+        reverb.SetParameters(new ReverbSettings { RoomSize = 0.7f, Wet = 1f });
+        var mix = new float[2 * 4096];
+        for (var i = 0; i < mix.Length; i++) mix[i] = MathF.Sin(i * 0.3f); // music, UI: not sent
+        var dry = (float[])mix.Clone();
+        reverb.Process(new float[mix.Length], mix); // nothing on the send bus
+        Assert.Equal(dry, mix);
+        var send = new float[mix.Length];
+        send[0] = send[1] = 1f; // an impulse from a sound in a zone
+        reverb.Process(send, mix);
+        Assert.NotEqual(dry, mix); // its tail is added to the mix
+        Assert.Equal(1f, send[0]); // the send bus is only read
     }
 
     [Fact]

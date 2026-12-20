@@ -58,7 +58,7 @@ public struct Spin : IComponent
 }
 ```
 
-Create entities with up to eight components at once (one structural change, nothing allocated beyond the entity; add more with `Add`), then add, read, change and remove them:
+Create entities with up to eight components at once (one structural change, nothing allocated beyond the entity), then add, read, change and remove them:
 
 ```csharp
 var world = app.World;
@@ -72,6 +72,16 @@ ship.Set(new Spin { Speed = 3 });           // replace, or add if missing
 ship.Remove<Spin>();
 bool alive = ship.IsAlive;
 ship.Delete();                              // DeleteTree() also deletes its children
+```
+
+For more than eight components, or components and tags together, use the builder. It is pooled by the world, so it also
+creates the entity in one structural change without allocating once warm. Finish each builder with `Create()`, which is single-use:
+
+```csharp
+var boss = world.Build()
+    .With(new Transform3D(spawnPoint)).With(new Health { Value = 500, Max = 500 }).With(new Spin { Speed = 1 })
+    .WithTag<Boss>()                        // tags too
+    .Create();
 ```
 
 `Get<T>()` returns a `ref`. If you take a copy instead (`var h = ship.Get<Health>()`), change it, and don't write it back with `Set`, your change is lost.

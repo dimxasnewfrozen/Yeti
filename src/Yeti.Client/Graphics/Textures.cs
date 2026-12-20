@@ -1,4 +1,5 @@
 using System.Numerics;
+using Microsoft.Extensions.Logging;
 using Yeti.Assets;
 using Yeti.Backend;
 
@@ -96,7 +97,27 @@ internal sealed class TextureAsset
     /// <summary>For a render-target asset: its settings (read on the worker) and its <see cref="RenderTargets"/> entry (0 once freed).</summary>
     public RenderTargetSettings? Target;
     public int RenderTarget;
+
+    /// <summary>For a KTX2 file (M21 CT2): the levels to upload, prepared on the worker, until they are uploaded.</summary>
+    public TextureLevels? Levels;
+
+    /// <summary>For a KTX2 file: its header, kept for streaming (which re-reads levels from the file).</summary>
+    public Ktx2Header? Ktx;
+
+    /// <summary>The mip of the file that is level 0 of <see cref="Handle"/> (0 unless streaming left the top levels out).</summary>
+    public int TopLevel;
 }
+
+/// <summary>
+/// Mip levels ready to upload (M21 CT2): <paramref name="Format"/> is what the device creates, compressed when it
+/// supports the file's format, else RGBA8 decoded on the worker by <see cref="Bcdec"/>.
+/// </summary>
+/// <param name="Format">The texture's device format.</param>
+/// <param name="Width">The first level's width.</param>
+/// <param name="Height">The first level's height.</param>
+/// <param name="Data">Each level's bytes, largest first.</param>
+/// <param name="Decoded">Whether the blocks were decoded on the CPU because the device lacks the file's format.</param>
+internal sealed record TextureLevels(TextureFormat Format, int Width, int Height, byte[][] Data, bool Decoded);
 
 /// <summary>Decodes image files on a worker and uploads them on the main thread.</summary>
 /// <remarks>
@@ -104,13 +125,61 @@ internal sealed class TextureAsset
 /// backed by a <see cref="RenderTargets"/> framebuffer, so every texture field can show them and scenes save them by path.
 /// </remarks>
 internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor, Func<RenderTargets?> targets, Microsoft.Extensions.Logging.ILogger log,
-    IAssetImporters importers) : IAssetLoader<TextureAsset>
+    IAssetImporters importers, Func<TextureStreaming?>? streaming = null) : IAssetLoader<TextureAsset>
 {
     public IReadOnlyList<string> Extensions { get; } =
-        [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm", ".json"];
+        [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm", ".json", ".ktx2"];
+
+    private static int _cpuDecodeWarned; // TextureFormat bits already logged: the CPU fallback is reported once per format
+
+    /// <summary>
+    /// The levels of a KTX2 file from <paramref name="firstLevel"/> on, as the attached device takes them: the file's
+    /// blocks when it supports the format (<see cref="GpuInterop.SupportsFormat"/>), else RGBA8 decoded with
+    /// <see cref="Bcdec"/>. Pure, for workers.
+    /// </summary>
+    internal static TextureLevels PrepareLevels(Ktx2Header header, ReadOnlySpan<byte> file, int firstLevel, Func<TextureFormat, bool> supports)
+    {
+        var data = new byte[header.Levels.Count - firstLevel][];
+        for (var i = 0; i < data.Length; i++) data[i] = header.LevelData(file, firstLevel + i).ToArray();
+        return PrepareLevels(header, data, firstLevel, supports);
+    }
+
+    /// <summary>
+    /// <see cref="PrepareLevels(Ktx2Header, ReadOnlySpan{byte}, int, Func{TextureFormat, bool})"/> from levels already read
+    /// (<paramref name="files"/>[i] is file level <paramref name="firstLevel"/> + i; kept as they are when not decoded).
+    /// </summary>
+    internal static TextureLevels PrepareLevels(Ktx2Header header, byte[][] files, int firstLevel, Func<TextureFormat, bool> supports)
+    {
+        var count = header.Levels.Count - firstLevel;
+        if (files.Length != count) throw new ArgumentException($"{files.Length} levels for {count} from mip {firstLevel}.", nameof(files));
+        var data = new byte[count][];
+        var decode = header.Format.IsBlockCompressed() && !supports(header.Format);
+        for (var i = 0; i < count; i++)
+        {
+            var level = header.Levels[firstLevel + i];
+            data[i] = decode ? Bcdec.DecodeLevel(header.Format, files[i], level.Width, level.Height) : files[i];
+        }
+        var top = header.Levels[firstLevel];
+        return new TextureLevels(decode ? TextureFormat.Rgba8 : header.Format, top.Width, top.Height, data, decode);
+    }
+
+    private TextureAsset LoadKtx2(AssetLoadContext context)
+    {
+        var bytes = context.ReadAllBytes();
+        var header = Ktx2Header.Parse(bytes, bytes.Length);
+        // Streaming (M21 CT4): only the smallest mips that fit its starting budget; the rest stream in later.
+        var top = streaming?.Invoke()?.StartTop(header, GpuInterop.SupportsFormat) ?? 0;
+        var levels = PrepareLevels(header, bytes, top, GpuInterop.SupportsFormat);
+        var bit = 1 << (int)header.Format;
+        if (levels.Decoded && (Interlocked.Or(ref _cpuDecodeWarned, bit) & bit) == 0)
+            log.LogWarning("This GPU can't sample {Format} textures: they are decoded on the CPU and use {Factor}x the memory ({Path} and any others)",
+                header.Format, 64 / header.Format.BlockBytes(), context.Path);
+        return new TextureAsset { Levels = levels, Ktx = header, TopLevel = top };
+    }
 
     public TextureAsset LoadOnWorker(AssetLoadContext context)
     {
+        if (Path.GetExtension(context.Path).Equals(".ktx2", StringComparison.OrdinalIgnoreCase)) return LoadKtx2(context);
         if (Path.GetExtension(context.Path).Equals(".json", StringComparison.OrdinalIgnoreCase))
         {
             if (!RenderTargetSettings.IsAssetPath(context.Path))
@@ -140,12 +209,53 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
         }
         if (!window.IsOpen)
             throw new InvalidOperationException("Textures need the window: load them in app.OnStartup or in a system, not while building the app.");
+        if (asset.Levels is { } levels)
+        {
+            asset.Levels = null;
+            // The filter is kept by the asset's key, which is the source's even when the file read is its import product.
+            var filter = filterFor(AssetServer.ToKey(SourceOfProduct(context.Path)));
+            asset.Handle = CreateFromLevels(levels, filter, context.Path);
+            var header = asset.Ktx!;
+            asset.Gpu = new TextureView(asset.Handle, header.Width, header.Height); // the file's size, whatever mips are resident
+            if (header.Levels.Count > 1 && streaming?.Invoke() is { Enabled: true } s) s.Loaded(asset, context.Path);
+            return true;
+        }
         var sampler = GpuInterop.WithFilter(new SamplerDesc(), filterFor(AssetServer.ToKey(context.Path)), 1);
         var image = asset.Cpu ?? throw new InvalidOperationException($"'{context.Path}' has no decoded image.");
         asset.Cpu = null;
         asset.Handle = GpuInterop.CreateTexture(image, sampler, context.Path);
         asset.Gpu = new TextureView(asset.Handle, image.Width, image.Height);
         return true;
+    }
+
+    /// <summary>
+    /// The source an import product was made from, by the product naming rule <c>&lt;source&gt;.ktx2</c>
+    /// (<c>rock.png.ktx2</c> → <c>rock.png</c>); a KTX2 file that is its own source is returned as it is.
+    /// </summary>
+    internal static string SourceOfProduct(string path)
+    {
+        if (!path.EndsWith(".ktx2", StringComparison.OrdinalIgnoreCase)) return path;
+        var source = path[..^5];
+        return Path.HasExtension(source) ? source : path;
+    }
+
+    /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="filter"/> (nearest mip, as raylib with mipmaps).</summary>
+    internal static GpuTexture CreateFromLevels(TextureLevels levels, TextureFilter filter, string? name) =>
+        CreateFromLevels(levels, GpuInterop.WithFilter(new SamplerDesc(), filter, levels.Data.Length), name);
+
+    /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="sampler"/>.</summary>
+    internal static GpuTexture CreateFromLevels(TextureLevels levels, in SamplerDesc sampler, string? name)
+    {
+        var device = GpuInterop.Device;
+        var count = levels.Data.Length;
+        var texture = device.CreateTexture(new TextureDesc(levels.Width, levels.Height, levels.Format, TextureUsage.Sampled, count, Name: name));
+        device.SetTextureSampler(texture, sampler);
+        for (var i = 0; i < count; i++)
+        {
+            var (w, h) = TextureFormats.LevelSize(levels.Width, levels.Height, i);
+            GpuInterop.Upload(texture, new TextureRegion(0, 0, w, h, i), levels.Data[i]);
+        }
+        return texture;
     }
 
     public void Unload(TextureAsset asset)
@@ -194,8 +304,11 @@ public sealed class Textures
         _window = window;
         _assets = assets;
         assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter, () => Targets, assets.Log,
-            GpuInterop.Importers));
+            GpuInterop.Importers, () => Streaming));
     }
+
+    /// <summary>Texture streaming, which KTX2 textures load into when it is on; set by the client plugin.</summary>
+    internal TextureStreaming? Streaming { get; set; }
 
     /// <summary>The render targets that render-target texture assets live in; set by <see cref="RenderTargets"/>.</summary>
     internal RenderTargets? Targets { get; set; }
@@ -402,7 +515,8 @@ public sealed class Textures
         if (handle.IsNull || !GpuInterop.HasDevice) return native;
         var device = GpuInterop.Device;
         var desc = device.Describe(handle);
-        if (desc.MipLevels > 1 || (desc.Usage & TextureUsage.RenderTarget) != 0) return native;
+        // Compressed textures bring their mips from the file and can't be copied or mipmapped on the GPU.
+        if (desc.MipLevels > 1 || (desc.Usage & TextureUsage.RenderTarget) != 0 || desc.Format.IsBlockCompressed()) return native;
         var levels = GpuInterop.FullMipLevels(desc.Width, desc.Height);
         if (levels <= 1) return native;
         var copy = device.CreateTexture(desc with { MipLevels = levels, Usage = desc.Usage | TextureUsage.RenderTarget });

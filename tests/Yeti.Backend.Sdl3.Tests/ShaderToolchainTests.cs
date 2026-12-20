@@ -28,7 +28,7 @@ public class ShaderToolchainTests
     private static Sdl3ShaderResult Compile(string vertex, string fragment, string defines = "") =>
         Sdl3ShaderCompiler.CompileUncached(Sdl3ShaderSeed.Prepare(new Sdl3SeedProgram("test", vertex, fragment, defines), _ => null));
 
-    private static uint[] Words(Sdl3CompiledStage stage) => MemoryMarshal.Cast<byte, uint>(stage.Spirv).ToArray();
+    private static uint[] Words(Sdl3CompiledStage stage) => MemoryMarshal.Cast<byte, uint>(stage.Code).ToArray();
 
     [Fact]
     public void Declared_but_unused_vertex_inputs_are_reflected_so_the_device_can_feed_them()
@@ -59,7 +59,7 @@ public class ShaderToolchainTests
         Assert.Equal(18, Engine.Value.Count);
         foreach (var (name, p) in Engine.Value)
         {
-            Assert.True(p.Vertex.Spirv.Length > 20 && p.Fragment.Spirv.Length > 20, name);
+            Assert.True(p.Vertex.Code.Length > 20 && p.Fragment.Code.Length > 20, name);
             Assert.Equal(0x07230203u, Words(p.Vertex)[0]); // the SPIR-V magic
             Assert.True(p.Vertex.UniformBytes <= Sdl3ShaderCompiler.MaxStageUniformBytes, name);
             Assert.True(p.Fragment.UniformBytes <= Sdl3ShaderCompiler.MaxStageUniformBytes, name);
@@ -330,7 +330,7 @@ public class ShaderToolchainTests
             p with { Fragment = p.Fragment with { SamplerUnits = [5, 2] } },           // not ascending
             p with { Vertex = p.Vertex with { UniformBytes = p.Vertex.UniformBytes + 8 } }, // not in 16s
             p with { Fragment = p.Fragment with { UniformBytes = Sdl3ShaderCompiler.MaxStageUniformBytes + 16 } },
-            p with { Vertex = p.Vertex with { Spirv = new byte[p.Vertex.Spirv.Length] } }, // no SPIR-V magic
+            p with { Vertex = p.Vertex with { Code = new byte[p.Vertex.Code.Length] } }, // no SPIR-V magic
         ];
         foreach (var program in bad)
             Assert.Throws<InvalidDataException>(() => Sdl3CompiledProgram.Deserialize(program.Serialize()));

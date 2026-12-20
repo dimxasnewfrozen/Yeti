@@ -46,10 +46,12 @@ internal sealed class Sdl3ShaderCache
     }
 
     /// <summary>
-    /// The cache key of a program: SHA-256 (hex) over both preprocessed sources (so the defines), the compiler options,
-    /// the Glslang.NET and SPIRV-Cross versions and <see cref="Sdl3ShaderCompiler.ShaderAbi"/>.
+    /// The cache key of a program in <paramref name="target"/>'s language: SHA-256 (hex) over the target and its
+    /// options, both preprocessed sources (so the defines), the compiler options, the Glslang.NET and SPIRV-Cross versions
+    /// and <see cref="Sdl3ShaderCompiler.ShaderAbi"/>.
     /// </summary>
-    public static string Key(in ShaderDesc desc) => Convert.ToHexString(SHA256.HashData(Sdl3ShaderCompiler.KeyBytes(desc)));
+    public static string Key(in ShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv) =>
+        Convert.ToHexString(SHA256.HashData(Sdl3ShaderCompiler.KeyBytes(desc, target)));
 
     /// <summary>The program stored under <paramref name="key"/>, from the seed or the disk.</summary>
     public bool TryGet(string key, out Sdl3CompiledProgram program, out Sdl3ShaderOrigin origin)

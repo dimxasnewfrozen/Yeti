@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Raylib_cs;
@@ -48,6 +49,16 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private PipelineDesc? _applied;
     private Vao? _vao;
     private VaoKey _vaoKey;
+
+    /// <summary>
+    /// The attribute locations (bit per location, 0..15) whose current generic value may not be the default: GL leaves
+    /// it undefined after a draw that fed the location from an array (NVIDIA keeps the last vertex's value), and raylib's
+    /// loads may set it. See <see cref="FeedUnfedInputs"/>.
+    /// </summary>
+    private uint _attributesDirty = AllAttributes;
+
+    /// <summary>The 16 attribute locations every GL 3.3 context has (<c>GL_MAX_VERTEX_ATTRIBS</c> is at least 16).</summary>
+    private const uint AllAttributes = 0xFFFF;
     private GpuPipeline _pipeline;
     private GlProgram? _program;
     private bool _pipelineCurrent;
@@ -98,6 +109,9 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         Caps = new GpuCaps(
             GlApi.GetInt(GlApi.MaxTextureSize), Math.Max(1, GlApi.GetInt(GlApi.MaxSamples)), GlApi.HasTimerQueries, GlApi.HasSamplers,
             FramesInFlight: 1, DebugGroups: GlApi.PushDebugGroup != null && GlApi.PopDebugGroup != null);
+        FormatSupport = GlFormatSupport.Decide(GlApi.GetInt(MajorVersion), GlApi.GetInt(MinorVersion), GlApi.ExtensionNames(), GlApi.HasCompressedUploads);
+        // Read once now: a crash handler must never call into the driver.
+        Description = Describe(GlApi.Text(GlApi.Renderer), GlApi.Text(GlApi.Version), GlApi.Text(GlApi.Vendor));
         // raylib's 1x1 white texture: adopted, not owned, and no GL call.
         White = AdoptTexture(Rlgl.GetTextureIdDefault(), new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"), owned: false);
         InvalidateState();
@@ -119,6 +133,17 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public string Name => "OpenGL 3.3";
 
     /// <inheritdoc />
+    public string Description { get; }
+
+    /// <summary><c>OpenGL &lt;GL_VERSION&gt; (&lt;GL_RENDERER&gt;, &lt;GL_VENDOR&gt;)</c>, or the short name when the driver says nothing.</summary>
+    internal static string Describe(string? renderer, string? version, string? vendor)
+    {
+        if (string.IsNullOrWhiteSpace(renderer) && string.IsNullOrWhiteSpace(version)) return "OpenGL 3.3";
+        var details = string.Join(", ", new[] { renderer, vendor }.Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!.Trim()));
+        return $"OpenGL {(string.IsNullOrWhiteSpace(version) ? "3.3" : version.Trim())}" + (details.Length > 0 ? $" ({details})" : "");
+    }
+
+    /// <inheritdoc />
     public Action<string>? Warning { get; set; }
 
     // Debug devices: the stale texture handles already reported (each once).
@@ -129,6 +154,14 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
 
     /// <inheritdoc />
     public GpuConventions Conventions => GpuConventions.OpenGl;
+
+    /// <summary>The block-compressed formats this context can create (read once at creation).</summary>
+    internal GlFormatSupport FormatSupport { get; }
+
+    /// <inheritdoc />
+    public bool SupportsFormat(TextureFormat format) => FormatSupport.Supports(format);
+
+    private const int MajorVersion = 0x821B, MinorVersion = 0x821C;
 
     /// <inheritdoc />
     public GpuTexture White { get; }
@@ -163,6 +196,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public GpuTexture CreateTexture(in TextureDesc desc)
     {
         if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
+        if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
+        if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GL context doesn't support {desc.Format} (check SupportsFormat).");
         uint id;
         GlApi.GenTextures(1, &id);
         var (internalFormat, format, type) = Formats(desc.Format);
@@ -181,7 +216,12 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             GlApi.BindTexture(GlApi.Texture2D, id);
             var levels = Math.Max(1, desc.MipLevels);
             for (var level = 0; level < levels; level++)
-                GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, Math.Max(1, desc.Width >> level), Math.Max(1, desc.Height >> level), 0, format, type, null);
+            {
+                var (w, h) = TextureFormats.LevelSize(desc.Width, desc.Height, level);
+                if (desc.Format.IsBlockCompressed()) // storage only (no data): the blocks come with UploadTexture
+                    GlApi.CompressedTexImage2D(GlApi.Texture2D, level, internalFormat, w, h, 0, (int)desc.Format.RegionBytes(w, h), null);
+                else GlApi.TexImage2D(GlApi.Texture2D, level, internalFormat, w, h, 0, format, type, null);
+            }
             // The texture's own sampling state (used with a default sampler) is raylib's default: nearest, repeat.
             ApplySampler(DefaultSampler(desc));
             GlApi.TexParameteri(GlApi.Texture2D, GlApi.TextureMaxLevel, levels - 1);
@@ -350,6 +390,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _applied = null;
         _pipelineCurrent = false;
         _vao = null;
+        _attributesDirty = AllAttributes;
         _activeUnit = -1;
         Array.Fill(_unitTexture, uint.MaxValue);
         Array.Fill(_unitSampler, uint.MaxValue);
@@ -457,13 +498,27 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
             _ringBuffers.Clear();
             _ringChunkOf.Clear();
         }
+        CollectDestroyed();
+        _inFrame = false;
+        Frame++;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>GL orders deletes after the commands already issued, so everything destroyed so far can go now.</remarks>
+    public void CollectIdle()
+    {
+        if (_inFrame) throw new InvalidOperationException("CollectIdle inside a frame.");
+        CollectDestroyed();
+    }
+
+    /// <summary>Deletes the destroyed buffers' VAOs and frees every object destroyed in this frame or earlier.</summary>
+    private void CollectDestroyed()
+    {
         DeleteDeadVaos();
         _buffers.Collect(Frame);
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
-        _inFrame = false;
-        Frame++;
     }
 
     /// <inheritdoc />
@@ -529,7 +584,18 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     private void WriteTexture(GpuTexture texture, in TextureRegion region, ReadOnlySpan<byte> pixels)
     {
         ref var t = ref _textures.Get(texture.Value);
-        var (_, format, type) = Formats(t.Desc.Format);
+        var (internalFormat, format, type) = Formats(t.Desc.Format);
+        if (t.Desc.Format.IsBlockCompressed())
+        {
+            if (TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
+            var bytes = (int)t.Desc.Format.RegionBytes(region.Width, region.Height);
+            if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for {region}, whose {t.Desc.Format} blocks need {bytes}.", nameof(pixels));
+            BindScratch(t.Id);
+            fixed (byte* p = pixels)
+                GlApi.CompressedTexSubImage2D(GlApi.Texture2D, region.MipLevel, region.X, region.Y, region.Width, region.Height, internalFormat, bytes, p);
+            EndScratch();
+            return;
+        }
         if (pixels.Length < region.Width * region.Height * t.Desc.Format.BytesPerPixel())
             throw new ArgumentException("Fewer pixels than the region holds.", nameof(pixels));
         BindScratch(t.Id);
@@ -543,6 +609,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         ref var t = ref _textures.Get(texture.Value);
         if (t.Desc.MipLevels <= 1) throw new InvalidOperationException("GenerateMipmaps on a texture created with one mip level.");
+        if (t.Desc.Format.IsBlockCompressed()) throw new InvalidOperationException($"GenerateMipmaps on '{t.Desc.Name}', a {t.Desc.Format} texture: its mips come from the file.");
         BindScratch(t.Id);
         GlApi.GenerateMipmap(GlApi.Texture2D);
         EndScratch();
@@ -552,6 +619,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
+        if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
+            throw new InvalidOperationException("CopyTexture with a block-compressed texture: GL copies through framebuffers, which can't hold one.");
         var depth = source.Desc.Format.IsDepth();
         // A blit is clipped by the scissor: off meanwhile. Outside a pass (where copies belong) nothing needs restoring:
         // the next pass binds its own framebuffer and scissor.
@@ -820,6 +889,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         else
         {
             var t = _textures.Get(source.Value);
+            if (t.Desc.Format.IsBlockCompressed()) throw new InvalidOperationException($"Readback of '{t.Desc.Name}', a {t.Desc.Format} texture: compressed textures can't be read back.");
             (width, height, format) = (t.Desc.Width, t.Desc.Height, t.Desc.Format);
             GlApi.BindFramebuffer(GlApi.ReadFramebuffer, SingleFbo(source, t.Desc));
         }
@@ -966,6 +1036,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         }
         var vao = _vao;
         if (vao.Id == 0) throw new InvalidOperationException("No vertex array for the pipeline.");
+        FeedUnfedInputs(vao.Fed);
         for (var s = 0; s < streams.Count; s++)
         {
             var slice = _vertex[s];
@@ -1012,6 +1083,28 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         fixed (byte* p = &data[slice.Offset]) GlApi.BufferSubData(GlApi.ArrayBuffer, slice.Offset, slice.Size, p);
     }
 
+    /// <summary>
+    /// Gives the shader inputs this draw's layout doesn't feed (<paramref name="fed"/>: a bit per location) the same
+    /// constants as the SDL3 device's defaults stream: white for <c>vertexColor</c> (raylib's <c>DrawMesh</c> default,
+    /// so a mesh without colours isn't tinted) and (0,0,0,1) for any other input (GL's initial value). Without it an
+    /// unfed input reads the context's current value, which is (0,0,0,1) at first (a colourless mesh drew black) and
+    /// undefined after any draw that fed the location from an array. Only locations that may have changed are set.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    private void FeedUnfedInputs(uint fed)
+    {
+        var unfed = _attributesDirty & ~fed;
+        while (unfed != 0)
+        {
+            var location = (uint)BitOperations.TrailingZeroCount(unfed);
+            unfed &= unfed - 1;
+            if (location == AttributeLocations.Color) GlApi.VertexAttrib4f(location, 1f, 1f, 1f, 1f);
+            else GlApi.VertexAttrib4f(location, 0f, 0f, 0f, 1f);
+        }
+        // The fed locations' current values are undefined after the draw.
+        _attributesDirty = fed;
+    }
+
     /// <summary>Deletes the VAOs over buffers destroyed since the last frame.</summary>
     private void DeleteDeadVaos()
     {
@@ -1035,13 +1128,15 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         uint id;
         GlApi.GenVertexArrays(1, &id);
         GlApi.BindVertexArray(id);
+        var fed = 0u;
         foreach (var stream in layout.Streams)
             foreach (var a in stream.Attributes)
             {
                 GlApi.EnableVertexAttribArray((uint)a.Location);
                 GlApi.VertexAttribDivisor((uint)a.Location, stream.PerInstance ? 1u : 0u);
+                if ((uint)a.Location < 32) fed |= 1u << a.Location;
             }
-        return new Vao(id, layout.Streams.Count);
+        return new Vao(id, layout.Streams.Count, fed);
     }
 
     private uint CreateFbo(in FboKey key)
@@ -1303,6 +1398,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         TextureFormat.R8 => (GlApi.R8, GlApi.Red, GlApi.UnsignedByte),
         TextureFormat.Depth24 => (GlApi.DepthComponent24, GlApi.DepthComponent, GlApi.UnsignedInt),
         TextureFormat.Depth32F => (GlApi.DepthComponent32F, GlApi.DepthComponent, GlApi.Float),
+        TextureFormat.Bc1 => (GlApi.CompressedRgbaS3tcDxt1, 0, 0),
+        TextureFormat.Bc4 => (GlApi.CompressedRedRgtc1, 0, 0),
+        TextureFormat.Bc5 => (GlApi.CompressedRgRgtc2, 0, 0),
+        TextureFormat.Bc7 => (GlApi.CompressedRgbaBptcUnorm, 0, 0),
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Not a texture format."),
     };
 
@@ -1371,9 +1470,11 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         public SamplerDesc Sampler;
     }
 
-    private sealed class Vao(uint id, int streams)
+    private sealed class Vao(uint id, int streams, uint fed)
     {
         public uint Id { get; } = id;
+        /// <summary>The attribute locations the layout feeds (a bit per location).</summary>
+        public uint Fed { get; } = fed;
         public (uint Buffer, int Offset)[] Bound { get; } = new (uint, int)[streams];
         /// <summary>The index buffer's device handle bound in the VAO (0: none yet).</summary>
         public uint Index { get; set; }

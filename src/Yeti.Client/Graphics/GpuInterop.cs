@@ -24,6 +24,14 @@ internal static class GpuInterop
     private static IAssetImporters? _importers;
     private static GpuTexture _defaultFont;
     private static GpuBuffer _quadIndices;
+    private static volatile int _formats; // TextureFormat bits the attached device supports: read by loader workers
+
+    /// <summary>
+    /// Whether the attached device supports <paramref name="format"/> (<see cref="IGpuDevice.SupportsFormat"/>, read
+    /// once when it was attached). Safe on any thread, so loader workers can pick compressed or CPU-decoded uploads; false
+    /// without a device.
+    /// </summary>
+    public static bool SupportsFormat(TextureFormat format) => (_formats & (1 << (int)format)) != 0;
 
     /// <summary>Whether a device is attached (a window is open on a GPU backend).</summary>
     public static bool HasDevice => _device != null;
@@ -50,6 +58,10 @@ internal static class GpuInterop
     internal static void Attach(IGpuDevice device)
     {
         _device = device;
+        var formats = 0;
+        foreach (var format in Enum.GetValues<TextureFormat>())
+            if (device.SupportsFormat(format)) formats |= 1 << (int)format;
+        _formats = formats;
         _defaultFont = default;
         _quadIndices = CreateQuadIndices(device); // at load time: SDL3 can't upload inside the pass that first draws with it
         if (Importers.DefaultFont is { } font)
@@ -63,6 +75,7 @@ internal static class GpuInterop
         if (!_defaultFont.IsNull) device.Destroy(_defaultFont);
         if (!_quadIndices.IsNull) device.Destroy(_quadIndices);
         _device = null;
+        _formats = 0;
         _defaultFont = default;
         _quadIndices = default;
     }

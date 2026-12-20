@@ -7,7 +7,9 @@
       1. its resolved NuGet packages, transitive included (dotnet list package --include-transitive),
          for any forbidden graphics package, and
       2. its transitive project references (from obj/project.assets.json) for Yeti.Client, Yeti.Editor or a client
-         backend (Yeti.Backend, Yeti.Backend.Raylib, Yeti.Backend.Sdl3, and any later Yeti.Backend.*).
+         backend (Yeti.Backend, Yeti.Backend.Raylib, Yeti.Backend.Sdl3, and any later Yeti.Backend.*), and
+      3. that it doesn't copy Valve's steam_api library (YetiSteamSdk, M21 ST2) unless it opts in with
+         YetiSteamServer=true. Yeti.Steam itself is headless and allowed; Valve's native library is not, by default.
     Exits 0 when every project is clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7
     (Windows and Linux). The projects are restored first; in CI it runs after the build, so that is a no-op.
 
@@ -37,6 +39,11 @@ $headless = @(
     'src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj',
     'src/Yeti.Dialogue/Yeti.Dialogue.csproj',
     'src/Yeti.Testing/Yeti.Testing.csproj',
+    # M21 (D-075): Steam is optional and runs on servers (Valve's library is loaded only by SteamPlugin, at run time);
+    # the build-time import packages must not pull in graphics either.
+    'src/Yeti.Steam/Yeti.Steam.csproj',
+    'src/Yeti.Import/Yeti.Import.csproj',
+    'src/Yeti.Import.Fbx/Yeti.Import.Fbx.csproj',
     'samples/Bounce.Shared/Bounce.Shared.csproj',
     'samples/Bounce.Server/Bounce.Server.csproj',
     'samples/Platformer.Shared/Platformer.Shared.csproj',
@@ -48,7 +55,7 @@ $headless = @(
 )
 $forbiddenPackages = @('Raylib-cs', 'ImGui.NET',
     # M20 (D-074): the SDL3 backend's window, GPU, shader-compiler and glTF libraries.
-    'SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
+    'SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'SDL3-CS.MacOS', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV', 'SharpGLTF.Core')
 $forbiddenProjects = @('Yeti.Client', 'Yeti.Editor', 'Yeti.Backend')
 # M19 (D-073): every client backend package is graphics, whatever its name after Yeti.Backend.
 $forbiddenProjectPrefix = 'Yeti.Backend.'
@@ -88,6 +95,15 @@ foreach ($rel in $headless) {
                     }
                 }
             }
+        }
+    }
+
+    # 3. Valve's steam_api: Yeti.Build copies it into a publish when YetiSteamSdk is set, which a server must opt into.
+    $props = (& dotnet msbuild $proj -nologo -getProperty:YetiSteamSdk -getProperty:YetiSteamServer) -join "`n"
+    if ($LASTEXITCODE -eq 0 -and $props.TrimStart().StartsWith('{')) {
+        $values = ($props | ConvertFrom-Json).Properties
+        if ($values.YetiSteamSdk -and $values.YetiSteamServer -ne 'true') {
+            $failures.Add("${rel}: sets YetiSteamSdk, which copies Valve's steam_api into its publish, without YetiSteamServer=true")
         }
     }
 

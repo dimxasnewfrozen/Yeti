@@ -97,6 +97,9 @@ public sealed class Particles
 
     internal Particles() { }
 
+    /// <summary>The quality caps (M21), set by the client.</summary>
+    internal RenderQuality? Quality { get; set; }
+
     /// <summary>
     /// A safety cap on <see cref="ParticleEmitter.MaxParticles"/>: no emitter holds more live particles than this, whatever
     /// its own setting. Defaults to 100 000. Applies to emitters as their state is (re)created.
@@ -313,6 +316,7 @@ public sealed class Particles
                 var isNew = !TryFind(entity, out var pool);
                 if (isNew) pool = Create(entity, config, autoPlay: true);
                 pool.Stamp = _frame;
+                pool.Limit = Math.Min(_maxPerEmitter, Quality?.MaxParticlesPerEmitter ?? int.MaxValue); // M21: the quality tier's cap
                 pool.Config = config;
                 pool.Matrix = matrices[i].Value;
                 pool.Is3D = entity.Has<Transform3D>();

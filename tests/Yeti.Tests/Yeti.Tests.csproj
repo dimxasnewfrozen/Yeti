@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../../src/Yeti.Testing/Yeti.Testing.csproj" />
+    <!-- A stand-in game that crashes on purpose (copied next to the tests; the opt-in crash tests run it). -->
+    <ProjectReference Include="../Yeti.Tests.CrashChild/Yeti.Tests.CrashChild.csproj" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
   <ItemGroup>

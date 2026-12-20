@@ -113,7 +113,8 @@ D-073 assumed SDL3 would use its native conventions (`OffscreenFlipY = false`, `
 | `SwapchainFormat` | `Rgba8`: the back buffer's format, which pipelines target. The real swapchain (BGRA8) is touched only by the blit |
 | `CompletedTimestamps` | Always empty |
 | `CreateBuffer(desc, initial)` | `SDL_CreateGPUBuffer` with usage `VERTEX`/`INDEX` (`BufferUsage.Uniform` has no SDL3 buffer: uniforms are pushed, 2.7). `initial` goes through a load-time upload (2.4) |
-| `CreateTexture(desc)` | `SDL_CreateGPUTexture`. Formats: `Rgba8`→`R8G8B8A8_UNORM`, `Rgba16F`→`R16G16B16A16_FLOAT`, `Rgba32F`→`R32G32B32A32_FLOAT`, `R32F`→`R32_FLOAT`, `R8`→`R8_UNORM`, `Depth32F`→`D32_FLOAT`, and `Depth24`→`D24_UNORM` when `SDL_GPUTextureSupportsFormat` allows it, **else `D32_FLOAT`** (SDL only promises one of the two; AMD lacks D24). Usage: `Sampled`→`SAMPLER`, `RenderTarget`→`COLOR_TARGET` or `DEPTH_STENCIL_TARGET`, and **`MipLevels > 1` adds `COLOR_TARGET`**, which `SDL_GenerateMipmapsForGPUTexture` needs. MSAA textures can't be `SAMPLER`; they only resolve, as on GL |
+| `CreateTexture(desc)` | `SDL_CreateGPUTexture`. Formats: `Rgba8`→`R8G8B8A8_UNORM`, `Rgba16F`→`R16G16B16A16_FLOAT`, `Rgba32F`→`R32G32B32A32_FLOAT`, `R32F`→`R32_FLOAT`, `R8`→`R8_UNORM`, `Depth32F`→`D32_FLOAT`, and `Depth24`→`D24_UNORM` when `SDL_GPUTextureSupportsFormat` allows it, **else `D32_FLOAT`** (SDL only promises one of the two; AMD lacks D24). Usage: `Sampled`→`SAMPLER`, `RenderTarget`→`COLOR_TARGET` or `DEPTH_STENCIL_TARGET`, and **`MipLevels > 1` adds `COLOR_TARGET`**, which `SDL_GenerateMipmapsForGPUTexture` needs. MSAA textures can't be `SAMPLER`; they only resolve, as on GL. **M21 CT1:** `Bc1`/`Bc4`/`Bc5`/`Bc7` → `BC1_RGBA_UNORM`/`BC4_R_UNORM`/`BC5_RG_UNORM`/`BC7_RGBA_UNORM`, sampled only (no `COLOR_TARGET`, even with mips, which come from the file); a render-target, multisampled or unsupported compressed texture throws |
+| `SupportsFormat(format)` | M21 CT1: uncompressed formats always; each BC format as `SDL_GPUTextureSupportsFormat(…, SAMPLER)` answered once at creation (Vulkan's `textureCompressionBC`, every desktop GPU). Loaders decode on the CPU where it is false |
 | `GetSampler(desc)` | `SDL_CreateGPUSampler`, cached by `SamplerDesc`: filters, mipmap mode (`None` → NEAREST with `max_lod = 0`), `Repeat`/`Clamp`/`Mirror` → `REPEAT`/`CLAMP_TO_EDGE`/`MIRRORED_REPEAT`, and `Compare` → `enable_compare` + `compare_op` |
 | `SetTextureSampler`/`TextureSampler` | Per-texture `SamplerDesc` state. A binding with a default sampler uses `GetSampler(TextureSampler(t))` |
 | `CreateShader(desc)` | Section 3: preprocess, compile (cache first), reflect, patch bindings, then two `SDL_CreateGPUShader` (SPIR-V, entry `main`, `num_samplers` = distinct units per stage, `num_uniform_buffers` = 1 if the stage reads the block) |
@@ -122,8 +123,9 @@ D-073 assumed SDL3 would use its native conventions (`OffscreenFlipY = false`, `
 | `FrameCommands` | The recording command list between `BeginFrame` and `EndFrame` |
 | `UploadBuffer`/`UploadTexture`/`UploadMipmaps`/`UploadCopy` | Load-time batch (2.4) |
 | `Destroy(...)` | Invalidates the handle at once. `SDL_ReleaseGPU*` runs at the end of the frame (SDL defers the real free until the command buffers using it complete). `Destroy(shader)` also drops its pipelines (`PipelineCache.RemoveShader`) |
+| `CollectIdle()` | M21 (D-075): called instead of a frame while minimized. SDL only frees released objects when work is submitted, so: if the previous idle submission's fence hasn't signalled (`SDL_QueryGPUFence`), nothing; otherwise, when objects are waiting, the pending load batch is submitted, the objects are released to SDL, and one empty command buffer is submitted with a fence (`SDL_SubmitGPUCommandBufferAndAcquireFence`). Never waits; the fence is released at the next frame or `Dispose` |
 | `BeginFrame(w, h)` | Returns null when minimized (`w`/`h` = 0). Otherwise it (re)creates the back buffer for the window's pixel size and MSAA, and starts a recording command list. No SDL call yet (2.3) |
-| `EndFrame(cmd)` | Replays the frame into one `SDL_AcquireGPUCommandBuffer` (2.3); `SDL_WaitAndAcquireGPUSwapchainTexture`; flipped blit; `SDL_SubmitGPUCommandBufferAndAcquireFence` when readbacks are pending, else `SDL_SubmitGPUCommandBuffer`; completes readbacks whose fences signalled (`SDL_QueryGPUFence`). SDL presents on submit; `IWindowSurface.Present` only waits for the frame cap |
+| `EndFrame(cmd)` | Replays the frame into one `SDL_AcquireGPUCommandBuffer` (2.3); `SDL_WaitAndAcquireGPUSwapchainTexture`; flipped blit; `SDL_SubmitGPUCommandBufferAndAcquireFence` when readbacks are pending (as built: it waits for that fence and delivers them in the same `EndFrame`), else `SDL_SubmitGPUCommandBuffer`. SDL presents on submit; `IWindowSurface.Present` only waits for the frame cap |
 | `Dispose` | `SDL_WaitForGPUIdle`, release everything, `SDL_ReleaseWindowFromGPUDevice`, `SDL_DestroyGPUDevice` |
 
 ### 2.3 Command list: record, then replay
@@ -139,13 +141,15 @@ The contract is record-then-submit (D-073). SDL3 has no CPU-visible vertex memor
    - render passes
    - `GenerateMipmaps` (`SDL_GenerateMipmapsForGPUTexture`, outside passes)
    - `CopyTexture` and `Readback`, as their own short copy passes **at their position**, because they read rendered content (the decal depth copy happens between camera sections)
-3. **Finally:**
-   - an MSAA resolve pass, if the window is multisampled
-   - the flipped blit to the swapchain
+3. **Finally:** the flipped blit to the swapchain.
+
+**Window-pass planning (M21 performance, D-074 addendum), before replay; pixels are unchanged:**
+- **Clear fold across passes:** a window pass that holds only a clear folded into its load ops (the runner's clear at the start of the frame) is skipped, and its load ops move to the next window pass, unless something in between reads the window (a window readback keeps it).
+- **In-pass MSAA resolve:** with a multisampled back buffer, the last window pass stores with `RESOLVE` into the resolve texture, instead of a separate resolve pass that loads and stores every sample again before the blit. A window readback after it reads the resolve texture.
 
 | `ICommandList` member | SDL3 |
 |---|---|
-| `UpdateBuffer`/`UpdateTexture` | Bytes are copied into the arena now and uploaded in the leading copy pass. Rows are top-down, which is SDL's order too: no flip. `cycle: true` only when the write covers the whole resource (dynamic bone texture, CPU-skinned streams); otherwise `cycle: false` |
+| `UpdateBuffer`/`UpdateTexture` | Bytes are copied into the arena now and uploaded in the leading copy pass. Rows are top-down, which is SDL's order too: no flip. `cycle: true` only when the write covers the whole resource (dynamic bone texture, CPU-skinned streams); otherwise `cycle: false`. Block-compressed data (M21 CT1) is whole 4×4 blocks: the region must start on a block and cover whole blocks or reach the level's edge, and the transfer's `pixels_per_row`/`rows_per_layer` round up to 4 (Vulkan wants a row length that is a multiple of the block width, which a 2×2 or 1×1 mip isn't) |
 | `GenerateMipmaps` | `SDL_GenerateMipmapsForGPUTexture` at its position |
 | `CopyTexture` | A copy pass with `SDL_CopyGPUTextureToTexture`; same format and size; depth→depth works (verified). SDL forbids depth↔colour copies, and the contract already does |
 | `Transient(bytes, usage, out span)` | A slice of a CPU arena. The returned `BufferSlice` names the frame's ring buffer and offset; the GPU buffer is resolved at replay, so the ring may grow mid-frame. Offsets aligned to 16 |
@@ -153,12 +157,12 @@ The contract is record-then-submit (D-073). SDL3 has no CPU-visible vertex memor
 | `EndRenderPass` | `SDL_EndGPURenderPass` |
 | `SetViewport` | `SDL_SetGPUViewport(x, y, w, h, min, max)`: `RectI` unchanged (2.1) |
 | `SetScissor(null)` | `SDL_SetGPUScissor` with the whole target (SDL has no "off") |
-| `ClearRect(rect, color, depth)` | A built-in clear pipeline per (colour formats, depth format, sample count, colour on/off, depth on/off): a full-screen triangle in a viewport = `rect`, scissor = `rect`. The viewport's depth range is set to `minDepth = maxDepth = depth` (the exact value is written), with depth test `ALWAYS` and write on. The colour comes from **fragment uniform slot 1**, so the program block in slot 0 isn't disturbed. Then the previous pipeline, viewport and scissor are rebound. **Fold:** a full-target `ClearRect` that is the first command of a pass becomes the pass's load op at replay (the camera sections' first clear) |
+| `ClearRect(rect, color, depth)` | A built-in clear pipeline per (colour formats, depth format, sample count, colour on/off, depth on/off): a full-screen triangle in a viewport = `rect`, scissor = `rect`. The viewport's depth range is set to `minDepth = maxDepth = depth` (the exact value is written), with depth test `ALWAYS` and write on. As built (M20 G1), the colour goes to **fragment uniform slot 0** and the next draw re-pushes its program's block. Then the previous pipeline, viewport and scissor are rebound. **Fold:** a full-target `ClearRect` that is the first command of a pass becomes the pass's load op at replay (the camera sections' first clear); a window pass left with nothing else is then folded into the next one (above) |
 | `BindPipeline` | `SDL_BindGPUGraphicsPipeline`, plus "uniforms and samplers dirty" when the shader changed |
 | `BindVertexBuffers` | `SDL_BindGPUVertexBuffers`. **Per-instance streams are bound at `offset + firstInstance × stride`, and draws pass `first_instance = 0`.** This is what `GlDevice.PrepareDraw` does, and it keeps `gl_InstanceIndex` (which relaxed mode maps `gl_InstanceID` to) equal to GL's `gl_InstanceID`. SDL documents that `first_instance` breaks the instance-ID built-ins |
 | `BindIndexBuffer` | `SDL_BindGPUIndexBuffer`: 16- or 32-bit |
 | `BindTextures` | Updates a 16-entry unit table (texture, sampler); the actual bind happens at draw (2.6) |
-| `PushUniforms(block)` | Merges the dirty members into the program's CPU shadow block; pushed at draw (2.7) |
+| `PushUniforms(block)` | Merges the dirty members into the program's CPU shadow block; pushed at draw (2.7), and since M21 only when its bytes changed since the last push in the pass |
 | `Draw`/`DrawIndexed` | Flush the dirty samplers and uniforms, then `SDL_DrawGPUPrimitives`/`SDL_DrawGPUIndexedPrimitives` (`vertex_offset` = `baseVertex`, `first_instance` = 0) |
 | `Readback(source, done)` | A copy pass with `SDL_DownloadFromGPUTexture` into a download transfer buffer, plus a fence. When the fence signals (a later `EndFrame`, usually 2 frames on), it maps the buffer and runs `done`. For the swapchain/back buffer, rows are flipped to top-down, as the GL device does after `glReadPixels`. Depth24 reads back as 32-bit |
 | `Timestamp(query)` | No-op (`Caps.TimestampQueries = false`; the profiler shows "GPU n/a", D-073 Q9). SDL_gpu.h 3.4.x has no query API |
@@ -242,8 +246,9 @@ The contract is record-then-submit (D-073). SDL3 has no CPU-visible vertex memor
 | Item | Design |
 |---|---|
 | Back buffer | RGBA8 at the window's pixel size; with `MsaaSamples > 0`, an MSAA texture plus a 1-sample resolve texture. Recreated on resize (`SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED`) |
+| MSAA resolve | M21: in the last window pass (its colour attachment stores with `RESOLVE` into the resolve texture), not a separate pass (2.3) |
 | Present | `SDL_WaitAndAcquireGPUSwapchainTexture` at the end of replay. If it returns null (minimized), skip the blit and still submit |
-| VSync | `SDL_SetGPUSwapchainParameters`: `VSYNC`, else `IMMEDIATE` (fallback `MAILBOX`; both supported here). Composition `SDR` |
+| VSync | `SDL_SetGPUSwapchainParameters`: `VSYNC`; without vsync **`MAILBOX`, falling back to `IMMEDIATE`** (M21: windowed `IMMEDIATE` cost about 0.3 ms per frame on NVIDIA/Windows). Composition `SDR` |
 | Frame cap | `IWindowSurface.Present` sleeps to `TargetFps` with `SDL_DelayPrecise`. `WindowRequest`'s rule applies: with vsync on and no cap, cap at the monitor's refresh rate |
 | Frames in flight | 2 (SDL's default); a setting through `DeviceOptions` |
 

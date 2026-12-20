@@ -57,7 +57,7 @@ Most behaviour is a setting on a config record passed to a plugin. A few example
 
 | What | Where |
 |---|---|
-| Fixed tick rate, max steps per frame | `AppConfig.FixedHz`, `MaxFixedStepsPerFrame` |
+| Fixed tick rate, max steps per frame, startup frames exempt from "fell behind" | `AppConfig.FixedHz`, `MaxFixedStepsPerFrame`, `StartupGraceFrames` (default 1) |
 | Save folder, save storage | `AppConfig.DataDirectory`, `AppConfig.SaveStorage` (`ISaveStorage`) |
 | Asset folder, hot reload, loader concurrency | `AppConfig.Assets` (`AssetConfig`) |
 | 2D gravity, pixels per meter, tile collision | `Physics2DConfig` |
@@ -220,6 +220,8 @@ Post-processing effects of your own are `PostEffect` screen shaders in a camera'
 var touchJumpHeld = false; // set by your own on-screen button
 var jump = actions.Button("jump").Bind(Key.Space).Bind(() => touchJumpHeld ? 1f : 0f);
 ```
+
+Bindings are also plain values. `InputAction.Bindings` lists them as `InputBinding`s of `InputControl`s, and `SetControl`, `SetBinding`, `AddBinding`, `RemoveBinding` and `ResetBindings` change them, so players can rebind any action. `InputRebinder` listens for the next key or button, `InputActions.FindConflicts` reports clashes within a `ConflictGroup`, `InputNames` names controls for display (Xbox, PlayStation or Nintendo labels, and the player's keyboard layout on SDL3), and `InputBindingsPlugin` saves only the player's changes. Sources and delegates stay game-owned and aren't rebindable. See [Settings and rebinding](settings-and-rebinding.md).
 
 ## Save storage
 

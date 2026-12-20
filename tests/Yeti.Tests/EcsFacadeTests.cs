@@ -14,6 +14,8 @@ public class EcsFacadeTests
     private struct Armor : IComponent { public int Value; }
     private struct Speed : IComponent { public float Value; }
     private struct Team : IComponent { public byte Value; }
+    private struct Level : IComponent { public int Value; }
+    private struct Shield : IComponent { public int Value; }
     private struct Enemy : ITag { }
     private struct Frozen : ITag { }
 
@@ -70,6 +72,41 @@ public class EcsFacadeTests
                 world.CreateEntity(new Pos(), new Vel(), new Hp(), new Mass(), new Spin(), new Armor(), new Speed(), new Team()).Delete();
         };
         Allocations.AssertNone(create);
+    }
+
+    [Fact]
+    public void Build_creates_any_number_of_components_and_tags_in_one_change_without_allocating()
+    {
+        var world = new World();
+        var e = world.Build()
+            .With(new Pos { Value = Vector2.One }).With(new Vel { Value = Vector2.UnitX }).With(new Hp { Value = 3 })
+            .With(new Mass { Value = 2 }).With(new Spin { Value = 9 }).With(new Armor { Value = 4 }).With(new Speed { Value = 5 })
+            .With(new Team { Value = 8 }).With(new Level { Value = 10 }).With(new Shield { Value = 11 })
+            .WithTag<Enemy>().Create();
+        Assert.Equal((Vector2.One, Vector2.UnitX, 3, 2f, 9f, 4, 5f, (byte)8, 10, 11),
+            (e.Get<Pos>().Value, e.Get<Vel>().Value, e.Get<Hp>().Value, e.Get<Mass>().Value, e.Get<Spin>().Value,
+             e.Get<Armor>().Value, e.Get<Speed>().Value, e.Get<Team>().Value, e.Get<Level>().Value, e.Get<Shield>().Value));
+        Assert.True(e.HasTag<Enemy>());
+
+        // A builder is single-use: a finished one (or a copy) throws, and the next one starts empty.
+        var builder = world.Build().With(new Hp { Value = 1 });
+        var copy = builder;
+        var one = builder.Create();
+        Assert.Throws<InvalidOperationException>(() => copy.With(new Vel()));
+        Assert.Throws<InvalidOperationException>(() => builder.Create());
+        Assert.Throws<InvalidOperationException>(() => default(EntityBuilder).Create());
+        var plain = world.Build().With(new Mass()).Create();
+        Assert.True(one.Has<Hp>() && !plain.Has<Hp>() && !plain.HasTag<Enemy>());
+
+        // Warm, building allocates nothing beyond the entity's own storage.
+        for (var i = 0; i < 2000; i++) Ten(world).Delete();
+        Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 100; i++) Ten(world).Delete();
+        });
+
+        static Entity Ten(World world) => world.Build().With(new Pos()).With(new Vel()).With(new Hp()).With(new Mass()).With(new Spin())
+            .With(new Armor()).With(new Speed()).With(new Team()).With(new Level()).With(new Shield()).WithTag<Enemy>().Create();
     }
 
     [Fact]

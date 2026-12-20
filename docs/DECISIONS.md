@@ -1047,3 +1047,83 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - **Importers:** they reject counts, indices and joints outside the file's data, cap clips at 600 s, and contain OBJ side files to their folder.
   - **Failed frames:** a failed SDL3 frame cancels or submits its command buffer and releases readbacks.
 
+## D-075: M21 shipping essentials and rough edges (2026-12-20)
+Design in `docs/design/shipping-essentials.md`.
+- **Approvals given by the human (2026-12-20, AGENTS rule 8):**
+  - **Steamworks:** an exception for Valve's proprietary redistributable (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`). It is copied only from the developer's own Steamworks SDK folder into Steam builds' publish output, and is never stored in Yeti's repo, packages or CI artifacts. The binding is Yeti's own P/Invoke over Valve's C API, with no third-party binding. `Yeti.Steam` stays optional and safe on headless servers.
+  - **macOS:** `SDL3-CS.MacOS` 3.4.20 (zlib), the macOS natives of the already-approved packages (Glslang.NET, Vortice.SpirvCross, Raylib-cs), and a `macos-latest` CI runner with Xcode tools. No Mac is available for a hands-on check, so macOS ships as **experimental**: CI builds it and checks its shaders, but nobody has seen it render.
+  - **Textures and FBX (approved 2026-12-20):** BCnEncoder.Net 2.3.0 with CommunityToolkit.HighPerformance 8.4.0 (A1, build time only), a C# port of bcdec (A2, the CPU fallback for BC7) and ufbx v0.23.2 (A3, FBX to .glb at import; it ships only when a game opts into runtime FBX).
+- **Rough edges:**
+  - **Startup grace:** `AppConfig.StartupGraceFrames` (default 1) exempts startup catch-up from the "fell behind" warning.
+  - **Scene ready:** `Scenes.LinksReady` lets saved state be applied after deferred linked content resolves.
+  - **Scatter:** `ScatterPrototype.FadeDistance` fades instances out with the LOD dither.
+  - **Entity builder:** `World.Build()` creates an entity with any number of components and tags.
+  - **Change tracking:** `IChangeTracked` on `TileSet` bumps `Revision` after Inspector edits.
+  - **Idle cleanup:** `IGpuDevice.CollectIdle()` frees destroyed objects while minimised. It is implemented for GL; SDL3 still needs its override.
+- **Reverb send bus:** reverb zones now process only the sounds in them. Each voice sends by its own position, or by the listener's if it has none. `AudioPlayer.SetBusReverbSend` sets each bus's send: 1 for Master, Sfx and new buses, 0 for Music and UI. There is one shared reverb whose character follows the listener's zones. On raylib each sending voice gets a read-only tap (64 slots) feeding a sub-mix; past 64 sending voices, the extras stay dry.
+- **Addendum to D-074 (M21 performance and CI):**
+  - **Present mode:** without vsync, SDL3 uses mailbox, falling back to immediate. Windowed immediate cost about 0.3 ms per frame on NVIDIA/Windows.
+  - **Window pass:** the last window pass resolves MSAA as it stores, and a clear-only window pass folds into the next one.
+  - **Uniforms:** pushed only when their bytes change.
+  - **Profiling:** `YETI_SDL3_PROFILE` is a diagnostic switch.
+  - **Result:** Forest overview is now at or below raylib (medians 1.22 vs 1.36 ms per frame).
+  - **Validation layers:** the lavapipe job's validation layers caught two cases of `VUID-…-Input-07904`. A mat4 input needs an attribute on each of its locations, and every declared vertex input needs one. Both are fixed: reflection now lists all declared inputs, and the shader ABI is 2.
+
+- **Addendum (M21 crash reports):** `CrashReportPlugin` is on by default (`DefaultPlugins.CrashReports`) and configured through `AppConfig.CrashReports`. Where the build differs from design §2:
+  - **Arming:** reporting arms on `App.Run` (`App.OnRun`), so tests that drive `Startup`/`Update` never install handlers.
+  - **Report timing:** on .NET 10 the runner's `finally` (shutdown) runs before `AppDomain.UnhandledException`, so `App.Run` records the escaping exception with an exception filter and the report is written during shutdown, once.
+  - **Session markers:** they are per process (`session-<pid>-<n>.lock` plus a memory-mapped `.ring`), so concurrent instances work.
+  - **Folder:** `YETI_CRASH_DIR` overrides it, and the server Dockerfile sets it to `/data/crashes`.
+  - **Upload hook:** `Action<CrashReports, CrashReport>`.
+
+  Dumps are made by dbghelp on Windows and `createdump` on Linux; macOS writes none.
+- **Addendum (M21 import, FBX and Steam):**
+  - **`Yeti.Import`:** sidecar files (`.import.json`) and a SHA-256 import cache (`.yeti/import-cache`). Textures are encoded to KTX2 with BCnEncoder.Net:
+    - BC7 for colour, BC5 for normals, BC4 for masks, BC1 where chosen
+    - `_SRGB` formats when `srgb: true`
+    - mips smallest first and aligned
+  - **FBX:** `Yeti.Import.Fbx` converts FBX to `.glb` through a hardened C wrapper over the vendored ufbx v0.23.2. It writes the GLB itself; SharpGLTF is used only in tests. CI builds the natives from source (`build-natives.yml`) and none are committed yet. Runtime FBX is opt-in (`FbxRuntimeFiles`).
+  - **Steam:**
+    - **Platform interfaces:** `IAchievements` and `IRichPresence` are Core platform interfaces with no-op defaults.
+    - **Binding:** `Yeti.Steam` is Yeti's own binding of 43 functions of Valve's flat C API. It is a graceful no-op without Steam unless `Required` is set.
+    - **Cloud saves:** through `SteamCloudStorage : ISaveStorage`.
+    - **Restart:** the restart path requests an exit at startup.
+    - **Untested:** never run against the real Steam client. That is a human check (AppId 480, `YETI_STEAM_SDK`).
+- **Addendum (M21 settings and rebinding):**
+  - **Bindings:** they are public values (`InputBinding`/`InputControl`) with per-group conflicts (`ConflictGroup`; the UI's own actions are in `"ui"`). Rebinds save as changes from the defaults, per profile.
+  - **Rebinding:** `InputRebinder` reports conflicts and the game resolves them; the default menu swaps.
+  - **Graphics and audio settings:** they save only what the player changed and apply live, except MSAA and the backend, which wait for the next launch (`PendingRestart`).
+  - **Quality tiers:** game-owned data feeding `RenderQuality`, whose defaults cap nothing.
+  - **Backend crash guard:** a marker (`settings/backend-pending`) protects the backend choice. If a non-default backend never presents, the next launch falls back to the default. The internal `LaunchGuard.LastLaunchUnclean` is the seam for crash reports.
+  - **Settings menu:** it binds named elements in the game's own layout (`SettingsMenuBinder`); `SettingsMenuLayout.Create` is the plain default. It has no scrolling, which is a UI limit.
+  - **Forest:** its Esc menu demonstrates it.
+- **Addendum (M21 compressed textures and streaming):**
+  - **Formats:** BC1/BC4/BC5/BC7 on both devices, checked with `IGpuDevice.SupportsFormat`.
+    - On GL, BC4/BC5 are core, BC7 needs BPTC or GL 4.2, and BC1 needs S3TC.
+    - On SDL3, support comes from `SDL_GPUTextureSupportsFormat`.
+    - Compressed textures are sampled only; `RecordingDevice` enforces this with `CompressedTexture` and `UnsupportedFormat`.
+  - **KTX2:** a bounds-checked reader. When the device lacks a format, a byte-exact C# bcdec port (its licence ships in Yeti.Client) decodes to RGBA8 on the worker.
+  - **sRGB:** sRGB variants upload as UNORM until M22.
+  - **Redirects:** `ImportRedirects` lets a source asset load its import product under the source's key, from `assets/.yeti/imports.json` (`{version:1, redirects:{...}}`).
+  - **Streaming:** `TextureStreaming` is off by default and works within a budget, re-creating textures with more or fewer mips on workers. A texture that no renderer reports is promoted to full detail, so 2D and UI are never blurred.
+  - **Minimised windows:** SDL3's `CollectIdle` submits a fenced empty command buffer and never waits.
+- **Addendum (M21 macOS, experimental):**
+  - **Driver:** SDL's `metal` driver is used on macOS.
+  - **Shaders:** SPIR-V is translated to MSL 2.1 by SPIRV-Cross at load, using SDL's Metal indices: texture and sampler i, uniforms in buffer 0, `stage_in` inputs and the `main0` entry point. The translator checks every index.
+  - **Seed and cache:** the seed stays SPIR-V, with no MSL seed. The cache key includes the target language, and `ShaderAbi` is 3.
+  - **Shared samplers:** samplers that share a binding become one Metal argument.
+  - **Defaults stream:** it steps per instance on Metal, because Metal rejects a stride of 0.
+  - **Packaging:** the osx-arm64 and osx-x64 natives are kept by default (`YetiSdl3NativeRids`).
+  - **CI:** a `macos` job builds, tests the macOS natives, compiles all 23 programs' MSL with `xcrun metal`, and tries the self-test on Metal, marked skipped if the runner has no Metal device.
+  - **Status:** experimental until a human check on a real Mac (MO4). MO3 (the `.app` bundle, signing and notarization) belongs to `Yeti.Build`.
+- **Addendum (M21 publish pipeline):**
+  - **`yeti-import`:** the tool ships in `Yeti.Import`'s `tools/` folder. `YetiImportAssets` runs before packing and writes `assets/.yeti/imports.json`. Templates default to `bc` compression for 3D and `none` for 2D and net.
+  - **Decoders:** the texture decoders cover PNG and BMP only, because Raylib-cs builds raylib without JPG or TGA. Those files ship unchanged with a `YI004` warning.
+  - **Steam:** `YetiSteamSdk` copies Valve's library into publish output only, and `steam_appid.txt` is excluded unless asked for. Headless servers reject `steam_api` unless `YetiSteamServer=true`.
+  - **Backend guard:** it is linked to crash reports by process id and start time (`CrashReports.SessionEndedUncleanly`).
+  - **Streaming budget:** it follows the quality tier (`QualityTiers.TextureBudgetBytes`).
+  - **Device names:** devices report their real GPU name (`IGpuDevice.Description`).
+  - **macOS:**
+    - osx publishes produce `.app` bundles.
+    - Signing is ad-hoc by default. Developer ID signing and notarization run with a hardened runtime, using the `allow-jit` and `allow-unsigned-executable-memory` entitlements.
+    - Assets resolve to `Contents/Resources`, and the data folder is `~/Library/Application Support/<Name>`.
