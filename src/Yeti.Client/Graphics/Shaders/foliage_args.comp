@@ -1,0 +1,33 @@
+#version 450
+// GPU foliage (M22 S7), pass "args": one thread per draw. Writes each draw's indirect arguments from its slot's
+// instance count (capped at the slot's capacity): indexed draws as indexCount, instanceCount, firstIndex, vertexOffset,
+// firstInstance (0); non-indexed ones as vertexCount, instanceCount, firstVertex, firstInstance in the same 20 bytes.
+layout(local_size_x = 64) in;
+
+struct Slot
+{
+    mat4 pre;
+    uvec4 info; // x: first instance, y: capacity
+};
+layout(std430, binding = 3) readonly buffer Slots { Slot slots[]; };
+layout(std430, binding = 4) readonly buffer Counters { uint counters[]; };
+layout(std430, binding = 6) readonly buffer Draws { uvec4 draws[]; }; // x: slot, y: index (or vertex) count, z: first index, w: vertex offset (bits) | indexed flag in the slot's top bit
+layout(std430, binding = 7) buffer Args { uint args[]; };
+
+uniform int drawCount;
+
+void main()
+{
+    uint d = gl_GlobalInvocationID.x;
+    if (d >= uint(drawCount)) return;
+    uvec4 draw = draws[d];
+    uint slot = draw.x & 0x7FFFFFFFu;
+    bool indexed = (draw.x & 0x80000000u) != 0u;
+    uint count = min(counters[slot], slots[slot].info.y);
+    uint o = d * 5u;
+    args[o] = draw.y;
+    args[o + 1u] = count;
+    args[o + 2u] = indexed ? draw.z : 0u;
+    args[o + 3u] = indexed ? draw.w : 0u;
+    args[o + 4u] = 0u;
+}

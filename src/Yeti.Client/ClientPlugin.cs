@@ -106,6 +106,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         kinds3D.Add(terrains);
         kinds3D.Add(new LodRendererKind()); // M18
         kinds3D.Add(new ScatterKind()); // M18
+        // M22 S7 (D-076): procedural foliage layers, placed on the CPU or, where they opt in and the device has compute, the GPU.
+        var foliageSettings = app.Resources.Insert(new FoliageSettings());
+        var foliageLog = app.CreateLogger<FoliageSettings>();
+        Action<string> foliageWarning = message => foliageLog.LogWarning("{Message}", message);
+        var foliage = new FoliageKind3D(foliageSettings)
+        {
+            Quality = quality, Warning = foliageWarning,
+            Gpu = new GpuFoliage(foliageSettings) { Quality = quality, Warning = foliageWarning },
+        };
+        kinds3D.Add(foliage);
         // M18 phase B: camera rigs, shake and occluder fades (PostUpdate, right after propagation), and trails.
         var rigs = app.Resources.Insert(new CameraRigs());
         var occluders = app.Resources.Insert(new CameraOccluders());
@@ -166,7 +176,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         if (gpuParticles3D != null) gpuParticles3D.Lights = renderer3D;
-        if (gpuParticles != null) renderer3D.ParticlesWantDepth = () => gpuParticles.WantsDepth;
+        renderer3D.ParticlesWantDepth = () => (gpuParticles?.WantsDepth ?? false) || foliage.WantsDepth; // M22 S7: foliage Hi-Z too
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);
         // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
@@ -213,6 +223,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
             gpuParticles?.Unload(); // M22 S6
+            foliage.Unload(); // M22 S7
             impostors.Renderer?.Unload(); // M18
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();

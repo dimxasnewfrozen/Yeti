@@ -11,9 +11,10 @@ using Yeti.Graphics;
 //   (no flags)               fly: hold the right mouse button to look, WASD move, Q/E down/up, Shift fast; Tab walks
 //                            on the ground; F1 hides the panel; the time slider runs from night (21:00) to morning (9:00)
 //   --hour H                 start at hour H (default 7.5: just after sunrise)
-//   --view huts|valley       the starting viewpoint (default huts)
+//   --view huts|valley|meadow       the starting viewpoint (default huts)
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
+//   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
@@ -56,6 +57,8 @@ namespace Showcase
         public double Smoke = -1;
         public bool Classic;
         public bool Dof;
+        public bool CpuFoliage;
+        public bool NoHiZ;
 
         public static ShowcaseOptions Parse(string[] args)
         {
@@ -67,6 +70,8 @@ namespace Showcase
                 Smoke = After("--smoke") is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : -1,
                 Classic = args.Contains("--classic"),
                 Dof = args.Contains("--dof"),
+                CpuFoliage = args.Contains("--cpu-foliage"),
+                NoHiZ = args.Contains("--no-hiz"),
             };
         }
     }

@@ -27,7 +27,10 @@ public class MetalPathTests
     public void Every_engine_program_and_clear_program_translates_to_msl_with_sdls_metal_indices()
     {
         var all = Msl.Value;
-        Assert.Equal(27 + 5, all.Count); // the seeded engine programs (M22: + sky capture and IBL filter, + particles gpu; S3: + GTAO, the 3 exposure meter passes, the 2 depth-of-field passes) and the device's clear programs (0..4 colour targets)
+        // The seeded engine programs (M22: + sky capture and IBL filter, + particles gpu; S3: + GTAO, the 3 exposure meter
+        // passes, the 2 depth-of-field passes; S7: + foliage, foliage depth and foliage depth cutout) and the device's clear
+        // programs (0..4 colour targets).
+        Assert.Equal(30 + 5, all.Count);
         foreach (var (name, program, log) in all)
         {
             Assert.True(program != null, $"{name}: {log}");

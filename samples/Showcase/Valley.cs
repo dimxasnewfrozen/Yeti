@@ -10,7 +10,7 @@ namespace Showcase;
 
 /// <summary>
 /// The scene, all procedural (no downloaded assets yet; see CREDITS.md): a 320 m valley terrain with a stream along its
-/// floor, three huts with lanterns, a campfire, scattered trees and rocks, and a plinth of material spheres (gold, copper,
+/// floor, three huts with lanterns, a campfire, grass and trees (foliage layers, <see cref="Foliage"/>), and a plinth of material spheres (gold, copper,
 /// chrome, plastic and rubber) inside a reflection probe. The sun, sky, ambient light and fog follow a <see cref="TimeOfDay"/>.
 /// </summary>
 internal static class Valley
@@ -37,7 +37,7 @@ internal static class Valley
             var assets = a.Resources.Get<AssetServer>();
             var terrain = TerrainAsset.LoadNow(assets, $"yeti:terrain/flat?samples=257&size={Size}&height={HeightScale}&chunk=32");
             if (terrain.TryGet(assets, out var data)) Shape(data);
-            a.World.CreateEntity(new Transform3D(new Vector3(-Size / 2, 0, -Size / 2)), new Terrain(terrain), new Name("Valley"));
+            var valley = a.World.CreateEntity(new Transform3D(new Vector3(-Size / 2, 0, -Size / 2)), new Terrain(terrain), new Name("Valley"));
 
             var meshes = a.Resources.Get<Meshes>();
             var textures = a.Resources.Get<Textures>();
@@ -55,7 +55,9 @@ internal static class Valley
             Campfire(a, meshes, fire with { Y = Ground(fire.X, fire.Z) });
             var plinth = Plinth with { Y = Ground(Plinth.X, Plinth.Z) };
             Spheres(a, meshes, plinth);
-            Trees(a, meshes, Ground);
+            Foliage.Add(a, valley, meshes, Ground); // M22 S7: GPU grass and trees
+            if (options.CpuFoliage) Foliage.SetGpu(a, false);
+            if (options.NoHiZ) a.Resources.Get<FoliageSettings>().HiZCulling = false;
 
             // A reflection probe around the spheres, baked once the sky is (and again when the time of day moves: Panel).
             var probe = a.World.CreateEntity(new Transform3D(plinth + new Vector3(0, 3f, 0)),
@@ -244,72 +246,5 @@ internal static class Valley
             app.World.CreateEntity(new Transform3D(at + new Vector3(-3.6f + i * 1.8f, 1.2f, 0)),
                 new MeshRenderer(sphere, new Material(b.Color) { Metallic = b.Metallic, Roughness = b.Roughness }), new Name(b.Name));
         }
-    }
-
-    /// <summary>About 220 conifers on the valley's slopes (seeded), keeping clear of the stream, the huts and the plinth.</summary>
-    private static void Trees(App app, Meshes meshes, Func<float, float, float> ground)
-    {
-        var crown = Cone(meshes);
-        var trunk = meshes.Cylinder(0.25f, 1f, 8);
-        var needles = new Material(new Color(46, 84, 50)) { Roughness = 0.9f };
-        var bark = new Material(new Color(84, 62, 44)) { Roughness = 0.9f };
-        var random = new Random(22);
-        var placed = 0;
-        for (var attempt = 0; attempt < 3000 && placed < 220; attempt++)
-        {
-            var x = (float)(random.NextDouble() - 0.5) * (Size - 30f);
-            var z = (float)(random.NextDouble() - 0.5) * (Size - 30f);
-            var y = ground(x, z);
-            if (y < 9f || y > 48f) continue; // not in the stream bed, not on the snow
-            if (Vector2.Distance(new Vector2(x, z), new Vector2(Village.X, Village.Z)) < 22f) continue;
-            if (Vector2.Distance(new Vector2(x, z), new Vector2(Plinth.X, Plinth.Z)) < 12f) continue;
-            var height = 6f + (float)random.NextDouble() * 6f;
-            var tree = app.World.CreateEntity(new Transform3D(new Vector3(x, y, z), Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)random.NextDouble() * MathF.Tau)),
-                new Name("Tree"));
-            Child(app, tree, trunk, bark, Vector3.Zero, new Vector3(1f, height * 0.4f, 1f));
-            Child(app, tree, crown, needles, new Vector3(0, height * 0.25f, 0), new Vector3(height * 0.32f, height * 0.8f, height * 0.32f));
-            placed++;
-        }
-    }
-
-    /// <summary>A unit cone (radius 1, height 1, base at y = 0), smooth-shaded, with a base.</summary>
-    private static Mesh Cone(Meshes meshes)
-    {
-        const int slices = 12;
-        var positions = new List<Vector3>();
-        var normals = new List<Vector3>();
-        var uvs = new List<Vector2>();
-        var indices = new List<int>();
-        for (var i = 0; i < slices; i++)
-        {
-            float a0 = i * MathF.Tau / slices, a1 = (i + 1) * MathF.Tau / slices, am = (a0 + a1) * 0.5f;
-            var b = positions.Count;
-            positions.Add(new Vector3(MathF.Cos(a0), 0, MathF.Sin(a0)));
-            positions.Add(new Vector3(0, 1, 0));
-            positions.Add(new Vector3(MathF.Cos(a1), 0, MathF.Sin(a1)));
-            normals.Add(Vector3.Normalize(new Vector3(MathF.Cos(a0), 0.7f, MathF.Sin(a0))));
-            normals.Add(Vector3.Normalize(new Vector3(MathF.Cos(am), 0.7f, MathF.Sin(am))));
-            normals.Add(Vector3.Normalize(new Vector3(MathF.Cos(a1), 0.7f, MathF.Sin(a1))));
-            uvs.Add(new Vector2(0, 1));
-            uvs.Add(new Vector2(0.5f, 0));
-            uvs.Add(new Vector2(1, 1));
-            indices.Add(b);
-            indices.Add(b + 1);
-            indices.Add(b + 2);
-            // The base.
-            var c = positions.Count;
-            positions.Add(Vector3.Zero);
-            positions.Add(new Vector3(MathF.Cos(a0), 0, MathF.Sin(a0)));
-            positions.Add(new Vector3(MathF.Cos(a1), 0, MathF.Sin(a1)));
-            for (var k = 0; k < 3; k++)
-            {
-                normals.Add(-Vector3.UnitY);
-                uvs.Add(Vector2.Zero);
-            }
-            indices.Add(c);
-            indices.Add(c + 1);
-            indices.Add(c + 2);
-        }
-        return meshes.Create([.. positions], [.. normals], [.. uvs], [.. indices]);
     }
 }

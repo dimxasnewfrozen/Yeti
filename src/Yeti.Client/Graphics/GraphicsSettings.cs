@@ -147,6 +147,18 @@ public sealed record QualityTier(string Name)
     public int GpuParticleCapacity { get; init; } = GpuParticleSettings.DefaultCapacity;
 
     /// <summary>
+    /// The GPU foliage instance budget (M22 S7; with <see cref="FoliageSettings.MaxGpuInstances"/>, the smaller wins). 0
+    /// places foliage layers on the CPU. Default 524,288 (the default tiers: 0 Low and Medium, 524,288 High, 1,048,576 Ultra).
+    /// </summary>
+    public int GpuFoliageInstances { get; init; } = FoliageSettings.DefaultGpuInstances;
+
+    /// <summary>Multiplies every foliage layer's density (M22 S7). Default 1 (the default tiers: 0.4 Low, 0.7 Medium, 1 High, 1.25 Ultra).</summary>
+    public float FoliageDensity { get; init; } = 1;
+
+    /// <summary>Multiplies foliage rings and draw distances (M22 S7). Default 1 (the default tiers: 0.6 Low, 0.8 Medium, 1 High, 1.25 Ultra).</summary>
+    public float FoliageDistance { get; init; } = 1;
+
+    /// <summary>
     /// The memory budget of <see cref="TextureStreaming"/>, in bytes, unless the game sets
     /// <see cref="TextureStreaming.BudgetBytes"/> itself. Default 1 GiB (the default tiers: 256 MiB Low, 512 MiB Medium,
     /// 1 GiB High, 2 GiB Ultra).
@@ -169,7 +181,8 @@ public sealed record QualityTier(string Name)
 /// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
 /// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
 /// GPU particles (M22, D-076 D6): none on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000
-/// on Ultra. The post stack (M22, D-076 D6): GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
+/// on Ultra. GPU foliage (M22 S7): none on Low and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8
+/// distance), 524,288 instances on High, 1,048,576 on Ultra with 1.25 density and distance. The post stack (M22, D-076 D6): GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
 /// meter with the fragment average), depth of field allowed on Ultra only (it still runs only where a camera enables it).
 /// </remarks>
 public sealed class QualityTiers
@@ -193,17 +206,20 @@ public sealed class QualityTiers
             ExposureHistogram = false, DepthOfField = false,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
+            GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
         },
         new("Medium")
         {
             ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
             GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false,
+            GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
         },
         new("High") { ShadowResolution = 2048, DepthOfField = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
+            GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f,
         },
     ];
 
@@ -310,6 +326,15 @@ public sealed class RenderQuality
     /// <summary>The most GPU-simulated particles (M22 S6; caps <see cref="GpuParticleSettings.Capacity"/>); 0 runs GPU emitters on the CPU. Default no cap.</summary>
     public int MaxGpuParticles { get; set; } = int.MaxValue;
 
+    /// <summary>The GPU foliage instance budget (M22 S7; caps <see cref="FoliageSettings.MaxGpuInstances"/>); 0 places foliage on the CPU. Default no cap.</summary>
+    public int MaxGpuFoliageInstances { get; set; } = int.MaxValue;
+
+    /// <summary>Multiplies foliage densities (M22 S7). Default 1.</summary>
+    public float FoliageDensity { get; set; } = 1;
+
+    /// <summary>Multiplies foliage rings and draw distances (M22 S7). Default 1.</summary>
+    public float FoliageDistance { get; set; } = 1;
+
     /// <summary>The texture memory budget in bytes, which <see cref="TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>
     public long TextureBudgetBytes { get; set; } = long.MaxValue;
 
@@ -333,6 +358,9 @@ public sealed class RenderQuality
         CullDistanceScale = tier.CullDistanceScale;
         MaxParticlesPerEmitter = tier.ParticleLimit;
         MaxGpuParticles = tier.GpuParticleCapacity;
+        MaxGpuFoliageInstances = tier.GpuFoliageInstances;
+        FoliageDensity = tier.FoliageDensity;
+        FoliageDistance = tier.FoliageDistance;
         TextureBudgetBytes = tier.TextureBudgetBytes;
     }
 
@@ -346,6 +374,8 @@ public sealed class RenderQuality
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;
+        MaxGpuFoliageInstances = int.MaxValue;
+        FoliageDensity = FoliageDistance = 1;
         TextureBudgetBytes = long.MaxValue;
     }
 

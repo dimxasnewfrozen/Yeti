@@ -1,0 +1,33 @@
+#version 450
+// GPU foliage (M22 S7), Hi-Z level 0: the farthest linear view depth (meters, +1e30 for the sky) of each 4×4 block of
+// a camera's last depth buffer, in its viewport. The occlusion test compares a sphere's nearest depth with it.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+uniform sampler2D sceneDepth;
+layout(r32f, binding = 0) writeonly uniform image2D level0;
+
+uniform ivec4 source;           // xy: the viewport's first texel, zw: its size (texels)
+uniform ivec2 size;             // level 0's size
+uniform mat4 inverseProjection; // the projection it was drawn with, inverted (raylib order)
+
+float linearDepth(float d)
+{
+    if (d >= 1.0) return 1e30;
+    vec4 v = inverseProjection * vec4(0.0, 0.0, d * 2.0 - 1.0, 1.0);
+    return -v.z / v.w;
+}
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+    float farthest = 0.0;
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++)
+        {
+            ivec2 s = p * 4 + ivec2(x, y);
+            if (s.x >= source.z || s.y >= source.w) continue;
+            farthest = max(farthest, linearDepth(texelFetch(sceneDepth, source.xy + s, 0).r));
+        }
+    imageStore(level0, p, vec4(farthest));
+}

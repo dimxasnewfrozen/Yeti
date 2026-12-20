@@ -16,15 +16,19 @@ internal sealed class PanelState
     public Entity Exposure, ToneMapper, ToneMapperLabel, Ao, AoLabel, Bloom, Dof;
     public ToneMapper Curve = Yeti.Graphics.ToneMapper.AgX;
     public int AoMode; // 0 GTAO, 1 SSAO, 2 off
+    public Entity GpuFoliage, HiZ, Density, FoliageLabel;
     public float BakedHour = float.NaN;
     public int ShownMinute = -1, ShownProbes = -1;
+    public bool ShownGpu = true;
+    public FoliageStats ShownFoliage = new(false, -1, 0, 0, 0, 0, 0, 0);
 }
 
 /// <summary>
 /// The settings panel (top left; F1 hides it): the time of day (21:00 at the left, through the night and dawn, to 9:00),
 /// a toggle for every M22 feature that exists so far (PBR or Classic lighting, image-based lighting, its reflections,
-/// the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field), and the
-/// quality tier through the M21 settings menu's binder (<c>graphics.quality</c>).
+/// the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field; GPU foliage,
+/// its Hi-Z culling and the foliage density), and the quality tier through the M21 settings menu's binder
+/// (<c>graphics.quality</c>).
 /// </summary>
 internal static class Panel
 {
@@ -40,7 +44,7 @@ internal static class Panel
             var world = a.World;
             var lighting = a.Resources.Get<Lighting>();
             var canvas = world.CreateEntity(new UiCanvas { SortOrder = 10 });
-            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 512)), new UiPanel(new Color(14, 16, 22, 215)),
+            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 660)), new UiPanel(new Color(14, 16, 22, 215)),
                 new UiStack(UiAxis.Vertical, 6, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
             canvas.AddChild(state.Root);
             Add(world, state.Root, Text(world, "Yeti showcase", 24));
@@ -60,6 +64,17 @@ internal static class Panel
             (state.Ao, state.AoLabel) = Cycle(world, state.Root, "Ambient occlusion", "ao");
             state.Bloom = Toggle(world, state.Root, "Bloom", post.Bloom.Enabled);
             state.Dof = Toggle(world, state.Root, "Depth of field (auto focus)", options.Dof);
+            // M22 S7: foliage on the GPU (off: placed and culled on the CPU), its occlusion culling and density.
+            var foliage = a.Resources.Get<FoliageSettings>();
+            state.GpuFoliage = Toggle(world, state.Root, "GPU foliage (off: CPU)", !options.CpuFoliage);
+            state.ShownGpu = !options.CpuFoliage;
+            state.HiZ = Toggle(world, state.Root, "Hi-Z occlusion culling", foliage.HiZCulling);
+            var density = Line(world, state.Root, "Foliage density");
+            state.Density = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)), new UiSlider(0f, 2f, foliage.Density, 0.05f),
+                new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
+            density.AddChild(state.Density);
+            state.FoliageLabel = Text(world, "", 15, new Color(170, 180, 195));
+            Add(world, state.Root, state.FoliageLabel);
             if (settingsMenu && a.Resources.TryGet<SettingsMenus>(out var menus) && a.Resources.TryGet<GraphicsSettingsState>(out _))
             {
                 // The M21 settings menu's quality row: the binder steps through the tiers and saves the choice.
@@ -184,6 +199,23 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         lighting.Ibl = ibl;
         probes.Enabled = state.Probes.Get<UiToggle>().Value;
         ApplyPost();
+        var foliage = App.Resources.Get<FoliageSettings>();
+        var gpu = state.GpuFoliage.Get<UiToggle>().Value;
+        if (gpu != state.ShownGpu)
+        {
+            state.ShownGpu = gpu;
+            Foliage.SetGpu(App, gpu);
+        }
+        foliage.HiZCulling = state.HiZ.Get<UiToggle>().Value;
+        foliage.Density = state.Density.Get<UiSlider>().Value;
+        var stats = foliage.LastFrame;
+        if (stats != state.ShownFoliage && App.Time.Frame % 15 == 0)
+        {
+            state.ShownFoliage = stats;
+            state.FoliageLabel.Get<UiText>().Text = stats.GpuLayers > 0
+                ? string.Create(CultureInfo.InvariantCulture, $"Foliage: {stats.GpuLayers} GPU layers, {stats.GpuCandidates / 1000}k candidates, {stats.ComputePasses} passes")
+                : string.Create(CultureInfo.InvariantCulture, $"Foliage: {stats.CpuLayers} CPU layers, {stats.CpuInstances / 1000}k drawn, {stats.CpuTiles} tiles");
+        }
 
         var hour = (Panel.FirstHour + state.Time.Get<UiSlider>().Value * Panel.Hours) % 24f;
         foreach (var chunk in _time.Chunks)

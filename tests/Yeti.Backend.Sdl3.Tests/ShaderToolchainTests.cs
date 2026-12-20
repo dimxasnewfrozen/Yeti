@@ -56,7 +56,7 @@ public class ShaderToolchainTests
     [Fact]
     public void Every_engine_program_compiles_and_each_stage_reads_at_most_4_kb_of_uniforms()
     {
-        Assert.Equal(27, Engine.Value.Count); // M22: + the sky capture and the IBL filter (S2), + particles gpu (S6), + GTAO, the 3 exposure meter passes and the 2 depth-of-field passes (S3)
+        Assert.Equal(30, Engine.Value.Count); // M22: + sky capture and IBL filter (S2), + particles gpu (S6), + GTAO, 3 exposure meter and 2 depth-of-field passes (S3), + 3 foliage programs (S7)
         foreach (var (name, p) in Engine.Value)
         {
             Assert.True(p.Vertex.Code.Length > 20 && p.Fragment.Code.Length > 20, name);

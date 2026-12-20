@@ -178,6 +178,36 @@ internal static class LodDraw
 }
 
 /// <summary>
+/// Instances written on the GPU for one indirect draw (M22 S7): the per-instance stream (<see cref="InstanceData"/>) and
+/// the draw's arguments (<see cref="IndirectArgs.DrawIndexedBytes"/> at <see cref="Args"/>' offset; a model's meshes take
+/// consecutive entries).
+/// </summary>
+internal readonly record struct IndirectInstances(BufferSlice Instances, BufferSlice Args)
+{
+    /// <summary>The same instances with the arguments of the <paramref name="index"/>th next draw entry.</summary>
+    public IndirectInstances Entry(int index) =>
+        this with { Args = new BufferSlice(Args.Buffer, Args.Offset + index * IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes) };
+}
+
+/// <summary>Indirect twins of <see cref="LodDraw"/>'s instanced draws (M22 S7, GPU foliage).</summary>
+internal static class LodDrawIndirect
+{
+    /// <summary>
+    /// <see cref="LodDraw.Instanced"/> with the instances and their count from the GPU: one indirect draw. Programs that
+    /// can't instance draw nothing (there is no CPU copy of the instances to draw one by one).
+    /// </summary>
+    internal static void Instanced(LitShader lit, MeshData mesh, in DrawMaterial material, GpuProgram program, bool canInstance,
+        in IndirectInstances source, bool twoSided)
+    {
+        var draws = lit.MeshDraw;
+        if (!draws.Active || mesh.Gpu is not { } gpu || !canInstance) return;
+        Span<TextureBinding> textures = stackalloc TextureBinding[MeshDraw.MaterialMaps];
+        var count = MeshDraw.MaterialBindings(material, MeshDraw.InstancedMaps, textures);
+        lit.Stats.InstancedDraws += draws.DrawInstancedIndirect(gpu, program, material.AlbedoColor, textures[..count], twoSided, source.Instances, source.Args);
+    }
+}
+
+/// <summary>
 /// The per-camera LOD state of one draw: the camera's position and projection, the global settings, and the hysteresis
 /// table. Shared by entity LOD and scatter.
 /// </summary>
