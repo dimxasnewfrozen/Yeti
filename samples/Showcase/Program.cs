@@ -33,6 +33,8 @@ using Yeti.Graphics;
 //                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr
 //   --golden night|dawn|rain a fixed golden shot: sets the hour, view, weather and fireflies, hides the panel, and saves
 //                            showcase-<name>.png at a fixed frame with a fixed frame time, then exits
+//   --record DIR             play the tour and save every frame as DIR/frame_00000.png.., then exit (for a video; set
+//                            YETI_DEBUG_FIXED_DELTA, e.g. 0.0333333 for 30 fps, so frames step evenly however slow the save is)
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
@@ -71,7 +73,20 @@ if (options.Tour) tour.Start();
 app.AddSystem(Phase.Update, new TourSystem(tour, app.Resources.Get<CameraState>(), app.Resources.Get<PanelState>(),
     app.Resources.Get<Yeti.Terrains.TerrainQueries>()), SystemOrder.Late + 1);
 
-if (options.FrameTimes > 0)
+if (options.Record is { } recordDir)
+{
+    // A frame sequence of the tour (encode it with ffmpeg); the panel stays hidden while the tour plays.
+    Directory.CreateDirectory(recordDir);
+    var window = app.Resources.Get<Window>();
+    var (recorded, started) = (0, false);
+    app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
+    {
+        if (tour.Playing) started = true;
+        else if (started) { app.RequestExit(); return; }
+        window.Screenshot(Path.Combine(recordDir, string.Create(CultureInfo.InvariantCulture, $"frame_{recorded++:D5}.png")));
+    }), SystemOrder.Late + 2);
+}
+else if (options.FrameTimes > 0)
 {
     // A frame-time probe (the D-076 D4 "frame time delta": SDL_gpu has no GPU timestamps): the median of N frames.
     var times = new List<double>();
@@ -133,6 +148,7 @@ namespace Showcase
         public bool Fog = true;
         public float FogDensity = 0.03f;
         public bool Rain, Tour;
+        public string? Record;
         public string? Measure;
         public GoldenPreset? Golden;
 
@@ -160,7 +176,8 @@ namespace Showcase
                 Fog = After("--fog") != "off",
                 FogDensity = After("--fog-density") is { } d ? float.Parse(d, CultureInfo.InvariantCulture) : 0.03f,
                 Rain = args.Contains("--rain"),
-                Tour = args.Contains("--tour"),
+                Tour = args.Contains("--tour") || args.Contains("--record"),
+                Record = After("--record"),
                 Measure = After("--measure"),
                 Golden = After("--golden") is { } g ? GoldenPreset.Parse(g) : null,
             };
