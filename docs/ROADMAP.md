@@ -357,7 +357,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))
   - [x] review and a PR merged on green CI
 
-## M21: Hardening, polish and shipping essentials (in progress; D-075)
+## M21: Hardening, polish and shipping essentials ✅ (D-075; PR #10, merged 2026-12-20)
 The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
 
 **M20 hardening**
@@ -384,9 +384,9 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 - [x] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
 - [x] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
 - [x] **macOS (experimental):** Metal through SDL3, MSL from SPIRV-Cross, `.app` bundles and signing, and a CI build. A human check on a real Mac is still to do.
-- [ ] Review, then a PR merged on green CI.
+- [x] Review, then a PR merged on green CI (PR #10). The first macOS run needed fixes: ad-hoc signing strips existing signatures first, Arm64 maths tolerances, and the import tool restored at publish.
 
-## M22: Advanced visuals (planned)
+## M22: Advanced visuals (in progress)
 This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a dense outdoor forest. A design spike first decides what the raylib/GL 3.3 backend gets: fallbacks, or basic visuals only.
 
 1. [ ] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept.
