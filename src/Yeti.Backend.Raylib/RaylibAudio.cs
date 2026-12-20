@@ -101,7 +101,7 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     public void ReleaseVoice(AudioVoice voice)
     {
         if (!_voices.Contains(voice.Id)) return;
-        RaylibSendBus.Release(voice.Id); // its tap first: it reads the alias's buffer
+        RaylibSendBus.Release(_voices.Get(voice.Id)); // its tap first: it reads the alias's buffer
         _volumes.Remove(voice.Id);
         if (_voices.Remove(voice.Id, out var alias)) Rl.UnloadSoundAlias(alias);
     }
@@ -125,8 +125,9 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     public void SetVolume(AudioVoice voice, float volume)
     {
         Rl.SetSoundVolume(_voices.Get(voice.Id), volume);
-        if (_voices.Contains(voice.Id)) _volumes[voice.Id] = volume;
-        RaylibSendBus.SetVolume(voice.Id, volume);
+        if (!_voices.Contains(voice.Id)) return;
+        _volumes[voice.Id] = volume;
+        RaylibSendBus.SetVolume(_voices.Get(voice.Id), volume);
     }
 
     /// <inheritdoc />
@@ -139,7 +140,7 @@ internal sealed unsafe class RaylibAudio : IAudioBackend
     public void SetSend(AudioVoice voice, float level)
     {
         if (!_voices.Contains(voice.Id)) return;
-        RaylibSendBus.SetLevel(voice.Id, _voices.Get(voice.Id), level, _volumes.TryGetValue(voice.Id, out var v) ? v : 1f);
+        RaylibSendBus.SetLevel(_voices.Get(voice.Id), level, _volumes.TryGetValue(voice.Id, out var v) ? v : 1f);
     }
 
     // ---------------------------------------------------------------- music

@@ -101,7 +101,7 @@ internal static unsafe class RaylibSendBus
     private static readonly float[] Current = new float[Taps];
     private static readonly float[] Target = new float[Taps]; // written by the main thread (single floats: atomic)
     private static readonly Lock Gate = new();
-    private static readonly Dictionary<int, TapState> ByVoice = [];
+    private static readonly Dictionary<nint, TapState> ByVoice = []; // by raudio buffer: unique across every App's backend
     private static readonly Stack<int> Free = new(Enumerable.Range(0, Taps).Reverse());
     private static delegate* unmanaged[Cdecl]<float*, float*, uint, void> _process;
     private static volatile bool _hooked;
@@ -123,8 +123,10 @@ internal static unsafe class RaylibSendBus
     }
 
     /// <summary>Sets a voice's send level (0 removes its tap); <paramref name="volume"/> is the voice's volume.</summary>
-    public static void SetLevel(int voice, RlSound sound, float level, float volume)
+    public static void SetLevel(RlSound sound, float level, float volume)
     {
+        var voice = Key(sound);
+        if (voice == 0) return;
         lock (Gate)
         {
             var has = ByVoice.TryGetValue(voice, out var tap);
@@ -150,8 +152,9 @@ internal static unsafe class RaylibSendBus
     }
 
     /// <summary>The voice's volume changed: its send follows.</summary>
-    public static void SetVolume(int voice, float volume)
+    public static void SetVolume(RlSound sound, float volume)
     {
+        var voice = Key(sound);
         lock (Gate)
         {
             if (!ByVoice.TryGetValue(voice, out var tap)) return;
@@ -162,8 +165,9 @@ internal static unsafe class RaylibSendBus
     }
 
     /// <summary>The voice is going away: its tap is removed first.</summary>
-    public static void Release(int voice)
+    public static void Release(RlSound sound)
     {
+        var voice = Key(sound);
         lock (Gate)
             if (ByVoice.TryGetValue(voice, out var tap)) Remove(voice, tap);
     }
@@ -194,7 +198,9 @@ internal static unsafe class RaylibSendBus
         }
     }
 
-    private static void Remove(int voice, in TapState tap)
+    private static nint Key(RlSound sound) => (nint)sound.Stream.Buffer;
+
+    private static void Remove(nint voice, in TapState tap)
     {
         Rl.DetachAudioStreamProcessor(tap.Sound.Stream, TapFunctions[tap.Slot]);
         Target[tap.Slot] = 0f;
