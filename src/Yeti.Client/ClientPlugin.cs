@@ -47,6 +47,10 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var assets = app.Resources.Require<AssetServer>("ClientPlugin",
             "It comes from Core's AssetsPlugin: keep DefaultPlugins.Assets in AppConfig.DefaultPlugins, or add your own AssetsPlugin through AppConfig.EarlyPlugins.");
         var textures = app.Resources.Insert(new Textures(win, assets));
+        // M21 CT4: off until the game turns it on (TextureStreaming.Enabled).
+        var streaming = app.Resources.Insert(new TextureStreaming(assets, assets.Log));
+        textures.Streaming = streaming;
+        app.AddSystem(Phase.First, new TextureStreamingSystem(streaming), SystemOrder.Late);
         var fonts = app.Resources.Insert(new Fonts(win, assets));
         var animations = app.Resources.Insert(new SpriteAnimations());
         var batch2D = app.Resources.Insert(new Batch2D()); // M19 S6: 2D drawing on the device (internal)
@@ -143,7 +147,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.FixedUpdate, new Animation.RootMotionTransformSystem(), SystemOrder.BeforePhysics);
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
-        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D);
+        var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Streaming = streaming };
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);

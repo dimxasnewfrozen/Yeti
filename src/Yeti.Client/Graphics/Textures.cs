@@ -125,7 +125,7 @@ internal sealed record TextureLevels(TextureFormat Format, int Width, int Height
 /// backed by a <see cref="RenderTargets"/> framebuffer, so every texture field can show them and scenes save them by path.
 /// </remarks>
 internal sealed class TextureLoader(Window window, Func<string, TextureFilter> filterFor, Func<RenderTargets?> targets, Microsoft.Extensions.Logging.ILogger log,
-    IAssetImporters importers) : IAssetLoader<TextureAsset>
+    IAssetImporters importers, Func<TextureStreaming?>? streaming = null) : IAssetLoader<TextureAsset>
 {
     public IReadOnlyList<string> Extensions { get; } =
         [".png", ".bmp", ".tga", ".jpg", ".jpeg", ".gif", ".qoi", ".hdr", ".psd", ".pic", ".ppm", ".pgm", ".json", ".ktx2"];
@@ -156,12 +156,14 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     {
         var bytes = context.ReadAllBytes();
         var header = Ktx2Header.Parse(bytes, bytes.Length);
-        var levels = PrepareLevels(header, bytes, 0, GpuInterop.SupportsFormat);
+        // Streaming (M21 CT4): only the smallest mips that fit its starting budget; the rest stream in later.
+        var top = streaming?.Invoke()?.StartTop(header, GpuInterop.SupportsFormat) ?? 0;
+        var levels = PrepareLevels(header, bytes, top, GpuInterop.SupportsFormat);
         var bit = 1 << (int)header.Format;
         if (levels.Decoded && (Interlocked.Or(ref _cpuDecodeWarned, bit) & bit) == 0)
             log.LogWarning("This GPU can't sample {Format} textures: they are decoded on the CPU and use {Factor}x the memory ({Path} and any others)",
                 header.Format, 64 / header.Format.BlockBytes(), context.Path);
-        return new TextureAsset { Levels = levels, Ktx = header };
+        return new TextureAsset { Levels = levels, Ktx = header, TopLevel = top };
     }
 
     public TextureAsset LoadOnWorker(AssetLoadContext context)
@@ -202,7 +204,9 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
             // The filter is kept by the asset's key, which is the source's even when the file read is its import product.
             var filter = filterFor(AssetServer.ToKey(SourceOfProduct(context.Path)));
             asset.Handle = CreateFromLevels(levels, filter, context.Path);
-            asset.Gpu = new TextureView(asset.Handle, levels.Width, levels.Height);
+            var header = asset.Ktx!;
+            asset.Gpu = new TextureView(asset.Handle, header.Width, header.Height); // the file's size, whatever mips are resident
+            if (header.Levels.Count > 1 && streaming?.Invoke() is { Enabled: true } s) s.Loaded(asset, context.Path);
             return true;
         }
         var sampler = GpuInterop.WithFilter(new SamplerDesc(), filterFor(AssetServer.ToKey(context.Path)), 1);
@@ -225,12 +229,16 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     }
 
     /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="filter"/> (nearest mip, as raylib with mipmaps).</summary>
-    internal static GpuTexture CreateFromLevels(TextureLevels levels, TextureFilter filter, string? name)
+    internal static GpuTexture CreateFromLevels(TextureLevels levels, TextureFilter filter, string? name) =>
+        CreateFromLevels(levels, GpuInterop.WithFilter(new SamplerDesc(), filter, levels.Data.Length), name);
+
+    /// <summary>Creates a sampled texture holding every level of <paramref name="levels"/>, sampled with <paramref name="sampler"/>.</summary>
+    internal static GpuTexture CreateFromLevels(TextureLevels levels, in SamplerDesc sampler, string? name)
     {
         var device = GpuInterop.Device;
         var count = levels.Data.Length;
         var texture = device.CreateTexture(new TextureDesc(levels.Width, levels.Height, levels.Format, TextureUsage.Sampled, count, Name: name));
-        device.SetTextureSampler(texture, GpuInterop.WithFilter(new SamplerDesc(), filter, count));
+        device.SetTextureSampler(texture, sampler);
         for (var i = 0; i < count; i++)
         {
             var (w, h) = TextureFormats.LevelSize(levels.Width, levels.Height, i);
@@ -285,8 +293,11 @@ public sealed class Textures
         _window = window;
         _assets = assets;
         assets.Register(new TextureLoader(window, key => _filters.TryGetValue(key, out var filter) ? filter : DefaultFilter, () => Targets, assets.Log,
-            GpuInterop.Importers));
+            GpuInterop.Importers, () => Streaming));
     }
+
+    /// <summary>Texture streaming, which KTX2 textures load into when it is on; set by the client plugin.</summary>
+    internal TextureStreaming? Streaming { get; set; }
 
     /// <summary>The render targets that render-target texture assets live in; set by <see cref="RenderTargets"/>.</summary>
     internal RenderTargets? Targets { get; set; }

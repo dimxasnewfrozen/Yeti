@@ -186,6 +186,12 @@ internal abstract class RenderableKind3D
 
     /// <summary>Draws a run of shadow casters into the shadow atlas pass on the device (depth programs, geometry only).</summary>
     public abstract void DrawDepth(ReadOnlySpan<RenderItem3D> run);
+
+    /// <summary>
+    /// The texture asset id a payload draws with, reported to <see cref="TextureStreaming"/> with its projected size when
+    /// it is visible (M21 CT4); 0 for none. The default reports nothing.
+    /// </summary>
+    public virtual int StreamedTexture(int payload) => 0;
 }
 
 /// <inheritdoc cref="RenderableKind3D"/>
@@ -692,9 +698,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var items = _queue.Items;
         if (_opaque.Length < items.Length) _opaque = new RenderItem3D[Math.Max(items.Length, _opaque.Length * 2)];
         int opaque = 0, transparent = 0;
+        var streaming = Streaming is { StreamedCount: > 0 } s ? s : null;
         foreach (ref readonly var item in items)
         {
             if (!Visible(item, view, frustum)) continue;
+            if (streaming != null && _kinds[item.Kind].StreamedTexture(item.Payload) is > 0 and var texture)
+                streaming.ReportId(texture, ProjectedDiameter(view, item.Center, item.Radius));
             if (!item.Transparent)
             {
                 _opaque[opaque++] = item;
@@ -724,6 +733,21 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         var transparentSpan = _transparent.AsSpan(0, transparent);
         transparentSpan.Sort(new TransparentComparer());
         DrawRuns(transparentSpan);
+    }
+
+    /// <summary>Texture streaming, told which textures visible items draw with (null: none).</summary>
+    public TextureStreaming? Streaming { get; init; }
+
+    /// <summary>
+    /// The diameter in pixels a bounding sphere covers on the camera's viewport: perspective by its distance (never
+    /// closer than the near plane), orthographic by the projection's scale.
+    /// </summary>
+    internal static float ProjectedDiameter(in CameraView view, Vector3 center, float radius)
+    {
+        var scale = view.Projection.M22 * view.ViewportHeight * 0.5f; // pixels per unit at distance 1 (perspective) or per unit (ortho)
+        if (view.Projection.M44 == 1f) return 2f * radius * scale; // orthographic
+        var distance = Math.Max(Vector3.Distance(center, view.Position) - radius, Math.Max(view.Near, 1e-3f));
+        return 2f * radius * scale / distance;
     }
 
     /// <summary>
