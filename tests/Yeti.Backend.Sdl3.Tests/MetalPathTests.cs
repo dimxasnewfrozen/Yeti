@@ -182,6 +182,40 @@ public class MetalPathTests
         Assert.Throws<InvalidDataException>(() => Sdl3CompiledProgram.Deserialize(renamed.Serialize()));
     }
 
+    // ------------------------------------------------------------------ natives (every OS; on macOS the osx-* ones)
+
+    /// <summary>
+    /// The SDL3 backend's natives load on this OS without a window or GPU (M21 MO2 runs this on macOS): SDL3 itself, and
+    /// raylib's audio decoding, which the SDL3 backend keeps (raudio). glslang and SPIRV-Cross load in the MSL tests
+    /// above; raylib's image decoding in <see cref="ImporterTests"/>.
+    /// </summary>
+    [Fact]
+    public void Sdl3_and_raylibs_audio_decoding_natives_load()
+    {
+        Assert.Equal(3_004_020, SDL.GetVersion()); // SDL3-CS 3.4.20's native: SDL_VERSIONNUM(3, 4, 20)
+
+        // 0.1 s of 16-bit mono silence at 8 kHz as a WAV file.
+        const int rate = 8000, frames = 800;
+        var wav = new byte[44 + frames * 2];
+        var w = new BinaryWriter(new MemoryStream(wav));
+        w.Write("RIFF"u8);
+        w.Write(36 + frames * 2);
+        w.Write("WAVEfmt "u8);
+        w.Write(16);
+        w.Write((short)1); // PCM
+        w.Write((short)1); // mono
+        w.Write(rate);
+        w.Write(rate * 2);
+        w.Write((short)2);
+        w.Write((short)16);
+        w.Write("data"u8);
+        w.Write(frames * 2);
+        var audio = new Yeti.Backend.Raylib.RaylibAudio();
+        Assert.True(audio.TryDecodeWave(wav, ".wav", out var wave, out var duration));
+        Assert.Equal(0.1f, duration, 3);
+        audio.ReleaseWave(wave);
+    }
+
     // ------------------------------------------------------------------ device on a fake Metal driver
 
     private const string Vertex = """
