@@ -224,6 +224,30 @@ public sealed class GpuParticleTests
     }
 
     [Fact]
+    public void Bursts_across_emitters_past_the_pool_keep_the_emit_dispatch_within_the_vulkan_limit()
+    {
+        using var s = NewScene(capacity: 4096);
+        var emitters = Enumerable.Range(0, 4).Select(_ => Spawn(s, Emitter(ParticleSimulation.Gpu))).ToList();
+        Frame(s);
+        s.App.Update(Dt);
+        // 4 × 2,000,000 queued spawns: unclamped, the emit pass would dispatch 125,000 groups of 64.
+        foreach (var e in emitters) s.Gpu.AddSpawn(Pool(s, e).GpuSlot, 2_000_000, null, 0, 1u);
+        s.Gpu.AddSpawn(Pool(s, emitters[0]).GpuSlot, int.MaxValue, new Vector3(1, 0, 0), 0, 2u); // and the total stays an int
+        Assert.Equal(int.MaxValue, s.Gpu.PendingSpawns);
+        var start = s.Device.Commands.Count;
+        var cmd = s.Device.BeginFrame(64, 64)!;
+        Assert.True(s.Gpu.Simulate(cmd));
+        s.Device.EndFrame(cmd);
+        var emit = s.Device.Commands.Skip(start).SkipWhile(c => !(c.Kind == RecordedKind.BeginComputePass && c.Text == "particles emit"))
+            .First(c => c.Kind == RecordedKind.Dispatch);
+        Assert.InRange(emit.Counts.Count, 1, GpuParticles.MaxDispatchGroups);
+        Assert.Equal(4096 / GpuParticles.EmitGroup, emit.Counts.Count); // the spawns the pool can hold
+        Assert.Equal(4096, s.Particles.GpuStats.Spawned);
+        Assert.InRange((GpuParticleSettings.MaxCapacity + GpuParticles.EmitGroup - 1) / GpuParticles.EmitGroup, 1, GpuParticles.MaxDispatchGroups);
+        Assert.Empty(s.Device.Validate());
+    }
+
+    [Fact]
     public void Spawns_from_a_frame_that_was_never_simulated_are_dropped()
     {
         using var s = NewScene();

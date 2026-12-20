@@ -138,7 +138,7 @@ public sealed class FrameTimeProbe
     private double[] _windows = [];
     private double[] _scratch = [];
     private bool _original;
-    private int _window, _frame, _recorded;
+    private int _window, _frame, _recorded, _settle, _discard; // _settle, _discard and the buffers' sizes: Settings as Start saw them
 
     /// <summary>A probe of one feature.</summary>
     /// <param name="feature">The feature's name, for the result.</param>
@@ -178,9 +178,9 @@ public sealed class FrameTimeProbe
         {
             if (Stage == FrameTimeProbeStage.Done) return 1f;
             if (!Running) return 0f;
-            var perWindow = Settings.DiscardFrames + Settings.WindowFrames;
-            var done = Stage == FrameTimeProbeStage.Settling ? _frame : Settings.SettleFrames + _window * perWindow + _frame;
-            return Math.Clamp((float)done / Math.Max(1, Settings.TotalFrames), 0f, 1f);
+            var perWindow = _discard + _samples.Length;
+            var done = Stage == FrameTimeProbeStage.Settling ? _frame : _settle + _window * perWindow + _frame;
+            return Math.Clamp((float)done / Math.Max(1, _settle + _windows.Length * perWindow), 0f, 1f);
         }
     }
 
@@ -201,8 +201,9 @@ public sealed class FrameTimeProbe
         if (_scratch.Length != Settings.Pairs) _scratch = new double[Settings.Pairs];
         Result = null;
         _window = _frame = _recorded = 0;
+        (_settle, _discard) = (Settings.SettleFrames, Settings.DiscardFrames);
         Stage = FrameTimeProbeStage.Settling;
-        if (Settings.SettleFrames == 0) BeginWindow();
+        if (_settle == 0) BeginWindow();
     }
 
     /// <summary>Stops a run early and puts the feature back as it was. Does nothing when not running.</summary>
@@ -223,10 +224,10 @@ public sealed class FrameTimeProbe
         switch (Stage)
         {
             case FrameTimeProbeStage.Settling:
-                if (++_frame >= Settings.SettleFrames) BeginWindow();
+                if (++_frame >= _settle) BeginWindow();
                 return;
             case FrameTimeProbeStage.Measuring:
-                if (++_frame <= Settings.DiscardFrames) return;
+                if (++_frame <= _discard) return;
                 _samples[_recorded++] = frameMilliseconds;
                 if (_recorded < _samples.Length) return;
                 _windows[_window++] = Median(_samples);
@@ -248,7 +249,7 @@ public sealed class FrameTimeProbe
     private void Finish()
     {
         _set(_original);
-        var pairs = Settings.Pairs;
+        var pairs = _windows.Length / 2; // as sized by Start: Settings may have changed since
         // Each pair's delta (on − off), then the median of the on and of the off windows.
         for (var p = 0; p < pairs; p++)
         {
@@ -262,7 +263,7 @@ public sealed class FrameTimeProbe
         var on = Median(_scratch);
         for (var p = 0; p < pairs; p++) _scratch[p] = _windows[IsOnWindow(2 * p) ? 2 * p + 1 : 2 * p];
         var off = Median(_scratch);
-        Result = new FrameTimeProbeResult(Feature, delta, spread, on, off, pairs, Settings.WindowFrames);
+        Result = new FrameTimeProbeResult(Feature, delta, spread, on, off, pairs, _samples.Length);
         Stage = FrameTimeProbeStage.Done;
     }
 
@@ -318,13 +319,16 @@ public sealed class FrameTimeProbes
         Restore();
     }
 
-    /// <summary>Steps the running probe with one frame's time; <see cref="FrameTimeProbePlugin"/>'s system calls it.</summary>
+    /// <summary>
+    /// Steps the running probe with one frame's time; <see cref="FrameTimeProbePlugin"/>'s system calls it. Once the probe
+    /// stops (finished, or cancelled directly with <see cref="FrameTimeProbe.Cancel"/>), restores v-sync and the frame cap.
+    /// </summary>
     /// <param name="frameMilliseconds">The previous frame's time in milliseconds.</param>
     public void Step(double frameMilliseconds)
     {
-        if (Current is not { Running: true } probe) return;
-        probe.Step(frameMilliseconds);
-        if (!probe.Running) Restore();
+        if (Current is not { } probe) return;
+        if (probe.Running) probe.Step(frameMilliseconds);
+        if (!probe.Running) Restore(); // finished, or cancelled on the probe itself: the window's settings come back
     }
 
     private void Restore()

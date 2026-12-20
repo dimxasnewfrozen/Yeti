@@ -350,6 +350,20 @@ public sealed class FoliageTests
         Assert.Empty(gl.Validate());
     }
 
+    [Fact]
+    public void Gathering_the_layers_each_frame_allocates_nothing()
+    {
+        // FoliageKind passes its List as IReadOnlyList: a foreach over the interface would box the enumerator every frame.
+        using var gl = new RecordingDevice { Caps = GlLike };
+        var gpu = new GpuFoliage(new FoliageSettings()) { DeviceSource = () => gl };
+        IReadOnlyList<FoliageLayerState> layers = new List<FoliageLayerState> { Layer(Hills()), Layer(Hills()) };
+        var cmd = gl.BeginFrame(64, 64)!;
+        Action prepare = () => gpu.Prepare(cmd, layers, null, null, null);
+        prepare(); // warm up
+        Yeti.Testing.Allocations.AssertNone(prepare);
+        gl.EndFrame(cmd);
+    }
+
     // ---------------------------------------------------------------- the GPU path, recorded
 
     private static GpuFoliage.View ViewFor(Vector3 eye, int camera = 5)

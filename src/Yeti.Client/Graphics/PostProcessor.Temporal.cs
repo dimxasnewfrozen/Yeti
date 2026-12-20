@@ -110,10 +110,11 @@ internal sealed partial class PostProcessor
     {
         public GpuTexture HistoryA, HistoryB, SsrA, SsrB;
         public readonly GpuTexture[] HiZ = new GpuTexture[SsrHiZLevels];
-        public int Width, Height, SsrWidth, SsrHeight, HiZWidth, HiZHeight, SsrScale;
+        public int SsrWidth, SsrHeight, HiZWidth, HiZHeight, SsrScale;
         public bool Flip, HistoryValid, SsrValid, HasPrevious;
         public long Frame;
         public int LastUsed;
+        public int TaaFrame = int.MinValue;     // the frame the camera's TAA last ran: a gap starts the history again
         public Matrix4x4 PreviousViewProjection; // as drawn, unjittered
         public Vector3 PreviousPosition, PreviousForward;
         public Vector4 SsrRect;                  // the viewport's uv rect in the reflections written last
@@ -274,7 +275,7 @@ internal sealed partial class PostProcessor
 
     /// <summary>
     /// A 3D camera starts (from <see cref="Begin(in RenderSurface, Color, in PostProcess, ref CameraView, out RenderSurface, out TemporalFrame)"/>,
-    /// after <see cref="PrepareTemporal"/>): the G-buffer-lite, a history reset on a resize, this frame's jitter applied to
+    /// after <see cref="PrepareTemporal"/>): the G-buffer-lite, a history reset on a resize or after a frame without TAA, this frame's jitter applied to
     /// <paramref name="view"/>, and the lit pass's inputs.
     /// </summary>
     private void BeginTemporal(in PostProcess p, ref CameraView view, out TemporalFrame temporal)
@@ -286,7 +287,7 @@ internal sealed partial class PostProcessor
         var b = _current!;
         if (!EnsureGBuffer(b)) return;
         var taa = state.Taa;
-        if (taa && (state.Width != b.Width || state.Height != b.Height)) state.HistoryValid = false; // a resize: start again
+        if (taa && state.TaaFrame != _frame - 1) state.HistoryValid = false; // TAA was off last frame: the history is stale
         if (taa && !EnsureHistory(state, b))
         {
             state.Taa = taa = false;
@@ -319,8 +320,6 @@ internal sealed partial class PostProcessor
         state.PreviousPosition = view.Position;
         state.PreviousForward = view.Forward;
         state.HasPrevious = true;
-        state.Width = b.Width;
-        state.Height = b.Height;
         state.Flip = !state.Flip;
     }
 
@@ -357,6 +356,7 @@ internal sealed partial class PostProcessor
         Draw(cmd, sh, history.View, src, b.TaaOut.Surface, src, Batch2D.Blend.None, clear: false, default, []);
         TemporalPasses++;
         state.HistoryValid = true;
+        state.TaaFrame = _frame;
         _sceneColor = b.TaaOut.Texture;
 
         static float Unit(float v, float fallback) => float.IsFinite(v) ? Math.Clamp(v, 0f, 1f) : fallback;
@@ -496,10 +496,14 @@ internal sealed partial class PostProcessor
         b.TaaOut = default;
     }
 
-    /// <summary>The camera's two histories at the buffer's size (a new size starts them again).</summary>
+    /// <summary>The camera's two histories at the buffer's size (a new size starts them again), checked against the textures themselves.</summary>
     private static bool EnsureHistory(TemporalState state, Buffers b)
     {
-        if (!state.HistoryA.IsNull && state.Width == b.Width && state.Height == b.Height) return true;
+        if (!state.HistoryA.IsNull && !state.HistoryB.IsNull)
+        {
+            var desc = GpuInterop.Device.Describe(state.HistoryA);
+            if (desc.Width == b.Width && desc.Height == b.Height) return true;
+        }
         GpuInterop.Destroy(state.HistoryA);
         GpuInterop.Destroy(state.HistoryB);
         state.HistoryA = CreateBuffer(b.Width, b.Height, hdr: true, "taa history A").Texture;

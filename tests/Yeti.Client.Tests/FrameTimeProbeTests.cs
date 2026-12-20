@@ -135,6 +135,48 @@ public class FrameTimeProbeTests
     }
 
     [Fact]
+    public void Cancelling_the_probe_directly_restores_vsync_and_the_frame_cap_on_the_next_step()
+    {
+        var window = new Window("probe", 64, 64) { VSync = true, TargetFps = 144 };
+        var probes = new FrameTimeProbes(window);
+        var feature = new Feature(on: true);
+        var probe = feature.Probe(Small(settle: 0));
+        probes.Start(probe);
+        probes.Step(1);
+        Assert.False(window.VSync);
+        Assert.Equal(0, window.TargetFps);
+        probe.Cancel(); // on the probe, not the runner
+        probes.Step(1);
+        Assert.True(window.VSync);
+        Assert.Equal(144, window.TargetFps);
+        Assert.True(feature.On);
+        // A later step changes nothing again (the window's own settings since then stay).
+        window.TargetFps = 30;
+        probes.Step(1);
+        Assert.Equal(30, window.TargetFps);
+    }
+
+    [Fact]
+    public void Raising_pairs_mid_run_takes_effect_at_the_next_start()
+    {
+        var feature = new Feature(on: false);
+        var settings = Small(settle: 1, window: 3, discard: 1, pairs: 2);
+        var probe = feature.Probe(settings);
+        probe.Start();
+        probe.Step(1);
+        settings.Pairs = 10; // mid-run: the buffers were sized for 2
+        settings.WindowFrames = 50;
+        settings.DiscardFrames = 20;
+        var frames = Run(probe, feature, (on, _) => on ? 3 : 2);
+        var result = Assert.NotNull(probe.Result);
+        Assert.Equal(2, result.Pairs);
+        Assert.Equal(3, result.WindowFrames);
+        Assert.Equal(1.0, result.DeltaMilliseconds, 6);
+        Assert.Equal(2 * 2 * (1 + 3), frames); // the run kept its own lengths (after the one settle frame)
+        Assert.Equal(1f, probe.Progress);
+    }
+
+    [Fact]
     public void Restarting_keeps_the_state_from_before_the_first_start()
     {
         var feature = new Feature(on: true);

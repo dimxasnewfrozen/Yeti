@@ -36,7 +36,16 @@ internal sealed class GpuParticles
     public const int BatchWords = 12;
     public const int BatchStride = BatchWords * 4;
     public const int Slots = GpuParticleSettings.MaxEmitterSlots;
-    private const int Group = 256, EmitGroup = 64, LocalSort = 512;
+    private const int Group = 256, LocalSort = 512;
+
+    /// <summary>The emit kernel's workgroup size.</summary>
+    internal const int EmitGroup = 64;
+
+    /// <summary>
+    /// Vulkan's guaranteed workgroup count per dispatch dimension. The emit dispatch covers at most the pool (at most
+    /// <see cref="GpuParticleSettings.MaxCapacity"/>, 39,063 groups), so one dispatch always stays within it.
+    /// </summary>
+    internal const int MaxDispatchGroups = 65_535;
 
     // Logical storage slots, shared by the kernels and the draw (particles_*.comp, particles_gpu.vert).
     public const int SlotParticles = 0, SlotDead = 1, SlotAlive = 2, SlotNext = 3, SlotCounters = 4, SlotRanges = 5, SlotEmitters = 6,
@@ -153,6 +162,12 @@ internal sealed class GpuParticles
     /// <summary>The pending spawns (tests).</summary>
     internal int PendingSpawns => _spawnTotal;
 
+    /// <summary>
+    /// The spawns the emit pass runs: the queued ones, capped at the allocated pool (those past it could never find a free
+    /// particle), so its dispatch never exceeds <see cref="MaxDispatchGroups"/> however many emitters burst at once.
+    /// </summary>
+    private int EmitCount => Math.Min(_spawnTotal, _allocated);
+
     /// <summary>The GPU buffers (tests).</summary>
     internal (GpuBuffer Particles, GpuBuffer Counters, GpuBuffer DrawList, GpuBuffer DrawArgs, GpuBuffer Alive) Buffers =>
         (_particles, _counters, _drawList, _drawArgs, _flip ? _aliveB : _aliveA);
@@ -211,6 +226,7 @@ internal sealed class GpuParticles
     /// </summary>
     public void AddSpawn(int slot, int count, Vector3? at, int prewarmSteps, uint seed)
     {
+        count = Math.Min(count, int.MaxValue - _spawnTotal); // the running total stays an int however much is queued
         if (count <= 0) return;
         if (_batchCount > _batchMarker && at == null) // never into an earlier frame's batch (BeginParticleFrame may drop those)
         {
@@ -347,10 +363,10 @@ internal sealed class GpuParticles
             cmd.BindComputePipeline(_emit!.Pipeline);
             Read(cmd, Of(SlotDead, _dead), Of(SlotEmitters, _emitters), Of(SlotBatches, _batches));
             var w = _emit.Begin();
-            w.Set(_emit.Find("spawnTotal"), _spawnTotal);
+            w.Set(_emit.Find("spawnTotal"), EmitCount);
             w.Set(_emit.Find("batchCount"), _batchCount);
             cmd.PushUniforms(w.Done());
-            cmd.Dispatch((_spawnTotal + EmitGroup - 1) / EmitGroup);
+            cmd.Dispatch((EmitCount + EmitGroup - 1) / EmitGroup);
             cmd.EndComputePass();
         }
 
@@ -401,7 +417,7 @@ internal sealed class GpuParticles
 
         _flip = !_flip;
         _time += dt;
-        LastSpawned = _spawnTotal;
+        LastSpawned = EmitCount;
         DiscardSpawns();
         for (var i = 0; i < Slots; i++)
         {

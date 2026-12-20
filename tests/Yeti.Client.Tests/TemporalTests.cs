@@ -395,21 +395,24 @@ public class TemporalTests
     };
 
     /// <summary>One frame of the camera, as the render system runs it; returns its first command and the camera's temporal frame.</summary>
-    private static (int Start, TemporalFrame Temporal, CameraView Drawn) Frame(Chain c, PostProcess settings, Vector3 eye)
+    private static (int Start, TemporalFrame Temporal, CameraView Drawn) Frame(Chain c, PostProcess settings, Vector3 eye, RenderSurface? output = null)
     {
+        var target = output ?? c.Output;
         var start = c.Device.Commands.Count;
-        var cmd = c.Device.BeginFrame(W, H)!;
+        var cmd = c.Device.BeginFrame(target.PixelWidth, target.PixelHeight)!;
         c.Post.BeginFrame();
         var view = View3D(eye);
+        view.ViewportWidth = target.PixelWidth;
+        view.ViewportHeight = target.PixelHeight;
         var wants = c.Post.WantsMotion(settings);
         c.Motion.BeginFrame(wants);
         if (wants) c.Post.PrepareTemporal(settings, view);
         c.Motion.Upload(cmd, c.Device);
         var drawn = view;
-        Assert.True(c.Post.Begin(c.Output, new Color(1, 2, 3, 255), settings, ref drawn, out var scene, out var temporal));
+        Assert.True(c.Post.Begin(target, new Color(1, 2, 3, 255), settings, ref drawn, out var scene, out var temporal));
         cmd.BeginRenderPass(scene.Pass(clear: true));
         cmd.EndRenderPass();
-        c.Post.End(settings, c.Output.WithClear(null), drawn);
+        c.Post.End(settings, target.WithClear(null), drawn);
         c.Device.EndFrame(cmd);
         return (start, temporal, drawn);
     }
@@ -480,6 +483,45 @@ public class TemporalTests
         c.Motion.ResetHistory(default);
         Assert.Equal("none", HistoryRead(c, Frame(c, settings, eye + new Vector3(40, 0, 0)).Start)); // MotionVectors.ResetHistory
         Assert.Equal(4L, c.Post.TemporalStateOf(-1)!.Value.Frame - 2);
+        Assert.Empty(c.Device.Validate());
+    }
+
+    [Fact]
+    public void Taa_off_for_some_frames_then_on_starts_the_history_again()
+    {
+        using var c = Make(Sdl3Like);
+        var eye = new Vector3(0, 1, 5);
+        Frame(c, Temporal(), eye);
+        Assert.Equal("taa history B", HistoryRead(c, Frame(c, Temporal(), eye).Start));
+        // TAA off (an A/B probe or a settings toggle); SSR alone keeps the camera's temporal state alive.
+        for (var i = 0; i < 5; i++) Frame(c, Temporal(taa: false), eye);
+        Assert.True(c.Post.TemporalStateOf(-1)!.Value.History); // still flagged from before: only re-enabling decides
+        Assert.Equal("none", HistoryRead(c, Frame(c, Temporal(), eye).Start)); // stale: nothing to blend
+        Assert.NotEqual("none", HistoryRead(c, Frame(c, Temporal(), eye).Start)); // then it accumulates again
+        Assert.Empty(c.Device.Validate());
+    }
+
+    [Fact]
+    public void Taa_off_then_a_resize_then_on_recreates_the_history_at_the_new_size()
+    {
+        using var c = Make(Sdl3Like);
+        var eye = new Vector3(0, 1, 5);
+        Frame(c, Temporal(), eye);
+        Frame(c, Temporal(), eye);
+        Assert.Empty(c.Device.Validate());
+        c.Device.Clear(); // the resize frees and reuses handles: validate each size's stream on its own
+        const int w2 = W * 2, h2 = H * 2;
+        var big = c.Device.CreateTexture(new TextureDesc(w2, h2, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "big output"));
+        var resized = RenderSurface.Target(big, default, w2, h2, w2, h2);
+        Frame(c, Temporal(taa: false), eye, resized); // resized while TAA is off
+        var start = Frame(c, Temporal(), eye, resized).Start;
+        Assert.Equal("none", HistoryRead(c, start));
+        var resolve = c.Device.Commands.Skip(start).First(x => x.Kind == RecordedKind.BeginPass
+            && (c.Device.Describe(x.Pass.Color0.Texture).Name ?? "").StartsWith("taa history", StringComparison.Ordinal));
+        var history = c.Device.Describe(resolve.Pass.Color0.Texture);
+        Assert.Equal((w2, h2), (history.Width, history.Height));
+        var read = HistoryRead(c, Frame(c, Temporal(), eye, resized).Start);
+        Assert.NotEqual("none", read);
         Assert.Empty(c.Device.Validate());
     }
 

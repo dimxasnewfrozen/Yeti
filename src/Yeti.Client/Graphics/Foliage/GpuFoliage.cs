@@ -134,8 +134,11 @@ internal sealed class GpuFoliage
     {
         ComputePasses = 0;
         _layers.Clear();
-        foreach (var l in layers)
+        for (var i = 0; i < layers.Count; i++) // by index: foreach over the interface would box the enumerator every frame
+        {
+            var l = layers[i];
             if (l.OnGpu && l.ProtoCount > 0) _layers.Add(l);
+        }
         _slotCount = _drawCount = 0;
         Capacity = 0;
         var device = DeviceSource();
