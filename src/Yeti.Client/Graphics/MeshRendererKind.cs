@@ -70,8 +70,8 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         var castShadows = true;
         ushort viewers = 0;
         var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
-        var motion = _shader.Motion;
-        var slot = motion.Active ? motion.Track(entity, m, -1, out _) : -1; // M22 S4
+        var motion = _shader?.Motion; // null when gathered without a renderer (tests)
+        var slot = motion is { Active: true } ? motion.Track(entity, m, -1, out _) : -1; // M22 S4
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows,

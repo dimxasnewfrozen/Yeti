@@ -86,10 +86,10 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var instance = _animators.Find(entity, model);
         var offset = instance != null ? _animators.GpuOffset(instance) : -1;
         var world = model.Transform * m;
-        var motion = _shader.Motion;
+        var motion = _shader?.Motion; // null when gathered without a renderer (tests)
         var slot = -1;
         var previousOffset = -1;
-        if (motion.Active) slot = motion.Track(entity.Id, world, offset, out previousOffset); // M22 S4: last frame's transform and bones
+        if (motion is { Active: true }) slot = motion.Track(entity.Id, world, offset, out previousOffset); // M22 S4: last frame's transform and bones
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
