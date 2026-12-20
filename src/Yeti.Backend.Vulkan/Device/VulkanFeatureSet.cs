@@ -77,6 +77,15 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>descriptorBindingVariableDescriptorCount</c> (optional; enabled when present).</summary>
     public bool VariableDescriptorCount { get; init; }
 
+    /// <summary><c>shaderStorageBufferArrayNonUniformIndexing</c> (M23 A5: the heap's buffers).</summary>
+    public bool StorageBufferNonUniformIndexing { get; init; }
+
+    /// <summary><c>shaderStorageImageArrayNonUniformIndexing</c> (M23 A5: the heap's storage images).</summary>
+    public bool StorageImageNonUniformIndexing { get; init; }
+
+    /// <summary><c>descriptorBindingUpdateUnusedWhilePending</c> (M23 A5: heap slots are written while earlier frames are in flight).</summary>
+    public bool UpdateUnusedWhilePending { get; init; }
+
     // ---- Vulkan 1.2: the rest of the baseline
 
     /// <summary><c>bufferDeviceAddress</c>.</summary>
@@ -145,8 +154,20 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>maxPushConstantsSize</c> (the guaranteed minimum is 128 bytes).</summary>
     public uint MaxPushConstantsSize { get; init; }
 
-    /// <summary><c>maxDescriptorSetUpdateAfterBindSampledImages</c>: the bindless heap's texture limit.</summary>
+    /// <summary>The bindless heap's texture limit: <c>maxDescriptorSetUpdateAfterBindSampledImages</c> and its per-stage limit, the smaller.</summary>
     public uint MaxBindlessSampledImages { get; init; }
+
+    /// <summary>The heap's storage image limit (the set and per-stage update-after-bind limits, the smaller; M23 A5).</summary>
+    public uint MaxBindlessStorageImages { get; init; }
+
+    /// <summary>The heap's storage buffer limit (the set and per-stage update-after-bind limits, the smaller; M23 A5).</summary>
+    public uint MaxBindlessStorageBuffers { get; init; }
+
+    /// <summary>The heap's sampler limit (the set and per-stage update-after-bind limits, the smaller; M23 A5).</summary>
+    public uint MaxBindlessSamplers { get; init; }
+
+    /// <summary><c>maxPerStageUpdateAfterBindResources</c>: every heap descriptor one stage can reach, all kinds together (M23 A5).</summary>
+    public uint MaxBindlessResources { get; init; }
 
     /// <summary><c>maxMeshOutputVertices</c> (0 without mesh shaders).</summary>
     public uint MaxMeshOutputVertices { get; init; }

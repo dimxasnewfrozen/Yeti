@@ -269,6 +269,8 @@ public class VulkanShimLogicTests
         var indirect = VulkanGpuDevice.BufferUsageOf(BufferUsage.Storage | BufferUsage.Indirect);
         Assert.True((indirect & (VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.IndirectBuffer)) == (VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.IndirectBuffer));
         Assert.True((indirect & VkBufferUsageFlags.VertexBuffer) == 0);
+        Assert.True((indirect & VkBufferUsageFlags.ShaderDeviceAddress) != 0); // M23 A5: storage buffers have GPU addresses
+        Assert.True((VulkanGpuDevice.BufferUsageOf(BufferUsage.Vertex) & VkBufferUsageFlags.ShaderDeviceAddress) == 0);
         Assert.True((VulkanGpuDevice.BufferUsageOf(BufferUsage.Vertex) & VkBufferUsageFlags.IndexBuffer) != 0); // a plain buffer is vertices and indices
     }
 

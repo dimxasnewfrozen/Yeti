@@ -27,9 +27,8 @@ internal static class VulkanBaseline
         if (!device.Synchronization2) missing.Add("synchronization2");
         if (!device.TimelineSemaphore) missing.Add("timelineSemaphore");
         if (!device.Maintenance4) missing.Add("maintenance4");
-        if (!(device.RuntimeDescriptorArray && device.PartiallyBound && device.SampledImageUpdateAfterBind && device.StorageImageUpdateAfterBind
-              && device.StorageBufferUpdateAfterBind && device.SampledImageNonUniformIndexing))
-            missing.Add("descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform sampled indexing)");
+        if (!VulkanCaps.HasBindless(device))
+            missing.Add("descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)");
         if (!device.BufferDeviceAddress) missing.Add("bufferDeviceAddress");
         if (!device.DrawIndirectCount) missing.Add("drawIndirectCount");
         return missing;
@@ -105,9 +104,7 @@ internal readonly record struct VulkanCaps(
     public static VulkanCaps From(VulkanFeatureSet device)
     {
         var flags = NativeCaps.None;
-        if (device.RuntimeDescriptorArray && device.PartiallyBound && device.SampledImageUpdateAfterBind && device.StorageImageUpdateAfterBind
-            && device.StorageBufferUpdateAfterBind && device.SampledImageNonUniformIndexing)
-            flags |= NativeCaps.Bindless;
+        if (HasBindless(device)) flags |= NativeCaps.Bindless;
         if (device.BufferDeviceAddress) flags |= NativeCaps.DeviceAddress;
         if (device.DrawIndirectCount) flags |= NativeCaps.DrawIndirectCount;
         if (device.MeshShader) flags |= NativeCaps.MeshShaders;
@@ -124,6 +121,17 @@ internal readonly record struct VulkanCaps(
             (int)Math.Min(device.MaxBindlessSampledImages, int.MaxValue), (int)device.MaxMeshOutputVertices, (int)device.MaxMeshOutputPrimitives,
             (int)device.RayTracingHandleSize, (int)device.ShadingRateTexelSize, device.DeviceLocalBytes);
     }
+
+    /// <summary>
+    /// Descriptor indexing at the design D4 level (the bindless heap, M23 A5): runtime arrays, partially bound,
+    /// update-after-bind for sampled images (and samplers), storage images and storage buffers, updates of unused
+    /// descriptors while earlier frames are pending, and non-uniform indexing of sampled images, storage images and
+    /// storage buffers. Every baseline GPU class (Turing, RDNA, Xe) and lavapipe has all of them.
+    /// </summary>
+    public static bool HasBindless(VulkanFeatureSet device) =>
+        device.RuntimeDescriptorArray && device.PartiallyBound && device.SampledImageUpdateAfterBind && device.StorageImageUpdateAfterBind
+        && device.StorageBufferUpdateAfterBind && device.UpdateUnusedWhilePending && device.SampledImageNonUniformIndexing
+        && device.StorageBufferNonUniformIndexing && device.StorageImageNonUniformIndexing;
 
     /// <summary>The highest sample count in a <c>VkSampleCountFlags</c> mask (1 for an empty mask).</summary>
     internal static int MaxSamples(uint mask) => mask == 0 ? 1 : 1 << (31 - BitOperations.LeadingZeroCount(mask));

@@ -62,8 +62,11 @@ internal static class GraphVk
         _ => VkImageLayout.Undefined,
     };
 
-    /// <summary>The full tier's caps for a native device with <paramref name="caps"/> and <paramref name="timestamps"/> queries per frame.</summary>
-    public static GpuCaps2 Caps(in VulkanCaps caps, int maxMsaa, int timestamps, int framesInFlight)
+    /// <summary>
+    /// The full tier's caps for a native device with <paramref name="caps"/>, <paramref name="timestamps"/> queries per frame
+    /// and <paramref name="heapTextures"/> texture slots in its bindless heap.
+    /// </summary>
+    public static GpuCaps2 Caps(in VulkanCaps caps, int maxMsaa, int timestamps, int framesInFlight, int heapTextures = 0)
     {
         var features = GpuFeatures2.Compute | GpuFeatures2.StorageBuffers | GpuFeatures2.IndirectDraws | GpuFeatures2.Textures3D | GpuFeatures2.Blit
             | GpuFeatures2.DepthReadOnlySampling;
@@ -76,6 +79,6 @@ internal static class GraphVk
         if (caps.Has(NativeCaps.RayTracingPipeline)) features |= GpuFeatures2.RayTracingPipeline;
         if (caps.Has(NativeCaps.VariableRateShading)) features |= GpuFeatures2.VariableRateShading;
         return new GpuCaps2(GpuTier.Full, features, caps.MaxTextureSize, maxMsaa, caps.Has(NativeCaps.Timestamps) ? timestamps : 0, framesInFlight,
-            PushConstants.Bytes);
+            PushConstants.Bytes, heapTextures);
     }
 }

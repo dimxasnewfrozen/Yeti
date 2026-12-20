@@ -328,6 +328,10 @@ internal sealed unsafe class VulkanDevice : IDisposable
             descriptorBindingStorageImageUpdateAfterBind = true,
             descriptorBindingStorageBufferUpdateAfterBind = true,
             shaderSampledImageArrayNonUniformIndexing = true,
+            // M23 A5: the bindless heap's buffers and storage images, written while earlier frames are in flight.
+            shaderStorageBufferArrayNonUniformIndexing = true,
+            shaderStorageImageArrayNonUniformIndexing = true,
+            descriptorBindingUpdateUnusedWhilePending = true,
             descriptorBindingVariableDescriptorCount = f.VariableDescriptorCount,
             bufferDeviceAddress = true,
             drawIndirectCount = true,
@@ -894,9 +898,9 @@ internal sealed unsafe class VulkanDevice : IDisposable
 
     /// <summary>
     /// The timeline value an object destroyed now waits for: the frame being recorded (it may use the object), or else
-    /// the last submit.
+    /// the last submit. The bindless heap frees its slots against it too (M23 A5).
     /// </summary>
-    private ulong ReleaseValue => _inFrame ? _pacing.NextValue : _pacing.LastSignalled;
+    internal ulong ReleaseValue => _inFrame ? _pacing.NextValue : _pacing.LastSignalled;
 
     /// <summary>Device-local memory in use and the budget (VMA; <c>VK_EXT_memory_budget</c> where available, else estimates).</summary>
     public (ulong Usage, ulong Budget) DeviceLocalBudget()

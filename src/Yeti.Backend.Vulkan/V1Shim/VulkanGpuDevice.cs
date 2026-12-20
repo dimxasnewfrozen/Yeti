@@ -80,7 +80,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         _ringBytes = Math.Max(1 << 16, options.TransientRingBytes);
         _uniformAlignment = (long)Math.Max(256UL, device.Limits.minUniformBufferOffsetAlignment);
         _compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(ShaderCacheDirectory(options)), Sdl3ShaderTarget.Spirv);
-        _buffers = new HandlePool<ShimBuffer>(b => _device.Destroy(b.Native));
+        _buffers = new HandlePool<ShimBuffer>(ReleaseBuffer);
         _textures = new HandlePool<ShimTexture>(ReleaseTexture);
         _shaders = new HandlePool<ShimProgram>(ReleaseProgram);
         _pipelines = new PipelineCache<ShimPipeline>(CreatePipelineRecord, ReleasePipelineRecord);
@@ -99,7 +99,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             SamplerObjects: true, FramesInFlight: FramePacing.FramesInFlight, DebugGroups: _debugUtils,
             Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true, StorageTextures3D: storage3D);
         Name = $"Vulkan ({device.Name})";
-        Caps2 = GraphVk.Caps(caps, Caps.MaxMsaa, device.TimestampsPerFrame, FramePacing.FramesInFlight);
+        InitBindless(options); // M23 A5: the heap and the one pipeline layout, before any resource
+        Caps2 = GraphVk.Caps(caps, Caps.MaxMsaa, device.TimestampsPerFrame, FramePacing.FramesInFlight, _heap.Capacity.Textures);
         Frame = device.Frame;
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));
@@ -110,6 +111,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         // uvec4 inputs zeros, vertexColor white.
         ReadOnlySpan<float> defaults = [0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 1, 1];
         _defaults = CreateBuffer(new BufferDesc(DefaultsBytes, BufferUsage.Vertex, Name: "vertex defaults"), MemoryMarshal.AsBytes(defaults));
+        InitHeapPlaceholders();
     }
 
     /// <summary>The shader cache directory <paramref name="options"/> name (the same as the SDL3 backend's, so both share entries); null for none.</summary>
@@ -196,7 +198,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         if (desc.Size <= 0) throw new ArgumentException("A buffer needs a positive size.", nameof(desc));
         if (initial.Length > desc.Size) throw new ArgumentException("More initial data than the buffer holds.", nameof(initial));
         var native = _device.CreateBuffer((ulong)desc.Size, BufferUsageOf(desc.Usage), BufferMemory.DeviceLocal);
-        var buffer = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc)));
+        var buffer = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // A new buffer has no readers yet, so even inside a pass its data can join the frame's hoisted uploads.
         if (!initial.IsEmpty) RecordBufferUpload(buffer, 0, initial);
         return buffer;
@@ -210,7 +212,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         if ((usage & (BufferUsage.Storage | BufferUsage.Indirect)) == 0 || (usage & (BufferUsage.Vertex | BufferUsage.Index)) != 0)
             flags |= VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer;
         if ((usage & BufferUsage.Uniform) != 0) flags |= VkBufferUsageFlags.UniformBuffer;
-        if ((usage & BufferUsage.Storage) != 0) flags |= VkBufferUsageFlags.StorageBuffer;
+        if ((usage & BufferUsage.Storage) != 0) flags |= VkBufferUsageFlags.StorageBuffer | VkBufferUsageFlags.ShaderDeviceAddress; // M23 A5: heap buffers have addresses
         if ((usage & BufferUsage.Indirect) != 0) flags |= VkBufferUsageFlags.IndirectBuffer;
         return flags;
     }
@@ -265,6 +267,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         record.Attachment = mips == 1 ? record.View : CreateView(record, 0, 1);
         // From undefined into its resting layout, before anything uses it (the frame's pre buffer, or the load batch).
         Barrier(UploadCommands(), record, ShimBarriers.Initial(record.Resting));
+        RegisterTexture(record); // M23 A5: its bindless heap slot
         return new GpuTexture(_textures.Add(record));
     }
 
@@ -294,6 +297,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 
     private void ReleaseTexture(ShimTexture t)
     {
+        _heap.Textures.Free(t.Heap, _device.ReleaseValue); // reused once the GPU is past every frame that may read it
         if (!t.Owned) return; // a swapchain image: the swapchain owns it and its view
         if (t.Attachment != t.View) _device.Destroy(t.Attachment);
         if (t.MipViews != null)
@@ -318,6 +322,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         sampler = new GpuSampler((uint)_samplerNatives.Count);
         _samplerNatives.Add(native);
         _samplerByDesc.Add(desc, sampler);
+        RegisterSampler((int)sampler.Value, native);
         return sampler;
     }
 
@@ -350,14 +355,14 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     /// <inheritdoc />
     public void Destroy(GpuBuffer buffer)
     {
-        if (buffer == _defaults) return;
+        if (buffer == _defaults || buffer == _heapBuffer) return;
         _buffers.Destroy(buffer.Value, Frame);
     }
 
     /// <inheritdoc />
     public void Destroy(GpuTexture texture)
     {
-        if (texture == White || texture == _black) return;
+        if (texture == White || texture == _black || texture == _heapImage) return;
         _textures.Destroy(texture.Value, Frame);
     }
 
@@ -421,6 +426,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             FlushLoads();
             CollectHandles();
             _device.CollectIdle();
+            _heap.Collect(_device.CompletedValue());
         }
         catch (Exception e) when (e is InvalidOperationException)
         {
@@ -469,6 +475,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
             for (var i = 1; i < _samplerNatives.Count; i++) _api.vkDestroySampler(_samplerNatives[i]);
             _samplerNatives.RemoveRange(1, _samplerNatives.Count - 1);
             _samplerByDesc.Clear();
+            DisposeBindless();
             foreach (var layout in _setLayouts.Values) _api.vkDestroyDescriptorSetLayout(layout);
             _setLayouts.Clear();
             _device.Dispose();
@@ -479,7 +486,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
 /// <summary>A v1 buffer on the native device: its VMA buffer and description.</summary>
 /// <param name="Native">The buffer (mapped for ring chunks).</param>
 /// <param name="Desc">The v1 description.</param>
-internal sealed record ShimBuffer(VulkanBuffer Native, BufferDesc Desc);
+/// <param name="Heap">Its bindless heap slot (storage buffers, M23 A5), else <see cref="HeapIndex.None"/>.</param>
+internal sealed record ShimBuffer(VulkanBuffer Native, BufferDesc Desc, HeapIndex Heap);
 
 /// <summary>A v1 texture on the native device: the image, its views, its resting layout and its default sampling.</summary>
 internal sealed class ShimTexture
@@ -522,6 +530,9 @@ internal sealed class ShimTexture
 
     /// <summary>The sampling used when it is bound with a default sampler.</summary>
     public SamplerDesc Sampler;
+
+    /// <summary>Its bindless heap slot (sampled or storage textures, M23 A5), else <see cref="HeapIndex.None"/>.</summary>
+    public HeapIndex Heap = HeapIndex.None;
 }
 
 /// <summary>A program on the native device: its compiled SPIR-V, modules, layouts and the CPU copy of its uniform block.</summary>
@@ -562,6 +573,9 @@ internal sealed class ShimProgram
 
     /// <summary>Whether <see cref="Shadow"/> changed since it was last copied to the ring.</summary>
     public bool Dirty = true;
+
+    /// <summary>A contract v2 program (M23 A5): the one pipeline layout (<see cref="Layout"/> is shared, never destroyed with it), no sets of its own.</summary>
+    public bool V2;
 }
 
 /// <summary>A graphics pipeline: its description, program and the Vulkan pipeline per sample count (1, 2, 4, 8), created on demand.</summary>

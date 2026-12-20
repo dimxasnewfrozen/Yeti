@@ -97,7 +97,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         _device.Destroy(program.Vertex);
         _device.Destroy(program.Fragment);
-        _device.Destroy(program.Layout);
+        if (!program.V2) _device.Destroy(program.Layout); // v2 programs share contract v2's one layout
     }
 
     /// <inheritdoc />
@@ -106,6 +106,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     {
         if (!_shaders.TryGet(desc.Shader.Value, out var program)) throw new ArgumentException("The pipeline's shader is not a live handle.", nameof(desc));
         if (program.Compute != null) throw new ArgumentException("GetPipeline with a compute shader: use GetComputePipeline.", nameof(desc));
+        if (program.V2) throw new ArgumentException("GetPipeline with a v2 program: use GetPipeline2.", nameof(desc));
         return _pipelines.Get(desc);
     }
 
@@ -133,7 +134,7 @@ internal sealed unsafe partial class VulkanGpuDevice
     private ShimPipeline CreatePipelineRecord(PipelineDesc desc)
     {
         var record = new ShimPipeline(desc, _shaders.Get(desc.Shader.Value));
-        PipelineNative(record, Math.Max(1, desc.SampleCount), upright: false); // created now: GetPipeline is the warm-up point
+        PipelineNative(record, Math.Max(1, desc.SampleCount), upright: record.Program.V2); // created now: GetPipeline is the warm-up point (v2 programs draw in v2 passes only)
         return record;
     }
 
@@ -242,6 +243,9 @@ internal sealed unsafe partial class VulkanGpuDevice
         {
             polygonMode = VkPolygonMode.Fill,
             cullMode = ShimFormats.Cull(desc.Cull),
+            // FrontCcw means counter-clockwise on screen (GL's meaning). In an unflipped (v2) viewport the framebuffer is
+            // Y-down, where Vulkan's counter-clockwise is clockwise on screen: both v1 SPIR-V (clip Y negated, so drawn
+            // upright) and v2 programs (M23 A5, Y-down clip space) take the opposite face.
             frontFace = ShimFormats.FrontFace(desc.FrontCcw ^ upright),
             depthClampEnable = false,
             lineWidth = 1f,

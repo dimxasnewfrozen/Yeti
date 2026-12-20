@@ -25,6 +25,9 @@ public class VulkanCapsTests
         StorageImageUpdateAfterBind = true,
         StorageBufferUpdateAfterBind = true,
         SampledImageNonUniformIndexing = true,
+        StorageBufferNonUniformIndexing = true,
+        StorageImageNonUniformIndexing = true,
+        UpdateUnusedWhilePending = true,
         BufferDeviceAddress = true,
         DrawIndirectCount = true,
         TimelineSemaphore = true,
@@ -45,6 +48,10 @@ public class VulkanCapsTests
         DepthSampleCounts = 0b11111,
         MaxPushConstantsSize = 256,
         MaxBindlessSampledImages = 1_048_576,
+        MaxBindlessStorageImages = 1_048_576,
+        MaxBindlessStorageBuffers = 1_048_576,
+        MaxBindlessSamplers = 1_048_576,
+        MaxBindlessResources = 4_194_304,
         MaxMeshOutputVertices = 256,
         MaxMeshOutputPrimitives = 256,
         RayTracingHandleSize = 32,
@@ -66,8 +73,10 @@ public class VulkanCapsTests
     [InlineData("maintenance4", "maintenance4")]
     [InlineData("bda", "bufferDeviceAddress")]
     [InlineData("indirectCount", "drawIndirectCount")]
-    [InlineData("partiallyBound", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform sampled indexing)")]
-    [InlineData("nonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform sampled indexing)")]
+    [InlineData("partiallyBound", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
+    [InlineData("nonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")]
+    [InlineData("pending", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap writes slots while earlier frames are in flight
+    [InlineData("storageNonUniform", "descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)")] // M23 A5: the heap's buffers and storage images
     [InlineData("queue", "a graphics and compute queue")]
     [InlineData("swapchain", "VK_KHR_swapchain")]
     [InlineData("present", "presenting to the window")]
@@ -84,6 +93,8 @@ public class VulkanCapsTests
             "indirectCount" => Full() with { DrawIndirectCount = false },
             "partiallyBound" => Full() with { PartiallyBound = false },
             "nonUniform" => Full() with { SampledImageNonUniformIndexing = false },
+            "pending" => Full() with { UpdateUnusedWhilePending = false },
+            "storageNonUniform" => Full() with { StorageBufferNonUniformIndexing = false },
             "queue" => Full() with { GraphicsQueueFamily = -1 },
             "swapchain" => Full() with { Swapchain = false },
             _ => Full() with { CanPresent = false },
@@ -209,4 +220,25 @@ public class VulkanCapsTests
     [InlineData(VkResult.ErrorLayerNotPresent, false)]
     public void A_machine_without_a_vulkan_driver_is_unsupported_so_the_app_falls_back(VkResult result, bool noDriver) =>
         Assert.Equal(noDriver, VulkanInstance.MeansNoDriver(result));
+    [Fact]
+    public void The_bindless_heap_takes_its_defaults_within_the_gpus_limits()
+    {
+        // M23 A5: 16,384 textures (sampled and storage share an index), 256 samplers, 4,096 buffers by default.
+        Assert.Equal(new HeapCapacity(HeapCapacity.DefaultTextures, HeapCapacity.DefaultSamplers, HeapCapacity.DefaultBuffers), HeapCapacity.For(Full()));
+        Assert.Equal(new HeapCapacity(64, 8, 16), HeapCapacity.For(Full(), textures: 64, samplers: 8, buffers: 16));
+        // Each array is clamped to its own update-after-bind limit; the texture slots to the smaller of sampled and storage images.
+        var tight = Full() with { MaxBindlessSampledImages = 500_000, MaxBindlessStorageImages = 1000, MaxBindlessSamplers = 100, MaxBindlessStorageBuffers = 2000 };
+        Assert.Equal(new HeapCapacity(1000, 100, 2000), HeapCapacity.For(tight));
+    }
+
+    [Fact]
+    public void A_heap_past_the_per_stage_resource_limit_is_scaled_down_to_fit()
+    {
+        var limited = Full() with { MaxBindlessResources = 10_000 };
+
+        var capacity = HeapCapacity.For(limited);
+
+        Assert.True(capacity.Descriptors <= 10_000, capacity.ToString());
+        Assert.True(capacity.Textures > capacity.Buffers && capacity.Buffers > capacity.Samplers); // the proportions are kept
+    }
 }

@@ -87,6 +87,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
         _vertexSetBound = default;
         _fragmentSetBound = default;
         _uniformsBound = null;
+        _graphicsSetsV2 = _computeSetsV2 = _pushValid = false;
     }
 
     // ------------------------------------------------------------------ uploads (into the pre command buffer)
@@ -457,6 +458,7 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     {
         RequirePass(indexed ? "DrawIndexed" : "Draw");
         var pipeline = _pipeline ?? throw new InvalidOperationException("A draw with no pipeline bound in this pass.");
+        if (pipeline.Program.V2 && !_upright) throw new InvalidOperationException("A v2 program drawn in a v1 render pass: v2 programs draw in render graph passes (M23 A5).");
         EnsureBegun();
         var native = PipelineNative(pipeline, _passSamples, _upright);
         if (native != _pipelineBound)
@@ -503,6 +505,12 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
                 _indexBound = _indexWanted;
             }
         }
+        if (program.V2)
+        {
+            BindV2(VkPipelineBindPoint.Graphics); // M23 A5: the heap, the frame constants and the push constants
+            return;
+        }
+        ForgetV2(VkPipelineBindPoint.Graphics); // this program's sets and layout replace v2's
         var compiled = program.Program!;
         var version = (program, _unitVersion, _storageVersion);
         if (program.Shapes[0].Kind != SetKind.Empty && _vertexSetBound != version)
@@ -773,6 +781,14 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
             _computeWriteBound = null;
             _computeUniformsBound = null;
         }
+        if (program.V2)
+        {
+            if (!_graphCompute) throw new InvalidOperationException($"{what} of a v2 compute shader in a v1 compute pass: v2 shaders dispatch in render graph passes (M23 A5).");
+            BindV2(VkPipelineBindPoint.Compute);
+            _dispatches++;
+            return;
+        }
+        ForgetV2(VkPipelineBindPoint.Compute);
         var version = (program, _unitVersion, _storageVersion);
         if (program.Shapes[0].Kind != SetKind.Empty && _computeReadBound != version)
         {

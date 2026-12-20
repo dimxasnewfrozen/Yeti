@@ -14,8 +14,8 @@ namespace Yeti.Backend.Vulkan;
 /// a graph (and v1 islands inside one) see what the shim always promised.</para>
 /// <para><b>Conventions:</b> v2 passes are Y-down (top row first, top-left rectangles, unflipped viewports), so the SDL3
 /// toolchain's SPIR-V drawn in them comes out upright, with the pipeline variant whose front face is inverted back
-/// (<see cref="ShimPipeline.Natives"/>). Reverse-Z is the convention (<see cref="GpuConventions2.Full"/>); v1 programs keep
-/// standard depth until A5's v2 programs.</para>
+/// (<see cref="ShimPipeline.Natives"/>). Reverse-Z is the convention (<see cref="GpuConventions2.Full"/>): v2 programs (A5,
+/// <c>VulkanGpuDevice.Bindless.cs</c>) draw with it; v1 programs keep standard depth until A6 moves them.</para>
 /// <para><b>The window (A4's frame wiring):</b> the frame's end runs a small graph: the MSAA resolve (when the last window
 /// pass didn't resolve) and the present blit into the swapchain image, with derived barriers, the swapchain image
 /// imported from undefined and handed to presentation. The rest of the renderer still runs through the v1 shim until A6.</para>
@@ -167,6 +167,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
         _scissor = null;
         _pipeline = null;
         ForgetBindings();
+        ResetV2();
         ApplyViewport();
         ApplyScissor();
         return Encoder2;
@@ -188,6 +189,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
     public ICommandEncoder BeginCompute(in GraphComputePass pass)
     {
         OpenCompute(pass.Writes, pass.Name);
+        ResetV2();
         _graphCompute = true;
         _graphDependent = pass.DependentDispatches;
         return Encoder2;
@@ -356,6 +358,12 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2
         public void BindStorage(ReadOnlySpan<StorageBinding> storage) => device.BindStorage(storage);
 
         public void PushUniforms(UniformBlock block) => device.PushUniforms(block);
+
+        public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => device.SetPushConstants(data, offset);
+
+        public void SetFrameConstants(in FrameConstants constants) => device.SetFrame(constants);
+
+        public void UseHeap(ReadOnlySpan<HeapUse> uses) => device.CheckHeapUses(uses);
 
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) =>
             device.Draw(vertexCount, instanceCount, firstVertex, firstInstance);

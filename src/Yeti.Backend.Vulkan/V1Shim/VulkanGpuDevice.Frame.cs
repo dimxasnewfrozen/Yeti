@@ -66,6 +66,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         _cmd = frame.Commands;
         _slot = _slots[frame.Slot];
         _slot.Ring.Reset();
+        _heap.Collect(_device.CompletedValue()); // M23 A5: heap slots freed in frames the GPU has finished
         foreach (var pool in _slot.Pools) VulkanDevice.Check(_api.vkResetDescriptorPool(pool, VkDescriptorPoolResetFlags.None), "vkResetDescriptorPool");
         _slot.Pool = 0;
         _preOpen = false;
@@ -233,7 +234,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var desc = new BufferDesc((int)size, BufferUsage.Vertex | BufferUsage.Index | BufferUsage.Uniform, Dynamic: true, Name: "transient");
         var native = _device.CreateBuffer((ulong)size,
             VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.TransferSrc, BufferMemory.Upload);
-        var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc)));
+        var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, HeapIndex.None)));
         // The chunk's uniform descriptor: a fixed range, offset per draw (dynamic); allocations leave the range inside the chunk.
         var set = AllocateUniformSet();
         var info = new VkDescriptorBufferInfo { buffer = native.Handle, offset = 0, range = UniformRange };
