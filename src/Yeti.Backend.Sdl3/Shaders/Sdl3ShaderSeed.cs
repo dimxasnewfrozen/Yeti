@@ -98,6 +98,25 @@ internal sealed class Sdl3ShaderSeed
     }
 
     /// <summary>
+    /// <paramref name="programs"/> and the SDL3 device's clear programs (0..4 colour targets) compiled and translated to
+    /// MSL exactly as the Metal device does (M21 MO1/MO2: the macOS CI job compiles them with Xcode's <c>metal</c>; tests
+    /// check them on any OS), by name. A failed program has a null program and its log.
+    /// </summary>
+    public static List<(string Name, Sdl3CompiledProgram? Program, string Log)> ToMsl(IEnumerable<Sdl3SeedProgram> programs, Func<string, string?> include)
+    {
+        var descs = new List<ShaderDesc>();
+        foreach (var p in programs) descs.Add(Prepare(p, include));
+        for (var colors = 0; colors <= 4; colors++) descs.Add(Sdl3GpuDevice.ClearProgram(colors));
+        var results = new List<(string, Sdl3CompiledProgram?, string)>(descs.Count);
+        foreach (var desc in descs)
+        {
+            var result = Sdl3ShaderCompiler.CompileUncached(desc, Sdl3ShaderTarget.Msl);
+            results.Add((desc.Name ?? "shader", result.Program, result.Log));
+        }
+        return results;
+    }
+
+    /// <summary>
     /// How <paramref name="actual"/> (just built) differs from <paramref name="expected"/> (checked in): one line per
     /// program that is missing, extra, or has another key or value; empty when they match.
     /// </summary>

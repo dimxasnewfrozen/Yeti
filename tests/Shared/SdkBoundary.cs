@@ -27,7 +27,7 @@ internal static class SdkBoundary
 
     /// <summary>The SDL3 backend's libraries (D-074): SDL3, glslang, SPIRV-Cross and SharpGLTF, with their native packages.</summary>
     public static readonly string[] Sdl3Packages =
-        ["SDL3-CS", "SDL3-CS.Windows", "SDL3-CS.Linux", "Glslang.NET", "Vortice.SpirvCross", "Vortice.SPIRV", "SharpGLTF.Core"];
+        ["SDL3-CS", "SDL3-CS.Windows", "SDL3-CS.Linux", "SDL3-CS.MacOS", "Glslang.NET", "Vortice.SpirvCross", "Vortice.SPIRV", "SharpGLTF.Core"];
 
     /// <summary>The only projects that may reference <see cref="Sdl3Packages"/>: the SDL3 backend and its tests.</summary>
     public static readonly string[] Sdl3Allowed = ["Yeti.Backend.Sdl3.csproj", "Yeti.Backend.Sdl3.Tests.csproj"];

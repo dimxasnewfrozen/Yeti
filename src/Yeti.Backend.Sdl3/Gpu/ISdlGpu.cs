@@ -13,6 +13,12 @@ internal interface ISdlGpu : IDisposable
     /// <summary>The GPU's name, for <see cref="IGpuDevice.Name"/>.</summary>
     string DeviceName { get; }
 
+    /// <summary>SDL's driver (<c>SDL_GetGPUDeviceDriver</c>): <c>vulkan</c>, or <c>metal</c> on macOS.</summary>
+    string DriverName { get; }
+
+    /// <summary>The shader formats the device takes (<c>SDL_GetGPUShaderFormats</c>).</summary>
+    SDL.GPUShaderFormat ShaderFormats { get; }
+
     /// <summary>SDL's last error message (<c>SDL_GetError</c>), for a creation that returned 0.</summary>
     string LastError { get; }
 
@@ -31,8 +37,8 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_CreateGPUSampler</c>.</summary>
     nint CreateSampler(in SDL.GPUSamplerCreateInfo info);
 
-    /// <summary><c>SDL_CreateGPUShader</c> from SPIR-V with entry point <c>main</c>.</summary>
-    nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> spirv);
+    /// <summary><c>SDL_CreateGPUShader</c> from SPIR-V or MSL code (as <c>info.Format</c> says) with <paramref name="entryPoint"/>.</summary>
+    nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> code, string entryPoint);
 
     /// <summary><c>SDL_CreateGPUGraphicsPipeline</c>; the spans fill the info's pointers.</summary>
     nint CreatePipeline(in SDL.GPUGraphicsPipelineCreateInfo info, ReadOnlySpan<SDL.GPUVertexBufferDescription> buffers,
@@ -166,8 +172,8 @@ internal interface ISdlGpu : IDisposable
 }
 
 /// <summary>
-/// <see cref="ISdlGpu"/> on a real SDL_gpu device over Vulkan, with the window claimed for presenting. Disposing it
-/// releases the window from the device and destroys the device (before the window closes).
+/// <see cref="ISdlGpu"/> on a real SDL_gpu device (Vulkan; Metal on macOS), with the window claimed for presenting.
+/// Disposing it releases the window from the device and destroys the device (before the window closes).
 /// </summary>
 internal sealed unsafe class SdlGpu : ISdlGpu
 {
@@ -179,18 +185,31 @@ internal sealed unsafe class SdlGpu : ISdlGpu
         _device = device;
         _window = window;
         DeviceName = name;
+        DriverName = SDL.GetGPUDeviceDriver(device) ?? "";
+        ShaderFormats = SDL.GetGPUShaderFormats(device);
     }
 
     /// <summary>
-    /// Creates the Vulkan device and claims <paramref name="window"/> (0: no window, for off-screen use). With
-    /// <paramref name="debug"/> SDL enables Vulkan's validation layers when they are installed.
+    /// The SDL driver the backend asks for on this OS (M21 MO1): <c>metal</c> on macOS, with MSL shaders (SDL's Vulkan
+    /// on macOS would need MoltenVK); <c>vulkan</c> elsewhere, with SPIR-V (D3D12 needs the closed <c>dxil.dll</c>, D-074).
+    /// </summary>
+    public static (string Driver, SDL.GPUShaderFormat Formats) Platform =>
+        OperatingSystem.IsMacOS() ? ("metal", SDL.GPUShaderFormat.MSL) : ("vulkan", SDL.GPUShaderFormat.SPIRV);
+
+    /// <summary>
+    /// Creates the device for <see cref="Platform"/> and claims <paramref name="window"/> (0: no window, for off-screen
+    /// use). With <paramref name="debug"/> SDL enables Vulkan's validation layers when they are installed (Metal: its
+    /// debug labels; Metal's API validation is the <c>MTL_DEBUG_LAYER=1</c> environment variable).
     /// </summary>
     /// <exception cref="InvalidOperationException">SDL could not create the device or claim the window.</exception>
     public static SdlGpu Create(nint window, bool debug)
     {
-        var device = SDL.CreateGPUDevice(SDL.GPUShaderFormat.SPIRV, debug, "vulkan");
+        var (driver, formats) = Platform;
+        var device = SDL.CreateGPUDevice(formats, debug, driver);
         if (device == 0)
-            throw new InvalidOperationException("SDL3 could not create a Vulkan GPU device (is a Vulkan driver installed?): " + SDL.GetError());
+            throw new InvalidOperationException(driver == "metal"
+                ? "SDL3 could not create a Metal GPU device (SDL needs a Mac2-family GPU, macOS 10.14+): " + SDL.GetError()
+                : "SDL3 could not create a Vulkan GPU device (is a Vulkan driver installed?): " + SDL.GetError());
         if (window != 0 && !SDL.ClaimWindowForGPUDevice(device, window))
         {
             var error = SDL.GetError();
@@ -205,6 +224,12 @@ internal sealed unsafe class SdlGpu : ISdlGpu
 
     /// <inheritdoc />
     public string DeviceName { get; }
+
+    /// <inheritdoc />
+    public string DriverName { get; }
+
+    /// <inheritdoc />
+    public SDL.GPUShaderFormat ShaderFormats { get; }
 
     /// <inheritdoc />
     public string LastError => SDL.GetError();
@@ -236,9 +261,9 @@ internal sealed unsafe class SdlGpu : ISdlGpu
     public nint CreateSampler(in SDL.GPUSamplerCreateInfo info) => SDL.CreateGPUSampler(_device, in info);
 
     /// <inheritdoc />
-    public nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> spirv)
+    public nint CreateShader(in SDL.GPUShaderCreateInfo info, ReadOnlySpan<byte> code, string entryPoint)
     {
-        return SDL.CreateGPUShader(_device, in info, spirv, "main");
+        return SDL.CreateGPUShader(_device, in info, code, entryPoint);
     }
 
     /// <inheritdoc />

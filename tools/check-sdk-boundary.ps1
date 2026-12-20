@@ -60,7 +60,7 @@ $raylibAllowed = @('Yeti.Backend.Raylib.csproj', 'Yeti.Backend.Raylib.Tests.cspr
 $sdl3Allowed = @('Yeti.Backend.Sdl3.csproj', 'Yeti.Backend.Sdl3.Tests.csproj')
 $packageRules = @(
     @{ Packages = @('Raylib-cs'); Allowed = $raylibAllowed; Why = 'only the raylib backend may (D-073)' },
-    @{ Packages = @('SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV')
+    @{ Packages = @('SDL3-CS', 'SDL3-CS.Windows', 'SDL3-CS.Linux', 'SDL3-CS.MacOS', 'Glslang.NET', 'Vortice.SpirvCross', 'Vortice.SPIRV')
        Allowed = $sdl3Allowed; Why = 'only the SDL3 backend may (D-074)' },
     @{ Packages = @('SharpGLTF.Core'); Allowed = $sdl3Allowed + @('Yeti.Import.Tests.csproj')
        Why = 'only the SDL3 backend (D-074) and the FBX converter tests may' },

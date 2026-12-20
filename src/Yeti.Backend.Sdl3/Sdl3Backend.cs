@@ -1,13 +1,14 @@
 namespace Yeti.Backend.Sdl3;
 
 /// <summary>
-/// The SDL3 backend: an SDL3 window and input, and SDL's GPU API on Vulkan (Windows and Linux). Opt in with
+/// The SDL3 backend: an SDL3 window and input, and SDL's GPU API on Vulkan (Windows and Linux) or Metal (macOS,
+/// experimental: CI-built and its shaders Metal-compiled, not yet seen rendering). Opt in with
 /// <c>WindowConfig.Backend = Sdl3Backend.Create()</c>; raylib stays the default (D-074).
 /// </summary>
 /// <remarks>
-/// Needs a Vulkan driver. Audio and image and font decoding stay on raylib's CPU code, so raylib's native library ships
+/// Needs a Vulkan driver (Metal on macOS). Audio and image and font decoding stay on raylib's CPU code, so raylib's native library ships
 /// too (on Linux it needs <c>libX11.so.6</c>). Shaders are compiled to SPIR-V at run time and cached
-/// (<c>WindowConfig.ShaderCacheDirectory</c>). See the "Choosing a backend" guide.
+/// (<c>WindowConfig.ShaderCacheDirectory</c>); on Metal they are translated from SPIR-V to MSL. See the "Choosing a backend" guide.
 /// </remarks>
 public static class Sdl3Backend
 {
