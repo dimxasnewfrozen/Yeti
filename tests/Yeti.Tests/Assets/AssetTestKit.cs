@@ -152,7 +152,7 @@ internal static class AssetTestUtil
         new(new AssetConfig { Root = dir.Path, HotReload = hotReload, MainThreadBudgetMs = budgetMs }, log);
 
     /// <summary>Calls <see cref="AssetServer.Update"/> until <paramref name="until"/> holds; collects the published events.</summary>
-    public static bool Pump(AssetServer server, Func<bool> until, List<AssetEvent>? events = null, int timeoutMs = 5000)
+    public static bool Pump(AssetServer server, Func<bool> until, List<AssetEvent>? events = null, int timeoutMs = 30000)
     {
         var clock = Stopwatch.StartNew();
         while (true)

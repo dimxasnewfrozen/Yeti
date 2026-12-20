@@ -34,7 +34,19 @@ internal static class Repo
 /// <summary>A fresh temporary folder, deleted (best effort) on dispose.</summary>
 internal sealed class TempDir : IDisposable
 {
-    public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "yeti-editor-tests", Guid.NewGuid().ToString("N")[..12]);
+    public string Path { get; } = System.IO.Path.Combine(RealTemp(), "yeti-editor-tests", Guid.NewGuid().ToString("N")[..12]);
+
+    /// <summary>
+    /// The temp folder without symlinks: on macOS it is under <c>/var</c>, a link to <c>/private/var</c>, and MSBuild sees
+    /// one spelling in some places and the other elsewhere, which breaks relative project references.
+    /// </summary>
+    private static string RealTemp()
+    {
+        var temp = System.IO.Path.GetTempPath();
+        return OperatingSystem.IsMacOS() && temp.StartsWith("/var/", StringComparison.Ordinal) && Directory.Exists("/private/var")
+            ? "/private" + temp
+            : temp;
+    }
 
     public TempDir() => Directory.CreateDirectory(Path);
 

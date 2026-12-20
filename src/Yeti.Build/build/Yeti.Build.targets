@@ -240,6 +240,11 @@
     </PropertyGroup>
     <!-- Engine source: the tool is built with this build's global properties minus the RID ones, as the SDK builds
          library references, so the engine projects it shares with the game are the same build requests. -->
+    <!-- The game doesn't reference the tool, so its restore never covered it: restore it first (a no-op when current).
+         A fresh session id keeps MSBuild from reusing a cached result evaluated before the assets file existed. -->
+    <MSBuild Condition="'$(_YetiHasAssets)' == 'true' and '$(YetiImportTool)' == '' and '$(YetiImportToolProject)' != ''" Projects="$(YetiImportToolProject)" Targets="Restore"
+             Properties="MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishReadyToRun;PublishTrimmed;PublishSingleFile" />
     <MSBuild Condition="'$(_YetiHasAssets)' == 'true' and '$(YetiImportTool)' == '' and '$(YetiImportToolProject)' != ''" Projects="$(YetiImportToolProject)" Targets="Build"
              RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishReadyToRun;PublishTrimmed;PublishSingleFile">
       <Output TaskParameter="TargetOutputs" PropertyName="_YetiImportToolBuilt" />
