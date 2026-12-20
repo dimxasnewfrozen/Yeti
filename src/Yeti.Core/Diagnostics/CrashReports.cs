@@ -188,7 +188,7 @@ public sealed class CrashReports
 
     /// <summary>
     /// Writes a report now, for an error the game caught but can't recover from (kind <see cref="CrashKind.Reported"/>),
-    /// with a dump if <see cref="CrashReportConfig"/> asks for one. The process carries on. It works before
+    /// with a dump if <see cref="CrashReportConfig.Dump"/> asks for one. The process carries on. It works before
     /// <see cref="Arm"/> too. Returns the report, or <c>null</c> if it couldn't be written (the reason goes to stderr).
     /// </summary>
     /// <param name="exception">The error.</param>
@@ -225,6 +225,7 @@ public sealed class CrashReports
             var folder = CreateReportFolder(now, Environment.ProcessId);
             var fault = FindFault(exception);
             var thread = Thread.CurrentThread;
+            var dump = CrashDumps.Write(Config.Dump, folder, Config.DumpTimeout, out var dumpError);
             var report = new CrashReport(folder)
             {
                 Kind = kind,
@@ -239,9 +240,11 @@ public sealed class CrashReports
                 FailedSystem = fault?.System,
                 Thread = thread.Name,
                 MainThread = thread.ManagedThreadId == _mainThreadId,
+                DumpFile = dump,
+                DumpError = dumpError,
                 Context = ReadContext(),
             };
-            WriteFiles(report, CurrentInfo(), _ring.FormatLines(), dumpKind: null);
+            WriteFiles(report, CurrentInfo(), _ring.FormatLines(), Config.Dump == CrashDumpKind.None ? null : Config.Dump.ToString());
             Prune();
             try
             {

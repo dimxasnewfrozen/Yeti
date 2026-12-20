@@ -44,7 +44,7 @@ public sealed class CrashReportTests : IDisposable
         {
             Config = c => c with
             {
-                CrashReports = (configure ?? (x => x))(new CrashReportConfig { Folder = _folder.Path }),
+                CrashReports = (configure ?? (x => x))(new CrashReportConfig { Folder = _folder.Path, Dump = CrashDumpKind.None }),
             },
         }, setup);
 
@@ -256,6 +256,42 @@ public sealed class CrashReportTests : IDisposable
         Assert.Equal(@"at ~\game\x.cs and ~/game/y.cs", Privacy.Shorten(@"at C:\Users\Ann\game\x.cs and C:/Users/Ann/game/y.cs", @"C:\Users\Ann"));
         Assert.Equal("/opt/game", Privacy.Shorten("/opt/game", "/home/ann"));
         Assert.Equal("~/.config/x", Privacy.Shorten("/home/ann/.config/x", "/home/ann"));
+    }
+
+    [Fact]
+    public void A_reported_error_writes_a_small_dump_or_says_why_not()
+    {
+        using var test = Create(c => c with { Dump = CrashDumpKind.Small });
+        var report = test.Resources.Get<CrashReports>().WriteReport(new InvalidOperationException("dump me"), "dump test")!;
+        var loaded = CrashReport.Load(report.Folder)!;
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Null(loaded.DumpError);
+            Assert.Equal(Path.Combine(report.Folder, "dump.dmp"), loaded.DumpFile);
+            using var dump = File.OpenRead(loaded.DumpFile!);
+            var signature = new byte[4];
+            dump.ReadExactly(signature);
+            Assert.Equal("MDMP"u8.ToArray(), signature); // a minidump header
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            // createdump may be refused by ptrace rules in a container; the report then says why.
+            Assert.True(loaded.DumpFile != null ? File.Exists(loaded.DumpFile) : !string.IsNullOrEmpty(loaded.DumpError));
+        }
+        else
+        {
+            Assert.Null(loaded.DumpFile);
+            Assert.NotNull(loaded.DumpError);
+        }
+    }
+
+    [Fact]
+    public void Dump_flags_match_the_design()
+    {
+        Assert.Equal(0x1060u, NativeMethods.MiniDumpType(CrashDumpKind.Small));
+        Assert.Equal(0x1260u, NativeMethods.MiniDumpType(CrashDumpKind.WithHeap));
+        Assert.Null(CrashDumps.Write(CrashDumpKind.None, _folder.Path, TimeSpan.FromSeconds(1), out var error));
+        Assert.Null(error);
     }
 
     // ---------------------------------------------------------------- folders, retention, pending, upload

@@ -33,6 +33,21 @@ public sealed record CrashReportConfig
     public int LogLines { get; init; } = 1000;
 
     /// <summary>
+    /// The dump written with each report (default <see cref="CrashDumpKind.Small"/>): <c>dump.dmp</c> through
+    /// <c>MiniDumpWriteDump</c> on Windows, <c>core.&lt;pid&gt;</c> through the .NET runtime's own <c>createdump</c> on
+    /// Linux. macOS writes none (the report says so). Dumps are written in-process for managed exceptions; native
+    /// crashes are covered at the next launch (<see cref="CrashKind.AbnormalExit"/>) and, on servers, by the runtime's
+    /// <c>DOTNET_DbgEnableMiniDump</c> variables that the generated Dockerfile sets.
+    /// </summary>
+    public CrashDumpKind Dump { get; init; } = CrashDumpKind.Small;
+
+    /// <summary>
+    /// How long a report waits for Linux's <c>createdump</c> before giving up on the dump (default 30 seconds). The
+    /// report is written either way, with the reason when there is no dump.
+    /// </summary>
+    public TimeSpan DumpTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// When crash reporting arms: <c>true</c> (the default) when <see cref="App.Run"/> starts the runner
     /// (<see cref="App.OnRun"/>). An app driven by a test through <see cref="App.Startup"/> and <see cref="App.Update"/>
     /// never arms, so tests don't install process-wide handlers or write files. <c>false</c> leaves it to the game,
@@ -49,4 +64,24 @@ public sealed record CrashReportConfig
     /// are thread-safe. Exceptions it throws are logged and ignored.
     /// </summary>
     public Action<CrashReport>? Upload { get; init; }
+}
+
+/// <summary>How much of the process a crash dump holds (<see cref="CrashReportConfig.Dump"/>).</summary>
+public enum CrashDumpKind
+{
+    /// <summary>No dump; the report and the log are still written.</summary>
+    None,
+
+    /// <summary>
+    /// Stacks, thread and module lists and the memory they point at: a few MB. Windows:
+    /// <c>MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules | MiniDumpWithIndirectlyReferencedMemory</c>; Linux:
+    /// <c>createdump --triage</c>.
+    /// </summary>
+    Small,
+
+    /// <summary>
+    /// Also the managed heap, so SOS can inspect objects: hundreds of MB. Windows adds
+    /// <c>MiniDumpWithPrivateReadWriteMemory</c>; Linux: <c>createdump --withheap</c>.
+    /// </summary>
+    WithHeap,
 }
