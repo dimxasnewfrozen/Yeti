@@ -1127,3 +1127,13 @@ Design in `docs/design/shipping-essentials.md`.
     - osx publishes produce `.app` bundles.
     - Signing is ad-hoc by default. Developer ID signing and notarization run with a hardened runtime, using the `allow-jit` and `allow-unsigned-executable-memory` entitlements.
     - Assets resolve to `Contents/Resources`, and the data folder is `~/Library/Application Support/<Name>`.
+
+## D-076: M22 advanced visuals (2026-12-20)
+Design in `docs/design/advanced-visuals.md`.
+- **Human's answers (2026-12-20):**
+  - **GL backend (D1):** features are split by what they need. Fragment-only features also run on raylib/GL 3.3: PBR, IBL, exposure, the filmic tone map, GTAO, bloom and depth of field. Features that need compute or storage buffers are SDL3 only: clustered lighting, GPU particles and foliage, volumetric fog, TAA and SSR. On GL those keep today's behaviour, and turning one on there logs one warning.
+  - **Lighting (D2):** PBR (metallic-roughness, GGX) becomes the default 3D lighting. `Lighting.Model = Classic` keeps the pre-M22 look. The 3D goldens are re-captured once, after the human looks at them.
+  - **Showcase assets (D5):** CC0 only (Poly Haven, ambientCG), credited in `samples/Showcase/CREDITS.md`, at most 60 MB in the repo. Terrain, grass and particles are procedural.
+- **Device contract (D3):** storage and indirect buffers, storage and 3D textures, compute shaders and pipelines (GLSL 450, ShaderAbi 4), compute passes that declare their writes, dispatch and dispatch-indirect, a loop of indirect draws, storage bindings in graphics stages, and the `GpuCaps` flags `Compute`, `StorageBuffers`, `IndirectDraws` and `Textures3D`. GL 3.3 reports none of these flags.
+- **GPU cost without timestamps (D4):** SDL_gpu has no timestamp queries, so the showcase measures each feature with an A/B frame-time probe and labels it "frame time delta".
+- **Out of scope:** ray tracing, mesh shaders, bindless resources and variable-rate shading belong to M23, a native Vulkan backend.
