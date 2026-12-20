@@ -157,13 +157,19 @@ jobs:
             samples/*/editor-*.png
           retention-days: 14
 
-  # The SDL3 backend (M20, D-074; docs/design/sdl3-backend.md 6.2) on the real device with no GPU: Mesa's software Vulkan
-  # driver (lavapipe) and the Khronos validation layers from apt (CI tools, not shipped), headless through SDL's offscreen
-  # video driver (no X server). Debug builds ask SDL for the validation layers. Runs the shader-seed check on Linux, the
-  # device self-test and a short Sandbox3D capture, and fails on any validation error. The capture is compared with the
-  # previous green run's on main (lavapipe against lavapipe, the cross-backend tolerance), never with the Windows goldens.
-  sdl3-lavapipe:
-    runs-on: ubuntu-latest
+  # The Vulkan backends on a real device with no GPU: Mesa's software Vulkan driver (lavapipe) and the Khronos validation
+  # layers from apt (CI tools, not shipped), headless through SDL's offscreen video driver (no X server; the native
+  # device's surface is VK_EXT_headless_surface there). Debug builds turn the validation layers on.
+  #   - SDL3 (M20, D-074; docs/design/sdl3-backend.md 6.2): the shader-seed check on Linux, the device self-test and a
+  #     short Sandbox3D capture. The capture is compared with the previous green run's on main (lavapipe against lavapipe,
+  #     the cross-backend tolerance), never with the Windows goldens.
+  #   - Native Vulkan (M23, D-077; docs/design/native-vulkan.md section 4): the native device self-test, with
+  #     synchronization validation on as well.
+  # Fails on any validation error. Pinned to ubuntu-26.04 (Mesa 26.2.4: Vulkan 1.4, mesh shaders, acceleration
+  # structures, ray query and RT pipelines; no VRS) so a later ubuntu-latest move can't change Mesa under the captures.
+  # Renamed from sdl3-lavapipe in M23; its artifact keeps the name sdl3-lavapipe, so the capture comparison continues.
+  vulkan-lavapipe:
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     permissions:
       contents: read
@@ -196,10 +202,16 @@ jobs:
           mkdir -p artifacts/sdl3
       - name: Build (Debug, so validation is on)
         run: dotnet build samples/Sandbox3D.Client -c Debug
-      - name: Natives pruned (one libSDL3.so and libSDL3.dylib; the SDL3 backend's natives only for win-x64, linux-x64 and macOS)
+      - name: Natives pruned (one libSDL3.so and libSDL3.dylib; the SDL3 backend's natives only for win-x64, linux-x64 and macOS; VMA only for win-x64 and linux-x64)
         shell: bash
         run: |
           bin=samples/Sandbox3D.Client/bin/Debug/net10.0/runtimes
+          # The native Vulkan backend's VMA (D-077): win-x64 and linux-x64 only.
+          vma=$(cd "$bin" && find . -iname '*vma*' -type f | sort | xargs)
+          if [ "$vma" != "./linux-x64/native/libvma.so ./win-x64/native/vma.dll" ]; then
+            echo "VMA natives: $vma"
+            echo "::error::The native Vulkan backend's buildTransitive target should keep VMA only for win-x64 and linux-x64."; exit 1
+          fi
           test -f "$bin/linux-x64/native/libSDL3.so"
           test -f "$bin/osx-arm64/native/libSDL3.dylib" # macOS since M21 (MO1)
           # Each stray file is listed on its own, so a partial regression fails too.
@@ -222,6 +234,18 @@ jobs:
           cd artifacts/sdl3
           timeout 300 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --device-selftest 2>&1 | tee selftest.log
           grep -q "Device self-test .*PASS" selftest.log
+      - name: Device self-test on native Vulkan (lavapipe, validation and synchronization validation)
+        shell: bash
+        env:
+          # The native device asks the validation layer for synchronization validation (VK_EXT_validation_features).
+          YETI_VK_SYNC_VALIDATION: "1"
+        run: |
+          cd artifacts/sdl3
+          timeout 600 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend vulkan --device-selftest 2>&1 | tee native-selftest.log
+          grep -q "Native Vulkan device self-test .*PASS" native-selftest.log
+          if ! grep -q "synchronization validation on" native-selftest.log; then
+            echo "::error::Synchronization validation was not on for the native device."; exit 1
+          fi
       - name: Sandbox3D smoke on SDL3 (lavapipe, validation)
         shell: bash
         run: |
@@ -232,10 +256,10 @@ jobs:
         shell: bash
         run: |
           cd artifacts/sdl3
-          if grep -i "validation layers\? not found\|VK_LAYER_KHRONOS_validation.*not" selftest.log smoke.log; then
+          if grep -i "validation layers\? not found\|VK_LAYER_KHRONOS_validation.*not" selftest.log native-selftest.log smoke.log; then
             echo "::error::The Vulkan validation layers did not load."; exit 1
           fi
-          if grep -h "Validation Error" selftest.log smoke.log validation.log 2>/dev/null; then
+          if grep -h "Validation Error" selftest.log native-selftest.log smoke.log validation.log 2>/dev/null; then
             echo "::error::Vulkan validation errors (above)."; exit 1
           fi
           echo "No validation errors."
