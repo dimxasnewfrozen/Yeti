@@ -7,7 +7,7 @@ These are the rules for every agent and human working in this repo. Read this fi
 - **What it is:** Yeti, a C# game engine using an entity component system (ECS), shipped as NuGet packages. The architecture is in `docs/DESIGN.md`, the plan in `docs/ROADMAP.md`, and settled choices in `docs/DECISIONS.md`.
 - **Platform:** .NET 10 (`net10.0`). This machine's SDK may be newer; `global.json` rolls forward. Tests run on xUnit v3 via Microsoft.Testing.Platform.
 - **Targets:** Windows and Linux. Dedicated servers run headless on Linux.
-- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET (with Yeti's own ImGui renderer, D-073), System.Numerics, System.Text.Json, Box2D.NET, DotTiled, BepuPhysics v2 (D-020) and LiteNetLib (D-023). The full list is the stack table in `docs/DESIGN.md`.
+- **Libraries:** Friflo.Engine.ECS, Raylib-cs, ImGui.NET (with Yeti's own ImGui renderer, D-073), System.Numerics, System.Text.Json, Box2D.NET, DotTiled, BepuPhysics v2 (D-020), LiteNetLib (D-023) and DotRecast (D-057). M20 (D-074): SDL3 (SDL3-CS, plus SDL3-CS.MacOS in M21), Glslang.NET, Vortice.SpirvCross and SharpGLTF for the SDL3 backend. M21 (D-075): BCnEncoder.Net with CommunityToolkit.HighPerformance (build time only, `Yeti.Import`), ufbx (vendored C, `Yeti.Import.Fbx`), and Valve's Steamworks redistributable through Yeti's own binding (`Yeti.Steam`; a rule-8 exception, supplied by the game developer, never in the repo). The full list is the stack table in `docs/DESIGN.md`.
 
 ## Where things go
 

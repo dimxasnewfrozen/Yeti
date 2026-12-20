@@ -15,11 +15,40 @@ Steamworks is proprietary, so Yeti makes a narrow exception to its open-source r
   third-party Steam binding. Steamworks SDK 1.65 is the tested version.
 
 A published Steam game therefore contains `Yeti.Steam.dll` (Yeti's, MIT) and Valve's library for its platform, and
-nothing else from Steam. `steam_appid.txt` is for development only; don't ship it.
+nothing else from Steam. `steam_appid.txt` is for development only, and a publish leaves it out.
 
-> **Status (M21):** copy the library yourself for now: put it next to the game's executable, or point
-> `SteamConfig.LibraryPath` at it. The publish step that copies it from a `YetiSteamSdk` folder, and leaves
-> `steam_appid.txt` out, is the next step.
+## Publishing a Steam build
+
+Name your Steamworks SDK folder once, and every publish copies Valve's library for its platform into the output:
+
+```sh
+dotnet msbuild Game.Client/Game.Client.csproj -restore -t:YetiPublish -p:YetiRids="win-x64;linux-x64" -p:YetiSteamSdk=C:/sdks/steamworks
+```
+
+or in the client's project file, read from an environment variable so the path stays on your machine:
+
+```xml
+<PropertyGroup>
+  <YetiSteamSdk Condition="'$(YetiSteamSdk)' == ''">$(YETI_STEAM_SDK)</YetiSteamSdk>
+</PropertyGroup>
+```
+
+| RID | Copied from `redistributable_bin/` |
+|---|---|
+| `win-x64` | `win64/steam_api64.dll` |
+| `win-x86` | `steam_api.dll` |
+| `linux-x64` | `linux64/libsteam_api.so` |
+| `osx-arm64`, `osx-x64` | `osx/libsteam_api.dylib` (inside the `.app`, signed with your identity) |
+
+- `YetiSteamSdk` may name the folder you unzipped the SDK into, its `sdk/` folder, or `redistributable_bin` itself.
+- The library goes into the **publish output only**, never `bin/`. Yeti's `.gitignore` keeps Valve's files out of the
+  repository, and nothing in Yeti's packages or CI artifacts contains them.
+- A missing SDK, a missing file, or a RID Valve has no library for fails the publish with a message that says which.
+- `steam_appid.txt` is left out of every publish unless `-p:YetiSteamAppIdFile=true`, as Valve advises: a shipped game
+  is started by Steam, which knows the app id.
+- Headless servers: a server's publish fails the headless check if `steam_api` reaches it, unless the project sets
+  `YetiSteamServer=true` (`tools/check-headless.ps1` checks the same for Yeti's own projects). Servers normally use
+  `Yeti.Steam` only for its types and need no library.
 
 ## Adding Steam
 
@@ -100,7 +129,17 @@ app.AddPlugin(new SteamPlugin(new SteamConfig { AppId = 480 }));
 
 ## Testing
 
-`Yeti.Steam` is tested without Steam, against a fake of its native seam. To try the real thing, run a sample with the
-Steam client open, Valve's library next to it and `steam_appid.txt` containing `480`.
+`Yeti.Steam` is tested without Steam, against a fake of its native seam, and the publish step against a fake SDK
+folder. To try the real thing, use the Platformer sample:
+
+```sh
+set YETI_STEAM_SDK=C:\sdks\steamworks          # Linux/macOS: export YETI_STEAM_SDK=...
+cd samples/Platformer.Client && dotnet run -- --steam
+```
+
+With the Steam client running, `--steam` adds `SteamPlugin` for app 480 (Spacewar). The sample's gameplay always calls
+`IAchievements` and `IRichPresence`: reaching a goal unlocks `ACH_WIN_ONE_GAME`, and starting a level sets the
+`status` rich presence. Without `--steam` those calls go to the no-op defaults. Its `steam_appid.txt` (480) lets a run
+outside Steam initialize; a publish leaves it out. This end-to-end check against the real client is a human check.
 
 - API: [SteamPlugin](xref:Yeti.Steam.SteamPlugin), [SteamConfig](xref:Yeti.Steam.SteamConfig), [Steam](xref:Yeti.Steam.Steam), [SteamOverlay](xref:Yeti.Steam.SteamOverlay), [SteamStats](xref:Yeti.Steam.SteamStats), [SteamCloudStorage](xref:Yeti.Steam.SteamCloudStorage), [IAchievements](xref:Yeti.Platform.IAchievements), [IRichPresence](xref:Yeti.Platform.IRichPresence).

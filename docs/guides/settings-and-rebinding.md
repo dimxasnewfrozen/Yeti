@@ -73,7 +73,7 @@ The game registers the backends it ships, by name. `"raylib"` is always there:
 app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Sdl3Backend.Create } });
 ```
 
-A player who picks `"sdl3"` gets it at the next launch. **Crash-loop guard:** before opening a window on a backend the settings chose, the plugin stores a marker and removes it once the first frame is presented. If the marker is still there at the next launch, that backend never started (no Vulkan driver, say): the app starts on the game's default, clears the setting, logs a warning and reports the name in `GraphicsSettingsState.BackendFallback`.
+A player who picks `"sdl3"` gets it at the next launch. **Crash-loop guard:** before opening a window on a backend the settings chose, the plugin stores a marker and removes it once the first frame is presented. If the marker is still there at the next launch, that backend never started (no Vulkan driver, say): the app starts on the game's default, clears the setting, logs a warning and reports the name in `GraphicsSettingsState.BackendFallback`. With crash reports on (the default), the guard asks them first: a launch that exited cleanly before presenting (say, a Steam restart) keeps the backend, while one that left a stale session marker (a native crash, a kill, a hang the player ended) or wrote a crash report falls back. An exception that ends the game loop keeps the marker, and that crash report names the backend being tried (`client.backendTrial`).
 
 ### Quality tiers
 
@@ -89,7 +89,7 @@ var tiers = new QualityTiers(
 app.AddPlugin(new GraphicsSettingsPlugin { Tiers = tiers });
 ```
 
-The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` is there for texture streaming.
+The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` (256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra) is the budget [texture streaming](textures-and-import.md#streaming) follows unless the game sets `TextureStreaming.BudgetBytes`.
 
 ## Audio settings
 

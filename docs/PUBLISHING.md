@@ -107,11 +107,85 @@ reads through a `ZipFileProvider` mounted at `<exe folder>/assets`, and logs `Re
 - A publish without a pack deletes a stale `assets.yetipak` from the same folder.
 - **Reproducible:** entries are sorted by path (ordinal, `/` separators) and share one time stamp, `SOURCE_DATE_EPOCH`
   when it is set, else 1980-01-01. Already-compressed files are stored as they are (`YetiZipStoredExtensions`, default
-  `.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak`); everything else, `.wav` included, is deflated. The same assets give
+  `.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak;.ktx2`; KTX2 is stored so texture streaming can read mip ranges from
+  the pack); everything else, `.wav` included, is deflated. The same assets give
   a byte-identical pack on the same OS (the zip header records the OS it was made on). `--zip` folders are made the
   same way.
 - **Incremental:** a plain `dotnet publish` rewrites the pack only when an asset is newer than it or the list of
   assets changed (kept in `obj/`).
+
+## Asset import
+
+Before the pack is written, `YetiImportAssets` runs the `yeti-import` tool over the published `assets/` folder:
+textures become block-compressed KTX2 (`YetiTextureCompression=bc`, the 3D template's default; the 2D and net templates
+use `none`), FBX models become GLB, each product replaces its source, sidecars are removed, and
+`assets/.yeti/imports.json` redirects each source's key to its product. The import cache (`.yeti/import-cache` next to
+`yeti.project.json`) makes a second publish encode nothing. Settings: `YetiTextureCompression`, `YetiTextureMinSize`
+(64), `YetiImportAssets` (`false` for headless servers), `YetiImportFbx`, `YetiImportCacheDir`, and
+`<YetiTexture Include="..." Compression="none" />` items. The tool comes from the `Yeti.Import` package, which the
+templates reference for its build files only. Details: [Textures and import](guides/textures-and-import.md#the-publish-step).
+
+## Steam builds
+
+`-p:YetiSteamSdk=<your Steamworks SDK folder>` copies Valve's `steam_api` for each RID (`win64`, `linux64`, `osx` in
+`redistributable_bin`) into the publish output, and fails clearly when the SDK or the file is missing. Valve's files
+never enter Yeti's repository, packages or CI artifacts. `steam_appid.txt` is left out of every publish unless
+`YetiSteamAppIdFile=true`, and a headless server's publish rejects `steam_api` unless `YetiSteamServer=true`. Details:
+[Steam](guides/steam.md#publishing-a-steam-build).
+
+## macOS app bundles
+
+A publish for `osx-arm64` or `osx-x64` (`--rid osx-arm64`) becomes an app bundle, `dist/MyGame-1.0.0-osx-arm64/MyGame.app`:
+
+```
+MyGame.app/Contents/
+  Info.plist      CFBundleExecutable, CFBundleIdentifier, versions, LSMinimumSystemVersion, NSHighResolutionCapable
+  PkgInfo
+  MacOS/          the executable, the managed assemblies, every .dylib (raylib, SDL3, Valve's steam_api)
+  Resources/      assets/ or assets.yetipak, MyGame.icns
+```
+
+At run time the asset server looks in `Contents/Resources` when the game runs from a bundle, and saves, settings and
+crash reports go to `~/Library/Application Support/<Name>` (Apple's convention).
+
+| Property | Default | |
+|---|---|---|
+| `YetiMacBundle` | `true` for osx RIDs | `false`: a plain folder, as on Linux |
+| `YetiMacBundleName` | the game's name (`MyGame`) | the `.app` folder and the name in Finder |
+| `YetiMacBundleId` | `com.example.<name>` | **set your own** reverse-DNS id (`com.studio.mygame`); Apple and Steam key on it |
+| `YetiMacMinimumSystemVersion` | `12.0` | `LSMinimumSystemVersion` |
+| `YetiMacCategory` | `public.app-category.games` | `LSApplicationCategoryType` |
+| `YetiMacIcon` | none | an `.icns` file, or a square PNG (1024 px) that a Mac converts with `sips` and `iconutil` |
+| `YetiMacSign` | `true` | `false`: lay the bundle out unsigned |
+| `YetiMacSignIdentity` | none: ad-hoc | `Developer ID Application: Studio (TEAMID)` |
+| `YetiMacEntitlements` | `Yeti.Mac.entitlements` (in Yeti.Build) | your own file |
+| `YetiMacNotaryProfile` | none | a `notarytool` keychain profile: notarize and staple |
+
+`CFBundleShortVersionString` and `CFBundleVersion` are the version without its pre-release part (`1.4.0-rc.2` gives
+`1.4.0`), because Apple accepts numbers only.
+
+**Signing needs a Mac.** `codesign` runs only on macOS, so publish there for a runnable bundle. Signing goes inside out:
+every file in `Contents/MacOS` (Valve's library is re-signed with your identity), then the bundle, then
+`codesign --verify --deep --strict`.
+
+- **Ad-hoc** (no identity, the default): `codesign --force --sign -`. Apple silicon refuses to run unsigned arm64 code,
+  so this is the minimum. Fine for your own Macs and for Steam (Steam-installed games aren't quarantined), but a
+  downloaded ad-hoc app is blocked by Gatekeeper.
+- **Developer ID** (`YetiMacSignIdentity`): `--options runtime --timestamp --entitlements <file>`, the hardened runtime
+  that notarization requires. The default entitlements are what CoreCLR needs under it:
+  - `com.apple.security.cs.allow-jit`: the JIT maps executable memory with `MAP_JIT`.
+  - `com.apple.security.cs.allow-unsigned-executable-memory`: ReadyToRun fix-ups, stubs and the GC's write barrier
+    patch code pages.
+  - not `disable-library-validation`: every library in the bundle carries your signature. Add it in your own file only
+    if the game loads code someone else signed at run time (mods).
+- **Notarization** (`YetiMacNotaryProfile`, after `xcrun notarytool store-credentials <profile>`): the bundle is
+  zipped with `ditto`, submitted with `xcrun notarytool submit --wait`, and the ticket stapled with
+  `xcrun stapler staple`. Gatekeeper then opens the downloaded app without a warning. Apple recommends it for Steam
+  builds too.
+
+Published from Windows or Linux, the bundle is laid out but unsigned, and the build says so; sign it on a Mac with
+`codesign --force --deep --sign - MyGame.app`, or the Developer ID commands above. The `--zip` of a bundle made on
+Windows loses the executable bit, so zip a Mac build on the Mac (`ditto -c -k --keepParent`).
 
 ## Servers and Docker
 
@@ -151,16 +225,22 @@ Every push to `main` and every pull request runs the publish path end to end (`.
 - **`package-e2e`** (Ubuntu): packs the engine and templates, generates a game from the packages, publishes it with an asset pack, then runs the server and the client from `dist/` (the client reads its assets from the pack).
 - **`publish-windows`**: a generated game's `publish.cmd` under Windows PowerShell 5.1, including the version and `-p:` argument handling.
 - **`docker`** (Ubuntu): builds the published server's image and the from-source image (`deploy/`), runs each as a non-root user and checks that it stops cleanly.
-- **`build`**: publishes the samples on Windows and Linux.
+- **`build`**: publishes the samples on Windows and Linux, and the tests publish a scratch `yeti-3d` game through
+  Yeti.Build: KTX2 products in the pack whose redirects load, the Steam copy and its errors against a fake SDK, and the
+  `.app` layout and Info.plist of an `osx-arm64` publish.
+- **`macos`**: publishes a `yeti-3d` game as an ad-hoc signed `.app` on a Mac, and checks its layout, its Info.plist and
+  `codesign --verify --deep --strict`.
 
 ## Known limits
-- **macOS:** an `osx-arm64` cross-publish is offered but untested, and it is unsigned and not an `.app` bundle.
-  There is no macOS editor. Apple silicon refuses unsigned native code, so build on a Mac (the SDK signs ad hoc there)
-  or run `codesign -s - <executable>`. Notarization is not covered.
+- **macOS is experimental** (D-075): CI builds and signs a bundle ad hoc, but nobody has run a Developer ID signed and
+  notarized build, or seen it on a real Mac. Those are human checks. Bundles are per architecture (no universal
+  binary). There is no macOS editor.
 - **Zips made on Windows** don't keep the Unix execute bit: after unzipping a Linux build, `chmod +x <Game>.Client`.
   The Dockerfile sets it itself.
 - **Zips hold the folder's contents**, not the folder itself.
 - **No installers, no store uploads, no code signing** for Windows.
+- **Asset import formats:** PNG and BMP are imported; JPEG and TGA ship as they are (and don't load: raylib's build
+  has them off).
 - **Size:** a self-contained build carries the runtime (about 70 MB). `-p:SelfContained=false` makes it small, but the
   target machine then needs the .NET 10 runtime.
 - **Cross-publishing** to any RID works from Windows or Linux. The first publish for a RID downloads its runtime pack

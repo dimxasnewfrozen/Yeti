@@ -4,10 +4,10 @@ Source assets (PNG textures, FBX models) are what you edit; **import products** 
 block-compressed into KTX2 files, FBX models converted to glTF binary. `Yeti.Import` makes products at build time and
 caches them, so the work is done once per change, never on the player's machine (D-075).
 
-> **Status (M21):** the pipeline, the texture processor, the KTX2 writer and the cache are in `Yeti.Import`. The publish
-> step that runs them for you (`YetiImportAssets` in `Yeti.Build`), the loader that reads KTX2 at run time, and
-> `AssetConfig.UseImportProducts` for Debug runs are landing in the same milestone. Until then you can drive the pipeline
-> from your own build tool, as below.
+A publish does all of it for you: `Yeti.Build` runs the `yeti-import` tool over the published assets and packs the
+products ([The publish step](#the-publish-step)). At run time the texture loader reads KTX2, decodes on the CPU where a
+GPU lacks a format ([CPU fallback](#cpu-fallback)), and can stream mips by distance within a budget
+([Streaming](#streaming)). Debug runs keep loading the PNGs, so iteration stays fast.
 
 ## Why compress textures
 
@@ -70,11 +70,62 @@ var result = pipeline.Import("assets/textures/rock.png");
 ```
 
 Reference `Yeti.Import` with `PrivateAssets="all"`: it is a build-time package and never reaches a published game.
-The processor reads PNG itself; pass `TextureProcessorOptions.Decoder` to import JPEG, TGA or BMP too. Without a
-decoder those files ship as they are.
+The processor reads PNG itself; pass `TextureProcessorOptions.Decoder` for other formats. Without a decoder those files
+ship as they are. Most games never call the API: the publish step below does.
 
 A product's name is its source's plus the product extension: `rock.png` becomes `rock.png.ktx2`. Scenes keep naming
 `textures/rock.png`; the published redirect manifest points that key at the product.
+
+## The publish step
+
+`dotnet publish` (and `YetiPublish`, `publish.ps1`, the editor's Publish) runs `Yeti.Build`'s `YetiImportAssets` target
+after the files are copied and **before** the asset pack is written:
+
+1. `yeti-import` imports every source in the published `assets/` folder: textures to KTX2, `.fbx` models to `.glb`
+   (with the `yeti_fbx` native under the tool's `runtimes/` folder).
+2. Each product replaces its source in the output: `textures/rock.png` becomes `textures/rock.png.ktx2`. A texture
+   that stays uncompressed keeps its PNG. Sidecars (`*.import.json`) are build input and are removed.
+3. `assets/.yeti/imports.json` maps each source to its product, so the asset key stays the source's path:
+
+   ```json
+   { "version": 1, "redirects": { "textures/rock.png": "textures/rock.png.ktx2" } }
+   ```
+
+4. With `-p:YetiAssetPack=zip` the folder is then packed; `.ktx2` files are stored uncompressed (they are compressed
+   already, and streaming reads mip ranges straight from the pack).
+
+At startup the log says `Loading N assets from their import products (.yeti/imports.json)`.
+
+| MSBuild property | Default | |
+|---|---|---|
+| `YetiTextureCompression` | `none` (2D and net templates), `bc` (3D template) | `bc` compresses textures whose settings say `auto` |
+| `YetiTextureMinSize` | `64` | under `bc`, `auto` textures smaller than this on a side stay uncompressed |
+| `YetiImportAssets` | `true`, `false` for headless servers | `false` publishes the assets as they are |
+| `YetiImportFbx` | `true` | `false` ships `.fbx` files as they are |
+| `YetiImportCacheDir` | `.yeti/import-cache` next to `yeti.project.json` | the same cache as the editor and the API |
+
+Per texture, an MSBuild item works like a sidecar for many files at once (a sidecar still wins):
+
+```xml
+<ItemGroup>
+  <YetiTexture Include="../assets/ui/**/*.png" Compression="none" />
+  <YetiTexture Include="../assets/terrain/*_n.png" Compression="bc" Usage="normal" />
+</ItemGroup>
+```
+
+`Compression` takes `none`, `bc` (compressed, the format picked by `Usage`: BC7, BC5 or BC4), `bc7`, `bc5`, `bc4`,
+`bc1` or `auto`; `Srgb`, `Mips`, `Usage` and `Quality` are the sidecar's keys.
+
+**The tool.** `yeti-import` ships in the `Yeti.Import` package's `tools/` folder. The templates reference the package
+for that alone (`PrivateAssets="all" IncludeAssets="build"`), so nothing of it reaches the game. With engine source
+(`YetiSource`), the target builds it from `src/Yeti.Import.Tool`. You can also run it by hand:
+`dotnet exec yeti-import.dll <published assets folder> --compression bc --cache .yeti/import-cache --verbose`.
+Problems are reported in MSBuild's format, so a broken texture fails the publish and names the file.
+
+**Formats.** PNG is read by `Yeti.Import` itself, and BMP by raylib's CPU decoder (stb_image), which needs no window.
+**JPEG and TGA are not imported**, and the game can't load them either: the raylib build that Raylib-cs ships leaves
+raylib's `SUPPORT_FILEFORMAT_JPG` and `SUPPORT_FILEFORMAT_TGA` off, so both the importer and the runtime decoder reject
+them. They ship as they are, with a warning (`YI004`). Use PNG (or BMP).
 
 ## The cache
 
@@ -86,6 +137,48 @@ processor and its version. So:
 - the folder can be deleted at any time, shared between machines (a CI cache, a team drive), and is ignored by git.
 
 Writes are atomic, so parallel imports and interrupted builds never leave half a product.
+
+## CPU fallback
+
+Every format is checked against the GPU (`SupportsFormat`) when the texture loads. On SDL3 the device answers for
+itself; on OpenGL, BC4 and BC5 are core, BC7 needs `GL_ARB_texture_compression_bptc` or GL 4.2, and BC1 needs S3TC.
+When a format is missing (old Mesa drivers, macOS's GL 4.1 has no BC7), the loader decodes the blocks to RGBA8 on the
+asset worker with a C# port of bcdec, byte for byte the same as the reference decoder. The texture looks the same and
+takes 4× (BC7, BC5) or 8× (BC4, BC1) the memory. The log says so once per format:
+`This GPU can't sample Bc7 textures: they are decoded on the CPU ...`.
+
+## Streaming
+
+`TextureStreaming` (a client resource) keeps only the mips each texture needs resident, within a memory budget. It is
+**off by default**:
+
+```csharp
+var streaming = app.Resources.Get<TextureStreaming>();
+streaming.Enabled = true;            // KTX2 textures with mips loaded from now on stream
+```
+
+- A streamed texture starts with its smallest mips that fit in `StartResidentBytes` (64 KB), read first because KTX2
+  stores small mips first.
+- Each frame, the 3D renderers (meshes, models, terrain, scatter) report how large each texture appears on screen.
+  The streamer promotes the textures that need more detail and, over budget, demotes those with the most to spare.
+  A change re-creates the texture with more or fewer mips, read on a worker, and swaps it in under the same handle.
+- A texture no renderer reports (2D sprites, UI, your own drawing) streams in whole, so nothing it doesn't know about
+  is ever blurred. Add `?stream=false` to a key to opt one texture out.
+
+| `TextureStreaming` | Default | |
+|---|---|---|
+| `BudgetBytes` | `null`: the quality tier's | the memory streamed textures may use; a value here wins over the tier |
+| `StartResidentBytes` | 64 KB | how much of each texture loads at first |
+| `MaxUploadBytesPerFrame` | 8 MB | mip data uploaded per frame |
+| `TexelDensity` | 1 | above 1 asks for sharper textures, below 1 for blurrier |
+| `Hysteresis`, `CooldownSeconds` | 1 mip, 1 s | keep textures from thrashing |
+
+**The budget follows the quality tier.** `QualityTier.TextureBudgetBytes` (Low 256 MiB, Medium 512 MiB, High 1 GiB,
+Ultra 2 GiB) goes into `RenderQuality.TextureBudgetBytes`, which the streamer uses while `BudgetBytes` is null; with no
+tiers (no `GraphicsSettingsPlugin`), the budget is `TextureStreaming.DefaultBudgetBytes`, 512 MiB.
+`EffectiveBudgetBytes` is what is in force. See [Settings and rebinding](settings-and-rebinding.md) for the tiers.
+
+The editor's Stats panel shows resident bytes, the budget and the textures waiting.
 
 ## Writing your own processor
 
@@ -111,4 +204,4 @@ inspect them, with these choices fixed for the loader:
 
 Storing small mips first lets the texture streamer read just the start of a file to show a low-resolution version.
 
-- API: [ImportPipeline](xref:Yeti.Import.ImportPipeline), [ImportCache](xref:Yeti.Import.ImportCache), [ImportSettings](xref:Yeti.Import.ImportSettings), [IAssetProcessor](xref:Yeti.Import.IAssetProcessor), [TextureProcessor](xref:Yeti.Import.TextureProcessor), [TextureProcessorOptions](xref:Yeti.Import.TextureProcessorOptions), [TextureCompression](xref:Yeti.Import.TextureCompression), [ITextureDecoder](xref:Yeti.Import.ITextureDecoder).
+- API: [TextureStreaming](xref:Yeti.Graphics.TextureStreaming), [QualityTier](xref:Yeti.Graphics.QualityTier), [ImportPipeline](xref:Yeti.Import.ImportPipeline), [ImportCache](xref:Yeti.Import.ImportCache), [ImportSettings](xref:Yeti.Import.ImportSettings), [IAssetProcessor](xref:Yeti.Import.IAssetProcessor), [TextureProcessor](xref:Yeti.Import.TextureProcessor), [TextureProcessorOptions](xref:Yeti.Import.TextureProcessorOptions), [TextureCompression](xref:Yeti.Import.TextureCompression), [ITextureDecoder](xref:Yeti.Import.ITextureDecoder).

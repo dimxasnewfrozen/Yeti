@@ -25,7 +25,9 @@ Each report is a folder under `<DataDirectory>/crashes`, named by the UTC time a
 - `app`: your game's name and version (the entry assembly's informational version, which `-p:YetiAppVersion` sets when you publish), the Yeti and .NET versions.
 - `os`, `machine` (CPU name, core count, memory), `process` (uptime, working set), `frame` (frame, fixed tick, loaded scenes).
 - `dump`: the dump file, or why there is none.
-- `context`: your breadcrumbs (below) and, on clients, the backend, the GPU device and the window.
+- `context`: your breadcrumbs (below) and, on clients, the backend, the GPU device (`client.device`: the GL version,
+  renderer and vendor, or SDL3's GPU name, read once at startup), the window, and `client.backendTrial` while a
+  backend the settings chose hasn't presented its first frame yet.
 
 Reports never contain the user name, the machine name, the command line or environment variables. Paths under the user's home folder are shortened to `~`.
 
