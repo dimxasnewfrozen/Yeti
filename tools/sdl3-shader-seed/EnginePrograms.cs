@@ -30,11 +30,16 @@ internal static class EnginePrograms
         return reader.ReadToEnd();
     }
 
-    /// <summary>The engine's includes (<c>GpuProgram.EngineInclude</c>); null for other names.</summary>
-    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" ? Read(name) : null;
+    /// <summary>
+    /// The engine's includes as an SDL3 device resolves them (<c>GpuProgram.EngineInclude(name, storageBuffers: true)</c>:
+    /// M22 S5, <c>yeti_clusters.glsl</c> with the light clusters' storage buffers); null for other names.
+    /// </summary>
+    public static string? Include(string name) =>
+        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" or "yeti_clusters.glsl" ? Read(name) : null;
 
     /// <summary>
-    /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>), named after their files,
+    /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>,
+    /// <c>ClusteredLights.KernelFile</c>), named after their files,
     /// as raw sources
     /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
@@ -48,6 +53,8 @@ internal static class EnginePrograms
             "exposure_histogram.comp", "exposure_adapt.comp",
             // GpuFoliage (M22 S7)
             "foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "foliage_reset.comp", "foliage_place.comp", "foliage_args.comp",
+            // ClusteredLights (M22 S5)
+            "clusters_build.comp",
         }.Select(f => (f, Read(f))),
     ];
 

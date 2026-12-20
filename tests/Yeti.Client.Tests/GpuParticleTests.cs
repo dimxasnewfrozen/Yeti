@@ -363,7 +363,9 @@ public sealed class GpuParticleTests
         });
         var draw = device.Commands.Single(c => c.Kind == RecordedKind.DrawIndexedIndirect);
         Assert.Equal((IndirectArgs.DrawIndexedBytes, IndirectArgs.DrawIndexedBytes), (draw.Slices[0].Offset, draw.Slices[0].Size)); // slot 1
-        Assert.Equal(4, device.Commands.Last(c => c.Kind == RecordedKind.BindStorage).Storage.Length);
+        // The particle buffers, then the light clusters (M22 S5: a placeholder here, the camera has none).
+        Assert.Equal(4, device.Commands.Last(c => c.Kind == RecordedKind.BindStorage && c.Storage[0].Slot == GpuParticles.SlotParticles).Storage.Length);
+        Assert.Equal(3, device.Commands.Last(c => c.Kind == RecordedKind.BindStorage).Storage.Length);
         Assert.Empty(device.Validate());
 
         // Next frame, a colliding emitter reads that depth in the simulate pass.
@@ -379,7 +381,7 @@ public sealed class GpuParticleTests
     }
 
     [Fact]
-    public void Every_kernel_reflects_at_most_eight_storage_buffers_and_the_draw_reads_four_in_the_vertex_stage()
+    public void Every_kernel_reflects_at_most_eight_storage_buffers_and_the_draw_reads_seven_in_the_vertex_stage()
     {
         foreach (var file in GpuParticles.KernelFiles)
         {
@@ -389,7 +391,8 @@ public sealed class GpuParticleTests
         }
         var (vertex, fragment) = GpuParticles.PrepareDraw(GpuConventions.Sdl3);
         var draw = GlslDeclarations.Reflect(vertex, fragment);
-        Assert.Equal([0, 5, 6, 10], draw.Storage.Select(x => x.Slot).Order());
+        // Its own four, and M22 S5's light clusters (13..15) for lit emitters in a clustered view: 7 of SDL3's 8 per stage.
+        Assert.Equal([0, 5, 6, 10, 13, 14, 15], draw.Storage.Select(x => x.Slot).Order());
         Assert.All(draw.Storage, x => Assert.False(x.Writable));
     }
 }

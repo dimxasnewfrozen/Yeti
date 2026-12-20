@@ -2,7 +2,10 @@
 // GPU particles: one emitter's particles as camera-facing quads, an instance each, read from the particle storage
 // (M22 S6). Matches ParticleRenderer.Draw: colour and size over life, sprite-sheet frames, rotation, and the lit and
 // fogged colour of ParticleLights (evaluated at the particle's center, half-Lambert, the strongest lights per emitter).
+// M22 S5: while the view lights from its light clusters (yetiClustered), a lit particle takes every light of the
+// cluster its center is in instead of the emitter's uniform lights.
 #include "particles_common.glsl"
+#include "yeti_clusters.glsl"
 
 layout(std430, binding = 0) readonly buffer Particles { Particle particles[]; };
 layout(std430, binding = 5) readonly buffer Ranges { uint rangeStart[256]; uint rangeCount[256]; };
@@ -29,6 +32,7 @@ uniform vec4 spotDirection[8]; // w: cos(inner half-angle)
 uniform vec4 spotColor[8];     // w: cos(outer half-angle)
 uniform vec3 fogColor;
 uniform vec2 fogRange;         // start, end
+uniform vec3 viewForward;      // the camera's forward axis (clustered lighting)
 
 out vec2 fragTexCoord;
 out vec4 fragColor;
@@ -90,19 +94,35 @@ void main()
         vec3 light = ambient;
         for (int i = 0; i < dirCount; i++)
             light += dirColor[i].rgb * halfLambert(-dot(normal, dirDirection[i].xyz));
-        for (int i = 0; i < pointCount; i++)
+        if (yetiClustered != 0)
         {
-            vec3 l;
-            float f = falloff(pointPosRange[i].xyz, pointPosRange[i].w, center, normal, l);
-            if (f > 0.0) light += pointColor[i].rgb * (f * halfLambert(dot(normal, l)));
+            uvec2 cell = yetiClusterAt(center, eye, viewForward);
+            for (uint k = 0u; k < cell.y; k++)
+            {
+                YetiLight c = yetiLights[yetiClusterIndices[cell.x + k]];
+                vec3 l;
+                float f = falloff(c.posRange.xyz, c.posRange.w, center, normal, l);
+                if (!(f > 0.0)) continue;
+                if (c.colorType.w > 0.5) f *= smoothstep(c.extra.x, c.dirInner.w, -dot(l, c.dirInner.xyz));
+                if (f > 0.0) light += c.colorType.rgb * (f * halfLambert(dot(normal, l)));
+            }
         }
-        for (int i = 0; i < spotCount; i++)
+        else
         {
-            vec3 l;
-            float f = falloff(spotPosRange[i].xyz, spotPosRange[i].w, center, normal, l);
-            if (!(f > 0.0)) continue;
-            float cone = smoothstep(spotColor[i].w, spotDirection[i].w, -dot(l, spotDirection[i].xyz));
-            if (cone > 0.0) light += spotColor[i].rgb * (f * cone * halfLambert(dot(normal, l)));
+            for (int i = 0; i < pointCount; i++)
+            {
+                vec3 l;
+                float f = falloff(pointPosRange[i].xyz, pointPosRange[i].w, center, normal, l);
+                if (f > 0.0) light += pointColor[i].rgb * (f * halfLambert(dot(normal, l)));
+            }
+            for (int i = 0; i < spotCount; i++)
+            {
+                vec3 l;
+                float f = falloff(spotPosRange[i].xyz, spotPosRange[i].w, center, normal, l);
+                if (!(f > 0.0)) continue;
+                float cone = smoothstep(spotColor[i].w, spotDirection[i].w, -dot(l, spotDirection[i].xyz));
+                if (cone > 0.0) light += spotColor[i].rgb * (f * cone * halfLambert(dot(normal, l)));
+            }
         }
         color.rgb *= light;
     }

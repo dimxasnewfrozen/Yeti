@@ -22,7 +22,8 @@ internal sealed class LitProgram
         ViewDir, ShadowCascades, CascadeVP, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowVP, SpotShadowParams,
         PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade,
-        LightModel, IblParams, ProbeCount, ProbeMin, ProbeMax, ProbeCenter, Pbr, Emission, PbrMaps;
+        LightModel, IblParams, ProbeCount, ProbeMin, ProbeMax, ProbeCenter, Pbr, Emission, PbrMaps,
+        Clustered;
 
     /// <summary>Whether the program's vertex shader takes the instancing attributes (yeti_vertex.glsl).</summary>
     public readonly bool CanInstance;
@@ -100,6 +101,8 @@ internal sealed class LitProgram
         Pbr = program.Find("yetiPbr", UniformType.Vec4);
         Emission = program.Find("yetiEmission", UniformType.Vec4);
         PbrMaps = program.Find("yetiPbrMaps", UniformType.Int);
+        // M22 S5: clustered lighting (yeti_clusters.glsl; only programs compiled with storage buffers have them).
+        Clustered = program.Find("yetiClustered", UniformType.Int);
         CanInstance = InstancedDrawer.Supports(program);
         BoneOffset = program.Find("yetiBoneOffset", UniformType.Int);
         CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(program);
@@ -236,7 +239,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     internal const int FirstUniformTextureMap = TextureUnits.FirstMaterial, LastUniformTextureMap = TextureUnits.LastMaterial;
 
     /// <summary>The engine's GLSL includes (embedded next to the shaders).</summary>
-    private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl", "yeti_brdf.glsl"];
+    private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl", "yeti_brdf.glsl", ClusteredLights.IncludeFile];
 
     private readonly Dictionary<GpuProgram, LitProgram> _programs = [];
     private LitProgram? _builtIn, _builtInSkinned;
@@ -269,6 +272,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private int _probeCount;
     private ShadowMap? _shadowMap;
     private LocalShadows? _local;
+
+    // M22 S5: whether the view lights from its light clusters (yeti_clusters.glsl; the view itself is in the cells' header).
+    private bool _clustered;
 
     // Shadow uniforms prepared once per view (raylib-order matrices).
     private readonly Matrix4x4[] _cascadeVP = new Matrix4x4[ShadowSettings.MaxCascades];
@@ -590,6 +596,16 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         }
     }
 
+    /// <summary>
+    /// Sets whether the current view lights from its light clusters (M22 S5, yeti_clusters.glsl's <c>yetiClustered</c>;
+    /// the grid, the depth slicing and the shadowed lights are in the cells buffer's header). Call after
+    /// <see cref="BeginView"/>; false keeps the uniform light arrays.
+    /// </summary>
+    public void SetClusters(bool active) => _clustered = active;
+
+    /// <summary>Whether the current view lights from its light clusters (<see cref="SetClusters"/>).</summary>
+    internal bool ViewClustered => _clustered;
+
     /// <summary>The lighting model the current view's programs get: 1 PBR, 0 Classic (yeti_lighting.glsl's <c>yetiLightModel</c>).</summary>
     internal int ViewLightModel => _lightModel;
 
@@ -660,6 +676,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             w.SetArray(p.ProbeCenter, _probeCenter.AsSpan(0, _probeCount));
         }
         UploadLocalShadows(p, ref w);
+        w.Set(p.Clustered, _clustered ? 1 : 0);
         var light = _shadowLight;
         w.Set(p.ShadowLight, light);
         if (light >= 0 && _shadowMap != null)

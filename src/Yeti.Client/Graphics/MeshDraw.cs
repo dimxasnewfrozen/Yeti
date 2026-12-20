@@ -236,6 +236,8 @@ internal sealed class MeshDraw
     private ViewState _view;
     private TargetFormats _targets;
     private GpuTexture _shadowMap, _localShadowMap, _ibl;
+    private GpuBuffer _clusterLights, _clusterCells, _clusterIndices;
+    private readonly StorageBinding[] _clusterBindings = new StorageBinding[3];
     private readonly TextureBinding[] _bindings = new TextureBinding[16];
     private readonly BufferSlice[] _slices = new BufferSlice[VertexLayout.MaxStreams];
 
@@ -366,6 +368,15 @@ internal sealed class MeshDraw
         cmd.SetViewport(_view.Viewport);
         cmd.SetScissor(_view.Scissor);
         _inSection = true;
+        if (!_depthOnly && !_clusterCells.IsNull)
+        {
+            // M22 S5: every yeti_lighting program on a storage device reads the light clusters (placeholders when the
+            // view isn't clustered); storage bindings last for the pass.
+            _clusterBindings[0] = StorageBinding.Of(ClusteredLights.SlotLights, _clusterLights);
+            _clusterBindings[1] = StorageBinding.Of(ClusteredLights.SlotCells, _clusterCells);
+            _clusterBindings[2] = StorageBinding.Of(ClusteredLights.SlotIndices, _clusterIndices);
+            cmd.BindStorage(_clusterBindings);
+        }
     }
 
     /// <summary>
@@ -401,6 +412,25 @@ internal sealed class MeshDraw
 
     /// <summary>The atlas <see cref="SetIbl"/> set.</summary>
     public GpuTexture Ibl => _ibl;
+
+    /// <summary>
+    /// The light cluster buffers (M22 S5, <see cref="ClusteredLights"/>) every camera section binds read-only at storage
+    /// slots 13, 14 and 15, or default for none (devices without storage buffers). Kept until changed; a section already
+    /// open binds them now.
+    /// </summary>
+    public void SetClusters(GpuBuffer lights, GpuBuffer cells, GpuBuffer indices)
+    {
+        var changed = lights != _clusterLights || cells != _clusterCells || indices != _clusterIndices;
+        (_clusterLights, _clusterCells, _clusterIndices) = (lights, cells, indices);
+        if (!changed || !_inSection || _depthOnly || cells.IsNull) return;
+        _clusterBindings[0] = StorageBinding.Of(ClusteredLights.SlotLights, lights);
+        _clusterBindings[1] = StorageBinding.Of(ClusteredLights.SlotCells, cells);
+        _clusterBindings[2] = StorageBinding.Of(ClusteredLights.SlotIndices, indices);
+        _cmd!.BindStorage(_clusterBindings);
+    }
+
+    /// <summary>The cluster buffers <see cref="SetClusters"/> set (lights, cells, indices).</summary>
+    public (GpuBuffer Lights, GpuBuffer Cells, GpuBuffer Indices) Clusters => (_clusterLights, _clusterCells, _clusterIndices);
 
     /// <summary>
     /// The pipeline for a lit mesh draw: raylib's 3D state (alpha blending, depth test and write with LessEqual,

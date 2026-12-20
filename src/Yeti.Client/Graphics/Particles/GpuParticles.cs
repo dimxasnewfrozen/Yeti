@@ -510,6 +510,11 @@ internal sealed class GpuParticles
         Span<TextureBinding> textures = [new TextureBinding(Math.Max(0, unit), texture)];
         var cmd = meshes.BindCustom(desc, [], new BufferSlice(_quad, 0, 6 * sizeof(uint)), IndexFormat.UInt32, unit >= 0 ? textures : Span<TextureBinding>.Empty);
         cmd.BindStorage([Of(SlotParticles, _particles), Of(SlotRanges, _ranges), Of(SlotEmitters, _emitters), Of(SlotDrawList, _drawList)]);
+        // M22 S5: the light clusters (yeti_clusters.glsl): the camera's, or a placeholder where it has none.
+        var (clusterLights, clusterCells, clusterIndices) = meshes.Clusters;
+        if (clusterCells.IsNull) clusterLights = clusterCells = clusterIndices = Placeholder();
+        cmd.BindStorage([Of(ClusteredLights.SlotLights, clusterLights), Of(ClusteredLights.SlotCells, clusterCells), Of(ClusteredLights.SlotIndices, clusterIndices)]);
+        var clustered = lighting.Lit && source is { ViewClustered: true } && !meshes.Clusters.Cells.IsNull;
 
         var view = meshes.View;
         var p = _draw;
@@ -521,6 +526,8 @@ internal sealed class GpuParticles
         w.Set(p.Find("emitterSlot"), pool.GpuSlot);
         w.Set(p.Find("lit"), lighting.Lit ? 1 : 0);
         w.Set(p.Find("fogged"), lighting.Fogged ? 1 : 0);
+        w.Set(p.Find("yetiClustered"), clustered ? 1 : 0);
+        if (clustered) w.Set(p.Find("viewForward"), -new Vector3(view.View.M31, view.View.M32, view.View.M33)); // raylib order: row 3 is the back axis
         if (lighting.Lit)
         {
             w.Set(p.Find("ambient"), lighting.Ambient);
@@ -540,7 +547,7 @@ internal sealed class GpuParticles
             }
             w.Set(p.Find("dirCount"), dirs);
             var pointCount = 0;
-            if (source != null)
+            if (source != null && !clustered)
             {
                 var all = source.GatheredPointLights;
                 pointCount = Math.Min(points.Length, GpuParticleSettings.MaxLightsPerEmitter);
@@ -555,7 +562,7 @@ internal sealed class GpuParticles
             }
             w.Set(p.Find("pointCount"), pointCount);
             var spotCount = 0;
-            if (source != null)
+            if (source != null && !clustered)
             {
                 var all = source.GatheredSpotLights;
                 spotCount = Math.Min(spots.Length, GpuParticleSettings.MaxLightsPerEmitter);
@@ -704,8 +711,21 @@ internal sealed class GpuParticles
         return false;
     }
 
-    /// <summary>The engine include the particle shaders use; null for other names.</summary>
-    internal static string? Include(string name) => name == IncludeFile ? LitShader.ReadResource(IncludeFile) : null;
+    /// <summary>
+    /// The engine includes the particle shaders use (M22 S5: and the light clusters, with storage: the particle draw is
+    /// SDL3 only); null for other names.
+    /// </summary>
+    internal static string? Include(string name) => name is IncludeFile or ClusteredLights.IncludeFile ? LitShader.ReadResource(name) : null;
+
+    private GpuBuffer _placeholder;
+
+    /// <summary>A small storage buffer bound for the light clusters when the camera has none (never read then).</summary>
+    private GpuBuffer Placeholder()
+    {
+        if (_placeholder.IsNull && _device != null)
+            _placeholder = _device.CreateBuffer(new BufferDesc(ClusteredLights.LightStride, BufferUsage.Storage, Name: "particle cluster placeholder"));
+        return _placeholder;
+    }
 
     /// <summary>A kernel's source as the device compiles it.</summary>
     internal static string PrepareKernel(string file, in GpuConventions conventions) =>
@@ -719,9 +739,9 @@ internal sealed class GpuParticles
     private void FreeBuffers()
     {
         if (_device == null) return;
-        foreach (var b in (ReadOnlySpan<GpuBuffer>)[_particles, _dead, _aliveA, _aliveB, _counters, _ranges, _emitters, _batches, _dispatch, _drawArgs, _drawList, _pairs, _quad])
+        foreach (var b in (ReadOnlySpan<GpuBuffer>)[_particles, _dead, _aliveA, _aliveB, _counters, _ranges, _emitters, _batches, _dispatch, _drawArgs, _drawList, _pairs, _quad, _placeholder])
             if (!b.IsNull) _device.Destroy(b);
-        _particles = _dead = _aliveA = _aliveB = _counters = _ranges = _emitters = _batches = _dispatch = _drawArgs = _drawList = _pairs = _quad = default;
+        _particles = _dead = _aliveA = _aliveB = _counters = _ranges = _emitters = _batches = _dispatch = _drawArgs = _drawList = _pairs = _quad = _placeholder = default;
         _allocated = 0;
     }
 

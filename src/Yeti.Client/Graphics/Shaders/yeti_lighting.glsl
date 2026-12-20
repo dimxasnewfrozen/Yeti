@@ -10,6 +10,9 @@
 //     vec3 yetiFog(vec3 color, vec3 position)
 // It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv) and yeti_brdf.glsl (the
 // GGX terms, yetiToLinear, yetiToDisplay). Don't redeclare these uniforms in a shader that includes it.
+// M22 S5: on devices with storage buffers (SDL3) it also includes yeti_clusters.glsl, and the point and spot lights come
+// from the view's light clusters while Lighting.Clustered is active (yetiClustered); directional lights, shadows and
+// the uniform arrays are unchanged.
 #ifndef YETI_LIGHTING_GLSL
 #define YETI_LIGHTING_GLSL
 #include "yeti_platform.glsl"
@@ -36,6 +39,7 @@
 #ifndef MAX_PROBES
 #define MAX_PROBES 4
 #endif
+#include "yeti_clusters.glsl"
 
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
@@ -267,6 +271,62 @@ float yetiPointShadow(int i, vec3 position, vec3 n, vec3 l, vec3 lightPosition)
     return yetiLocalPcf(clamp(yetiNdcToUv(ndc), 0.0, 1.0), int(prm.w + 0.5) + face, current, prm.x, prm.y);
 }
 
+#ifdef YETI_CLUSTERS
+// Clustered light li at position: the direction to it and its radiance (display values, with the falloff, the cone and
+// its shadow, exactly as the uniform loops compute them). False when it doesn't reach the position.
+bool yetiClusterLight(int li, vec3 position, vec3 n, bool shadowed, out vec3 l, out vec3 radiance)
+{
+    YetiLight light = yetiLights[li];
+    l = vec3(0.0);
+    radiance = vec3(0.0);
+    vec3 d = light.posRange.xyz - position;
+    float dist = length(d);
+    float x = clamp(dist / max(light.posRange.w, 0.0001), 0.0, 1.0);
+    float falloff = (1.0 - x * x) * (1.0 - x * x);
+    if (falloff <= 0.0 || dist <= 0.0) return false;
+    l = d / dist;
+    if (light.colorType.w > 0.5)
+    {
+        float cone = smoothstep(light.extra.x, light.dirInner.w, dot(-l, light.dirInner.xyz));
+        if (cone <= 0.0) return false;
+        if (shadowed)
+            for (int s = 0; s < MAX_SHADOW_SPOT; s++)
+                if (s < spotShadowCount && yetiClusterShadow(s, li))
+                {
+                    cone *= yetiSpotShadow(s, position, n, l);
+                    break;
+                }
+        falloff *= cone;
+    }
+    else if (shadowed)
+    {
+        for (int s = 0; s < MAX_SHADOW_POINT; s++)
+            if (s < pointShadowCount && yetiClusterShadow(16 + s, li))
+            {
+                falloff *= yetiPointShadow(s, position, n, l, light.posRange.xyz);
+                break;
+            }
+    }
+    radiance = light.colorType.rgb * falloff;
+    return true;
+}
+#endif
+
+// The debug overlays: the shadow cascades' tints (ShadowSettings.Debug) and the light clusters' heat map
+// (ClusteredLighting.DebugHeatmap), in either model.
+vec3 yetiDebugOverlays(vec3 color, vec3 position)
+{
+    if (shadowDebug != 0 && shadowLight >= 0)
+    {
+        const vec3 tints[4] = vec3[4](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.4, 0.5, 1.0), vec3(1.0, 1.0, 0.3));
+        if (dot(position - viewPos, viewDir) < shadowDistance) color *= tints[yetiCascadeIndex(position)];
+    }
+#ifdef YETI_CLUSTERS
+    if (yetiClustered != 0 && yetiClusterView.depth.z > 0.0) color = mix(color, yetiClusterHeat(yetiClusterAt(position, viewPos, viewDir).y), 0.75);
+#endif
+    return color;
+}
+
 // Classic (pre-M22): ambient + every light (directional, point, spot, with their shadows), Lambert diffuse plus a little
 // Blinn-Phong specular, all in display values.
 vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)
@@ -283,40 +343,50 @@ vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)
         if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, n, -dirDirection[i]);
         yetiAddLight(n, v, -dirDirection[i], radiance, diffuse, specular);
     }
-    for (int i = 0; i < MAX_POINT; i++)
+#ifdef YETI_CLUSTERS
+    if (yetiClustered != 0)
     {
-        if (i >= pointCount) break;
-        vec3 d = pointPosition[i] - position;
-        float dist = length(d);
-        float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
-        float falloff = (1.0 - x * x) * (1.0 - x * x); // smooth, reaches 0 at the range
-        if (falloff <= 0.0 || dist <= 0.0) continue;
-        vec3 l = d / dist;
-        if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
-        yetiAddLight(n, v, l, pointColor[i] * falloff, diffuse, specular);
+        uvec2 cell = yetiClusterAt(position, viewPos, viewDir);
+        for (uint k = 0u; k < cell.y; k++)
+        {
+            vec3 l, radiance;
+            if (yetiClusterLight(int(yetiClusterIndices[cell.x + k]), position, n, shadowed, l, radiance))
+                yetiAddLight(n, v, l, radiance, diffuse, specular);
+        }
     }
-    for (int i = 0; i < MAX_SPOT; i++)
+    else
+#endif
     {
-        if (i >= spotCount) break;
-        vec3 d = spotPosition[i] - position;
-        float dist = length(d);
-        float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
-        float falloff = (1.0 - x * x) * (1.0 - x * x);
-        if (falloff <= 0.0 || dist <= 0.0) continue;
-        vec3 l = d / dist;
-        float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
-        if (cone <= 0.0) continue;
-        if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
-        yetiAddLight(n, v, l, spotColor[i] * (falloff * cone), diffuse, specular);
+        for (int i = 0; i < MAX_POINT; i++)
+        {
+            if (i >= pointCount) break;
+            vec3 d = pointPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x); // smooth, reaches 0 at the range
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
+            yetiAddLight(n, v, l, pointColor[i] * falloff, diffuse, specular);
+        }
+        for (int i = 0; i < MAX_SPOT; i++)
+        {
+            if (i >= spotCount) break;
+            vec3 d = spotPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
+            if (cone <= 0.0) continue;
+            if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
+            yetiAddLight(n, v, l, spotColor[i] * (falloff * cone), diffuse, specular);
+        }
     }
 
     vec3 color = albedo * (mix(ambientGround, ambient, n.y * 0.5 + 0.5) + diffuse) + specular;
-    if (shadowDebug != 0 && shadowLight >= 0)
-    {
-        const vec3 tints[4] = vec3[4](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.4, 0.5, 1.0), vec3(1.0, 1.0, 0.3));
-        if (dot(position - viewPos, viewDir) < shadowDistance) color *= tints[yetiCascadeIndex(position)];
-    }
-    return color;
+    return yetiDebugOverlays(color, position);
 }
 
 // ---- PBR ----
@@ -463,31 +533,46 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
         if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, n, -dirDirection[i]);
         yetiAddLightPbr(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, f0, a, total);
     }
-    for (int i = 0; i < MAX_POINT; i++)
+#ifdef YETI_CLUSTERS
+    if (yetiClustered != 0)
     {
-        if (i >= pointCount) break;
-        vec3 d = pointPosition[i] - position;
-        float dist = length(d);
-        float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
-        float falloff = (1.0 - x * x) * (1.0 - x * x);
-        if (falloff <= 0.0 || dist <= 0.0) continue;
-        vec3 l = d / dist;
-        if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
-        yetiAddLightPbr(n, v, l, yetiToLinear(pointColor[i] * falloff), diffuseColor, f0, a, total);
+        uvec2 cell = yetiClusterAt(position, viewPos, viewDir);
+        for (uint k = 0u; k < cell.y; k++)
+        {
+            vec3 l, radiance;
+            if (yetiClusterLight(int(yetiClusterIndices[cell.x + k]), position, n, shadowed, l, radiance))
+                yetiAddLightPbr(n, v, l, yetiToLinear(radiance), diffuseColor, f0, a, total);
+        }
     }
-    for (int i = 0; i < MAX_SPOT; i++)
+    else
+#endif
     {
-        if (i >= spotCount) break;
-        vec3 d = spotPosition[i] - position;
-        float dist = length(d);
-        float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
-        float falloff = (1.0 - x * x) * (1.0 - x * x);
-        if (falloff <= 0.0 || dist <= 0.0) continue;
-        vec3 l = d / dist;
-        float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
-        if (cone <= 0.0) continue;
-        if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
-        yetiAddLightPbr(n, v, l, yetiToLinear(spotColor[i] * (falloff * cone)), diffuseColor, f0, a, total);
+        for (int i = 0; i < MAX_POINT; i++)
+        {
+            if (i >= pointCount) break;
+            vec3 d = pointPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
+            yetiAddLightPbr(n, v, l, yetiToLinear(pointColor[i] * falloff), diffuseColor, f0, a, total);
+        }
+        for (int i = 0; i < MAX_SPOT; i++)
+        {
+            if (i >= spotCount) break;
+            vec3 d = spotPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
+            if (cone <= 0.0) continue;
+            if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
+            yetiAddLightPbr(n, v, l, yetiToLinear(spotColor[i] * (falloff * cone)), diffuseColor, f0, a, total);
+        }
     }
 
     // Indirect light: split-sum image-based lighting, or the hemispheric ambient (diffuse, and reflected for specular).
@@ -526,15 +611,10 @@ vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion,
     return total;
 }
 
-// The shadow-cascade debug tint, in either model.
+// The debug overlays (the shadow cascades' tints, the clusters' heat map), in either model; the PBR path's name for them.
 vec3 yetiCascadeDebug(vec3 color, vec3 position)
 {
-    if (shadowDebug != 0 && shadowLight >= 0)
-    {
-        const vec3 tints[4] = vec3[4](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.4, 0.5, 1.0), vec3(1.0, 1.0, 0.3));
-        if (dot(position - viewPos, viewDir) < shadowDistance) color *= tints[yetiCascadeIndex(position)];
-    }
-    return color;
+    return yetiDebugOverlays(color, position);
 }
 
 // Every light and the indirect light on a surface with PBR inputs, as a display colour (fog not applied). Classic
