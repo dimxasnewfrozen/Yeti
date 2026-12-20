@@ -1040,4 +1040,10 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
     - With fog on, the sky below the horizon uses the fog colour; the new public `Sky.FogBelowHorizon` (default true) turns this off. This fixed the "bowls".
   - **Cross-backend result:** 12/14 goldens meet the tolerance rule, and 2D is identical. Forest's spawn and overview differ only by single-pixel ties on foliage and impostor edges, because of the flipped framebuffer layout. The human accepted this. The raylib reference is now `yeti-goldens/baseline-m20`.
   - **Performance:** SDL3 runs Forest overview about 27 % slower than raylib; M21 profiles it.
+- **Addendum (M20 review):** SDL 3.4's Vulkan backend binds only `MAX_UBO_SECTION_SIZE` = 4096 bytes of uniforms per stage (`SDL_gpu_vulkan.c`, release-3.4.20, lines 71, 5310 and 5429). This replaces the 16 KB cap above: each stage may read at most 4,096 bytes of its program's uniform block, and lit fits at every accepted `Lighting` setting (`LightUniformBudget`). Other review fixes:
+  - **Shader disk cache:** entries carry a SHA-256 (format `YSC2`) and their contents are checked on read; an entry SDL rejects is recompiled once.
+  - **SSAO:** depth reads are clamped to the texture. This changes the raylib output slightly at the screen edges, and the six affected `baseline-m20` scenes are refreshed.
+  - **Native pruning:** it no longer touches raylib-cs, so macOS, win-x86 and browser keep their raylib natives.
+  - **Importers:** they reject counts, indices and joints outside the file's data, cap clips at 600 s, and contain OBJ side files to their folder.
+  - **Failed frames:** a failed SDL3 frame cancels or submits its command buffer and releases readbacks.
 
