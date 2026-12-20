@@ -1148,3 +1148,8 @@ Design in `docs/design/advanced-visuals.md`.
   - **Indirect draws:** `firstInstance` is 0 and the draw count comes from the CPU.
   - **3D textures** can't be render targets, read back or copied.
   - The lavapipe job's `--device-selftest` runs the compute cases under validation layers.
+- **S2/S6 addendum (merged e7b5a0b):**
+  - **IBL:** octahedral 2D maps (the device has no cubemaps) in one Rgba16F atlas on texture unit 12, so custom renderables now have units 5–11.
+  - **PBR defaults:** roughness 0.8, and `Ibl.MatchAmbient` on, which scales the sky's diffuse light to `Lighting.Ambient` so existing scenes keep their brightness. Lighting is done in linear space inside the lit shader.
+  - **Probes:** each camera uses its 4 nearest probes.
+  - **GPU particles:** opt-in per emitter (`ParticleSimulation.Cpu` by default, so existing scenes don't change). Each dependent dispatch runs in its own compute pass, because SDL doesn't order dispatches within a pass. Live counts are estimates, with no readback.
