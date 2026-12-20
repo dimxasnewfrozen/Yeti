@@ -4,7 +4,7 @@ using Yeti.EditorApp;
 
 // YetiEditor [path]                 the hub; with a project path (folder or yeti.project.json), build and open it
 // YetiEditor --open <path>          same
-// YetiEditor --backend raylib|sdl3  the editor's own window on that client backend (default raylib; M20, D-074)
+// YetiEditor --backend raylib|sdl3|vulkan  the editor's own window on that client backend (default raylib; M20, D-074; native Vulkan, M23)
 //
 // The process the user starts is a small supervisor. It runs the editor itself as a child process and starts a fresh
 // one whenever the editor asks: opening a project, and every Rebuild & Reload. Friflo (the ECS) registers component
@@ -62,14 +62,19 @@ namespace Yeti.EditorApp
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
         /// <summary>
-        /// The editor window's client backend, <c>raylib</c> or <c>sdl3</c> (<c>--backend</c>); null is raylib. The
+        /// The editor window's client backend, <c>raylib</c>, <c>sdl3</c> or <c>vulkan</c> (<c>--backend</c>); null is raylib. The
         /// supervisor passes it to every editor process it starts through <see cref="Supervisor.BackendVariable"/>, so it
         /// survives relaunches.
         /// </summary>
         public string? Backend;
 
-        /// <summary>The window backend for <see cref="Backend"/>: null (raylib, the default) or SDL3's.</summary>
-        public Yeti.Backend.ClientBackend? CreateBackend() => Backend == "sdl3" ? Yeti.Backend.Sdl3.Sdl3Backend.Create() : null;
+        /// <summary>The window backend for <see cref="Backend"/>: null (raylib, the default), SDL3's, or the native Vulkan backend.</summary>
+        public Yeti.Backend.ClientBackend? CreateBackend() => Backend switch
+        {
+            "sdl3" => Yeti.Backend.Sdl3.Sdl3Backend.Create(),
+            "vulkan" => Yeti.Backend.Vulkan.VulkanBackend.Create(),
+            _ => null,
+        };
 
         public static EditorOptions Parse(string[] args)
         {
@@ -106,15 +111,15 @@ namespace Yeti.EditorApp
                         break;
                 }
             }
-            if (o.IsChild && o.Backend == null && Environment.GetEnvironmentVariable(Supervisor.BackendVariable) is "raylib" or "sdl3")
+            if (o.IsChild && o.Backend == null && Environment.GetEnvironmentVariable(Supervisor.BackendVariable) is "raylib" or "sdl3" or "vulkan")
                 o.Backend = Environment.GetEnvironmentVariable(Supervisor.BackendVariable);
             return o;
         }
 
-        /// <summary><c>--backend</c>'s value in lower case: <c>raylib</c> or <c>sdl3</c>.</summary>
-        private static string BackendName(string value) => value.ToLowerInvariant() is "raylib" or "sdl3"
+        /// <summary><c>--backend</c>'s value in lower case: <c>raylib</c>, <c>sdl3</c> or <c>vulkan</c>.</summary>
+        private static string BackendName(string value) => value.ToLowerInvariant() is "raylib" or "sdl3" or "vulkan"
             ? value.ToLowerInvariant()
-            : throw new ArgumentException("--backend takes raylib or sdl3.");
+            : throw new ArgumentException("--backend takes raylib, sdl3 or vulkan.");
 
         /// <summary>The smoke flags, passed on to the next editor process.</summary>
         public List<string> SmokeArgs()
