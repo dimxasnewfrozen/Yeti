@@ -90,6 +90,7 @@ Use the constructors (`new Material(...)`): they set the roughness, normal scale
 
 **Models.** glTF materials bring all of it: the metallic and roughness factors, the normal, occlusion and emissive maps (with `KHR_materials_emissive_strength`), on both backends.
 
+- **glTF colours are linear.** glTF stores `baseColorFactor` and vertex colours as linear light, and Yeti converts them to display colours once, when the model loads. They then match other tools under both PBR and `Classic`. Before M22, Yeti drew these linear values as display colours, so glTF models looked darker and more saturated than intended; under `Classic` they now look lighter.
 - **A glTF material without `pbrMetallicRoughness`** gets glTF's own defaults, metallic 1 and roughness 1: a rough metal, as the specification says (and, as raylib does, its texture maps aren't read). If a model comes out dark and metallic, its exporter left the block out; fix the file or override the material.
 - OBJ and the other formats carry no PBR data, so their materials are matte dielectrics (metallic 0, roughness 0.8).
 - **Tangents** are read from the file when it has them. A mesh with a normal map and no tangents gets them generated at import (UV-derived, weighted as MikkTSpace does). A mesh without tangents drawn with a normal map you set yourself gets a per-pixel tangent frame from the UV derivatives.
