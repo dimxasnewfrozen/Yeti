@@ -77,6 +77,9 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_AcquireGPUCommandBuffer</c>.</summary>
     nint AcquireCommandBuffer();
 
+    /// <summary><c>SDL_AcquireGPUCommandBuffer</c>, returning 0 instead of throwing when SDL can't (a lost or failing device).</summary>
+    nint TryAcquireCommandBuffer();
+
     /// <summary><c>SDL_SubmitGPUCommandBuffer</c>.</summary>
     void Submit(nint commandBuffer);
 
@@ -329,6 +332,9 @@ internal sealed unsafe class SdlGpu : ISdlGpu
         if (cmd == 0) throw new InvalidOperationException("SDL3 could not acquire a GPU command buffer: " + SDL.GetError());
         return cmd;
     }
+
+    /// <inheritdoc />
+    public nint TryAcquireCommandBuffer() => SDL.AcquireGPUCommandBuffer(_device);
 
     /// <inheritdoc />
     public void Submit(nint commandBuffer) => SDL.SubmitGPUCommandBuffer(commandBuffer);

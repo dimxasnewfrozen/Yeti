@@ -166,7 +166,13 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
 
     public void SetPresentMode(bool vsync) => Note($"SetPresentMode vsync={vsync}");
 
-    public nint AcquireCommandBuffer() => New("CommandBuffer");
+    /// <summary>When set, SDL can't hand out command buffers: the throwing acquire throws (as <see cref="SdlGpu"/> does) and the other returns 0.</summary>
+    public bool FailAcquire { get; set; }
+
+    public nint AcquireCommandBuffer() =>
+        FailAcquire ? throw new InvalidOperationException("SDL3 could not acquire a GPU command buffer: fake error") : New("CommandBuffer");
+
+    public nint TryAcquireCommandBuffer() => FailAcquire ? 0 : New("CommandBuffer");
 
     public void Submit(nint commandBuffer) => Note($"Submit {commandBuffer}");
 

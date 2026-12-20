@@ -562,6 +562,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// the objects are released to SDL (which defers each until the command buffers using it complete), and an empty
     /// command buffer is submitted with a fence, which makes SDL free what earlier submissions no longer use.</item>
     /// </list>
+    /// It never throws: if SDL can't submit the loads or hand out a command buffer, nothing is collected this time.
     /// </remarks>
     public void CollectIdle()
     {
@@ -573,13 +574,25 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             ReleaseIdleFence();
         }
         if (_buffers.PendingCount + _textures.PendingCount + _shaders.PendingCount + _pipelines.PendingCount == 0) return;
-        FlushLoads();
+        // Never throws out of the minimized loop: a failing device skips the collect (objects wait for the next frame).
+        if (!_load.IsEmpty)
+        {
+            try
+            {
+                FlushLoads(); // reports the dropped uploads through Warning itself
+            }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+            {
+                return;
+            }
+        }
+        var cmd = _api.TryAcquireCommandBuffer();
+        if (cmd == 0) return;
         _buffers.Collect(Frame);
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
-        var cmd = _api.AcquireCommandBuffer();
-        if (cmd != 0) _idleFence = _api.SubmitAndAcquireFence(cmd);
+        _idleFence = _api.SubmitAndAcquireFence(cmd);
     }
 
     private void ReleaseIdleFence()

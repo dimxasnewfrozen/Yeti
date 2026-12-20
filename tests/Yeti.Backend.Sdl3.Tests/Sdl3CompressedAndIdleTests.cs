@@ -112,6 +112,25 @@ public class Sdl3CompressedAndIdleTests
     }
 
     [Fact]
+    public void CollectIdle_never_throws_when_sdl_cannot_give_a_command_buffer()
+    {
+        var (device, api) = Make();
+        var texture = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8));
+        var native = device.NativeOf(texture);
+        device.Destroy(texture);
+        api.FailAcquire = true;
+        device.CollectIdle(); // with the constructor's load batch pending: the flush fails, nothing is collected
+        Assert.Contains(native, api.Live);
+        device.CollectIdle(); // the batch was dropped (and reported); the acquire for the fence fails: still nothing
+        Assert.Contains(native, api.Live);
+        Assert.DoesNotContain(api.Log, l => l.StartsWith("SubmitAndAcquireFence", StringComparison.Ordinal));
+        api.FailAcquire = false;
+        device.CollectIdle(); // the device recovered: collected now
+        Assert.DoesNotContain(native, api.Live);
+        Assert.Contains(api.Log, l => l.StartsWith("SubmitAndAcquireFence", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void CollectIdle_with_nothing_destroyed_submits_nothing()
     {
         var (device, api) = Make();

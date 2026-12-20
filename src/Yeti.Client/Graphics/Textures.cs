@@ -139,14 +139,25 @@ internal sealed class TextureLoader(Window window, Func<string, TextureFilter> f
     /// </summary>
     internal static TextureLevels PrepareLevels(Ktx2Header header, ReadOnlySpan<byte> file, int firstLevel, Func<TextureFormat, bool> supports)
     {
+        var data = new byte[header.Levels.Count - firstLevel][];
+        for (var i = 0; i < data.Length; i++) data[i] = header.LevelData(file, firstLevel + i).ToArray();
+        return PrepareLevels(header, data, firstLevel, supports);
+    }
+
+    /// <summary>
+    /// <see cref="PrepareLevels(Ktx2Header, ReadOnlySpan{byte}, int, Func{TextureFormat, bool})"/> from levels already read
+    /// (<paramref name="files"/>[i] is file level <paramref name="firstLevel"/> + i; kept as they are when not decoded).
+    /// </summary>
+    internal static TextureLevels PrepareLevels(Ktx2Header header, byte[][] files, int firstLevel, Func<TextureFormat, bool> supports)
+    {
         var count = header.Levels.Count - firstLevel;
+        if (files.Length != count) throw new ArgumentException($"{files.Length} levels for {count} from mip {firstLevel}.", nameof(files));
         var data = new byte[count][];
         var decode = header.Format.IsBlockCompressed() && !supports(header.Format);
         for (var i = 0; i < count; i++)
         {
             var level = header.Levels[firstLevel + i];
-            var bytes = header.LevelData(file, firstLevel + i);
-            data[i] = decode ? Bcdec.DecodeLevel(header.Format, bytes, level.Width, level.Height) : bytes.ToArray();
+            data[i] = decode ? Bcdec.DecodeLevel(header.Format, files[i], level.Width, level.Height) : files[i];
         }
         var top = header.Levels[firstLevel];
         return new TextureLevels(decode ? TextureFormat.Rgba8 : header.Format, top.Width, top.Height, data, decode);

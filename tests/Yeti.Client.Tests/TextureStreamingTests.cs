@@ -220,6 +220,127 @@ public sealed class TextureStreamingTests : IDisposable
         }
     }
 
+    private const int HeaderBytes = Ktx2Header.FixedBytes + 7 * Ktx2Header.LevelEntryBytes; // a 64×64 chain: 7 levels
+
+    /// <summary>Streams rock.ktx2 in whole and back out to its floor with <paramref name="config"/>; returns the bytes read for each change.</summary>
+    private static (long In, long Out) StreamInAndOut(AssetConfig config)
+    {
+        using var device = new RecordingDevice();
+        GpuInterop.Attach(device);
+        try
+        {
+            using var assets = new AssetServer(config);
+            var window = new Window("t", 64, 64);
+            window.Opened(new NullWindowSurface(new NullPlatformOptions()), gpu: true);
+            var streaming = new TextureStreaming(assets, NullLogger.Instance) { Enabled = true, StartResidentBytes = 64, CooldownSeconds = 0, ReadInline = true };
+            var textures = new Textures(window, assets) { Streaming = streaming };
+            var rock = textures.Load("rock.ktx2");
+            streaming.Update(1);
+            streaming.Update(2);
+            Assert.Equal(0, streaming.ResidentMip(rock));
+            var promoted = streaming.BytesRead;
+            streaming.Report(rock, 2f);
+            streaming.Update(3);
+            streaming.Update(4);
+            Assert.Equal(4, streaming.ResidentMip(rock));
+            Assert.Equal(4, device.Describe(textures.Handle(rock.Id)).Width);
+            Assert.Empty(device.Validate());
+            return (promoted, streaming.BytesRead - promoted);
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
+    [Fact]
+    public void Streaming_reads_only_the_header_and_the_levels_it_needs_from_a_loose_file()
+    {
+        File.WriteAllBytes(Path.Combine(_root, "rock.ktx2"), Ktx2Tests.Write(Ktx2Header.VkBc7Unorm, TextureFormat.Bc7, 64, 64, 7));
+        var (promoted, demoted) = StreamInAndOut(new AssetConfig { Root = _root });
+        Assert.Equal(HeaderBytes + 5488, promoted); // every level, no DFD or padding
+        Assert.Equal(HeaderBytes + 48, demoted); // mips 4..6 only
+    }
+
+    [Fact]
+    public void Streaming_reads_ranges_from_a_pack_entry_stored_uncompressed()
+    {
+        var file = Ktx2Tests.Write(Ktx2Header.VkBc7Unorm, TextureFormat.Bc7, 64, 64, 7);
+        var zip = Path.Combine(_root, "assets.zip");
+        using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            using var entry = archive.CreateEntry("rock.ktx2", System.IO.Compression.CompressionLevel.NoCompression).Open();
+            entry.Write(file);
+        }
+        var mount = Path.Combine(_root, "packed");
+        using (var probe = new ZipFileProvider(zip, mount))
+        using (var stream = probe.OpenRead(Path.Combine(mount, "rock.ktx2")))
+        {
+            Assert.True(stream.CanSeek);
+            stream.Seek(12, SeekOrigin.Begin);
+            Assert.Equal(file[12], (byte)stream.ReadByte());
+        }
+        var (promoted, demoted) = StreamInAndOut(new AssetConfig { Root = mount, Files = new ZipFileProvider(zip, mount) });
+        Assert.Equal(HeaderBytes + 5488, promoted);
+        Assert.Equal(HeaderBytes + 48, demoted);
+    }
+
+    /// <summary>The disk, but its streams can't seek (a provider over a network stream, say).</summary>
+    private sealed class UnseekableFiles : IFileProvider
+    {
+        public bool Exists(string path) => File.Exists(path);
+
+        public Stream OpenRead(string path) => new Forward(File.OpenRead(path));
+
+        public IEnumerable<string> EnumerateFiles(string directory, bool recursive = true) => [];
+
+        private sealed class Forward(Stream inner) : Stream
+        {
+            public override bool CanRead => true;
+
+            public override bool CanSeek => false;
+
+            public override bool CanWrite => false;
+
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+            public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void Flush()
+            {
+            }
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) inner.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_stream_that_cannot_seek_is_read_whole()
+    {
+        var file = Ktx2Tests.Write(Ktx2Header.VkBc7Unorm, TextureFormat.Bc7, 64, 64, 7);
+        var path = Path.Combine(_root, "rock.ktx2");
+        File.WriteAllBytes(path, file);
+        using var assets = new AssetServer(new AssetConfig { Root = _root });
+        var streaming = new TextureStreaming(assets, NullLogger.Instance);
+        var (header, levels) = streaming.ReadLevels(new UnseekableFiles(), path, 4);
+        Assert.Equal(7, header.Levels.Count);
+        Assert.Equal([16, 16, 16], levels.Select(l => l.Length));
+        Assert.Equal(header.LevelData(file, 5).ToArray(), levels[1]);
+        Assert.Equal(file.Length, streaming.BytesRead);
+    }
+
     [Fact]
     public void Projected_diameter_shrinks_with_distance()
     {

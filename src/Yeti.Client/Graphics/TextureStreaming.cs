@@ -24,7 +24,9 @@ namespace Yeti.Graphics;
 /// <see cref="MaxUploadBytesPerFrame"/>; over budget, the textures with the most detail to spare lose mips first. A
 /// change re-creates the texture with more or fewer mips, read from the file on a worker (only the device's ordinary
 /// create, upload and destroy calls, so it works the same on every backend), and swaps it in under the same handle, as
-/// a hot reload does. <see cref="Hysteresis"/> and <see cref="CooldownSeconds"/> keep textures from thrashing.</para>
+/// a hot reload does. Only the changed mips' byte ranges are read (a loose file, or a pack entry stored uncompressed, as
+/// packs store KTX2), so reads stay within <see cref="MaxUploadBytesPerFrame"/> like the uploads.
+/// <see cref="Hysteresis"/> and <see cref="CooldownSeconds"/> keep textures from thrashing.</para>
 /// <para>Main thread only.</para>
 /// </remarks>
 public sealed class TextureStreaming
@@ -215,11 +217,10 @@ public sealed class TextureStreaming
         {
             try
             {
-                var bytes = files.ReadAllBytes(file);
-                var current = Ktx2Header.Parse(bytes, bytes.Length);
+                var (current, levels) = ReadLevels(files, file, top);
                 if (current.Levels.Count != header.Levels.Count || current.Format != header.Format)
                     throw new InvalidDataException($"{file} changed on disk while streaming.");
-                _results.Enqueue(new Result(index, version, top, TextureLoader.PrepareLevels(current, bytes, top, GpuInterop.SupportsFormat), null));
+                _results.Enqueue(new Result(index, version, top, TextureLoader.PrepareLevels(current, levels, top, GpuInterop.SupportsFormat), null));
             }
             catch (Exception e)
             {
@@ -227,6 +228,53 @@ public sealed class TextureStreaming
             }
         }
     }
+
+    /// <summary>
+    /// Reads mips <paramref name="top"/>..last of a KTX2 file: with a seekable stream (a loose file, or a pack entry
+    /// stored uncompressed) only the header, the level index and those levels' byte ranges; otherwise the whole file.
+    /// Each level's file bytes are at most what it uploads, so reads stay within <see cref="MaxUploadBytesPerFrame"/>
+    /// like the uploads (plus the small header). Counts what it reads in <see cref="BytesRead"/>.
+    /// </summary>
+    internal (Ktx2Header Header, byte[][] Levels) ReadLevels(IFileProvider files, string file, int top)
+    {
+        using var stream = files.OpenRead(file);
+        Ktx2Header header;
+        byte[][] levels;
+        if (stream.CanSeek)
+        {
+            var length = stream.Length;
+            var start = new byte[Ktx2Header.FixedBytes];
+            stream.ReadExactly(start);
+            var head = new byte[Ktx2Header.HeaderBytes(start)];
+            start.CopyTo(head, 0);
+            stream.ReadExactly(head.AsSpan(start.Length));
+            header = Ktx2Header.Parse(head, length);
+            if (top >= header.Levels.Count) throw new InvalidDataException($"{file} has no mip {top}.");
+            levels = new byte[header.Levels.Count - top][];
+            long read = head.Length;
+            for (var i = 0; i < levels.Length; i++)
+            {
+                levels[i] = header.ReadLevel(stream, top + i);
+                read += levels[i].Length;
+            }
+            Interlocked.Add(ref _bytesRead, read);
+            return (header, levels);
+        }
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        var bytes = copy.GetBuffer().AsSpan(0, (int)copy.Length);
+        header = Ktx2Header.Parse(bytes, bytes.Length);
+        if (top >= header.Levels.Count) throw new InvalidDataException($"{file} has no mip {top}.");
+        levels = new byte[header.Levels.Count - top][];
+        for (var i = 0; i < levels.Length; i++) levels[i] = header.LevelData(bytes, top + i).ToArray();
+        Interlocked.Add(ref _bytesRead, bytes.Length);
+        return (header, levels);
+    }
+
+    private long _bytesRead;
+
+    /// <summary>Bytes streaming has read from texture files so far (headers and mip levels; whole files where a stream can't seek). For tests and stats.</summary>
+    internal long BytesRead => Interlocked.Read(ref _bytesRead);
 
     /// <summary>Reads files on the calling thread instead of a worker, so a test sees each change at the next <see cref="Update"/>.</summary>
     internal bool ReadInline { get; set; }
