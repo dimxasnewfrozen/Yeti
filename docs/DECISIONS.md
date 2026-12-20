@@ -1209,3 +1209,10 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **CI:** pinned to `ubuntu-26.04` (Mesa 26.2.4 lavapipe: Vulkan 1.4, mesh, AS, ray query, RT pipeline; no VRS), with validation and synchronization validation.
   - **Tools:** lavapipe, the validation layers and the LunarG SDK are tools, not shipped dependencies.
 - **First, a tech-debt cleanup** on the same branch: dead code, deprecated shims and stale docs from earlier pivots.
+- **A3 addendum (v1 shim):**
+  - **Conventions:** `VulkanGpuDevice` wraps the native device and implements v1 with SDL3's conventions and SPIR-V unchanged (flipped viewports, inverted front face, the back buffer blitted to the swapchain). Reverse-Z waits for v2.
+  - **Binding:** SDL's set/binding layout, with texture units as per-draw sets and the uniform block in a dynamic-offset ring.
+  - **Barriers:** conservative resting-layout sync2 barriers. The A4 render graph replaces them.
+  - **Pipeline cache:** persistent, at `<shader cache>/vulkan-pipelines.bin`.
+  - **Parity:** 14 of 14 goldens are identical to SDL3 (max 0). The Showcase shots differ only by GPU-foliage run-to-run noise, which SDL3 also shows against itself. Forest `--smoke-flow` passes natively.
+  - **Performance:** the native backend is about 11 % slower than SDL3 on Forest overview (barriers and per-draw descriptor writes), with native GPU timestamps working.
