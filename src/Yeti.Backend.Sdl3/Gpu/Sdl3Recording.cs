@@ -111,6 +111,12 @@ internal sealed class Sdl3PassRecord
 
     /// <summary>A debug label, or null.</summary>
     public string? Name;
+
+    /// <summary>Whether it draws to the window's back buffer (<see cref="RenderPassDesc.IsSwapchain"/>).</summary>
+    public bool Window;
+
+    /// <summary>Not replayed: an empty window pass whose load ops were folded into the next window pass.</summary>
+    public bool Skip;
 }
 
 /// <summary>A recorded readback.</summary>
@@ -210,6 +216,8 @@ internal sealed class Sdl3Recording
             pass.HasDepth = false;
             pass.ColorCount = 0;
             pass.Name = null;
+            pass.Window = false;
+            pass.Skip = false;
         }
         else pass = new Sdl3PassRecord();
         Passes.Add(pass);

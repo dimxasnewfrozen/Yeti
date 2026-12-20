@@ -360,6 +360,207 @@ public class Sdl3GpuDeviceTests
         Assert.Contains(api.Log, l => l.StartsWith("ReleaseShader", StringComparison.Ordinal));
     }
 
+    private static GpuPipeline WindowPipeline(Sdl3GpuDevice device, GpuShader shader) =>
+        device.GetPipeline(new PipelineDesc(shader, Positions, Primitive.Triangles, BlendState.None, DepthState.None, CullMode.None, true,
+            ColorMask.All, new TargetFormats(TextureFormat.Rgba8, Depth: TextureFormat.Depth24)));
+
+    private static void DrawIn(ICommandList cmd, in RenderPassDesc pass, GpuPipeline pipeline, GpuBuffer vertices)
+    {
+        cmd.BeginRenderPass(pass);
+        cmd.BindPipeline(pipeline);
+        cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 24)]);
+        cmd.Draw(3);
+        cmd.EndRenderPass();
+    }
+
+    [Fact]
+    public void An_empty_clear_pass_folds_into_the_next_window_pass_and_the_last_window_pass_resolves_msaa_as_it_stores()
+    {
+        // M21: no clear-only window pass and no separate resolve pass (each loaded and stored every sample again).
+        var (device, api) = Make();
+        device.WindowlessMsaa = 4;
+        api.Swapchain = (64, 64);
+        var shader = Shader(device);
+        var window = WindowPipeline(device, shader);
+        var offscreen = Pipeline(device, shader);
+        var target = Target(device);
+        var vertices = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex));
+
+        var cmd = device.BeginFrame(64, 64)!;
+        Assert.Equal(4, device.BackBufferSamples);
+        cmd.BeginRenderPass(RenderPassDesc.Swapchain(LoadOp.Load)); // the runner's clear at the start of the frame
+        cmd.ClearRect(new RectI(0, 0, 64, 64), new Color(1, 2, 3, 255), 1f);
+        cmd.EndRenderPass();
+        DrawIn(cmd, Pass(target), offscreen, vertices); // another target in between: the window isn't read
+        DrawIn(cmd, RenderPassDesc.Swapchain(), window, vertices);
+        DrawIn(cmd, RenderPassDesc.Swapchain(), window, vertices);
+        api.Log.Clear();
+        device.EndFrame(cmd);
+
+        var passes = api.Log.Where(l => l.StartsWith("BeginRenderPass", StringComparison.Ordinal)).ToList();
+        Assert.Equal(3, passes.Count); // the offscreen pass and the two drawing window passes: nothing else
+        Assert.Contains(":Clear/Store]", passes[1], StringComparison.Ordinal); // the colour and depth clears moved here
+        Assert.EndsWith(":Clear", passes[1], StringComparison.Ordinal);
+        var last = passes[2];
+        Assert.Contains(":Load/ResolveAndStore>", last, StringComparison.Ordinal);
+        var resolve = last.Split('>')[1].Split(']')[0];
+        Assert.Equal($"Blit {resolve}->9000 flip=Vertical", Assert.Single(api.Log, l => l.StartsWith("Blit", StringComparison.Ordinal)));
+        Assert.Equal(1, api.Log.Count(l => l.Contains("ResolveAndStore", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_window_readback_keeps_the_clear_pass_and_resolves_only_what_is_not_resolved_yet()
+    {
+        var (device, api) = Make();
+        device.WindowlessMsaa = 4;
+        var shader = Shader(device);
+        var window = WindowPipeline(device, shader);
+        var vertices = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex));
+
+        // Clear, read back, draw: the clear can't move past the readback, which needs its own resolve.
+        var cmd = device.BeginFrame(64, 64)!;
+        cmd.BeginRenderPass(RenderPassDesc.Swapchain(LoadOp.Clear, new Color(1, 2, 3, 255)));
+        cmd.EndRenderPass();
+        cmd.Readback(default, _ => { });
+        DrawIn(cmd, RenderPassDesc.Swapchain(), window, vertices);
+        api.Log.Clear();
+        device.EndFrame(cmd);
+        Assert.Equal(["BeginRenderPass", "BeginRenderPass", "DownloadFromTexture", "BeginRenderPass"],
+            Kinds(api, "BeginRenderPass", "DownloadFromTexture"));
+        var passes = api.Log.Where(l => l.StartsWith("BeginRenderPass", StringComparison.Ordinal)).ToList();
+        Assert.Contains(":Clear/Store]", passes[0], StringComparison.Ordinal);
+        Assert.Contains(":Load/ResolveAndStore>", passes[1], StringComparison.Ordinal); // the readback's resolve
+        Assert.Contains(":Load/ResolveAndStore>", passes[2], StringComparison.Ordinal); // the last window pass
+
+        // Draw, then read back: the last window pass already resolved, so neither the readback nor the present resolves again.
+        cmd = device.BeginFrame(64, 64)!;
+        DrawIn(cmd, RenderPassDesc.Swapchain(LoadOp.Clear), window, vertices);
+        cmd.Readback(default, _ => { });
+        api.Log.Clear();
+        device.EndFrame(cmd);
+        Assert.Equal(["BeginRenderPass", "DownloadFromTexture"], Kinds(api, "BeginRenderPass", "DownloadFromTexture"));
+
+        // Without MSAA nothing resolves.
+        var (plain, plainApi) = Make();
+        var plainWindow = WindowPipeline(plain, Shader(plain));
+        var plainVertices = plain.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex));
+        cmd = plain.BeginFrame(64, 64)!;
+        DrawIn(cmd, RenderPassDesc.Swapchain(LoadOp.Clear), plainWindow, plainVertices);
+        plainApi.Log.Clear();
+        plain.EndFrame(cmd);
+        Assert.DoesNotContain(plainApi.Log, l => l.Contains("Resolve", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Uniforms_are_pushed_again_only_when_their_bytes_change()
+    {
+        var (device, api) = Make();
+        var shader = Shader(device);
+        var pipeline = Pipeline(device, shader);
+        var target = Target(device);
+        var vertices = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex));
+        var reflection = device.Reflect(shader);
+        var block = new byte[reflection.BlockSize];
+        var color = reflection.Find("color");
+
+        void PushColor(ICommandList cmd, Color c)
+        {
+            var w = new UniformWriter(shader, reflection, block);
+            w.Set(color, c);
+            cmd.PushUniforms(w.Done());
+        }
+
+        var cmd = device.BeginFrame(64, 64)!;
+        cmd.BeginRenderPass(Pass(target));
+        cmd.BindPipeline(pipeline);
+        cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 24)]);
+        PushColor(cmd, new Color(255, 0, 0, 255));
+        cmd.Draw(3);
+        PushColor(cmd, new Color(255, 0, 0, 255)); // the same bytes: nothing to push
+        cmd.Draw(3);
+        PushColor(cmd, new Color(0, 255, 0, 255));
+        cmd.Draw(3);
+        cmd.EndRenderPass();
+        cmd.BeginRenderPass(Pass(target)); // a new pass starts with nothing pushed
+        cmd.BindPipeline(pipeline);
+        cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 24)]);
+        PushColor(cmd, new Color(0, 255, 0, 255));
+        cmd.Draw(3);
+        cmd.EndRenderPass();
+        api.Log.Clear();
+        device.EndFrame(cmd);
+        Assert.Equal(3, api.Log.Count(l => l.StartsWith("PushFragmentUniforms", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_steady_frame_allocates_nothing()
+    {
+        // M21: recording, replay, staging, the MSAA resolve and the present blit reuse their memory from frame to frame.
+        var (device, api) = Make();
+        device.WindowlessMsaa = 4;
+        api.Swapchain = (64, 64);
+        var shader = Shader(device);
+        var window = WindowPipeline(device, shader);
+        var offscreen = Pipeline(device, shader);
+        var target = Target(device);
+        var texture = device.CreateTexture(new TextureDesc(2, 2, TextureFormat.Rgba8));
+        var dynamic = device.CreateBuffer(new BufferDesc(64, BufferUsage.Vertex));
+        var vertices = device.CreateBuffer(new BufferDesc(24, BufferUsage.Vertex));
+        var reflection = device.Reflect(shader);
+        var block = new byte[reflection.BlockSize];
+        var color = reflection.Find("color");
+        var upload = new byte[64];
+        var frame = 0;
+
+        void Frame()
+        {
+            var cmd = device.BeginFrame(64, 64)!;
+            cmd.BeginRenderPass(RenderPassDesc.Swapchain(LoadOp.Clear, new Color(1, 2, 3, 255)));
+            cmd.EndRenderPass();
+            cmd.UpdateBuffer(dynamic, 0, upload);
+            cmd.PushDebugGroup("offscreen");
+            cmd.BeginRenderPass(Pass(target, LoadOp.Clear));
+            cmd.BindPipeline(offscreen);
+            cmd.BindTextures([new TextureBinding(TextureUnits.Albedo, texture)]);
+            for (var i = 0; i < 8; i++)
+            {
+                var slice = cmd.Transient(24, BufferUsage.Vertex, out var data);
+                data.Clear();
+                cmd.BindVertexBuffers(0, [slice]);
+                var w = new UniformWriter(shader, reflection, block);
+                w.Set(color, new Color((byte)(i * 30), (byte)frame, 0, 255));
+                cmd.PushUniforms(w.Done());
+                cmd.SetScissor(new RectI(i, i, 8, 8));
+                cmd.Draw(3);
+            }
+            cmd.ClearRect(new RectI(4, 4, 8, 8), new Color(0, 0, 0, 255), null);
+            cmd.EndRenderPass();
+            cmd.PopDebugGroup();
+            cmd.BeginRenderPass(RenderPassDesc.Swapchain());
+            cmd.BindPipeline(window);
+            cmd.BindTextures([new TextureBinding(TextureUnits.Albedo, target)]);
+            cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 24)]);
+            cmd.SetViewport(new RectI(0, 0, 32, 32));
+            cmd.Draw(3);
+            cmd.EndRenderPass();
+            device.EndFrame(cmd);
+            frame++;
+        }
+
+        for (var i = 0; i < 50; i++) Frame(); // warm up: arenas, the ring, the staging buffer, pipelines for 4x
+        api.Quiet = true;
+        for (var i = 0; i < 50; i++) Frame();
+        Yeti.Testing.Allocations.AssertNone(() =>
+        {
+            for (var i = 0; i < 20; i++) Frame();
+        });
+        api.Quiet = false;
+        api.Log.Clear();
+        Frame();
+        Assert.Single(api.Log, l => l.StartsWith("Blit", StringComparison.Ordinal)); // the frame did reach the present
+        device.Dispose();
+    }
+
     [Fact]
     public void The_window_pass_draws_to_the_back_buffer_and_depth24_falls_back_to_d32f_without_d24()
     {

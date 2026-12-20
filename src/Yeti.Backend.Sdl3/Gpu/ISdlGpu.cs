@@ -65,7 +65,7 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_UnmapGPUTransferBuffer</c>.</summary>
     void Unmap(nint transfer);
 
-    /// <summary><c>SDL_SetGPUSwapchainParameters</c>: SDR, vsync on or off (immediate, else mailbox).</summary>
+    /// <summary><c>SDL_SetGPUSwapchainParameters</c>: SDR, vsync on or off (mailbox, else immediate).</summary>
     void SetPresentMode(bool vsync);
 
     /// <summary><c>SDL_AcquireGPUCommandBuffer</c>.</summary>
@@ -277,13 +277,19 @@ internal sealed unsafe class SdlGpu : ISdlGpu
     public void Unmap(nint transfer) => SDL.UnmapGPUTransferBuffer(_device, transfer);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Without vsync, mailbox comes first (M21): the GPU runs unthrottled and the display takes the newest frame at
+    /// vblank, without tearing, which is what GL's swap interval 0 gives a desktop window. Immediate (with tearing) is the
+    /// fallback: on Windows with NVIDIA, a windowed immediate swapchain throttled Forest from about 0.90 to 1.10 ms per
+    /// frame, with the time spent in present and in the next acquire.
+    /// </remarks>
     public void SetPresentMode(bool vsync)
     {
         if (_window == 0) return;
         var mode = SDL.GPUPresentMode.VSync;
         if (!vsync)
-            mode = SDL.WindowSupportsGPUPresentMode(_device, _window, SDL.GPUPresentMode.Immediate) ? SDL.GPUPresentMode.Immediate
-                : SDL.WindowSupportsGPUPresentMode(_device, _window, SDL.GPUPresentMode.Mailbox) ? SDL.GPUPresentMode.Mailbox
+            mode = SDL.WindowSupportsGPUPresentMode(_device, _window, SDL.GPUPresentMode.Mailbox) ? SDL.GPUPresentMode.Mailbox
+                : SDL.WindowSupportsGPUPresentMode(_device, _window, SDL.GPUPresentMode.Immediate) ? SDL.GPUPresentMode.Immediate
                 : SDL.GPUPresentMode.VSync;
         SDL.SetGPUSwapchainParameters(_device, _window, SDL.GPUSwapchainComposition.SDR, mode);
     }

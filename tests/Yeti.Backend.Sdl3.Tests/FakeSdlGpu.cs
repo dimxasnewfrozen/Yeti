@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SDL3;
 
@@ -13,6 +14,41 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
     private readonly Dictionary<nint, (nint Memory, uint Size)> _transfers = [];
 
     public List<string> Log { get; } = [];
+
+    /// <summary>When set, nothing is logged or tracked in <see cref="Live"/> (and log lines aren't even formatted), so allocation tests see only the device's own allocations.</summary>
+    public bool Quiet { get; set; }
+
+    /// <summary>When set, <see cref="AcquireSwapchain"/> hands out a swapchain texture of this size, so the present blit runs.</summary>
+    public (uint Width, uint Height)? Swapchain { get; set; }
+
+    private void Note(string line)
+    {
+        if (!Quiet) Log.Add(line);
+    }
+
+    private void Note([InterpolatedStringHandlerArgument("")] ref LogLine line)
+    {
+        if (!Quiet) Log.Add(line.ToStringAndClear());
+    }
+
+    /// <summary>Formats a log line only when the fake isn't <see cref="Quiet"/> (the holes aren't evaluated otherwise).</summary>
+    [InterpolatedStringHandler]
+    public ref struct LogLine
+    {
+        private DefaultInterpolatedStringHandler _inner;
+
+        public LogLine(int literalLength, int formattedCount, FakeSdlGpu fake, out bool enabled)
+        {
+            enabled = !fake.Quiet;
+            _inner = enabled ? new DefaultInterpolatedStringHandler(literalLength, formattedCount) : default;
+        }
+
+        public void AppendLiteral(string value) => _inner.AppendLiteral(value);
+
+        public void AppendFormatted<T>(T value) => _inner.AppendFormatted(value);
+
+        public string ToStringAndClear() => _inner.ToStringAndClear();
+    }
 
     public HashSet<nint> Live { get; } = [];
 
@@ -34,15 +70,16 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
     private nint New(string what)
     {
         var id = _next++;
+        if (Quiet) return id;
         Live.Add(id);
-        Log.Add($"Create{what} {id}");
+        Note($"Create{what} {id}");
         return id;
     }
 
     private void Release(string what, nint id)
     {
         Live.Remove(id);
-        Log.Add($"Release{what} {id}");
+        Note($"Release{what} {id}");
     }
 
     public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage) => format != SDL.GPUTextureFormat.D24Unorm || HasD24;
@@ -63,7 +100,7 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
         if (RejectShaders > 0)
         {
             RejectShaders--;
-            Log.Add($"RejectShader {info.Stage}");
+            Note($"RejectShader {info.Stage}");
             return 0;
         }
         return New($"Shader {info.Stage} samplers={info.NumSamplers} ubos={info.NumUniformBuffers}");
@@ -105,114 +142,117 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
 
     public nint Map(nint transfer, bool cycle)
     {
-        Log.Add($"Map {transfer} cycle={cycle}");
+        Note($"Map {transfer} cycle={cycle}");
         return _transfers[transfer].Memory;
     }
 
     /// <summary>The bytes of a live transfer buffer.</summary>
     public Span<byte> TransferBytes(nint transfer) => new((void*)_transfers[transfer].Memory, (int)_transfers[transfer].Size);
 
-    public void Unmap(nint transfer) => Log.Add($"Unmap {transfer}");
+    public void Unmap(nint transfer) => Note($"Unmap {transfer}");
 
-    public void SetPresentMode(bool vsync) => Log.Add($"SetPresentMode vsync={vsync}");
+    public void SetPresentMode(bool vsync) => Note($"SetPresentMode vsync={vsync}");
 
     public nint AcquireCommandBuffer() => New("CommandBuffer");
 
-    public void Submit(nint commandBuffer) => Log.Add($"Submit {commandBuffer}");
+    public void Submit(nint commandBuffer) => Note($"Submit {commandBuffer}");
 
-    public void Cancel(nint commandBuffer) => Log.Add($"Cancel {commandBuffer}");
+    public void Cancel(nint commandBuffer) => Note($"Cancel {commandBuffer}");
 
     public nint SubmitAndAcquireFence(nint commandBuffer)
     {
-        Log.Add($"SubmitAndAcquireFence {commandBuffer}");
+        Note($"SubmitAndAcquireFence {commandBuffer}");
         return 9999;
     }
 
-    public void WaitForFence(nint fence) => Log.Add("WaitForFence");
+    public void WaitForFence(nint fence) => Note("WaitForFence");
 
-    public void ReleaseFence(nint fence) => Log.Add("ReleaseFence");
+    public void ReleaseFence(nint fence) => Note("ReleaseFence");
 
-    public void WaitForIdle() => Log.Add("WaitForIdle");
+    public void WaitForIdle() => Note("WaitForIdle");
 
     public bool AcquireSwapchain(nint commandBuffer, out nint texture, out uint width, out uint height)
     {
-        Log.Add("AcquireSwapchain");
-        texture = 0;
-        width = height = 0;
-        return false;
+        Note("AcquireSwapchain");
+        texture = Swapchain.HasValue ? 9000 : 0;
+        (width, height) = Swapchain ?? (0, 0);
+        return Swapchain.HasValue;
     }
 
     public nint BeginCopyPass(nint commandBuffer)
     {
-        Log.Add("BeginCopyPass");
+        Note("BeginCopyPass");
         return 7;
     }
 
-    public void EndCopyPass(nint copyPass) => Log.Add("EndCopyPass");
+    public void EndCopyPass(nint copyPass) => Note("EndCopyPass");
 
     public void UploadToBuffer(nint copyPass, in SDL.GPUTransferBufferLocation source, in SDL.GPUBufferRegion destination, bool cycle) =>
-        Log.Add($"UploadToBuffer {destination.Buffer} offset={destination.Offset} size={destination.Size} from={source.Offset} cycle={cycle}");
+        Note($"UploadToBuffer {destination.Buffer} offset={destination.Offset} size={destination.Size} from={source.Offset} cycle={cycle}");
 
     public void UploadToTexture(nint copyPass, in SDL.GPUTextureTransferInfo source, in SDL.GPUTextureRegion destination, bool cycle) =>
-        Log.Add($"UploadToTexture {destination.Texture} {destination.X},{destination.Y} {destination.W}x{destination.H} mip={destination.MipLevel} from={source.Offset} cycle={cycle}");
+        Note($"UploadToTexture {destination.Texture} {destination.X},{destination.Y} {destination.W}x{destination.H} mip={destination.MipLevel} from={source.Offset} cycle={cycle}");
 
     public void DownloadFromTexture(nint copyPass, in SDL.GPUTextureRegion source, in SDL.GPUTextureTransferInfo destination)
     {
-        Log.Add($"DownloadFromTexture {source.Texture} {source.W}x{source.H}");
+        Note($"DownloadFromTexture {source.Texture} {source.W}x{source.H}");
         TransferBytes(destination.TransferBuffer).Fill(DownloadFill);
     }
 
     public void CopyTexture(nint copyPass, in SDL.GPUTextureLocation source, in SDL.GPUTextureLocation destination, uint width, uint height) =>
-        Log.Add($"CopyTexture {source.Texture}->{destination.Texture} {source.X},{source.Y} {width}x{height}");
+        Note($"CopyTexture {source.Texture}->{destination.Texture} {source.X},{source.Y} {width}x{height}");
 
-    public void GenerateMipmaps(nint commandBuffer, nint texture) => Log.Add($"GenerateMipmaps {texture}");
+    public void GenerateMipmaps(nint commandBuffer, nint texture) => Note($"GenerateMipmaps {texture}");
 
-    public void Blit(nint commandBuffer, in SDL.GPUBlitInfo info) => Log.Add($"Blit {info.Source.Texture} flip={info.FlipMode}");
+    public void Blit(nint commandBuffer, in SDL.GPUBlitInfo info) => Note($"Blit {info.Source.Texture}->{info.Destination.Texture} flip={info.FlipMode}");
 
     public nint BeginRenderPass(nint commandBuffer, ReadOnlySpan<SDL.GPUColorTargetInfo> colors, in SDL.GPUDepthStencilTargetInfo depth, bool hasDepth)
     {
-        var text = string.Join(",", colors.ToArray().Select(c => $"{c.Texture}:{c.LoadOp}/{c.StoreOp}"));
-        Log.Add($"BeginRenderPass [{text}]" + (hasDepth ? $" depth={depth.Texture}:{depth.LoadOp}" : ""));
+        if (!Quiet)
+        {
+            var text = string.Join(",", colors.ToArray().Select(c => $"{c.Texture}:{c.LoadOp}/{c.StoreOp}" + (c.ResolveTexture != 0 ? $">{c.ResolveTexture}" : "")));
+            Note($"BeginRenderPass [{text}]" + (hasDepth ? $" depth={depth.Texture}:{depth.LoadOp}" : ""));
+        }
         return 8;
     }
 
-    public void EndRenderPass(nint renderPass) => Log.Add("EndRenderPass");
+    public void EndRenderPass(nint renderPass) => Note("EndRenderPass");
 
-    public void BindPipeline(nint renderPass, nint pipeline) => Log.Add($"BindPipeline {pipeline}");
+    public void BindPipeline(nint renderPass, nint pipeline) => Note($"BindPipeline {pipeline}");
 
     public void SetViewport(nint renderPass, in SDL.GPUViewport viewport) =>
-        Log.Add($"SetViewport {viewport.X},{viewport.Y} {viewport.W}x{viewport.H} depth={viewport.MinDepth}..{viewport.MaxDepth}");
+        Note($"SetViewport {viewport.X},{viewport.Y} {viewport.W}x{viewport.H} depth={viewport.MinDepth}..{viewport.MaxDepth}");
 
-    public void SetScissor(nint renderPass, in SDL.Rect scissor) => Log.Add($"SetScissor {scissor.X},{scissor.Y} {scissor.W}x{scissor.H}");
+    public void SetScissor(nint renderPass, in SDL.Rect scissor) => Note($"SetScissor {scissor.X},{scissor.Y} {scissor.W}x{scissor.H}");
 
     public void BindVertexBuffers(nint renderPass, uint firstSlot, ReadOnlySpan<SDL.GPUBufferBinding> bindings) =>
-        Log.Add($"BindVertexBuffers {firstSlot} {bindings[0].Buffer}+{bindings[0].Offset}");
+        Note($"BindVertexBuffers {firstSlot} {bindings[0].Buffer}+{bindings[0].Offset}");
 
     public void BindIndexBuffer(nint renderPass, in SDL.GPUBufferBinding binding, SDL.GPUIndexElementSize size) =>
-        Log.Add($"BindIndexBuffer {binding.Buffer}+{binding.Offset} {size}");
+        Note($"BindIndexBuffer {binding.Buffer}+{binding.Offset} {size}");
 
     public void BindVertexSamplers(nint renderPass, ReadOnlySpan<SDL.GPUTextureSamplerBinding> bindings) =>
-        Log.Add("BindVertexSamplers " + string.Join(",", bindings.ToArray().Select(b => b.Texture)));
+        Note($"BindVertexSamplers {string.Join(",", bindings.ToArray().Select(b => b.Texture))}");
 
     public void BindFragmentSamplers(nint renderPass, ReadOnlySpan<SDL.GPUTextureSamplerBinding> bindings) =>
-        Log.Add("BindFragmentSamplers " + string.Join(",", bindings.ToArray().Select(b => b.Texture)));
+        Note($"BindFragmentSamplers {string.Join(",", bindings.ToArray().Select(b => b.Texture))}");
 
-    public void PushVertexUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data) => Log.Add($"PushVertexUniforms {slot} {data.Length}");
+    public void PushVertexUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data) => Note($"PushVertexUniforms {slot} {data.Length}");
 
-    public void PushFragmentUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data) => Log.Add($"PushFragmentUniforms {slot} {data.Length}");
+    public void PushFragmentUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data) => Note($"PushFragmentUniforms {slot} {data.Length}");
 
-    public void Draw(nint renderPass, uint vertices, uint instances, uint firstVertex) => Log.Add($"Draw {vertices} x{instances} from {firstVertex}");
+    public void Draw(nint renderPass, uint vertices, uint instances, uint firstVertex) => Note($"Draw {vertices} x{instances} from {firstVertex}");
 
     public void DrawIndexed(nint renderPass, uint indices, uint instances, uint firstIndex, int vertexOffset) =>
-        Log.Add($"DrawIndexed {indices} x{instances} from {firstIndex} base {vertexOffset}");
+        Note($"DrawIndexed {indices} x{instances} from {firstIndex} base {vertexOffset}");
 
-    public void PushDebugGroup(nint commandBuffer, string name) => Log.Add($"PushDebugGroup {name}");
+    public void PushDebugGroup(nint commandBuffer, string name) => Note($"PushDebugGroup {name}");
 
-    public void PopDebugGroup(nint commandBuffer) => Log.Add("PopDebugGroup");
+    public void PopDebugGroup(nint commandBuffer) => Note("PopDebugGroup");
 
     public void Dispose()
     {
-        Log.Add("DisposeDevice");
+        Note("DisposeDevice");
         foreach (var (_, t) in _transfers) NativeMemory.Free((void*)t.Memory);
         _transfers.Clear();
     }
