@@ -11,10 +11,14 @@ using Yeti.Graphics;
 //   (no flags)               fly: hold the right mouse button to look, WASD move, Q/E down/up, Shift fast; Tab walks
 //                            on the ground; F1 hides the panel; the time slider runs from night (21:00) to morning (9:00)
 //   --hour H                 start at hour H (default 7.5: just after sunrise)
-//   --view huts|valley|meadow       the starting viewpoint (default huts)
+//   --view huts|valley|meadow|spheres  the starting viewpoint (default huts; spheres: the material spheres and the stream)
 //   --classic                start with Lighting.Model = Classic
 //   --dof                    start with depth of field on (auto focus)
 //   --cpu-foliage, --no-hiz  start with foliage on the CPU, or the GPU's Hi-Z occlusion culling off (A/B comparisons)
+//   --taa on|off, --ssr on|off  start with temporal anti-aliasing or screen-space reflections off (default on; SDL3 only)
+//   --pan R                  turn the camera at R radians per second (a moving capture, to check for ghosting)
+//   --no-panel               start with the panel hidden (F1 shows it)
+//   --frame-times N          v-sync off; logs the median frame time of N frames (after 120 to settle) and exits
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
@@ -27,6 +31,7 @@ var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
 if (!golden)
     app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
 var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
+if (options.FrameTimes > 0) config = config with { VSync = false, TargetFps = 0 };
 if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
     .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
@@ -35,7 +40,20 @@ Valley.Add(app, options);
 FlyCamera.Add(app, options);
 Panel.Add(app, options, settingsMenu: !golden);
 
-if (!Yeti.Samples.SmokeFrames.Add(app, args, "showcase-smoke.png") && options.Smoke > 0)
+if (options.FrameTimes > 0)
+{
+    // A frame-time probe (the D-076 D4 "frame time delta": SDL_gpu has no GPU timestamps): the median of N frames.
+    var times = new List<double>();
+    app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
+    {
+        if (app.Time.Frame > 120) times.Add(app.Time.RealDelta * 1000.0);
+        if (times.Count < options.FrameTimes) return;
+        times.Sort();
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"frame time: median {times[times.Count / 2]:F3} ms over {times.Count} frames"));
+        app.RequestExit();
+    }));
+}
+else if (!Yeti.Samples.SmokeFrames.Add(app, args, "showcase-smoke.png") && options.Smoke > 0)
 {
     var window = app.Resources.Get<Window>();
     app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
@@ -59,6 +77,9 @@ namespace Showcase
         public bool Dof;
         public bool CpuFoliage;
         public bool NoHiZ;
+        public bool Taa = true, Ssr = true, NoPanel;
+        public float Pan;
+        public int FrameTimes;
 
         public static ShowcaseOptions Parse(string[] args)
         {
@@ -72,6 +93,11 @@ namespace Showcase
                 Dof = args.Contains("--dof"),
                 CpuFoliage = args.Contains("--cpu-foliage"),
                 NoHiZ = args.Contains("--no-hiz"),
+                Taa = After("--taa") != "off",
+                Ssr = After("--ssr") != "off",
+                NoPanel = args.Contains("--no-panel"),
+                Pan = After("--pan") is { } pan ? float.Parse(pan, CultureInfo.InvariantCulture) : 0f,
+                FrameTimes = After("--frame-times") is { } n ? int.Parse(n, CultureInfo.InvariantCulture) : 0,
             };
         }
     }
