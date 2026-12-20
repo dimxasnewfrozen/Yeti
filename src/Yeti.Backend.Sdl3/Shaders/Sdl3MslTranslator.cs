@@ -11,6 +11,10 @@
 //   [[texture(i)]], [[sampler(i)]]   sampler slot i: SDL_Bind{Vertex,Fragment}Samplers binds slot i's texture at texture
 //                                    index i and its sampler at sampler index i (setFragmentTextures withRange 0..n)
 //   [[buffer(i)]]                    uniform slot i (setFragmentBuffer atIndex:i); the engine uses slot 0 only
+//   M22: storage textures follow the sampled ones in [[texture]] (index = sampler count + i), storage buffers follow the
+//   uniform buffers in [[buffer]] (index = uniform buffer count + i). Compute kernels: [[texture]] sampled, then
+//   read-only storage, then read-write storage textures; [[sampler]] the sampled ones; [[buffer]] uniforms, then
+//   read-only, then read-write storage buffers (SDL_gpu.h's MSL rules).
 //   [[buffer(14 + s)]]               vertex buffer slot s (METAL_FIRST_VERTEX_BUFFER_SLOT); never written by us: the
 //                                    vertex inputs use [[stage_in]] and [[attribute(location)]], and the pipeline's
 //                                    vertex descriptor places them
@@ -83,24 +87,60 @@ internal static unsafe class Sdl3MslTranslator
     {
         var problems = new List<string>();
         foreach (var (name, stage, kind) in (ReadOnlySpan<(string, Sdl3CompiledStage, string)>)[("vertex", program.Vertex, "vertex"), ("fragment", program.Fragment, "fragment")])
-        {
-            var text = Encoding.UTF8.GetString(stage.Code);
-            var found = new Dictionary<string, List<int>>(StringComparer.Ordinal) { ["texture"] = [], ["sampler"] = [], ["buffer"] = [] };
-            foreach (Match m in Index.Matches(text)) found[m.Groups[1].Value].Add(int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
-            var slots = Enumerable.Range(0, stage.NumSamplers).ToList();
-            foreach (var table in (ReadOnlySpan<string>)["texture", "sampler"])
-            {
-                var indices = found[table].Order().ToList();
-                if (!indices.SequenceEqual(slots))
-                    problems.Add($"{name}: [[{table}]] indices are ({string.Join(", ", indices)}), SDL binds ({string.Join(", ", slots)})");
-            }
-            var buffers = found["buffer"];
-            if (!buffers.SequenceEqual(stage.NumUniformBuffers > 0 ? [0] : []))
-                problems.Add($"{name}: [[buffer]] indices are ({string.Join(", ", buffers)}), SDL binds ({(stage.NumUniformBuffers > 0 ? "0" : "")})");
-            if (!text.Contains(kind + " ", StringComparison.Ordinal) || !text.Contains(" " + stage.EntryPoint + "(", StringComparison.Ordinal))
-                problems.Add($"{name}: no {kind} function '{stage.EntryPoint}'");
-        }
+            CheckStage(problems, name, kind, stage.Code, stage.EntryPoint, stage.NumSamplers, stage.NumSamplers + stage.StorageTextureSlots.Length,
+                stage.NumUniformBuffers + stage.StorageBufferSlots.Length);
         return problems;
+    }
+
+    /// <summary>How an MSL compute kernel breaks SDL's Metal argument rules (see <see cref="CheckIndices(Sdl3CompiledProgram)"/>); empty when it doesn't.</summary>
+    public static List<string> CheckIndices(Sdl3CompiledCompute shader)
+    {
+        var problems = new List<string>();
+        CheckStage(problems, "compute", "kernel", shader.Code, shader.EntryPoint, shader.SamplerUnits.Length,
+            shader.SamplerUnits.Length + shader.ReadOnlyTextures.Length + shader.ReadWriteTextures.Length,
+            shader.NumUniformBuffers + shader.ReadOnlyBuffers.Length + shader.ReadWriteBuffers.Length);
+        return problems;
+    }
+
+    /// <summary>
+    /// One stage: <c>[[sampler]]</c> is exactly 0..samplers-1, <c>[[texture]]</c> 0..textures-1 and <c>[[buffer]]</c>
+    /// 0..buffers-1, each once, and the entry point is a <paramref name="kind"/> function.
+    /// </summary>
+    private static void CheckStage(List<string> problems, string name, string kind, byte[] code, string entryPoint, int samplers, int textures, int buffers)
+    {
+        var text = Encoding.UTF8.GetString(code);
+        var found = new Dictionary<string, List<int>>(StringComparer.Ordinal) { ["texture"] = [], ["sampler"] = [], ["buffer"] = [] };
+        foreach (Match m in Index.Matches(text)) found[m.Groups[1].Value].Add(int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+        foreach (var (table, count) in (ReadOnlySpan<(string, int)>)[("texture", textures), ("sampler", samplers), ("buffer", buffers)])
+        {
+            var indices = found[table].Order().ToList();
+            var expected = Enumerable.Range(0, count).ToList();
+            if (!indices.SequenceEqual(expected))
+                problems.Add($"{name}: [[{table}]] indices are ({string.Join(", ", indices)}), SDL binds ({string.Join(", ", expected)})");
+        }
+        if (!text.Contains(kind + " ", StringComparison.Ordinal) || !text.Contains(" " + entryPoint + "(", StringComparison.Ordinal))
+            problems.Add($"{name}: no {kind} function '{entryPoint}'");
+    }
+
+    /// <summary>Translates a compute shader (SPIR-V in SDL's compute layout) to an MSL kernel with SDL's Metal indices (M22).</summary>
+    /// <exception cref="InvalidDataException">SPIRV-Cross rejects it, or the result breaks SDL's binding rules.</exception>
+    public static Sdl3CompiledCompute TranslateCompute(Sdl3CompiledCompute shader)
+    {
+        if (shader.Target != Sdl3ShaderTarget.Spirv) throw new ArgumentException("Only SPIR-V compute shaders translate to MSL.", nameof(shader));
+        int samplers = shader.SamplerUnits.Length, roT = shader.ReadOnlyTextures.Length, roB = shader.ReadOnlyBuffers.Length, rwT = shader.ReadWriteTextures.Length;
+        int rwB = shader.ReadWriteBuffers.Length, ubos = shader.NumUniformBuffers;
+        var bindings = new List<(int Set, int Binding, uint Buffer, uint Texture, uint Sampler)>();
+        for (var i = 0; i < samplers; i++) bindings.Add((Sdl3ShaderCompiler.ComputeReadSet, i, 0, (uint)i, (uint)i));
+        for (var i = 0; i < roT; i++) bindings.Add((Sdl3ShaderCompiler.ComputeReadSet, samplers + i, 0, (uint)(samplers + i), 0));
+        for (var i = 0; i < roB; i++) bindings.Add((Sdl3ShaderCompiler.ComputeReadSet, samplers + roT + i, (uint)(ubos + i), 0, 0));
+        for (var i = 0; i < rwT; i++) bindings.Add((Sdl3ShaderCompiler.ComputeWriteSet, i, 0, (uint)(samplers + roT + i), 0));
+        for (var i = 0; i < rwB; i++) bindings.Add((Sdl3ShaderCompiler.ComputeWriteSet, rwT + i, (uint)(ubos + roB + i), 0, 0));
+        if (ubos > 0) bindings.Add((Sdl3ShaderCompiler.ComputeUniformSet, 0, 0, 0, 0));
+        var (source, entry) = Translate(shader.Code, SpvExecutionModel.GLCompute, Sdl3ShaderCompiler.ComputeReadSet, samplers, bindings);
+        var msl = shader with { Code = Encoding.UTF8.GetBytes(source), EntryPoint = entry, Target = Sdl3ShaderTarget.Msl };
+        var problems = CheckIndices(msl);
+        if (problems.Count > 0) throw new InvalidDataException(string.Join("; ", problems));
+        return msl;
     }
 
     /// <summary>
@@ -123,8 +163,24 @@ internal static unsafe class Sdl3MslTranslator
 
     private static Sdl3CompiledStage TranslateStage(Sdl3CompiledStage stage, SpvExecutionModel model, int samplerSet, int uniformSet)
     {
-        if (stage.Code.Length % 4 != 0) throw new InvalidDataException("The SPIR-V isn't whole words.");
-        var words = MemoryMarshal.Cast<byte, uint>(stage.Code).ToArray();
+        // SDL's argument indices (the README): sampler slot i is texture i and sampler i; storage textures follow the
+        // sampled ones, storage buffers the uniform block (buffer 0).
+        int samplers = stage.NumSamplers, textures = stage.StorageTextureSlots.Length, ubos = stage.NumUniformBuffers;
+        var bindings = new List<(int Set, int Binding, uint Buffer, uint Texture, uint Sampler)>();
+        for (var slot = 0; slot < samplers; slot++) bindings.Add((samplerSet, slot, 0, (uint)slot, (uint)slot));
+        for (var i = 0; i < textures; i++) bindings.Add((samplerSet, samplers + i, 0, (uint)(samplers + i), 0));
+        for (var i = 0; i < stage.StorageBufferSlots.Length; i++) bindings.Add((samplerSet, samplers + textures + i, (uint)(ubos + i), 0, 0));
+        if (ubos > 0) bindings.Add((uniformSet, 0, 0, 0, 0));
+        var (source, entry) = Translate(stage.Code, model, samplerSet, samplers, bindings);
+        return new Sdl3CompiledStage(Encoding.UTF8.GetBytes(source), stage.SamplerUnits, stage.UniformBytes, entry, stage.StorageTextureSlots, stage.StorageBufferSlots);
+    }
+
+    /// <summary>Translates one stage's SPIR-V to MSL with the given argument indices; returns the source and the entry point's name.</summary>
+    private static (string Source, string EntryPoint) Translate(byte[] code, SpvExecutionModel model, int samplerSet, int samplers,
+        List<(int Set, int Binding, uint Buffer, uint Texture, uint Sampler)> bindings)
+    {
+        if (code.Length % 4 != 0) throw new InvalidDataException("The SPIR-V isn't whole words.");
+        var words = MemoryMarshal.Cast<byte, uint>(code).ToArray();
         Dealias(words, samplerSet);
 
         spvc_context context;
@@ -142,20 +198,18 @@ internal static unsafe class Sdl3MslTranslator
             Check(spvc_compiler_options_set_uint(options, CompilerOption.MSLPlatform, (uint)MSLPlatform.MACOS), "set the platform", context);
             Check(spvc_compiler_install_compiler_options(compiler, options), "install the options", context);
 
-            // SDL's argument indices (the README): sampler slot i is texture i and sampler i; the block is buffer 0.
-            for (var slot = 0; slot < stage.NumSamplers; slot++)
-                Bind(compiler, context, model, samplerSet, slot, buffer: 0, texture: (uint)slot, sampler: (uint)slot);
-            if (stage.NumUniformBuffers > 0) Bind(compiler, context, model, uniformSet, 0, buffer: 0, texture: 0, sampler: 0);
+            foreach (var (set, binding, buffer, texture, sampler) in bindings)
+                Bind(compiler, context, model, set, binding, buffer, texture, sampler);
 
             Check(spvc_compiler_compile(compiler, out var source), "translate to MSL", context);
             if (string.IsNullOrEmpty(source)) throw new InvalidDataException($"SPIRV-Cross produced no MSL for the {model} stage.");
-            for (var slot = 0; slot < stage.NumSamplers; slot++)
+            for (var slot = 0; slot < samplers; slot++)
                 if (!spvc_compiler_msl_is_resource_used(compiler, model, (uint)samplerSet, (uint)slot))
                     throw new InvalidDataException($"The MSL {model} stage doesn't use sampler slot {slot}, which SDL will bind.");
             string? entry;
             fixed (byte* main = "main\0"u8)
                 entry = Marshal.PtrToStringUTF8((nint)spvc_compiler_get_cleansed_entry_point_name(compiler, main, model));
-            return new Sdl3CompiledStage(Encoding.UTF8.GetBytes(source), stage.SamplerUnits, stage.UniformBytes, string.IsNullOrEmpty(entry) ? EntryPoint : entry);
+            return (source, string.IsNullOrEmpty(entry) ? EntryPoint : entry);
         }
         finally
         {

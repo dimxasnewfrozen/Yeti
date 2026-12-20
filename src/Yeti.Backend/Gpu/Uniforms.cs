@@ -58,6 +58,13 @@ internal readonly record struct UniformMember(string Name, UniformType Type, int
 /// <param name="Count">Elements: 1 for a plain sampler.</param>
 internal readonly record struct TextureSlot(string Name, int Unit, int Count = 1);
 
+/// <summary>A storage buffer or image a shader reads or writes (M22, D-076).</summary>
+/// <param name="Name">The GLSL name (the block's name for a buffer, the variable's for an image).</param>
+/// <param name="Slot">The logical storage slot (<c>layout(binding = N)</c>), 0..<see cref="StorageSlots.Count"/>-1.</param>
+/// <param name="Texture">An image (storage texture); otherwise a buffer.</param>
+/// <param name="Writable">Written by the shader (compute only): the compute pass must declare it.</param>
+internal readonly record struct StorageSlot(string Name, int Slot, bool Texture, bool Writable);
+
 /// <summary>A vertex shader input.</summary>
 /// <param name="Name">The GLSL name.</param>
 /// <param name="Location">Its location (-1 when the backend couldn't tell).</param>
@@ -99,12 +106,15 @@ internal sealed class ShaderReflection
 {
     private readonly Dictionary<string, int> _byName;
 
-    private ShaderReflection(UniformMember[] members, int blockSize, TextureSlot[] textures, VertexInput[] inputs)
+    private ShaderReflection(UniformMember[] members, int blockSize, TextureSlot[] textures, VertexInput[] inputs,
+        StorageSlot[]? storage = null, (int X, int Y, int Z) workgroupSize = default)
     {
         Members = members;
         BlockSize = blockSize;
         Textures = textures;
         Inputs = inputs;
+        Storage = storage ?? [];
+        WorkgroupSize = workgroupSize;
         _byName = new Dictionary<string, int>(members.Length, StringComparer.Ordinal);
         for (var i = 0; i < members.Length; i++) _byName[members[i].Name] = i;
     }
@@ -120,6 +130,15 @@ internal sealed class ShaderReflection
 
     /// <summary>The vertex inputs.</summary>
     public IReadOnlyList<VertexInput> Inputs { get; }
+
+    /// <summary>The storage buffers and images it uses (M22), program-wide.</summary>
+    public IReadOnlyList<StorageSlot> Storage { get; }
+
+    /// <summary>A compute shader's workgroup size (<c>local_size_x/y/z</c>); (0, 0, 0) for graphics programs.</summary>
+    public (int X, int Y, int Z) WorkgroupSize { get; }
+
+    /// <summary>Whether this is a compute shader's reflection.</summary>
+    public bool IsCompute => WorkgroupSize.X > 0;
 
     /// <summary>The index of the member called <paramref name="name"/>, or -1 (writes to -1 are ignored, like GL location -1).</summary>
     public int Find(string name) => _byName.TryGetValue(name, out var i) ? i : -1;
@@ -150,7 +169,7 @@ internal sealed class ShaderReflection
     /// </summary>
     public static ShaderReflection Build(
         IEnumerable<(string Name, UniformType Type, int ArrayLength)> uniforms, IEnumerable<(string Name, int Count)> samplers,
-        IEnumerable<VertexInput> inputs)
+        IEnumerable<VertexInput> inputs, IEnumerable<StorageSlot>? storage = null, (int X, int Y, int Z) workgroupSize = default)
     {
         var members = new List<UniformMember>();
         var offset = 0;
@@ -173,7 +192,7 @@ internal sealed class ShaderReflection
             offset += member.Size;
         }
 
-        return new ShaderReflection([.. members], UniformLayout.Align(offset, 16), AssignUnits(samplers), [.. inputs]);
+        return new ShaderReflection([.. members], UniformLayout.Align(offset, 16), AssignUnits(samplers), [.. inputs], CheckStorage(storage), workgroupSize);
     }
 
     /// <summary>
@@ -183,8 +202,11 @@ internal sealed class ShaderReflection
     /// </summary>
     /// <exception cref="ArgumentException">A member with a negative offset, a stride smaller than its type, an array
     /// with no stride, two members with one name, or a member that ends past the block.</exception>
+    /// <exception cref="ArgumentException">Also: a storage slot outside 0..<see cref="StorageSlots.Count"/>-1, or two
+    /// storage resources of one kind on one slot.</exception>
     public static ShaderReflection FromLayout(
-        IEnumerable<UniformMember> members, int blockSize, IEnumerable<(string Name, int Count)> samplers, IEnumerable<VertexInput> inputs)
+        IEnumerable<UniformMember> members, int blockSize, IEnumerable<(string Name, int Count)> samplers, IEnumerable<VertexInput> inputs,
+        IEnumerable<StorageSlot>? storage = null, (int X, int Y, int Z) workgroupSize = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(blockSize);
         var list = members.ToArray();
@@ -198,7 +220,24 @@ internal sealed class ShaderReflection
             if (m.Offset + m.Size > blockSize)
                 throw new ArgumentException($"Uniform '{m.Name}' ends at byte {m.Offset + m.Size}, past the {blockSize}-byte block.", nameof(members));
         }
-        return new ShaderReflection(list, UniformLayout.Align(blockSize, 16), AssignUnits(samplers), [.. inputs]);
+        return new ShaderReflection(list, UniformLayout.Align(blockSize, 16), AssignUnits(samplers), [.. inputs], CheckStorage(storage), workgroupSize);
+    }
+
+    /// <summary>The storage slots, checked: each in range, and no two resources of one kind on one slot.</summary>
+    private static StorageSlot[] CheckStorage(IEnumerable<StorageSlot>? storage)
+    {
+        if (storage == null) return [];
+        var list = storage.ToArray();
+        for (var i = 0; i < list.Length; i++)
+        {
+            var s = list[i];
+            if ((uint)s.Slot >= StorageSlots.Count)
+                throw new ArgumentException($"Storage {(s.Texture ? "image" : "buffer")} '{s.Name}' is on slot {s.Slot}; the slots are 0..{StorageSlots.Count - 1} (layout(binding = N)).", nameof(storage));
+            for (var j = 0; j < i; j++)
+                if (list[j].Slot == s.Slot && list[j].Texture == s.Texture)
+                    throw new ArgumentException($"Storage {(s.Texture ? "images" : "buffers")} '{list[j].Name}' and '{s.Name}' share slot {s.Slot}.", nameof(storage));
+        }
+        return list;
     }
 
     /// <summary>
@@ -613,6 +652,23 @@ internal static partial class GlslDeclarations
     [GeneratedRegex(@"^\s*#\s*define\s+(\w+)\s+(\d+)\s*$", RegexOptions.Multiline)]
     private static partial Regex DefineRegex();
 
+    // Storage (M22): layout(std430, binding = N) [qualifiers] buffer Name, and layout(rgba8, binding = N) [qualifiers]
+    // uniform [qualifiers] image2D name.
+    [GeneratedRegex(@"layout\s*\(([^)]*)\)\s*((?:\w+\s+)*?)buffer\s+(\w+)")]
+    private static partial Regex StorageBufferRegex();
+
+    [GeneratedRegex(@"layout\s*\(([^)]*)\)\s*((?:\w+\s+)*?)uniform\s+((?:\w+\s+)*?)[iu]?image\w*\s+(\w+)")]
+    private static partial Regex StorageImageRegex();
+
+    [GeneratedRegex(@"\bbinding\s*=\s*(\d+)")]
+    private static partial Regex BindingRegex();
+
+    [GeneratedRegex(@"layout\s*\(([^)]*local_size_[xyz][^)]*)\)\s*in\s*;")]
+    private static partial Regex WorkgroupRegex();
+
+    [GeneratedRegex(@"local_size_([xyz])\s*=\s*(\d+)")]
+    private static partial Regex LocalSizeRegex();
+
     /// <summary>The reflection of a vertex + fragment pair, as a GL driver would report it (names shared by both stages once).</summary>
     public static ShaderReflection Reflect(string vertex, string fragment)
     {
@@ -651,7 +707,56 @@ internal static partial class GlslDeclarations
             var location = i.Groups[1].Success ? int.Parse(i.Groups[1].Value, CultureInfo.InvariantCulture) : AttributeLocations.Of(name);
             inputs.Add(new VertexInput(name, location));
         }
-        return ShaderReflection.Build(uniforms, samplers, inputs);
+        var storage = new List<StorageSlot>();
+        foreach (var source in (ReadOnlySpan<string>)[vertex, fragment]) Storage(source, storage);
+        return ShaderReflection.Build(uniforms, samplers, inputs, storage);
+    }
+
+    /// <summary>
+    /// The reflection of a compute shader (M22): its loose uniforms and samplers as for a program, its storage buffers and
+    /// images (slot from <c>binding</c>, writable unless <c>readonly</c>) and its workgroup size (1 for an axis not given).
+    /// </summary>
+    public static ShaderReflection ReflectCompute(string source)
+    {
+        var program = Reflect("", source);
+        var size = (X: 1, Y: 1, Z: 1);
+        if (WorkgroupRegex().Match(source) is { Success: true } w)
+            foreach (Match axis in LocalSizeRegex().Matches(w.Groups[1].Value))
+            {
+                var n = int.Parse(axis.Groups[2].Value, CultureInfo.InvariantCulture);
+                switch (axis.Groups[1].Value)
+                {
+                    case "x": size.X = n; break;
+                    case "y": size.Y = n; break;
+                    default: size.Z = n; break;
+                }
+            }
+        var storage = new List<StorageSlot>();
+        Storage(source, storage, compute: true);
+        var uniforms = new List<(string, UniformType, int)>();
+        foreach (var m in program.Members) uniforms.Add((m.Name, m.Type, m.ArrayLength));
+        var samplers = new List<(string, int)>();
+        foreach (var t in program.Textures) samplers.Add((t.Name, t.Count));
+        return ShaderReflection.Build(uniforms, samplers, [], storage, size);
+    }
+
+    /// <summary>Adds the storage buffers and images <paramref name="source"/> declares (each name once).</summary>
+    private static void Storage(string source, List<StorageSlot> into, bool compute = false)
+    {
+        foreach (Match b in StorageBufferRegex().Matches(source))
+            Add(b.Groups[3].Value, b.Groups[1].Value, b.Groups[2].Value, texture: false);
+        foreach (Match i in StorageImageRegex().Matches(source))
+            Add(i.Groups[4].Value, i.Groups[1].Value, i.Groups[2].Value + " " + i.Groups[3].Value, texture: true);
+
+        void Add(string name, string layout, string qualifiers, bool texture)
+        {
+            foreach (var s in into)
+                if (s.Name == name && s.Texture == texture) return;
+            var binding = BindingRegex().Match(layout);
+            var slot = binding.Success ? int.Parse(binding.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+            var writable = compute && Array.IndexOf(qualifiers.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries), "readonly") < 0;
+            into.Add(new StorageSlot(name, slot, texture, writable));
+        }
     }
 
     /// <summary>The uniform type of a GLSL type name, or null for samplers, structs and unsupported types.</summary>

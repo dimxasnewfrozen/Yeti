@@ -15,6 +15,39 @@ internal enum BufferUsage
 
     /// <summary>Uniform data.</summary>
     Uniform = 4,
+
+    /// <summary>
+    /// A storage buffer (M22, D-076): read in any stage (<see cref="ICommandList.BindStorage"/>), written in compute
+    /// passes (<see cref="ICommandList.BeginComputePass"/>). Needs <see cref="GpuCaps.StorageBuffers"/>. Storage buffers
+    /// bind whole (SDL_gpu has no offsets for them), so transient slices can't be storage.
+    /// </summary>
+    Storage = 8,
+
+    /// <summary>
+    /// Arguments of indirect draws and dispatches (<see cref="ICommandList.DrawIndirect"/>,
+    /// <see cref="ICommandList.DispatchIndirect"/>; layouts in <see cref="IndirectArgs"/>). Needs
+    /// <see cref="GpuCaps.IndirectDraws"/>. SDL_gpu orders a buffer's writes (compute, uploads) before one kind of
+    /// later read, its first usage of Vertex, Index, Indirect, then Storage: give a buffer one consuming use in graphics
+    /// (arguments in their own buffer, not inside a storage buffer that a shader also reads).
+    /// </summary>
+    Indirect = 16,
+}
+
+/// <summary>
+/// The byte layouts of indirect arguments (M22, D-076), tightly packed 32-bit values, as SDL_gpu and Vulkan read them.
+/// <c>firstInstance</c> must be 0: per-instance streams are offset on the CPU instead (as for direct draws), and
+/// Vulkan needs a feature for anything else.
+/// </summary>
+internal static class IndirectArgs
+{
+    /// <summary><see cref="ICommandList.DrawIndirect"/>: vertexCount, instanceCount, firstVertex, firstInstance (16 bytes per draw).</summary>
+    public const int DrawBytes = 16;
+
+    /// <summary><see cref="ICommandList.DrawIndexedIndirect"/>: indexCount, instanceCount, firstIndex, vertexOffset (signed), firstInstance (20 bytes per draw).</summary>
+    public const int DrawIndexedBytes = 20;
+
+    /// <summary><see cref="ICommandList.DispatchIndirect"/>: groupCountX, groupCountY, groupCountZ (12 bytes).</summary>
+    public const int DispatchBytes = 12;
 }
 
 /// <summary>A buffer to create.</summary>
@@ -167,9 +200,17 @@ internal enum TextureUsage
 
     /// <summary>A render pass attachment (colour or depth).</summary>
     RenderTarget = 2,
+
+    /// <summary>
+    /// A storage texture (M22, D-076): written in compute passes, read with <c>imageLoad</c> in compute. Graphics stages
+    /// read it with <c>imageLoad</c> only without <see cref="Sampled"/> (SDL_gpu forbids both on one texture); with it,
+    /// they sample it. Needs <see cref="GpuCaps.Compute"/> and a format the GPU can store (RGBA8, RGBA16F, RGBA32F, R32F
+    /// everywhere).
+    /// </summary>
+    Storage = 4,
 }
 
-/// <summary>A 2D texture to create.</summary>
+/// <summary>A 2D texture to create, or a 3D one with <paramref name="Depth"/> above 1.</summary>
 /// <param name="Width">Width in pixels.</param>
 /// <param name="Height">Height in pixels.</param>
 /// <param name="Format">Pixel format.</param>
@@ -177,8 +218,18 @@ internal enum TextureUsage
 /// <param name="MipLevels">Mip levels, 1 = no mipmaps (fill them with <see cref="ICommandList.GenerateMipmaps"/>).</param>
 /// <param name="SampleCount">Multisample count, 1 = none (render targets only; resolve into a 1-sample texture).</param>
 /// <param name="Name">A debug label.</param>
+/// <param name="Depth">
+/// Slices of a 3D texture (M22, D-076: froxel volumes); 1 = a 2D texture. A 3D texture needs
+/// <see cref="GpuCaps.Textures3D"/>, is sampled (<c>sampler3D</c>) or storage, never a render target or multisampled,
+/// and is neither read back nor copied.
+/// </param>
 internal readonly record struct TextureDesc(
-    int Width, int Height, TextureFormat Format, TextureUsage Usage = TextureUsage.Sampled, int MipLevels = 1, int SampleCount = 1, string? Name = null);
+    int Width, int Height, TextureFormat Format, TextureUsage Usage = TextureUsage.Sampled, int MipLevels = 1, int SampleCount = 1, string? Name = null,
+    int Depth = 1)
+{
+    /// <summary>Whether it is a 3D texture.</summary>
+    public bool Is3D => Depth > 1;
+}
 
 /// <summary>Texel filtering.</summary>
 internal enum Filter
@@ -259,6 +310,39 @@ internal readonly record struct SamplerDesc(
     public static SamplerDesc ClampedLinear => new(WrapU: WrapMode.Clamp, WrapV: WrapMode.Clamp);
 }
 
+/// <summary>
+/// A storage buffer or texture bound to a logical storage slot (M22, D-076): read-only by
+/// <see cref="ICommandList.BindStorage"/> (render and compute passes), read-write when a compute pass declares it as
+/// written (<see cref="ICommandList.BeginComputePass"/>). Buffers and textures number their slots separately, 0..
+/// <see cref="StorageSlots.Count"/>-1; a shader names the slot with <c>layout(binding = N)</c>. Exactly one of
+/// <paramref name="Buffer"/> and <paramref name="Texture"/> is set.
+/// </summary>
+/// <param name="Slot">The logical slot.</param>
+/// <param name="Buffer">A buffer with <see cref="BufferUsage.Storage"/> (bound whole).</param>
+/// <param name="Texture">A texture with <see cref="TextureUsage.Storage"/>.</param>
+/// <param name="MipLevel">The texture's mip level a compute pass writes.</param>
+internal readonly record struct StorageBinding(int Slot, GpuBuffer Buffer = default, GpuTexture Texture = default, int MipLevel = 0)
+{
+    /// <summary>Whether it binds a texture (else a buffer).</summary>
+    public bool IsTexture => !Texture.IsNull;
+
+    /// <summary>A storage buffer at <paramref name="slot"/>.</summary>
+    public static StorageBinding Of(int slot, GpuBuffer buffer) => new(slot, buffer);
+
+    /// <summary>A storage texture (mip <paramref name="mipLevel"/>) at <paramref name="slot"/>.</summary>
+    public static StorageBinding Of(int slot, GpuTexture texture, int mipLevel = 0) => new(slot, Texture: texture, MipLevel: mipLevel);
+}
+
+/// <summary>The logical storage slots (M22): buffers and textures each have <see cref="Count"/>.</summary>
+internal static class StorageSlots
+{
+    /// <summary>Slots per kind (buffers, textures): 0..15. SDL3 lets one stage use at most <see cref="PerStage"/> of each.</summary>
+    public const int Count = 16;
+
+    /// <summary>The most storage buffers, and the most storage textures, one stage may read (or a compute pass write): SDL_gpu's 8.</summary>
+    public const int PerStage = 8;
+}
+
 /// <summary>A texture bound to a logical unit for the next draws.</summary>
 /// <param name="Unit">Logical unit 0..15 (the documented unit numbers, <see cref="TextureUnits"/>).</param>
 /// <param name="Texture">The texture.</param>
@@ -287,7 +371,9 @@ internal readonly record struct RectI(int X, int Y, int Width, int Height)
 /// <param name="Width">Width in texels.</param>
 /// <param name="Height">Height in texels.</param>
 /// <param name="MipLevel">The mip level.</param>
-internal readonly record struct TextureRegion(int X, int Y, int Width, int Height, int MipLevel = 0);
+/// <param name="Z">First slice of a 3D texture (0 for 2D).</param>
+/// <param name="Depth">Slices of a 3D texture (1 for 2D); the data is slice after slice, each slice rows top-down.</param>
+internal readonly record struct TextureRegion(int X, int Y, int Width, int Height, int MipLevel = 0, int Z = 0, int Depth = 1);
 
 /// <summary>A texture-to-texture copy (colour or depth; same format and size, both 1-sample unless resolving).</summary>
 /// <param name="Source">Copied from.</param>
@@ -317,7 +403,16 @@ internal sealed record ImageData(int Width, int Height, TextureFormat Format, by
 /// <param name="SamplerObjects">Whether samplers are separate objects (GL 3.3); otherwise the texture's parameters are set.</param>
 /// <param name="FramesInFlight">How many frames the GPU may lag; destroyed objects are freed after this many frames.</param>
 /// <param name="DebugGroups">Whether debug groups reach a capture tool (GL: KHR_debug).</param>
-internal readonly record struct GpuCaps(int MaxTextureSize, int MaxMsaa, bool TimestampQueries, bool SamplerObjects, int FramesInFlight, bool DebugGroups);
+/// <param name="Compute">
+/// Compute shaders and passes (<see cref="IGpuDevice.CreateComputeShader"/>, <see cref="ICommandList.BeginComputePass"/>)
+/// and storage textures (M22, D-076). SDL3: true; GL 3.3: false (the calls throw <see cref="NotSupportedException"/>).
+/// </param>
+/// <param name="StorageBuffers">Storage buffers (<see cref="BufferUsage.Storage"/>, <see cref="ICommandList.BindStorage"/>). SDL3: true; GL 3.3: false.</param>
+/// <param name="IndirectDraws">Indirect draws and dispatches (<see cref="BufferUsage.Indirect"/>). SDL3: true; GL 3.3: false.</param>
+/// <param name="Textures3D">3D textures (<see cref="TextureDesc.Depth"/>). SDL3: true; GL 3.3 (here): false.</param>
+internal readonly record struct GpuCaps(
+    int MaxTextureSize, int MaxMsaa, bool TimestampQueries, bool SamplerObjects, int FramesInFlight, bool DebugGroups,
+    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false);
 
 /// <summary>
 /// The backend's coordinate conventions (docs/design/backend-abstraction.md 2.5). C# always works in OpenGL clip
@@ -368,6 +463,17 @@ internal readonly record struct GpuTimestamp(long Frame, int Query, ulong Nanose
 /// <param name="FragmentSource">GLSL 330 fragment stage.</param>
 /// <param name="Name">A debug label for logs.</param>
 internal readonly record struct ShaderDesc(string VertexSource, string FragmentSource, string? Name = null);
+
+/// <summary>
+/// A compute shader's source (M22, D-076): GLSL <c>#version 450</c>, after <see cref="ShaderPreprocessor.PrepareCompute"/>.
+/// The workgroup size comes from its <c>layout(local_size_x = ...) in;</c>. Loose uniforms form its uniform block
+/// (<see cref="ICommandList.PushUniforms"/>), samplers read logical units (<see cref="ICommandList.BindTextures"/>), and
+/// storage buffers and images name their logical slot with <c>layout(binding = N)</c>: <c>readonly</c> ones are bound
+/// with <see cref="ICommandList.BindStorage"/>, the others must be declared written by the compute pass.
+/// </summary>
+/// <param name="Source">The GLSL source.</param>
+/// <param name="Name">A debug label for logs.</param>
+internal readonly record struct ComputeShaderDesc(string Source, string? Name = null);
 
 /// <summary>The result of <see cref="IGpuDevice.CreateShader"/>.</summary>
 /// <param name="Shader">The program; default when it failed.</param>

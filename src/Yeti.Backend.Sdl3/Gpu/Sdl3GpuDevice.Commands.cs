@@ -31,8 +31,32 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     private (Sdl3ProgramRecord? Program, int Version) _vertexSamplersBound, _fragmentSamplersBound;
     private Sdl3ProgramRecord? _pushed;
 
+    // M22: read-only storage by logical slot (BindStorage), shared by render and compute passes like the unit table.
+    private readonly nint[] _storageTexture = new nint[StorageSlots.Count];
+    private readonly nint[] _storageBuffer = new nint[StorageSlots.Count];
+    private int _storageVersion;
+    private (Sdl3ProgramRecord? Program, int Version) _vertexStorageBound, _fragmentStorageBound;
+
+    // M22: the compute pass being recorded: its declared writes by slot, the pipeline wanted, and the open SDL compute
+    // pass ("segment"), whose read-write bindings follow the layout of the shader that opened it.
+    private bool _inCompute;
+    private bool _computeGroup;
+    private readonly (nint Texture, int Mip)[] _writeTexture = new (nint, int)[StorageSlots.Count];
+    private readonly nint[] _writeBuffer = new nint[StorageSlots.Count];
+    private Sdl3ComputePipelineRecord? _computePipeline;
+    private Sdl3CompiledCompute? _segment;
+    private nint _computeBound;
+    private (Sdl3ProgramRecord? Program, int Version) _computeSamplersBound, _computeStorageBound;
+    private Sdl3ProgramRecord? _computePushed;
+
     private void BeginRecording()
     {
+        Array.Clear(_storageTexture);
+        Array.Clear(_storageBuffer);
+        _storageVersion++;
+        _inCompute = false;
+        _segment = null;
+        _computePipeline = null;
         _frame.Clear();
         _inPass = false;
         _pass = null;
@@ -53,6 +77,8 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         _indexBound = default;
         _vertexSamplersBound = default;
         _fragmentSamplersBound = default;
+        _vertexStorageBound = default;
+        _fragmentStorageBound = default;
         _pushed = null;
     }
 
@@ -115,6 +141,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     {
         if (!_inFrame) throw new InvalidOperationException("BeginRenderPass outside a frame.");
         if (_inPass) throw new InvalidOperationException("BeginRenderPass inside a render pass.");
+        if (_inCompute) throw new InvalidOperationException("BeginRenderPass inside a compute pass.");
         var record = _frame.NewPass();
         record.Name = pass.Name;
         Span<TextureFormat> colors = [TextureFormat.None, TextureFormat.None, TextureFormat.None, TextureFormat.None];
@@ -299,6 +326,8 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         RecordScissor(_scissor ?? FullTarget);
         _vertexSamplersBound = default;
         _fragmentSamplersBound = default;
+        _vertexStorageBound = default;
+        _fragmentStorageBound = default;
         _pushed = null;
     }
 
@@ -347,6 +376,8 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         {
             _vertexSamplersBound = default;
             _fragmentSamplersBound = default;
+            _vertexStorageBound = default;
+            _fragmentStorageBound = default;
         }
         _pipeline = record;
         _pipelineNative = native;
@@ -402,8 +433,8 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     public void PushUniforms(UniformBlock block)
     {
         var program = _shaders.Get(block.Shader.Value);
-        var members = program.Program.Reflection.Members;
-        if (block.Data.Length < program.Program.Reflection.BlockSize) throw new ArgumentException("The uniform block is too short for its shader.", nameof(block));
+        var members = program.Reflection.Members;
+        if (block.Data.Length < program.Reflection.BlockSize) throw new ArgumentException("The uniform block is too short for its shader.", nameof(block));
         var shadow = program.Shadow.AsSpan();
         for (var i = 0; i < members.Count; i++)
         {
@@ -487,6 +518,18 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
             RecordSamplers(Sdl3Op.FragmentSamplers, compiled.Fragment.SamplerUnits);
             _fragmentSamplersBound = (program, _unitVersion);
         }
+        if (compiled.Vertex.StorageTextureSlots.Length + compiled.Vertex.StorageBufferSlots.Length > 0 && _vertexStorageBound != (program, _storageVersion))
+        {
+            RecordStorage(Sdl3Op.VertexStorageTextures, compiled.Vertex.StorageTextureSlots, texture: true);
+            RecordStorage(Sdl3Op.VertexStorageBuffers, compiled.Vertex.StorageBufferSlots, texture: false);
+            _vertexStorageBound = (program, _storageVersion);
+        }
+        if (compiled.Fragment.StorageTextureSlots.Length + compiled.Fragment.StorageBufferSlots.Length > 0 && _fragmentStorageBound != (program, _storageVersion))
+        {
+            RecordStorage(Sdl3Op.FragmentStorageTextures, compiled.Fragment.StorageTextureSlots, texture: true);
+            RecordStorage(Sdl3Op.FragmentStorageBuffers, compiled.Fragment.StorageBufferSlots, texture: false);
+            _fragmentStorageBound = (program, _storageVersion);
+        }
         if (program.Dirty || !ReferenceEquals(_pushed, program))
         {
             int vertexBytes = compiled.Vertex.UniformBytes, fragmentBytes = compiled.Fragment.UniformBytes;
@@ -521,6 +564,233 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         _frame.Add(new Sdl3Command { Op = op, Data = start, Length = units.Length });
     }
 
+    /// <summary>
+    /// Records one stage's (or a compute shader's read-only) storage slots from the slot table; nothing is recorded for
+    /// none. An unbound slot throws (there is no neutral storage to read), as does one the open compute pass writes.
+    /// </summary>
+    private void RecordStorage(Sdl3Op op, int[] slots, bool texture)
+    {
+        if (slots.Length == 0) return;
+        var start = _frame.Natives.Count;
+        foreach (var slot in slots)
+        {
+            var native = texture ? _storageTexture[slot] : _storageBuffer[slot];
+            if (native == 0)
+                throw new InvalidOperationException($"Nothing is bound at storage {(texture ? "texture" : "buffer")} slot {slot}, which the bound shader reads (BindStorage).");
+            if (_inCompute && IsWritten(native, texture))
+                throw new InvalidOperationException($"The storage {(texture ? "texture" : "buffer")} at slot {slot} is written by the compute pass; SDL3 can't also bind it read-only in it.");
+            _frame.Natives.Add(native);
+        }
+        _frame.Add(new Sdl3Command { Op = op, Data = start, Length = slots.Length });
+    }
+
+    private bool IsWritten(nint native, bool texture)
+    {
+        for (var i = 0; i < StorageSlots.Count; i++)
+            if (texture ? _writeTexture[i].Texture == native : _writeBuffer[i] == native) return true;
+        return false;
+    }
+
+    // ------------------------------------------------------------------ M22: storage, indirect draws, compute
+
+    /// <inheritdoc />
+    public void BindStorage(ReadOnlySpan<StorageBinding> storage)
+    {
+        if (!_inPass && !_inCompute) throw new InvalidOperationException("BindStorage outside a render or compute pass.");
+        foreach (var b in storage)
+        {
+            var native = StorageNative(b, "BindStorage");
+            if (_inPass && b.IsTexture && (_textures.Get(b.Texture.Value).Desc.Usage & TextureUsage.Sampled) != 0)
+                throw new ArgumentException($"BindStorage in a render pass: storage texture slot {b.Slot} also has Sampled usage, and SDL3 can't read "
+                    + "one texture both ways in graphics stages; sample it (BindTextures) instead.", nameof(storage));
+            ref var entry = ref b.IsTexture ? ref _storageTexture[b.Slot] : ref _storageBuffer[b.Slot];
+            if (entry == native) continue;
+            entry = native;
+            _storageVersion++;
+        }
+    }
+
+    /// <summary>The SDL object of a storage binding, checked: one resource, a slot in range, the Storage usage.</summary>
+    private nint StorageNative(in StorageBinding b, string what)
+    {
+        if ((uint)b.Slot >= StorageSlots.Count) throw new ArgumentOutOfRangeException(nameof(b), $"{what}: storage slot {b.Slot} is past {StorageSlots.Count - 1}.");
+        if (b.IsTexture == !b.Buffer.IsNull) throw new ArgumentException($"{what}: slot {b.Slot} needs exactly one of a buffer and a texture.", nameof(b));
+        if (b.IsTexture)
+        {
+            var t = _textures.Get(b.Texture.Value);
+            if ((t.Desc.Usage & TextureUsage.Storage) == 0) throw new ArgumentException($"{what}: the texture '{t.Desc.Name}' has no Storage usage.", nameof(b));
+            return t.Native;
+        }
+        var buffer = _buffers.Get(b.Buffer.Value);
+        if ((buffer.Desc.Usage & BufferUsage.Storage) == 0) throw new ArgumentException($"{what}: the buffer '{buffer.Desc.Name}' has no Storage usage.", nameof(b));
+        return buffer.Native;
+    }
+
+    /// <summary>
+    /// The SDL buffer and offset of indirect arguments: a buffer with the Indirect usage (not a transient slice: the ring
+    /// is synchronized for vertex reads, so SDL wouldn't order its upload before the indirect read).
+    /// </summary>
+    private (nint Buffer, int Offset) IndirectArgs(BufferSlice args, string what)
+    {
+        var b = _buffers.Get(args.Buffer.Value);
+        if ((b.Desc.Usage & BufferUsage.Indirect) == 0) throw new ArgumentException($"{what}: the buffer '{b.Desc.Name}' has no Indirect usage.", nameof(args));
+        if (args.Offset < 0 || args.Offset % 4 != 0) throw new ArgumentException($"{what}: offset {args.Offset} isn't a multiple of 4.", nameof(args));
+        return (b.Native, args.Offset);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>SDL_DrawGPUPrimitivesIndirect</c> with the count (SDL loops single draws where the GPU lacks multi-draw). The
+    /// arguments' <c>firstInstance</c> must be 0 (<see cref="IndirectArgs"/>); on Metal, defaulted inputs cover the
+    /// defaults buffer's current instances.
+    /// </remarks>
+    public void DrawIndirect(BufferSlice args, int drawCount = 1)
+    {
+        var (buffer, offset) = IndirectArgs(args, "DrawIndirect");
+        PrepareDraw(false, 0, Math.Max(1, _defaultsInstances));
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.DrawIndirect, Target = buffer, I0 = offset, I1 = drawCount });
+    }
+
+    /// <inheritdoc />
+    public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1)
+    {
+        var (buffer, offset) = IndirectArgs(args, "DrawIndexedIndirect");
+        PrepareDraw(true, 0, Math.Max(1, _defaultsInstances));
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.DrawIndexedIndirect, Target = buffer, I0 = offset, I1 = drawCount });
+    }
+
+    /// <inheritdoc />
+    public void BeginComputePass(ReadOnlySpan<StorageBinding> writes, string? name = null)
+    {
+        if (!_inFrame) throw new InvalidOperationException("BeginComputePass outside a frame.");
+        if (_inPass) throw new InvalidOperationException("BeginComputePass inside a render pass.");
+        if (_inCompute) throw new InvalidOperationException("BeginComputePass inside a compute pass.");
+        Array.Clear(_writeTexture);
+        Array.Clear(_writeBuffer);
+        foreach (var w in writes)
+        {
+            var native = StorageNative(w, "BeginComputePass");
+            if (w.IsTexture)
+            {
+                var desc = _textures.Get(w.Texture.Value).Desc;
+                if (w.MipLevel < 0 || w.MipLevel >= Math.Max(1, desc.MipLevels)) throw new ArgumentOutOfRangeException(nameof(writes), $"BeginComputePass: mip {w.MipLevel} of '{desc.Name}'.");
+                if (_writeTexture[w.Slot].Texture != 0) throw new ArgumentException($"BeginComputePass: two texture writes on slot {w.Slot}.", nameof(writes));
+                _writeTexture[w.Slot] = (native, w.MipLevel);
+            }
+            else
+            {
+                if (_writeBuffer[w.Slot] != 0) throw new ArgumentException($"BeginComputePass: two buffer writes on slot {w.Slot}.", nameof(writes));
+                _writeBuffer[w.Slot] = native;
+            }
+        }
+        _computeGroup = name != null && _debug;
+        if (_computeGroup) PushDebugGroup(name!);
+        _inCompute = true;
+        _segment = null;
+        _computePipeline = null;
+    }
+
+    /// <inheritdoc />
+    public void EndComputePass()
+    {
+        if (!_inCompute) throw new InvalidOperationException("EndComputePass outside a compute pass.");
+        if (_segment != null) _frame.Add(new Sdl3Command { Op = Sdl3Op.EndCompute });
+        _segment = null;
+        _inCompute = false;
+        Array.Clear(_writeTexture);
+        Array.Clear(_writeBuffer);
+        if (_computeGroup) PopDebugGroup();
+        _computeGroup = false;
+    }
+
+    /// <inheritdoc />
+    public void BindComputePipeline(GpuComputePipeline pipeline)
+    {
+        if (!_inCompute) throw new InvalidOperationException("BindComputePipeline outside a compute pass.");
+        _computePipeline = _computePipelines.Get(pipeline.Value);
+    }
+
+    /// <inheritdoc />
+    public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1)
+    {
+        PrepareDispatch("Dispatch");
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.Dispatch, I0 = groupsX, I1 = groupsY, I2 = groupsZ });
+    }
+
+    /// <inheritdoc />
+    public void DispatchIndirect(BufferSlice args)
+    {
+        var (buffer, offset) = IndirectArgs(args, "DispatchIndirect");
+        PrepareDispatch("DispatchIndirect");
+        _frame.Add(new Sdl3Command { Op = Sdl3Op.DispatchIndirect, Target = buffer, I0 = offset });
+    }
+
+    /// <summary>
+    /// Records what the dispatch needs: an SDL compute pass whose read-write bindings follow the bound shader's layout
+    /// (a new one when the open one's differs), then the pipeline, samplers, read-only storage and uniforms.
+    /// </summary>
+    private void PrepareDispatch(string what)
+    {
+        if (!_inCompute) throw new InvalidOperationException($"{what} outside a compute pass.");
+        var pipeline = _computePipeline ?? throw new InvalidOperationException($"{what} with no compute pipeline bound in this pass.");
+        var program = pipeline.Program;
+        var compute = program.Compute!;
+        if (_segment == null || !compute.ReadWriteTextures.AsSpan().SequenceEqual(_segment.ReadWriteTextures)
+            || !compute.ReadWriteBuffers.AsSpan().SequenceEqual(_segment.ReadWriteBuffers))
+        {
+            if (_segment != null) _frame.Add(new Sdl3Command { Op = Sdl3Op.EndCompute });
+            var textures = _frame.TextureWrites.Count;
+            foreach (var slot in compute.ReadWriteTextures)
+            {
+                var (texture, mip) = _writeTexture[slot];
+                if (texture == 0) throw new InvalidOperationException($"{what}: the compute shader writes storage texture slot {slot}, which BeginComputePass didn't declare.");
+                _frame.TextureWrites.Add(new SDL.GPUStorageTextureReadWriteBinding { Texture = texture, MipLevel = (uint)mip });
+            }
+            var buffers = _frame.BufferWrites.Count;
+            foreach (var slot in compute.ReadWriteBuffers)
+            {
+                var buffer = _writeBuffer[slot];
+                if (buffer == 0) throw new InvalidOperationException($"{what}: the compute shader writes storage buffer slot {slot}, which BeginComputePass didn't declare.");
+                _frame.BufferWrites.Add(new SDL.GPUStorageBufferReadWriteBinding { Buffer = buffer });
+            }
+            _frame.Add(new Sdl3Command
+            {
+                Op = Sdl3Op.BeginCompute, Data = textures, Length = compute.ReadWriteTextures.Length, I0 = buffers, I1 = compute.ReadWriteBuffers.Length,
+            });
+            _segment = compute;
+            _computeBound = 0;
+            _computeSamplersBound = default;
+            _computeStorageBound = default;
+            _computePushed = null;
+        }
+        if (_computeBound != pipeline.Native)
+        {
+            _frame.Add(new Sdl3Command { Op = Sdl3Op.BindComputePipeline, Target = pipeline.Native });
+            _computeBound = pipeline.Native;
+        }
+        if (compute.SamplerUnits.Length > 0 && _computeSamplersBound != (program, _unitVersion))
+        {
+            RecordSamplers(Sdl3Op.ComputeSamplers, compute.SamplerUnits);
+            _computeSamplersBound = (program, _unitVersion);
+        }
+        if (compute.ReadOnlyTextures.Length + compute.ReadOnlyBuffers.Length > 0 && _computeStorageBound != (program, _storageVersion))
+        {
+            RecordStorage(Sdl3Op.ComputeStorageTextures, compute.ReadOnlyTextures, texture: true);
+            RecordStorage(Sdl3Op.ComputeStorageBuffers, compute.ReadOnlyBuffers, texture: false);
+            _computeStorageBound = (program, _storageVersion);
+        }
+        if (program.Dirty || !ReferenceEquals(_computePushed, program))
+        {
+            if (compute.UniformBytes > 0)
+            {
+                var at = _frame.AddUniforms(program.Shadow.AsSpan(0, compute.UniformBytes));
+                _frame.Add(new Sdl3Command { Op = Sdl3Op.PushComputeUniforms, Data = at, I0 = compute.UniformBytes });
+            }
+            program.Dirty = false;
+            _computePushed = program;
+        }
+    }
+
     // ------------------------------------------------------------------ readback, timers, labels
 
     /// <inheritdoc />
@@ -540,6 +810,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
         {
             var t = _textures.Get(source.Value);
             if (t.Desc.SampleCount > 1) throw new ArgumentException("A multisampled texture can't be read back; resolve it first.", nameof(source));
+            if (t.Desc.Is3D) throw new ArgumentException($"Readback of '{t.Desc.Name}', a 3D texture: not supported.", nameof(source));
             if (t.Desc.Format.IsBlockCompressed()) throw new ArgumentException($"Readback of '{t.Desc.Name}', a {t.Desc.Format} texture: compressed textures can't be read back.", nameof(source));
             record = new Sdl3ReadbackRecord(t.Native, t.Desc.Width, t.Desc.Height, t.Desc.Format, t.Format, false, done);
         }
@@ -563,7 +834,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
 
     private void RequirePass(string what)
     {
-        if (!_inPass) throw new InvalidOperationException($"{what} outside a render pass.");
+        if (!_inPass) throw new InvalidOperationException($"{what} outside a render pass{(_inCompute ? " (inside a compute pass)" : "")}.");
     }
 
     private bool _reportedUploadInPass;
@@ -571,7 +842,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     /// <summary>Uploads belong between passes; one inside a pass is still hoisted (legal for data nothing read yet) and reported once.</summary>
     private void RequireUploadPosition(string what)
     {
-        if (!_inPass)
+        if (!_inPass && !_inCompute)
         {
             RequireOutsidePass(what);
             return;
@@ -584,7 +855,8 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     private void RequireOutsidePass(string what)
     {
         if (!_inFrame) throw new InvalidOperationException($"{what} on the command list outside a frame (use the device's Upload* calls at load time).");
-        if (_inPass) throw new InvalidOperationException($"{what} inside a render pass (uploads, copies and readbacks happen between passes).");
+        if (_inPass || _inCompute)
+            throw new InvalidOperationException($"{what} inside a {(_inPass ? "render" : "compute")} pass (uploads, copies and readbacks happen between passes).");
     }
 
     // ------------------------------------------------------------------ pipelines

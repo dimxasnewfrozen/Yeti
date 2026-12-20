@@ -116,6 +116,29 @@ internal sealed class Sdl3ShaderSeed
         return results;
     }
 
+    /// <summary>M22: the device self-test's storage-reading program (storage in a fragment stage) in MSL, for <c>--msl</c>.</summary>
+    public static (string Name, Sdl3CompiledProgram? Program, string Log) StorageToMsl()
+    {
+        var desc = DeviceSelfTest.StorageProgram(GpuConventions.Sdl3);
+        var result = Sdl3ShaderCompiler.CompileUncached(desc, Sdl3ShaderTarget.Msl);
+        return (desc.Name ?? "storage", result.Program, result.Log);
+    }
+
+    /// <summary>
+    /// M22: the device self-test's compute shaders, compiled and translated to MSL kernels as the Metal device does (the
+    /// engine has no compute shaders of its own yet), for <c>tools/sdl3-shader-seed --msl</c>.
+    /// </summary>
+    public static List<(string Name, Sdl3CompiledCompute? Shader, string Log)> ComputeToMsl()
+    {
+        var results = new List<(string, Sdl3CompiledCompute?, string)>();
+        foreach (var desc in DeviceSelfTest.ComputePrograms(GpuConventions.Sdl3))
+        {
+            var result = Sdl3ShaderCompiler.CompileComputeUncached(desc, Sdl3ShaderTarget.Msl);
+            results.Add((desc.Name ?? "compute", result.Shader, result.Log));
+        }
+        return results;
+    }
+
     /// <summary>
     /// How <paramref name="actual"/> (just built) differs from <paramref name="expected"/> (checked in): one line per
     /// program that is missing, extra, or has another key or value; empty when they match.

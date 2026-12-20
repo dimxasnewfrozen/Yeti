@@ -75,6 +75,26 @@ internal interface IGpuDevice : IDisposable
     /// <summary>The pipeline for <paramref name="desc"/>, created on first use and then cached by value.</summary>
     GpuPipeline GetPipeline(in PipelineDesc desc);
 
+    /// <summary>
+    /// Compiles a compute shader (M22, D-076; <see cref="ComputeShaderDesc"/>); on failure the result has no shader and
+    /// carries the log. Its reflection gives the uniform block, samplers, storage slots and
+    /// <see cref="ShaderReflection.WorkgroupSize"/>. <see cref="Destroy(GpuShader)"/> frees it with its pipelines.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The device has no compute (<see cref="GpuCaps.Compute"/> false: GL 3.3).</exception>
+    ShaderResult CreateComputeShader(in ComputeShaderDesc desc);
+
+    /// <summary>The compute pipeline for <paramref name="desc"/>, created on first use and then cached by value.</summary>
+    /// <exception cref="NotSupportedException">The device has no compute.</exception>
+    GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc);
+
+    /// <summary>
+    /// Tests only (D-076: no readback in the frame): waits for the GPU to finish everything submitted, then copies
+    /// <paramref name="size"/> bytes of <paramref name="buffer"/> from <paramref name="offset"/>. Outside a frame only.
+    /// The recording device returns zeros.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The device can't read buffers back (GL).</exception>
+    byte[] ReadBufferForTests(GpuBuffer buffer, int offset, int size);
+
     /// <summary>The description of a live texture.</summary>
     TextureDesc Describe(GpuTexture texture);
 
@@ -154,9 +174,9 @@ internal interface IGpuDevice : IDisposable
 /// rules keep that replay legal, and <see cref="RecordingDevice.Validate"/> checks them:
 /// <list type="bullet">
 ///   <item>uploads (<see cref="UpdateBuffer"/>, <see cref="UpdateTexture"/>, <see cref="GenerateMipmaps"/>,
-///   <see cref="CopyTexture"/>, <see cref="Readback"/>) happen only outside render passes;</item>
-///   <item>a region is written at most once per frame, before anything reads it; data that changes within a frame
-///   goes through <see cref="Transient"/>.</item>
+///   <see cref="CopyTexture"/>, <see cref="Readback"/>) happen only outside render and compute passes;</item>
+///   <item>a region is written at most once per frame, before anything reads it (or a compute pass writes it); data
+///   that changes within a frame goes through <see cref="Transient"/>.</item>
 /// </list>
 /// </summary>
 internal interface ICommandList
@@ -223,6 +243,47 @@ internal interface ICommandList
 
     /// <summary>Draws indexed primitives.</summary>
     void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0);
+
+    /// <summary>
+    /// Draws <paramref name="drawCount"/> non-indexed draws whose arguments are in <paramref name="args"/>
+    /// (<see cref="IndirectArgs.DrawBytes"/> each, consecutive, at a multiple of 4; a buffer with
+    /// <see cref="BufferUsage.Indirect"/>, not a transient slice), typically written by a compute pass (M22), or by
+    /// <see cref="UpdateBuffer"/>. The count comes from the CPU: SDL_gpu has no draw count from a buffer. Needs
+    /// <see cref="GpuCaps.IndirectDraws"/>. A buffer that holds arguments should hold nothing a draw reads otherwise
+    /// (SDL synchronizes a written buffer for one use; see <see cref="BufferUsage.Indirect"/>).
+    /// </summary>
+    void DrawIndirect(BufferSlice args, int drawCount = 1);
+
+    /// <summary>Draws <paramref name="drawCount"/> indexed draws from <paramref name="args"/> (<see cref="IndirectArgs.DrawIndexedBytes"/> each); see <see cref="DrawIndirect"/>.</summary>
+    void DrawIndexedIndirect(BufferSlice args, int drawCount = 1);
+
+    /// <summary>
+    /// Binds storage buffers and textures read-only to logical storage slots (M22; <see cref="StorageBinding"/>), for
+    /// the next draws (any stage reads them with <c>readonly</c> declarations) or dispatches. Inside a render or compute
+    /// pass, like <see cref="BindTextures"/>. A resource the current compute pass writes can't also be bound here.
+    /// </summary>
+    void BindStorage(ReadOnlySpan<StorageBinding> storage);
+
+    /// <summary>
+    /// Begins a compute pass (M22, D-076): no render pass may be open. SDL_gpu declares a compute pass's written
+    /// resources up front, so <paramref name="writes"/> lists every storage buffer and texture (mip level) its dispatches
+    /// write, at the slots the compute shaders declare them; each needs the <c>Storage</c> usage. Inside it:
+    /// <see cref="BindComputePipeline"/>, <see cref="BindTextures"/>, <see cref="BindStorage"/>, <see cref="PushUniforms"/>
+    /// and dispatches. No uploads, copies or readbacks inside. The next passes see its writes (the backend orders them).
+    /// </summary>
+    void BeginComputePass(ReadOnlySpan<StorageBinding> writes, string? name = null);
+
+    /// <summary>Ends the compute pass.</summary>
+    void EndComputePass();
+
+    /// <summary>Binds a compute pipeline for the next dispatches (inside a compute pass).</summary>
+    void BindComputePipeline(GpuComputePipeline pipeline);
+
+    /// <summary>Runs the bound compute pipeline over <paramref name="groupsX"/>×<paramref name="groupsY"/>×<paramref name="groupsZ"/> workgroups.</summary>
+    void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1);
+
+    /// <summary>Dispatches with the group counts in <paramref name="args"/> (<see cref="IndirectArgs.DispatchBytes"/>; <see cref="BufferUsage.Indirect"/>).</summary>
+    void DispatchIndirect(BufferSlice args);
 
     /// <summary>
     /// Reads a texture (default = the swapchain, as drawn so far; not a block-compressed one) back to the CPU, rows top-down. Asynchronous:

@@ -34,7 +34,15 @@
 //      distinct units its samplers read, ascending, are its slots; samplers sharing a unit alias one binding
 //      (terrain: 17 samplers, 13 fragment slots).
 //   6. SPIR-V patched in place to SDL's layout: vertex samplers set 0, block set 1; fragment samplers set 2,
-//      block set 3; bindings = slots, block binding 0.
+//      block set 3; bindings = slots, block binding 0. M22: read-only storage textures, then storage buffers, follow the
+//      samplers in the sampler set (binding = sampler count + index), each kind's distinct logical slots
+//      (layout(binding = N)) ascending, as SDL binds them from index 0.
+//
+// Compute (M22, D-076): CompileCompute takes one GLSL 450 compute source (ShaderPreprocessor.PrepareCompute), links
+// it alone, reflects it the same way (plus the storage resources and the LocalSize workgroup size), and patches it to
+// SDL's compute layout: set 0 samplers, then read-only storage textures, then read-only storage buffers; set 1
+// read-write storage textures, then read-write storage buffers; set 2 the uniform block. "Read-only" is GLSL's
+// readonly (SPIR-V NonWritable). Its cache key has its own prefix, and it never comes from the seed.
 //
 // Targets (M21 MO1): the compiler makes SPIR-V for SDL's Vulkan driver, or, with Sdl3ShaderTarget.Msl, translates that
 // SPIR-V to MSL for SDL's Metal driver (Sdl3MslTranslator: same slots, SDL's Metal argument indices, entry main0).
@@ -69,6 +77,16 @@ internal enum Sdl3ShaderOrigin
     Disk,
 }
 
+/// <summary>The outcome of <see cref="Sdl3ShaderCompiler.CompileCompute"/> (M22).</summary>
+/// <param name="Shader">The compute shader; null when it failed.</param>
+/// <param name="Log">The error, empty on success.</param>
+/// <param name="Origin">Where it came from (the disk cache or glslang; never the seed).</param>
+internal readonly record struct Sdl3ComputeResult(Sdl3CompiledCompute? Shader, string Log, Sdl3ShaderOrigin Origin)
+{
+    /// <summary>Whether it compiled.</summary>
+    public bool Ok => Shader != null;
+}
+
 /// <summary>The outcome of <see cref="Sdl3ShaderCompiler.Compile"/>.</summary>
 /// <param name="Program">The program; null when it failed.</param>
 /// <param name="Log">The error (glslang's log or the toolchain's rule), empty on success.</param>
@@ -89,7 +107,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     /// The version of the toolchain's own rules (rewrites, options, patching, the value format). Part of every cache
     /// key: bump it whenever compiled output would change, then re-run <c>tools/sdl3-shader-seed</c>.
     /// </summary>
-    public const int ShaderAbi = 3; // 3: the value format carries the target and entry points (M21 MO1)
+    public const int ShaderAbi = 4; // 3: the value format carries the target and entry points (M21 MO1); 4: storage and compute (M22)
 
     /// <summary>
     /// The most uniform bytes one stage may read, from the start of the program's block: 4,096. SDL 3.4's Vulkan backend
@@ -105,6 +123,12 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
 
     /// <summary>SDL's SPIR-V descriptor sets: vertex samplers, vertex uniforms, fragment samplers, fragment uniforms.</summary>
     public const int VertexSamplerSet = 0, VertexUniformSet = 1, FragmentSamplerSet = 2, FragmentUniformSet = 3;
+
+    /// <summary>SDL's compute descriptor sets: samplers and read-only storage, read-write storage, uniforms.</summary>
+    public const int ComputeReadSet = 0, ComputeWriteSet = 1, ComputeUniformSet = 2;
+
+    /// <summary>The compute compiler options, as they enter the cache key.</summary>
+    public const string ComputeOptions = "glsl450;compute;vulkan1.0;spv1.0;VulkanRulesRelaxed|AutoMapBindings|AutoMapLocations;SpvRules|VulkanRules;ubo=2/0;opt";
 
     /// <summary>The compiler options, as they enter the cache key.</summary>
     public const string Options = "glsl330;vulkan1.0;spv1.0;VulkanRulesRelaxed|AutoMapBindings|AutoMapLocations;SpvRules|VulkanRules;ubo=1/0;link+MapIO;opt";
@@ -212,13 +236,13 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
     private static bool Glslang(string vertex, string fragment, out uint[] vertexWords, out uint[] fragmentWords, out string error)
     {
         vertexWords = fragmentWords = [];
-        using var vs = Parse(vertex, GL.ShaderStage.Vertex, out var vsError);
+        using var vs = Parse(vertex, GL.ShaderStage.Vertex, VertexUniformSet, 330, out var vsError);
         if (vs == null)
         {
             error = "vertex stage: " + vsError;
             return false;
         }
-        using var fs = Parse(fragment, GL.ShaderStage.Fragment, out var fsError);
+        using var fs = Parse(fragment, GL.ShaderStage.Fragment, VertexUniformSet, 330, out var fsError);
         if (fs == null)
         {
             error = "fragment stage: " + fsError;
@@ -252,7 +276,7 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         return true;
     }
 
-    private static GL.Shader? Parse(string text, GL.ShaderStage stage, out string error)
+    private static GL.Shader? Parse(string text, GL.ShaderStage stage, int uniformSet, int defaultVersion, out string error)
     {
         var shader = new GL.Shader(new GL.CompilationInput
         {
@@ -263,13 +287,13 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
             targetLanguage = GL.TargetLanguage.SPV,
             targetLanguageVersion = GL.TargetLanguageVersion.SPV_1_0,
             code = text,
-            defaultVersion = 330,
+            defaultVersion = defaultVersion,
             defaultProfile = GL.ShaderProfile.None,
             messages = Messages,
             resourceLimits = GL.ResourceLimits.DefaultResource,
         });
         shader.SetOptions(GL.ShaderOptions.VulkanRulesRelaxed | GL.ShaderOptions.AutoMapBindings | GL.ShaderOptions.AutoMapLocations);
-        shader.SetDefaultUniformBlockSetAndBinding(VertexUniformSet, 0); // one value for both stages, or the link fails; the fragment set is patched
+        shader.SetDefaultUniformBlockSetAndBinding((uint)uniformSet, 0); // graphics: one value for both stages, or the link fails; the fragment set is patched
         if (shader.Preprocess() && shader.Parse())
         {
             error = "";
@@ -331,10 +355,21 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         var inputs = new List<VertexInput>(vertex.Inputs.Count);
         foreach (var i in vertex.Inputs) inputs.Add(new VertexInput(Sdl3ShaderRewrites.InputName(i.Name), i.Location));
 
+        // Storage (M22), program-wide: SDL's graphics stages only read it.
+        var storage = new List<StorageSlot>();
+        foreach (var (stage, info) in (ReadOnlySpan<(string, SpirvStageInfo)>)[("vertex", vertex), ("fragment", fragment)])
+            foreach (var st in info.Storage)
+            {
+                if (st.Writable)
+                    return Fail($"{name}: the {stage} stage writes the storage {(st.Texture ? "image" : "buffer")} '{st.Name}'; SDL3 graphics stages "
+                        + "only read storage (declare it readonly), and compute shaders write it.");
+                if (!storage.Exists(x => x.Texture == st.Texture && x.Slot == st.Binding)) storage.Add(new StorageSlot(st.Name, st.Binding, st.Texture, false));
+            }
+
         ShaderReflection reflection;
         try
         {
-            reflection = ShaderReflection.FromLayout(members, blockSize, samplers, inputs);
+            reflection = ShaderReflection.FromLayout(members, blockSize, samplers, inputs, storage);
         }
         catch (ArgumentException e)
         {
@@ -380,6 +415,13 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
         }
         var slots = new int[distinct.Count];
         distinct.CopyTo(slots);
+        var textures = StorageSlotsOf(info.Storage, texture: true, writable: false);
+        var buffers = StorageSlotsOf(info.Storage, texture: false, writable: false);
+        if (textures.Length > StorageSlots.PerStage || buffers.Length > StorageSlots.PerStage)
+        {
+            error = $"{name}: the {stage} stage reads {textures.Length} storage images and {buffers.Length} storage buffers; SDL3 allows {StorageSlots.PerStage} of each per stage.";
+            return null;
+        }
 
         var patched = (uint[])words.Clone();
         for (var i = 0; i < units.Length; i++)
@@ -388,6 +430,16 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
             if (!Patch(patched, s.SetWord, (uint)samplerSet) || !Patch(patched, s.BindingWord, (uint)Array.IndexOf(slots, units[i])))
             {
                 error = $"{name}: the {stage} stage's sampler '{s.Name}' has no set or binding decoration to patch.";
+                return null;
+            }
+        }
+        // Storage follows the samplers in the same set: textures, then buffers (SDL's SPIR-V layout).
+        foreach (var st in info.Storage)
+        {
+            var binding = slots.Length + (st.Texture ? Array.IndexOf(textures, st.Binding) : textures.Length + Array.IndexOf(buffers, st.Binding));
+            if (!Patch(patched, st.SetWord, (uint)samplerSet) || !Patch(patched, st.BindingWord, (uint)binding))
+            {
+                error = $"{name}: the {stage} stage's storage '{st.Name}' has no set or binding decoration to patch.";
                 return null;
             }
         }
@@ -401,8 +453,164 @@ internal sealed class Sdl3ShaderCompiler(Sdl3ShaderCache? cache = null, Sdl3Shad
             }
             if (info.ActiveBytes > 0) uniformBytes = Math.Min(UniformLayout.Align(info.ActiveBytes, 16), UniformLayout.Align(blockSize, 16));
         }
-        return new Sdl3CompiledStage(MemoryMarshal.AsBytes(patched.AsSpan()).ToArray(), slots, uniformBytes);
+        return new Sdl3CompiledStage(MemoryMarshal.AsBytes(patched.AsSpan()).ToArray(), slots, uniformBytes, Sdl3CompiledStage.SpirvEntryPoint, textures, buffers);
     }
+
+    /// <summary>The distinct logical slots of one kind of storage, ascending (SDL's index → slot table).</summary>
+    private static int[] StorageSlotsOf(List<SpirvStorage> storage, bool texture, bool writable)
+    {
+        var set = new SortedSet<int>();
+        foreach (var s in storage)
+            if (s.Texture == texture && s.Writable == writable) set.Add(s.Binding);
+        var slots = new int[set.Count];
+        set.CopyTo(slots);
+        return slots;
+    }
+
+    // ------------------------------------------------------------------ compute (M22)
+
+    /// <summary>
+    /// Compiles a compute shader: from the disk cache when it has it, else with glslang (and the result goes to the disk
+    /// cache). MSL is translated from the SPIR-V. The seed has no compute shaders.
+    /// </summary>
+    public Sdl3ComputeResult CompileCompute(in ComputeShaderDesc desc)
+    {
+        if (Cache == null) return CompileComputeUncached(desc, Target);
+        var key = Sdl3ShaderCache.ComputeKey(desc, Target);
+        if (Cache.TryGetCompute(key, out var cached) && cached.Target == Target) return new Sdl3ComputeResult(cached, "", Sdl3ShaderOrigin.Disk);
+        var result = CompileComputeUncached(desc, Target);
+        if (result.Shader != null) Cache.PutCompute(key, result.Shader);
+        return result;
+    }
+
+    /// <summary>Compiles a compute shader with glslang for <paramref name="target"/>, without any cache.</summary>
+    public static Sdl3ComputeResult CompileComputeUncached(in ComputeShaderDesc desc, Sdl3ShaderTarget target = Sdl3ShaderTarget.Spirv)
+    {
+        var name = desc.Name ?? "compute shader";
+        if (string.IsNullOrWhiteSpace(desc.Source)) return FailCompute($"{name}: no source.");
+        using var shader = Parse(desc.Source, GL.ShaderStage.Compute, ComputeUniformSet, 450, out var error);
+        if (shader == null) return FailCompute($"{name}: compute stage: {error}");
+        uint[] words;
+        using (var program = new GL.Program())
+        {
+            program.AddShader(shader);
+            if (!program.Link(Messages)) return FailCompute($"{name}: link: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+            using var mapper = new GL.Mapper();
+            using var resolver = new GL.Resolver(program, GL.ShaderStage.Compute);
+            if (!program.MapIO(mapper, resolver)) return FailCompute($"{name}: I/O mapping: " + Log(program.GetInfoLog(), program.GetDebugLog()));
+            var options = new GL.SPIRVOptions { disableOptimizer = false, optimizeSize = false, generateDebugInfo = false, stripDebugInfo = false };
+            if (!program.GenerateSPIRV(out words, GL.ShaderStage.Compute, options) || words.Length == 0)
+                return FailCompute($"{name}: SPIR-V generation: " + program.GetSPIRVMessages());
+        }
+
+        SpirvStageInfo info;
+        try
+        {
+            info = SpirvReflector.Reflect(words);
+        }
+        catch (InvalidDataException e)
+        {
+            return FailCompute($"{name}: {e.Message}");
+        }
+        var result = AssembleCompute(name, info, words);
+        if (!result.Ok || target == Sdl3ShaderTarget.Spirv) return result;
+        try
+        {
+            return new Sdl3ComputeResult(Sdl3MslTranslator.TranslateCompute(result.Shader!), "", Sdl3ShaderOrigin.Compiled);
+        }
+        catch (InvalidDataException e)
+        {
+            return FailCompute($"{name}: MSL: {e.Message}");
+        }
+    }
+
+    /// <summary>Applies the limits, assigns units and slots and patches the SPIR-V to SDL's compute layout.</summary>
+    private static Sdl3ComputeResult AssembleCompute(string name, SpirvStageInfo info, uint[] words)
+    {
+        if (info.BlockCount > 1)
+            return FailCompute($"{name}: {info.BlockCount} uniform blocks; the SDL3 backend supports loose uniforms only (one block per shader).");
+        if (info.UnsupportedResources.Count > 0)
+            return FailCompute($"{name}: declares resources SDL3 can't bind: {string.Join(", ", info.UnsupportedResources)}.");
+        if (info.ActiveBytes > MaxStageUniformBytes)
+            return FailCompute($"{name}: reads {info.ActiveBytes:N0} bytes of uniforms, more than the {MaxStageUniformBytes:N0} bytes SDL3 binds; move data into a storage buffer.");
+        if (info.WorkgroupSize.X < 1 || info.WorkgroupSize.Y < 1 || info.WorkgroupSize.Z < 1)
+            return FailCompute($"{name}: no workgroup size; declare layout(local_size_x = N, local_size_y = N, local_size_z = N) in;");
+
+        var samplers = new List<(string Name, int Count)>();
+        foreach (var s in info.Samplers)
+            if (!samplers.Exists(x => x.Name == s.Name)) samplers.Add((s.Name, 1));
+        var storage = new List<StorageSlot>();
+        foreach (var st in info.Storage) storage.Add(new StorageSlot(st.Name, st.Binding, st.Texture, st.Writable));
+
+        ShaderReflection reflection;
+        try
+        {
+            reflection = ShaderReflection.FromLayout(info.Members, info.BlockSize, samplers, [], storage, info.WorkgroupSize);
+        }
+        catch (ArgumentException e)
+        {
+            return FailCompute($"{name}: {e.Message}");
+        }
+
+        var units = new int[info.Samplers.Count];
+        var distinct = new SortedSet<int>();
+        for (var i = 0; i < units.Length; i++)
+        {
+            units[i] = reflection.FindTexture(info.Samplers[i].Name);
+            if (units[i] is < 0 or >= TextureUnits.Count) return FailCompute($"{name}: the sampler '{info.Samplers[i].Name}' has no texture unit 0..{TextureUnits.Count - 1}.");
+            distinct.Add(units[i]);
+        }
+        if (distinct.Count > MaxSamplersPerStage) return FailCompute($"{name}: reads {distinct.Count} texture units; SDL3 allows {MaxSamplersPerStage}.");
+        var samplerSlots = new int[distinct.Count];
+        distinct.CopyTo(samplerSlots);
+        var roTextures = StorageSlotsOf(info.Storage, texture: true, writable: false);
+        var roBuffers = StorageSlotsOf(info.Storage, texture: false, writable: false);
+        var rwTextures = StorageSlotsOf(info.Storage, texture: true, writable: true);
+        var rwBuffers = StorageSlotsOf(info.Storage, texture: false, writable: true);
+        foreach (var table in (ReadOnlySpan<int[]>)[roTextures, roBuffers, rwTextures, rwBuffers])
+            if (table.Length > StorageSlots.PerStage)
+                return FailCompute($"{name}: uses {table.Length} storage resources of one kind and access; SDL3 allows {StorageSlots.PerStage}.");
+
+        var patched = (uint[])words.Clone();
+        for (var i = 0; i < units.Length; i++)
+        {
+            var s = info.Samplers[i];
+            if (!Patch(patched, s.SetWord, ComputeReadSet) || !Patch(patched, s.BindingWord, (uint)Array.IndexOf(samplerSlots, units[i])))
+                return FailCompute($"{name}: the sampler '{s.Name}' has no set or binding decoration to patch.");
+        }
+        foreach (var st in info.Storage)
+        {
+            int set, binding;
+            if (!st.Writable)
+            {
+                set = ComputeReadSet;
+                binding = samplerSlots.Length + (st.Texture ? Array.IndexOf(roTextures, st.Binding) : roTextures.Length + Array.IndexOf(roBuffers, st.Binding));
+            }
+            else
+            {
+                set = ComputeWriteSet;
+                binding = st.Texture ? Array.IndexOf(rwTextures, st.Binding) : rwTextures.Length + Array.IndexOf(rwBuffers, st.Binding);
+            }
+            if (!Patch(patched, st.SetWord, (uint)set) || !Patch(patched, st.BindingWord, (uint)binding))
+                return FailCompute($"{name}: the storage '{st.Name}' has no set or binding decoration to patch.");
+        }
+        var uniformBytes = 0;
+        if (info.BlockCount > 0)
+        {
+            if (!Patch(patched, info.BlockSetWord, ComputeUniformSet) || !Patch(patched, info.BlockBindingWord, 0))
+                return FailCompute($"{name}: the uniform block has no set or binding decoration to patch.");
+            if (info.ActiveBytes > 0) uniformBytes = Math.Min(UniformLayout.Align(info.ActiveBytes, 16), UniformLayout.Align(info.BlockSize, 16));
+        }
+        var compiled = new Sdl3CompiledCompute(MemoryMarshal.AsBytes(patched.AsSpan()).ToArray(), Sdl3CompiledStage.SpirvEntryPoint, samplerSlots,
+            roTextures, roBuffers, rwTextures, rwBuffers, uniformBytes, reflection);
+        return new Sdl3ComputeResult(compiled, "", Sdl3ShaderOrigin.Compiled);
+    }
+
+    private static Sdl3ComputeResult FailCompute(string log) => new(null, log, Sdl3ShaderOrigin.Failed);
+
+    /// <summary>A compute shader's text as SHA-256 input (its own prefix, so it never shares a key with a program).</summary>
+    internal static byte[] ComputeKeyBytes(in ComputeShaderDesc desc, Sdl3ShaderTarget target) =>
+        Encoding.UTF8.GetBytes("yeti-sdl3-compute\n" + TargetKey(target) + "\n" + CompilerVersion + "\n" + ComputeOptions + "\n" + desc.Source);
 
     private static bool Patch(uint[] words, int at, uint value)
     {

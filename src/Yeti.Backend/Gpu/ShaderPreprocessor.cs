@@ -64,6 +64,20 @@ internal static partial class ShaderPreprocessor
     }
 
     /// <summary>
+    /// Prepares a compute shader (M22, D-076; GLSL <c>#version 450</c>): <c>YETI_COMPUTE</c> and the caller's defines
+    /// after the <c>#version</c> line, then the includes, as <see cref="Prepare"/> does. No input locations and no
+    /// <c>main</c> wrapper: compute has no clip space to fix up.
+    /// </summary>
+    public static string PrepareCompute(string source, string defines, Func<string, string?> resolve, in GpuConventions conventions)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var platform = PlatformSource(conventions);
+        var lines = LineDirectives(conventions);
+        var text = InjectDefines(source, "#define YETI_COMPUTE 1\n" + defines, lines);
+        return ExpandIncludes(text, name => name == PlatformInclude ? platform : resolve(name), lines);
+    }
+
+    /// <summary>
     /// Whether <see cref="Prepare"/> writes <c>#line</c> directives for <paramref name="conventions"/>: on every backend
     /// but GL. GL's text stays exactly what M19 produced (its driver logs already counted the injected lines).
     /// </summary>

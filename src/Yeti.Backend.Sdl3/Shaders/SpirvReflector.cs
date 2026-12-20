@@ -11,6 +11,12 @@ namespace Yeti.Backend.Sdl3;
 /// <param name="BindingWord">The word index of its <c>Binding</c> literal.</param>
 internal readonly record struct SpirvSampler(string Name, int SetWord, int BindingWord);
 
+/// <summary>
+/// A storage buffer or image a stage statically uses (M22): its name, the slot its <c>layout(binding = N)</c> gave, whether
+/// it is written (no <c>NonWritable</c> decoration), and where its set and binding literals are in the words.
+/// </summary>
+internal readonly record struct SpirvStorage(string Name, int Binding, bool Texture, bool Writable, int SetWord, int BindingWord);
+
 /// <summary>A stage input or output and its location.</summary>
 internal readonly record struct SpirvVariable(string Name, int Location);
 
@@ -42,8 +48,14 @@ internal sealed class SpirvStageInfo
     /// <summary>Block members of types Yeti can't write (structs, <c>mat2</c>, ...): left out of the reflection, as GL leaves them unsettable.</summary>
     public List<string> Unsupported { get; } = [];
 
-    /// <summary>Resources SDL3 programs can't use (separate images and samplers, storage images and buffers), by name.</summary>
+    /// <summary>Resources SDL3 programs can't use (separate images and samplers), by name.</summary>
     public List<string> UnsupportedResources { get; } = [];
+
+    /// <summary>The storage buffers and images (M22), in SPIR-V order.</summary>
+    public List<SpirvStorage> Storage { get; } = [];
+
+    /// <summary>A compute stage's workgroup size (<c>LocalSize</c>); (0, 0, 0) for other stages.</summary>
+    public (int X, int Y, int Z) WorkgroupSize { get; set; }
 
     /// <summary>The samplers, in SPIR-V order.</summary>
     public List<SpirvSampler> Samplers { get; } = [];
@@ -98,14 +110,43 @@ internal static unsafe class SpirvReflector
             // compiler from these counts.
             info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateImage));
             info.UnsupportedResources.AddRange(Names(resources, ResourceType.SeparateSamplers));
-            info.UnsupportedResources.AddRange(Names(resources, ResourceType.StorageImage));
-            info.UnsupportedResources.AddRange(Names(resources, ResourceType.StorageBuffer));
+            foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.StorageBuffer))
+                info.Storage.Add(StorageOf(compiler, r, texture: false));
+            foreach (var r in spvc_resources_get_resource_list_for_type(resources, ResourceType.StorageImage))
+                info.Storage.Add(StorageOf(compiler, r, texture: true));
+            if (spvc_compiler_get_execution_model(compiler) == SpvExecutionModel.GLCompute)
+                info.WorkgroupSize = ((int)spvc_compiler_get_execution_mode_argument_by_index(compiler, SpvExecutionMode.LocalSize, 0),
+                    (int)spvc_compiler_get_execution_mode_argument_by_index(compiler, SpvExecutionMode.LocalSize, 1),
+                    (int)spvc_compiler_get_execution_mode_argument_by_index(compiler, SpvExecutionMode.LocalSize, 2));
         }
         finally
         {
             spvc_context_destroy(context);
         }
         return info;
+    }
+
+    /// <summary>
+    /// A storage resource: an image is written unless the variable is <c>NonWritable</c> (<c>readonly</c>); a buffer
+    /// unless the variable or every member of its block is (glslang decorates the members).
+    /// </summary>
+    private static SpirvStorage StorageOf(spvc_compiler compiler, in spvc_reflected_resource r, bool texture)
+    {
+        var writable = !spvc_compiler_has_decoration(compiler, r.id, SpvDecoration.NonWritable);
+        if (!texture && writable)
+        {
+            var type = spvc_compiler_get_type_handle(compiler, r.base_type_id);
+            var members = spvc_type_get_num_member_types(type);
+            var all = members > 0;
+            for (uint i = 0; i < members && all; i++)
+                all = spvc_compiler_has_member_decoration(compiler, r.base_type_id, i, SpvDecoration.NonWritable);
+            writable = !all;
+        }
+        var binding = spvc_compiler_has_decoration(compiler, r.id, SpvDecoration.Binding) ? (int)spvc_compiler_get_decoration(compiler, r.id, SpvDecoration.Binding) : 0;
+        // A buffer's name is its block's (what the GLSL calls it); an image's is the variable's.
+        var name = texture ? r.GetName() : spvc_compiler_get_name(compiler, r.base_type_id);
+        if (string.IsNullOrEmpty(name)) name = r.GetName();
+        return new SpirvStorage(name, binding, texture, writable, Offset(compiler, r.id, SpvDecoration.DescriptorSet), Offset(compiler, r.id, SpvDecoration.Binding));
     }
 
     private static List<string> Names(spvc_resources resources, ResourceType type)

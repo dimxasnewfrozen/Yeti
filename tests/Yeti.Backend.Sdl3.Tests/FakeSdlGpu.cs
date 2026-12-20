@@ -93,14 +93,30 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
     /// <summary>Formats the fake GPU reports as unsupported (besides D24 without <see cref="HasD24"/>).</summary>
     public HashSet<SDL.GPUTextureFormat> Unsupported { get; } = [];
 
-    public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage) =>
+    public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage, SDL.GPUTextureType type = SDL.GPUTextureType.TextureType2D) =>
         (format != SDL.GPUTextureFormat.D24Unorm || HasD24) && !Unsupported.Contains(format);
 
     public bool SupportsSampleCount(SDL.GPUTextureFormat format, SDL.GPUSampleCount count) => count <= SDL.GPUSampleCount.SampleCount4;
 
-    public nint CreateBuffer(in SDL.GPUBufferCreateInfo info, string? name) => New("Buffer");
+    /// <summary>Buffers created, by id: their creation info (M22: usage flags).</summary>
+    public Dictionary<nint, SDL.GPUBufferCreateInfo> Buffers { get; } = [];
 
-    public nint CreateTexture(in SDL.GPUTextureCreateInfo info, string? name) => New($"Texture {info.Format} {info.Width}x{info.Height}x{info.SampleCount}");
+    /// <summary>Textures created, by id: their creation info (M22: type, depth, usage).</summary>
+    public Dictionary<nint, SDL.GPUTextureCreateInfo> Textures { get; } = [];
+
+    public nint CreateBuffer(in SDL.GPUBufferCreateInfo info, string? name)
+    {
+        var id = New("Buffer");
+        if (!Quiet) Buffers[id] = info;
+        return id;
+    }
+
+    public nint CreateTexture(in SDL.GPUTextureCreateInfo info, string? name)
+    {
+        var id = New($"Texture {info.Format} {info.Width}x{info.Height}x{info.SampleCount}" + (info.LayerCountOrDepth > 1 ? $" depth={info.LayerCountOrDepth}" : ""));
+        if (!Quiet) Textures[id] = info;
+        return id;
+    }
 
     public nint CreateSampler(in SDL.GPUSamplerCreateInfo info) => New("Sampler");
 
@@ -116,8 +132,76 @@ internal sealed unsafe class FakeSdlGpu : ISdlGpu
             Note($"RejectShader {info.Stage}");
             return 0;
         }
-        return New($"Shader {info.Stage} samplers={info.NumSamplers} ubos={info.NumUniformBuffers}");
+        return New($"Shader {info.Stage} samplers={info.NumSamplers} ubos={info.NumUniformBuffers}"
+            + (info.NumStorageTextures + info.NumStorageBuffers > 0 ? $" storage={info.NumStorageTextures}/{info.NumStorageBuffers}" : ""));
     }
+
+    /// <summary>Compute pipelines created (M22): their info (pointers not kept), entry point and code.</summary>
+    public List<(SDL.GPUComputePipelineCreateInfo Info, string EntryPoint, byte[] Code)> ComputePipelines { get; } = [];
+
+    /// <summary>How many more compute pipeline creations fail.</summary>
+    public int RejectComputePipelines { get; set; }
+
+    public nint CreateComputePipeline(in SDL.GPUComputePipelineCreateInfo info, ReadOnlySpan<byte> code, string entryPoint)
+    {
+        ComputePipelines.Add((info, entryPoint, code.ToArray()));
+        if (RejectComputePipelines > 0)
+        {
+            RejectComputePipelines--;
+            return 0;
+        }
+        return New($"ComputePipeline ro={info.NumReadonlyStorageTextures}/{info.NumReadonlyStorageBuffers} rw={info.NumReadwriteStorageTextures}/{info.NumReadwriteStorageBuffers} "
+            + $"ubos={info.NumUniformBuffers} threads={info.ThreadcountX}x{info.ThreadcountY}x{info.ThreadcountZ}");
+    }
+
+    public void ReleaseComputePipeline(nint pipeline) => Release("ComputePipeline", pipeline);
+
+    /// <summary>What a buffer download writes into its transfer buffer (default: <see cref="DownloadFill"/> in every byte).</summary>
+    public Action<SDL.GPUBufferRegion, Span<byte>>? BufferDownload { get; set; }
+
+    public void DownloadFromBuffer(nint copyPass, in SDL.GPUBufferRegion source, in SDL.GPUTransferBufferLocation destination)
+    {
+        Note($"DownloadFromBuffer {source.Buffer} offset={source.Offset} size={source.Size}");
+        var bytes = TransferBytes(destination.TransferBuffer);
+        if (BufferDownload != null) BufferDownload(source, bytes);
+        else bytes.Fill(DownloadFill);
+    }
+
+    public void DrawIndirect(nint renderPass, nint buffer, uint offset, uint drawCount) => Note($"DrawIndirect {buffer}+{offset} x{drawCount}");
+
+    public void DrawIndexedIndirect(nint renderPass, nint buffer, uint offset, uint drawCount) => Note($"DrawIndexedIndirect {buffer}+{offset} x{drawCount}");
+
+    public void BindVertexStorageTextures(nint renderPass, ReadOnlySpan<nint> textures) => Note($"BindVertexStorageTextures {string.Join(",", textures.ToArray())}");
+
+    public void BindVertexStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers) => Note($"BindVertexStorageBuffers {string.Join(",", buffers.ToArray())}");
+
+    public void BindFragmentStorageTextures(nint renderPass, ReadOnlySpan<nint> textures) => Note($"BindFragmentStorageTextures {string.Join(",", textures.ToArray())}");
+
+    public void BindFragmentStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers) => Note($"BindFragmentStorageBuffers {string.Join(",", buffers.ToArray())}");
+
+    public nint BeginComputePass(nint commandBuffer, ReadOnlySpan<SDL.GPUStorageTextureReadWriteBinding> textures, ReadOnlySpan<SDL.GPUStorageBufferReadWriteBinding> buffers)
+    {
+        if (!Quiet)
+            Note($"BeginComputePass textures=[{string.Join(",", textures.ToArray().Select(t => $"{t.Texture}@{t.MipLevel}"))}] buffers=[{string.Join(",", buffers.ToArray().Select(b => b.Buffer))}]");
+        return 6;
+    }
+
+    public void EndComputePass(nint computePass) => Note("EndComputePass");
+
+    public void BindComputePipeline(nint computePass, nint pipeline) => Note($"BindComputePipeline {pipeline}");
+
+    public void BindComputeSamplers(nint computePass, ReadOnlySpan<SDL.GPUTextureSamplerBinding> bindings) =>
+        Note($"BindComputeSamplers {string.Join(",", bindings.ToArray().Select(b => b.Texture))}");
+
+    public void BindComputeStorageTextures(nint computePass, ReadOnlySpan<nint> textures) => Note($"BindComputeStorageTextures {string.Join(",", textures.ToArray())}");
+
+    public void BindComputeStorageBuffers(nint computePass, ReadOnlySpan<nint> buffers) => Note($"BindComputeStorageBuffers {string.Join(",", buffers.ToArray())}");
+
+    public void PushComputeUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data) => Note($"PushComputeUniforms {slot} {data.Length}");
+
+    public void Dispatch(nint computePass, uint groupsX, uint groupsY, uint groupsZ) => Note($"Dispatch {groupsX}x{groupsY}x{groupsZ}");
+
+    public void DispatchIndirect(nint computePass, nint buffer, uint offset) => Note($"DispatchIndirect {buffer}+{offset}");
 
     public nint CreatePipeline(in SDL.GPUGraphicsPipelineCreateInfo info, ReadOnlySpan<SDL.GPUVertexBufferDescription> buffers,
         ReadOnlySpan<SDL.GPUVertexAttribute> attributes, ReadOnlySpan<SDL.GPUColorTargetDescription> targets)

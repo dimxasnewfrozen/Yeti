@@ -181,6 +181,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public GpuBuffer CreateBuffer(in BufferDesc desc, ReadOnlySpan<byte> initial = default)
     {
         if (initial.Length > desc.Size) throw new ArgumentException("More initial data than the buffer holds.", nameof(initial));
+        if ((desc.Usage & (BufferUsage.Storage | BufferUsage.Indirect)) != 0)
+            throw Unsupported($"Buffer '{desc.Name}' with {desc.Usage & (BufferUsage.Storage | BufferUsage.Indirect)} usage");
         // No save and restore (a glGet stalls on the driver): GL_ARRAY_BUFFER isn't VAO state, and the device binds a
         // buffer before each use.
         uint id;
@@ -198,6 +200,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (desc.Width <= 0 || desc.Height <= 0) throw new ArgumentException("A texture needs a positive size.", nameof(desc));
         if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
         if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GL context doesn't support {desc.Format} (check SupportsFormat).");
+        if ((desc.Usage & TextureUsage.Storage) != 0 || desc.Is3D) throw Unsupported($"Texture '{desc.Name}' with Storage usage or {desc.Depth} slices");
         uint id;
         GlApi.GenTextures(1, &id);
         var (internalFormat, format, type) = Formats(desc.Format);
@@ -320,6 +323,47 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (!_shaders.IsValid(desc.Shader.Value)) throw new ArgumentException("The pipeline's shader is not a live handle.", nameof(desc));
         return _pipelines.Get(desc);
     }
+
+    // M22 (D-076): GL 3.3 has no compute shaders, storage buffers or textures, indirect draws or 3D textures here; its
+    // GpuCaps flags are false and features fall back before calling these.
+
+    /// <summary>The error every compute, storage and indirect call throws on GL 3.3.</summary>
+    private static NotSupportedException Unsupported(string what) =>
+        new($"{what}: the OpenGL 3.3 device has no compute, storage buffers or textures, indirect draws or 3D textures "
+            + "(GpuCaps.Compute, StorageBuffers, IndirectDraws and Textures3D are false). Check the caps and fall back, or use the SDL3 backend.");
+
+    /// <inheritdoc />
+    public ShaderResult CreateComputeShader(in ComputeShaderDesc desc) => throw Unsupported($"CreateComputeShader '{desc.Name}'");
+
+    /// <inheritdoc />
+    public GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc) => throw Unsupported("GetComputePipeline");
+
+    /// <inheritdoc />
+    public byte[] ReadBufferForTests(GpuBuffer buffer, int offset, int size) => throw Unsupported("ReadBufferForTests");
+
+    /// <inheritdoc />
+    public void DrawIndirect(BufferSlice args, int drawCount = 1) => throw Unsupported("DrawIndirect");
+
+    /// <inheritdoc />
+    public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1) => throw Unsupported("DrawIndexedIndirect");
+
+    /// <inheritdoc />
+    public void BindStorage(ReadOnlySpan<StorageBinding> storage) => throw Unsupported("BindStorage");
+
+    /// <inheritdoc />
+    public void BeginComputePass(ReadOnlySpan<StorageBinding> writes, string? name = null) => throw Unsupported("BeginComputePass");
+
+    /// <inheritdoc />
+    public void EndComputePass() => throw Unsupported("EndComputePass");
+
+    /// <inheritdoc />
+    public void BindComputePipeline(GpuComputePipeline pipeline) => throw Unsupported("BindComputePipeline");
+
+    /// <inheritdoc />
+    public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1) => throw Unsupported("Dispatch");
+
+    /// <inheritdoc />
+    public void DispatchIndirect(BufferSlice args) => throw Unsupported("DispatchIndirect");
 
     /// <inheritdoc />
     public TextureDesc Describe(GpuTexture texture) => _textures.Get(texture.Value).Desc;

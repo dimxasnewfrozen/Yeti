@@ -26,6 +26,11 @@ namespace Yeti.Backend.Sdl3;
 /// (0,0,0,1) for any other float input (GL's initial current attribute value).</para>
 /// <para><b>Uniforms:</b> one block per program, shared by both stages: pushes merge into the program's CPU copy,
 /// which is pushed (each stage up to the bytes it reads) at the next draw with that program, once per pass.</para>
+/// <para><b>Compute (M22, D-076):</b> compute shaders are programs in the same pool (their uniforms push the same way); a
+/// compute pass records its declared writes, and at each dispatch an SDL compute pass is (re)begun whose read-write
+/// bindings are ordered as the bound shader declares them (a pass whose pipelines write different slots becomes several
+/// SDL compute passes). Storage buffers and textures bind to logical slots (<see cref="StorageBinding"/>), mapped per
+/// stage like texture units. Indirect draws pass their count to SDL.</para>
 /// <para>Main thread only. No timestamp queries (<see cref="GpuCaps.TimestampQueries"/> false).</para>
 /// </remarks>
 internal sealed partial class Sdl3GpuDevice : IGpuDevice
@@ -41,6 +46,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private readonly HandlePool<Sdl3TextureRecord> _textures;
     private readonly HandlePool<Sdl3ProgramRecord> _shaders;
     private readonly PipelineCache<Sdl3PipelineRecord> _pipelines;
+    private readonly HandlePool<Sdl3ComputePipelineRecord> _computePipelines;
+    private readonly Dictionary<ComputePipelineDesc, GpuComputePipeline> _computeByDesc = [];
     private readonly Dictionary<SamplerDesc, GpuSampler> _samplerByDesc = [];
     private readonly List<nint> _samplerNatives = [0];
     private readonly SDL.GPUTextureFormat _depth24;
@@ -96,10 +103,11 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         _textures = new HandlePool<Sdl3TextureRecord>(t => _api.ReleaseTexture(t.Native));
         _shaders = new HandlePool<Sdl3ProgramRecord>(p =>
         {
-            _api.ReleaseShader(p.Vertex);
-            _api.ReleaseShader(p.Fragment);
+            if (p.Vertex != 0) _api.ReleaseShader(p.Vertex);
+            if (p.Fragment != 0) _api.ReleaseShader(p.Fragment);
         });
         _pipelines = new PipelineCache<Sdl3PipelineRecord>(CreatePipelineRecord, ReleasePipelineRecord);
+        _computePipelines = new HandlePool<Sdl3ComputePipelineRecord>(p => _api.ReleaseComputePipeline(p.Native));
         _ring = new TransientRing(Math.Max(1 << 16, options.TransientRingBytes));
 
         // SDL promises D24 or D32F for depth targets, not both: Depth24 maps to whichever exists. AMD's Vulkan lacks D24, and
@@ -116,7 +124,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         foreach (var format in (ReadOnlySpan<TextureFormat>)[TextureFormat.Bc1, TextureFormat.Bc4, TextureFormat.Bc5, TextureFormat.Bc7])
             if (api.SupportsFormat(Sdl3Formats.Texture(format, _depth24), SDL.GPUTextureUsageFlags.Sampler))
                 _compressedSupport |= 1 << (int)format;
-        Caps = new GpuCaps(MaxTextureSize: 8192, MaxMsaa: maxMsaa, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true);
+        // M22 (D-076): SDL_gpu has compute, storage buffers and textures, indirect draws and 3D textures on every driver.
+        Caps = new GpuCaps(MaxTextureSize: 8192, MaxMsaa: maxMsaa, TimestampQueries: false, SamplerObjects: true, FramesInFlight: 2, DebugGroups: true,
+            Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true);
         Name = $"SDL3 {(api.DriverName == "metal" ? "Metal" : "Vulkan")} ({api.DeviceName})";
 
         White = CreateTexture(new TextureDesc(1, 1, TextureFormat.Rgba8, Name: "white"));
@@ -227,8 +237,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     {
         if (desc.Size <= 0) throw new ArgumentException("A buffer needs a positive size.", nameof(desc));
         if (initial.Length > desc.Size) throw new ArgumentException("More initial data than the buffer holds.", nameof(initial));
-        // Uniforms are pushed, not buffers (design 2.7): every buffer is usable as vertices and indices.
-        var info = new SDL.GPUBufferCreateInfo { Usage = SDL.GPUBufferUsageFlags.Vertex | SDL.GPUBufferUsageFlags.Index, Size = (uint)desc.Size };
+        var usage = SdlBufferUsage(desc.Usage);
+        var info = new SDL.GPUBufferCreateInfo { Usage = usage, Size = (uint)desc.Size };
         var native = Check(_api.CreateBuffer(info, _debug ? desc.Name : null), $"buffer '{desc.Name}' ({desc.Size} bytes)");
         var buffer = new GpuBuffer(_buffers.Add(new Sdl3BufferRecord(native, desc)));
         if (!initial.IsEmpty)
@@ -240,6 +250,24 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         return buffer;
     }
 
+    /// <summary>
+    /// SDL's usage flags for a buffer. Uniforms are pushed, not buffers (design 2.7), and a plain buffer is usable as
+    /// vertices and indices. M22: a storage or indirect buffer gets only what it asks for, because SDL synchronizes a
+    /// buffer written by a compute pass (or an upload) for one "default usage", the first of vertex, index, indirect,
+    /// graphics storage read: a vertex flag it didn't ask for would leave its indirect or storage readers unsynchronized.
+    /// </summary>
+    internal static SDL.GPUBufferUsageFlags SdlBufferUsage(BufferUsage usage)
+    {
+        if ((usage & (BufferUsage.Storage | BufferUsage.Indirect)) == 0) return SDL.GPUBufferUsageFlags.Vertex | SDL.GPUBufferUsageFlags.Index;
+        SDL.GPUBufferUsageFlags flags = 0;
+        if ((usage & BufferUsage.Vertex) != 0) flags |= SDL.GPUBufferUsageFlags.Vertex;
+        if ((usage & BufferUsage.Index) != 0) flags |= SDL.GPUBufferUsageFlags.Index;
+        if ((usage & BufferUsage.Indirect) != 0) flags |= SDL.GPUBufferUsageFlags.Indirect;
+        if ((usage & BufferUsage.Storage) != 0)
+            flags |= SDL.GPUBufferUsageFlags.GraphicsStorageRead | SDL.GPUBufferUsageFlags.ComputeStorageRead | SDL.GPUBufferUsageFlags.ComputeStorageWrite;
+        return flags;
+    }
+
     /// <inheritdoc />
     public GpuTexture CreateTexture(in TextureDesc desc)
     {
@@ -248,6 +276,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             throw new ArgumentException($"A {desc.Width}×{desc.Height} texture is larger than {Caps.MaxTextureSize} pixels on a side.", nameof(desc));
         if (TextureFormats.CompressedDescError(desc) is { } compressedError) throw new ArgumentException($"Texture '{desc.Name}': {compressedError}.", nameof(desc));
         if (!SupportsFormat(desc.Format)) throw new NotSupportedException($"Texture '{desc.Name}': this GPU doesn't support {desc.Format} (check SupportsFormat).");
+        if (desc.Depth < 1 || desc.Depth > Caps.MaxTextureSize) throw new ArgumentException($"Texture '{desc.Name}': {desc.Depth} slices.", nameof(desc));
+        if (desc.Is3D && ((desc.Usage & TextureUsage.RenderTarget) != 0 || desc.SampleCount > 1 || desc.Format.IsDepth() || desc.Format.IsBlockCompressed()))
+            throw new ArgumentException($"Texture '{desc.Name}': a 3D texture is sampled or storage, uncompressed colour, 1 sample.", nameof(desc));
         var depth = desc.Format.IsDepth();
         var samples = Math.Max(1, desc.SampleCount);
         SDL.GPUTextureUsageFlags usage = 0;
@@ -255,16 +286,27 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         if ((desc.Usage & TextureUsage.RenderTarget) != 0) usage |= depth ? SDL.GPUTextureUsageFlags.DepthStencilTarget : SDL.GPUTextureUsageFlags.ColorTarget;
         // SDL_GenerateMipmapsForGPUTexture blits into the levels; compressed mips come from the file (and can't be targets).
         if (desc.MipLevels > 1 && !depth && !desc.Format.IsBlockCompressed()) usage |= SDL.GPUTextureUsageFlags.ColorTarget;
-        if (usage == 0) usage = SDL.GPUTextureUsageFlags.Sampler;
         var format = Sdl3Formats.Texture(desc.Format, _depth24);
+        var type = desc.Is3D ? SDL.GPUTextureType.TextureType3D : SDL.GPUTextureType.TextureType2D;
+        if ((desc.Usage & TextureUsage.Storage) != 0)
+        {
+            // SDL forbids SAMPLER with GRAPHICS_STORAGE_READ: a sampled storage texture is read through samplers in
+            // graphics stages (imageLoad there needs a texture without Sampled usage).
+            var storage = SDL.GPUTextureUsageFlags.ComputeStorageRead | SDL.GPUTextureUsageFlags.ComputeStorageWrite
+                | ((usage & SDL.GPUTextureUsageFlags.Sampler) == 0 ? SDL.GPUTextureUsageFlags.GraphicsStorageRead : 0);
+            if (samples > 1 || depth || desc.Format.IsBlockCompressed() || !_api.SupportsFormat(format, storage, type))
+                throw new NotSupportedException($"Texture '{desc.Name}': this GPU can't use a {desc.Format} {(desc.Is3D ? "3D" : "2D")} texture as storage.");
+            usage |= storage;
+        }
+        if (usage == 0) usage = SDL.GPUTextureUsageFlags.Sampler;
         var info = new SDL.GPUTextureCreateInfo
         {
-            Type = SDL.GPUTextureType.TextureType2D,
+            Type = type,
             Format = format,
             Usage = usage,
             Width = (uint)desc.Width,
             Height = (uint)desc.Height,
-            LayerCountOrDepth = 1,
+            LayerCountOrDepth = (uint)desc.Depth,
             NumLevels = (uint)Math.Max(1, desc.MipLevels),
             SampleCount = Sdl3Formats.Samples(samples),
         };
@@ -341,6 +383,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             Format = format,
             Stage = kind,
             NumSamplers = (uint)stage.NumSamplers,
+            NumStorageTextures = (uint)stage.StorageTextureSlots.Length,
+            NumStorageBuffers = (uint)stage.StorageBufferSlots.Length,
             // The clear program pushes its colour to fragment slot 0 like any program; no stage uses more than one block.
             NumUniformBuffers = (uint)stage.NumUniformBuffers,
         };
@@ -351,8 +395,104 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public GpuPipeline GetPipeline(in PipelineDesc desc)
     {
-        if (!_shaders.IsValid(desc.Shader.Value)) throw new ArgumentException("The pipeline's shader is not a live handle.", nameof(desc));
+        if (!_shaders.TryGet(desc.Shader.Value, out var program)) throw new ArgumentException("The pipeline's shader is not a live handle.", nameof(desc));
+        if (program.Compute != null) throw new ArgumentException("GetPipeline with a compute shader: use GetComputePipeline.", nameof(desc));
         return _pipelines.Get(desc);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The toolchain's compute path (<see cref="Sdl3ShaderCompiler.CompileCompute"/>: the disk cache, then glslang); the
+    /// SDL pipeline itself is created by <see cref="GetComputePipeline"/> (SDL_gpu compiles compute code with the pipeline).
+    /// </remarks>
+    public ShaderResult CreateComputeShader(in ComputeShaderDesc desc)
+    {
+        var created = ProfileNow();
+        var result = _compiler.CompileCompute(desc);
+        ProfileCreated(created);
+        if (!result.Ok) return new ShaderResult(default, null, result.Log);
+        var handle = new GpuShader(_shaders.Add(new Sdl3ProgramRecord(result.Shader!, desc)));
+        return new ShaderResult(handle, result.Shader!.Reflection, "");
+    }
+
+    /// <inheritdoc />
+    /// <remarks><c>SDL_CreateGPUComputePipeline</c> on first use. If SDL rejects it, its disk-cache entry is deleted and this throws.</remarks>
+    public GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc)
+    {
+        if (_computeByDesc.TryGetValue(desc, out var existing)) return existing;
+        if (!_shaders.TryGet(desc.Shader.Value, out var program) || program.Compute == null)
+            throw new ArgumentException("The compute pipeline's shader is not a live compute shader.", nameof(desc));
+        var created = ProfileNow();
+        var native = CreateComputeNative(program.Compute);
+        if (native == 0)
+        {
+            // A damaged disk-cache entry must not stick: the next run compiles it again.
+            var error = _api.LastError;
+            _compiler.Cache?.Remove(Sdl3ShaderCache.ComputeKey(program.ComputeDesc, _compiler.Target));
+            throw new InvalidOperationException($"SDL3 could not create the compute pipeline '{program.ComputeDesc.Name}': {error}");
+        }
+        ProfileCreated(created);
+        var handle = new GpuComputePipeline(_computePipelines.Add(new Sdl3ComputePipelineRecord(desc, program, native)));
+        _computeByDesc.Add(desc, handle);
+        return handle;
+    }
+
+    private nint CreateComputeNative(Sdl3CompiledCompute compute)
+    {
+        var (x, y, z) = compute.Reflection.WorkgroupSize;
+        var info = new SDL.GPUComputePipelineCreateInfo
+        {
+            Format = compute.Target == Sdl3ShaderTarget.Msl ? SDL.GPUShaderFormat.MSL : SDL.GPUShaderFormat.SPIRV,
+            NumSamplers = (uint)compute.SamplerUnits.Length,
+            NumReadonlyStorageTextures = (uint)compute.ReadOnlyTextures.Length,
+            NumReadonlyStorageBuffers = (uint)compute.ReadOnlyBuffers.Length,
+            NumReadwriteStorageTextures = (uint)compute.ReadWriteTextures.Length,
+            NumReadwriteStorageBuffers = (uint)compute.ReadWriteBuffers.Length,
+            NumUniformBuffers = (uint)compute.NumUniformBuffers,
+            ThreadcountX = (uint)x,
+            ThreadcountY = (uint)y,
+            ThreadcountZ = (uint)z,
+        };
+        return _api.CreateComputePipeline(info, compute.Code, compute.EntryPoint);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Submits pending load-time uploads, then downloads the range in its own command buffer and waits for its fence
+    /// (which also waits for every frame submitted before it).
+    /// </remarks>
+    public unsafe byte[] ReadBufferForTests(GpuBuffer buffer, int offset, int size)
+    {
+        if (_inFrame) throw new InvalidOperationException("ReadBufferForTests inside a frame.");
+        var b = _buffers.Get(buffer.Value);
+        if (offset < 0 || size <= 0 || offset + size > b.Desc.Size)
+            throw new ArgumentOutOfRangeException(nameof(size), $"Bytes {offset}..{offset + size} of the {b.Desc.Size}-byte buffer '{b.Desc.Name}'.");
+        FlushLoads();
+        var transfer = Check(_api.CreateTransferBuffer(SDL.GPUTransferBufferUsage.Download, (uint)size), "a buffer readback");
+        try
+        {
+            var cmd = _api.AcquireCommandBuffer();
+            var copy = _api.BeginCopyPass(cmd);
+            _api.DownloadFromBuffer(copy, new SDL.GPUBufferRegion { Buffer = b.Native, Offset = (uint)offset, Size = (uint)size },
+                new SDL.GPUTransferBufferLocation { TransferBuffer = transfer });
+            _api.EndCopyPass(copy);
+            var fence = _api.SubmitAndAcquireFence(cmd);
+            if (fence != 0)
+            {
+                _api.WaitForFence(fence);
+                _api.ReleaseFence(fence);
+            }
+            else _api.WaitForIdle();
+            var address = _api.Map(transfer, false);
+            if (address == 0) throw new InvalidOperationException("SDL3 could not map a buffer readback: " + _api.LastError);
+            var bytes = new ReadOnlySpan<byte>((void*)address, size).ToArray();
+            _api.Unmap(transfer);
+            return bytes;
+        }
+        finally
+        {
+            _api.ReleaseTransferBuffer(transfer);
+        }
     }
 
     /// <summary>
@@ -376,7 +516,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     public TextureDesc Describe(GpuTexture texture) => _textures.Get(texture.Value).Desc;
 
     /// <inheritdoc />
-    public ShaderReflection Reflect(GpuShader shader) => _shaders.Get(shader.Value).Program.Reflection;
+    public ShaderReflection Reflect(GpuShader shader) => _shaders.Get(shader.Value).Reflection;
 
     /// <inheritdoc />
     /// <remarks>State, not an upload: the sampler is picked when the texture is bound with a default sampler.</remarks>
@@ -412,7 +552,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <inheritdoc />
     public void Destroy(GpuShader shader)
     {
-        if (_shaders.Destroy(shader.Value, Frame)) _pipelines.RemoveShader(shader, Frame);
+        if (!_shaders.Destroy(shader.Value, Frame)) return;
+        _pipelines.RemoveShader(shader, Frame);
+        if (_computeByDesc.Remove(new ComputePipelineDesc(shader), out var compute)) _computePipelines.Destroy(compute.Value, Frame);
     }
 
     private void RecordBufferUpload(Sdl3Recording into, GpuBuffer buffer, int offset, ReadOnlySpan<byte> data)
@@ -432,19 +574,23 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         var t = _textures.Get(texture.Value);
         var blocks = t.Desc.Format.IsBlockCompressed();
         if (blocks && TextureFormats.CompressedRegionError(t.Desc, region) is { } error) throw new ArgumentException($"UpdateTexture '{t.Desc.Name}': {error}.", nameof(region));
-        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * Sdl3Formats.BytesPerPixel(t.Format);
+        var slices = Math.Max(1, region.Depth);
+        var bytes = blocks ? (int)t.Desc.Format.RegionBytes(region.Width, region.Height) : region.Width * region.Height * slices * Sdl3Formats.BytesPerPixel(t.Format);
         if (region.Width <= 0 || region.Height <= 0) return;
+        var levelDepth = Math.Max(1, t.Desc.Depth >> region.MipLevel);
+        if (region.Z < 0 || region.Z + slices > levelDepth) throw new ArgumentOutOfRangeException(nameof(region), $"Slices {region.Z}..{region.Z + slices} of a {levelDepth}-slice level.");
         if (pixels.Length < bytes) throw new ArgumentException($"{pixels.Length} bytes for a {region.Width}×{region.Height} {t.Desc.Format} region ({bytes} needed).", nameof(pixels));
         var levelWidth = Math.Max(1, t.Desc.Width >> region.MipLevel);
         var levelHeight = Math.Max(1, t.Desc.Height >> region.MipLevel);
         if (region.X < 0 || region.Y < 0 || region.X + region.Width > levelWidth || region.Y + region.Height > levelHeight)
             throw new ArgumentOutOfRangeException(nameof(region), $"{region} is outside the {levelWidth}×{levelHeight} level.");
         var at = into.AddUpload(pixels[..bytes]);
-        var whole = region.X == 0 && region.Y == 0 && region.Width == levelWidth && region.Height == levelHeight && t.Desc.MipLevels <= 1;
+        var whole = region.X == 0 && region.Y == 0 && region.Width == levelWidth && region.Height == levelHeight && t.Desc.MipLevels <= 1
+            && region.Z == 0 && slices == levelDepth;
         into.Add(new Sdl3Command
         {
             Op = Sdl3Op.UploadTexture, Target = t.Native, I0 = region.X, I1 = region.Y, I2 = region.Width, I3 = region.Height, Data = at, Length = bytes,
-            I4 = region.MipLevel, Cycle = whole, Blocks = blocks,
+            I4 = region.MipLevel, Cycle = whole, Blocks = blocks, Z = region.Z, Depth = slices,
         });
         if (ReferenceEquals(into, _load)) LoadGrew();
     }
@@ -460,6 +606,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     {
         var source = _textures.Get(copy.Source.Value);
         var destination = _textures.Get(copy.Destination.Value);
+        if (source.Desc.Is3D || destination.Desc.Is3D) throw new ArgumentException("CopyTexture with a 3D texture: not supported.", nameof(copy));
         if (source.Desc.Format.IsBlockCompressed() || destination.Desc.Format.IsBlockCompressed())
             throw new ArgumentException("CopyTexture with a block-compressed texture: compressed textures are sampled only (as on GL).", nameof(copy));
         if (source.Format != destination.Format)
@@ -536,6 +683,8 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         finally
         {
             _pipelines.Clear();
+            _computePipelines.Clear();
+            _computeByDesc.Clear();
             _shaders.Clear();
             _textures.Clear();
             _buffers.Clear();
@@ -573,7 +722,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             if (!_api.QueryFence(_idleFence)) return;
             ReleaseIdleFence();
         }
-        if (_buffers.PendingCount + _textures.PendingCount + _shaders.PendingCount + _pipelines.PendingCount == 0) return;
+        if (_buffers.PendingCount + _textures.PendingCount + _shaders.PendingCount + _pipelines.PendingCount + _computePipelines.PendingCount == 0) return;
         // Never throws out of the minimized loop: a failing device skips the collect (objects wait for the next frame).
         if (!_load.IsEmpty)
         {
@@ -592,6 +741,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
+        _computePipelines.Collect(Frame);
         _idleFence = _api.SubmitAndAcquireFence(cmd);
     }
 
@@ -625,20 +775,52 @@ internal sealed record Sdl3TextureRecord(nint Native, TextureDesc Desc, SDL.GPUT
     public SamplerDesc Sampler { get; set; }
 }
 
-/// <summary>A device program: both SDL shaders, the compiled program, and the CPU copy of its uniform block.</summary>
-internal sealed class Sdl3ProgramRecord(nint vertex, nint fragment, Sdl3CompiledProgram program)
+/// <summary>
+/// A device program: both SDL shaders and the compiled program, or (M22) a compute shader; and the CPU copy of its
+/// uniform block.
+/// </summary>
+internal sealed class Sdl3ProgramRecord
 {
-    /// <summary>The vertex <c>SDL_GPUShader</c>.</summary>
-    public nint Vertex { get; } = vertex;
+    /// <summary>A graphics program.</summary>
+    public Sdl3ProgramRecord(nint vertex, nint fragment, Sdl3CompiledProgram program)
+    {
+        Vertex = vertex;
+        Fragment = fragment;
+        Program = program;
+        Reflection = program.Reflection;
+        Shadow = new byte[Math.Max(16, Reflection.BlockSize)];
+    }
 
-    /// <summary>The fragment <c>SDL_GPUShader</c>.</summary>
-    public nint Fragment { get; } = fragment;
+    /// <summary>A compute shader (its SDL pipeline belongs to the compute pipeline record).</summary>
+    public Sdl3ProgramRecord(Sdl3CompiledCompute compute, in ComputeShaderDesc desc)
+    {
+        Program = null!;
+        Compute = compute;
+        ComputeDesc = desc;
+        Reflection = compute.Reflection;
+        Shadow = new byte[Math.Max(16, Reflection.BlockSize)];
+    }
 
-    /// <summary>The compiled program (slots, uniform byte counts, reflection).</summary>
-    public Sdl3CompiledProgram Program { get; } = program;
+    /// <summary>The vertex <c>SDL_GPUShader</c> (0 for compute).</summary>
+    public nint Vertex { get; }
+
+    /// <summary>The fragment <c>SDL_GPUShader</c> (0 for compute).</summary>
+    public nint Fragment { get; }
+
+    /// <summary>The compiled program (slots, uniform byte counts, reflection); null for a compute shader.</summary>
+    public Sdl3CompiledProgram Program { get; }
+
+    /// <summary>The compiled compute shader, or null for a graphics program.</summary>
+    public Sdl3CompiledCompute? Compute { get; }
+
+    /// <summary>The compute shader's description (for recompiling a rejected cache entry).</summary>
+    public ComputeShaderDesc ComputeDesc { get; }
+
+    /// <summary>The reflection of either kind.</summary>
+    public ShaderReflection Reflection { get; }
 
     /// <summary>The block as pushed so far (pushes merge set members in).</summary>
-    public byte[] Shadow { get; } = new byte[Math.Max(16, program.Reflection.BlockSize)];
+    public byte[] Shadow { get; }
 
     /// <summary>Whether <see cref="Shadow"/> changed since it was last pushed to SDL.</summary>
     public bool Dirty { get; set; } = true;
@@ -659,3 +841,6 @@ internal sealed class Sdl3PipelineRecord(PipelineDesc desc, Sdl3ProgramRecord pr
     /// <summary>The vertex slot of the constant defaults stream, or -1 when every shader input has a stream.</summary>
     public int DefaultsSlot { get; set; } = -1;
 }
+
+/// <summary>A compute pipeline (M22): its description, compute shader record and SDL pipeline.</summary>
+internal sealed record Sdl3ComputePipelineRecord(ComputePipelineDesc Desc, Sdl3ProgramRecord Program, nint Native);

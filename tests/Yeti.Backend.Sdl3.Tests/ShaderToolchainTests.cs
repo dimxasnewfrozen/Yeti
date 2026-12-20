@@ -413,4 +413,198 @@ public class ShaderToolchainTests
         Assert.Contains("renamed: missing from the seed", differences);
         Assert.Contains(programs[1].Name + ": in the seed but no longer an engine program", differences);
     }
+
+    // ------------------------------------------------------------------ M22: compute and storage
+
+    private const string ComputeSource = """
+        #version 450
+        layout(local_size_x = 8, local_size_y = 4) in;
+        layout(std430, binding = 5) buffer Out { uint outValues[]; };
+        layout(std430, binding = 2) readonly buffer In { uint inValues[]; };
+        layout(rgba16f, binding = 3) writeonly uniform image2D written;
+        layout(rgba8, binding = 1) readonly uniform image2D read;
+        uniform sampler2D texture0;
+        uniform int scale;
+        void main()
+        {
+            uint i = gl_GlobalInvocationID.x;
+            vec4 t = textureLod(texture0, vec2(0.5), 0.0) + imageLoad(read, ivec2(0));
+            outValues[i] = inValues[i] * uint(scale) + uint(t.r);
+            imageStore(written, ivec2(gl_GlobalInvocationID.xy), t);
+        }
+        """;
+
+    private static ComputeShaderDesc ComputeDesc(string source) =>
+        new(ShaderPreprocessor.PrepareCompute(source, "", _ => null, GpuConventions.Sdl3), "compute test");
+
+    /// <summary>The (set, binding) of each storage resource and sampler of patched SPIR-V, by name.</summary>
+    private static Dictionary<string, (uint Set, uint Binding)> Layout(byte[] code)
+    {
+        var words = MemoryMarshal.Cast<byte, uint>(code).ToArray();
+        var info = SpirvReflector.Reflect(words);
+        var layout = new Dictionary<string, (uint, uint)>(StringComparer.Ordinal);
+        foreach (var s in info.Storage) layout[s.Name] = (words[s.SetWord], words[s.BindingWord]);
+        foreach (var s in info.Samplers) layout[s.Name] = (words[s.SetWord], words[s.BindingWord]);
+        if (info.BlockCount > 0) layout["$block"] = (words[info.BlockSetWord], words[info.BlockBindingWord]);
+        return layout;
+    }
+
+    [Fact]
+    public void A_compute_shader_compiles_with_its_reflection_and_sdls_compute_layout()
+    {
+        var result = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc(ComputeSource));
+        Assert.True(result.Ok, result.Log);
+        var c = result.Shader!;
+        Assert.Equal((8, 4, 1), c.Reflection.WorkgroupSize);
+        Assert.True(c.Reflection.Find("scale") >= 0);
+        Assert.Equal(0, c.Reflection.FindTexture("texture0"));
+        Assert.Equal(
+            [new StorageSlot("Out", 5, false, true), new StorageSlot("In", 2, false, false), new StorageSlot("written", 3, true, true), new StorageSlot("read", 1, true, false)],
+            c.Reflection.Storage.OrderBy(s => s.Texture).ThenBy(s => !s.Writable));
+        Assert.Equal([0], c.SamplerUnits);
+        Assert.Equal([1], c.ReadOnlyTextures);
+        Assert.Equal([2], c.ReadOnlyBuffers);
+        Assert.Equal([3], c.ReadWriteTextures);
+        Assert.Equal([5], c.ReadWriteBuffers);
+        Assert.Equal(16, c.UniformBytes);
+
+        // SDL's compute sets: 0 = samplers, read-only textures, read-only buffers; 1 = read-write textures, buffers; 2 = uniforms.
+        var layout = Layout(c.Code);
+        Assert.Equal((0u, 0u), layout["texture0"]);
+        Assert.Equal((0u, 1u), layout["read"]);
+        Assert.Equal((0u, 2u), layout["In"]);
+        Assert.Equal((1u, 0u), layout["written"]);
+        Assert.Equal((1u, 1u), layout["Out"]);
+        Assert.Equal((2u, 0u), layout["$block"]);
+    }
+
+    [Fact]
+    public void Storage_read_in_graphics_stages_follows_the_samplers_in_sdls_sets()
+    {
+        const string vertex = """
+            #version 450
+            layout(std430, binding = 4) readonly buffer Offsets { vec4 offsets[]; };
+            in vec3 vertexPosition;
+            void main() { gl_Position = vec4(vertexPosition, 1.0) + offsets[gl_InstanceIndex]; }
+            """;
+        const string fragment = """
+            #version 450
+            layout(std430, binding = 1) readonly buffer Lights { vec4 lights[]; };
+            layout(std430, binding = 4) readonly buffer Offsets { vec4 offsets[]; };
+            layout(r32f, binding = 2) readonly uniform image2D heights;
+            uniform sampler2D texture0;
+            out vec4 finalColor;
+            void main() { finalColor = texture(texture0, vec2(0.5)) * lights[0] + offsets[1] + imageLoad(heights, ivec2(0)); }
+            """;
+        var result = Compile(vertex, fragment);
+        Assert.True(result.Ok, result.Log);
+        var p = result.Program!;
+        Assert.Equal([4], p.Vertex.StorageBufferSlots);
+        Assert.Empty(p.Vertex.StorageTextureSlots);
+        Assert.Equal([1, 4], p.Fragment.StorageBufferSlots);
+        Assert.Equal([2], p.Fragment.StorageTextureSlots);
+        Assert.Equal(3, p.Reflection.Storage.Count); // Offsets once, program-wide
+        Assert.All(p.Reflection.Storage, s => Assert.False(s.Writable));
+
+        Assert.Equal((0u, 0u), Layout(p.Vertex.Code)["Offsets"]);
+        var fragmentLayout = Layout(p.Fragment.Code);
+        Assert.Equal((2u, 0u), fragmentLayout["texture0"]);
+        Assert.Equal((2u, 1u), fragmentLayout["heights"]);
+        Assert.Equal((2u, 2u), fragmentLayout["Lights"]);
+        Assert.Equal((2u, 3u), fragmentLayout["Offsets"]);
+
+        // The value format keeps the slot tables.
+        var back = Sdl3CompiledProgram.Deserialize(p.Serialize());
+        Assert.Equal(p.Fragment.StorageBufferSlots, back.Fragment.StorageBufferSlots);
+        Assert.Equal(p.Reflection.Storage, back.Reflection.Storage);
+    }
+
+    [Fact]
+    public void Writing_storage_in_a_graphics_stage_fails_naming_compute()
+    {
+        const string vertex = """
+            #version 450
+            in vec3 vertexPosition;
+            void main() { gl_Position = vec4(vertexPosition, 1.0); }
+            """;
+        const string fragment = """
+            #version 450
+            layout(std430, binding = 0) buffer Counter { uint count; };
+            out vec4 finalColor;
+            void main() { atomicAdd(count, 1u); finalColor = vec4(1.0); }
+            """;
+        var result = Compile(vertex, fragment);
+        Assert.False(result.Ok);
+        Assert.Contains("only read storage", result.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void More_storage_than_sdl_binds_per_stage_fails()
+    {
+        var source = new System.Text.StringBuilder("#version 450\nlayout(local_size_x = 1) in;\n");
+        for (var i = 0; i < StorageSlots.PerStage + 1; i++) source.Append("layout(std430, binding = ").Append(i).Append(") buffer B").Append(i).Append(" { uint v").Append(i).Append("[]; };\n");
+        source.Append("void main() {");
+        for (var i = 0; i < StorageSlots.PerStage + 1; i++) source.Append(" v").Append(i).Append("[0] = 1u;");
+        source.Append(" }\n");
+        var result = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc(source.ToString()));
+        Assert.False(result.Ok);
+        Assert.Contains("SDL3 allows 8", result.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compute_glslang_errors_are_reported()
+    {
+        var result = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc("#version 450\nlayout(local_size_x = 1) in;\nvoid main() { undefinedThing = 1; }\n"));
+        Assert.False(result.Ok);
+        Assert.Contains("undefinedThing", result.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compute_and_storage_programs_translate_to_msl_with_sdls_metal_indices()
+    {
+        var compute = Sdl3ShaderCompiler.CompileComputeUncached(ComputeDesc(ComputeSource), Sdl3ShaderTarget.Msl);
+        Assert.True(compute.Ok, compute.Log);
+        var text = System.Text.Encoding.UTF8.GetString(compute.Shader!.Code);
+        Assert.Contains("kernel void main0(", text, StringComparison.Ordinal);
+        Assert.Empty(Sdl3MslTranslator.CheckIndices(compute.Shader));
+        // [[texture]]: sampled 0, read-only storage 1, read-write 2; [[buffer]]: uniforms 0, read-only 1, read-write 2.
+        Assert.Contains("[[texture(2)]]", text, StringComparison.Ordinal);
+        Assert.Contains("[[buffer(2)]]", text, StringComparison.Ordinal);
+
+        foreach (var (name, shader, log) in Sdl3ShaderSeed.ComputeToMsl()) Assert.True(shader != null, $"{name}: {log}");
+        var (storageName, storage, storageLog) = Sdl3ShaderSeed.StorageToMsl();
+        Assert.True(storage != null, $"{storageName}: {storageLog}");
+        Assert.Empty(Sdl3MslTranslator.CheckIndices(storage));
+        Assert.Contains("[[buffer(0)]]", System.Text.Encoding.UTF8.GetString(storage.Fragment.Code), StringComparison.Ordinal); // no uniforms: storage from 0
+    }
+
+    [Fact]
+    public void Compute_shaders_round_trip_through_the_disk_cache_and_damage_is_a_miss()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "yeti-sdl3-compute-cache-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var desc = ComputeDesc(ComputeSource);
+            var compiler = new Sdl3ShaderCompiler(new Sdl3ShaderCache(dir, seed: null));
+            var first = compiler.CompileCompute(desc);
+            Assert.Equal(Sdl3ShaderOrigin.Compiled, first.Origin);
+            var second = new Sdl3ShaderCompiler(new Sdl3ShaderCache(dir, seed: null)).CompileCompute(desc);
+            Assert.Equal(Sdl3ShaderOrigin.Disk, second.Origin);
+            Assert.Equal(first.Shader!.Serialize(), second.Shader!.Serialize());
+            Assert.Equal(first.Shader.Reflection.Storage, second.Shader.Reflection.Storage);
+            Assert.Equal(first.Shader.Reflection.WorkgroupSize, second.Shader.Reflection.WorkgroupSize);
+            // A compute key never equals a program's, and the values validate.
+            Assert.NotEqual(Sdl3ShaderCache.ComputeKey(desc), Sdl3ShaderCache.Key(new ShaderDesc(desc.Source, desc.Source)));
+            Assert.Throws<InvalidDataException>(() => Sdl3CompiledCompute.Deserialize((first.Shader with { ReadWriteBuffers = [7, 3] }).Serialize()));
+            Assert.Throws<InvalidDataException>(() => Sdl3CompiledProgram.Deserialize(first.Shader.Serialize()));
+
+            var file = Assert.Single(Directory.GetFiles(dir));
+            File.WriteAllBytes(file, File.ReadAllBytes(file)[..64]);
+            Assert.Equal(Sdl3ShaderOrigin.Compiled, compiler.CompileCompute(desc).Origin);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
 }
