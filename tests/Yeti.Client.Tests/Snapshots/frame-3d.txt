@@ -50,9 +50,14 @@ pass "camera" color0=t3:Load depth=t4:Load
   vertex buffers @0: b4+224:1440
   index buffer b5+0:196608 UInt32
   uniforms s2: mvp colDiffuse
-  pipeline s2 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Lines blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull Front colour All targets Rgba16F/Depth24
   textures 0=t2
-  draw 2 x1 first 0 instance 0
+  transient 216 bytes
+  vertex buffers @0: b4+1664:216
+  uniforms s2: mvp colDiffuse
+  pipeline s2 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Triangles blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull Front colour All targets Rgba16F/Depth24
+  draw 6 x1 first 0 instance 0
+  vertex buffers @0: b4+224:1440
+  uniforms s2: mvp colDiffuse
   pipeline s2 [0:Float3,1:Float2,2:Float3,3:UByte4Norm] Triangles blend SrcAlpha/OneMinusSrcAlpha depth LessEqual+write cull Front colour All targets Rgba16F/Depth24
   textures 0=t2
   draw 36 x1 first 4 instance 0
