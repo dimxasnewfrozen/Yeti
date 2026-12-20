@@ -1,0 +1,70 @@
+using System.Globalization;
+using Showcase;
+using Yeti;
+using Yeti.Client;
+using Yeti.Graphics;
+
+// The M22 showcase (working title "Valley", docs/design/advanced-visuals.md D5): a procedural valley with huts, a stream,
+// trees and a row of material spheres, lit by PBR and image-based lighting with a reflection probe, from night to dawn.
+// It grows with each M22 step; every feature it shows has a toggle in the panel.
+//
+//   (no flags)               fly: hold the right mouse button to look, WASD move, Q/E down/up, Shift fast; Tab walks
+//                            on the ground; F1 hides the panel; the time slider runs from night (21:00) to morning (9:00)
+//   --hour H                 start at hour H (default 7.5: just after sunrise)
+//   --view huts|valley       the starting viewpoint (default huts)
+//   --classic                start with Lighting.Model = Classic
+//   --smoke N                save showcase-smoke.png after N seconds and exit
+//   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
+//   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
+//   --window WxH, --msaa N   the window's size and multisampling (samples/Shared/WindowArgs.cs)
+var options = ShowcaseOptions.Parse(args);
+var app = new App(new AppConfig { Name = "Showcase" });
+var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
+
+// The player's graphics settings (the panel's quality row); goldens ignore them.
+if (!golden)
+    app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
+var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
+if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
+app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
+    .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
+
+Valley.Add(app, options);
+FlyCamera.Add(app, options);
+Panel.Add(app, options, settingsMenu: !golden);
+
+if (!Yeti.Samples.SmokeFrames.Add(app, args, "showcase-smoke.png") && options.Smoke > 0)
+{
+    var window = app.Resources.Get<Window>();
+    app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
+    {
+        if (app.Time.RealElapsed < options.Smoke) return;
+        window.Screenshot("showcase-smoke.png");
+        app.RequestExit();
+    }));
+}
+app.Run();
+
+namespace Showcase
+{
+    /// <summary>The showcase's command-line flags.</summary>
+    internal sealed class ShowcaseOptions
+    {
+        public float Hour = 7.5f;
+        public string View = "huts";
+        public double Smoke = -1;
+        public bool Classic;
+
+        public static ShowcaseOptions Parse(string[] args)
+        {
+            string? After(string flag) => Array.IndexOf(args, flag) is var i and >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+            return new ShowcaseOptions
+            {
+                Hour = After("--hour") is { } h ? float.Parse(h, CultureInfo.InvariantCulture) : 7.5f,
+                View = After("--view") ?? "huts",
+                Smoke = After("--smoke") is { } s ? double.Parse(s, CultureInfo.InvariantCulture) : -1,
+                Classic = args.Contains("--classic"),
+            };
+        }
+    }
+}

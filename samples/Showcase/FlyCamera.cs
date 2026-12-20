@@ -1,0 +1,89 @@
+using System.Numerics;
+using Yeti;
+using Yeti.Graphics;
+using Yeti.Input;
+using Yeti.Terrains;
+using Yeti.Transforms;
+
+namespace Showcase;
+
+/// <summary>The camera's state: where it is, where it looks, and whether it walks.</summary>
+internal sealed class CameraState
+{
+    public Entity Camera;
+    public Vector3 Position;
+    public float Yaw, Pitch; // radians; yaw 0 looks down -Z
+    public bool Walking;
+}
+
+/// <summary>
+/// The showcase camera: free flight (hold the right mouse button to look, WASD, Q/E down and up, Shift faster) or a walk
+/// on the ground (Tab), with the procedural sky, fog, SSAO, bloom and ACES tone mapping.
+/// </summary>
+internal static class FlyCamera
+{
+    public static void Add(App app, ShowcaseOptions options)
+    {
+        var state = app.Resources.Insert(new CameraState());
+        var actions = app.Resources.Get<InputActions>();
+        var walk = actions.Button("showcase.walk").Bind(Key.Tab);
+        app.OnStartup(a =>
+        {
+            (state.Position, state.Yaw, state.Pitch) = options.View == "valley"
+                ? (new Vector3(-40f, 48f, 120f), -0.35f, -0.28f)
+                : (new Vector3(1f, 13.5f, 36f), -0.55f, -0.16f);
+            state.Camera = a.World.CreateEntity(new Transform3D(state.Position), new Camera3D { Far = 1200f, FieldOfView = 60f },
+                new Sky { SunSize = 2.2f, SunGlow = 0.6f },
+                new PostProcess
+                {
+                    Ssao = new Ssao { Enabled = true, Radius = 0.8f, Intensity = 1.1f },
+                    Bloom = new Bloom { Enabled = true, Threshold = 1f, Intensity = 0.5f, Radius = 1.1f },
+                    ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.05f },
+                },
+                new Name("Camera"));
+        });
+        app.AddSystem(Phase.Update, new FlyCameraSystem(state, walk, app.Resources.Get<InputDevices>(), app.Resources.Get<TerrainQueries>()), SystemOrder.Late);
+    }
+}
+
+/// <summary>Moves the camera from the keyboard and mouse each frame (real time, so it flies while the clock is paused).</summary>
+internal sealed class FlyCameraSystem(CameraState state, InputAction walk, InputDevices devices, TerrainQueries terrain) : GameSystem
+{
+    protected override void OnUpdate()
+    {
+        if (!state.Camera.IsAlive) return;
+        if (walk.WasPressed) state.Walking = !state.Walking;
+        var dt = (float)App.Time.RealDelta;
+        if (devices.IsMouseDown(MouseButton.Right))
+        {
+            state.Yaw -= devices.Mouse.Delta.X * 0.004f;
+            state.Pitch = Math.Clamp(state.Pitch - devices.Mouse.Delta.Y * 0.004f, -1.5f, 1.5f);
+        }
+        var rotation = Quaternion.CreateFromYawPitchRoll(state.Yaw, state.Pitch, 0f);
+        var forward = Vector3.Transform(-Vector3.UnitZ, rotation);
+        var right = Vector3.Transform(Vector3.UnitX, rotation);
+        if (state.Walking)
+        {
+            forward = Vector3.Normalize(forward with { Y = 0f } + new Vector3(0, 1e-5f, 0));
+            right = Vector3.Normalize(right with { Y = 0f } + new Vector3(0, 1e-5f, 0));
+        }
+        var move = Vector3.Zero;
+        if (devices.IsKeyDown(Key.W)) move += forward;
+        if (devices.IsKeyDown(Key.S)) move -= forward;
+        if (devices.IsKeyDown(Key.D)) move += right;
+        if (devices.IsKeyDown(Key.A)) move -= right;
+        if (!state.Walking && devices.IsKeyDown(Key.E)) move += Vector3.UnitY;
+        if (!state.Walking && devices.IsKeyDown(Key.Q)) move -= Vector3.UnitY;
+        var speed = state.Walking ? 4f : 14f;
+        if (devices.IsKeyDown(Key.LeftShift)) speed *= 3f;
+        if (move.LengthSquared() > 0f) state.Position += Vector3.Normalize(move) * speed * dt;
+        if (terrain.SampleHeight(state.Position, out var ground))
+        {
+            if (state.Walking) state.Position.Y = ground + 1.7f;
+            else state.Position.Y = MathF.Max(state.Position.Y, ground + 0.5f);
+        }
+        ref var t = ref state.Camera.Get<Transform3D>();
+        t.Position = state.Position;
+        t.Rotation = rotation;
+    }
+}

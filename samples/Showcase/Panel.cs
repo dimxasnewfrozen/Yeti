@@ -1,0 +1,161 @@
+using System.Globalization;
+using System.Numerics;
+using Yeti;
+using Yeti.Atmosphere;
+using Yeti.Graphics;
+using Yeti.Input;
+using Yeti.UI;
+using Yeti.UI.Settings;
+
+namespace Showcase;
+
+/// <summary>The panel's widgets.</summary>
+internal sealed class PanelState
+{
+    public Entity Root, Time, TimeLabel, Pbr, Ibl, Reflections, Probes, Status;
+    public float BakedHour = float.NaN;
+    public int ShownMinute = -1, ShownProbes = -1;
+}
+
+/// <summary>
+/// The settings panel (top left; F1 hides it): the time of day (21:00 at the left, through the night and dawn, to 9:00),
+/// a toggle for every M22 feature that exists so far (PBR or Classic lighting, image-based lighting, its reflections,
+/// the reflection probe), and the quality tier through the M21 settings menu's binder (<c>graphics.quality</c>).
+/// </summary>
+internal static class Panel
+{
+    /// <summary>The slider's ends: 21:00 and, ten hours later, 9:00.</summary>
+    public const float FirstHour = 21f, Hours = 12f;
+
+    public static void Add(App app, ShowcaseOptions options, bool settingsMenu)
+    {
+        var state = app.Resources.Insert(new PanelState());
+        var hide = app.Resources.Get<InputActions>().Button("showcase.panel").Bind(Key.F1);
+        app.OnStartup(a =>
+        {
+            var world = a.World;
+            var lighting = a.Resources.Get<Lighting>();
+            var canvas = world.CreateEntity(new UiCanvas { SortOrder = 10 });
+            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(380, 330)), new UiPanel(new Color(14, 16, 22, 215)),
+                new UiStack(UiAxis.Vertical, 6, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
+            canvas.AddChild(state.Root);
+            Add(world, state.Root, Text(world, "Yeti showcase", 24));
+            Add(world, state.Root, Text(world, "RMB look, WASD, Q/E, Shift; Tab walk; F1 panel", 15, new Color(170, 180, 195)));
+            state.TimeLabel = Text(world, "", 18);
+            Add(world, state.Root, state.TimeLabel);
+            state.Time = world.CreateEntity(UiRect.Sized(new Vector2(0, 22)), new UiSlider(0f, 1f, Slider(options.Hour), 0.005f),
+                new UiLayoutElement { PreferredSize = new Vector2(0, 22) });
+            state.Root.AddChild(state.Time);
+            state.Pbr = Toggle(world, state.Root, "PBR lighting (off: Classic)", lighting.Model == LightingModel.Pbr);
+            state.Ibl = Toggle(world, state.Root, "Image-based lighting", lighting.Ibl.Enabled);
+            state.Reflections = Toggle(world, state.Root, "IBL reflections", lighting.Ibl.Specular);
+            state.Probes = Toggle(world, state.Root, "Reflection probe", a.Resources.Get<ReflectionProbes>().Enabled);
+            if (settingsMenu && a.Resources.TryGet<SettingsMenus>(out var menus) && a.Resources.TryGet<GraphicsSettingsState>(out _))
+            {
+                // The M21 settings menu's quality row: the binder steps through the tiers and saves the choice.
+                var row = Line(world, state.Root, "Quality");
+                var choice = world.CreateEntity(UiRect.Sized(new Vector2(200, 28)), new UiStack(UiAxis.Horizontal, 4, controlChildSize: true),
+                    new Name("graphics.quality"), new UiLayoutElement { PreferredSize = new Vector2(200, 28) });
+                choice.AddChild(Button(world, "prev", "<", 30));
+                choice.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(132, 28)), new UiText("", 18), new Name("value"),
+                    new UiLayoutElement { PreferredSize = new Vector2(132, 28) }));
+                choice.AddChild(Button(world, "next", ">", 30));
+                row.AddChild(choice);
+                menus.Bind(state.Root);
+            }
+            state.Status = Text(world, "", 15, new Color(170, 180, 195));
+            Add(world, state.Root, state.Status);
+        });
+        app.AddSystem(Phase.Update, new PanelSystem(state, hide), SystemOrder.Late + 10);
+    }
+
+    /// <summary>The slider position of an hour (hours before 21:00 count as the next morning).</summary>
+    public static float Slider(float hour)
+    {
+        var since = hour - FirstHour;
+        if (since < 0) since += 24f;
+        return Math.Clamp(since / Hours, 0f, 1f);
+    }
+
+    private static Entity Text(World world, string text, float size, Color? color = null) =>
+        world.CreateEntity(UiRect.Sized(new Vector2(0, size + 8)), new UiText(text, size, TextAlign.Left) { Color = color ?? Color.White },
+            new UiLayoutElement { PreferredSize = new Vector2(0, size + 8) });
+
+    private static void Add(World world, Entity parent, Entity child)
+    {
+        _ = world;
+        parent.AddChild(child);
+    }
+
+    private static Entity Line(World world, Entity parent, string label)
+    {
+        var line = world.CreateEntity(UiRect.Sized(new Vector2(0, 28)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(0, 28) });
+        line.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(260, 28)), new UiText(label, 18, TextAlign.Left),
+            new UiLayoutElement { PreferredSize = new Vector2(260, 28) }));
+        parent.AddChild(line);
+        return line;
+    }
+
+    private static Entity Toggle(World world, Entity parent, string label, bool value)
+    {
+        var line = Line(world, parent, label);
+        var toggle = world.CreateEntity(UiRect.Sized(new Vector2(28, 28)), new UiToggle { Value = value }, new UiLayoutElement { PreferredSize = new Vector2(28, 28) });
+        line.AddChild(toggle);
+        return toggle;
+    }
+
+    private static Entity Button(World world, string name, string text, float width) =>
+        world.CreateEntity(UiRect.Sized(new Vector2(width, 28)), new UiButton(), new UiText(text, 18), new Name(name),
+            new UiLayoutElement { PreferredSize = new Vector2(width, 28) });
+}
+
+/// <summary>Applies the panel to the lighting, the reflection probes and the time of day; re-bakes the probe when the time moved.</summary>
+internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSystem
+{
+    private Query<TimeOfDay> _time = null!;
+
+    protected override void OnAttach() => _time = App.World.Query<TimeOfDay>();
+
+    protected override void OnUpdate()
+    {
+        if (!state.Root.IsAlive) return;
+        if (hide.WasPressed)
+        {
+            if (state.Root.HasTag<UiHidden>()) state.Root.RemoveTag<UiHidden>();
+            else state.Root.AddTag<UiHidden>();
+        }
+        var lighting = App.Resources.Get<Lighting>();
+        var probes = App.Resources.Get<ReflectionProbes>();
+        lighting.Model = state.Pbr.Get<UiToggle>().Value ? LightingModel.Pbr : LightingModel.Classic;
+        var ibl = lighting.Ibl;
+        ibl.Enabled = state.Ibl.Get<UiToggle>().Value;
+        ibl.Specular = state.Reflections.Get<UiToggle>().Value;
+        lighting.Ibl = ibl;
+        probes.Enabled = state.Probes.Get<UiToggle>().Value;
+
+        var hour = (Panel.FirstHour + state.Time.Get<UiSlider>().Value * Panel.Hours) % 24f;
+        foreach (var chunk in _time.Chunks)
+            foreach (ref var t in chunk.Span1) t.Hours = hour;
+        var minute = (int)(hour * 60f);
+        if (minute != state.ShownMinute)
+        {
+            state.ShownMinute = minute;
+            state.TimeLabel.Get<UiText>().Text = string.Create(CultureInfo.InvariantCulture, $"Time of day: {minute / 60:00}:{minute % 60:00}");
+        }
+
+        // The probe captured the scene at one hour: bake it again once the light moved on (the bake takes two frames).
+        if (float.IsNaN(state.BakedHour)) state.BakedHour = hour;
+        if (MathF.Abs(hour - state.BakedHour) > 0.25f && !probes.Baking)
+        {
+            probes.BakeAll();
+            state.BakedHour = hour;
+        }
+        var shown = probes.Baking ? -2 : probes.BakedCount;
+        if (shown != state.ShownProbes)
+        {
+            state.ShownProbes = shown;
+            state.Status.Get<UiText>().Text = shown == -2 ? "Baking the reflection probe..." : string.Create(CultureInfo.InvariantCulture, $"Reflection probes baked: {shown}");
+        }
+    }
+}

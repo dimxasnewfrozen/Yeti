@@ -163,6 +163,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var sky = new SkyRenderer(textures);
         var decalRenderer = new DecalRenderer(decals, lighting, lit);
         renderer3D.Sky = sky;
+        var ibl = new IblRenderer(); // M22 S2: image-based lighting and reflection probes
+        renderer3D.Ibl = ibl;
+        renderer3D.Probes = app.Resources.Insert(new ReflectionProbes());
         renderer3D.Batch3D = batch3D;
         impostors.Renderer.Draws = lit.MeshDraw; // M19 S7d: bakes through device passes
         renderer3D.Decals = decalRenderer;
@@ -181,6 +184,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             {
                 post.Load(a.Log);
                 sky.Load(a.Log);
+                ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
                 a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D), SystemOrder.Final);
             }

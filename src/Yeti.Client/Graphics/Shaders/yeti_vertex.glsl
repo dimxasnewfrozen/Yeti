@@ -78,8 +78,21 @@ void yetiDeform(inout vec3 position, inout vec3 normal)
     position = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     normal = vec3(dot(r0.xyz, normal), dot(r1.xyz, normal), dot(r2.xyz, normal));
 }
+
+// The skinning hook with a tangent (M22 S2: normal maps): the tangent turns by the blended bones' linear part, as the
+// normal does. Fetches the bones twice; only skinned variants pay for it.
+void yetiDeform(inout vec3 position, inout vec3 normal, inout vec3 tangent)
+{
+    vec3 origin = vec3(0.0);
+    yetiDeform(origin, tangent);
+    yetiDeform(position, normal);
+}
 #else
 void yetiDeform(inout vec3 position, inout vec3 normal)
+{
+}
+
+void yetiDeform(inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
 }
 #endif

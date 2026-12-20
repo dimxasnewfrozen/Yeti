@@ -168,7 +168,7 @@ internal sealed class GpuProgram
 
     /// <summary>The engine's GLSL includes (embedded next to its shaders); null for any other name.</summary>
     public static string? EngineInclude(string name) =>
-        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? LitShader.ReadResource(name) : null;
+        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" ? LitShader.ReadResource(name) : null;
 
     /// <summary>
     /// Preprocesses (<see cref="ShaderPreprocessor.Prepare"/>, with <paramref name="defines"/> and the engine includes)

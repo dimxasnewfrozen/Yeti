@@ -228,6 +228,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 {
                     renderer3D.Gather();
                     gathered3D = true;
+                    renderer3D.PrepareEnvironment(_views.AsSpan(0, viewCount), draw); // M22 S2: the IBL and probe bakes, before any camera
                 }
                 profiling?.Begin(RenderPassTiming.Shadows);
                 renderer3D.RenderShadows(view); // its own atlas passes: before the camera's

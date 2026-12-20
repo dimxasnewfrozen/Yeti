@@ -115,6 +115,9 @@ internal struct MaterialData
 {
     /// <summary>The maps.</summary>
     public MaterialMaps Maps;
+
+    /// <summary>The PBR factors (M22 S2); <see cref="PbrFactors.FromFile"/> is false when the file had none.</summary>
+    public PbrFactors Pbr;
 }
 
 /// <summary>A bone of a skeleton.</summary>

@@ -104,6 +104,15 @@ public sealed record QualityTier(string Name)
     /// <summary>Whether bloom may run (a camera's <c>PostProcess.Bloom</c> must also enable it). Default true.</summary>
     public bool Bloom { get; init; } = true;
 
+    /// <summary>Whether image-based lighting from the sky may light PBR surfaces (<see cref="Lighting.Ibl"/> must also enable it). Default true.</summary>
+    public bool Ibl { get; init; } = true;
+
+    /// <summary>Whether the sky's and the probes' reflections may be used (D-076 D6: off at Low). Default true.</summary>
+    public bool IblSpecular { get; init; } = true;
+
+    /// <summary>Whether baked <see cref="ReflectionProbe"/>s may light surfaces. Default true.</summary>
+    public bool ReflectionProbes { get; init; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>: below 1 drops detail sooner. Default 1.</summary>
     public float LodBias { get; init; } = 1;
 
@@ -134,7 +143,8 @@ public sealed record QualityTier(string Name)
 /// </summary>
 /// <remarks>
 /// The defaults (<see cref="Defaults"/>): <b>Low</b> (1024 shadows, 2 cascades, half shadow distance, no SSAO or bloom,
-/// LOD bias 0.6, half scatter, 0.6 cull distance, 2 000 particles, 256 MiB), <b>Medium</b> (2048, 3 cascades, 0.75
+/// LOD bias 0.6, half scatter, 0.6 cull distance, 2 000 particles, 256 MiB, PBR with the sky's diffuse light but no
+/// image-based reflections or reflection probes), <b>Medium</b> (2048, 3 cascades, 0.75
 /// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
 /// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
 /// </remarks>
@@ -157,6 +167,7 @@ public sealed class QualityTiers
         {
             ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Bloom = false, LodBias = 0.6f,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
+            IblSpecular = false, ReflectionProbes = false,
         },
         new("Medium")
         {
@@ -237,6 +248,15 @@ public sealed class RenderQuality
     /// <summary>Whether bloom may run. Default true.</summary>
     public bool Bloom { get; set; } = true;
 
+    /// <summary>Whether image-based lighting may run (M22). Default true.</summary>
+    public bool Ibl { get; set; } = true;
+
+    /// <summary>Whether image-based reflections may run (M22; off at the Low tier). Default true.</summary>
+    public bool IblSpecular { get; set; } = true;
+
+    /// <summary>Whether reflection probes may light surfaces (M22; off at the Low tier). Default true.</summary>
+    public bool ReflectionProbes { get; set; } = true;
+
     /// <summary>Multiplies <see cref="Lods.Bias"/>. Default 1.</summary>
     public float LodBias { get; set; } = 1;
 
@@ -261,6 +281,9 @@ public sealed class RenderQuality
         ShadowDistanceScale = tier.ShadowDistance;
         Ssao = tier.Ssao;
         Bloom = tier.Bloom;
+        Ibl = tier.Ibl;
+        IblSpecular = tier.IblSpecular;
+        ReflectionProbes = tier.ReflectionProbes;
         LodBias = tier.LodBias;
         ScatterDensity = tier.ScatterDensity;
         CullDistanceScale = tier.CullDistanceScale;
@@ -274,7 +297,7 @@ public sealed class RenderQuality
         MaxShadowResolution = int.MaxValue;
         MaxShadowCascades = ShadowSettings.MaxCascades;
         ShadowDistanceScale = 1;
-        Ssao = Bloom = true;
+        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         TextureBudgetBytes = long.MaxValue;

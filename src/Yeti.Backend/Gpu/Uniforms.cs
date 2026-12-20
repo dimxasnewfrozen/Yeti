@@ -279,8 +279,9 @@ internal sealed class ShaderReflection
 
 /// <summary>
 /// The logical texture units with a fixed meaning (docs/design/backend-abstraction.md 3.1). The documented shader
-/// contract (Components3D, <c>Lighting</c>): 0 the albedo (<c>texture0</c>), 1–4 the material textures, 5–12 free for a
-/// custom renderable's own textures, 13 the bone texture, 14 the directional shadow atlas, 15 the spot/point atlas.
+/// contract (Components3D, <c>Lighting</c>): 0 the albedo (<c>texture0</c>), 1–4 the material textures (the built-in lit
+/// shader's PBR maps on 1–5), 5–11 free for a custom renderable's own textures, 12 the image-based lighting atlas, 13 the
+/// bone texture, 14 the directional shadow atlas, 15 the spot/point atlas.
 /// The engine's own shaders bind their samplers at the units listed here. A sampler not in the table takes the lowest
 /// unit no other sampler of its program uses. GL sets every sampler to its unit once, after linking; SDL3 (M20) remaps
 /// the units to contiguous slots per stage. The numbers are the contract on every backend.
@@ -298,6 +299,9 @@ internal static class TextureUnits
 
     /// <summary>The first unit free for a custom renderable's own textures (the sky's images also use 5–10).</summary>
     public const int FirstFree = 5;
+
+    /// <summary>The image-based lighting atlas (<c>yetiIbl</c>, M22): the sky's and the reflection probes' prefiltered light.</summary>
+    public const int Ibl = 12;
 
     /// <summary>GPU skinning's bone texture (<c>yetiBones</c>, vertex stage).</summary>
     public const int Bones = 13;
@@ -321,7 +325,14 @@ internal static class TextureUnits
         "texture0" => Albedo,
         "texture1" => 1,
         "texture2" => 2,
+        // The built-in lit shader's PBR maps (M22), on raylib's material map numbers.
+        "yetiMetalnessMap" => 1,
+        "yetiNormalMap" => 2,
+        "yetiRoughnessMap" => 3,
+        "yetiOcclusionMap" => 4,
+        "yetiEmissionMap" => 5,
         // The engine-wide contract.
+        "yetiIbl" => Ibl,
         "yetiBones" => Bones,
         "shadowMap" => ShadowMap,
         "localShadowMap" => LocalShadowMap,

@@ -278,6 +278,25 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>Draws decals between the opaque geometry that receives them and the rest; null for none.</summary>
     internal DecalRenderer? Decals { get; set; }
 
+    // M22 S2: image-based lighting and reflection probes.
+    /// <summary>The image-based lighting bakes and atlas; null for none (the hemispheric ambient only).</summary>
+    internal IblRenderer? Ibl { get; set; }
+
+    /// <summary>The reflection probes to bake and use; null for none.</summary>
+    internal ReflectionProbes? Probes { get; set; }
+
+    private Query<RenderMatrix, ReflectionProbe> _probeQuery = null!;
+    private long _frame;
+    private bool _bakingProbe;
+    private Vector4 _iblParams;
+    private readonly Vector4[] _probeMin = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly Vector4[] _probeMax = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly Vector4[] _probeCenter = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly float[] _probeScore = new float[ReflectionProbes.MaxPerView];
+    private readonly HashSet<int> _liveProbes = [];
+    private readonly List<int> _staleProbes = [];
+    private int _probeCount;
+
     /// <summary>The layers whose renderables receive decals (<see cref="Graphics.Decals.ReceiverLayers"/>).</summary>
     internal Func<uint> DecalReceivers { get; set; } = static () => uint.MaxValue;
 
@@ -326,6 +345,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _directional = app.World.Query<RenderMatrix, DirectionalLight>();
         _points = app.World.Query<RenderMatrix, PointLight>();
         _spots = app.World.Query<RenderMatrix, SpotLight>();
+        _probeQuery = app.World.Query<RenderMatrix, ReflectionProbe>();
         _kinds = [];
         foreach (var kind in kinds) AddKind(kind);
         SyncCustomKinds();
@@ -351,6 +371,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     public void Unload()
     {
+        Ibl?.Unload();
         Sky?.Unload();
         Decals?.Unload();
         _shadows.Unload();
@@ -646,6 +667,265 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         return !surface.Offscreen || !color.IsNull;
     }
 
+    /// <summary>Whether PBR surfaces take their indirect light from the baked sky this frame (the model, the settings and the quality tier allow it).</summary>
+    private bool IblActive => Ibl is { Ok: true, SkyReady: true } && lighting.Model == LightingModel.Pbr && lighting.Ibl.Enabled && (Quality?.Ibl ?? true);
+
+    /// <summary>
+    /// Once per frame, after <see cref="Gather"/> and before any camera (M22 S2): steps the image-based lighting bake of
+    /// the first camera in <paramref name="views"/> that has a <see cref="Graphics.Sky"/> (the global sky, as for
+    /// <see cref="Sky.FogFromSky"/>), and the reflection probe bakes, whose six views draw the scene like a camera
+    /// (through <paramref name="draw"/>'s 3D commands too). Everything here records outside render passes.
+    /// </summary>
+    public void PrepareEnvironment(ReadOnlySpan<CameraView> views, Draw draw)
+    {
+        _frame++;
+        var ibl = Ibl;
+        if (ibl == null || !ibl.Ok || Sky == null || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd)
+        {
+            shader.MeshDraw.SetIbl(default);
+            return;
+        }
+        var device = GpuInterop.Device;
+        var settings = lighting.Ibl;
+        var wanted = lighting.Model == LightingModel.Pbr && settings.Enabled && (Quality?.Ibl ?? true);
+        CameraView skyView = default;
+        Graphics.Sky sky = default;
+        var hasSky = false;
+        foreach (ref readonly var v in views)
+        {
+            if (!v.Is3D || !v.Entity.IsAlive || !v.Entity.TryGet(out sky) || !sky.Enabled) continue;
+            skyView = v;
+            hasSky = true;
+            break;
+        }
+        if (!wanted || !hasSky)
+        {
+            if (!hasSky) ibl.DropSky();
+            shader.MeshDraw.SetIbl(default);
+            return;
+        }
+        var probes = Probes;
+        ibl.Ensure(device, probes?.MaxProbes ?? 0);
+        var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
+        var hasSun = sun >= 0;
+        var sunTravel = hasSun ? _dirDirection[sun] : default;
+        var sunColor = hasSun ? _dirColor[sun] : default;
+        var fog = lighting.Fog;
+        var hash = Sky.CaptureHash(sky, hasSun, sunTravel, sunColor, fog);
+        ibl.StepSky(cmd, device, _frame, hash, settings.MinFramesBetweenBakes, out var captureInto);
+        if (!captureInto.IsNull && Sky.Capture(cmd, device, captureInto, IblAtlas.EnvironmentSize, sky, hasSun, sunTravel, sunColor, fog))
+            ibl.SkyCaptured(hash, _frame);
+        if (probes != null) StepProbes(cmd, device, ibl, probes, skyView, draw);
+        shader.MeshDraw.SetIbl(ibl.SkyReady ? ibl.Atlas : default);
+    }
+
+    /// <summary>One frame of the probe bakes: finish last frame's capture, or capture the next queued probe.</summary>
+    private void StepProbes(ICommandList cmd, IGpuDevice device, IblRenderer ibl, ReflectionProbes probes, in CameraView skyView, Draw draw)
+    {
+        if (probes.ClearRequested)
+        {
+            probes.ClearRequested = false;
+            probes.Baked.Clear();
+        }
+        // Forget probes whose entity is gone (their rows become free).
+        _liveProbes.Clear();
+        var all = probes.TakeAll();
+        foreach (var chunk in _probeQuery.Chunks)
+        {
+            var ps = chunk.Span2;
+            var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ps.Length; i++)
+            {
+                _liveProbes.Add(ids[i]);
+                if (all && ps[i].Enabled) probes.Enqueue(ids[i]);
+            }
+        }
+        _staleProbes.Clear();
+        foreach (var id in probes.Baked.Keys)
+            if (!_liveProbes.Contains(id)) _staleProbes.Add(id);
+        foreach (var id in _staleProbes) probes.Baked.Remove(id);
+
+        if (ibl.PendingProbeRow > 0)
+        {
+            var row = ibl.StepProbe(cmd, device);
+            if (row > 0 && probes.Running >= 0) probes.Baked[probes.Running] = row;
+            probes.Running = -1;
+            return;
+        }
+        probes.Running = -1;
+        if (!ibl.SkyReady) return; // the probe's views light their surfaces with the sky's IBL: wait for its first bake
+        for (var id = probes.Dequeue(); id >= 0; id = probes.Dequeue())
+        {
+            if (!FindProbe(id, out var position, out var probe) || !probe.Enabled) continue;
+            var row = probes.Baked.TryGetValue(id, out var existing) ? existing : FreeRow(probes);
+            if (row <= 0) continue; // every row is taken: bake again after removing a probe (or raise MaxProbes)
+            RenderProbeFaces(device, ibl, probes, skyView, position + probe.CaptureOffset, draw);
+            ibl.CaptureProbe(cmd, device, row);
+            probes.Running = id;
+            return;
+        }
+    }
+
+    private bool FindProbe(int id, out Vector3 position, out ReflectionProbe probe)
+    {
+        foreach (var chunk in _probeQuery.Chunks)
+        {
+            var ms = chunk.Span1;
+            var ps = chunk.Span2;
+            var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ps.Length; i++)
+            {
+                if (ids[i] != id) continue;
+                position = ms[i].Value.Translation;
+                probe = ps[i];
+                return true;
+            }
+        }
+        position = default;
+        probe = default;
+        return false;
+    }
+
+    private static int FreeRow(ReflectionProbes probes)
+    {
+        for (var row = 1; row <= probes.MaxProbes; row++)
+            if (!probes.Baked.ContainsValue(row)) return row;
+        return -1;
+    }
+
+    /// <summary>
+    /// Draws the six 90° views around <paramref name="position"/> into the probe faces target (a 3 × 2 grid, the faces of
+    /// <see cref="ShadowMath.FaceDirection"/>), each like a camera: shadows, sky, every renderable, without reflection
+    /// probes (no feedback).
+    /// </summary>
+    private void RenderProbeFaces(IGpuDevice device, IblRenderer ibl, ReflectionProbes probes, in CameraView skyView, Vector3 position, Draw draw)
+    {
+        var size = probes.CaptureResolution;
+        var (color, depth) = ibl.Faces(device, size);
+        var surface = RenderSurface.Target(color, depth, 3 * size, 2 * size, 3 * size, 2 * size);
+        var near = probes.CaptureNear > 0 ? probes.CaptureNear : 0.1f;
+        var far = probes.CaptureFar > near ? probes.CaptureFar : near + 500f;
+        var projection = CameraView.GlPerspective(MathF.PI * 0.5f, 1f, near, far);
+        _bakingProbe = true;
+        try
+        {
+            for (var face = 0; face < 6; face++)
+            {
+                var forward = ShadowMath.FaceDirection(face);
+                var up = ShadowMath.FaceUp(face);
+                var view = Matrix4x4.CreateLookAt(position, position + forward, up);
+                var v = new CameraView
+                {
+                    Entity = skyView.Entity, // the sky it shows
+                    LayerMask = probes.LayerMask,
+                    ClearColor = new Color(0, 0, 0, 255),
+                    ViewportX = face % 3 * size,
+                    ViewportY = face / 3 * size,
+                    ViewportWidth = size,
+                    ViewportHeight = size,
+                    Zoom = 1f,
+                    Is3D = true,
+                    Shadows = true,
+                    Near = near,
+                    Far = far,
+                    IgnoreOccluderFades = true,
+                    Position = position,
+                    Forward = forward,
+                    Up = up,
+                    View = view,
+                    Projection = projection,
+                    ViewProjection = view * projection,
+                };
+                RenderShadows(v);
+                DrawView(v, face == 0 ? surface.WithClear(new Color(0, 0, 0, 255)) : surface, draw);
+            }
+        }
+        finally
+        {
+            _bakingProbe = false;
+        }
+    }
+
+    /// <summary>
+    /// The view's image-based lighting uniforms: <c>yetiIblParams</c>, and the baked probes nearest to the camera
+    /// (smallest box first), none while a probe bakes.
+    /// </summary>
+    private void PrepareViewEnvironment(in CameraView view)
+    {
+        _probeCount = 0;
+        if (!IblActive)
+        {
+            _iblParams = Vector4.Zero;
+            return;
+        }
+        var settings = lighting.Ibl;
+        var specular = settings.Specular && (Quality?.IblSpecular ?? true) ? Positive(settings.SpecularIntensity) : 0f;
+        _iblParams = new Vector4(settings.MatchAmbient ? 2f : 1f, specular, Positive(settings.Intensity), Ibl!.Rows);
+        var probes = Probes;
+        if (probes == null || !probes.Enabled || _bakingProbe || probes.Baked.Count == 0 || !(Quality?.ReflectionProbes ?? true)) return;
+        foreach (var chunk in _probeQuery.Chunks)
+        {
+            var ms = chunk.Span1;
+            var ps = chunk.Span2;
+            var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ps.Length; i++)
+            {
+                ref readonly var p = ref ps[i];
+                if (!p.Enabled || !probes.Baked.TryGetValue(ids[i], out var row)) continue;
+                var center = ms[i].Value.Translation;
+                var half = Vector3.Abs(p.Size) * 0.5f;
+                var min = center - half;
+                var max = center + half;
+                // Nearest to the camera first: the distance to the box (0 inside), then the smaller box.
+                var distance = Vector3.Distance(Vector3.Clamp(view.Position, min, max), view.Position);
+                var score = distance * 1e4f + half.X * half.Y * half.Z;
+                var slot = _probeCount;
+                if (slot == _probeMin.Length)
+                {
+                    if (score >= _probeScore[slot - 1]) continue;
+                    slot--;
+                }
+                else _probeCount++;
+                while (slot > 0 && _probeScore[slot - 1] > score)
+                {
+                    _probeScore[slot] = _probeScore[slot - 1];
+                    _probeMin[slot] = _probeMin[slot - 1];
+                    _probeMax[slot] = _probeMax[slot - 1];
+                    _probeCenter[slot] = _probeCenter[slot - 1];
+                    slot--;
+                }
+                _probeScore[slot] = score;
+                _probeMin[slot] = new Vector4(min, row);
+                _probeMax[slot] = new Vector4(max, MathF.Max(0f, p.BlendDistance));
+                _probeCenter[slot] = new Vector4(center + p.CaptureOffset, Positive(p.Intensity));
+            }
+        }
+        // Where boxes overlap the shader blends in order, so the smaller (more local) box goes first.
+        SortBySize(_probeCount);
+    }
+
+    private void SortBySize(int count)
+    {
+        for (var i = 1; i < count; i++)
+            for (var j = i; j > 0 && Volume(j) < Volume(j - 1); j--)
+            {
+                (_probeMin[j], _probeMin[j - 1]) = (_probeMin[j - 1], _probeMin[j]);
+                (_probeMax[j], _probeMax[j - 1]) = (_probeMax[j - 1], _probeMax[j]);
+                (_probeCenter[j], _probeCenter[j - 1]) = (_probeCenter[j - 1], _probeCenter[j]);
+            }
+
+        float Volume(int k)
+        {
+            var d = new Vector3(_probeMax[k].X - _probeMin[k].X, _probeMax[k].Y - _probeMin[k].Y, _probeMax[k].Z - _probeMin[k].Z);
+            return d.X * d.Y * d.Z;
+        }
+    }
+
+    private static float Positive(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
+
+    /// <summary>The view's probes as the lit shaders get them (for tests): box min with row, box max with blend, centre with intensity.</summary>
+    internal (Vector4 Params, int Count) ViewEnvironment => (_iblParams, _probeCount);
+
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
     private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)
     {
@@ -697,6 +977,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             _pointPosition, _pointColor, _pointRange, _selectedPoints,
             _spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, _selectedSpots,
             lighting.Fog, _shadowLight, _shadows.Active ? _shadows : null, localShadowed ? _local : null, offscreen);
+        PrepareViewEnvironment(view); // M22 S2
+        shader.SetEnvironment(lighting.Model, _iblParams, _probeMin.AsSpan(0, _probeCount), _probeMax.AsSpan(0, _probeCount), _probeCenter.AsSpan(0, _probeCount));
     }
 
     private void DrawItems(in CameraView view, in Frustum frustum, in RenderSurface surface, in Matrix4x4 viewProjection)

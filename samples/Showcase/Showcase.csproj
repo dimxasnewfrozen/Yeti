@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M22 (D-076 D5): the advanced-visuals showcase, a client-only sample (no gameplay to share with a server). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- The SDL3 backend, the showcase's default (the backend flag picks raylib). -->
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The samples' shared window-size and golden-screenshot flags (WindowArgs, SmokeFrames). -->
+    <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
+    <Compile Include="../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
+  </ItemGroup>
+  <!-- A Yeti.Backend.Sdl3 package brings this target through buildTransitive; a project reference has to import it:
+       it keeps only the win-x64 and linux-x64 natives in bin/ (docs/design/sdl3-backend.md 6.1). -->
+  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+</Project>
