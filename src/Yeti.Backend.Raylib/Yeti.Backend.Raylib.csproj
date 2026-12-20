@@ -17,5 +17,7 @@
     <!-- M20 (D-074): the SDL3 backend reuses raylib's audio (raudio) and CPU image/font decoders. -->
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+    <!-- M21 CT3: the yeti-import tool decodes JPEG/TGA/BMP with RaylibImporters (stb_image, no window). -->
+    <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>
 </Project>

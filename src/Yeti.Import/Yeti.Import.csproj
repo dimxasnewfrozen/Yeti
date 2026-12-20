@@ -12,8 +12,29 @@
     <PackageReference Include="BCnEncoder.Net" PrivateAssets="compile" />
     <PackageReference Include="CommunityToolkit.HighPerformance" PrivateAssets="compile" />
   </ItemGroup>
+  <!-- The yeti-import tool (src/Yeti.Import.Tool) goes in the package's tools/ folder with everything it runs on (the FBX
+       native under tools/runtimes/), and build/Yeti.Import.props points Yeti.Build at it. -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_YetiPackImportTool</TargetsForTfmSpecificContentInPackage>
+    <_YetiImportToolDir>$(MSBuildThisFileDirectory)$(BaseIntermediateOutputPath)yeti-import-tool/$(Configuration)/</_YetiImportToolDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="build/Yeti.Import.props" Pack="true" PackagePath="build/" />
+  </ItemGroup>
+  <Target Name="_YetiPackImportTool">
+    <RemoveDir Directories="$(_YetiImportToolDir)" />
+    <!-- _YetiImportToolPack only makes this a separate build request from the one packing this project. -->
+    <MSBuild Projects="../Yeti.Import.Tool/Yeti.Import.Tool.csproj" Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(_YetiImportToolDir);_YetiImportToolPack=true" />
+    <ItemGroup>
+      <!-- Natives for the desktop RIDs Yeti builds on; no symbols or XML docs. -->
+      <_YetiImportToolFile Include="$(_YetiImportToolDir)**/*" Exclude="$(_YetiImportToolDir)**/*.pdb;$(_YetiImportToolDir)**/*.xml;$(_YetiImportToolDir)runtimes/browser-wasm/**;$(_YetiImportToolDir)runtimes/win-x86/**;$(_YetiImportToolDir)runtimes/win-arm64/**;$(_YetiImportToolDir)runtimes/linux-arm*/**" />
+      <TfmSpecificPackageFile Include="@(_YetiImportToolFile)" PackagePath="tools/%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Import.Fbx" />
     <InternalsVisibleTo Include="Yeti.Import.Tests" />
+    <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>
 </Project>

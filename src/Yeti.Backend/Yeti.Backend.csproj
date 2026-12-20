@@ -19,5 +19,7 @@
     <InternalsVisibleTo Include="Yeti.Editor.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
     <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
+    <!-- M21 CT3: the yeti-import tool decodes JPEG/TGA/BMP with raylib's CPU decoder (no window). -->
+    <InternalsVisibleTo Include="yeti-import" />
   </ItemGroup>
 </Project>

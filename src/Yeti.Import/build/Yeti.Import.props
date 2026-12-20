@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    Yeti.Import (M21 CT3, D-075): tells Yeti.Build where the yeti-import tool is, so a publish imports the game's assets
+    (Yeti.Build.targets, YetiImportAssets). A game references the package for its tool only:
+      <PackageReference Include="Yeti.Import" Version="..." PrivateAssets="all" IncludeAssets="build" />
+    The templates do this for every project that isn't a headless server.
+  -->
+  <PropertyGroup>
+    <YetiImportTool Condition="'$(YetiImportTool)' == ''">$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'tools', 'yeti-import.dll'))</YetiImportTool>
+  </PropertyGroup>
+</Project>

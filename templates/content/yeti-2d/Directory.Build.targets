@@ -4,6 +4,9 @@
     <PackageReference Include="@(YetiReference)" Version="$(YetiVersion)" />
     <!-- Build time only: publish defaults, asset packs, the server Dockerfile and the YetiPublish target. -->
     <PackageReference Include="Yeti.Build" Version="$(YetiVersion)" PrivateAssets="all" />
+    <!-- Build time only: the yeti-import tool, which imports the assets at publish (textures, FBX). Its build/ props are
+         all a game uses; nothing of it ships. Engine source builds the tool from YetiSource instead. -->
+    <PackageReference Include="Yeti.Import" Version="$(YetiVersion)" PrivateAssets="all" IncludeAssets="build" Condition="'$(YetiHeadless)' != 'true'" />
   </ItemGroup>
   <ItemGroup Condition="'$(YetiSource)' != ''">
     <ProjectReference Include="@(YetiReference->'$(YetiSource)/%(Identity)/%(Identity).csproj')" />

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M21 CT3 (D-075, docs/design/shipping-essentials.md 3.3): the yeti-import console tool. Yeti.Build's YetiImportAssets
+       target runs it over a published assets/ folder before packing. Framework-dependent, run with dotnet exec; it ships
+       in the Yeti.Import package's tools/ folder (Yeti.Import.csproj packs it), never in a game. Not a package itself.
+       JPEG, TGA and BMP decode through raylib's CPU decoder (stb_image, no window), which is why it references the raylib
+       backend: Yeti.Backend.Raylib stays the only project that references Raylib-cs (rule 1, D-073). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>yeti-import</AssemblyName>
+    <RootNamespace>Yeti.Import.Tool</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <RollForward>Major</RollForward>
+    <!-- Run with dotnet exec: no native launcher. -->
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Yeti.Import/Yeti.Import.csproj" />
+    <ProjectReference Include="../Yeti.Import.Fbx/Yeti.Import.Fbx.csproj" />
+    <ProjectReference Include="../Yeti.Backend.Raylib/Yeti.Backend.Raylib.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Yeti.Import.Tests" />
+  </ItemGroup>
+</Project>

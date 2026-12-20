@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Import/Yeti.Import.csproj" />
     <ProjectReference Include="../../src/Yeti.Import.Fbx/Yeti.Import.Fbx.csproj" />
+    <!-- M21 CT3: the yeti-import tool, run in-process. -->
+    <ProjectReference Include="../../src/Yeti.Import.Tool/Yeti.Import.Tool.csproj" />
     <PackageReference Include="xunit.v3" />
     <!-- Independent checks: BCnEncoder.Net's decoder reads the encoded blocks back, and SharpGLTF (D-074) validates and
          reads the converted GLB and the equivalent glTF fixture. -->

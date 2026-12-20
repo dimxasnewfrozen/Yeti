@@ -33,8 +33,9 @@
     <YetiAssetPackFile Condition="'$(YetiAssetPackFile)' == ''">assets.yetipak</YetiAssetPackFile>
     <!-- The asset folder in the publish output that gets packed. -->
     <YetiAssetFolder Condition="'$(YetiAssetFolder)' == ''">assets</YetiAssetFolder>
-    <!-- Files the pack (and YetiZip) store without compression, because they are compressed already. -->
-    <YetiZipStoredExtensions Condition="'$(YetiZipStoredExtensions)' == ''">.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak</YetiZipStoredExtensions>
+    <!-- Files the pack (and YetiZip) store without compression, because they are compressed already. KTX2 is stored so
+         texture streaming can read mip ranges straight from the pack. -->
+    <YetiZipStoredExtensions Condition="'$(YetiZipStoredExtensions)' == ''">.png;.jpg;.jpeg;.ogg;.mp3;.glb;.zip;.yetipak;.ktx2</YetiZipStoredExtensions>
     <!-- The time stamp of every zip entry: SOURCE_DATE_EPOCH (Unix seconds) when set, else 1980-01-01. -->
     <YetiZipTimestamp Condition="'$(YetiZipTimestamp)' == ''">$(SOURCE_DATE_EPOCH)</YetiZipTimestamp>
     <!-- Hot reload in published builds: false (default), true, or auto (leave it to AssetConfig's own default). -->
@@ -52,6 +53,34 @@
     <YetiDockerfile Condition="'$(YetiDockerfile)' == '' and '$(YetiHeadless)' == 'true' and $(RuntimeIdentifier.StartsWith('linux'))">true</YetiDockerfile>
     <!-- Crash reports and runtime dumps in the generated Dockerfile: YETI_CRASH_DIR and the DOTNET_DbgMiniDump* variables, /data/crashes (D-075). -->
     <YetiServerCrashDumps Condition="'$(YetiServerCrashDumps)' == ''">true</YetiServerCrashDumps>
+  </PropertyGroup>
+
+  <!--
+    Asset import at publish (M21 CT3, D-075, docs/design/shipping-essentials.md 3.3): YetiImportAssets runs yeti-import
+    over the published assets/ folder before it is packed. Textures become BC-compressed KTX2 and FBX models GLB; each
+    product replaces its source, and assets/.yeti/imports.json redirects the source's key to it. The tool comes from the
+    Yeti.Import package (its build/Yeti.Import.props sets YetiImportTool), or, with engine source, is built from
+    src/Yeti.Import.Tool.
+  -->
+  <PropertyGroup>
+    <!-- false: publish assets as they are. Headless servers draw nothing, so they skip it. -->
+    <YetiImportAssets Condition="'$(YetiImportAssets)' == '' and '$(YetiHeadless)' == 'true'">false</YetiImportAssets>
+    <YetiImportAssets Condition="'$(YetiImportAssets)' == ''">true</YetiImportAssets>
+    <!-- none | bc: block-compress textures whose settings say auto. The 3D template sets bc, the 2D template none
+         (block compression smears pixel art). Sidecars and <YetiTexture Compression="..."> items apply either way. -->
+    <YetiTextureCompression Condition="'$(YetiTextureCompression)' == ''">none</YetiTextureCompression>
+    <!-- Under bc, auto textures smaller than this on a side stay uncompressed. -->
+    <YetiTextureMinSize Condition="'$(YetiTextureMinSize)' == ''">64</YetiTextureMinSize>
+    <!-- false: .fbx files ship as they are. -->
+    <YetiImportFbx Condition="'$(YetiImportFbx)' == ''">true</YetiImportFbx>
+    <!-- The import cache, shared with the editor and Debug runs: .yeti/import-cache next to yeti.project.json (the
+         game's root), else next to the project. Safe to share (a CI cache) and to delete. -->
+    <_YetiGameRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'yeti.project.json'))</_YetiGameRoot>
+    <YetiImportCacheDir Condition="'$(YetiImportCacheDir)' == '' and '$(_YetiGameRoot)' != ''">$(_YetiGameRoot)/.yeti/import-cache</YetiImportCacheDir>
+    <YetiImportCacheDir Condition="'$(YetiImportCacheDir)' == ''">$(MSBuildProjectDirectory)/.yeti/import-cache</YetiImportCacheDir>
+    <!-- Engine source: build the tool from the checkout this file is in. -->
+    <_YetiImportToolSource>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'Yeti.Import.Tool', 'Yeti.Import.Tool.csproj'))</_YetiImportToolSource>
+    <YetiImportToolProject Condition="'$(YetiImportTool)' == '' and '$(YetiImportToolProject)' == '' and Exists('$(_YetiImportToolSource)')">$(_YetiImportToolSource)</YetiImportToolProject>
   </PropertyGroup>
 
   <ItemGroup>
@@ -157,6 +186,82 @@
       <_YetiAssetDir>$([MSBuild]::NormalizeDirectory('$(_YetiPublishDir)', '$(YetiAssetFolder)'))</_YetiAssetDir>
       <_YetiPackPath>$(_YetiPublishDir)$(YetiAssetPackFile)</_YetiPackPath>
     </PropertyGroup>
+  </Target>
+
+  <!--
+    <YetiTexture Include="../assets/ui/**" Compression="none" /> items: per-texture settings (Compression: none, bc, bc7,
+    bc5, bc4, bc1 or auto; Srgb; Mips; Usage: color, normal or mask; Quality: fast, balanced or best), matched to the
+    published files by source path. A sidecar file (<texture>.import.json) still wins over them.
+  -->
+  <UsingTask TaskName="YetiImportOverrides" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Textures ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <Published ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+      <AssetFolder ParameterType="System.String" Required="true" />
+      <File ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        string prefix = AssetFolder.Replace('\\', '/').Trim('/') + "/";
+        var published = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in Published ?? new ITaskItem[0]) {
+            string rel = (item.GetMetadata("RelativePath") ?? "").Replace('\\', '/');
+            if (rel.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) published[Path.GetFullPath(item.GetMetadata("FullPath"))] = rel.Substring(prefix.Length);
+        }
+        var lines = new List<string>();
+        string[] keys = { "Compression", "Srgb", "Mips", "Usage", "Quality" };
+        foreach (var item in Textures ?? new ITaskItem[0]) {
+            string rel;
+            if (!published.TryGetValue(Path.GetFullPath(item.GetMetadata("FullPath")), out rel)) {
+                Log.LogMessage(MessageImportance.Low, "YetiTexture " + item.ItemSpec + " isn't a published asset; ignored.");
+                continue;
+            }
+            var values = new List<string>();
+            foreach (string key in keys) {
+                string value = item.GetMetadata(key);
+                if (!string.IsNullOrWhiteSpace(value)) values.Add(key.ToLowerInvariant() + "=" + value.Trim());
+            }
+            if (values.Count > 0) lines.Add(rel + "\t" + string.Join(";", values));
+        }
+        lines.Sort(StringComparer.Ordinal);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(File)));
+        System.IO.File.WriteAllLines(File, lines);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="YetiImportAssets" AfterTargets="Publish" BeforeTargets="_YetiPackInputs;_YetiRemoveStalePack"
+          DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiImportAssets)' == 'true'">
+    <PropertyGroup>
+      <_YetiHasAssets Condition="Exists('$(_YetiAssetDir)')">true</_YetiHasAssets>
+    </PropertyGroup>
+    <!-- Engine source: the tool is built with this build's global properties minus the RID ones, as the SDK builds
+         library references, so the engine projects it shares with the game are the same build requests. -->
+    <MSBuild Condition="'$(_YetiHasAssets)' == 'true' and '$(YetiImportTool)' == '' and '$(YetiImportToolProject)' != ''" Projects="$(YetiImportToolProject)" Targets="Build"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishReadyToRun;PublishTrimmed;PublishSingleFile">
+      <Output TaskParameter="TargetOutputs" PropertyName="_YetiImportToolBuilt" />
+    </MSBuild>
+    <PropertyGroup>
+      <_YetiImportToolExe Condition="'$(YetiImportTool)' != '' and Exists('$(YetiImportTool)')">$(YetiImportTool)</_YetiImportToolExe>
+      <_YetiImportToolExe Condition="'$(_YetiImportToolExe)' == ''">$(_YetiImportToolBuilt)</_YetiImportToolExe>
+    </PropertyGroup>
+    <Warning Condition="'$(_YetiHasAssets)' == 'true' and '$(_YetiImportToolExe)' == '' and '$(YetiTextureCompression)' != 'none'"
+             Text="$(MSBuildProjectName): YetiTextureCompression=$(YetiTextureCompression), but there is no yeti-import tool, so textures ship uncompressed. Reference it: &lt;PackageReference Include=&quot;Yeti.Import&quot; Version=&quot;...&quot; PrivateAssets=&quot;all&quot; IncludeAssets=&quot;build&quot; /&gt;, or set YetiImportAssets=false." />
+    <PropertyGroup Condition="'$(_YetiHasAssets)' == 'true' and '$(_YetiImportToolExe)' != ''">
+      <_YetiImportDotnet>dotnet</_YetiImportDotnet>
+      <_YetiImportDotnet Condition="'$(DOTNET_HOST_PATH)' != '' and Exists('$(DOTNET_HOST_PATH)')">$(DOTNET_HOST_PATH)</_YetiImportDotnet>
+      <!-- No trailing separator: it would escape the closing quote. -->
+      <_YetiImportAssetArg>$([System.IO.Path]::GetFullPath('$(_YetiAssetDir).'))</_YetiImportAssetArg>
+      <_YetiImportCacheArg>$([System.IO.Path]::GetFullPath('$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(YetiImportCacheDir)')).'))</_YetiImportCacheArg>
+      <_YetiImportOverrides>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'yeti-import-$(RuntimeIdentifier).txt'))</_YetiImportOverrides>
+      <_YetiImportFbxArg Condition="'$(YetiImportFbx)' == 'false'"> --no-fbx</_YetiImportFbxArg>
+    </PropertyGroup>
+    <YetiImportOverrides Condition="'$(_YetiImportOverrides)' != ''" Textures="@(YetiTexture)" Published="@(ResolvedFileToPublish)" AssetFolder="$(YetiAssetFolder)" File="$(_YetiImportOverrides)" />
+    <Exec Condition="'$(_YetiImportOverrides)' != ''" StandardOutputImportance="high"
+          Command="&quot;$(_YetiImportDotnet)&quot; exec &quot;$(_YetiImportToolExe)&quot; &quot;$(_YetiImportAssetArg)&quot; --cache &quot;$(_YetiImportCacheArg)&quot; --compression $(YetiTextureCompression) --min-size $(YetiTextureMinSize) --overrides &quot;$(_YetiImportOverrides)&quot;$(_YetiImportFbxArg)" />
   </Target>
 
   <!--

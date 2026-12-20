@@ -10,6 +10,9 @@
     <YetiVersion>YETI_VERSION</YetiVersion>
     <!-- ...or, when set, project references to the src folder of a Yeti checkout (engine development). -->
     <YetiSource>YETI_SOURCE</YetiSource>
+    <!-- Published textures: bc (block-compressed KTX2) or none. block compression smears pixel art. Per texture: a sidecar
+         <texture>.import.json, or <YetiTexture Include="../assets/ui/**" Compression="none" /> (docs: Textures and import). -->
+    <YetiTextureCompression>none</YetiTextureCompression>
   </PropertyGroup>
   <!-- Yeti.Build's publish defaults (publish.ps1 / publish.sh, docs: PUBLISHING.md). With packages they come from the
        Yeti.Build package (Directory.Build.targets references it); with YetiSource, straight from the engine source. -->
