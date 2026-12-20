@@ -54,7 +54,7 @@ app.OnStartup(a =>
     var post = new PostProcess
     {
         Bloom = new Bloom { Enabled = true, Threshold = 0.9f, Intensity = 0.5f, Radius = 1.2f },
-        ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.1f },
+        ToneMapping = new ToneMapping { Mode = ToneMapper.AgX, Exposure = 1.1f },
         ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.25f },
     };
     // The game's own cameras and lights are Persistent: the editor keeps them when it opens another scene.

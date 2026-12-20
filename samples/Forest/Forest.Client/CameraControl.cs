@@ -34,7 +34,7 @@ internal static class CameraControl
                 {
                     AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.7f, Intensity = 1.1f }, // GTAO (M22)
                     Bloom = new Bloom { Enabled = true, Threshold = 0.95f, Intensity = 0.45f, Radius = 1.1f },
-                    ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.05f },
+                    ToneMapping = new ToneMapping { Mode = ToneMapper.AgX, Exposure = 1.05f },
                     ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.08f, Vignette = 0.22f },
                 },
                 new CameraShake { Seed = 7 });

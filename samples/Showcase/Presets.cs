@@ -83,7 +83,7 @@ internal sealed record GoldenPreset(string Name, float Hour, string View, bool R
     public static readonly GoldenPreset[] All =
     [
         new("night", 23f, "huts", Rain: false, Fireflies: 600, Frames: 120),
-        new("dawn", 6.75f, "valley", Rain: false, Fireflies: 0, Frames: 120),
+        new("dawn", 6.75f, "huts", Rain: false, Fireflies: 0, Frames: 120),
         new("rain", 8f, "spheres", Rain: true, Fireflies: 0, Frames: 120),
     ];
 

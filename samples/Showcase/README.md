@@ -43,7 +43,7 @@ time over S seconds after 3 s, then exits), `--frame-times N`, `--rain`, `--tour
   on the game clock, so `--tour --smoke-frames N` captures the frame at N/60 s every time.
 - **Golden shots** (`--golden night|dawn|rain`, D-076 D5): each sets the hour, the view, the rain and the fireflies,
   hides the panel, and saves `showcase-<name>.png` at frame 120 with a fixed frame time. Night is the village at 23:00
-  with 600 fireflies, dawn the valley from above at 6:45, rain the spheres and the stream at 8:00 in the rain.
+  with 600 fireflies, dawn the village, the spheres and the stream in the morning mist at 6:45, rain the spheres and the stream at 8:00 in the rain.
 - **Rain** (`--rain`, the panel's Rain row): GPU particle streaks in a box over the camera that die on the depth buffer,
   with thicker distance fog.
 - **Frame time delta** (`--measure F`, or the panel's Measure row: pick the feature, press Measure, hold still): the A/B
