@@ -123,7 +123,9 @@ The first edit captures the game's defaults (`DefaultBindings`). `InputBindingsP
 { "version": 1, "actions": { "jump": [ { "index": 0, "controls": ["Keyboard:J"] } ] } }
 ```
 
-Call `InputBindings.Save()` to write it. For local multiplayer, keep one `InputActions` per player and create one `new InputBindings(actions, storage, "p2")` per profile.
+Call `InputBindings.Save()` to write it.
+
+**Actions defined later.** Rebinds of an action the game hasn't defined yet, such as `level2.interact` before level 2 loads, are kept (`InputBindings.PendingActions`) and written back by every `Save`, so a player's change is never lost. `InputBindingsPlugin` applies them at the start of the frame after the action is defined, once its fluent `Bind` calls have set its defaults. To apply them at once, call `InputBindings.ApplyPending()` right after defining the action. `ResetAll` (the menu's Defaults) drops them too, once saved. For local multiplayer, keep one `InputActions` per player and create one `new InputBindings(actions, storage, "p2")` per profile.
 
 ### Listening for a new control
 

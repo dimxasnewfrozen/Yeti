@@ -205,7 +205,7 @@ public class BindingValueTests
     }
 
     [Fact]
-    public void Unknown_actions_and_bad_controls_are_skipped_with_a_warning()
+    public void Unknown_actions_are_kept_and_bad_controls_are_skipped_with_a_warning()
     {
         var storage = new MemorySaveStorage();
         storage.Write("settings/input/default.json", Encoding.UTF8.GetBytes("""
@@ -215,10 +215,12 @@ public class BindingValueTests
             """));
         var actions = Actions(out var jump, out _);
         using var test = TestApp.Create();
-        new InputBindings(actions, storage, log: test.App.CreateLogger<InputBindings>()).Load();
+        var bindings = new InputBindings(actions, storage, log: test.App.CreateLogger<InputBindings>());
+        bindings.Load();
         Assert.Equal(InputControl.Of(Key.Space), jump.Bindings[0].A);
         Assert.Equal(InputControl.Of(MouseButton.Right), jump.Bindings[2].A); // an added binding
-        Assert.Equal(2, test.Log.Warnings.Count);
+        Assert.Single(test.Log.Warnings); // the bad control; the unknown action is kept, not warned about
+        Assert.Equal(["gone"], bindings.PendingActions);
     }
 
     [Fact]
@@ -246,6 +248,73 @@ public class BindingValueTests
         bindings.ResetAll();
         bindings.Save();
         Assert.False(storage.Exists("settings/input/p2.json"));
+    }
+
+    private static MemorySaveStorage SavedLevelRebind()
+    {
+        // A player's file from an earlier session: jump moved to K, and level 2's interact moved to F.
+        var storage = new MemorySaveStorage();
+        var earlier = Actions(out var jump, out _);
+        var interact = earlier.Button("level2.interact").Bind(Key.E);
+        jump.SetControl(0, 0, InputControl.Of(Key.K));
+        interact.SetControl(0, 0, InputControl.Of(Key.F));
+        new InputBindings(earlier, storage).Save();
+        return storage;
+    }
+
+    [Fact]
+    public void An_action_defined_after_the_load_gets_its_saved_rebind()
+    {
+        var storage = SavedLevelRebind();
+        using var test = TestApp.Create(new TestAppOptions { Saves = storage }, app =>
+        {
+            app.AddPlugin(new InputBindingsPlugin());
+            app.Resources.Get<InputActions>().Button("jump").Bind(Key.Space);
+        });
+        test.Step(); // the first-frame load: level 2 isn't loaded yet
+        var bindings = test.Get<InputBindings>();
+        Assert.Equal(["level2.interact"], bindings.PendingActions);
+        Assert.DoesNotContain(test.Log.Warnings, w => w.Contains("unknown action", StringComparison.Ordinal));
+
+        var interact = test.Get<InputActions>().Button("level2.interact").Bind(Key.E); // level 2 loads
+        test.Step();
+        Assert.Equal(InputControl.Of(Key.F), interact.Bindings[0].A);
+        Assert.Equal(InputControl.Of(Key.E), interact.DefaultBindings[0].A);
+        Assert.Empty(bindings.PendingActions);
+
+        // Defined and applied at once, without waiting for a frame.
+        var direct = new InputBindings(Actions(out _, out _), storage);
+        direct.Load();
+        var later = direct.Actions.Button("level2.interact").Bind(Key.E);
+        Assert.Equal(1, direct.ApplyPending());
+        Assert.Equal(InputControl.Of(Key.F), later.Bindings[0].A);
+    }
+
+    [Fact]
+    public void Saving_before_the_action_is_defined_keeps_its_rebind()
+    {
+        var storage = SavedLevelRebind();
+        var actions = Actions(out var jump, out _);
+        var bindings = new InputBindings(actions, storage);
+        bindings.Load();
+        jump.SetControl(0, 0, InputControl.Of(Key.L)); // the player changes something else and applies
+        bindings.Save();
+        var json = Encoding.UTF8.GetString(storage.TryRead(InputBindings.KeyFor("default"), out var b) ? b : []);
+        Assert.Contains("level2.interact", json);
+        Assert.Contains("Keyboard:F", json);
+        Assert.Contains("Keyboard:L", json);
+
+        // The next launch still has it for level 2.
+        var next = new InputBindings(Actions(out _, out _), storage);
+        next.Load();
+        var interact = next.Actions.Button("level2.interact").Bind(Key.E);
+        next.ApplyPending();
+        Assert.Equal(InputControl.Of(Key.F), interact.Bindings[0].A);
+
+        // Defaults everywhere drops it, once saved.
+        bindings.ResetAll();
+        bindings.Save();
+        Assert.False(storage.Exists(InputBindings.KeyFor("default")));
     }
 
     private sealed class Prefs
