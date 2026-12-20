@@ -1116,3 +1116,14 @@ Design in `docs/design/shipping-essentials.md`.
   - **Packaging:** the osx-arm64 and osx-x64 natives are kept by default (`YetiSdl3NativeRids`).
   - **CI:** a `macos` job builds, tests the macOS natives, compiles all 23 programs' MSL with `xcrun metal`, and tries the self-test on Metal, marked skipped if the runner has no Metal device.
   - **Status:** experimental until a human check on a real Mac (MO4). MO3 (the `.app` bundle, signing and notarization) belongs to `Yeti.Build`.
+- **Addendum (M21 publish pipeline):**
+  - **`yeti-import`:** the tool ships in `Yeti.Import`'s `tools/` folder. `YetiImportAssets` runs before packing and writes `assets/.yeti/imports.json`. Templates default to `bc` compression for 3D and `none` for 2D and net.
+  - **Decoders:** the texture decoders cover PNG and BMP only, because Raylib-cs builds raylib without JPG or TGA. Those files ship unchanged with a `YI004` warning.
+  - **Steam:** `YetiSteamSdk` copies Valve's library into publish output only, and `steam_appid.txt` is excluded unless asked for. Headless servers reject `steam_api` unless `YetiSteamServer=true`.
+  - **Backend guard:** it is linked to crash reports by process id and start time (`CrashReports.SessionEndedUncleanly`).
+  - **Streaming budget:** it follows the quality tier (`QualityTiers.TextureBudgetBytes`).
+  - **Device names:** devices report their real GPU name (`IGpuDevice.Description`).
+  - **macOS:**
+    - osx publishes produce `.app` bundles.
+    - Signing is ad-hoc by default. Developer ID signing and notarization run with a hardened runtime, using the `allow-jit` and `allow-unsigned-executable-memory` entitlements.
+    - Assets resolve to `Contents/Resources`, and the data folder is `~/Library/Application Support/<Name>`.
