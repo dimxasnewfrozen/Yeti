@@ -338,8 +338,13 @@ internal sealed class HudSystem(ForestGame game, ClientState state, HudState ui,
         {
             ui.MenuRoot.RemoveTag<UiHidden>();
             ui.MenuStatus.Get<UiText>().Text = "";
+            ui.Hud.AddTag<UiHidden>(); // the HUD would show around and through the menu's panels
         }
-        else ui.MenuRoot.AddTag<UiHidden>();
+        else
+        {
+            ui.MenuRoot.AddTag<UiHidden>();
+            ui.Hud.RemoveTag<UiHidden>();
+        }
     }
 }
 

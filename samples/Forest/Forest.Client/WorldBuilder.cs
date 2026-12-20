@@ -296,6 +296,7 @@ internal static class WorldBuilder
             Gravity = new Vector3(0, 1.5f, 0), AngularVelocity = new ParticleRange(-120, 120),
             ColorOverLifetime = ColorGradient.Three(new Color(255, 240, 160), new Color(255, 130, 30), 0.45f, new Color(200, 30, 10, 0)),
             SizeOverLifetime = ParticleCurve.Linear(1f, 0.25f), Look = ParticleLook.Soft, Blend = ParticleBlend.Additive,
+            Seed = 101, // explicit seeds: the pattern doesn't shift when other entities are created first
         }, new Name("Flames"));
         var embers = world.CreateEntity(new Transform3D(new Vector3(0, 0.3f, 0)), new ParticleEmitter
         {
@@ -303,7 +304,7 @@ internal static class WorldBuilder
             Speed = new ParticleRange(0.8f, 2f), Lifetime = new ParticleRange(1f, 2f), Size = new ParticleRange(0.03f, 0.06f),
             Gravity = new Vector3(0, 1.2f, 0), Drag = 0.5f,
             ColorOverLifetime = ColorGradient.Linear(new Color(255, 200, 90), new Color(255, 80, 20, 0)),
-            Look = ParticleLook.Soft, Blend = ParticleBlend.Additive,
+            Look = ParticleLook.Soft, Blend = ParticleBlend.Additive, Seed = 102,
         }, new Name("Embers"));
         // Smoke is lit by the sun, the ambient light and the fire's own light, and fogged with distance.
         var smoke = world.CreateEntity(new Transform3D(new Vector3(0, 0.9f, 0)), new ParticleEmitter
@@ -312,7 +313,7 @@ internal static class WorldBuilder
             Speed = new ParticleRange(0.5f, 0.9f), Lifetime = new ParticleRange(3f, 4.5f), Size = new ParticleRange(0.5f, 0.8f),
             Gravity = new Vector3(0.15f, 0.25f, 0), Drag = 0.3f, AngularVelocity = new ParticleRange(-30, 30), Tint = new Color(120, 118, 115),
             AlphaOverLifetime = ParticleCurve.Linear(0.45f, 0f), SizeOverLifetime = ParticleCurve.Linear(0.6f, 2.4f),
-            Look = ParticleLook.Soft, Lighting = ParticleLighting.Lit | ParticleLighting.Fog,
+            Look = ParticleLook.Soft, Lighting = ParticleLighting.Lit | ParticleLighting.Fog, Seed = 103,
         }, new Name("Smoke"));
         var light = world.CreateEntity(new Transform3D(new Vector3(0, 0.8f, 0)), new PointLight(new Color(255, 150, 70), 2.2f, 10f, castShadows: true),
             new Forest.Campfire { Intensity = 2.2f }, new Name("Fire light"));

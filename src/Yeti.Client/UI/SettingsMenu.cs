@@ -32,6 +32,23 @@ public sealed record SettingsMenuOptions
     /// monitor (<see cref="GraphicsSettings.CommonResolutions"/>).
     /// </summary>
     public IReadOnlyList<(int Width, int Height)>? Resolutions { get; init; }
+
+    /// <summary>
+    /// The name <c>graphics.backend</c> shows for a backend id, when the string tables have no
+    /// <c>settings.backend.&lt;id&gt;</c>. Default: the graphics API (<see cref="DefaultBackendName"/>).
+    /// </summary>
+    public Func<string, string> BackendName { get; init; } = DefaultBackendName;
+
+    /// <summary>
+    /// The graphics API behind Yeti's own backends: <c>raylib</c> is "OpenGL", <c>sdl3</c> "Vulkan" ("Metal" on macOS); any
+    /// other id is shown as it is.
+    /// </summary>
+    public static string DefaultBackendName(string backend) => backend.ToLowerInvariant() switch
+    {
+        ClientBackends.Raylib => "OpenGL",
+        "sdl3" => OperatingSystem.IsMacOS() ? "Metal" : "Vulkan",
+        _ => backend,
+    };
 }
 
 /// <summary>
@@ -112,13 +129,15 @@ public sealed class SettingsMenus
 /// <item><b>Bindings</b> <c>bindings.list</c>: a container that gets one row per rebindable action (one per part for
 /// composite bindings such as WASD), each a copy of the <c>bindings.row</c> template (hidden with <see cref="UiHidden"/>
 /// and kept), whose children <c>label</c> and <c>binding0</c>, <c>binding1</c>, ... (buttons with text) show the
-/// action and its bindings. Clicking a binding listens for a new control (<see cref="InputRebinder"/>).</item>
+/// action and its bindings. Clicking a binding listens for a new control (<see cref="InputRebinder"/>). A cell without a
+/// control reads <c>settings.unbound</c> in a muted colour and is clickable too: it adds a binding (removed again if the
+/// listening is cancelled). A gamepad stick shows its direction on each row of a WASD-style action.</item>
 /// <item><b>Buttons</b> <c>apply</c> (saves everything), <c>revert</c> (back to what was saved) and <c>defaults</c>
 /// (the game's defaults, not saved until Apply); and <c>status</c>, a text that says what waits for a restart.</item>
 /// </list>
 /// <para>Changes preview live (<see cref="Settings{T}.NotifyChanged"/>, rebinds on the actions) and are saved only by
 /// Apply. Texts are localization keys with English fallbacks: <c>settings.listening</c> ("Press a key..."),
-/// <c>settings.unbound</c>, <c>settings.mode.windowed</c>/<c>borderless</c>/<c>exclusive</c>, <c>settings.msaa.off</c>,
+/// <c>settings.unbound</c> ("Unbound"), <c>settings.backend.&lt;id&gt;</c> (else <see cref="SettingsMenuOptions.BackendName"/>), <c>settings.mode.windowed</c>/<c>borderless</c>/<c>exclusive</c>, <c>settings.msaa.off</c>,
 /// <c>settings.part.left</c>/<c>right</c>/<c>up</c>/<c>down</c>/<c>negative</c>/<c>positive</c>, <c>settings.restart</c>,
 /// <c>settings.fallback</c> (<c>{0}</c> is the backend) and <c>settings.quality.&lt;tier&gt;</c>.</para>
 /// </remarks>
@@ -139,6 +158,7 @@ public sealed class SettingsMenuBinder
     private readonly List<Row> _rows = [];
     private Entity _vsync, _apply, _revert, _defaults, _status, _list, _template;
     private Cell? _listening;
+    private (InputAction Action, int Index)? _added; // a binding an empty cell added for listening
     private int _graphicsVersion = -1, _audioVersion = -1, _bindingsVersion = -1;
 
     internal SettingsMenuBinder(App app, Entity root, SettingsMenuOptions options)
@@ -207,6 +227,7 @@ public sealed class SettingsMenuBinder
         if (_listening == null) return;
         _listening = null;
         _rebinder?.Cancel();
+        DropEmptyAdded();
         RefreshRows();
     }
 
@@ -235,6 +256,7 @@ public sealed class SettingsMenuBinder
         {
             _listening = null;
             if (!result.Cancelled && _options.ResolveConflict(result) is { } resolution) _rebinder.Apply(result, resolution);
+            DropEmptyAdded();
             RefreshRows();
         }
         else if (_listening != null && _rebinder is { IsListening: false }) Cancel(); // someone else took the rebinder
@@ -273,7 +295,7 @@ public sealed class SettingsMenuBinder
             for (var k = 0; k < row.Cells.Count; k++)
             {
                 var c = row.Cells[k];
-                if (c.Entity.IsAlive && c.BindingIndex >= 0 && _events.WasClicked(c.Entity)) Listen(c);
+                if (c.Entity.IsAlive && _events.WasClicked(c.Entity)) Listen(c);
             }
 
         // Someone else changed the settings (a keyboard shortcut, the game): show it.
@@ -427,7 +449,8 @@ public sealed class SettingsMenuBinder
                 text = Text("settings.quality." + tier.ToLowerInvariant(), tier);
                 break;
             case "graphics.backend":
-                text = current >= 0 ? Backends()[current] : s.Backend ?? "";
+                var id = current >= 0 ? Backends()[current] : s.Backend ?? _graphicsState?.DefaultBackendName ?? "";
+                text = id.Length == 0 ? "" : Text("settings.backend." + id.ToLowerInvariant(), _options.BackendName(id));
                 break;
             default:
                 var size = current >= 0 ? Resolutions()[current] : (s.Width ?? _graphicsState?.Config?.Width ?? 0, s.Height ?? _graphicsState?.Config?.Height ?? 0);
@@ -470,7 +493,26 @@ public sealed class SettingsMenuBinder
     {
         public Row Row = null!;
         public Entity Entity;
-        public int BindingIndex = -1;
+        public int Slot; // the cell shows the action's Slot-th rebindable binding
+        public Color TextColor = Color.White;
+    }
+
+    /// <summary>The index of <paramref name="action"/>'s <paramref name="slot"/>-th rebindable binding, or -1.</summary>
+    private static int BindingAt(InputAction action, int slot)
+    {
+        for (var i = 0; i < action.Bindings.Count; i++)
+        {
+            if (!action.Bindings[i].IsRebindable) continue;
+            if (slot-- == 0) return i;
+        }
+        return -1;
+    }
+
+    private static int MaxParts(InputAction action)
+    {
+        var parts = 0;
+        foreach (var b in action.Bindings) parts = Math.Max(parts, b.PartCount);
+        return parts;
     }
 
     private void BuildRows()
@@ -481,15 +523,8 @@ public sealed class SettingsMenuBinder
         foreach (var action in actions.All)
         {
             if (!_options.ShowAction(action)) continue;
-            var rebindable = new List<int>();
-            var parts = 0;
-            for (var i = 0; i < action.Bindings.Count; i++)
-            {
-                if (!action.Bindings[i].IsRebindable) continue;
-                rebindable.Add(i);
-                parts = Math.Max(parts, action.Bindings[i].PartCount);
-            }
-            if (rebindable.Count == 0) continue;
+            if (BindingAt(action, 0) < 0) continue;
+            var parts = MaxParts(action);
             for (var p = 0; p < parts; p++)
             {
                 var entity = UiClone.Clone(_template);
@@ -502,7 +537,7 @@ public sealed class SettingsMenuBinder
                 {
                     var cellEntity = Named(entity, "binding" + k.ToString(CultureInfo.InvariantCulture));
                     if (!cellEntity.IsAlive) break;
-                    row.Cells.Add(new Cell { Row = row, Entity = cellEntity, BindingIndex = k < rebindable.Count ? rebindable[k] : -1 });
+                    row.Cells.Add(new Cell { Row = row, Entity = cellEntity, Slot = k, TextColor = TextOf(cellEntity) is { IsAlive: true } t ? t.Get<UiText>().Color : Color.White });
                 }
                 _rows.Add(row);
             }
@@ -515,23 +550,25 @@ public sealed class SettingsMenuBinder
         foreach (var row in _rows)
         {
             var action = row.Action;
-            var maxParts = 0;
-            foreach (var b in action.Bindings) maxParts = Math.Max(maxParts, b.PartCount);
+            var maxParts = MaxParts(action);
             var label = _names.ActionName(action);
             if (maxParts > 1) label += " " + PartName(action, row.Part);
             SetText(row.Label, label);
             foreach (var cell in row.Cells)
             {
-                string text;
+                var text = "";
                 if (cell == _listening) text = Text("settings.listening", "Press a key...");
-                else if (cell.BindingIndex < 0 || cell.BindingIndex >= action.Bindings.Count || action.Bindings[cell.BindingIndex].PartCount <= row.Part) text = "";
-                else
+                else if (BindingAt(action, cell.Slot) is var index and >= 0)
                 {
-                    var b = action.Bindings[cell.BindingIndex];
-                    text = b.Kind == InputBindingKind.Stick ? _names.GetText(b) : b[row.Part].IsNone ? "" : _names.Get(b[row.Part], b.Pad).Text;
-                    if (text.Length == 0) text = Text("settings.unbound", "-");
+                    var b = action.Bindings[index];
+                    if (b.Kind == InputBindingKind.Stick)
+                        text = b.A.IsNone ? "" : maxParts == 4 ? _names.Get(StickDirection(b, row.Part), b.Pad).Text : _names.GetText(b);
+                    else if (b.PartCount > row.Part && !b[row.Part].IsNone) text = _names.Get(b[row.Part], b.Pad).Text;
                 }
+                var unbound = text.Length == 0;
+                if (unbound) text = Text("settings.unbound", "Unbound");
                 SetText(cell.Entity, text);
+                SetTextColor(cell.Entity, unbound ? Muted(cell.TextColor) : cell.TextColor);
             }
         }
     }
@@ -556,11 +593,57 @@ public sealed class SettingsMenuBinder
     private void Listen(Cell cell)
     {
         var action = cell.Row.Action;
-        if (cell.BindingIndex >= action.Bindings.Count || action.Bindings[cell.BindingIndex].PartCount <= cell.Row.Part) return;
-        if (action.Bindings[cell.BindingIndex].Kind == InputBindingKind.Stick && cell.Row.Part != 0) return;
+        Cancel();
+        var index = BindingAt(action, cell.Slot);
+        if (index < 0)
+        {
+            // An empty cell: add an empty binding of the action's shape to listen on (dropped again if nothing is bound).
+            if (cell.Slot != CountRebindable(action)) return; // only the first empty slot can grow the list
+            var parts = MaxParts(action);
+            var empty = action.Kind == InputActionKind.Vector2
+                ? InputBinding.Vector(default, default, default, default)
+                : action.Kind == InputActionKind.Axis && parts == 2 ? InputBinding.Axis(default, default) : InputBinding.Single(default);
+            index = action.AddBinding(empty);
+            _added = (action, index);
+        }
+        var b = action.Bindings[index];
+        var part = b.Kind == InputBindingKind.Stick ? 0 : cell.Row.Part; // any axis of a stick picks the stick
+        if (b.PartCount <= part)
+        {
+            DropEmptyAdded();
+            return;
+        }
         _listening = cell;
-        _rebinder!.Begin(action, cell.BindingIndex, cell.Row.Part, _options.Rebind);
+        _rebinder!.Begin(action, index, part, _options.Rebind);
         RefreshRows();
+    }
+
+    private static int CountRebindable(InputAction action)
+    {
+        var n = 0;
+        foreach (var b in action.Bindings)
+            if (b.IsRebindable) n++;
+        return n;
+    }
+
+    /// <summary>Removes the binding an empty cell added when nothing was bound to it.</summary>
+    private void DropEmptyAdded()
+    {
+        if (_added is not var (action, index)) return;
+        _added = null;
+        if (index != action.Bindings.Count - 1) return;
+        var b = action.Bindings[index];
+        for (var p = 0; p < b.PartCount; p++)
+            if (!b[p].IsNone) return;
+        action.RemoveBinding(index);
+    }
+
+    /// <summary>The direction of a stick that matches a WASD-style row: part 0 left, 1 right, 2 up, 3 down.</summary>
+    private static InputControl StickDirection(InputBinding stick, int part)
+    {
+        var left = stick.A.Code == (int)GamepadAxis.LeftX;
+        var axis = part < 2 ? (left ? GamepadAxis.LeftX : GamepadAxis.RightX) : (left ? GamepadAxis.LeftY : GamepadAxis.RightY);
+        return InputControl.Of(axis, part % 2 == 0 ? AxisDirection.Negative : AxisDirection.Positive);
     }
 
     private int BindingsVersion()
@@ -601,6 +684,23 @@ public sealed class SettingsMenuBinder
         }
         foreach (var child in e.Children) SetText(child, text);
     }
+
+    /// <summary>The element with the text <see cref="SetText"/> writes: <paramref name="e"/> or its first descendant with a <see cref="UiText"/>.</summary>
+    private static Entity TextOf(Entity e)
+    {
+        if (!e.IsAlive || e.Has<UiText>()) return e;
+        foreach (var child in e.Children)
+            if (TextOf(child) is { IsAlive: true } t && t.Has<UiText>()) return t;
+        return default;
+    }
+
+    private static void SetTextColor(Entity e, Color color)
+    {
+        if (TextOf(e) is { IsAlive: true } t && t.Has<UiText>()) t.Get<UiText>().Color = color;
+    }
+
+    /// <summary>A cell's text colour for "unbound": the same hue at 45% opacity.</summary>
+    private static Color Muted(Color c) => new(c.R, c.G, c.B, (byte)(c.A * 45 / 100));
 
     private void TrySave(Action save)
     {
@@ -647,33 +747,55 @@ internal static class UiClone
 
 /// <summary>
 /// A plain default layout for <see cref="SettingsMenuBinder"/>: panels, text and the standard element names, with no
-/// art, so a game can start from it and restyle or replace it. Its labels use localization keys
-/// (<c>settings.label.resolution</c>, <c>settings.label.display</c>, <c>settings.label.quality</c>,
-/// <c>settings.label.msaa</c>, <c>settings.label.vsync</c>, <c>settings.label.volume.&lt;bus&gt;</c>, <c>settings.apply</c>, <c>settings.revert</c>, <c>settings.defaults</c>) when the
-/// given <see cref="Localizer"/> has them, and English otherwise.
+/// art, so a game can start from it and restyle or replace it. Its texts use localization keys
+/// (<c>settings.title</c>, <c>settings.label.resolution</c>, <c>settings.label.display</c>, <c>settings.label.quality</c>,
+/// <c>settings.label.msaa</c>, <c>settings.label.vsync</c>, <c>settings.label.backend</c>,
+/// <c>settings.label.volume.&lt;bus&gt;</c>, <c>settings.apply</c>, <c>settings.revert</c>, <c>settings.defaults</c>) when
+/// the given <see cref="Localizer"/> has them, and English otherwise.
 /// </summary>
 public static class SettingsMenuLayout
 {
     /// <summary>
-    /// Creates the layout as a centered panel (child of nothing: add it under a <see cref="UiCanvas"/>), with graphics
-    /// choices, VSync, volume sliders for <paramref name="buses"/> (default Master, Music, Sfx), the bindings list and the
-    /// Apply, Revert and Defaults buttons. Returns its root.
+    /// Creates the layout for <paramref name="app"/>: like <see cref="Create(World, IReadOnlyList{string}?, Localizer?, bool)"/>
+    /// with the app's <see cref="Localizer"/> (if any), and the Graphics API choice when more than one backend is
+    /// registered (<see cref="ClientBackends"/>, <see cref="GraphicsSettingsPlugin.Backends"/>).
     /// </summary>
-    public static Entity Create(World world, IReadOnlyList<string>? buses = null, Localizer? localizer = null)
+    public static Entity Create(App app, IReadOnlyList<string>? buses = null)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        app.Resources.TryGet<Localizer>(out var localizer);
+        var backends = app.Resources.TryGet<ClientBackends>(out var b) ? b.Names.Count : 1;
+        return Create(app.World, buses, localizer, backendChoice: backends > 1);
+    }
+
+    /// <summary>
+    /// Creates the layout as a centered panel (child of nothing: add it under a <see cref="UiCanvas"/>): a "Settings"
+    /// heading; graphics choices, the Graphics API choice when <paramref name="backendChoice"/> (it applies at the next
+    /// launch), VSync and volume sliders for <paramref name="buses"/> (default Master, Music, Sfx) on the left; the
+    /// bindings list on the right; and a bottom bar with the status text and the Apply, Revert and Defaults buttons
+    /// (the <c>apply</c> button's parent, where a game can add its own). Returns its root.
+    /// </summary>
+    public static Entity Create(World world, IReadOnlyList<string>? buses = null, Localizer? localizer = null, bool backendChoice = false)
     {
         ArgumentNullException.ThrowIfNull(world);
         UiText Label(string key, string english, float size = 20, TextAlign align = TextAlign.Center) =>
             localizer != null && localizer.Has(key) ? new UiText("", size, align) { Key = key } : new UiText(english, size, align);
         buses ??= ["Master", "Music", "Sfx"];
-        // Two columns at the 1280×720 reference: graphics and audio on the left, the bindings list on the right.
+        // At the 1280×720 reference: a heading over two columns, graphics and audio on the left, the bindings on the right.
         var root = world.CreateEntity(UiRect.Center(new Vector2(1200, 660)), new UiPanel(new Color(18, 20, 28, 245)),
-            new UiStack(UiAxis.Horizontal, 24, controlChildSize: true) { Padding = new Vector4(16) }, new Name("settings"));
-        var left = world.CreateEntity(UiRect.Sized(new Vector2(540, 0)), new UiStack(UiAxis.Vertical, 6, controlChildSize: true),
-            new UiLayoutElement { PreferredSize = new Vector2(540, 0), Flexible = new Vector2(0, 1) });
-        var right = world.CreateEntity(UiRect.Sized(new Vector2(600, 0)), new UiStack(UiAxis.Vertical, 2, controlChildSize: true),
-            new UiLayoutElement { PreferredSize = new Vector2(600, 0), Flexible = new Vector2(1, 1) });
-        root.AddChild(left);
-        root.AddChild(right);
+            new UiStack(UiAxis.Vertical, 8, controlChildSize: true) { Padding = new Vector4(16) }, new Name("settings"));
+        var title = world.CreateEntity(UiRect.Sized(new Vector2(0, 40)), Label("settings.title", "Settings", 30, TextAlign.Left), new Name("title"),
+            new UiLayoutElement { PreferredSize = new Vector2(0, 40) });
+        root.AddChild(title);
+        var body = world.CreateEntity(UiRect.Sized(new Vector2(0, 0)), new UiStack(UiAxis.Horizontal, 24, controlChildSize: true),
+            new UiLayoutElement { Flexible = new Vector2(1, 1) });
+        root.AddChild(body);
+        var left = world.CreateEntity(UiRect.Sized(new Vector2(500, 0)), new UiStack(UiAxis.Vertical, 6, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(500, 0), Flexible = new Vector2(0, 1) });
+        var right = world.CreateEntity(UiRect.Sized(new Vector2(644, 0)), new UiStack(UiAxis.Vertical, 2, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(644, 0), Flexible = new Vector2(1, 1) });
+        body.AddChild(left);
+        body.AddChild(right);
 
         Entity Line(Entity parent, string label, string english, float height = 32)
         {
@@ -697,11 +819,11 @@ public static class SettingsMenuLayout
         void Choice(string name, string label, string english)
         {
             var line = Line(left, label, english);
-            var choice = world.CreateEntity(UiRect.Sized(new Vector2(300, 32)), new UiStack(UiAxis.Horizontal, 4, controlChildSize: true), new Name(name),
-                new UiLayoutElement { PreferredSize = new Vector2(300, 32) });
+            var choice = world.CreateEntity(UiRect.Sized(new Vector2(290, 32)), new UiStack(UiAxis.Horizontal, 4, controlChildSize: true), new Name(name),
+                new UiLayoutElement { PreferredSize = new Vector2(290, 32) });
             choice.AddChild(Button("prev", "<", 36));
-            var value = world.CreateEntity(UiRect.Sized(new Vector2(220, 32)), new UiText("", 20), new Name("value"),
-                new UiLayoutElement { PreferredSize = new Vector2(220, 32) });
+            var value = world.CreateEntity(UiRect.Sized(new Vector2(210, 32)), new UiText("", 20), new Name("value"),
+                new UiLayoutElement { PreferredSize = new Vector2(210, 32) });
             choice.AddChild(value);
             choice.AddChild(Button("next", ">", 36));
             line.AddChild(choice);
@@ -711,41 +833,42 @@ public static class SettingsMenuLayout
         Choice("graphics.mode", "settings.label.display", "Display");
         Choice("graphics.quality", "settings.label.quality", "Quality");
         Choice("graphics.msaa", "settings.label.msaa", "Anti-aliasing");
+        if (backendChoice) Choice("graphics.backend", "settings.label.backend", "Graphics API");
         var vsync = Line(left, "settings.label.vsync", "VSync");
         vsync.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(32, 32)), new UiToggle(), new Name("graphics.vsync"),
             new UiLayoutElement { PreferredSize = new Vector2(32, 32) }));
         foreach (var bus in buses)
         {
             var line = Line(left, "settings.label.volume." + bus.ToLowerInvariant(), bus + " volume");
-            line.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(300, 24)), new UiSlider(0, 1, 1, 0.05f), new Name("audio." + bus),
-                new UiLayoutElement { PreferredSize = new Vector2(300, 24) }));
+            line.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(290, 24)), new UiSlider(0, 1, 1, 0.05f), new Name("audio." + bus),
+                new UiLayoutElement { PreferredSize = new Vector2(290, 24) }));
         }
-        var spacer = world.CreateEntity(UiRect.Sized(new Vector2(0, 0)), new UiLayoutElement { Flexible = new Vector2(0, 1) });
-        left.AddChild(spacer);
-        var status = world.CreateEntity(UiRect.Sized(new Vector2(0, 48)), new UiText("", 18) { Color = new Color(240, 200, 120), Wrap = true }, new Name("status"),
-            new UiLayoutElement { PreferredSize = new Vector2(0, 48) });
-        left.AddChild(status);
-        var buttons = world.CreateEntity(UiRect.Sized(new Vector2(0, 36)), new UiStack(UiAxis.Horizontal, 8, UiAlignment.Center, controlChildSize: true),
-            new UiLayoutElement { PreferredSize = new Vector2(0, 36) });
-        var apply = Button("apply", "", 120);
+
+        // The bottom bar, across the whole panel: the status text, then the buttons (room for a game's own, such as Back).
+        var bar = world.CreateEntity(UiRect.Sized(new Vector2(0, 40)), new UiStack(UiAxis.Horizontal, 8, UiAlignment.Center, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(0, 40) });
+        var status = world.CreateEntity(UiRect.Sized(new Vector2(0, 40)), new UiText("", 18, TextAlign.Left) { Color = new Color(240, 200, 120), Wrap = true }, new Name("status"),
+            new UiLayoutElement { Flexible = new Vector2(1, 0), PreferredSize = new Vector2(0, 40) });
+        bar.AddChild(status);
+        var apply = Button("apply", "", 150, 36);
         apply.Get<UiText>() = Label("settings.apply", "Apply");
-        var revert = Button("revert", "", 120);
+        var revert = Button("revert", "", 150, 36);
         revert.Get<UiText>() = Label("settings.revert", "Revert");
-        var defaults = Button("defaults", "", 120);
+        var defaults = Button("defaults", "", 150, 36);
         defaults.Get<UiText>() = Label("settings.defaults", "Defaults");
-        buttons.AddChild(apply);
-        buttons.AddChild(revert);
-        buttons.AddChild(defaults);
-        left.AddChild(buttons);
+        bar.AddChild(apply);
+        bar.AddChild(revert);
+        bar.AddChild(defaults);
+        root.AddChild(bar);
 
         var list = world.CreateEntity(UiRect.Sized(new Vector2(0, 0)), new UiStack(UiAxis.Vertical, 2, controlChildSize: true), new Name("bindings.list"),
             new UiLayoutElement { Flexible = new Vector2(1, 1) }, new UiMask());
         var row = world.CreateEntity(UiRect.Sized(new Vector2(0, 28)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true), new Name("bindings.row"),
             new UiLayoutElement { PreferredSize = new Vector2(0, 28) });
-        row.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(220, 28)), new UiText("", 18, TextAlign.Left), new Name("label"),
-            new UiLayoutElement { PreferredSize = new Vector2(220, 28) }));
-        row.AddChild(Button("binding0", "", 175, 28));
-        row.AddChild(Button("binding1", "", 175, 28));
+        row.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(200, 28)), new UiText("", 18, TextAlign.Left), new Name("label"),
+            new UiLayoutElement { PreferredSize = new Vector2(200, 28) }));
+        row.AddChild(Button("binding0", "", 214, 28));
+        row.AddChild(Button("binding1", "", 214, 28));
         row.AddTag<UiHidden>();
         list.AddChild(row);
         right.AddChild(list);

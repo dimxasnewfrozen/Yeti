@@ -14,7 +14,8 @@ public readonly record struct InputGlyph(string Text, string IconKey);
 /// </summary>
 /// <remarks>
 /// <para><b>Text.</b> Each control's text is looked up as <c>input.</c> + its icon key (<c>input.key.space</c>,
-/// <c>input.pad.ps.cross</c>) in the <see cref="Localizer"/> when the game has one; otherwise the keyboard layout's
+/// <c>input.pad.ps.cross</c>) in the <see cref="Localizer"/> when the game has one, and for gamepads then without the
+/// layout (<c>input.pad.dpad.left</c>, <c>input.pad.ls.up</c>), so one key covers every layout; otherwise the keyboard layout's
 /// name (<see cref="KeyNames"/>, so the W key reads "Z" on AZERTY where the backend knows the layout), and otherwise
 /// English.</para>
 /// <para><b>Gamepads.</b> Labels follow the pad's layout (<see cref="InputDevices.GetGamepadLayout"/>, which the backend
@@ -86,6 +87,7 @@ public sealed class InputNames
                 var (id, text) = PadButton(layout, (GamepadButton)control.Code);
                 icon = $"pad.{LayoutId(layout)}.{id}";
                 english = text;
+                layoutName = LocalizedKey("input.pad." + id);
                 break;
             }
             case InputDeviceKind.GamepadAxis:
@@ -94,6 +96,7 @@ public sealed class InputNames
                 var (id, text) = PadAxis(layout, (GamepadAxis)control.Code, control.Direction);
                 icon = $"pad.{LayoutId(layout)}.{id}";
                 english = text;
+                layoutName = LocalizedKey("input.pad." + id);
                 break;
             }
             default:
@@ -117,7 +120,7 @@ public sealed class InputNames
                 var layout = LayoutOf(binding.Pad);
                 var left = binding.A.Code == (int)GamepadAxis.LeftX;
                 var icon = $"pad.{LayoutId(layout)}.{(left ? "ls" : "rs")}";
-                return Localized(icon) ?? (left ? "Left Stick" : "Right Stick");
+                return Localized(icon) ?? LocalizedKey(left ? "input.pad.ls" : "input.pad.rs") ?? (left ? "Left Stick" : "Right Stick");
             case InputBindingKind.KeyVector:
                 // Shown in the usual up/left/down/right order (W/A/S/D).
                 return Join(binding, [2, 0, 3, 1]);
@@ -133,12 +136,31 @@ public sealed class InputNames
         return (uint)index < (uint)action.Bindings.Count ? GetText(action.Bindings[index]) : "";
     }
 
-    /// <summary>The action's name to show: its <see cref="InputAction.DisplayName"/> (localized when it is a key in the string tables), or its <see cref="InputAction.Name"/>.</summary>
+    /// <summary>
+    /// The action's name to show: its <see cref="InputAction.DisplayName"/> (localized when it is a key in the string
+    /// tables), or else its <see cref="InputAction.Name"/> made readable: the last dot-separated segment, with dashes and
+    /// underscores as spaces and the first letter capitalized (<c>forest.fast-time</c> reads "Fast time").
+    /// </summary>
     public string ActionName(InputAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var name = action.DisplayName ?? action.Name;
-        return LocalizedKey(name) ?? name;
+        if (action.DisplayName is { } display) return LocalizedKey(display) ?? display;
+        return LocalizedKey(action.Name) ?? Humanize(action.Name);
+    }
+
+    /// <summary>The last dot-separated segment of <paramref name="name"/>, with <c>-</c> and <c>_</c> as spaces and a capital first letter.</summary>
+    internal static string Humanize(string name)
+    {
+        var segment = name.AsSpan();
+        var dot = segment.TrimEnd('.').LastIndexOf('.');
+        if (dot >= 0) segment = segment[(dot + 1)..];
+        segment = segment.Trim("-_. ");
+        if (segment.IsEmpty) return name;
+        var chars = segment.ToArray();
+        for (var i = 0; i < chars.Length; i++)
+            if (chars[i] is '-' or '_') chars[i] = ' ';
+        chars[0] = char.ToUpperInvariant(chars[0]);
+        return new string(chars);
     }
 
     private string Join(InputBinding binding, ReadOnlySpan<int> parts)
@@ -186,6 +208,10 @@ public sealed class InputNames
         Key.RightBracket => "]",
         Key.Grave => "`",
         Key.Escape => "Esc",
+        Key.Left => "Left Arrow",
+        Key.Right => "Right Arrow",
+        Key.Up => "Up Arrow",
+        Key.Down => "Down Arrow",
         Key.Delete => "Del",
         Key.Insert => "Ins",
         Key.PageUp => "Page Up",

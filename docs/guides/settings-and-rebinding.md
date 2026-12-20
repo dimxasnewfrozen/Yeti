@@ -154,7 +154,14 @@ var text = names.GetText(move, 0);                                   // "W/A/S/D
 
 - **Gamepads:** labels follow the pad's layout (Xbox, PlayStation, Nintendo or generic). SDL3 reports it; on raylib it is guessed from the pad's name. Force one with `names.LayoutOverride`.
 - **Keyboards:** on SDL3, letters and punctuation follow the player's keyboard layout (the W key reads "Z" on AZERTY). raylib doesn't know the layout and uses Yeti's English names.
-- **Localization:** the text is looked up as `input.` plus the icon key (`input.key.space`, `input.pad.ps.cross`) in your string tables. The icon key is stable, so you can map it to your own sprites.
+- **Unambiguous names:** the D-pad reads "D-pad Left", a stick direction "Left Stick Left", and the arrow keys "Left Arrow", so a binding never just says "Left".
+- **Localization:** the text is looked up as `input.` plus the icon key (`input.key.space`, `input.pad.ps.cross`) in your string tables. For gamepads, a key without the layout (`input.pad.dpad.left`, `input.pad.ls.up`, `input.pad.ls`) covers every layout at once. The icon key is stable, so you can map it to your own sprites.
+
+An action's name comes from `names.ActionName(action)`: its `DisplayName` (looked up in the string tables when it is a key), or else the last segment of its `Name` made readable (`forest.fast-time` reads "Fast time"). Give your actions display names for real wording and translations:
+
+```csharp
+jump.DisplayName = "action.jump"; // "action": { "jump": "Jump" } in en.strings.json, "Springen" in de
+```
 
 ## The settings menu
 
@@ -162,20 +169,20 @@ var text = names.GetText(move, 0);                                   // "W/A/S/D
 
 | Name | Element | What it does |
 |---|---|---|
-| `graphics.resolution`, `graphics.mode`, `graphics.msaa`, `graphics.quality`, `graphics.backend` | any, with `prev`/`next` buttons and a `value` text inside | Steps through the values |
+| `graphics.resolution`, `graphics.mode`, `graphics.msaa`, `graphics.quality`, `graphics.backend` | any, with `prev`/`next` buttons and a `value` text inside | Steps through the values; the backend shows its graphics API (`settings.backend.<id>`, else `SettingsMenuOptions.BackendName`: OpenGL for raylib, Vulkan or Metal for sdl3) |
 | `graphics.vsync`, `audio.<bus>.mute` | `UiToggle` | On or off |
 | `audio.<bus>` | `UiSlider` (0..1) | The bus volume |
-| `bindings.list` and `bindings.row` | a container and a hidden row template with `label`, `binding0`, `binding1` | One row per rebindable action (one per part for WASD-style bindings); click a binding to rebind it |
+| `bindings.list` and `bindings.row` | a container and a hidden row template with `label`, `binding0`, `binding1` | One row per rebindable action (one per part for WASD-style bindings, where a stick shows its direction); click a binding to rebind it. An empty cell reads "Unbound" in a muted colour and is clickable too: it adds a binding |
 | `apply`, `revert`, `defaults` | buttons | Save; go back to what was saved; go back to the game's defaults (saved on Apply) |
 | `status` | `UiText` | What waits for a restart, or a backend fallback |
 
-Changes preview live and are saved only by Apply. `SettingsMenuLayout.Create` builds a plain two-column layout with these names, which you can restyle or replace:
+Changes preview live and are saved only by Apply. `SettingsMenuLayout.Create` builds a plain layout with these names, which you can restyle or replace: a "Settings" heading over two columns, with a Graphics API choice when the game registered more than one backend. Pass the app so it can see the backends and the `Localizer` (or use `Create(world, buses, localizer, backendChoice)`):
 
 ```csharp
 app.OnStartup(a =>
 {
     var canvas = a.World.CreateEntity(new UiCanvas { SortOrder = 50 });
-    var screen = SettingsMenuLayout.Create(a.World, ["Master", "Music", "Sfx"]);
+    var screen = SettingsMenuLayout.Create(a, ["Master", "Music", "Sfx"]);
     screen.Get<UiPanel>().Color = new Color(30, 20, 40, 240); // your colours
     canvas.AddChild(screen);
     a.Resources.Get<SettingsMenus>().Bind(screen, new SettingsMenuOptions
@@ -185,7 +192,7 @@ app.OnStartup(a =>
 });
 ```
 
-Its texts are localization keys with English fallbacks: `settings.label.*`, `settings.mode.*`, `settings.quality.<tier>`, `settings.msaa.off`, `settings.part.*`, `settings.listening`, `settings.unbound`, `settings.restart`, `settings.fallback`, `settings.apply`, `settings.revert` and `settings.defaults`. The Forest sample's pause menu has a Settings button that opens this layout restyled, with a Back button of its own (`samples/Forest/Forest.Client/SettingsScreen.cs`).
+Its texts are localization keys with English fallbacks: `settings.title`, `settings.label.*` (`settings.label.backend` is "Graphics API"), `settings.backend.<id>`, `settings.mode.*`, `settings.quality.<tier>`, `settings.msaa.off`, `settings.part.*`, `settings.listening`, `settings.unbound` ("Unbound"), `settings.restart`, `settings.fallback`, `settings.apply`, `settings.revert` and `settings.defaults`. The Forest sample's pause menu has a Settings button that opens this layout restyled, with a Back button of its own, display names for its actions, and the HUD hidden while the menu is open (`samples/Forest/Forest.Client/SettingsScreen.cs`).
 
 ## Defaults and how to change them
 
@@ -199,6 +206,9 @@ Its texts are localization keys with English fallbacks: `settings.label.*`, `set
 | Conflicts: within a `ConflictGroup` (`""`; the UI's `"ui"`), the menu swaps | `InputAction.ConflictGroup`, `SettingsMenuOptions.ResolveConflict` |
 | Menu rows: rebindable actions outside `"ui"` | `InputAction.Rebindable`, `SettingsMenuOptions.ShowAction` |
 | MSAA choices 0/2/4/8; resolutions that fit the monitor | `SettingsMenuOptions.MsaaChoices`, `SettingsMenuOptions.Resolutions` |
+| Backend names: OpenGL (raylib), Vulkan or Metal (sdl3), else the id | `settings.backend.<id>` strings, `SettingsMenuOptions.BackendName` |
+| Action names: the last segment of `Name`, readable | `InputAction.DisplayName` |
+| The default layout's Graphics API row: only with two or more backends | `SettingsMenuLayout.Create(world, ..., backendChoice)` |
 
 ## Limits
 

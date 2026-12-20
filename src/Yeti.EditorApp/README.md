@@ -27,6 +27,9 @@ then the usual install locations. The version check runs from the user's profile
   (`dotnet new install <app>/templates --debug:custom-hive <data>/templates-hive`, where `<data>` is the folder that
   holds `recent.json`), runs `dotnet new` from there, then opens the project. Your global `dotnet new` template list
   is never changed; to use the templates from the command line, install them yourself (`templates/README.md`).
+  Before installing, it prunes that store: registrations of template folders that no longer exist (other editor
+  builds' deleted worktrees or temp folders) and folders whose template identities duplicate the editor's own are
+  removed, so `dotnet new` doesn't warn about duplicate identities.
 - **Trust:** opening a project builds and runs its code. The first time a project folder is opened, the hub asks:
   "Opening this project builds and runs its code. Only open projects you trust." **Trust and Open** remembers the
   folder in `trusted.json`, next to `recent.json`; **Cancel** opens nothing. Projects the hub creates are trusted

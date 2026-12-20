@@ -94,14 +94,15 @@ public class SettingsMenuTests
         Assert.Equal(6, rows.Count); // jump, fire, and move's four parts; the UI's ui.* actions are left out
         Assert.True(h.Find("bindings.row").HasTag<UiHidden>()); // the template stays, hidden
         var jump = rows[0];
-        Assert.Equal("jump", h.Text(Harness.Named(jump, "label")));
+        Assert.Equal("Jump", h.Text(Harness.Named(jump, "label"))); // no DisplayName: the name made readable
         Assert.Equal("Space", h.Text(Harness.Named(jump, "binding0")));
         Assert.Equal("South Button", h.Text(Harness.Named(jump, "binding1")));
         var moveLeft = rows[2];
-        Assert.Equal("move Left", h.Text(Harness.Named(moveLeft, "label")));
+        Assert.Equal("Move Left", h.Text(Harness.Named(moveLeft, "label")));
         Assert.Equal("A", h.Text(Harness.Named(moveLeft, "binding0")));
-        Assert.Equal("Left Stick", h.Text(Harness.Named(moveLeft, "binding1")));
-        Assert.Equal("", h.Text(Harness.Named(rows[3], "binding1"))); // a stick has one part
+        Assert.Equal("Left Stick Left", h.Text(Harness.Named(moveLeft, "binding1"))); // the stick's direction for the row
+        Assert.Equal("Left Stick Right", h.Text(Harness.Named(rows[3], "binding1")));
+        Assert.Equal("Left Stick Down", h.Text(Harness.Named(rows[5], "binding1")));
         Assert.Equal("W", h.Text(Harness.Named(rows[4], "binding0")));
     }
 
@@ -209,6 +210,77 @@ public class SettingsMenuTests
         h.Step();
         Assert.False(h.App.Resources.Get<Settings<GraphicsSettings>>().Value.VSync);
         Assert.True(h.App.Resources.Get<SettingsMenus>().Unbind(binder));
+    }
+
+    [Fact]
+    public void Unbound_cells_are_muted_and_clicking_one_adds_a_binding()
+    {
+        var h = new Harness();
+        var fireRow = h.Binder.Rows[1];
+        var empty = Harness.Named(fireRow, "binding1");
+        Assert.Equal("Unbound", h.Text(empty));
+        var white = Harness.Named(fireRow, "binding0").Get<UiText>().Color;
+        Assert.True(empty.Get<UiText>().Color.A < white.A); // muted
+
+        // Cancelled: the binding it added for listening goes away again.
+        h.Click(empty);
+        Assert.True(h.Binder.IsListening);
+        Assert.Equal(2, h.Fire.Bindings.Count);
+        h.Input.Add(d => d.SetKey(Key.Escape, true));
+        h.Step();
+        Assert.False(h.Binder.IsListening);
+        Assert.Single(h.Fire.Bindings);
+        Assert.Equal("Unbound", h.Text(empty));
+
+        // Bound: it stays, and the cell reads like the others.
+        h.Input.Add(d => d.SetKey(Key.Escape, false));
+        h.Input.Add(d => d.SetGamepadConnected(0, true));
+        h.Step();
+        h.Click(empty);
+        h.Input.Add(d => d.SetGamepadButton(0, GamepadButton.RightTrigger1, true));
+        h.Step();
+        Assert.Equal(2, h.Fire.Bindings.Count);
+        Assert.Equal(InputControl.Of(GamepadButton.RightTrigger1), h.Fire.Bindings[1].A);
+        Assert.Equal("Right Bumper", h.Text(empty));
+        Assert.Equal(white, empty.Get<UiText>().Color);
+    }
+
+    [Fact]
+    public void Clicking_any_stick_row_rebinds_the_stick()
+    {
+        var h = new Harness();
+        var moveDown = Harness.Named(h.Binder.Rows[5], "binding1");
+        h.Input.Add(d => d.SetGamepadConnected(0, true));
+        h.Step();
+        h.Click(moveDown);
+        Assert.True(h.Binder.IsListening);
+        h.Input.Add(d => d.SetGamepadAxis(0, GamepadAxis.RightY, 1f));
+        h.Step();
+        Assert.False(h.Binder.IsListening);
+        Assert.Equal(InputControl.Of(GamepadAxis.RightX), h.Move.Bindings[1].A);
+        Assert.Equal("Right Stick Down", h.Text(moveDown));
+    }
+
+    [Fact]
+    public void The_layout_has_a_title_and_a_graphics_api_choice_when_backends_are_registered()
+    {
+        var h = new Harness();
+        Assert.Equal("Settings", h.Text(h.Find("title")));
+        Assert.False(h.Find("graphics.backend").IsAlive); // one backend: no choice
+
+        h.App.Resources.Get<ClientBackends>().Register("sdl3", () => throw new InvalidOperationException("not started in tests"));
+        var root = SettingsMenuLayout.Create(h.App);
+        h.App.World.CreateEntity(new UiCanvas()).AddChild(root);
+        h.App.Resources.Get<SettingsMenus>().Bind(root);
+        var backend = Harness.Named(root, "graphics.backend");
+        Assert.True(backend.IsAlive);
+        h.Click(Harness.Named(backend, "next")); // the test runs on the null backend, so the first step picks raylib
+        Assert.Equal("raylib", h.App.Resources.Get<Settings<GraphicsSettings>>().Value.Backend);
+        Assert.Equal("OpenGL", h.Text(Harness.Named(backend, "value"))); // the graphics API, not the id
+        h.Click(Harness.Named(backend, "next"));
+        Assert.Equal("sdl3", h.App.Resources.Get<Settings<GraphicsSettings>>().Value.Backend);
+        Assert.Equal(OperatingSystem.IsMacOS() ? "Metal" : "Vulkan", h.Text(Harness.Named(backend, "value")));
+        Assert.Equal("Some changes apply after a restart.", h.Text(Harness.Named(root, "status")));
     }
 
     [Fact]
