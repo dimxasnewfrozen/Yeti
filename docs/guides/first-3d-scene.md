@@ -222,7 +222,7 @@ On a server, the same prefab loads without its `MeshRenderer` (one log line says
 ## What's not there yet
 
 - Only one directional light casts shadows (spot and point lights can cast too, within the per-camera limits).
-- No lightmaps, global illumination, reflection probes, terrain or level-of-detail.
+- No lightmaps or global illumination. Materials are PBR, lit by the sky and reflection probes ([Rendering and shadows](rendering-and-shadows.md#materials-and-the-lighting-model)); terrain and level of detail have guides of their own ([Terrain](terrain.md), [Large scenes](large-scenes.md)).
 - No animation state machines or blend trees: you pick and crossfade clips in code.
 - Triangle-mesh colliders are for static and kinematic bodies only; moving parts use convex hulls.
 

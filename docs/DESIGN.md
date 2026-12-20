@@ -181,7 +181,7 @@ Each section says which milestone built it; anything not marked built is still p
 - **3D (built in M3, D-019):**
   - `Camera3D` (perspective or orthographic) sits on a `Transform3D` entity and looks down its local -Z. 2D and 3D cameras sort together by `Order`, and each 3D camera clears depth inside its viewport.
   - Renderables: `MeshRenderer` (a `Mesh` from the `Meshes` primitives or `Create`, plus a `Material` with albedo, texture, emissive and an unlit flag) and `ModelRenderer` (glTF, GLB or OBJ through `Models`).
-  - The default lit shader is Lambert plus Blinn-Phong. It handles `DirectionalLight`s, the strongest visible `PointLight`s and `SpotLight`s (limits `Lighting.Max*`, 4/8/4 by default), an `AmbientLight` and `Fog` on the `Lighting` resource.
+  - The default lit shader is PBR since M22 (metallic-roughness, GGX, image-based lighting; `Lighting.Model = Classic` keeps the pre-M22 Lambert plus Blinn-Phong). It handles `DirectionalLight`s, the strongest visible `PointLight`s and `SpotLight`s (limits `Lighting.Max*`, 4/8/4 by default, or every light of the pixel's cluster with clustered lighting), an `AmbientLight` and `Fog` on the `Lighting` resource.
   - **Custom shaders (M11, D-041):**
     - `Shaders.LoadSurface` loads a fragment shader (with an optional `.vert`) for `Material.Shader` or `ModelRenderer.Shader`, with 4 `MaterialUniforms` slots.
     - `Lighting.Shader` replaces the default.
@@ -201,7 +201,8 @@ Each section says which milestone built it; anything not marked built is still p
   - `ColorGrading`: contrast, saturation, brightness, tint, vignette
   - `Effects`: an ordered list of user `PostEffect`s, which are GLSL 330 fragment shaders loaded as `Shader` assets, with typed uniforms
 
-  The camera renders into a pooled RGBA16F buffer; with nothing enabled, this costs nothing.
+  The camera renders into a pooled RGBA16F buffer; with nothing enabled, this costs nothing. M22 adds `AmbientOcclusion` (GTAO, or the older SSAO), `AutoExposure`, `DepthOfField`, `TemporalAntiAliasing` and `ScreenSpaceReflections` (SDL3), the `AcesFitted` and `AgX` tone mappers and energy-conserving bloom with lens dirt; PBR 3D cameras run the stack in linear light.
+- **Advanced visuals (M22, D-076; design in `docs/design/advanced-visuals.md`):** split by what each feature needs. Fragment-only work runs on both backends: PBR materials (glTF factors and maps, generated tangents), image-based lighting from the sky (octahedral maps in one RGBA16F atlas on unit 12), box `ReflectionProbe`s baked on demand, GTAO, auto-exposure (a compute histogram on SDL3), the filmic tone maps, bloom and depth of field. Features that need compute, storage buffers or indirect draws run on SDL3 only and fall back quietly elsewhere (one warning when forced on): clustered lighting (a 16×9×24 grid built in compute, light lists in storage buffers 13–15), TAA and SSR (motion vectors and a small G-buffer only while a camera uses them; motion data on units 9–10, reflections on 11), volumetric fog (a froxel volume, read through storage buffer and texture 12), GPU particles (`ParticleSimulation`) and GPU foliage (`FoliageLayer`, ring placement with frustum and Hi-Z culling, drawn indirect). Every feature has a `QualityTier` flag; the defaults turn the SDL3 ones on from High. Cost on SDL3, which has no GPU timestamps, is measured with the A/B `FrameTimeProbe` ("frame time delta"). The `samples/Showcase` valley shows all of it.
 - **Shadows (M9, D-030):**
   - Set `DirectionalLight.CastShadows` on one light to make it cast.
   - `Lighting.Shadows` holds distance, resolution, strength, biases and PCF softness. Scenes can override distance and strength through `SceneSettings`.
@@ -215,6 +216,7 @@ Each section says which milestone built it; anything not marked built is still p
   - 2D particles sort by `DrawOrder`. 3D particles are billboards drawn after opaque geometry, unlit by default (`Lit` and `Fog` since M16).
   - Simulation runs client-only in PostUpdate (Late), from pooled arrays per entity.
   - Particles can be `Lit` and `Fog` (M16, D-055).
+  - 3D billboard emitters can simulate in compute on SDL3 (M22, `ParticleEmitter.Simulation`): a shared GPU pool, curl-noise turbulence, depth-buffer collision, bitonic sorting for alpha, indirect draws, estimated counts (no readback).
 - **Skeletal animation (M9, D-031):**
   - `Models.LoadAnimations` loads a glTF/GLB file's clips as a `ModelAnimations` asset.
   - An `Animator` component next to a `ModelRenderer` plays a clip by name, with speed, looping and crossfade.
@@ -365,7 +367,7 @@ Each section says which milestone built it; anything not marked built is still p
 
 ### Client architecture and backends (M19, D-073; SDL3 in M20, D-074)
 - **Layers** (all internal; design in `docs/design/backend-abstraction.md`):
-  - **GPU device** (`IGpuDevice`/`ICommandList`, shaped like SDL3 GPU): generational handles with deferred destruction, immutable pipelines cached by value, explicit render passes with load/store ops and a scissored `ClearRect`, one uniform block per program pushed per draw, a per-frame transient ring, uploads only outside passes, asynchronous readback and timestamps.
+  - **GPU device** (`IGpuDevice`/`ICommandList`, shaped like SDL3 GPU): generational handles with deferred destruction, immutable pipelines cached by value, explicit render passes with load/store ops and a scissored `ClearRect`, one uniform block per program pushed per draw, a per-frame transient ring, uploads only outside passes, asynchronous readback and timestamps. M22 (D-076) adds storage and indirect buffers, storage and 3D textures, compute shaders (GLSL 450, ShaderAbi 4) in compute passes that declare their writes, dispatch and dispatch-indirect, loops of indirect draws, storage bindings in graphics stages, and the `GpuCaps` flags `Compute`, `StorageBuffers`, `IndirectDraws`, `Textures3D` and `StorageTextures3D` (none on GL 3.3).
   - **Platform** (`IPlatform`, `IWindowSurface`): window and surface (frame start and present), input, audio, clipboard, cursor shape and visibility, the IME text input area, time.
   - **CPU importers** (`IAssetImporters`): images, fonts (and the built-in font), glTF/OBJ models, animations, primitive meshes. The client uploads what they return.
   - **Above the device**, in `Yeti.Client`: `Batch2D`/`TextRenderer` (raylib's rlgl batch and text, ported), `Batch3D` (rmodels shapes), `MeshDraw` (raylib's `DrawMesh` uniforms, bit for bit), the shadow atlases, post-processing and render targets as device passes. In `Yeti.Editor`: `ImGuiRenderer`/`ImGuiPlatform`.

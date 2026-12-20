@@ -26,7 +26,7 @@ public class SettingsGuideExampleTests
         var app = new App(new AppConfig { Name = "My Game", SaveStorage = storage });
         var tiers = new QualityTiers(
         [
-            new QualityTier("Potato") { ShadowResolution = 512, ShadowCascades = 1, Ssao = false, Bloom = false, ScatterDensity = 0.3f },
+            new QualityTier("Potato") { ShadowResolution = 512, ShadowCascades = 1, Ssao = false, Gtao = false, Bloom = false, ScatterDensity = 0.3f },
             new QualityTier("Pretty") { Apply = a => a.Resources.Get<Lods>().ImpostorsEnabled = false },
         ])
         { DefaultTier = "Pretty" };

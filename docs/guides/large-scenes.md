@@ -301,13 +301,14 @@ and scatter culling allocate nothing.
 
 - No octahedral impostors, no impostor depth (they are flat cards), and no saving baked atlases to disk.
 - No alpha-to-coverage; cutout edges are hard.
-- No GPU culling or indirect draws: culling and LOD selection run on the CPU per camera and shadow tile.
+- Scatter sets cull and pick LOD levels on the CPU per camera and shadow tile, on every backend. For dense procedural grass and trees placed, culled (with Hi-Z occlusion) and drawn on the GPU, use a `FoliageLayer` on the SDL3 backend ([GPU particles and foliage](gpu-effects.md#gpu-foliage)); it reuses `ScatterPrototype` and the brush rules.
 - LOD doesn't apply to animated models; scatter instances can't be animated or tinted individually.
 
 ## See also
 
 - [Rendering and shadows](rendering-and-shadows.md): instancing, shadows, surface shaders.
 - [Terrain](terrain.md): the ground scatter sets usually stand on.
+- [GPU particles and foliage](gpu-effects.md): procedural foliage layers, on the CPU or the GPU.
 - [World streaming and scale](world-streaming.md) and [Sky and atmosphere](sky-and-atmosphere.md): per-layer cull distances, streaming, fog and sky for big outdoor scenes.
 - [Navigation](navigation.md) and [Physics](physics.md).
 - API: [LodGroup](xref:Yeti.Graphics.LodGroup), [Lods](xref:Yeti.Graphics.Lods), [Impostors](xref:Yeti.Graphics.Impostors), [ScatterRenderer](xref:Yeti.Graphics.ScatterRenderer), [ScatterData](xref:Yeti.Scatter.ScatterData), [ScatterPlacement](xref:Yeti.Scatter.ScatterPlacement), [ScatterColliders](xref:Yeti.Physics3D.ScatterColliders).
