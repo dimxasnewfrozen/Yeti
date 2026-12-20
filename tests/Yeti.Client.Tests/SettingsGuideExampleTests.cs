@@ -55,7 +55,7 @@ public class SettingsGuideExampleTests
         app.OnStartup(a =>
         {
             var canvas = a.World.CreateEntity(new UiCanvas { SortOrder = 50 });
-            var screen = SettingsMenuLayout.Create(a.World, ["Master", "Music", "Sfx"]);
+            var screen = SettingsMenuLayout.Create(a, ["Master", "Music", "Sfx"]);
             screen.Get<UiPanel>().Color = new Color(30, 20, 40, 240);
             canvas.AddChild(screen);
             binder = a.Resources.Get<SettingsMenus>().Bind(screen, new SettingsMenuOptions
