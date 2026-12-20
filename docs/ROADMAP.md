@@ -414,7 +414,7 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
 ## M23a: Renderer v2 on native Vulkan (in progress; D-077)
 Native Vulkan becomes the primary backend on Windows and Linux. It uses a device contract designed for modern Vulkan: bindless resources, a render graph, timeline sync and GPU timestamps. raylib/GL is frozen, and SDL3 is the portable path for macOS. Design: `docs/design/native-vulkan.md`.
 
-0. [ ] **Tech-debt cleanup:** dead code, deprecated shims and stale docs from earlier pivots.
+0. [x] **Tech-debt cleanup:** dead code, deprecated shims and stale docs from earlier pivots.
 1. [x] Design spike (D-077; Vortice.Vulkan and its VMA binding approved).
 2. [ ] **A1:** pins and the `Yeti.Backend.Vulkan` skeleton.
 3. [ ] **A2:** native device core (instance, device, VMA, queues, timeline semaphore, swapchain, timestamps).
