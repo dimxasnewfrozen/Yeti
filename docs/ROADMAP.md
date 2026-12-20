@@ -386,7 +386,7 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 - [x] **macOS (experimental):** Metal through SDL3, MSL from SPIRV-Cross, `.app` bundles and signing, and a CI build. A human check on a real Mac is still to do.
 - [x] Review, then a PR merged on green CI (PR #10). The first macOS run needed fixes: ad-hoc signing strips existing signatures first, Arm64 maths tolerances, and the import tool restored at publish.
 
-## M22: Advanced visuals (in progress)
+## M22: Advanced visuals ✅ (D-076; PR #11, merged 2026-12-20)
 This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a dense outdoor forest. A design spike first decides what the raylib/GL 3.3 backend gets: fallbacks, or basic visuals only.
 
 1. [x] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept. Done in S1 (913ffde); GL reports no compute caps (D-076).
@@ -407,11 +407,11 @@ This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a
    - an on-screen panel that toggles each feature and shows its GPU cost
 
    It doubles as the pitch demo and the deck's video. The design spike decides whether it also runs on raylib/GL, with fallbacks.
-10. [ ] Docs, goldens, review, then a PR merged on green CI.
+10. [x] Docs, goldens, review, then a PR merged on green CI (PR #11, `[look-change]`).
 
 **Out of scope (M23):** hardware ray tracing, mesh shaders, bindless resources and variable-rate shading. SDL_gpu doesn't expose them.
 
-## M23: Native Vulkan and next-gen rendering (planned)
+## M23: Native Vulkan and next-gen rendering (in progress)
 SDL_gpu has no ray tracing, mesh shaders, bindless resources or variable-rate shading, so this milestone adds a third backend that talks to Vulkan directly. It targets Windows and Linux only, because macOS has no native Vulkan. Every feature is opt-in and checks the hardware at startup, and when a GPU lacks a feature the game falls back to the M22 path instead of failing. The SDL3 backend stays the default.
 
 1. [ ] **Design spike:**
@@ -440,5 +440,10 @@ SDL_gpu has no ray tracing, mesh shaders, bindless resources or variable-rate sh
 
 ## Human testing
 - 2026-12-18: the human did a manual pass after M16 and reported that everything looked good. The per-milestone "Human check" items above stay open until each one has been tried.
+
+## M22 follow-ups
+- [ ] **Grass shimmer:** thin blades alias in motion, and TAA only partly resolves them (found in the Showcase tour recording, 2026-12-20). Fade blades to coverage with distance (alpha-to-coverage or blade-width LOD), and give TAA a stronger history for foliage.
+- [ ] **Showcase tour:** around 43 s the camera passes through a tree. Move that waypoint.
+- [x] **Showcase `--record DIR`:** saves the tour as a frame sequence for the pitch video.
 
 ## Later
