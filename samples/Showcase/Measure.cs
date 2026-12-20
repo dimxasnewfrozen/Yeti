@@ -1,0 +1,115 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Yeti;
+using Yeti.Graphics;
+using Yeti.UI;
+
+namespace Showcase;
+
+/// <summary>What the panel's measure row shows: the chosen feature and the last result.</summary>
+internal sealed class MeasureState
+{
+    public int Feature;
+    public string? ExitAfter; // --measure: the feature to measure, then log and exit
+    public bool Started;
+    public FrameTimeProbe? Probe;
+}
+
+/// <summary>
+/// The A/B cost readout (D-076 D4): the panel's Measure row, or <c>--measure &lt;feature&gt;</c>, runs a
+/// <see cref="FrameTimeProbe"/> on one feature's panel toggle: v-sync off, 120 frames to settle, then six off/on pairs
+/// of 60-frame windows, and shows the <b>frame time delta</b> (SDL_gpu has no GPU timestamps, so it is the whole frame's
+/// cost, not a GPU time). Hold the camera still while it runs.
+/// </summary>
+internal static class Measure
+{
+    /// <summary>The measurable features: their <c>--measure</c> names and labels.</summary>
+    public static readonly (string Id, string Label)[] Features =
+    [
+        ("taa", "TAA"), ("ssr", "SSR"), ("ao", "GTAO"), ("bloom", "Bloom"), ("dof", "Depth of field"), ("exposure", "Auto-exposure"),
+        ("ibl", "IBL"), ("probe", "Refl. probe"), ("clustered", "Clustered lights"), ("gpu-foliage", "GPU foliage"), ("hiz", "Hi-Z culling"),
+        ("rain", "Rain"), ("pbr", "PBR"),
+    ];
+
+    /// <summary>The index of a feature by its <c>--measure</c> name.</summary>
+    /// <exception cref="ArgumentException">No such feature.</exception>
+    public static int Find(string id)
+    {
+        var i = Array.FindIndex(Features, f => f.Id == id);
+        return i >= 0 ? i : throw new ArgumentException($"--measure takes one of {string.Join(", ", Features.Select(f => f.Id))}, not '{id}'.", nameof(id));
+    }
+
+    public static void Add(App app, ShowcaseOptions options)
+    {
+        var state = app.Resources.Insert(new MeasureState());
+        if (options.Measure != null) state.Feature = Find(options.Measure);
+        state.ExitAfter = options.Measure;
+        app.AddPlugin(new FrameTimeProbePlugin());
+        app.AddSystem(Phase.Update, new MeasureSystem(state, app.Resources.Get<PanelState>(), app.Resources.Get<FrameTimeProbes>()), SystemOrder.Late + 20);
+    }
+
+    /// <summary>A probe of feature <paramref name="index"/>, switching its panel toggle (the panel applies it next frame).</summary>
+    public static FrameTimeProbe Probe(int index, PanelState panel)
+    {
+        var (id, _) = Features[index];
+        return id switch
+        {
+            "taa" => new(id, () => panel.Taa, v => panel.Taa = v),
+            "ao" => new(id, () => panel.AoMode != 2, v => panel.AoMode = v ? 0 : 2),
+            _ => Toggle(id, id switch
+            {
+                "ssr" => panel.Ssr,
+                "bloom" => panel.Bloom,
+                "dof" => panel.Dof,
+                "exposure" => panel.Exposure,
+                "ibl" => panel.Ibl,
+                "probe" => panel.Probes,
+                "clustered" => panel.Clustered,
+                "gpu-foliage" => panel.GpuFoliage,
+                "hiz" => panel.HiZ,
+                "rain" => panel.Rain,
+                _ => panel.Pbr,
+            }),
+        };
+    }
+
+    private static FrameTimeProbe Toggle(string id, Entity toggle) =>
+        new(id, () => toggle.Get<UiToggle>().Value, v => toggle.Get<UiToggle>().Value = v);
+}
+
+/// <summary>The measure row: picks the feature, starts the probe, shows its progress and result; with --measure, logs and exits.</summary>
+internal sealed class MeasureSystem(MeasureState state, PanelState panel, FrameTimeProbes probes) : GameSystem
+{
+    private (FrameTimeProbe? Probe, FrameTimeProbeStage Stage, int Percent, int Feature) _shown = (null, FrameTimeProbeStage.Idle, -1, -1);
+
+    protected override void OnUpdate()
+    {
+        if (!panel.Root.IsAlive || !panel.MeasureButton.IsAlive) return;
+        var events = App.Resources.Get<UiEvents>();
+        if (events.WasClicked(panel.MeasureFeature) && !probes.Running) state.Feature = (state.Feature + 1) % Measure.Features.Length;
+        var start = events.WasClicked(panel.MeasureButton) || (state.ExitAfter != null && !state.Started);
+        if (start && !probes.Running)
+        {
+            state.Started = true;
+            state.Probe = Measure.Probe(state.Feature, panel);
+            probes.Start(state.Probe);
+        }
+        var probe = state.Probe;
+        var shown = (probe, probe?.Stage ?? FrameTimeProbeStage.Idle, (int)((probe?.Progress ?? 0f) * 100), state.Feature);
+        if (shown == _shown) return; // the labels only change with the feature, the stage or the progress
+        _shown = shown;
+        panel.MeasureFeatureLabel.Get<UiText>().Text = Measure.Features[state.Feature].Label;
+        var text = probe switch
+        {
+            null => "Frame time delta: Measure (hold still)",
+            { Running: true } => $"Measuring {probe.Feature}... {shown.Item3}%",
+            { Result: { } r } => string.Create(CultureInfo.InvariantCulture,
+                $"{r.Feature}: {r.DeltaMilliseconds:+0.00;-0.00;0.00} ms +/-{r.SpreadMilliseconds:0.00} (on {r.OnMilliseconds:0.00}, off {r.OffMilliseconds:0.00})"),
+            _ => "Measurement cancelled",
+        };
+        panel.MeasureResult.Get<UiText>().Text = text;
+        if (state.ExitAfter == null || probe is not { Stage: FrameTimeProbeStage.Done or FrameTimeProbeStage.Cancelled }) return;
+        App.Log.LogInformation("Measure: {Result}", probe.Result?.ToString() ?? text);
+        App.RequestExit();
+    }
+}

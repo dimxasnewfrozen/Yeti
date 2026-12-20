@@ -47,7 +47,8 @@ internal static class Foliage
         {
             Density = TreeDensity, SlopeMax = 30f, HeightMin = 9f, HeightMax = 48f, ScaleMin = 0.75f, ScaleMax = 1.4f, RandomYaw = 360f,
         };
-        var trunk = ScatterPrototype.ForMesh(Trunk(meshes), new Material(new Color(84, 62, 44)) { Roughness = 0.9f }, "trunk");
+        var bark = ShowcaseAssets.Material(app.Resources.Get<ShowcaseAssets>().Bark, new Color(190, 170, 150)); // ambientCG Bark012
+        var trunk = ScatterPrototype.ForMesh(Trunk(meshes), bark, "trunk");
         var crown = ScatterPrototype.ForMesh(Crown(meshes), new Material(new Color(46, 84, 50)) { Roughness = 0.9f }, "crown");
         trunk.DrawDistance = crown.DrawDistance = 420f;
         trunk.FadeDistance = crown.FadeDistance = 40f;
@@ -126,12 +127,13 @@ internal static class Foliage
         return meshes.Create([.. positions], [.. normals], [.. uvs], [.. indices]);
     }
 
-    /// <summary>A tree's trunk: a 0.25 m cylinder 4 m tall.</summary>
+    /// <summary>A tree's trunk: a 0.25 m cylinder 4 m tall, its bark texture wrapped twice around and repeating every 1.5 m up.</summary>
     private static Mesh Trunk(Meshes meshes)
     {
         const int slices = 8;
         var positions = new List<Vector3>();
         var normals = new List<Vector3>();
+        var uvs = new List<Vector2>();
         var indices = new List<int>();
         for (var i = 0; i <= slices; i++)
         {
@@ -141,13 +143,15 @@ internal static class Foliage
             positions.Add(n * 0.18f + new Vector3(0, 4f, 0));
             normals.Add(n);
             normals.Add(n);
+            uvs.Add(new Vector2(2f * i / slices, 4f / 1.5f));
+            uvs.Add(new Vector2(2f * i / slices, 0f));
         }
         for (var i = 0; i < slices; i++)
         {
             var b = i * 2;
             indices.AddRange([b, b + 1, b + 2, b + 1, b + 3, b + 2]);
         }
-        return meshes.Create([.. positions], [.. normals], [], [.. indices]);
+        return meshes.Create([.. positions], [.. normals], [.. uvs], [.. indices]);
     }
 
     /// <summary>A tree's crown: two stacked cones from 2 m to 10 m.</summary>

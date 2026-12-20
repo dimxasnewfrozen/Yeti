@@ -56,6 +56,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Forest.Tests/Forest.Tests.csproj" />
     <Project Path="tests/LoginService.Tests/LoginService.Tests.csproj" />
+    <Project Path="tests/Showcase.Tests/Showcase.Tests.csproj" />
     <Project Path="tests/Yeti.AI.Tests/Yeti.AI.Tests.csproj" />
     <Project Path="tests/Yeti.Backend.Raylib.Tests/Yeti.Backend.Raylib.Tests.csproj" />
     <Project Path="tests/Yeti.Backend.Sdl3.Tests/Yeti.Backend.Sdl3.Tests.csproj" />

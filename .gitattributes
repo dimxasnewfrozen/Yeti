@@ -7,3 +7,5 @@
 *.glb binary
 *.ktx2 binary
 *.fbx binary
+*.bin binary
+*.jpg binary
