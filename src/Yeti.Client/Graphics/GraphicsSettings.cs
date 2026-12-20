@@ -126,6 +126,12 @@ public sealed record QualityTier(string Name)
     public int ParticleLimit { get; init; } = 100_000;
 
     /// <summary>
+    /// The most GPU-simulated particles (M22 S6; with <see cref="GpuParticleSettings.Capacity"/>, the smaller wins). 0
+    /// runs GPU emitters on the CPU. Default 1,000,000 (the default tiers: 0 Low and Medium, 1,000,000 High, 2,000,000 Ultra).
+    /// </summary>
+    public int GpuParticleCapacity { get; init; } = GpuParticleSettings.DefaultCapacity;
+
+    /// <summary>
     /// The memory budget of <see cref="TextureStreaming"/>, in bytes, unless the game sets
     /// <see cref="TextureStreaming.BudgetBytes"/> itself. Default 1 GiB (the default tiers: 256 MiB Low, 512 MiB Medium,
     /// 1 GiB High, 2 GiB Ultra).
@@ -147,6 +153,8 @@ public sealed record QualityTier(string Name)
 /// image-based reflections or reflection probes), <b>Medium</b> (2048, 3 cascades, 0.75
 /// distance, no SSAO, bloom, LOD 0.8, 0.75 scatter, 0.8 cull, 10 000 particles, 512 MiB), <b>High</b> (2048, 4 cascades,
 /// everything at 1, 100 000 particles, 1 GiB) and <b>Ultra</b> (no shadow cap, 1.25 distance, LOD 1.25, 1.25 cull, 2 GiB).
+/// GPU particles (M22, D-076 D6): none on Low and Medium (their emitters run on the CPU), 1,000,000 on High, 2,000,000
+/// on Ultra.
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -167,15 +175,19 @@ public sealed class QualityTiers
         {
             ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Bloom = false, LodBias = 0.6f,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
-            IblSpecular = false, ReflectionProbes = false,
+            IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
         },
         new("Medium")
         {
             ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
+            GpuParticleCapacity = 0,
         },
         new("High") { ShadowResolution = 2048 },
-        new("Ultra") { ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30 },
+        new("Ultra")
+        {
+            ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
+        },
     ];
 
     /// <summary>The tiers, in menu order. Edit it while building the app.</summary>
@@ -269,6 +281,9 @@ public sealed class RenderQuality
     /// <summary>The most particles per emitter. Default no cap.</summary>
     public int MaxParticlesPerEmitter { get; set; } = int.MaxValue;
 
+    /// <summary>The most GPU-simulated particles (M22 S6; caps <see cref="GpuParticleSettings.Capacity"/>); 0 runs GPU emitters on the CPU. Default no cap.</summary>
+    public int MaxGpuParticles { get; set; } = int.MaxValue;
+
     /// <summary>The texture memory budget in bytes, which <see cref="TextureStreaming"/> follows. Default no limit (streaming then uses its own 512 MiB).</summary>
     public long TextureBudgetBytes { get; set; } = long.MaxValue;
 
@@ -288,6 +303,7 @@ public sealed class RenderQuality
         ScatterDensity = tier.ScatterDensity;
         CullDistanceScale = tier.CullDistanceScale;
         MaxParticlesPerEmitter = tier.ParticleLimit;
+        MaxGpuParticles = tier.GpuParticleCapacity;
         TextureBudgetBytes = tier.TextureBudgetBytes;
     }
 
@@ -300,6 +316,7 @@ public sealed class RenderQuality
         Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = true;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
+        MaxGpuParticles = int.MaxValue;
         TextureBudgetBytes = long.MaxValue;
     }
 

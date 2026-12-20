@@ -118,13 +118,22 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.AddSystem(Phase.PostUpdate, new TrailSystem(trails), SystemOrder.Late + 10); // after animation posing and IK (Late)
         Particles? particles = null;
         ParticleKind3D? particles3D = null;
+        GpuParticleKind3D? gpuParticles3D = null;
+        GpuParticles? gpuParticles = null;
         if ((features & ClientFeatures.Particles) != 0)
         {
             particles = app.Resources.Insert(new Particles { Quality = quality });
+            // M22 S6 (D-076): GPU simulation for emitters that opt in, on devices with compute (SDL3).
+            var particleLog = app.CreateLogger<Particles>();
+            Action<string> particleWarning = message => particleLog.LogWarning("{Message}", message);
+            gpuParticles = new GpuParticles(particles.Gpu) { Quality = quality, Warning = particleWarning };
+            particles.GpuSim = gpuParticles;
+            particles.Warning = particleWarning;
             var particleRenderer = new ParticleRenderer();
             app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame (M20 E1)
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
+            kinds3D.Add(gpuParticles3D = new GpuParticleKind3D(particleRenderer));
             kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced
             // M9 (D-031): particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
@@ -156,6 +165,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
+        if (gpuParticles3D != null) gpuParticles3D.Lights = renderer3D;
+        if (gpuParticles != null) renderer3D.ParticlesWantDepth = () => gpuParticles.WantsDepth;
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);
         // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
@@ -201,6 +212,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             terrains.Shutdown();
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
+            gpuParticles?.Unload(); // M22 S6
             impostors.Renderer?.Unload(); // M18
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();

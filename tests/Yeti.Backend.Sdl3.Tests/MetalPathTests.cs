@@ -27,7 +27,7 @@ public class MetalPathTests
     public void Every_engine_program_and_clear_program_translates_to_msl_with_sdls_metal_indices()
     {
         var all = Msl.Value;
-        Assert.Equal(18 + 5, all.Count); // the seeded engine programs and the device's clear programs (0..4 colour targets)
+        Assert.Equal(21 + 5, all.Count); // the seeded engine programs (M22: + sky capture and IBL filter, + particles gpu) and the device's clear programs (0..4 colour targets)
         foreach (var (name, program, log) in all)
         {
             Assert.True(program != null, $"{name}: {log}");
@@ -39,8 +39,9 @@ public class MetalPathTests
                 var text = Text(stage);
                 Assert.Contains("#include <metal_stdlib>", text, StringComparison.Ordinal);
                 Assert.Contains($"{kind} ", text, StringComparison.Ordinal);
-                // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]].
-                Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
+                // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]]. Storage
+                // buffers (M22 S6: particles gpu) take SDL's lower indices, which CheckIndices verified above.
+                if (program.Reflection.Storage.Count == 0) Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
             }
         }
     }
@@ -78,12 +79,12 @@ public class MetalPathTests
     [Fact]
     public void Terrains_aliasing_samplers_fold_onto_one_metal_argument_per_slot()
     {
-        // Layer normals 0..3 share units with layer albedos 4..7 (TextureUnits): 17 samplers on 13 slots. Metal arguments
+        // Layer normals 0..3 share units with layer albedos 4..7 (TextureUnits): 18 samplers on 14 slots (M22 S2: + the IBL atlas). Metal arguments
         // need distinct indices, so the aliases read their slot's first variable.
         var terrain = Msl.Value.Single(p => p.Name == "terrain").Program!;
-        Assert.Equal(13, terrain.Fragment.NumSamplers);
+        Assert.Equal(14, terrain.Fragment.NumSamplers);
         var indices = TextureArg.Matches(Text(terrain.Fragment)).Select(m => m.Groups[2].Value).ToList();
-        Assert.Equal(13, indices.Count);
+        Assert.Equal(14, indices.Count);
         Assert.Equal(indices.Count, indices.Distinct().Count());
         Assert.DoesNotContain("layerNormal0 [[texture(", Text(terrain.Fragment), StringComparison.Ordinal);
     }

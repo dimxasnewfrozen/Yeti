@@ -39,6 +39,7 @@ The bar at the bottom shows the main controls; H shows all of them, wrapped to t
 | F10 | Tint the sun's four shadow cascades |
 | G | Spawn or remove a crowd of animated robots (300, or `--crowd N`), each on one of the 14 clips |
 | K | Switch animation skinning between GPU (default) and CPU |
+| P (`--gpu-particles [N]`) | Switch the ember fountain between GPU (compute, SDL3) and CPU simulation |
 | F1 (Debug) | Toggle the stats overlay (with the 3D draw calls, instanced draws and shadow tiles) |
 | F2 (Debug) | Switch between the game and the in-game editor; `--editor` starts in it, with the top box selected. In the editor: right-drag orbits, middle-drag pans, wheel zooms, F frames the selection; left-click selects; W/E/R move/rotate/scale gizmo (Ctrl snaps); Ctrl+Z/Ctrl+Y undo/redo; Play/Stop run and restore the scene |
 

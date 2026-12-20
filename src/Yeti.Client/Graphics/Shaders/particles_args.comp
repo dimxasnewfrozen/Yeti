@@ -1,0 +1,23 @@
+#version 450
+// GPU particles, pass 2 (one group): after emission, settles the dead count, writes the simulate pass's dispatch
+// arguments, and resets the per-emitter live counts and the next alive list for the simulate pass.
+#include "particles_common.glsl"
+layout(local_size_x = 256) in;
+
+layout(std430, binding = 4) buffer Counters { int deadCount; int aliveCount; int nextCount; int spare; };
+layout(std430, binding = 5) buffer Ranges { uint rangeStart[256]; uint rangeCount[256]; };
+layout(std430, binding = 8) buffer DispatchArgs { uint dispatchArgs[]; };
+
+void main()
+{
+    uint t = gl_LocalInvocationID.x;
+    rangeCount[t] = 0u;
+    if (t == 0u)
+    {
+        deadCount = max(deadCount, 0);
+        nextCount = 0;
+        dispatchArgs[0] = uint(aliveCount + 255) / 256u;
+        dispatchArgs[1] = 1u;
+        dispatchArgs[2] = 1u;
+    }
+}

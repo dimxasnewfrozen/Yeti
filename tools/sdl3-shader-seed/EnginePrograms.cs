@@ -31,7 +31,20 @@ internal static class EnginePrograms
     }
 
     /// <summary>The engine's includes (<c>GpuProgram.EngineInclude</c>); null for other names.</summary>
-    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" ? Read(name) : null;
+    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" ? Read(name) : null;
+
+    /// <summary>
+    /// M22 S6: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>), named after their files, as raw sources
+    /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Source)> Kernels() =>
+    [
+        .. new[]
+        {
+            "particles_emit.comp", "particles_args.comp", "particles_simulate.comp", "particles_prefix.comp", "particles_scatter.comp",
+            "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
+        }.Select(f => (f, Read(f))),
+    ];
 
     /// <summary>The light-limit defines of a <see cref="Lighting"/> (default limits when null).</summary>
     public static string LightDefines(Lighting? lighting = null)
@@ -75,6 +88,8 @@ internal static class EnginePrograms
             new("bloom_up.frag", Read("post.vert"), Read("bloom_up.frag"), ""),
             new("ssao.frag", Read("post.vert"), Read("ssao.frag"), ""),
             new("ssao_blur.frag", Read("post.vert"), Read("ssao_blur.frag"), ""),
+            // GpuParticles (M22 S6)
+            new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
             // Batch2D
             new("batch2d", Const("Yeti.Graphics.Batch2D", "DefaultVertex"), Const("Yeti.Graphics.Batch2D", "DefaultFragment"), ""),
         ];

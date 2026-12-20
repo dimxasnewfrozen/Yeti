@@ -179,6 +179,12 @@ internal abstract class RenderableKind3D
     public virtual void BeginView(in CameraView view) { }
 
     /// <summary>
+    /// Called once per 3D camera before any of its passes (shadow atlases included), outside render passes: for compute
+    /// work that depends on the camera (M22 S6: sorting GPU particles). The default does nothing.
+    /// </summary>
+    public virtual void PrepareView(in CameraView view) { }
+
+    /// <summary>
     /// Draws a run of items in the camera's pass on the device (<see cref="MeshDraw"/>, <see cref="Batch3D"/>), with the
     /// lit shader's view uniforms set.
     /// </summary>
@@ -304,7 +310,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// Whether a window 3D camera without post-processing must draw into a framebuffer whose depth is a texture this
     /// frame: decals exist and <see cref="Graphics.Decals.WindowCamerasUsePostBuffer"/> is on (the default).
     /// </summary>
-    internal bool NeedsSceneDepth => Decals is { WantsWindowDepth: true };
+    internal bool NeedsSceneDepth => Decals is { WantsWindowDepth: true } || (ParticlesWantDepth?.Invoke() ?? false);
+
+    /// <summary>M22 S6: whether a GPU particle emitter collides with the scene depth (<see cref="GpuParticleSettings.WindowCamerasUsePostBuffer"/>).</summary>
+    internal Func<bool>? ParticlesWantDepth { get; set; }
 
     // M16 (client, lit particles): read-only views of the lights gathered this frame, valid after Gather. Additive only.
     /// <summary>The directional lights used this frame (direction of travel), including the default light.</summary>
@@ -471,6 +480,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _shadows.Active = false;
         _local.SpotCount = _local.PointCount = 0;
         _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
+        foreach (var kind in _kinds) kind.PrepareView(view); // M22: outside any pass
         foreach (var kind in _kinds) kind.BeginView(view);
         var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // M21: the quality tier's caps
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
