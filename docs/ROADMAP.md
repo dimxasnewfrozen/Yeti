@@ -416,8 +416,8 @@ Native Vulkan becomes the primary backend on Windows and Linux. It uses a device
 
 0. [x] **Tech-debt cleanup:** dead code, deprecated shims and stale docs from earlier pivots.
 1. [x] Design spike (D-077; Vortice.Vulkan and its VMA binding approved).
-2. [ ] **A1:** pins and the `Yeti.Backend.Vulkan` skeleton.
-3. [ ] **A2:** native device core (instance, device, VMA, queues, timeline semaphore, swapchain, timestamps).
+2. [x] **A1:** pins and the `Yeti.Backend.Vulkan` skeleton.
+3. [x] **A2:** native device core (instance, device, VMA, queues, timeline semaphore, swapchain, timestamps).
 4. [ ] **A3:** the v1 shim at parity: goldens, self-test and validation on lavapipe.
 5. [ ] **A4:** contract v2, the render graph and the portable adapter.
 6. [ ] **A5:** bindless and shader interface v2.
