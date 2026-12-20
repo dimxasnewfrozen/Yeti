@@ -178,6 +178,9 @@ public class RebinderTests
         Assert.Equal(new InputGlyph("A", "pad.xbox.a"), names.Get(a));
         Assert.Equal(new InputGlyph("Left Stick Up", "pad.xbox.ls.up"), names.Get(InputControl.Of(GamepadAxis.LeftY, AxisDirection.Negative)));
         Assert.Equal("RT", names.Get(InputControl.Of(GamepadAxis.RightTrigger)).Text);
+        Assert.Equal(new InputGlyph("D-pad Left", "pad.xbox.dpad.left"), names.Get(InputControl.Of(GamepadButton.LeftFaceLeft)));
+        Assert.Equal("Left Arrow", names.Get(InputControl.Of(Key.Left)).Text); // not to be mistaken for a pad direction
+        Assert.Equal("Down Arrow", names.Get(InputControl.Of(Key.Down)).Text);
 
         var actions = test.Get<InputActions>();
         var move = actions.Vector2("move").BindKeys(Key.A, Key.D, Key.W, Key.S).BindStick(GamepadStick.Left);
@@ -186,6 +189,39 @@ public class RebinderTests
         Assert.Equal("", names.GetText(move, 2));
         move.SetControl(0, 2, InputControl.None);
         Assert.Equal("A/S/D", names.GetText(move, 0));
+    }
+
+    [Theory]
+    [InlineData("forest.fast-time", "Fast time")]
+    [InlineData("jump", "Jump")]
+    [InlineData("ui.move_left", "Move left")]
+    [InlineData("a.b.", "B")]
+    [InlineData(".", ".")]
+    public void Action_names_without_a_display_name_read_as_their_last_segment(string name, string shown) =>
+        Assert.Equal(shown, InputNames.Humanize(name));
+
+    [Fact]
+    public void Pad_names_fall_back_to_a_layout_free_string_key()
+    {
+        using var test = TestApp.Create(app => app.AddPlugin(new LocalizationPlugin()));
+        var table = new StringTable("de");
+        table.Set("input.pad.dpad.left", "Steuerkreuz links");
+        table.Set("input.pad.ls.up", "Linker Stick hoch");
+        table.Set("input.pad.ls", "Linker Stick");
+        table.Set("input.pad.ps.dpad.left", "PS links");
+        test.Get<Localizer>().AddTable(table);
+        test.Get<Localizer>().SetLocale("de");
+        var names = test.Get<InputNames>();
+        foreach (var layout in new[] { GamepadLayout.Xbox, GamepadLayout.Nintendo, GamepadLayout.Generic })
+        {
+            names.LayoutOverride = layout;
+            Assert.Equal("Steuerkreuz links", names.Get(InputControl.Of(GamepadButton.LeftFaceLeft)).Text);
+            Assert.Equal("Linker Stick hoch", names.Get(InputControl.Of(GamepadAxis.LeftY, AxisDirection.Negative)).Text);
+        }
+        names.LayoutOverride = GamepadLayout.PlayStation;
+        Assert.Equal("PS links", names.Get(InputControl.Of(GamepadButton.LeftFaceLeft)).Text); // the layout's own key wins
+        var move = test.Get<InputActions>().Vector2("move").BindStick(GamepadStick.Left);
+        Assert.Equal("Linker Stick", names.GetText(move, 0));
     }
 
     [Fact]
@@ -206,7 +242,7 @@ public class RebinderTests
         Assert.Equal("Leertaste", names.Get(InputControl.Of(Key.Space)).Text);
 
         var jump = test.Get<InputActions>().Button("jump").Bind(Key.Space);
-        Assert.Equal("jump", names.ActionName(jump));
+        Assert.Equal("Jump", names.ActionName(jump));
         jump.DisplayName = "action.jump";
         Assert.Equal("Springen", names.ActionName(jump));
     }
