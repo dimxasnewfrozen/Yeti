@@ -131,6 +131,21 @@ public sealed class AssetServer : IDisposable
     /// </summary>
     public IFileProvider Files { get; }
 
+    private ImportRedirects? _redirects;
+
+    /// <summary>
+    /// The import redirects (<c>.yeti/imports.json</c> under <see cref="Root"/>, written by <c>yeti-import</c> for
+    /// published games): a source asset is read from its import product, under the source's key. Read on first use.
+    /// </summary>
+    internal ImportRedirects Redirects => _redirects ??= LoadRedirects();
+
+    private ImportRedirects LoadRedirects()
+    {
+        var redirects = ImportRedirects.Load(Files, Root, message => _log.LogWarning("{Message}", message));
+        if (redirects.Count > 0) _log.LogInformation("Loading {Count} assets from their import products ({Manifest})", redirects.Count, ImportRedirects.ManifestPath);
+        return redirects;
+    }
+
     /// <summary>The absolute directory relative paths resolve against (see <see cref="AssetConfig.Root"/>).</summary>
     public string Root { get; }
 
@@ -997,7 +1012,8 @@ public sealed class AssetServer : IDisposable
         public readonly Slot Slot = slot;
         public readonly int Generation = slot.Generation;
         public readonly bool IsReload = reload;
-        public readonly AssetLoadContext Context = new(slot.FullPath, reload, server.Files, server.Root);
+        // The file read may be an import product (M21: .yeti/imports.json); the slot's key and path stay the source's.
+        public readonly AssetLoadContext Context = new(server.Redirects.Resolve(slot.FullPath), reload, server.Files, server.Root);
         public Exception? Error;
 
         public bool IsStale => Generation != Slot.Generation || Server._disposed;
