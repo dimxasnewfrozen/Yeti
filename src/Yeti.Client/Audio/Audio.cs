@@ -74,6 +74,8 @@ public sealed class AudioPlayer
         AddBus("Music", 1, pauses: false);
         AddBus("Sfx", 1, pauses: true);
         AddBus("UI", 1, pauses: false);
+        _buses[AudioBus.Music.Id].ReverbSend = _buses[AudioBus.Music.Id].EffectiveSend = 0f; // not in the world: dry
+        _buses[AudioBus.UI.Id].ReverbSend = _buses[AudioBus.UI.Id].EffectiveSend = 0f;
         _sourceQuery = world.Query<AudioSource>();
         _listenerQuery = world.Query<RenderMatrix>().WithTag<AudioListener>();
         _camera3D = world.Query<Camera3D, RenderMatrix>();
@@ -82,6 +84,9 @@ public sealed class AudioPlayer
 
     /// <summary>The backend's audio device that everything plays on (<see cref="SilentAudio"/> when none was given).</summary>
     internal IAudioBackend Backend => _audio;
+
+    /// <summary>The zone reverb the voices send to, by where they are; null for none (every voice dry).</summary>
+    internal AudioReverb? Reverb { get; set; }
 
     // ================================================================ voices
 
@@ -261,6 +266,23 @@ public sealed class AudioPlayer
     /// <summary>Whether voices on this bus pause while <see cref="Time.Paused"/>.</summary>
     /// <exception cref="ArgumentException">The bus doesn't exist.</exception>
     public bool GetBusPausesWithGame(AudioBus bus) => _buses[BusIndex(bus, AudioBus.Sfx)].Pauses;
+
+    /// <summary>
+    /// Sets how much the bus's voices send to the zone reverb (<see cref="AudioReverb"/>), 0..1: it multiplies the wet
+    /// level of the zones a voice is in, and multiplies down the chain like volume. Defaults: 1 for
+    /// <see cref="AudioBus.Master"/>, <see cref="AudioBus.Sfx"/> and new buses; 0 for <see cref="AudioBus.Music"/> and
+    /// <see cref="AudioBus.UI"/>, which aren't in the world. Applies at once.
+    /// </summary>
+    /// <exception cref="ArgumentException">The bus doesn't exist.</exception>
+    public void SetBusReverbSend(AudioBus bus, float send)
+    {
+        _buses[BusIndex(bus, AudioBus.Sfx)].ReverbSend = float.IsNaN(send) ? 0f : Math.Clamp(send, 0f, 1f);
+        Recompute();
+    }
+
+    /// <summary>The bus's own reverb send (not multiplied by its parents'), see <see cref="SetBusReverbSend"/>.</summary>
+    /// <exception cref="ArgumentException">The bus doesn't exist.</exception>
+    public float GetBusReverbSend(AudioBus bus) => _buses[BusIndex(bus, AudioBus.Sfx)].ReverbSend;
 
     // ================================================================ music
 
@@ -491,7 +513,8 @@ public sealed class AudioPlayer
 
     // ================================================================ voice internals
 
-    private Voice PlayVoice(SoundAsset asset, float volume, float pitch, float pan, int bus, bool loop, float gain, float spatialPan)
+    private Voice PlayVoice(SoundAsset asset, float volume, float pitch, float pan, int bus, bool loop, float gain, float spatialPan,
+        bool positioned = false, Vector3 position = default)
     {
         if (!_audio.Ready) return default;
         var index = AcquireSlot();
@@ -511,6 +534,9 @@ public sealed class AudioPlayer
         s.Paused = false;
         s.AppliedVolume = -1f;
         s.AppliedPan = float.NaN;
+        s.AppliedSend = 0f; // a new or reused alias starts dry (Free removed its last send)
+        s.Positioned = positioned;
+        s.Position = position;
         _active++;
         var sound = asset.Aliases[alias];
         _audio.SetPitch(sound, pitch);
@@ -582,7 +608,12 @@ public sealed class AudioPlayer
     {
         ref var s = ref _slots[index];
         if (!s.Active) return;
-        if (s.Asset is { } asset && s.Alias < asset.AliasOwner.Count) asset.AliasOwner[s.Alias] = -1;
+        if (s.Asset is { } asset && s.Alias < asset.AliasOwner.Count)
+        {
+            asset.AliasOwner[s.Alias] = -1;
+            if (s.AppliedSend != 0f) _audio.SetSend(asset.Aliases[s.Alias], 0f); // the alias goes back to the pool dry
+        }
+        s.AppliedSend = 0f;
         s.Active = false;
         s.Asset = null;
         s.Generation++;
@@ -616,6 +647,26 @@ public sealed class AudioPlayer
             _audio.SetPan(sound, pan);
             s.AppliedPan = pan;
         }
+        var send = ReverbSend(ref s, volume);
+        if (send != s.AppliedSend && (MathF.Abs(send - s.AppliedSend) > 1e-3f || send == 0f))
+        {
+            _audio.SetSend(sound, send);
+            s.AppliedSend = send;
+        }
+    }
+
+    /// <summary>
+    /// The voice's send to the zone reverb: the wet level of the zones where it is (its source's position, or the
+    /// listener's for a voice without one) times its bus's effective send.
+    /// </summary>
+    private float ReverbSend(ref VoiceSlot s, float volume)
+    {
+        var busSend = _buses[s.Bus].EffectiveSend;
+        if (Reverb == null || !(busSend > 0f) || (!s.Positioned && !_hasListener)) return 0f;
+        var at = s.Positioned ? s.Position : _listenerPos;
+        var send = Reverb.SendAt(at) * busSend;
+        if (volume > 0f) Reverb.Heard(at, send * volume);
+        return send;
     }
 
     // ================================================================ bus internals
@@ -641,6 +692,7 @@ public sealed class AudioPlayer
             var b = _buses[i];
             var own = b.Muted ? 0f : b.Volume;
             b.Effective = b.Parent == 0 ? own : own * _buses[b.Parent].Effective;
+            b.EffectiveSend = b.Parent == 0 ? b.ReverbSend : b.ReverbSend * _buses[b.Parent].EffectiveSend;
         }
         for (var i = 0; i < _slots.Length; i++)
             if (_slots[i].Active) Apply(ref _slots[i]);
@@ -755,8 +807,14 @@ public sealed class AudioPlayer
 
                 var gain = 1f;
                 var pan = 0f;
-                if (src.Spatial && _hasListener && entity.TryGet<RenderMatrix>(out var m))
-                    Spatialize(m.Value.Translation, src.MinDistance, src.MaxDistance, out gain, out pan);
+                var position = default(Vector3);
+                var positioned = false;
+                if (src.Spatial && entity.TryGet<RenderMatrix>(out var m))
+                {
+                    positioned = true;
+                    position = m.Value.Translation;
+                }
+                if (positioned && _hasListener) Spatialize(position, src.MinDistance, src.MaxDistance, out gain, out pan);
                 var bus = src.Bus.IsDefault || src.Bus.Id >= _buses.Count ? AudioBus.Sfx.Id : src.Bus.Id;
 
                 if (TryResolve(e.Voice, out var index))
@@ -772,6 +830,8 @@ public sealed class AudioPlayer
                     s.Loop = src.Loop;
                     s.SpatialGain = gain;
                     s.SpatialPan = pan;
+                    s.Positioned = positioned;
+                    s.Position = position;
                     continue;
                 }
 
@@ -779,7 +839,7 @@ public sealed class AudioPlayer
                     || !e.Started && src.PlayOnSpawn
                     || e.Started && src.Loop && !e.Stopped && now >= e.RetryAt;
                 if (!start || !_assets.TryGet<SoundAsset>(src.Sound.Id, out var asset) || !asset.HasBase) continue;
-                e.Voice = PlayVoice(asset, src.Volume, src.Pitch, 0f, bus, src.Loop, gain, pan);
+                e.Voice = PlayVoice(asset, src.Volume, src.Pitch, 0f, bus, src.Loop, gain, pan, positioned, position);
                 e.Started = true;
                 e.Requested = false;
                 e.RetryAt = now + LoopRetrySeconds;
@@ -892,6 +952,8 @@ public sealed class AudioPlayer
         public bool Muted;
         public bool Pauses;
         public float Effective = 1f;
+        public float ReverbSend = 1f;
+        public float EffectiveSend = 1f;
     }
 
     private struct VoiceSlot
@@ -905,7 +967,9 @@ public sealed class AudioPlayer
         public bool Loop;
         public bool Paused;
         public long Started;
-        public float AppliedVolume, AppliedPan;
+        public float AppliedVolume, AppliedPan, AppliedSend;
+        public bool Positioned;
+        public Vector3 Position;
     }
 
     private sealed class Deck
@@ -949,6 +1013,7 @@ internal sealed class AudioPlugin : IPlugin
         // M18 phase B: ambience zones and reverb areas, right after the player's upkeep has found this frame's listener.
         var ambience = app.Resources.Insert(new Ambience());
         var reverb = app.Resources.Insert(new AudioReverb(backend));
+        audio.Reverb = reverb;
         app.OnStartup(a =>
         {
             a.AddSystem(Phase.PostUpdate, new AudioSystem(audio), SystemOrder.Final);

@@ -41,7 +41,7 @@ world.CreateEntity(new Transform3D(new Vector3(50, 0, 80)), new AmbienceZone
 
 ## Reverb areas
 
-A `ReverbZone` gives a space its sound: `RoomSize` (tail length), `Damping` (how dull the walls are), `Wet` (level) and `Width`. Zones blend by weight, like ambience. Over a zone's `BlendDistance`, the wet level fades out while the room keeps its character. Two full zones overlapping average their settings.
+A `ReverbZone` gives a space its sound: `RoomSize` (tail length), `Damping` (how dull the walls are), `Wet` (level) and `Width`. It reverberates the sounds **inside** it. Zones blend by weight, like ambience. Over a zone's `BlendDistance`, the wet level fades out while the room keeps its character. Two full zones overlapping average their settings.
 
 ```csharp
 world.CreateEntity(new Transform3D(new Vector3(50, 0, 80)), new ReverbZone
@@ -56,12 +56,24 @@ world.CreateEntity(new Transform3D(new Vector3(50, 0, 80)), new ReverbZone
 The `AudioReverb` resource has the global controls:
 
 - `Enabled` turns zone reverb on or off.
-- `MaxWet` caps the level (lower it while menus are up).
-- `GlideTime` (0.5 s) is how long a change of space takes.
-- `Override` forces settings, for an underwater or flashback effect.
-- `Current` and `Active` report what the mix gets now.
+- `MaxWet` caps each sound's wet level (lower it while menus are up).
+- `GlideTime` (0.5 s) is how long a change of the room's character takes.
+- `Override` forces settings on every sound that sends, wherever it is, for an underwater or flashback effect.
+- `Current` and `Active` report the reverb's character now and whether it is hooked.
+- `SendAt(position)` tells how much a sound there would send.
 
-**How it works, and its limit.** raylib's audio (miniaudio underneath) has no reverb, so Yeti runs its own. It's a small Freeverb-style reverb (eight comb and four allpass filters per channel) on raylib's mixed-audio processor hook. That hook sees the **final mix**. raylib's per-stream hook runs before volume and pan and can't tell which stream called. So there's no per-bus send: music and UI sounds inside a reverb zone are reverberated too. Keep wet levels modest, or use `MaxWet`. The processor is attached only while some zone is heard (or `Override` is set), and costs nothing otherwise. The audio device is shared by every App in the process, so several client Apps share one reverb: the hook is reference-counted and the settings applied last win.
+**Which sounds are reverberated.** Each voice sends to the reverb by where it is. A spatial `AudioSource` uses its own position. Any other voice (`AudioPlayer.Play`, ambience) is heard where the listener is, so it uses the listener's. The send is the wet level of the zones at that position, times the bus's reverb send. A sound in a cave rings even when the listener stands outside, and a sound outside stays dry when the listener is in the cave. The bus send multiplies down the bus chain like volume:
+
+```csharp
+var audio = app.Resources.Get<AudioPlayer>();
+audio.SetBusReverbSend(AudioBus.Sfx, 0.8f);   // defaults: 1 for Master, Sfx and new buses; 0 for Music and UI
+var radio = audio.CreateBus("Radio");
+audio.SetBusReverbSend(radio, 0f);           // a sound that plays "in the player's ear" stays dry
+```
+
+All sounds share one reverb. Its character (room size, damping, width) comes from the zones around the listener. While the listener is in none, it comes from the zones whose sounds are sending.
+
+**How it works.** raylib's audio (miniaudio underneath) has no reverb, so Yeti runs its own: a small Freeverb-style reverb (eight comb and four allpass filters per channel) on a **send bus**. The audio backend gives each voice with a send a tap that adds its samples (times its volume and send level) into a sub-mix, leaving the voice itself untouched. On raylib these taps are per-voice stream processors. Once per audio block the reverb reads that sub-mix and adds its tail into the final mix, so music, UI and sounds outside zones stay dry. The raylib backend has 64 taps; beyond 64 sending voices at once, the extra ones stay dry. The send is taken before pan, since the reverb's input is mono. The processor is attached only while some sound sends (or the tail still rings), and costs nothing otherwise. The audio device is shared by every App in the process, so several client Apps share one reverb: the hook is reference-counted and the settings applied last win.
 
 ## Surface materials
 

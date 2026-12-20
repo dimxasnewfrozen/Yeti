@@ -427,11 +427,11 @@ public class RenderFixesTests
         ReverbProcessor.Attach(device); // App 1
         ReverbProcessor.Attach(device); // App 2
         ReverbProcessor.Detach(); // App 2 goes away: App 1 keeps its reverb
-        Assert.Equal(1, device.MixProcessors);
+        Assert.Equal(1, device.SendProcessors);
         Assert.Equal(1, ReverbProcessor.Users);
         ReverbProcessor.Detach();
         ReverbProcessor.Detach(); // an extra detach is harmless
-        Assert.Equal(0, device.MixProcessors);
+        Assert.Equal(0, device.SendProcessors);
         Assert.Equal(0, ReverbProcessor.Users);
     }
 

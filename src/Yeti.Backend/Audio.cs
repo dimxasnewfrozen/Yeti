@@ -2,7 +2,7 @@ namespace Yeti.Backend;
 
 /// <summary>
 /// A backend's audio device (docs/design/backend-abstraction.md 2.7): decoded sounds and their voices, streamed music,
-/// and a hook on the final mix. One per <see cref="IPlatform"/>, reached through <see cref="IPlatform.Audio"/>. Every
+/// and a send bus (a sub-mix fed by chosen voices, processed and added into the final mix). One per <see cref="IPlatform"/>, reached through <see cref="IPlatform.Audio"/>. Every
 /// member is main thread only, except <see cref="TryDecodeWave"/> and <see cref="ReleaseWave"/>, which loaders call on
 /// workers. Handles are opaque: the client keeps its voices, buses and music decks on top of them.
 /// </summary>
@@ -83,6 +83,13 @@ internal interface IAudioBackend
     /// <summary>Sets the voice's pitch multiplier.</summary>
     void SetPitch(AudioVoice voice, float pitch);
 
+    /// <summary>
+    /// Sets how much of the voice feeds the send bus (<see cref="AttachSendProcessor"/>), on top of its volume: 0 (the
+    /// default) none, 1 all of it. The voice's dry signal is unchanged. A backend may cap how many voices feed the bus
+    /// at once (the rest stay dry). Releasing the voice removes its send.
+    /// </summary>
+    void SetSend(AudioVoice voice, float level);
+
     // ---------------------------------------------------------------- music (streamed while it plays)
 
     /// <summary>
@@ -124,16 +131,19 @@ internal interface IAudioBackend
     /// <summary>Seconds played.</summary>
     float GetTimePlayed(AudioStream stream);
 
-    // ---------------------------------------------------------------- mix
+    // ---------------------------------------------------------------- send bus (M21)
 
     /// <summary>
-    /// Hooks <paramref name="process"/> on the final mix: it gets interleaved stereo floats and a frame count, on the
-    /// audio thread, and edits them in place. The device is shared by every App in the process, so callers count users.
+    /// Hooks <paramref name="process"/> on the send bus. Once per device block, on the audio thread, after every voice is
+    /// mixed, it gets the send sub-mix (what the voices with a <see cref="SetSend"/> level fed, already scaled by their
+    /// volume and level), the final mix, both interleaved stereo floats, and the frame count. It adds its output (a
+    /// reverb's tail, say) into the mix and must not keep the pointers. The send buffer is cleared after. One processor
+    /// at a time; the device is shared by every App in the process, so callers count users.
     /// </summary>
-    unsafe void AttachMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process);
+    unsafe void AttachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process);
 
-    /// <summary>Removes a hook added by <see cref="AttachMixProcessor"/>.</summary>
-    unsafe void DetachMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process);
+    /// <summary>Removes a hook added by <see cref="AttachSendProcessor"/>.</summary>
+    unsafe void DetachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process);
 }
 
 /// <summary>Decoded sound samples in memory (CPU only). <c>default</c> is invalid.</summary>

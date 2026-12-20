@@ -299,7 +299,8 @@ internal interface IAudioBackend                       // 1:1 with what Audio.cs
     void Play(AudioVoice v); void Stop(AudioVoice v); void Pause(AudioVoice v); void Resume(AudioVoice v); bool IsPlaying(AudioVoice v);
     void SetVoice(AudioVoice v, float volume, float pan, float pitch);
     AudioStream OpenStream(byte[] encoded, string extension); void Update(AudioStream s); /* play/stop/pause/volume/time */
-    unsafe void SetMixProcessor(delegate* unmanaged[Cdecl]<void*, uint, void> process);   // Reverb
+    void SetSend(AudioVoice v, float level);           // M21: feeds the send bus (raylib: a per-voice stream-processor tap)
+    unsafe void AttachSendProcessor(delegate* unmanaged[Cdecl]<float*, float*, uint, void> process);   // Reverb: (send, mix, frames)
     void Release(AudioClip c); void Release(AudioVoice v); void Release(AudioStream s);
 }
 ```
