@@ -31,6 +31,9 @@ var app = new App(new AppConfig { Name = "Forest" });
 var input = app.Resources.Get<InputActions>();
 input.Button(UiPlugin.Submit).Bind(Key.Enter).Bind(Key.KeypadEnter).Bind(Key.Space).Bind(GamepadButton.RightFaceDown);
 
+// M21: the player's settings. Graphics settings first, so the window opens with them; goldens and benches ignore them.
+if (!args.Contains("--smoke-frames") && !options.Bench)
+    app.AddPlugin(new Yeti.Graphics.GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Forest", VSync = !options.Bench }, args)))
     .AddPlugin(new ForestPlugin(new ForestConfig
     {
@@ -38,7 +41,10 @@ app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { 
         Locale = options.Locale,
         PrebakedNavMesh = options.PrebakedNavMesh,
     }))
-    .AddPlugin(new DialogueUiPlugin(new DialogueBoxStyle { CharactersPerSecond = 60, CanvasOrder = 50 }));
+    .AddPlugin(new DialogueUiPlugin(new DialogueBoxStyle { CharactersPerSecond = 60, CanvasOrder = 50 }))
+    .AddPlugin(new Yeti.Audio.AudioSettingsPlugin())
+    .AddPlugin(new InputBindingsPlugin())
+    .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
 #if DEBUG
 // F2: the editor (--editor starts in it, on the level). Window > Behaviour Tree, Window > Dialogue, Window > Animation Graph.
 // The F1 stats overlay starts hidden (the default): it would cover the HUD's top-left panel.

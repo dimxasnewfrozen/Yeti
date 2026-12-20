@@ -39,7 +39,9 @@ internal sealed record HudKeys(InputAction Inventory, InputAction Menu, InputAct
 internal sealed class HudState
 {
     public Entity Hud, HealthFill, Quest, Clock, Help, Toast, Prompt, PromptText, Plates;
-    public Entity InventoryPanel, Grid, MenuRoot, Resume, Save, Load, Language, Quit, MenuStatus;
+    public Entity InventoryPanel, Grid, MenuRoot, MenuBox, Resume, Save, Load, Settings, Language, Quit, MenuStatus;
+    public Entity SettingsRoot, SettingsBack;
+    public Yeti.UI.Settings.SettingsMenuBinder? SettingsBinder;
     public UiSlotGridData Bag = null!;
     public Texture GearIcon, BoltsIcon;
 
@@ -98,7 +100,7 @@ internal sealed class HudState
         // The pause menu (Esc).
         var menu = world.CreateEntity(new UiCanvas { SortOrder = 40 });
         MenuRoot = world.CreateEntity(UiRect.Stretch(), new UiPanel(new Color(0, 0, 0, 140)));
-        var box = world.CreateEntity(UiRect.Center(new Vector2(320, 380)), new UiPanel(new Color(16, 18, 26, 245)));
+        var box = MenuBox = world.CreateEntity(UiRect.Center(new Vector2(320, 432)), new UiPanel(new Color(16, 18, 26, 245)));
         var heading = world.CreateEntity(UiRect.TopCenter(new Vector2(0, 16), new Vector2(280, 40)), new UiText("", 32) { Key = "menu.title" });
         box.AddChild(heading);
         Entity Button(string key, float y)
@@ -110,13 +112,15 @@ internal sealed class HudState
         Resume = Button("menu.resume", 70);
         Save = Button("menu.save", 122);
         Load = Button("menu.load", 174);
-        Language = Button("menu.language", 226);
-        Quit = Button("menu.quit", 278);
-        MenuStatus = world.CreateEntity(UiRect.TopCenter(new Vector2(0, 332), new Vector2(280, 30)), new UiText("", 20) { Color = new Color(170, 230, 170) });
+        Settings = Button("menu.settings", 226); // M21: graphics, audio and controls
+        Language = Button("menu.language", 278);
+        Quit = Button("menu.quit", 330);
+        MenuStatus = world.CreateEntity(UiRect.TopCenter(new Vector2(0, 384), new Vector2(280, 30)), new UiText("", 20) { Color = new Color(170, 230, 170) });
         box.AddChild(MenuStatus);
         MenuRoot.AddChild(box);
         menu.AddChild(MenuRoot);
         MenuRoot.AddTag<UiHidden>();
+        (SettingsRoot, SettingsBack, SettingsBinder) = SettingsScreen.Build(app, menu);
         foreach (var root in new[] { Hud, prompts, Plates, inventory, menu }) root.AddTag<Yeti.Scenes.Persistent>();
     }
 }
@@ -282,9 +286,16 @@ internal sealed class HudSystem(ForestGame game, ClientState state, HudState ui,
     /// <summary>Esc pauses (<see cref="Time.Paused"/>: the fixed step stops, UI keeps working) and shows the menu.</summary>
     private void Menu(Localizer loc, UiEvents events)
     {
+        if (ui.SettingsRoot.IsAlive && !ui.SettingsRoot.HasTag<UiHidden>())
+        {
+            // The settings screen: Esc or Back returns to the pause menu (Esc while a binding listens is the rebinder's).
+            if (keys.Menu.WasPressed || events.WasClicked(ui.SettingsBack)) ShowSettings(false);
+            return;
+        }
         if (keys.Menu.WasPressed && !Resources.Get<DialogueBox>().IsOpen) SetMenu(!state.MenuOpen);
         if (!state.MenuOpen) return;
         if (events.WasClicked(ui.Resume)) SetMenu(false);
+        else if (events.WasClicked(ui.Settings)) ShowSettings(true);
         else if (events.WasClicked(ui.Save)) ui.MenuStatus.Get<UiText>().Text = ForestSaves.Save(App) ? loc.Get("menu.saved") : "";
         else if (events.WasClicked(ui.Load))
         {
@@ -294,6 +305,21 @@ internal sealed class HudSystem(ForestGame game, ClientState state, HudState ui,
         }
         else if (events.WasClicked(ui.Language)) ToggleLanguage(loc);
         else if (events.WasClicked(ui.Quit)) App.RequestExit();
+    }
+
+    private void ShowSettings(bool show)
+    {
+        if (show)
+        {
+            ui.SettingsRoot.RemoveTag<UiHidden>();
+            ui.MenuBox.AddTag<UiHidden>();
+        }
+        else
+        {
+            ui.SettingsBinder?.Cancel();
+            ui.SettingsRoot.AddTag<UiHidden>();
+            ui.MenuBox.RemoveTag<UiHidden>();
+        }
     }
 
     private void SetMenu(bool open)

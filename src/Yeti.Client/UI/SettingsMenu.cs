@@ -647,9 +647,9 @@ internal static class UiClone
 
 /// <summary>
 /// A plain default layout for <see cref="SettingsMenuBinder"/>: panels, text and the standard element names, with no
-/// art, so a game can start from it and restyle or replace it. Its labels use localization keys (<c>settings.resolution</c>,
-/// <c>settings.mode</c>, <c>settings.quality</c>, <c>settings.msaa</c>, <c>settings.vsync</c>,
-/// <c>settings.volume.&lt;bus&gt;</c>, <c>settings.apply</c>, <c>settings.revert</c>, <c>settings.defaults</c>) when the
+/// art, so a game can start from it and restyle or replace it. Its labels use localization keys
+/// (<c>settings.label.resolution</c>, <c>settings.label.display</c>, <c>settings.label.quality</c>,
+/// <c>settings.label.msaa</c>, <c>settings.label.vsync</c>, <c>settings.label.volume.&lt;bus&gt;</c>, <c>settings.apply</c>, <c>settings.revert</c>, <c>settings.defaults</c>) when the
 /// given <see cref="Localizer"/> has them, and English otherwise.
 /// </summary>
 public static class SettingsMenuLayout
@@ -665,31 +665,38 @@ public static class SettingsMenuLayout
         UiText Label(string key, string english, float size = 20, TextAlign align = TextAlign.Center) =>
             localizer != null && localizer.Has(key) ? new UiText("", size, align) { Key = key } : new UiText(english, size, align);
         buses ??= ["Master", "Music", "Sfx"];
-        var root = world.CreateEntity(UiRect.Center(new Vector2(720, 640)), new UiPanel(new Color(18, 20, 28, 245)),
-            new UiStack(UiAxis.Vertical, 6, controlChildSize: true) { Padding = new Vector4(16) }, new Name("settings"));
+        // Two columns at the 1280×720 reference: graphics and audio on the left, the bindings list on the right.
+        var root = world.CreateEntity(UiRect.Center(new Vector2(1200, 660)), new UiPanel(new Color(18, 20, 28, 245)),
+            new UiStack(UiAxis.Horizontal, 24, controlChildSize: true) { Padding = new Vector4(16) }, new Name("settings"));
+        var left = world.CreateEntity(UiRect.Sized(new Vector2(540, 0)), new UiStack(UiAxis.Vertical, 6, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(540, 0), Flexible = new Vector2(0, 1) });
+        var right = world.CreateEntity(UiRect.Sized(new Vector2(600, 0)), new UiStack(UiAxis.Vertical, 2, controlChildSize: true),
+            new UiLayoutElement { PreferredSize = new Vector2(600, 0), Flexible = new Vector2(1, 1) });
+        root.AddChild(left);
+        root.AddChild(right);
 
         Entity Line(Entity parent, string label, string english, float height = 32)
         {
             var line = world.CreateEntity(UiRect.Sized(new Vector2(0, height)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true),
                 new UiLayoutElement { PreferredSize = new Vector2(0, height) });
-            var text = world.CreateEntity(UiRect.Sized(new Vector2(220, height)), Label(label, english, 20, TextAlign.Left),
-                new UiLayoutElement { PreferredSize = new Vector2(220, height) });
+            var text = world.CreateEntity(UiRect.Sized(new Vector2(200, height)), Label(label, english, 20, TextAlign.Left),
+                new UiLayoutElement { PreferredSize = new Vector2(200, height) });
             line.AddChild(text);
             parent.AddChild(line);
             return line;
         }
 
-        Entity Button(string? name, string text, float width)
+        Entity Button(string? name, string text, float width, float height = 32)
         {
-            var b = world.CreateEntity(UiRect.Sized(new Vector2(width, 32)), new UiButton(), new UiText(text, 20),
-                new UiLayoutElement { PreferredSize = new Vector2(width, 32) });
+            var b = world.CreateEntity(UiRect.Sized(new Vector2(width, height)), new UiButton(), new UiText(text, 20),
+                new UiLayoutElement { PreferredSize = new Vector2(width, height) });
             if (name != null) b.Add(new Name(name));
             return b;
         }
 
         void Choice(string name, string label, string english)
         {
-            var line = Line(root, label, english);
+            var line = Line(left, label, english);
             var choice = world.CreateEntity(UiRect.Sized(new Vector2(300, 32)), new UiStack(UiAxis.Horizontal, 4, controlChildSize: true), new Name(name),
                 new UiLayoutElement { PreferredSize = new Vector2(300, 32) });
             choice.AddChild(Button("prev", "<", 36));
@@ -700,47 +707,48 @@ public static class SettingsMenuLayout
             line.AddChild(choice);
         }
 
-        Choice("graphics.resolution", "settings.resolution", "Resolution");
-        Choice("graphics.mode", "settings.mode", "Display");
-        Choice("graphics.quality", "settings.quality", "Quality");
-        Choice("graphics.msaa", "settings.msaa", "Anti-aliasing");
-        var vsync = Line(root, "settings.vsync", "VSync");
+        Choice("graphics.resolution", "settings.label.resolution", "Resolution");
+        Choice("graphics.mode", "settings.label.display", "Display");
+        Choice("graphics.quality", "settings.label.quality", "Quality");
+        Choice("graphics.msaa", "settings.label.msaa", "Anti-aliasing");
+        var vsync = Line(left, "settings.label.vsync", "VSync");
         vsync.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(32, 32)), new UiToggle(), new Name("graphics.vsync"),
             new UiLayoutElement { PreferredSize = new Vector2(32, 32) }));
         foreach (var bus in buses)
         {
-            var line = Line(root, "settings.volume." + bus.ToLowerInvariant(), bus + " volume");
+            var line = Line(left, "settings.label.volume." + bus.ToLowerInvariant(), bus + " volume");
             line.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(300, 24)), new UiSlider(0, 1, 1, 0.05f), new Name("audio." + bus),
                 new UiLayoutElement { PreferredSize = new Vector2(300, 24) }));
         }
-
-        var list = world.CreateEntity(UiRect.Sized(new Vector2(0, 220)), new UiStack(UiAxis.Vertical, 2, controlChildSize: true), new Name("bindings.list"),
-            new UiLayoutElement { PreferredSize = new Vector2(0, 220), Flexible = new Vector2(0, 1) }, new UiMask());
-        var row = world.CreateEntity(UiRect.Sized(new Vector2(0, 28)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true), new Name("bindings.row"),
-            new UiLayoutElement { PreferredSize = new Vector2(0, 28) });
-        row.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(220, 28)), new UiText("", 18, TextAlign.Left), new Name("label"),
-            new UiLayoutElement { PreferredSize = new Vector2(220, 28) }));
-        row.AddChild(Button("binding0", "", 200));
-        row.AddChild(Button("binding1", "", 200));
-        row.AddTag<UiHidden>();
-        list.AddChild(row);
-        root.AddChild(list);
-
-        var status = world.CreateEntity(UiRect.Sized(new Vector2(0, 24)), new UiText("", 18) { Color = new Color(240, 200, 120) }, new Name("status"),
-            new UiLayoutElement { PreferredSize = new Vector2(0, 24) });
-        root.AddChild(status);
-        var buttons = world.CreateEntity(UiRect.Sized(new Vector2(0, 36)), new UiStack(UiAxis.Horizontal, 12, UiAlignment.Center, controlChildSize: true),
+        var spacer = world.CreateEntity(UiRect.Sized(new Vector2(0, 0)), new UiLayoutElement { Flexible = new Vector2(0, 1) });
+        left.AddChild(spacer);
+        var status = world.CreateEntity(UiRect.Sized(new Vector2(0, 48)), new UiText("", 18) { Color = new Color(240, 200, 120), Wrap = true }, new Name("status"),
+            new UiLayoutElement { PreferredSize = new Vector2(0, 48) });
+        left.AddChild(status);
+        var buttons = world.CreateEntity(UiRect.Sized(new Vector2(0, 36)), new UiStack(UiAxis.Horizontal, 8, UiAlignment.Center, controlChildSize: true),
             new UiLayoutElement { PreferredSize = new Vector2(0, 36) });
-        var apply = Button("apply", "", 140);
+        var apply = Button("apply", "", 120);
         apply.Get<UiText>() = Label("settings.apply", "Apply");
-        var revert = Button("revert", "", 140);
+        var revert = Button("revert", "", 120);
         revert.Get<UiText>() = Label("settings.revert", "Revert");
-        var defaults = Button("defaults", "", 140);
+        var defaults = Button("defaults", "", 120);
         defaults.Get<UiText>() = Label("settings.defaults", "Defaults");
         buttons.AddChild(apply);
         buttons.AddChild(revert);
         buttons.AddChild(defaults);
-        root.AddChild(buttons);
+        left.AddChild(buttons);
+
+        var list = world.CreateEntity(UiRect.Sized(new Vector2(0, 0)), new UiStack(UiAxis.Vertical, 2, controlChildSize: true), new Name("bindings.list"),
+            new UiLayoutElement { Flexible = new Vector2(1, 1) }, new UiMask());
+        var row = world.CreateEntity(UiRect.Sized(new Vector2(0, 28)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true), new Name("bindings.row"),
+            new UiLayoutElement { PreferredSize = new Vector2(0, 28) });
+        row.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(220, 28)), new UiText("", 18, TextAlign.Left), new Name("label"),
+            new UiLayoutElement { PreferredSize = new Vector2(220, 28) }));
+        row.AddChild(Button("binding0", "", 175, 28));
+        row.AddChild(Button("binding1", "", 175, 28));
+        row.AddTag<UiHidden>();
+        list.AddChild(row);
+        right.AddChild(list);
         return root;
     }
 }
