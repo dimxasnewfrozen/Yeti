@@ -78,10 +78,12 @@ with glslang, using Vulkan's relaxed rules for GLSL, and keeps OpenGL's conventi
 `gl_FrontFacing`, texture coordinates and depth values mean what they mean on raylib. A few rules are specific to
 SDL3:
 
-- **Uniforms fit in 16 KB per program.** All of a program's loose uniforms (both stages share one block) must fit in
-  16,384 bytes, the size every Vulkan driver guarantees. A larger program fails to compile with a message that says
-  so. The built-in lit shader at the maximum `Lighting` limits is about 11 KB, so every allowed light setting fits;
-  the limit matters for your own large uniform arrays.
+- **Each stage reads at most 4 KB of uniforms.** A program's loose uniforms (both stages share one block) can be
+  larger, but the vertex stage and the fragment stage may each read only the first 4,096 bytes of it: SDL 3.4 binds
+  that much of the uniform buffer per draw (`MAX_UBO_SECTION_SIZE`), and reading past it is undefined on Vulkan. A
+  shader that reads more fails to compile with a message that says so. The built-in lit shader fits at every
+  `Lighting` setting the engine accepts (its light arrays are capped at `Lighting.LightUniformBudget`, about 3.5 KB in
+  all); the limit matters for your own large uniform arrays, which can move into a texture instead.
 - **Sampler arrays are split.** `uniform sampler2D faces[6];` becomes six samplers on consecutive texture units, and
   each use must have a **constant index** (`faces[3]`; a loop variable is not constant, so write the
   index as a number). A variable index is a compile error with a clear message.
@@ -175,3 +177,6 @@ Other limits on SDL3 today:
 - IQM, VOX and M3D models don't load (glTF/GLB and OBJ do); they raise a clear error.
 - The largest texture is assumed to be 8192×8192, because SDL can't report the real limit.
 - macOS (Metal) and Direct3D 12 aren't supported; SDL3 runs on Vulkan only.
+- Text input is always on (as raylib's character queue is), so on some platforms an input method's candidate window
+  or an on-screen keyboard can appear while no text field has focus. The editor places the candidate window next to
+  its focused field; turning text input off between fields is a later improvement.
