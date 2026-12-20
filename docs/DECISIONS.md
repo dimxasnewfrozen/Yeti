@@ -1069,3 +1069,11 @@ Design in `docs/design/shipping-essentials.md`.
   - **Result:** Forest overview is now at or below raylib (medians 1.22 vs 1.36 ms per frame).
   - **Validation layers:** the lavapipe job's validation layers caught two cases of `VUID-…-Input-07904`. A mat4 input needs an attribute on each of its locations, and every declared vertex input needs one. Both are fixed: reflection now lists all declared inputs, and the shader ABI is 2.
 
+- **Addendum (M21 crash reports):** `CrashReportPlugin` is on by default (`DefaultPlugins.CrashReports`) and configured through `AppConfig.CrashReports`. Where the build differs from design §2:
+  - **Arming:** reporting arms on `App.Run` (`App.OnRun`), so tests that drive `Startup`/`Update` never install handlers.
+  - **Report timing:** on .NET 10 the runner's `finally` (shutdown) runs before `AppDomain.UnhandledException`, so `App.Run` records the escaping exception with an exception filter and the report is written during shutdown, once.
+  - **Session markers:** they are per process (`session-<pid>-<n>.lock` plus a memory-mapped `.ring`), so concurrent instances work.
+  - **Folder:** `YETI_CRASH_DIR` overrides it, and the server Dockerfile sets it to `/data/crashes`.
+  - **Upload hook:** `Action<CrashReports, CrashReport>`.
+
+  Dumps are made by dbghelp on Windows and `createdump` on Linux; macOS writes none.
