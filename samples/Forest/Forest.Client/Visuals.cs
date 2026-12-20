@@ -403,7 +403,7 @@ internal sealed class HitSparksSystem(CombatFeed feed) : GameSystem
             Speed = new ParticleRange(2f, 5f), Lifetime = new ParticleRange(0.2f, 0.45f), Size = new ParticleRange(0.05f, 0.12f),
             Gravity = new Vector3(0, -9f, 0), Drag = 1f,
             ColorOverLifetime = ColorGradient.Three(new Color(255, 250, 210), new Color(255, 170, 60), 0.4f, new Color(220, 60, 20, 0)),
-            Look = ParticleLook.Soft, Blend = ParticleBlend.Additive,
+            Look = ParticleLook.Soft, Blend = ParticleBlend.Additive, Seed = 104,
         });
         _sparks.AddTag<Yeti.Scenes.Persistent>();
     }
