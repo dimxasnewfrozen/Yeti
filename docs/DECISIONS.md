@@ -1052,7 +1052,7 @@ Design in `docs/design/shipping-essentials.md`.
 - **Approvals given by the human (2026-12-20, AGENTS rule 8):**
   - **Steamworks:** an exception for Valve's proprietary redistributable (`steam_api64.dll`, `libsteam_api.so`, `libsteam_api.dylib`). It is copied only from the developer's own Steamworks SDK folder into Steam builds' publish output, and is never stored in Yeti's repo, packages or CI artifacts. The binding is Yeti's own P/Invoke over Valve's C API, with no third-party binding. `Yeti.Steam` stays optional and safe on headless servers.
   - **macOS:** `SDL3-CS.MacOS` 3.4.20 (zlib), the macOS natives of the already-approved packages (Glslang.NET, Vortice.SpirvCross, Raylib-cs), and a `macos-latest` CI runner with Xcode tools. No Mac is available for a hands-on check, so macOS ships as **experimental**: CI builds it and checks its shaders, but nobody has seen it render.
-  - **Pending:** BCnEncoder.Net (A1), a bcdec C# port (A2) and ufbx v0.23.2 (A3).
+  - **Textures and FBX (approved 2026-12-20):** BCnEncoder.Net 2.3.0 with CommunityToolkit.HighPerformance 8.4.0 (A1, build time only), a C# port of bcdec (A2, the CPU fallback for BC7) and ufbx v0.23.2 (A3, FBX to .glb at import; it ships only when a game opts into runtime FBX).
 - **Rough edges:**
   - **Startup grace:** `AppConfig.StartupGraceFrames` (default 1) exempts startup catch-up from the "fell behind" warning.
   - **Scene ready:** `Scenes.LinksReady` lets saved state be applied after deferred linked content resolves.
