@@ -127,18 +127,6 @@ internal sealed class ShadowMap
     internal static float ShadowDistance(in CameraView view, in ShadowSettings settings) =>
         settings.Distance > 0 && float.IsFinite(settings.Distance) ? MathF.Min(settings.Distance, view.Far) : view.Far;
 
-    /// <summary>
-    /// One map fitted to <paramref name="view"/> up to the shadow distance, for a <paramref name="resolution"/>-texel map:
-    /// a single cascade. Kept for tests and as the reference fit.
-    /// </summary>
-    internal static bool TryFit(in CameraView view, Vector3 lightDirection, in ShadowSettings settings, int resolution,
-        ReadOnlySpan<RenderItem3D> items, out ShadowFit fit)
-    {
-        var distance = ShadowDistance(view, settings);
-        var ok = TryFitSlice(view, lightDirection, settings, resolution, items, 0f, distance, out fit);
-        fit.Distance = distance;
-        return ok;
-    }
 
     /// <summary>
     /// The light camera for the slice of <paramref name="view"/>'s frustum between view depths <paramref name="from"/>

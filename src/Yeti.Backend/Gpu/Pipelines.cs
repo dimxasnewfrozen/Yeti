@@ -230,8 +230,6 @@ internal readonly record struct BlendState(
     /// <summary>raylib's <c>BLEND_MULTIPLIED</c>: src·dst + dst·(1-a).</summary>
     public static BlendState Multiply => new(true, BlendFactor.DstColor, BlendFactor.OneMinusSrcAlpha, BlendOp.Add, BlendFactor.DstColor, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
 
-    /// <summary>raylib's <c>BLEND_ALPHA_PREMULTIPLY</c>: src + dst·(1-a).</summary>
-    public static BlendState Premultiplied => new(true, BlendFactor.One, BlendFactor.OneMinusSrcAlpha, BlendOp.Add, BlendFactor.One, BlendFactor.OneMinusSrcAlpha, BlendOp.Add);
 
     /// <summary>The same factors with blending off are the same state: compare only what applies.</summary>
     public bool SameFunction(in BlendState other) =>

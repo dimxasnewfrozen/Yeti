@@ -302,7 +302,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     private ClusterView _clusterView;
     private readonly int[] _spotShadowLights = new int[16], _pointShadowLights = new int[8];
 
-    /// <summary>Whether the view being drawn lights from its light clusters (tests).</summary>
+    /// <summary>Whether the view being drawn lights from its light clusters (GPU particles light from them too).</summary>
     internal bool ViewClustered => _viewClustered;
 
     /// <summary>
@@ -1151,9 +1151,6 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     }
 
     private static float Positive(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
-
-    /// <summary>The view's probes as the lit shaders get them (for tests): box min with row, box max with blend, centre with intensity.</summary>
-    internal (Vector4 Params, int Count) ViewEnvironment => (_iblParams, _probeCount);
 
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
     private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)

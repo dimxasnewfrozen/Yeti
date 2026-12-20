@@ -198,7 +198,7 @@ The contract is record-then-submit (D-073). SDL3 has no CPU-visible vertex memor
   - `enable_depth_clip = true`
   - target formats and sample count from `TargetFormats`/`SampleCount`
 - **Points.** No engine code draws points today. A user pipeline with points needs `gl_PointSize` written; the preprocessor adds `gl_PointSize = 1.0;` to the wrapper when the vertex source doesn't write it.
-- **Cache and warm-up.** Pipelines are cached by value, as in `PipelineCache<T>`. Creation cost 70 ms cold, so `Sdl3GpuDevice` **pre-warms** the pipelines that the first frames of each sample create: the recording backend's command-stream snapshots list them. Drivers keep their own disk cache (0.7 ms on a later run). SDL's own pipeline-cache properties, if any, are a later optimisation.
+- **Cache and warm-up.** Pipelines are cached by value, as in `PipelineCache<T>`, and created when the renderer first asks for them (`GetPipeline`). They are **not** pre-warmed: creation costs about 70 ms cold, so a pipeline's first use can hitch. Drivers keep their own disk cache (0.7 ms on a later run). The native Vulkan backend's persistent pipeline cache (D-077) addresses first-use hitches; SDL3 gets no warm-up of its own.
 
 ### 2.6 Samplers and binding slots
 

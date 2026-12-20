@@ -27,8 +27,6 @@ internal sealed class TransientRing
     /// <summary>The CPU memory of chunk <paramref name="index"/>; its GPU buffer has the same size.</summary>
     public byte[] Chunk(int index) => _chunks[index];
 
-    /// <summary>The chunk being allocated from.</summary>
-    public int CurrentChunk => _chunk;
 
     /// <summary>Bytes allocated this frame, padding included.</summary>
     public int FrameBytes => _frameBytes;

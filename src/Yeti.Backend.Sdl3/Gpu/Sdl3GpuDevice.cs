@@ -499,22 +499,6 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         }
     }
 
-    /// <summary>
-    /// Creates the pipelines for <paramref name="descs"/> now (and their variant for the window's MSAA count when they
-    /// target the window), so the first frames that use them don't pay the creation cost (about 70 ms cold each; the
-    /// driver's disk cache makes later runs fast). Optional.
-    /// </summary>
-    internal void WarmUp(IEnumerable<PipelineDesc> descs)
-    {
-        foreach (var desc in descs)
-        {
-            if (!_shaders.IsValid(desc.Shader.Value)) continue;
-            var record = _pipelines.Get(_pipelines.Get(desc)).Item;
-            if (_backSamples > 1 && desc.Targets == WindowTargets) PipelineNative(record, _backSamples);
-        }
-    }
-
-    private static readonly TargetFormats WindowTargets = new(TextureFormat.Rgba8, Depth: TextureFormat.Depth24);
 
     /// <inheritdoc />
     public TextureDesc Describe(GpuTexture texture) => _textures.Get(texture.Value).Desc;

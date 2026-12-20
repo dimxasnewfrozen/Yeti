@@ -58,8 +58,14 @@ internal struct DrawMaterial
 /// <param name="Maps">The map bits.</param>
 internal readonly record struct PbrSurface(Vector4 Factors, Vector4 Emission, int Maps)
 {
-    /// <summary>The map bits lit.frag reads: metalness 1, normal 2, roughness 3, occlusion 4, emission 5.</summary>
-    public const int MetalnessBit = 1 << 1, NormalBit = 1 << 2, RoughnessBit = 1 << 3, OcclusionBit = 1 << 4, EmissionBit = 1 << 5;
+    // The map bits mirror lit.frag's yetiPbrMaps: bit i is material map i, so metalness 1 << 1, normal 1 << 2,
+    // roughness 1 << 3, occlusion 1 << 4, emission 1 << 5. Only the bits C# reads are named here.
+
+    /// <summary>The normal-map bit (map 2).</summary>
+    public const int NormalBit = 1 << 2;
+
+    /// <summary>The emission-map bit (map 5), cleared when the material emits nothing.</summary>
+    public const int EmissionBit = 1 << 5;
 
     /// <summary>A surface without PBR inputs: <see cref="PbrFactors.Default"/>, no maps.</summary>
     public static PbrSurface Default { get; } = Of(PbrFactors.Default, 0);

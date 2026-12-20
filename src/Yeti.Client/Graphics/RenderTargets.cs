@@ -424,8 +424,6 @@ internal readonly struct RenderSurface
     /// <summary>Framebuffer pixels per logical unit.</summary>
     public float Scale => Width > 0 ? (float)PixelWidth / Width : 1f;
 
-    /// <summary>Whether the device knows the surface's target (always for the window; for a target with textures).</summary>
-    public bool OnDevice => !Offscreen || !Color.IsNull || !Depth.IsNull;
 
     /// <summary>The window, with its logical (screen) size and its render (framebuffer) size, as sampled this frame.</summary>
     public static RenderSurface Window(Window window) =>

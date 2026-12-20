@@ -606,12 +606,6 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// </summary>
     public void SetClusters(bool active) => _clustered = active;
 
-    /// <summary>Whether the current view lights from its light clusters (<see cref="SetClusters"/>).</summary>
-    internal bool ViewClustered => _clustered;
-
-    /// <summary>The lighting model the current view's programs get: 1 PBR, 0 Classic (yeti_lighting.glsl's <c>yetiLightModel</c>).</summary>
-    internal int ViewLightModel => _lightModel;
-
     private void PrepareCascades(ShadowMap map)
     {
         for (var k = 0; k < map.CascadeCount; k++)

@@ -527,10 +527,7 @@ internal sealed class ComponentCodec<T> where T : struct
     /// What a field's floats become: exact, fixed-point at a step, an angle in bits, or a smallest-three quaternion;
     /// plus its prediction tolerance (NaN: the client's <see cref="NetClientConfig.PredictionTolerance"/>).
     /// </summary>
-    private readonly record struct Quant(float Step, int AngleBits, int QuatBits, float Tolerance = float.NaN)
-    {
-        public bool IsExact => Step == 0 && AngleBits == 0 && QuatBits == 0;
-    }
+    private readonly record struct Quant(float Step, int AngleBits, int QuatBits, float Tolerance = float.NaN);
 
     private ComponentCodec(NetPrecision precision)
     {

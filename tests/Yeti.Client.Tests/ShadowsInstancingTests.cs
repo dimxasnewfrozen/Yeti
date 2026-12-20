@@ -117,7 +117,7 @@ public class ShadowsInstancingTests
         var settings = new ShadowSettings { Distance = 30 };
         Assert.True(ShadowMap.TryFitCascades(view, Sun, settings, 2048, [], fits, splits, out var count));
         Assert.Equal(1, count);
-        Assert.True(ShadowMap.TryFit(view, Sun, settings, 2048, [], out var single));
+        Assert.True(ShadowFits.TryFit(view, Sun, settings, 2048, [], out var single));
         Assert.Equal(single.LightViewProjection, fits[0].LightViewProjection);
         Assert.Equal([30f, 30f, 30f, 30f], splits);
 

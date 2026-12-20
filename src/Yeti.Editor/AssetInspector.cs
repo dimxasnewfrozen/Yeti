@@ -100,9 +100,6 @@ internal sealed class AssetInspector
     /// <summary>Whether the selected data asset has unsaved edits.</summary>
     public bool IsDataDirty => _dataDirty;
 
-    /// <summary>The selected data asset's object (a class instance, or the struct's working box), or null.</summary>
-    internal object? DataObject => _dataType == null ? null : _dataBox ?? (_data != null && _data.TryGetValue(_dataId, out var v) ? v.GetData() : null);
-
     /// <summary>Draws the inspector for <paramref name="path"/> (relative to the asset root).</summary>
     public void Draw(string path)
     {

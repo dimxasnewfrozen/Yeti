@@ -737,7 +737,6 @@ internal sealed class CustomKind3D(Renderable3D renderable, RenderPass pass) : R
 public sealed class RenderPipeline
 {
     private readonly List<CustomKind2D> _kinds2D = [];
-    private readonly List<CustomKind3D> _kinds3D = [];
     private readonly List<CustomRenderable3D> _renderables3D = [];
     private readonly List<Hook> _hooks = [];
     private Hook[] _sorted = [];
@@ -782,9 +781,7 @@ public sealed class RenderPipeline
         ArgumentNullException.ThrowIfNull(renderable);
         foreach (var r in _renderables3D)
             if (r.Renderable == renderable) return;
-        var kind = new CustomKind3D(renderable, Pass);
-        _kinds3D.Add(kind);
-        _renderables3D.Add(new CustomRenderable3D(renderable, kind));
+        _renderables3D.Add(new CustomRenderable3D(renderable, new CustomKind3D(renderable, Pass)));
         Version++;
     }
 

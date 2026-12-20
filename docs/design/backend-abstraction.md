@@ -186,7 +186,7 @@ internal readonly record struct PipelineDesc(
     GpuShader Shader, VertexLayout Layout, Primitive Primitive,      // Triangles | Lines | Points
     BlendState Blend, DepthState Depth, CullMode Cull, bool FrontCcw, ColorMask ColorWrite,
     TargetFormats Targets, int SampleCount);
-// BlendState: None | Alpha | Additive | Multiply | Premultiplied | custom (src/dst per RGB and per alpha)
+// BlendState: None | Alpha | Additive | Multiply | custom (src/dst per RGB and per alpha)
 // DepthState: test on/off, write on/off, compare (Less, LessEqual, Always)
 // VertexLayout: up to 8 streams (non-interleaved like raylib's Mesh, or interleaved) × (location, format, offset), per-vertex or per-instance
 ```

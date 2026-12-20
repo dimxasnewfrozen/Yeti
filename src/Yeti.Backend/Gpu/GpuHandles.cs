@@ -231,12 +231,6 @@ internal sealed class HandlePool<T>
         LiveCount = 0;
     }
 
-    /// <summary>Visits every live object.</summary>
-    public void ForEachLive(Action<uint, T> visit)
-    {
-        for (var i = 0; i < _count; i++)
-            if (_states[i] == SlotState.Live) visit(GpuHandle.Pack(i, _generations[i]), _items[i]);
-    }
 
     private static InvalidOperationException Stale(uint handle) => handle == 0
         ? new InvalidOperationException($"A default (null) {typeof(T).Name} handle was used.")

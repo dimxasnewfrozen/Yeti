@@ -54,7 +54,6 @@ public sealed partial class PhysicsWorld2D
 
     private Query<TileMap2D, Transform2D>? _tileQuery;
     private DataAssets? _dataAssets;
-    private bool _tileCollision = true;
     private readonly List<TileBody> _tileBodies = [];
     private readonly Dictionary<int, TileBody> _tileBodyByEntityId = new();
     private readonly List<Rect> _tileRects = [];
@@ -63,7 +62,6 @@ public sealed partial class PhysicsWorld2D
     /// <summary>Set by the plugin: whether tile collision is on, and where tilesets load from.</summary>
     internal void ConfigureTiles(bool enabled, DataAssets? dataAssets)
     {
-        _tileCollision = enabled;
         _dataAssets = dataAssets;
         _tileQuery = enabled ? _world.Query<TileMap2D, Transform2D>() : null;
     }

@@ -280,9 +280,6 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         for (var i = 0; i < stale; i++) Evict(_stale[i]);
     }
 
-    /// <summary>Bakes this frame so far (tests).</summary>
-    internal int BakesThisFrame => _bakesThisFrame;
-
     /// <summary>Tests: bake, loaded and revision without a GL context or loaded assets.</summary>
     internal sealed class TestHooks
     {

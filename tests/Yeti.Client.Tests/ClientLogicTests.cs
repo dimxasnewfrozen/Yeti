@@ -302,7 +302,7 @@ public class ClientLogicTests
     {
         var view = View3D(new Vector3(3, 2, 5), Quaternion.CreateFromYawPitchRoll(0.6f, -0.2f, 0));
         var settings = new ShadowSettings { Distance = 25 };
-        Assert.True(ShadowMap.TryFit(view, Sun, settings, 2048, [], out var fit));
+        Assert.True(ShadowFits.TryFit(view, Sun, settings, 2048, [], out var fit));
         Assert.Equal(25f, fit.Distance);
         Assert.Equal(2f * fit.Radius / 2048, fit.Texel, 1e-6f);
 
@@ -329,7 +329,7 @@ public class ClientLogicTests
         var radii = new List<float>();
         foreach (var yaw in new[] { 0f, 0.7f, 2f, -2.5f })
         {
-            Assert.True(ShadowMap.TryFit(View3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(yaw, -0.1f, 0)), Sun, settings, 1024, [], out var fit));
+            Assert.True(ShadowFits.TryFit(View3D(Vector3.Zero, Quaternion.CreateFromYawPitchRoll(yaw, -0.1f, 0)), Sun, settings, 1024, [], out var fit));
             radii.Add(fit.Radius);
             // The center sits on whole texels in light space (up to float rounding of the rotation).
             var local = Vector3.Transform(fit.Center, Matrix4x4.CreateLookAt(Vector3.Zero, Sun, Vector3.UnitY));
@@ -341,8 +341,8 @@ public class ClientLogicTests
 
         // Moving the camera less than a texel keeps the map's footprint where it was (no shimmering); only the depth
         // along the light may shift, which doesn't move shadow edges.
-        ShadowMap.TryFit(View3D(new Vector3(0.001f, 0, 0), Quaternion.Identity), Sun, settings, 1024, [], out var a);
-        ShadowMap.TryFit(View3D(new Vector3(0.002f, 0, 0), Quaternion.Identity), Sun, settings, 1024, [], out var b);
+        ShadowFits.TryFit(View3D(new Vector3(0.001f, 0, 0), Quaternion.Identity), Sun, settings, 1024, [], out var a);
+        ShadowFits.TryFit(View3D(new Vector3(0.002f, 0, 0), Quaternion.Identity), Sun, settings, 1024, [], out var b);
         Assert.Equal(a.View.M41, b.View.M41, 1e-4f);
         Assert.Equal(a.View.M42, b.View.M42, 1e-4f);
     }
@@ -352,20 +352,20 @@ public class ClientLogicTests
     {
         var view = View3D(Vector3.Zero, Quaternion.Identity);
         var settings = new ShadowSettings { Distance = 20 };
-        ShadowMap.TryFit(view, Sun, settings, 2048, [], out var bare);
+        ShadowFits.TryFit(view, Sun, settings, 2048, [], out var bare);
         var depth = DepthRange(bare);
 
         // A caster high up toward the light, above the shadowed area: the depth range grows to include it.
-        ShadowMap.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = true, Center = bare.Center - Sun * 200, Radius = 1 }], out var above);
+        ShadowFits.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = true, Center = bare.Center - Sun * 200, Radius = 1 }], out var above);
         Assert.True(DepthRange(above) > depth + 150, $"{DepthRange(above)} vs {depth}");
         // The same caster far off to the side can't shadow the map: ignored. So is a non-caster.
         var side = Vector3.Normalize(Vector3.Cross(Sun, Vector3.UnitY)) * 500;
-        ShadowMap.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = true, Center = bare.Center - Sun * 200 + side, Radius = 1 }], out var off);
+        ShadowFits.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = true, Center = bare.Center - Sun * 200 + side, Radius = 1 }], out var off);
         Assert.Equal(depth, DepthRange(off), 1e-3f);
-        ShadowMap.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = false, Center = bare.Center - Sun * 200, Radius = 1 }], out var noCast);
+        ShadowFits.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = false, Center = bare.Center - Sun * 200, Radius = 1 }], out var noCast);
         Assert.Equal(depth, DepthRange(noCast), 1e-3f);
         // The pull-back is capped.
-        ShadowMap.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = true, Center = bare.Center - Sun * 1e6f, Radius = 1 }], out var far);
+        ShadowFits.TryFit(view, Sun, settings, 2048, [new RenderItem3D { CastShadows = true, Center = bare.Center - Sun * 1e6f, Radius = 1 }], out var far);
         Assert.Equal(2 * far.Radius + 1000, DepthRange(far), 1f);
     }
 
@@ -374,7 +374,7 @@ public class ClientLogicTests
     {
         var view = View3D(Vector3.Zero, Quaternion.Identity, new Camera3D { Far = 15 });
         var settings = new ShadowSettings { Distance = 100, DepthBias = 2, NormalBias = -1, Strength = 3, Softness = 9 };
-        Assert.True(ShadowMap.TryFit(view, -Vector3.UnitY, settings, 512, [], out var fit)); // straight down: another up vector
+        Assert.True(ShadowFits.TryFit(view, -Vector3.UnitY, settings, 512, [], out var fit)); // straight down: another up vector
         Assert.Equal(15f, fit.Distance); // clamped to the far plane
         Assert.Equal(0f, fit.NormalBias);
         Assert.Equal(1f, fit.Strength);
