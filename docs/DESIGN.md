@@ -158,7 +158,7 @@ Each section says which milestone built it; anything not marked built is still p
 
 ### Input (built in M1, `Yeti.Input`)
 - **Raw state:** `InputDevices` is a headless resource holding keyboard, mouse, gamepad (`GamepadCount`, 4 by default, up to 16) and touch-point state, with previous-frame edges. Its enums have raylib-equal values. `InputAction.Bind(IInputSource)` or `Bind(Func<float>)` binds game-supplied sources such as virtual controls (M11).
-  - Backends write it in `First`, after the built-in `BeginFrame`. `ClientPlugin` adds the input plugin automatically (`InputBackendPlugin`; on raylib its obsolete subclass `RaylibInputPlugin`, kept so existing checks for it still find it).
+  - Backends write it in `First`, after the built-in `BeginFrame`. `ClientPlugin` adds the input plugin automatically (`InputBackendPlugin`, on every backend).
   - Triggers are 0..1 (0 at rest). Sticks and `Vector2` actions are y-down (up = -1).
 - **Actions:** `InputActions` defines named Button/Axis/Vector2 actions with bindings to keys, mouse buttons, pad buttons, axes and sticks (any pad or a specific one), with deadzones. They are evaluated in `PreUpdate`.
 - **Fixed-step edges:** `WasPressedFixed`/`WasReleasedFixed` hold an edge until the next fixed step consumes it, so a fixed system never misses a press or sees it twice. Edges that happen while paused are dropped, except on a `StepOnce` frame (D-010).

@@ -363,7 +363,7 @@ With 2.1, it is **the GL text, unchanged**:
 | Clipboard | `SDL_SetClipboardText`/`SDL_GetClipboardText` (main thread; see the empty read-back in 1) |
 | Cursor | `SDL_CreateSystemCursor` per `CursorShape`, cached, then `SDL_SetCursor`. Mapping: Arrow→DEFAULT, IBeam→TEXT, Crosshair→CROSSHAIR, PointingHand→POINTER, ResizeEW→EW_RESIZE, ResizeNS→NS_RESIZE, ResizeNWSE→NWSE_RESIZE, ResizeNESW→NESW_RESIZE, ResizeAll→MOVE, NotAllowed→NOT_ALLOWED |
 
-`ClientBackend.IsRaylib` stays false, so the client adds the neutral `InputBackendPlugin` (D-073).
+The client adds the neutral `InputBackendPlugin` on every backend (D-073; `RaylibInputPlugin` and `ClientBackend.IsRaylib` were removed in M23a).
 
 ### 4.3 Audio: keep raylib's raudio (recommended)
 

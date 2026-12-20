@@ -16,11 +16,6 @@ public abstract class ClientBackend
     /// <summary>A short name for logs, such as <c>raylib</c>.</summary>
     public abstract string Name { get; }
 
-    /// <summary>
-    /// True for the raylib backend. The client then adds the public <c>RaylibInputPlugin</c> for input, as it always
-    /// has; other backends get the backend-neutral <c>InputBackendPlugin</c>.
-    /// </summary>
-    internal virtual bool IsRaylib => false;
 
     /// <summary>
     /// Creates the platform services for one app. Called while the app is built; the platform must not open a window

@@ -9,9 +9,29 @@ namespace Yeti.Backend.Raylib;
 
 /// <summary>
 /// raylib input: keyboard, typed characters, mouse, gamepads and (when asked) touch points into
-/// <see cref="InputDevices"/>. Allocation-free per frame. The behaviour notes (trigger remap, no axis deadzone, touch
-/// off on desktops) are on the public <c>RaylibInputPlugin</c>.
+/// <see cref="InputDevices"/>. Allocation-free per frame. The client's <c>InputBackendPlugin</c> polls it in
+/// <c>Phase.First</c>, after Core's <see cref="InputDevices.BeginFrame"/>.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Gamepad triggers are remapped from raylib's -1..1 (-1 at rest) to Core's 0..1; sticks pass through unchanged. Typed
+/// characters from raylib's <c>GetCharPressed</c> queue go to <see cref="InputDevices.Text"/>. Gamepad slots
+/// 0..<see cref="InputDevices.GamepadCount"/>-1 are polled (4 by default; GLFW supports up to 16).
+/// </para>
+/// <para>
+/// Touch: when the plugin's <c>ReadTouch</c> is on, raylib's touch points (<c>GetTouchPointCount</c>,
+/// <c>GetTouchPointId</c>, <c>GetTouchPosition</c>) become <see cref="InputDevices.Touches"/>: new ids begin, missing ones
+/// end, and losing window focus cancels them all. It is off by default on desktops, where raylib's GLFW backend reports
+/// the mouse as touch point 0, and on in browsers and on mobile.
+/// </para>
+/// <para>
+/// Axis values are raw: the raylib 6.0 bundled with Raylib-cs 8.1.0 applies no deadzone in
+/// <c>GetGamepadAxisMovement</c> (raylib 5.0 had a per-axis 0.1 cutoff, since removed), so the only stick deadzone is
+/// the radial one in <c>InputActions.StickDeadzone</c>. Raylib does derive the digital
+/// <see cref="Yeti.Input.GamepadButton.LeftTrigger2"/>/<see cref="Yeti.Input.GamepadButton.RightTrigger2"/> buttons
+/// from the trigger axes with a raw threshold of 0.1, which is about 0.55 on Core's 0..1 scale.
+/// </para>
+/// </remarks>
 internal sealed class RaylibInputSource : IPlatformInput
 {
     private readonly int[] _touchIds = new int[16];

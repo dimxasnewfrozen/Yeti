@@ -1,4 +1,3 @@
-#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20); these tests check that ClientPlugin still adds it on raylib
 using Yeti.Backend;
 using Yeti.Backend.Raylib;
 using Yeti.Client.Input;
@@ -14,7 +13,7 @@ namespace Yeti.Client.Tests;
 public class BackendSeamTests
 {
     [Fact]
-    public void No_backend_means_raylib_with_the_raylib_input_plugin()
+    public void No_backend_means_raylib_with_the_input_plugin()
     {
         var app = new App();
         app.AddPlugin(new ClientPlugin()); // building opens no window and calls no raylib function
@@ -22,8 +21,7 @@ public class BackendSeamTests
         var platform = app.Resources.Get<IPlatform>();
         Assert.IsType<RaylibPlatform>(platform);
         Assert.Same(platform, Assert.IsType<ClientRunner>(app.Runner).Platform);
-        Assert.True(app.HasPlugin<RaylibInputPlugin>());
-        Assert.False(app.HasPlugin<InputBackendPlugin>());
+        Assert.True(app.HasPlugin<InputBackendPlugin>());
     }
 
     [Fact]
@@ -34,16 +32,15 @@ public class BackendSeamTests
         var app = new App();
         app.AddPlugin(new ClientPlugin(new WindowConfig { Backend = backend }));
         Assert.IsType<RaylibPlatform>(app.Resources.Get<IPlatform>());
-        Assert.True(app.HasPlugin<RaylibInputPlugin>());
+        Assert.True(app.HasPlugin<InputBackendPlugin>());
     }
 
     [Fact]
-    public void Another_backend_gets_the_neutral_input_plugin()
+    public void Another_backend_gets_the_same_input_plugin()
     {
         var app = new App();
         app.AddPlugin(new ClientPlugin(new WindowConfig { Backend = new NullBackend() }));
         Assert.True(app.HasPlugin<InputBackendPlugin>());
-        Assert.False(app.HasPlugin<RaylibInputPlugin>());
         Assert.IsType<NullPlatform>(app.Resources.Get<IPlatform>());
     }
 

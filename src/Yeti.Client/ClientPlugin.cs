@@ -17,8 +17,7 @@ namespace Yeti.Client;
 /// <see cref="Textures"/>, <see cref="Fonts"/>, <see cref="SpriteAnimations"/>, <see cref="Meshes"/>, <see cref="Models"/>,
 /// <see cref="Lighting"/>, <see cref="TerrainRendering"/>, <see cref="RenderTargets"/>, <see cref="Shaders"/>, <see cref="RenderPipeline"/> and <see cref="Decals"/>, and the optional
 /// features chosen by <see cref="WindowConfig.Features"/> (all by default): the keyboard/mouse/gamepad/touch backend
-/// (<see cref="RaylibInputPlugin"/> on the default raylib backend, <see cref="InputBackendPlugin"/> on others; see
-/// <see cref="WindowConfig.Backend"/>), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
+/// (<see cref="InputBackendPlugin"/>, which reads whichever backend <see cref="WindowConfig.Backend"/> picks), audio (<c>AudioPlayer</c>, <c>Sounds</c>, <c>Musics</c>), game UI
 /// (<see cref="UiPlugin"/>), <see cref="Particles"/> and <see cref="Animators"/>. Leaving one out doesn't affect the rest
 /// (see <see cref="ClientFeatures"/>). Tile layers spawned with Yeti.Tiled's <c>TileMaps</c> are drawn automatically.</para>
 /// <para>Rendering systems are appended at startup, so they run after every system added while building: sprite
@@ -92,9 +91,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.Runner = new ClientRunner(config, win, draw, platform);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
-#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20), but on raylib games may still look for it by type until it is removed
-        if ((features & ClientFeatures.Input) != 0) app.AddPlugin(backend.IsRaylib ? new RaylibInputPlugin() : new InputBackendPlugin());
-#pragma warning restore CS0618
+        if ((features & ClientFeatures.Input) != 0) app.AddPlugin(new InputBackendPlugin());
         if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.

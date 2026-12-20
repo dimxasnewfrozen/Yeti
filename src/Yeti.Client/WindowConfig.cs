@@ -39,8 +39,9 @@ public sealed record WindowConfig
 
     /// <summary>
     /// Multisample anti-aliasing samples for the window's framebuffer: 0 turns it off, 4 (the default) is 4x MSAA. The
-    /// bundled raylib desktop backend can only request 4 samples, so any positive value means 4x and a warning is logged
-    /// for other values. Render targets and post-processing buffers are not multisampled.
+    /// SDL3 backend supports 2, 4 and 8, using the highest power of two the GPU allows up to this value. The raylib
+    /// backend can only request 4 samples, so there any positive value means 4x and a warning is logged for other
+    /// values. Render targets and post-processing buffers are not multisampled.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Negative.</exception>
     public int MsaaSamples
@@ -53,14 +54,6 @@ public sealed record WindowConfig
         }
     } = 4;
 
-    /// <summary>Obsolete: use <see cref="MsaaSamples"/>. <c>true</c> means 4 samples and <c>false</c> 0; reads as <c>MsaaSamples &gt; 0</c>.</summary>
-    [Obsolete("Use MsaaSamples (0 = off, 4 = 4x MSAA). Msaa = true maps to MsaaSamples = 4, false to 0.")]
-    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
-    public bool Msaa
-    {
-        get => MsaaSamples > 0;
-        init => MsaaSamples = value ? 4 : 0;
-    }
 
     /// <summary>
     /// Which optional client features <see cref="ClientPlugin"/> adds; <see cref="ClientFeatures.All"/> by default. Clear
