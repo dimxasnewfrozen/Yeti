@@ -112,6 +112,18 @@ public class GpuDeviceTests
     }
 
     [Fact]
+    public void CollectIdle_has_no_default_so_every_device_implements_it()
+    {
+        // A new device (the native Vulkan one) must not silently inherit a no-op.
+        Assert.True(typeof(IGpuDevice).GetMethod(nameof(IGpuDevice.CollectIdle))!.IsAbstract);
+        using var device = new RecordingDevice();
+        var cmd = device.BeginFrame(8, 8)!;
+        Assert.Throws<InvalidOperationException>(device.CollectIdle); // only between frames
+        device.EndFrame(cmd);
+        device.CollectIdle();
+    }
+
+    [Fact]
     public void Recording_device_frees_destroyed_objects_at_the_end_of_the_frame()
     {
         using var device = new RecordingDevice();

@@ -124,6 +124,50 @@ public class SkinningDeviceTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_bone_texture_alternates_only_where_motion_vectors_can_be_drawn(bool supported)
+    {
+        // The condition is the motion vectors' own (TAA or SSR loaded), not the device having compute.
+        using var device = new RecordingDevice();
+        GpuInterop.Attach(device);
+        try
+        {
+            var gpu = new GpuSkinning(null!) { Motion = new MotionVectors { Supported = supported } };
+            var handles = new List<GpuTexture>();
+            var previous = new List<GpuTexture>();
+            for (var frame = 1; frame <= 3; frame++)
+            {
+                gpu.Begin();
+                gpu.Add(Rows(4, frame));
+                gpu.Stage(frame);
+                var cmd = device.BeginFrame(Target.Width, Target.Height)!;
+                gpu.Flush();
+                device.EndFrame(cmd);
+                handles.Add(gpu.Handle);
+                previous.Add(gpu.PreviousHandle);
+            }
+            if (supported)
+            {
+                Assert.NotEqual(handles[0], handles[1]);
+                Assert.Equal(handles[0], handles[2]);  // two textures, alternating
+                Assert.Equal(handles[0], previous[1]); // last frame's palette stays readable
+                Assert.Equal(handles[1], previous[2]);
+            }
+            else
+            {
+                Assert.All(handles, h => Assert.Equal(handles[0], h)); // one texture, rewritten each frame
+                Assert.All(previous, p => Assert.True(p.IsNull));
+            }
+            gpu.Unload();
+        }
+        finally
+        {
+            GpuInterop.Detach(device);
+        }
+    }
+
     [Fact]
     public void A_skinned_mesh_binds_its_bone_stream_at_locations_6_and_7()
     {

@@ -187,6 +187,7 @@ internal sealed partial class PostProcessor
                 if (k != null) GpuInterop.Device.Destroy(k.Shader);
         _hizDepthKernel = _hizReduceKernel = _ssrKernel = null;
         Motion?.Unload(GpuInterop.HasDevice ? GpuInterop.Device : null);
+        if (Motion != null) Motion.Supported = false;
         _temporalLoaded = false;
     }
 

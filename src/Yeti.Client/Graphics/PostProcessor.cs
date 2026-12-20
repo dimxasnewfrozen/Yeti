@@ -199,6 +199,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         if (!_dofOk) log.LogWarning("The built-in depth-of-field shaders failed to compile; DepthOfField is ignored.");
         LoadHistogram(device, log);
         LoadTemporal(device, log); // M22 S4
+        if (Motion != null) Motion.Supported = _taaOk || _ssrKernel != null; // GPU skinning keeps last frame's bones only then
         _loaded = true;
     }
 

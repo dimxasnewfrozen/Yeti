@@ -156,6 +156,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             var skinLog = app.CreateLogger<Animators>();
             animators.Gpu = new GpuSkinning(lit) // D-056: skinning in the vertex shader, CPU as the fallback
             {
+                Motion = motion, // last frame's bones for the motion vectors, where they can be drawn
                 Full = capacity => skinLog.LogWarning("The GPU skinning bone texture is full ({Capacity} bones this frame); further animated entities draw in their bind pose.", capacity),
             };
             kinds3D.Insert(2, new AnimatedModelKind());

@@ -532,6 +532,7 @@ public class TemporalTests
         using (var c = Make(Sdl3Like))
         {
             var (start, _, _) = Frame(c, Temporal(taa: false), new Vector3(0, 1, 5));
+            Assert.True(c.Motion.Supported); // GPU skinning keeps last frame's bones here
             var trace = c.Device.Commands.Skip(start).SkipWhile(x => !(x.Kind == RecordedKind.BeginComputePass && x.Text == "ssr trace"))
                 .First(x => x.Kind == RecordedKind.Dispatch);
             Assert.Equal((W / 2 + 7) / 8, trace.Counts.Count);
@@ -552,6 +553,7 @@ public class TemporalTests
         // GL: TAA and SSR are SDL3 only; a camera asking for them alone costs nothing (and draws no G-buffer).
         using (var c = Make(GlLike))
         {
+            Assert.False(c.Motion.Supported); // no motion vectors, so GPU skinning keeps one bone texture
             Assert.False(c.Post.IsActive(Temporal(), is3D: true));
             Assert.False(c.Post.WantsMotion(Temporal()));
             var settings = Temporal();
