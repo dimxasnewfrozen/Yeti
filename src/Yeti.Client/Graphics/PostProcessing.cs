@@ -287,7 +287,7 @@ public struct PostProcess : IComponent
 /// buffer is sampled while attached, and each sampled buffer was written earlier in the chain (or by the camera). The
 /// scene buffer is two device textures (colour and a sampled depth, S11), like every other buffer.
 /// </remarks>
-internal sealed class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch)
+internal sealed class PostProcessor(Shaders shaders, Textures textures, Time time, Batch2D batch, Lighting? lighting = null)
 {
     private const int MaxMips = 6;
     private const int EvictAfterFrames = 300;
@@ -329,8 +329,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
     private GpuTexture _noise;
     private readonly Vector3[] _kernel = new Vector3[SsaoKernel.MaxSamples];
     private int _locAoEnabled, _locSsaoKernel, _locSsaoCount, _locSsaoProjection, _locSsaoInvProjection,
-        _locSsaoViewRect, _locSsaoTexel, _locSsaoNoiseScale, _locSsaoRadius, _locSsaoBias, _locSsaoIntensity,
-        _locBlurDirection, _locBlurInvProjection, _locBlurViewRect, _locBlurSharpness;
+        _locSsaoViewRect, _locSsaoTexel, _locSsaoNoiseScale, _locSsaoRadius, _locSsaoBias, _locSsaoIntensity, _locSsaoFog, _locSsaoDepthStep,
+        _locBlurDirection, _locBlurInvProjection, _locBlurViewRect, _locBlurSharpness, _locBlurDepthTexel;
     private int _unitBloom, _unitAo, _unitNoise, _unitBlurDepth;
     private RenderSurface _sceneSurface;
     private int _locDownTexel, _locDownPrefilter, _locDownThreshold, _locDownKnee, _locUpTexel, _locUpRadius;
@@ -401,10 +401,13 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         _locSsaoRadius = _ssao.Find("radius");
         _locSsaoBias = _ssao.Find("bias");
         _locSsaoIntensity = _ssao.Find("intensity");
+        _locSsaoFog = _ssao.Find("fog");
+        _locSsaoDepthStep = _ssao.Find("depthStep");
         _locBlurDirection = _ssaoBlur.Find("direction");
         _locBlurInvProjection = _ssaoBlur.Find("invProjection");
         _locBlurViewRect = _ssaoBlur.Find("viewRect");
         _locBlurSharpness = _ssaoBlur.Find("sharpness");
+        _locBlurDepthTexel = _ssaoBlur.Find("depthTexel");
         _unitNoise = _ssao.FindTexture("noiseTex");
         _unitBlurDepth = _ssaoBlur.FindTexture("depthTex");
 
@@ -625,6 +628,12 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         _final.Push(w);
     }
 
+    /// <summary>
+    /// One step of 24-bit depth in the 0..1 range: the finest depth difference the SSAO pass relies on. 32-bit float depth
+    /// (SDL3 on GPUs without D24) has the same step near the far end, so both backends fade the occlusion alike.
+    /// </summary>
+    internal const float DepthStep = 1f / ((1 << 24) - 1);
+
     private bool SsaoActive(in Ssao ssao) => _ssaoOk && ssao.Enabled && ssao.Intensity > 0 && ssao.Radius > 0;
 
     /// <summary>
@@ -655,6 +664,8 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         w.Set(_locSsaoRadius, radius);
         w.Set(_locSsaoBias, bias);
         w.Set(_locSsaoIntensity, intensity);
+        w.Set(_locSsaoFog, lighting?.Fog is { } fog ? new Vector3(1f, fog.Start, fog.End) : Vector3.Zero);
+        w.Set(_locSsaoDepthStep, DepthStep);
         _ssao.Push(w);
         Draw(cmd, _ssao, depth, Whole(depth), b.AoA.Surface, Whole(b.AoA.View), Batch2D.Blend.None, clear: false, (_unitNoise, _noise), default); // the depth is the source (texture0)
         if (!ssao.Blur) return b.AoA.Texture;
@@ -664,6 +675,7 @@ internal sealed class PostProcessor(Shaders shaders, Textures textures, Time tim
         blur.Set(_locBlurInvProjection, Matrix4x4.Transpose(inverse));
         blur.Set(_locBlurViewRect, viewRect);
         blur.Set(_locBlurSharpness, sharpness);
+        blur.Set(_locBlurDepthTexel, texel);
         blur.Set(_locBlurDirection, new Vector2(1f / aoWidth, 0f));
         _ssaoBlur.Push(blur);
         Draw(cmd, _ssaoBlur, b.AoA.View, Whole(b.AoA.View), b.AoB.Surface, Whole(b.AoB.View), Batch2D.Blend.None, clear: false, (_unitBlurDepth, b.SceneDepth), default);

@@ -4,6 +4,9 @@
 // Yeti SSAO: screen-space ambient occlusion from the scene depth. Positions are rebuilt from depth, the normal from the
 // depth's slope (the smaller of the two one-sided differences, so edges don't smear), and a kernel of hemisphere
 // samples, turned by a 4x4 noise tile, is tested against the depth. Writes the visibility (1 = open) to red.
+// The occlusion fades out (M20) where fog covers the surface (occlusion darkens the surface's own light, not the fog
+// in front of it) and where one step of the depth buffer is no longer small next to the radius (far away, the depth
+// can't resolve the radius: the test turns into stripes and seams that follow the depth's rounding).
 in vec2 fragTexCoord;
 
 uniform sampler2D texture0;   // the scene depth
@@ -18,21 +21,37 @@ uniform vec2 noiseScale;      // output size / 4
 uniform float radius;
 uniform float bias;
 uniform float intensity;
+uniform vec3 fog;             // x: 1 when the scene has fog, y: start, z: end (meters from the eye, as yetiFog)
+uniform float depthStep;      // one step of the depth buffer (1 / 2^24 for 24-bit depth)
 
 out vec4 finalColor;
 
-vec3 viewPosAt(vec2 uv)
+vec3 viewPosAt(vec2 uv, float d)
 {
-    float d = texture(texture0, uv).r;
     vec2 ndc = (uv - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
     return p.xyz / p.w;
 }
 
+// The depth texel under uv (M20). At half resolution every occlusion pixel's centre falls exactly on the edge between
+// two depth texels, where nearest sampling picks either one depending on the last bit of rounding: banding, and a
+// different picture per GPU API. The quarter-texel shift moves the choice away from the edge.
+ivec2 depthTexelAt(vec2 uv)
+{
+    return ivec2(floor(uv / depthTexel + 0.25));
+}
+
+// The view-space position of the depth texel under uv, rebuilt at that texel's centre.
+vec3 viewPosAt(vec2 uv)
+{
+    ivec2 t = depthTexelAt(uv);
+    return viewPosAt((vec2(t) + 0.5) * depthTexel, texelFetch(texture0, t, 0).r);
+}
+
 void main()
 {
-    vec2 uv = fragTexCoord;
-    float depth = texture(texture0, uv).r;
+    vec2 uv = (vec2(depthTexelAt(fragTexCoord)) + 0.5) * depthTexel; // this pixel's depth texel, at its centre
+    float depth = texelFetch(texture0, depthTexelAt(uv), 0).r;
     if (depth >= 1.0)
     {
         finalColor = vec4(1.0); // the sky isn't occluded
@@ -65,6 +84,10 @@ void main()
         float range = smoothstep(0.0, 1.0, radius / max(abs(p.z - sceneZ), 1e-4));
         occlusion += (sceneZ >= s.z + bias ? 1.0 : 0.0) * range;
     }
-    float ao = 1.0 - occlusion / float(max(sampleCount, 1)) * intensity;
+    float stepZ = abs(viewPosAt(uv, depth + depthStep).z - p.z); // one depth step here, in view-space depth
+    // How much of the occlusion can show: none under full fog, none where a depth step is a sizeable part of the radius.
+    float visible = fog.x > 0.5 ? clamp((fog.z - length(p)) / max(fog.z - fog.y, 0.0001), 0.0, 1.0) : 1.0;
+    visible *= 1.0 - smoothstep(0.02 * radius, 0.1 * radius, stepZ);
+    float ao = 1.0 - occlusion / float(max(sampleCount, 1)) * intensity * visible;
     finalColor = vec4(vec3(clamp(ao, 0.0, 1.0)), 1.0);
 }
