@@ -216,9 +216,13 @@ public struct ColorGrading
 /// of it) and where the depth buffer can no longer resolve <see cref="Radius"/> (far away), so distant geometry
 /// doesn't come back through the fog as dark, striped shapes.</para>
 /// <para>Create it with <c>new Ssao()</c> for the defaults; it starts disabled.</para>
-/// <para>M22: <see cref="PostProcess.AmbientOcclusion"/> supersedes this field (it picks GTAO or SSAO). This one stays
-/// for existing scenes and code: it runs only while <see cref="PostProcess.AmbientOcclusion"/> is off.</para>
+/// <para>Deprecated: use <see cref="PostProcess.AmbientOcclusion"/> with
+/// <see cref="AmbientOcclusion.Method"/> = <see cref="AmbientOcclusionMethod.Ssao"/>, which runs the same SSAO. Set its
+/// <see cref="AmbientOcclusion.Radius"/> explicitly to keep a look tuned here, because the defaults differ (0.5 m here,
+/// 0.6 m there). This struct stays for existing scenes and code: it runs only while
+/// <see cref="PostProcess.AmbientOcclusion"/> is off.</para>
 /// </remarks>
+[Obsolete("Use PostProcess.AmbientOcclusion with Method = AmbientOcclusionMethod.Ssao.")]
 public struct Ssao
 {
     /// <summary>Whether SSAO runs (3D cameras only).</summary>
@@ -261,8 +265,8 @@ public struct Ssao
         BlurSharpness = DefaultBlurSharpness;
     }
 
-    /// <summary>The default <see cref="BlurSharpness"/>.</summary>
-    public const float DefaultBlurSharpness = 40f;
+    /// <summary>The default <see cref="BlurSharpness"/> (the same as <see cref="AmbientOcclusion.DefaultBlurSharpness"/>).</summary>
+    public const float DefaultBlurSharpness = AmbientOcclusion.DefaultBlurSharpness;
 }
 
 /// <summary>
@@ -286,7 +290,11 @@ public struct PostProcess : IComponent
     /// <summary>Glow around bright pixels.</summary>
     public Bloom Bloom;
 
-    /// <summary>Screen-space ambient occlusion (3D cameras), pre-M22; used only while <see cref="AmbientOcclusion"/> is off.</summary>
+    /// <summary>
+    /// Deprecated screen-space ambient occlusion (3D cameras); used only while <see cref="AmbientOcclusion"/> is off. Use
+    /// <see cref="AmbientOcclusion"/> with <see cref="AmbientOcclusionMethod.Ssao"/> instead.
+    /// </summary>
+    [Obsolete("Use PostProcess.AmbientOcclusion with Method = AmbientOcclusionMethod.Ssao.")]
     public Ssao Ssao;
 
     /// <summary>M22: ambient occlusion, GTAO by default or SSAO (3D cameras). Takes precedence over <see cref="Ssao"/>.</summary>
@@ -324,7 +332,9 @@ public struct PostProcess : IComponent
     {
         Enabled = true;
         Bloom = new Bloom();
+#pragma warning disable CS0618 // the deprecated Ssao field keeps its defaults for existing scenes and code
         Ssao = new Ssao();
+#pragma warning restore CS0618
         AmbientOcclusion = new AmbientOcclusion();
         AutoExposure = new AutoExposure();
         DepthOfField = new DepthOfField();

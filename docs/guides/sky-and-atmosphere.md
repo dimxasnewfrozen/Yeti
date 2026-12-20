@@ -221,7 +221,22 @@ static class Occlusion
 
 **How it works.** After the scene is drawn, a full-screen pass rebuilds each pixel's position from the depth buffer and its normal from the depth's slope. **GTAO** searches the depth in a few directions around the pixel for the horizon and integrates the open sky between the horizons analytically: fewer samples than SSAO, steadier, and closer to the true occlusion. **SSAO** tests a hemisphere of samples (turned by a 4×4 noise tile) against the depth. Either way a horizontal and a vertical blur follow, and the result multiplies the image before bloom and tone mapping. Neither keeps history between frames.
 
-**The older `Ssao` field.** `PostProcess.Ssao` (an `Ssao` struct: radius 0.5 by default, the same SSAO) still works, so existing scenes and code don't change. It runs only while `AmbientOcclusion` is off; new code should use `AmbientOcclusion`.
+**The older `Ssao` field (deprecated).** `PostProcess.Ssao` (an `Ssao` struct, the same SSAO) is marked `[Obsolete]`. It still works, so existing scenes don't change, but it runs only while `AmbientOcclusion` is off and will be removed in a later release. Port it to `AmbientOcclusion` with `Method = AmbientOcclusionMethod.Ssao`, and set the radius explicitly, because the old default was 0.5 m and the new one is 0.6 m:
+
+```csharp
+using Yeti.Graphics;
+
+static class OlderSsao
+{
+    // Was: post.Ssao = new Ssao { Enabled = true };
+    public static AmbientOcclusion Ported() => new()
+    {
+        Enabled = true,
+        Method = AmbientOcclusionMethod.Ssao,
+        Radius = 0.5f, // the old Ssao default; the other defaults (intensity, samples, bias, blur) are the same
+    };
+}
+```
 
 **Quality tiers.** `QualityTier.Gtao` and `QualityTier.Ssao` cap each method: the default Low tier turns both off, and Medium allows GTAO but not SSAO.
 

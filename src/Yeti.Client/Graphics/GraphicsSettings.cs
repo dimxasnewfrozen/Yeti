@@ -98,7 +98,7 @@ public sealed record QualityTier(string Name)
     /// <summary>Multiplies <see cref="ShadowSettings.Distance"/>. Default 1.</summary>
     public float ShadowDistance { get; init; } = 1;
 
-    /// <summary>Whether SSAO may run (a camera's <c>PostProcess.Ssao</c> must also enable it). Default true.</summary>
+    /// <summary>Whether SSAO may run (a camera's <c>PostProcess.AmbientOcclusion</c> with the SSAO method, or the deprecated <c>PostProcess.Ssao</c>, must also enable it). Default true.</summary>
     public bool Ssao { get; init; } = true;
 
     /// <summary>Whether bloom may run (a camera's <c>PostProcess.Bloom</c> must also enable it). Default true.</summary>

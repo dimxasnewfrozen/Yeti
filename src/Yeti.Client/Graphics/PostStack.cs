@@ -96,7 +96,7 @@ public enum AmbientOcclusionMethod
     /// </summary>
     Gtao,
 
-    /// <summary>The pre-M22 hemisphere-kernel SSAO (see <see cref="Yeti.Graphics.Ssao"/>).</summary>
+    /// <summary>The older hemisphere-kernel SSAO: samples a hemisphere around each pixel against the depth.</summary>
     Ssao,
 }
 
@@ -106,7 +106,7 @@ public enum AmbientOcclusionMethod
 /// resolution by default, and are smoothed by a depth-aware (bilateral) blur, with no history between frames.
 /// </summary>
 /// <remarks>
-/// <para>As with <see cref="Yeti.Graphics.Ssao"/>, the renderer is forward with no depth pre-pass, so the occlusion
+/// <para>The renderer is forward with no depth pre-pass, so the occlusion
 /// multiplies the finished image (before bloom and tone mapping); it fades out under fog and where the depth buffer can
 /// no longer resolve <see cref="Radius"/>. The quality tier may cap either method (<see cref="RenderQuality.Gtao"/>,
 /// <see cref="RenderQuality.Ssao"/>).</para>
@@ -133,8 +133,10 @@ public struct AmbientOcclusion
     public bool Blur;
 
     /// <summary>
-    /// How strongly a depth difference stops the <see cref="Blur"/>, relative to the pixel's depth (see
-    /// <see cref="Ssao.BlurSharpness"/>). Values ≤ 0 or not finite use 40. Defaults to 40.
+    /// How strongly a depth difference stops the <see cref="Blur"/>, relative to the pixel's depth: higher keeps the
+    /// occlusion sharper at silhouettes (less halo onto the background), lower (say 5) smooths more across them. Values
+    /// ≤ 0 or not finite use <see cref="DefaultBlurSharpness"/>, so a <c>default</c> struct still blurs sensibly.
+    /// Defaults to 40.
     /// </summary>
     public float BlurSharpness;
 
@@ -168,7 +170,7 @@ public struct AmbientOcclusion
         Intensity = 1f;
         HalfResolution = true;
         Blur = true;
-        BlurSharpness = Ssao.DefaultBlurSharpness;
+        BlurSharpness = DefaultBlurSharpness;
         Slices = 2;
         Steps = 4;
         FalloffStart = 0.4f;
@@ -176,6 +178,9 @@ public struct AmbientOcclusion
         Samples = 16;
         Bias = 0.025f;
     }
+
+    /// <summary>The default <see cref="BlurSharpness"/>, 40.</summary>
+    public const float DefaultBlurSharpness = 40f;
 }
 
 /// <summary>

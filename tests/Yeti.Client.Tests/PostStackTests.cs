@@ -326,7 +326,9 @@ public class PostStackTests
         static int Aos(List<string> p) => p.Count(x => x is "ssao" or "ssao blur");
         Assert.Equal(3, Aos(Passes(c.Device, Frame(c, new PostProcess { AmbientOcclusion = new AmbientOcclusion { Enabled = true } }))));
         Assert.Equal(3, Aos(Passes(c.Device, Frame(c, new PostProcess { AmbientOcclusion = new AmbientOcclusion { Enabled = true, Method = AmbientOcclusionMethod.Ssao } }))));
+#pragma warning disable CS0618 // testing the deprecated field
         Assert.Equal(3, Aos(Passes(c.Device, Frame(c, new PostProcess { Ssao = new Ssao { Enabled = true } }))));
+#pragma warning restore CS0618
         Assert.Equal(1, Aos(Passes(c.Device, Frame(c, new PostProcess { AmbientOcclusion = new AmbientOcclusion { Enabled = true, Blur = false } }))));
         Assert.Empty(c.Device.Validate());
 

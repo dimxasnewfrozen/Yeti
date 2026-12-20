@@ -225,7 +225,10 @@ internal sealed class LitProgram
 /// </summary>
 internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textures textures, Time time, Instancing instancing, RenderStats stats)
 {
-    /// <summary>The texture unit the directional shadow atlas is bound to: above raylib's material maps (0..11) and batch units (1..4).</summary>
+    /// <summary>
+    /// The texture unit the directional shadow atlas is bound to (<see cref="TextureUnits"/>: 0 albedo, 1–5 the PBR maps,
+    /// 5–8 custom, 9–11 motion data, previous bones and reflections, 12 IBL, 13 bones, 14 and 15 the shadow atlases).
+    /// </summary>
     public const int ShadowSlot = TextureUnits.ShadowMap;
 
     /// <summary>The texture unit the spot/point shadow atlas is bound to.</summary>
@@ -280,7 +283,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private readonly Matrix4x4[] _cascadeVP = new Matrix4x4[ShadowSettings.MaxCascades];
     private readonly Vector4[] _cascadeRect = new Vector4[ShadowSettings.MaxCascades];
     private readonly Vector4[] _cascadeBias = new Vector4[ShadowSettings.MaxCascades];
-    private Matrix4x4 _legacyVP;
+    private Matrix4x4 _legacyVP; // deprecated pre-cascade lightVP; goes away with the v2 shader ABI (D-077)
     private Matrix4x4[] _spotShadowVP = [];
     private Vector4[] _spotShadowParams = [], _pointShadowParams = [];
     private int _spotShadows, _pointShadows;
@@ -615,7 +618,8 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             _cascadeRect[k] = ShadowMath.TileRect(k, map.Columns, map.Rows);
             _cascadeBias[k] = new Vector4(c.DepthBias, c.NormalBias, 0f, 0f);
         }
-        // The single-map uniforms: cascade 0, mapped into its atlas tile (identity with one cascade).
+        // The deprecated single-map uniforms (no engine shader reads them; removed with the v2 shader ABI, D-077):
+        // cascade 0, mapped into its atlas tile (identity with one cascade).
         var r = _cascadeRect[0];
         var tile = default(Matrix4x4);
         tile.M11 = r.Z;
@@ -692,7 +696,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
             w.Set(p.ShadowDistance, map.Distance);
             w.Set(p.ShadowKernel, map.Kernel);
 
-            // The pre-cascade single-map uniforms, for surface shaders written against them.
+            // The deprecated pre-cascade single-map uniforms, for old surface shaders written against them. No engine
+            // shader, sample, guide or test reads them; they go away with the v2 shader ABI (D-077). The GLSL
+            // declarations stay until then so the GL shader hash doesn't shift.
             w.Set(p.LightVP, _legacyVP);
             w.Set(p.ShadowTexel, 1f / Math.Max(map.Atlas.Width, map.Atlas.Height));
             w.Set(p.ShadowDepthBias, map.Cascades[0].DepthBias);

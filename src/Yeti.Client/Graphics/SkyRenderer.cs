@@ -10,7 +10,10 @@ namespace Yeti.Graphics;
 /// </summary>
 internal sealed class SkyRenderer(Textures textures)
 {
-    /// <summary>The first texture unit the sky's images use (5..10: free for custom renderables while the scene draws).</summary>
+    /// <summary>
+    /// The first texture unit the sky's images use (5..10). The sky draws before the scene, so it borrows the custom units
+    /// 5..8 and units 9..10, which carry the motion data and last frame's bones only later, while the scene draws.
+    /// </summary>
     public const int FirstUnit = TextureUnits.FirstFree;
 
     /// <summary>The define that turns sky.frag into the image-based lighting capture (M22 S2).</summary>

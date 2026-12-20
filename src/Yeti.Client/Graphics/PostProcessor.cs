@@ -104,7 +104,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public UniformWriter Begin() => new(Shader, Reflection, _block);
     }
 
-    /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the legacy <see cref="Ssao"/>.</summary>
+    /// <summary>The ambient occlusion a camera asks for, from <see cref="AmbientOcclusion"/> or the deprecated <c>PostProcess.Ssao</c>.</summary>
     private struct AoParams
     {
         public AmbientOcclusionMethod Method;
@@ -608,7 +608,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>
     /// The occlusion a camera asks for: <see cref="PostProcess.AmbientOcclusion"/> when it is on (GTAO or SSAO), else the
-    /// legacy <see cref="PostProcess.Ssao"/>; false when neither runs (off, capped by the tier, or its shader failed).
+    /// deprecated <c>PostProcess.Ssao</c>; false when neither runs (off, capped by the tier, or its shader failed).
     /// </summary>
     private bool ResolveAo(in PostProcess p, out AoParams ao)
     {
@@ -628,7 +628,9 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             };
             return true;
         }
+#pragma warning disable CS0618 // the deprecated Ssao field still runs for existing scenes and code
         ref readonly var s = ref p.Ssao;
+#pragma warning restore CS0618
         if (!_ssaoOk || !s.Enabled || !(s.Intensity > 0) || !(s.Radius > 0) || !(Quality?.Ssao ?? true)) return false;
         ao = new AoParams
         {
@@ -694,7 +696,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         }
         if (!ao.Blur) return b.AoA.Texture;
 
-        var sharpness = float.IsFinite(ao.Sharpness) && ao.Sharpness > 0f ? ao.Sharpness : Ssao.DefaultBlurSharpness;
+        var sharpness = float.IsFinite(ao.Sharpness) && ao.Sharpness > 0f ? ao.Sharpness : AmbientOcclusion.DefaultBlurSharpness;
         var blur = _ssaoBlur.Begin();
         blur.Set(_locBlurInvProjection, Matrix4x4.Transpose(inverse));
         blur.Set(_locBlurViewRect, viewRect);

@@ -5,7 +5,7 @@ namespace Yeti.Graphics;
 /// <summary>The SSAO sample kernel and rotation noise: pure and seeded, so every run (and every test) gets the same ones.</summary>
 internal static class SsaoKernel
 {
-    /// <summary>The kernel's size; <see cref="Ssao.Samples"/> uses its first N samples.</summary>
+    /// <summary>The kernel's size; <see cref="AmbientOcclusion.Samples"/> uses its first N samples.</summary>
     public const int MaxSamples = 64;
 
     /// <summary>The rotation noise tile's side.</summary>

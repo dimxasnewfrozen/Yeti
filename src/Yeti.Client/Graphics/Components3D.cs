@@ -657,14 +657,15 @@ public struct Fog
 /// shadowed spots, 1 shadowed point) take 63. Each limit also has its own range; raising one past the budget throws, so
 /// lower the others first.</para>
 /// <para><b>Texture units.</b> OpenGL 3.3 guarantees 16 fragment texture units. Materials use 0 (the albedo
-/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures; the built-in lit shader reads its PBR maps there and on
-/// 5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission, raylib's material map numbers). The directional
+/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures). The built-in lit shader reads its PBR maps on 1..5
+/// (1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission, raylib's material map numbers); a custom program gets
+/// units 5..8 for its own textures. The directional
 /// shadow atlas is on unit 14 and the spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every
 /// shadow-casting light is a tile in one of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while
-/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 5..8 are free for a
-/// custom renderable's own textures (9..11 carry the motion data, last frame's bones and the reflections while TAA or SSR is on). On SDL3, <c>yeti_lighting.glsl</c> also reads storage buffers 13..15 (the light
-/// clusters, M22 S5) and, with 3D storage textures, storage buffer 12 and storage texture 12 (the volumetric fog's header
-/// and volume, M22 S8: no texture unit is used).</para>
+/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 9..11 carry the motion
+/// data, last frame's bones and the reflections while TAA or SSR is on. On SDL3, <c>yeti_lighting.glsl</c> also reads
+/// storage buffers 13..15 (the light clusters) and, with 3D storage textures, storage buffer 12 and storage texture 12
+/// (the volumetric fog's header and volume; no texture unit is used).</para>
 /// <para><b>Lighting model and image-based lighting (M22).</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
 /// <c>sampler2D yetiIbl</c>, <c>vec4 yetiIblParams</c>, <c>int yetiProbeCount</c>, <c>vec4 yetiProbeMin[MAX_PROBES]</c>,
 /// <c>vec4 yetiProbeMax[]</c>, <c>vec4 yetiProbeCenter[]</c>. <c>yeti_lighting.glsl</c>'s <c>yetiLightPbr(albedo, metallic,
@@ -696,9 +697,10 @@ public struct Fog
 /// cascadeVP[MAX_CASCADES]</c>, <c>vec4 cascadeSplits</c> (each cascade's far view depth), <c>vec4 cascadeRect[]</c> (atlas
 /// uv offset and scale), <c>vec4 cascadeBias[]</c> (depth bias, normal bias in m), <c>vec2 shadowAtlasTexel</c>,
 /// <c>float shadowBlend</c>, <c>int shadowDebug</c>, <c>shadowStrength</c>, <c>shadowDistance</c>, <c>int shadowKernel</c>,
-/// <c>vec3 viewDir</c>. The pre-cascade single-map uniforms <c>mat4 lightVP</c>, <c>float shadowTexel</c>,
+/// <c>vec3 viewDir</c>. Deprecated: the pre-cascade single-map uniforms <c>mat4 lightVP</c>, <c>float shadowTexel</c>,
 /// <c>shadowDepthBias</c> and <c>shadowNormalBias</c> describe cascade 0 (mapped into its atlas tile), and are exact
-/// when <see cref="ShadowSettings.Cascades"/> is 1.</item>
+/// when <see cref="ShadowSettings.Cascades"/> is 1. No built-in shader reads them, and they go away with the next shader
+/// interface; use the cascade uniforms, or <c>yeti_lighting.glsl</c>'s <c>yetiDirectionalShadow</c>, instead.</item>
 /// <item>Spot and point shadows: the shadowed lights come first in their arrays. <c>sampler2D localShadowMap</c> (unit
 /// 15), <c>int spotShadowCount</c>, <c>mat4 spotShadowVP[MAX_SHADOW_SPOT]</c>, <c>vec4 spotShadowParams[]</c>, <c>int
 /// pointShadowCount</c>, <c>vec4 pointShadowParams[MAX_SHADOW_POINT]</c>, <c>vec4 localShadowGrid</c>, <c>vec2

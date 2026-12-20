@@ -285,8 +285,8 @@ A sampler reads the unit the engine binds for its name, the same on every backen
 | Unit | Sampler | What |
 |---:|---|---|
 | 0 | `texture0` | the material's texture (`Material.Texture`; white when none) |
-| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them (the built-in lit shader reads its PBR maps on 1..5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission) |
-| 5..8 | | free for your own renderables (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
+| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them. The built-in lit shader reads its PBR maps on 1..5 instead (1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission) |
+| 5..8 | | free for a custom program's own textures (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
 | 9 | `yetiMotionData` | M22, SDL3: last frame's matrices for motion vectors, bound while a camera uses TAA or SSR (`yeti_vertex.glsl`) |
 | 10 | `yetiPrevBones` | M22, SDL3: last frame's bones, for skinned motion vectors (`yeti_vertex.glsl`) |
 | 11 | `yetiSsr` | M22, SDL3: last frame's screen-space reflections (the built-in `lit.frag`) |
@@ -444,7 +444,7 @@ a.World.CreateEntity(new Transform3D(new Vector3(0, 3, 8)), new Camera3D(), new 
 
 ### Ambient occlusion
 
-`AmbientOcclusion` is GTAO by default (ground-truth ambient occlusion: a few horizon searches around each pixel, steadier and more accurate than SSAO); `Method = AmbientOcclusionMethod.Ssao` gives the older hemisphere kernel. Both run at half resolution with a depth-aware blur by default. [Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion) has the settings. The older `PostProcess.Ssao` field still works for existing scenes and code; it runs only while `AmbientOcclusion` is off.
+`AmbientOcclusion` is GTAO by default (ground-truth ambient occlusion: a few horizon searches around each pixel, steadier and more accurate than SSAO); `Method = AmbientOcclusionMethod.Ssao` gives the older hemisphere kernel. Both run at half resolution with a depth-aware blur by default. [Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion) has the settings. The older `PostProcess.Ssao` field is deprecated: it still works for existing scenes, but runs only while `AmbientOcclusion` is off; port it to `AmbientOcclusion` with `Method = AmbientOcclusionMethod.Ssao`.
 
 ### Auto-exposure
 

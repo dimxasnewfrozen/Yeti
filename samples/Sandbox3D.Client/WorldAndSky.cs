@@ -59,13 +59,17 @@ internal static class WorldAndSky
                 ref var post = ref camera.Get<PostProcess>();
                 // --ssao-full and --ssao-samples N (hidden, for measuring): full resolution, another sample count.
                 var samplesAt = Array.IndexOf(args, "--ssao-samples");
-                post.Ssao = new Ssao
+                post.AmbientOcclusion = new AmbientOcclusion
                 {
                     Enabled = true,
+                    Method = AmbientOcclusionMethod.Ssao,
                     Radius = 0.8f,
                     Intensity = 1.5f,
                     HalfResolution = !args.Contains("--ssao-full"),
+                    Blur = true,
+                    BlurSharpness = 40f,
                     Samples = samplesAt >= 0 && samplesAt + 1 < args.Length ? int.Parse(args[samplesAt + 1], CultureInfo.InvariantCulture) : 16,
+                    Bias = 0.025f,
                 };
             }
             if (decals)

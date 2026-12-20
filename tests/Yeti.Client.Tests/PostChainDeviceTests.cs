@@ -59,6 +59,7 @@ public class PostChainDeviceTests
         return (device, outputColor, frameStart); // not unloaded: Validate checks the pipelines are live
     }
 
+#pragma warning disable CS0618 // testing the deprecated field
     private static PostProcess Everything() => new()
     {
         Ssao = new Ssao { Enabled = true },
@@ -66,6 +67,7 @@ public class PostChainDeviceTests
         ToneMapping = new ToneMapping { Mode = ToneMapper.Aces },
         ColorGrading = new ColorGrading { Enabled = true, Vignette = 0.3f },
     };
+#pragma warning restore CS0618
 
     [Fact]
     public void The_post_chain_is_explicit_passes_with_no_uploads_inside_and_nothing_sampled_before_it_is_written()

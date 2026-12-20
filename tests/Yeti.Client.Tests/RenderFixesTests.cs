@@ -398,8 +398,12 @@ public class RenderFixesTests
     [Fact]
     public void Ssao_blur_sharpness_and_decal_routing_are_settings()
     {
-        Assert.Equal(40f, new Ssao().BlurSharpness);
+        Assert.Equal(40f, AmbientOcclusion.DefaultBlurSharpness);
+        Assert.Equal(AmbientOcclusion.DefaultBlurSharpness, new PostProcess().AmbientOcclusion.BlurSharpness);
+#pragma warning disable CS0618 // testing the deprecated field
+        Assert.Equal(AmbientOcclusion.DefaultBlurSharpness, new Ssao().BlurSharpness);
         Assert.Equal(Ssao.DefaultBlurSharpness, new PostProcess().Ssao.BlurSharpness);
+#pragma warning restore CS0618
         var decals = new Decals();
         Assert.True(decals.WindowCamerasUsePostBuffer);
         decals.WindowCamerasUsePostBuffer = false;
