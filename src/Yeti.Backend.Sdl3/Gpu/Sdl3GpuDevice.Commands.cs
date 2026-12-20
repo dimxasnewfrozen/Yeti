@@ -93,6 +93,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
 
     /// <inheritdoc />
     /// <remarks>A CPU slice of the ring; its bytes reach the frame's ring buffer in the leading copy pass.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data)
     {
         var (chunk, offset) = _ring.Allocate(bytes, 16);
@@ -125,6 +126,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
             record.ColorCount = 1;
             record.Depth = DepthTarget(_textures.Get(_backDepth.Value).Native, pass.Depth);
             record.HasDepth = true;
+            record.Window = true;
             (record.Width, record.Height, _passSamples) = (_backWidth, _backHeight, _backSamples);
             colors[0] = TextureFormat.Rgba8;
             depthFormat = TextureFormat.Depth24;
@@ -213,6 +215,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void SetViewport(in RectI viewport, float minDepth = 0, float maxDepth = 1)
     {
         _viewport = viewport;
@@ -222,6 +225,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
 
     /// <inheritdoc />
     /// <remarks>SDL has no "scissor off": null is the whole target.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void SetScissor(in RectI? scissor)
     {
         _scissor = scissor;
@@ -325,6 +329,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     // ------------------------------------------------------------------ bindings and draws
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void BindPipeline(GpuPipeline pipeline)
     {
         RequirePass("BindPipeline");
@@ -342,6 +347,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void BindVertexBuffers(int firstSlot, ReadOnlySpan<BufferSlice> buffers)
     {
         for (var i = 0; i < buffers.Length; i++)
@@ -352,11 +358,13 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void BindIndexBuffer(BufferSlice buffer, IndexFormat format) =>
         _indexWanted = buffer.Buffer.IsNull ? default : (_buffers.Get(buffer.Buffer.Value).Native, buffer.Offset, format);
 
     /// <inheritdoc />
     /// <remarks>Updates the unit table; the stage's slots are bound at the next draw that needs them.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void BindTextures(ReadOnlySpan<TextureBinding> textures)
     {
         foreach (var t in textures)
@@ -379,17 +387,26 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     }
 
     /// <inheritdoc />
-    /// <remarks>Merges the set members into the program's CPU block; it is pushed at the program's next draw.</remarks>
+    /// <remarks>
+    /// Merges the set members into the program's CPU block; it is pushed at the program's next draw, and only if a
+    /// member's bytes changed (as the GL device skips unchanged uniforms), so draws that repeat the same values share
+    /// one push per pass.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public void PushUniforms(UniformBlock block)
     {
         var program = _shaders.Get(block.Shader.Value);
         var members = program.Program.Reflection.Members;
         if (block.Data.Length < program.Program.Reflection.BlockSize) throw new ArgumentException("The uniform block is too short for its shader.", nameof(block));
+        var shadow = program.Shadow.AsSpan();
         for (var i = 0; i < members.Count; i++)
         {
             if (!block.IsSet(i)) continue;
             var m = members[i];
-            block.Data.Slice(m.Offset, m.Size).CopyTo(program.Shadow.AsSpan(m.Offset, m.Size));
+            var value = block.Data.Slice(m.Offset, m.Size);
+            var current = shadow.Slice(m.Offset, m.Size);
+            if (value.SequenceEqual(current)) continue;
+            value.CopyTo(current);
             program.Dirty = true;
         }
     }
@@ -474,6 +491,7 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
     }
 
     /// <summary>Records one stage's sampler slots from the unit table; units left unbound read the (0,0,0,1) texture.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     private void RecordSamplers(Sdl3Op op, int[] units)
     {
         var start = _frame.Samplers.Count;
@@ -673,7 +691,9 @@ internal sealed partial class Sdl3GpuDevice : ICommandList
             DepthStencilState = depthState,
             TargetInfo = targetInfo,
         };
+        var created = ProfileNow();
         var native = _api.CreatePipeline(info, CollectionsMarshal.AsSpan(buffers), CollectionsMarshal.AsSpan(attributes), CollectionsMarshal.AsSpan(targets));
+        ProfileCreated(created);
         if (native == 0) throw new InvalidOperationException($"SDL3 could not create a pipeline ({desc.Primitive}, {desc.Targets}, {samples}x): {_api.LastError}");
         return record.Natives[index] = native;
     }

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using SDL3;
 
@@ -57,6 +58,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     private bool? _vsync;
     private bool _inFrame;
     private bool _swapchainAcquired; // this frame's command buffer holds a swapchain texture: it must be submitted, not cancelled
+    private bool _windowResolved; // during replay: the MSAA back buffer's resolve texture holds everything drawn so far
     private bool _disposed;
 
     // The window's back buffer (design 2.8): colour (MSAA when asked), its resolve texture, and depth.
@@ -154,6 +156,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// <summary>The window back buffer's sample count (1 without MSAA), for tests.</summary>
     internal int BackBufferSamples => _backSamples;
 
+    /// <summary>The MSAA samples the back buffer asks for when there is no window (tests); a window's own setting wins.</summary>
+    internal int WindowlessMsaa { get; set; }
+
     /// <summary>The SDL texture behind a live handle, for tests.</summary>
     internal nint NativeOf(GpuTexture texture) => _textures.Get(texture.Value).Native;
 
@@ -208,7 +213,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
             NumLevels = (uint)Math.Max(1, desc.MipLevels),
             SampleCount = Sdl3Formats.Samples(samples),
         };
+        var created = ProfileNow();
         var native = Check(_api.CreateTexture(info, _debug ? desc.Name : null), $"texture '{desc.Name}' ({desc.Width}×{desc.Height} {desc.Format})");
+        ProfileCreated(created);
         return new GpuTexture(_textures.Add(new Sdl3TextureRecord(native, desc, format) { Sampler = DefaultSampler(desc) }));
     }
 
@@ -239,7 +246,9 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     /// </remarks>
     public ShaderResult CreateShader(in ShaderDesc desc)
     {
+        var created = ProfileNow();
         var result = _compiler.Compile(desc);
+        ProfileCreated(created);
         if (!result.Ok) return new ShaderResult(default, null, result.Log);
         if (!CreateStages(result.Program!, out var vertex, out var fragment, out var error) && result.Origin == Sdl3ShaderOrigin.Disk)
         {
@@ -283,6 +292,7 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
     }
 
     /// <inheritdoc />
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
     public GpuPipeline GetPipeline(in PipelineDesc desc)
     {
         if (!_shaders.IsValid(desc.Shader.Value)) throw new ArgumentException("The pipeline's shader is not a live handle.", nameof(desc));
@@ -427,12 +437,13 @@ internal sealed partial class Sdl3GpuDevice : IGpuDevice
         EnsureBackBuffer(width, height);
         BeginRecording();
         _inFrame = true;
+        ProfileFrameBegun();
         return this;
     }
 
     private void EnsureBackBuffer(int width, int height)
     {
-        var wanted = Math.Max(1, _window?.MsaaSamples ?? 0);
+        var wanted = Math.Max(1, _window?.MsaaSamples ?? WindowlessMsaa);
         var samples = 1;
         while (samples * 2 <= Math.Min(wanted, Caps.MaxMsaa)) samples *= 2;
         if (width == _backWidth && height == _backHeight && samples == _backSamples) return;
