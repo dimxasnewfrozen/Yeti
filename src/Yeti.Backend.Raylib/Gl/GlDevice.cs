@@ -76,6 +76,8 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     // Frames.
     private bool _inFrame;
     private int _width, _height;
+    private GpuTexture _backColor, _backDepth, _backResolve; // the multisampled window's own back buffer (M20)
+    private (int Width, int Height) _backSize;
 
     // Timestamps.
     private uint[]? _queries;
@@ -374,7 +376,58 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _width = width;
         _height = height;
         InvalidateState(); // no GL call: raylib's window code may have set the viewport between frames
+        if (WindowSamples > 1) EnsureBackBuffer();
         return this;
+    }
+
+    /// <summary>
+    /// The window's multisample count (set by the platform; 0 or 1 = none). With MSAA the window is drawn into the
+    /// device's own multisampled back buffer and resolved with a framebuffer blit, then copied to the single-sampled
+    /// GLFW window (M20). The GL driver's own window downsample can't be used: NVIDIA's resolves edges gamma-correctly
+    /// (the "Antialiasing - Gamma correction" driver setting, on by default, also applied to blits from the default
+    /// framebuffer), while Vulkan, and the GL spec for an RGBA8 texture, average the samples as stored.
+    /// </summary>
+    internal int WindowSamples { get; set; }
+
+    private void EnsureBackBuffer()
+    {
+        if (_backSize == (_width, _height) && !_backColor.IsNull) return;
+        if (!_backColor.IsNull)
+        {
+            Destroy(_backColor);
+            Destroy(_backDepth);
+            Destroy(_backResolve);
+        }
+        var samples = Math.Min(WindowSamples, Caps.MaxMsaa);
+        _backColor = CreateTexture(new TextureDesc(_width, _height, TextureFormat.Rgba8, TextureUsage.RenderTarget, SampleCount: samples, Name: "back buffer"));
+        _backDepth = CreateTexture(new TextureDesc(_width, _height, TextureFormat.Depth24, TextureUsage.RenderTarget, SampleCount: samples, Name: "back buffer depth"));
+        _backResolve = CreateTexture(new TextureDesc(_width, _height, TextureFormat.Rgba8, TextureUsage.RenderTarget | TextureUsage.Sampled, Name: "back buffer resolve"));
+        _backSize = (_width, _height);
+    }
+
+    private bool OwnBackBuffer => WindowSamples > 1 && !_backColor.IsNull;
+
+    /// <summary>The back buffer's framebuffer (colour + depth), made on first use.</summary>
+    private uint BackFbo()
+    {
+        var key = new FboKey(_backColor.Value, 0, 0, 0, _backDepth.Value);
+        if (!_fbos.TryGetValue(key, out var fbo)) _fbos.Add(key, fbo = CreateFbo(key));
+        return fbo;
+    }
+
+    /// <summary>Resolves the back buffer into its single-sampled texture (a blit: the plain average of the samples). Returns its framebuffer.</summary>
+    private uint ResolveBackBuffer()
+    {
+        GlApi.Disable(GlApi.ScissorTest); // a blit is clipped by the scissor
+        _scissorKnown = false;
+        var back = BackFbo();
+        var resolve = SingleFbo(_backResolve, _textures.Get(_backResolve.Value).Desc); // before binding: creating it rebinds
+        GlApi.BindFramebuffer(GlApi.ReadFramebuffer, back);
+        GlApi.ReadBuffer(GlApi.ColorAttachment0);
+        GlApi.BindFramebuffer(GlApi.DrawFramebuffer, resolve);
+        GlApi.BlitFramebuffer(0, 0, _width, _height, 0, 0, _width, _height, GlApi.ColorBufferBit, GlApi.Nearest);
+        _passFboBound = false;
+        return resolve;
     }
 
     /// <inheritdoc />
@@ -382,6 +435,16 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     {
         if (!_inFrame || !ReferenceEquals(commands, this)) throw new InvalidOperationException("EndFrame without a matching BeginFrame.");
         if (_inPass) throw new InvalidOperationException("EndFrame inside a render pass.");
+        if (OwnBackBuffer)
+        {
+            // Resolve, then copy to the (single-sampled) window, which raylib presents.
+            var resolve = ResolveBackBuffer();
+            GlApi.BindFramebuffer(GlApi.ReadFramebuffer, resolve);
+            GlApi.ReadBuffer(GlApi.ColorAttachment0);
+            GlApi.BindFramebuffer(GlApi.DrawFramebuffer, 0);
+            GlApi.BlitFramebuffer(0, 0, _width, _height, 0, 0, _width, _height, GlApi.ColorBufferBit, GlApi.Nearest);
+            GlApi.BindFramebuffer(GlApi.Framebuffer, 0);
+        }
         CheckErrors();
         foreach (var (done, image) in _readbacks) done(image);
         _readbacks.Clear();
@@ -533,7 +596,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _inPass = true;
         if (pass.IsSwapchain)
         {
-            _passFbo = 0;
+            _passFbo = OwnBackBuffer ? BackFbo() : 0;
             _passSize = (_width, _height);
         }
         else
@@ -743,8 +806,16 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         if (source.IsNull)
         {
             (width, height, format) = (_width, _height, SwapchainFormat);
-            GlApi.BindFramebuffer(GlApi.ReadFramebuffer, 0);
-            GlApi.ReadBuffer(GlApi.BackBuffer);
+            if (OwnBackBuffer)
+            {
+                GlApi.BindFramebuffer(GlApi.ReadFramebuffer, ResolveBackBuffer()); // rows as in the window: bottom first
+                GlApi.ReadBuffer(GlApi.ColorAttachment0);
+            }
+            else
+            {
+                GlApi.BindFramebuffer(GlApi.ReadFramebuffer, 0);
+                GlApi.ReadBuffer(GlApi.BackBuffer);
+            }
         }
         else
         {

@@ -166,6 +166,7 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                     if (!terrain.Data.TryGet(_assets, out var data)) continue;
                     var gpu = Sync(data);
                     if (gpu == null) continue;
+                    if (!SkipGpu) PrepareLayers(gpu);
                     // The GPU copy is per data; origin, layer and shadows are per entity, so two entities sharing one
                     // asset draw twice, each at its own corner.
                     if (_instanceCount == _instances.Length) Array.Resize(ref _instances, _instances.Length * 2);
@@ -605,6 +606,20 @@ internal sealed class TerrainKind : RenderableKind3D<TerrainKind.Item>
                 GpuInterop.Device.SetTextureSampler(native.Handle, SamplerDesc.TiledTrilinear);
         }
         return native.Handle;
+    }
+
+    /// <summary>
+    /// Gives every loaded layer texture its mip chain now, while no render pass is open (M20 E1): <see cref="Ready"/>
+    /// may replace a texture with a mipmapped copy, which copies and generates mipmaps, and SDL3 can't do either inside a
+    /// pass. At draw time <see cref="Ready"/> then finds them prepared. Allocation-free.
+    /// </summary>
+    private void PrepareLayers(TerrainGpu gpu)
+    {
+        for (var i = 0; i < TerrainData.MaxLayers; i++)
+        {
+            Ready(gpu.Albedo[i]);
+            if (i < gpu.Normal.Length) Ready(gpu.Normal[i]);
+        }
     }
 
     /// <summary>Releases a layer texture and forgets its mipmap state.</summary>

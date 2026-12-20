@@ -12,5 +12,6 @@
   <ItemGroup>
     <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <Compile Include="../Shared/Allocations.cs" Link="Shared/Allocations.cs" />
   </ItemGroup>
 </Project>

@@ -12,9 +12,12 @@
   <ItemGroup>
     <!-- The contracts are internal through M20 (design Q1): only Yeti's own client, editor and backends implement or use them. -->
     <InternalsVisibleTo Include="Yeti.Backend.Raylib" />
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3" />
     <InternalsVisibleTo Include="Yeti.Client" />
     <InternalsVisibleTo Include="Yeti.Editor" />
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
     <InternalsVisibleTo Include="Yeti.Editor.Tests" />
+    <InternalsVisibleTo Include="Yeti.Backend.Sdl3.Tests" />
+    <InternalsVisibleTo Include="Yeti.Backend.Raylib.Tests" />
   </ItemGroup>
 </Project>

@@ -250,19 +250,39 @@ internal readonly record struct GpuCaps(int MaxTextureSize, int MaxMsaa, bool Ti
 /// The backend's coordinate conventions (docs/design/backend-abstraction.md 2.5). C# always works in OpenGL clip
 /// space; these say what the backend does differently, so shaders and passes can compensate.
 /// </summary>
-/// <param name="OffscreenFlipY">Off-screen passes flip Y so row 0 is the image's top (GL: true; SDL3: false).</param>
-/// <param name="ClipDepthZeroToOne">Clip-space depth is 0..1 (SDL3) instead of -1..1 (GL).</param>
-/// <param name="FragCoordOriginTopLeft"><c>gl_FragCoord</c>'s origin is the top-left (SDL3) instead of the bottom-left (GL).</param>
-internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft)
+/// <remarks>
+/// SDL3 keeps GL's framebuffer layout (D-074 addendum, docs/design/sdl3-backend.md 2.1): its vertex wrapper negates clip
+/// Y, its pipelines invert the front face and the window is presented with a flipped blit, so memory rows,
+/// <c>gl_FragCoord</c>, viewports and depth values match GL and <c>yeti_platform.glsl</c> is GL's text.
+/// </remarks>
+/// <param name="OffscreenFlipY">Off-screen passes flip Y so row 0 is the image's top (GL and SDL3: true).</param>
+/// <param name="ClipDepthZeroToOne">Clip-space depth is 0..1 (SDL3) instead of -1..1 (GL); the vertex wrapper maps GL's range onto it.</param>
+/// <param name="FragCoordOriginTopLeft"><c>gl_FragCoord</c>'s origin is the top-left instead of the bottom-left (GL and SDL3: false).</param>
+/// <param name="FlipClipY">The vertex wrapper negates <c>gl_Position.y</c> (SDL3: true), so NDC -1 lands on memory row 0 as on GL.</param>
+internal readonly record struct GpuConventions(bool OffscreenFlipY, bool ClipDepthZeroToOne, bool FragCoordOriginTopLeft, bool FlipClipY = false)
 {
     /// <summary>OpenGL's conventions.</summary>
     public static GpuConventions OpenGl => new(true, false, false);
+
+    /// <summary>The SDL3 GPU backend's conventions: GL's layout, with 0..1 clip depth and clip Y negated in the vertex wrapper.</summary>
+    public static GpuConventions Sdl3 => new(true, true, false, FlipClipY: true);
 }
 
 /// <summary>How the device is created.</summary>
-/// <param name="Debug">Validate more (GL: check <c>glGetError</c> at transitions) and label objects.</param>
+/// <param name="Debug">Validate more (GL: check <c>glGetError</c> at transitions; SDL3: Vulkan's validation layers when installed) and label objects.</param>
 /// <param name="TransientRingBytes">The transient ring's starting size per frame; it grows when a frame needs more.</param>
-internal readonly record struct DeviceOptions(bool Debug = false, int TransientRingBytes = 4 << 20);
+/// <param name="AppName">The app's name, for per-user storage such as the default shader cache (null: "Yeti").</param>
+/// <param name="ShaderCacheDirectory">
+/// SDL3: where compiled shaders are cached between runs. Null (the default) is the per-user
+/// <c>&lt;local app data&gt;/Yeti/&lt;AppName&gt;/shader-cache</c>; an empty string turns the disk cache off (the embedded
+/// seed of the engine's programs still applies). GL ignores it.
+/// </param>
+/// <param name="LoadBatchBytes">
+/// SDL3: load-time uploads are batched into one command buffer, submitted at the next frame or once this many bytes
+/// are staged (default 64 MB). GL ignores it.
+/// </param>
+internal readonly record struct DeviceOptions(
+    bool Debug = false, int TransientRingBytes = 4 << 20, string? AppName = null, string? ShaderCacheDirectory = null, int LoadBatchBytes = 64 << 20);
 
 /// <summary>One GPU timestamp from a completed frame.</summary>
 /// <param name="Frame">The device frame it was recorded in.</param>

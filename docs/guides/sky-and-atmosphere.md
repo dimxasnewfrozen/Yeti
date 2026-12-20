@@ -45,6 +45,7 @@ Images are assets, so scenes save a sky with its textures by path. The editor ed
 Two flags let the sky set `Lighting`:
 
 - **`FogFromSky`** (on by default): the fog colour (`Lighting.Fog`) follows the sky's `Horizon`, so distant ground melts into the sky instead of into grey. Fog itself stays off until you set `Lighting.Fog`. For a panorama or cubemap, set `Horizon` to the image's horizon colour.
+- **`FogBelowHorizon`** (on by default): with fog on, the sky below the horizon is the fog colour rather than `Ground` (or the image's lower half). Below the horizon the sky stands for ground infinitely far away, which fog covers completely, so a finite terrain seen from above, or the gaps between distant mountains, meets it without a darker band. Turn it off to keep a visible ground colour under the horizon.
 - **`AmbientFromSky`** (off by default): hemispheric ambient light from the sky's colours at `AmbientIntensity`: light from above takes a blend of zenith and horizon, light from below takes `Ground`.
 
 **Hemispheric ambient** is a `Lighting` setting of its own: `Lighting.GroundAmbient`. When it's set, surfaces facing up get `Lighting.Ambient`, surfaces facing down get `GroundAmbient`, and the ones between a blend. Left null (the default), ambient light is flat, as before. Surface shaders that include `yeti_lighting.glsl` get it automatically, and so do the built-in terrain and impostor shaders; the uniform is `ambientGround`.

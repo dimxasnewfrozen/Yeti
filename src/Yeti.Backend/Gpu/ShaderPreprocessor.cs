@@ -26,7 +26,9 @@ internal enum ShaderStage
 ///   <item>vertex inputs with a known name (<see cref="AttributeLocations"/>) and no layout get
 ///   <c>layout(location = N)</c>, the numbers raylib binds, so no backend depends on link-time binding;</item>
 ///   <item><c>main</c> is renamed <see cref="UserMain"/> and called from a new <c>main</c>: a place for per-backend
-///   fix-ups (M20: SDL3's clip depth), empty on GL.</item>
+///   fix-ups (SDL3: clip Y negated and clip depth mapped to 0..1), empty on GL;</item>
+///   <item>on every backend but GL, a <c>#line</c> directive follows each piece of injected text (the defines, each
+///   include), so compiler errors name the user's own line (see <see cref="LineDirectives"/>).</item>
 /// </list>
 /// Comments are respected: a directive inside a <c>/* */</c> block is left as written.
 /// </summary>
@@ -53,41 +55,75 @@ internal static partial class ShaderPreprocessor
     {
         ArgumentNullException.ThrowIfNull(source);
         var platform = PlatformSource(conventions);
+        var lines = LineDirectives(conventions);
         var stageDefine = stage == ShaderStage.Vertex ? "#define YETI_VERTEX 1\n" : "#define YETI_FRAGMENT 1\n";
-        var text = InjectDefines(source, stageDefine + defines);
-        text = ExpandIncludes(text, name => name == PlatformInclude ? platform : resolve(name));
+        var text = InjectDefines(source, stageDefine + defines, lines);
+        text = ExpandIncludes(text, name => name == PlatformInclude ? platform : resolve(name), lines);
         if (stage == ShaderStage.Vertex) text = AssignLocations(text);
         return WrapMain(text, conventions);
     }
 
-    /// <summary>Inserts <paramref name="defines"/> after the <c>#version</c> line (or at the start if there is none).</summary>
-    public static string InjectDefines(string source, string defines)
+    /// <summary>
+    /// Whether <see cref="Prepare"/> writes <c>#line</c> directives for <paramref name="conventions"/>: on every backend
+    /// but GL. GL's text stays exactly what M19 produced (its driver logs already counted the injected lines).
+    /// </summary>
+    /// <remarks>
+    /// The directives use GLSL 330's rule, which glslang follows from <c>#version 330</c>: the line after
+    /// <c>#line N S</c> is line N of source string S. The user's source is string 0; each include gets the next
+    /// number, in the order it is first expanded (1, 2, ...), and its own lines count from 1.
+    /// </remarks>
+    public static bool LineDirectives(in GpuConventions conventions) => conventions != GpuConventions.OpenGl;
+
+    /// <summary>
+    /// Inserts <paramref name="defines"/> after the <c>#version</c> line (or at the start if there is none). With
+    /// <paramref name="lineDirective"/>, a <c>#line</c> follows them so the source's next line keeps its own number.
+    /// </summary>
+    public static string InjectDefines(string source, string defines, bool lineDirective = false)
     {
         if (defines.Length == 0) return source;
         var v = source.IndexOf("#version", StringComparison.Ordinal);
-        if (v < 0) return defines + source;
+        if (v < 0) return defines + (lineDirective ? LineAfter(defines, 1, 0) : "") + source;
         var end = source.IndexOf('\n', v);
-        return end < 0 ? source + "\n" + defines : source[..(end + 1)] + defines + source[(end + 1)..];
+        if (end < 0) return source + "\n" + defines;
+        var head = source[..(end + 1)];
+        var line = lineDirective ? LineAfter(defines, head.AsSpan().Count('\n') + 1, 0) : "";
+        return head + defines + line + source[(end + 1)..];
     }
+
+    /// <summary>A <c>#line</c> directive that makes the next line number <paramref name="line"/> of source string <paramref name="sourceString"/>, on a line of its own after <paramref name="before"/>.</summary>
+    private static string LineAfter(string before, int line, int sourceString) =>
+        (before.EndsWith('\n') ? "" : "\n") + "#line " + line.ToString(CultureInfo.InvariantCulture) + " "
+        + sourceString.ToString(CultureInfo.InvariantCulture) + "\n";
 
     /// <summary>
     /// Replaces each <c>#include "name"</c> line that <paramref name="resolve"/> knows with its text, expanded the same
     /// way, the first time the name appears (later ones become empty lines). Only real directive lines count: the
-    /// trimmed line starts with <c>#include</c>, and it is outside a <c>/* */</c> block comment.
+    /// trimmed line starts with <c>#include</c>, and it is outside a <c>/* */</c> block comment. With
+    /// <paramref name="lineDirectives"/>, each expanded include starts with <c>#line 1 S</c> (S = its source-string
+    /// number, see <see cref="LineDirectives"/>) and is followed by a <c>#line</c> back to the including file's next line;
+    /// <c>#line</c> directives already in the source are followed.
     /// </summary>
-    public static string ExpandIncludes(string source, Func<string, string?> resolve)
+    public static string ExpandIncludes(string source, Func<string, string?> resolve, bool lineDirectives = false)
     {
         if (!source.Contains("#include", StringComparison.Ordinal)) return source;
         var output = new StringBuilder(source.Length);
-        Expand(source, resolve, new HashSet<string>(StringComparer.Ordinal), output, 0);
+        Expand(source, resolve, new HashSet<string>(StringComparer.Ordinal), output, 0, lineDirectives ? new LineState() : null, 0);
         return output.ToString();
     }
 
-    private static void Expand(string source, Func<string, string?> resolve, HashSet<string> done, StringBuilder output, int depth)
+    /// <summary>The next source-string number to give an include.</summary>
+    private sealed class LineState
+    {
+        public int NextString = 1;
+    }
+
+    private static void Expand(string source, Func<string, string?> resolve, HashSet<string> done, StringBuilder output, int depth,
+        LineState? lines, int sourceString)
     {
         if (depth > 16) throw new InvalidDataException("#include nests more than 16 levels deep (an include cycle?).");
         var inBlock = false;
         var pos = 0;
+        var lineNo = 1; // the number the compiler gives the current line
         while (pos < source.Length)
         {
             var newline = source.IndexOf('\n', pos);
@@ -95,16 +131,47 @@ internal static partial class ShaderPreprocessor
             var line = source.AsSpan(pos, end - pos);
             var name = inBlock ? null : IncludeOn(line);
             var text = name != null ? resolve(name) : null;
-            if (text == null) output.Append(line);
+            var next = lineNo + 1;
+            if (text == null)
+            {
+                output.Append(line);
+                if (lines != null && !inBlock && LineDirectiveOn(line) is { } set) { next = set.Line; sourceString = set.SourceString ?? sourceString; }
+            }
             else if (done.Add(name!))
             {
-                Expand(text, resolve, done, output, depth + 1);
-                if (text.Length > 0 && text[^1] != '\n') output.Append('\n');
+                if (lines != null)
+                {
+                    var own = lines.NextString++;
+                    output.Append("#line 1 ").Append(own.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                    Expand(text, resolve, done, output, depth + 1, lines, own);
+                    output.Append(LineAfter(text, lineNo + 1, sourceString).AsSpan()[..^1]); // the include line's own newline follows
+                }
+                else
+                {
+                    Expand(text, resolve, done, output, depth + 1, null, 0);
+                    if (text.Length > 0 && text[^1] != '\n') output.Append('\n');
+                }
             }
             inBlock = EndsInBlockComment(line, inBlock);
             if (newline >= 0) output.Append('\n');
             pos = end + 1;
+            lineNo = next;
         }
+    }
+
+    /// <summary>The line and optional source-string number a <c>#line N [S]</c> directive line sets, or null.</summary>
+    private static (int Line, int? SourceString)? LineDirectiveOn(ReadOnlySpan<char> line)
+    {
+        var t = line.Trim();
+        if (!t.StartsWith("#line", StringComparison.Ordinal) || t.Length == 5 || !char.IsWhiteSpace(t[5])) return null;
+        t = t[5..].Trim();
+        var comment = t.IndexOf("//", StringComparison.Ordinal);
+        if (comment >= 0) t = t[..comment].TrimEnd();
+        var space = t.IndexOfAny(' ', '\t');
+        var first = space < 0 ? t : t[..space];
+        if (!int.TryParse(first, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) return null;
+        if (space < 0) return (n, null);
+        return int.TryParse(t[space..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? (n, s) : null;
     }
 
     /// <summary>The name the directive line <paramref name="line"/> includes (<c>#include "name"</c>, optionally followed by a line comment), or null.</summary>
@@ -149,15 +216,17 @@ internal static partial class ShaderPreprocessor
 
     /// <summary>
     /// Renames the shader's <c>main</c> to <see cref="UserMain"/> and appends a <c>main</c> that calls it and then
-    /// applies the backend's fix-ups (none on GL). A source without <c>void main()</c> is returned unchanged.
+    /// applies the backend's vertex fix-ups (none on GL): <c>gl_Position.y</c> negated with
+    /// <see cref="GpuConventions.FlipClipY"/>, then GL's -1..1 depth mapped onto 0..1 with
+    /// <see cref="GpuConventions.ClipDepthZeroToOne"/>. A source without <c>void main()</c> is returned unchanged.
     /// </summary>
     public static string WrapMain(string source, in GpuConventions conventions)
     {
         var renamed = MainRegex().Replace(source, "void " + UserMain + "()");
         if (ReferenceEquals(renamed, source) || renamed == source) return source;
-        var fixup = conventions.ClipDepthZeroToOne
-            ? "\n#ifdef YETI_VERTEX\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n#endif"
-            : "";
+        var fixup = (conventions.FlipClipY ? "\n    gl_Position.y = -gl_Position.y;" : "")
+            + (conventions.ClipDepthZeroToOne ? "\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;" : "");
+        if (fixup.Length > 0) fixup = "\n#ifdef YETI_VERTEX" + fixup + "\n#endif";
         return renamed + (renamed.EndsWith('\n') ? "" : "\n") + "void main()\n{\n    " + UserMain + "();" + fixup + "\n}\n";
     }
 
@@ -165,13 +234,14 @@ internal static partial class ShaderPreprocessor
     /// <c>yeti_platform.glsl</c> for a device's conventions (docs/design/backend-abstraction.md 2.5). Every stage gets
     /// <c>yetiNdcToUv</c>; the fragment stage also <c>flipFacing</c> (1 while drawing off-screen on a backend that
     /// flips Y there), <c>yetiFragCoord()</c> and <c>yetiFrontFacing()</c>. The GL definitions are exactly the
-    /// expressions the engine's shaders used before M19.
+    /// expressions the engine's shaders used before M19. SDL3 keeps GL's framebuffer layout (D-074), so it gets the same
+    /// text: any conventions that flip off-screen Y and keep <c>gl_FragCoord</c>'s origin at the lower left.
     /// </summary>
-    /// <exception cref="NotSupportedException">Conventions other than OpenGL's (their definitions arrive with M20's backend).</exception>
+    /// <exception cref="NotSupportedException">Conventions with no off-screen Y flip or a top-left <c>gl_FragCoord</c> (no backend has them).</exception>
     public static string PlatformSource(in GpuConventions conventions)
     {
-        if (conventions != GpuConventions.OpenGl)
-            throw new NotSupportedException($"No {PlatformInclude} for the conventions {conventions} yet (M20).");
+        if (!conventions.OffscreenFlipY || conventions.FragCoordOriginTopLeft)
+            throw new NotSupportedException($"No {PlatformInclude} for the conventions {conventions}: only GL's framebuffer layout is supported.");
         return """
             // yeti_platform.glsl: the coordinate conventions of the GPU backend this shader runs on, generated by Yeti.
             //     vec2 yetiNdcToUv(vec2 ndc)   normalized device coordinates (-1..1) to the texture coordinates (0..1) of an

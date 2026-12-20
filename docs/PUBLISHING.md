@@ -87,6 +87,13 @@ its Raylib-cs dependency's `runtimes/<rid>/native` folder, which a RID-specific 
 (`raylib.dll`, `libraylib.so`, `libraylib.dylib`). The client packages are `Yeti.Client`, `Yeti.Backend` and
 `Yeti.Backend.Raylib`; a game references only `Yeti.Client` (and `Yeti.Editor` in Debug).
 
+**The SDL3 backend** (`Yeti.Backend.Sdl3`, opt in) adds SDL3, glslang and SPIRV-Cross natives: about 14 MB on win-x64
+and 29 MB on linux-x64, on top of raylib's library, which still ships (audio and decoding; on Linux it needs
+`libX11.so.6`). Its packages carry natives for many more platforms; the package's `buildTransitive` target keeps only
+win-x64 and linux-x64 (and one `libSDL3.so`) in a RID-less `bin/`, and a RID-specific publish copies only its own RID
+anyway. `YetiSdl3PruneNatives=false` or `YetiSdl3NativeRids` override it. SDL3 games need a Vulkan driver on the
+player's machine. See [Choosing a backend](guides/backends.md#packaging-and-rids).
+
 ## Asset packs
 
 `--pack-assets` zips the published `assets/` folder into `assets.yetipak` next to the executable and deletes the loose

@@ -1,0 +1,84 @@
+using System.Reflection;
+using Yeti.Backend.Sdl3;
+using Yeti.Graphics;
+
+namespace Yeti.Tools.Sdl3ShaderSeed;
+
+/// <summary>
+/// The engine's default shader programs, as Yeti.Client creates them on a device with the default <see cref="Lighting"/>
+/// limits (docs/design/sdl3-backend.md 3.3): every <c>GpuProgram.Compile</c> site in Yeti.Client. The sources are
+/// Yeti.Client's embedded shaders and its built-in 2D shader; the light defines come from <c>Lighting.FreezeDefines</c>.
+/// Editor programs (ImGui, the asset preview) aren't seeded: they compile at run time in a few milliseconds.
+/// Shared with tests/Yeti.Backend.Sdl3.Tests (linked).
+/// </summary>
+internal static class EnginePrograms
+{
+    private static readonly Assembly Client = typeof(Lighting).Assembly;
+
+    /// <summary>The define that selects a GPU-skinning variant (<c>LitShader.SkinningDefine</c>).</summary>
+    public static string SkinningDefine => Const("Yeti.Graphics.LitShader", "SkinningDefine");
+
+    /// <summary>The define of the depth-only variants.</summary>
+    public const string ShadowPass = "#define SHADOW_PASS 1\n";
+
+    /// <summary>An embedded engine shader file.</summary>
+    public static string Read(string file)
+    {
+        var name = "Yeti.Graphics.Shaders." + file;
+        using var stream = Client.GetManifestResourceStream(name) ?? throw new InvalidOperationException($"Missing embedded shader '{name}'.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>The engine's includes (<c>GpuProgram.EngineInclude</c>); null for other names.</summary>
+    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? Read(name) : null;
+
+    /// <summary>The light-limit defines of a <see cref="Lighting"/> (default limits when null).</summary>
+    public static string LightDefines(Lighting? lighting = null)
+    {
+        var method = typeof(Lighting).GetMethod("FreezeDefines", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Lighting.FreezeDefines not found.");
+        return (string)method.Invoke(lighting ?? new Lighting(), null)!;
+    }
+
+    /// <summary>Every engine program at <paramref name="lightDefines"/> (default: the default light limits).</summary>
+    public static IReadOnlyList<Sdl3SeedProgram> All(string? lightDefines = null)
+    {
+        var d = lightDefines ?? LightDefines();
+        var skin = SkinningDefine;
+        return
+        [
+            // LitShader
+            new("lit", Read("lit.vert"), Read("lit.frag"), d),
+            new("lit (skinned)", Read("lit.vert"), Read("lit.frag"), d, skin),
+            // DepthShaders
+            new("shadow", Read("shadow.vert"), Read("shadow.frag"), d),
+            new("shadow cutout", Read("shadow.vert"), Read("shadow_cutout.frag"), d),
+            new("shadow (skinned)", Read("shadow.vert"), Read("shadow.frag"), d, skin),
+            // TerrainKind
+            new("terrain", Read("terrain.vert"), Read("terrain.frag"), d),
+            new("terrain depth", Read("terrain.vert"), Read("shadow.frag"), d, ShadowPass),
+            // DecalRenderer
+            new("decal", Read("decal.vert"), Read("decal.frag"), d),
+            // Impostors
+            new("impostor", Read("impostor.vert"), Read("impostor.frag"), d),
+            new("impostor depth", Read("impostor.vert"), Read("impostor_depth.frag"), d, ShadowPass),
+            new("impostor bake", Read("impostor_bake.vert"), Read("impostor_bake.frag"), ""),
+            // SkyRenderer
+            new("sky", Read("sky.vert"), Read("sky.frag"), ""),
+            // PostProcessing (named after the fragment file, as the client does)
+            new("post_final.frag", Read("post.vert"), Read("post_final.frag"), ""),
+            new("bloom_down.frag", Read("post.vert"), Read("bloom_down.frag"), ""),
+            new("bloom_up.frag", Read("post.vert"), Read("bloom_up.frag"), ""),
+            new("ssao.frag", Read("post.vert"), Read("ssao.frag"), ""),
+            new("ssao_blur.frag", Read("post.vert"), Read("ssao_blur.frag"), ""),
+            // Batch2D
+            new("batch2d", Const("Yeti.Graphics.Batch2D", "DefaultVertex"), Const("Yeti.Graphics.Batch2D", "DefaultFragment"), ""),
+        ];
+    }
+
+    private static string Const(string type, string field) =>
+        (string?)(Client.GetType(type, throwOnError: true)!.GetField(field, BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException($"{type}.{field} not found.")).GetRawConstantValue()
+        ?? throw new InvalidOperationException($"{type}.{field} is null.");
+}

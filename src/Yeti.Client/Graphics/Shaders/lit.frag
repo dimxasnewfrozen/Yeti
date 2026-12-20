@@ -25,9 +25,16 @@ out vec4 finalColor;
 // Dither threshold in [0, 1) for this pixel: interleaved gradient noise (Jimenez 2014), mirrored by LodMath.Dither.
 // Unlike a small ordered matrix it has no visible repeating grid, so a screen-door fade close to the camera reads as
 // an even veil rather than a coarse checker.
+//
+// Computed in fixed point (M20): the float form, fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))),
+// rounds differently per compiler (fused or separate multiply-adds), which moved pixels between kept and discarded
+// from one GPU API to another. Here the inner fraction (at the pixel centre) is 17-bit and the outer 24-bit, all in
+// integers, and the result is exact and never 0, so every backend (and the C# mirror) dithers the same pixels.
 float yetiDither(vec2 p)
 {
-    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+    uvec2 c = uvec2(floor(p)) * 2u + 1u;                  // twice the pixel centre
+    uint inner = (c.x * 4398u + c.y * 383u) & 131071u;    // fract(dot(centre, (0.06711056, 0.00583715))), 17-bit
+    return float(((inner * 13564u) >> 1) & 16777215u) / 16777216.0; // fract(52.9829189 * inner), 24-bit
 }
 
 // LOD crossfade code (an RGBA8 alpha): 0..127 keeps the fraction a/127 of the pixels, 128..255 keeps (a-128)/127 of

@@ -384,4 +384,40 @@ public class UiPolishTests
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--window"]));
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--window", "big"]));
     }
+
+    [Fact]
+    public void The_backend_flag_picks_raylib_or_sdl3()
+    {
+        var config = new WindowConfig { Width = 1280, Height = 720 };
+        Assert.Null(WindowArgs.ParseBackend(["--smoke", "3"]));
+        Assert.Null(WindowArgs.Apply(config, ["--backend", "raylib"]).Backend); // null is raylib, the default
+        Assert.Equal("sdl3", WindowArgs.Apply(config, ["--backend", "SDL3"]).Backend?.Name);
+        var both = WindowArgs.Apply(config, ["--backend", "sdl3", "--window", "800x600"]);
+        Assert.Equal(("sdl3", 800, 600), (both.Backend?.Name, both.Width, both.Height));
+        Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend"]));
+        Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend", "vulkan"]));
+        Assert.Equal(0, WindowArgs.Apply(config, ["--msaa", "0"]).MsaaSamples);
+        Assert.Equal(4, WindowArgs.Apply(config, ["--smoke", "3"]).MsaaSamples);
+        Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--msaa", "x"]));
+    }
+
+    [Fact]
+    public void The_backend_guide_examples_compile()
+    {
+        // docs/guides/backends.md: opting in, and moving the shader cache.
+        var useSdl3 = true;
+        var config = new WindowConfig
+        {
+            Width = 1280,
+            Height = 720,
+            Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create(), // leave it out (null) for raylib
+        };
+        var chosen = config with { Backend = useSdl3 ? Yeti.Backend.Sdl3.Sdl3Backend.Create() : null };
+        var cached = new WindowConfig
+        {
+            Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create(),
+            ShaderCacheDirectory = Path.Combine(AppContext.BaseDirectory, "shader-cache"), // next to the game instead
+        };
+        Assert.Equal(("sdl3", "sdl3", "sdl3"), (config.Backend.Name, chosen.Backend?.Name, cached.Backend.Name));
+    }
 }

@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20); these tests check that ClientPlugin still adds it on raylib
 using Yeti.Backend;
 using Yeti.Backend.Raylib;
 using Yeti.Client.Input;
@@ -44,6 +45,17 @@ public class BackendSeamTests
         Assert.True(app.HasPlugin<InputBackendPlugin>());
         Assert.False(app.HasPlugin<RaylibInputPlugin>());
         Assert.IsType<NullPlatform>(app.Resources.Get<IPlatform>());
+    }
+
+    [Fact]
+    public void A_device_that_cannot_be_created_closes_the_window_and_shuts_the_platform_down()
+    {
+        var backend = new NullBackend(new NullPlatformOptions { FailDevice = true });
+        var app = new App(new AppConfig { Name = "NoDevice" });
+        app.AddPlugin(new ClientPlugin(new WindowConfig { Backend = backend }));
+        Assert.Throws<InvalidOperationException>(app.Run);
+        Assert.True(backend.Platform!.Surface.Closed);
+        Assert.True(backend.Platform.Disposed);
     }
 
     [Fact]

@@ -19,18 +19,23 @@ internal sealed class RaylibWindowSurface : IWindowSurface
     private int _capMonitor = -1;   // monitor whose refresh rate is the VSync fallback cap
     private int _capRefresh;
 
+    /// <summary>The window's multisample count: 4 with <see cref="WindowOptions.MsaaSamples"/> above 0, else 0.</summary>
+    internal int MsaaSamples { get; private set; }
+
     /// <inheritdoc />
     public void Create(in WindowOptions options, ILogger log)
     {
         var flags = ConfigFlags.HiddenWindow; // shown by Show once it has its monitor and display-scaled size
         if (options.Resizable) flags |= ConfigFlags.ResizableWindow;
         if (options.VSync) flags |= ConfigFlags.VSyncHint;
-        if (options.MsaaSamples > 0) flags |= ConfigFlags.Msaa4xHint; // raylib's desktop backend only requests 4 samples
+        // No Msaa4xHint (M20): with MSAA the GL device draws into its own 4x back buffer and resolves it itself, the way
+        // Vulkan does (GlDevice.WindowSamples); the GLFW window stays single-sampled.
+        MsaaSamples = options.MsaaSamples > 0 ? 4 : 0; // raylib's desktop backend only ever used 4 samples
         Rl.SetConfigFlags(flags);
         Rl.SetTraceLogLevel(TraceLogLevel.Warning);
 
         Rl.InitWindow(options.Width, options.Height, options.Title);
-        RaylibImporters.CaptureDefaultFont(); // before the GPU device exists: reading its atlas back is a GL call
+        RaylibImporters.CaptureDefaultFont(options.MsaaSamples > 0); // the shapes rectangle follows raylib's MSAA hint
         if (options.MsaaSamples is > 0 and not 4)
             log.LogWarning("WindowConfig.MsaaSamples is {Samples}, but the raylib backend only supports 4x MSAA; using 4.", options.MsaaSamples);
         if (!options.ExitOnEscape) Rl.SetExitKey(KeyboardKey.Null);

@@ -6,6 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="../Forest.Shared/Forest.Shared.csproj" />
     <ProjectReference Include="../../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M20 (D-074): the SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <ProjectReference Include="../../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- The default dialogue box (the runtime itself is in Forest.Shared, headless). -->
     <ProjectReference Include="../../../src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
     <!-- Debug only: the editor (F2, or the editor flag) with the Behaviour Tree and Dialogue panels. -->
@@ -21,4 +23,7 @@
     <Compile Include="../../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <Compile Include="../../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
   </ItemGroup>
+  <!-- A Yeti.Backend.Sdl3 package brings this target through buildTransitive; a project reference has to import it:
+       it keeps only the win-x64 and linux-x64 natives in bin/ (docs/design/sdl3-backend.md 6.1). -->
+  <Import Project="../../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
 </Project>

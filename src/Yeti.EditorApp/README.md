@@ -10,7 +10,11 @@ package.
 dotnet run --project src/Yeti.EditorApp                       # the hub
 dotnet run --project src/Yeti.EditorApp -- path/to/MyGame     # build and open a project (folder or yeti.project.json)
 src/Yeti.EditorApp/bin/Debug/net10.0/YetiEditor[.exe]         # the same, from the build output
+dotnet run --project src/Yeti.EditorApp -- --backend sdl3      # the editor's window on SDL3 + Vulkan (default raylib)
 ```
+`--backend raylib|sdl3` picks the editor window's client backend (M20, D-074); the supervisor passes it on to every
+editor process it starts (`YETI_EDITOR_BACKEND`), so it holds across project switches and Rebuild & Reload. Games the
+editor runs pick their own backend.
 It needs the .NET 10 SDK (the hub checks): it runs `dotnet new`, `dotnet build` and `dotnet run`. It always runs
 `dotnet` by an absolute path, never a bare name, so a `dotnet.exe` in the current or a project folder is never picked:
 `DOTNET_HOST_PATH`, the host running the app, `DOTNET_ROOT`, the absolute PATH entries other than the current folder,

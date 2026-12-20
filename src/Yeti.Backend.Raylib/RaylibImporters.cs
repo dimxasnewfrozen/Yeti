@@ -8,13 +8,14 @@ namespace Yeti.Backend.Raylib;
 
 /// <summary>
 /// raylib's CPU asset importers (D-073 S11): stb_image through <c>LoadImageFromMemory</c>, stb_truetype through
-/// <c>LoadFontData</c>/<c>GenImageFontAtlas</c>, cgltf/tinyobj through <c>LoadModel</c> and <c>LoadModelAnimations</c>,
-/// and raylib's <c>GenMesh*</c> generators. Results are copied into managed memory and raylib's copies freed.
+/// <c>LoadFontData</c>/<c>GenImageFontAtlas</c>, cgltf/tinyobj through <c>LoadModel</c> and <c>LoadModelAnimations</c>.
+/// Results are copied into managed memory and raylib's copies freed. The default font and primitive meshes are the C#
+/// ports shared with the SDL3 backend (<see cref="Backend.DefaultFont"/>, <see cref="MeshGen"/>; M20 I1).
 /// </summary>
 /// <remarks>
-/// <c>LoadModel</c> and <c>GenMesh*</c> upload to raylib's GL context as they load: the meshes are copied back out and
+/// <c>LoadModel</c> uploads to raylib's GL context as it loads: the meshes are copied back out and
 /// raylib's GPU copies deleted (the client uploads its own on the device), while the model's textures are adopted by the
-/// GL device. Both tell the device that GL state changed behind it (<see cref="GlDevice.InvalidateState"/>).
+/// GL device. It tells the device that GL state changed behind it (<see cref="GlDevice.InvalidateState"/>).
 /// </remarks>
 internal sealed unsafe class RaylibImporters : IAssetImporters
 {
@@ -167,31 +168,12 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     }
 
     /// <summary>
-    /// Copies raylib's default font (made by <c>InitWindow</c>) and the shapes rectangle in its atlas. Called by the
-    /// window right after it opens, before the GPU device exists: reading the atlas back is a GL call.
+    /// Makes the default font available once the window is open: the shared C# port of raylib's (<see cref="Backend.DefaultFont"/>),
+    /// byte for byte the atlas, glyphs and shapes rectangle <c>InitWindow</c> makes (M20 I1; <c>RaylibImportSnapshotTests</c>
+    /// checks it against raylib live), so nothing is read back from GL. <paramref name="msaa"/> is raylib's
+    /// <c>FLAG_MSAA_4X_HINT</c>, which moves the shapes rectangle.
     /// </summary>
-    internal static void CaptureDefaultFont()
-    {
-        _defaultFont = null;
-        var font = Raylib_cs.Raylib.GetFontDefault();
-        if (font.Texture.Id == 0 || font.GlyphCount <= 0 || font.Glyphs == null || font.Recs == null) return;
-        var image = Raylib_cs.Raylib.LoadImageFromTexture(font.Texture);
-        if (image.Data == null) return;
-        try
-        {
-            var data = new FontData(font.BaseSize, font.GlyphPadding, CopyGlyphs(font.Glyphs, font.GlyphCount), CopyRecs(font.Recs, font.GlyphCount),
-                ExpandGrayAlpha(image));
-            var shapes = Raylib_cs.Raylib.GetShapesTexture();
-            var rect = Raylib_cs.Raylib.GetShapesTextureRectangle();
-            // InitWindow points raylib's shapes at the default font's white glyph; anything else means "plain white".
-            var shapesRect = shapes.Id == font.Texture.Id ? new Rect(rect.X, rect.Y, rect.Width, rect.Height) : default;
-            _defaultFont = new DefaultFontData(data, shapesRect);
-        }
-        finally
-        {
-            Raylib_cs.Raylib.UnloadImage(image);
-        }
-    }
+    internal static void CaptureDefaultFont(bool msaa) => _defaultFont = Backend.DefaultFont.Create(msaa);
 
     /// <summary>Forgets the default font (the window closed).</summary>
     internal static void ForgetDefaultFont() => _defaultFont = null;
@@ -342,26 +324,11 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     }
 
     /// <inheritdoc />
-    public MeshData GenerateMesh(MeshPrimitive shape, float a, float b, float c, int i, int j)
-    {
-        var native = shape switch
-        {
-            MeshPrimitive.Cube => Raylib_cs.Raylib.GenMeshCube(a, b, c),
-            MeshPrimitive.Sphere => Raylib_cs.Raylib.GenMeshSphere(a, i, j),
-            MeshPrimitive.Plane => Raylib_cs.Raylib.GenMeshPlane(a, b, i, j),
-            _ => Raylib_cs.Raylib.GenMeshCylinder(a, b, i),
-        };
-        GlDevice.Current?.InvalidateState(); // the generators upload through rlgl
-        try
-        {
-            return CopyMesh(native);
-        }
-        finally
-        {
-            Raylib_cs.Raylib.UnloadMesh(native); // raylib's VAO, buffers and arrays: the client uploads its own copy
-            GlDevice.Current?.InvalidateState();
-        }
-    }
+    /// <remarks>
+    /// The shared C# port of raylib's <c>GenMesh*</c> (<see cref="MeshGen"/>, byte for byte raylib's output; M20 I1), so
+    /// no GL context is touched.
+    /// </remarks>
+    public MeshData GenerateMesh(MeshPrimitive shape, float a, float b, float c, int i, int j) => MeshGen.Generate(shape, a, b, c, i, j);
 
     /// <summary>A raylib mesh's CPU arrays, copied into managed memory.</summary>
     internal static MeshData CopyMesh(in RlMesh mesh)

@@ -354,7 +354,43 @@ public class ShaderPipelineTests
         var post = programs["post_final.frag"];
         Assert.True(post.Find("tint", UniformType.Vec3) >= 0 && post.Find("toneMapper", UniformType.Int) >= 0);
         Assert.Equal(64, programs["ssao.frag"].Reflection.Members[programs["ssao.frag"].Find("kernel")].ArrayLength);
+        // M20: the sky takes the scene's fog (below the horizon), SSAO fades with fog and depth precision, and the blur
+        // reads depth by texel.
+        Assert.True(programs["sky.frag"].Find("fog", UniformType.Vec4) >= 0);
+        Assert.True(programs["ssao.frag"].Find("fog", UniformType.Vec3) >= 0 && programs["ssao.frag"].Find("depthStep", UniformType.Float) >= 0);
+        Assert.True(programs["ssao_blur.frag"].Find("depthTexel", UniformType.Vec2) >= 0);
     }
+
+    /// <summary>
+    /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
+    /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
+    /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
+    /// below the horizon, the SSAO texel clamp), which
+    /// change the sources, not the preprocessing.
+    /// </summary>
+    [Fact]
+    public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
+    {
+        var defines = new Lighting().FreezeDefines();
+        string[] sources =
+        [
+            "lit.vert", "lit.frag", "shadow.vert", "shadow.frag", "shadow_cutout.frag", "terrain.vert", "terrain.frag",
+            "decal.vert", "decal.frag", "impostor.vert", "impostor.frag", "impostor_depth.frag", "impostor_bake.vert",
+            "impostor_bake.frag", "sky.vert", "sky.frag", "post.vert", "post_final.frag", "bloom_down.frag", "bloom_up.frag",
+            "ssao.frag", "ssao_blur.frag",
+        ];
+        var all = new System.Text.StringBuilder();
+        foreach (var name in sources)
+        {
+            var stage = name.EndsWith(".vert", StringComparison.Ordinal) ? ShaderStage.Vertex : ShaderStage.Fragment;
+            all.Append(ShaderPreprocessor.Prepare(LitShader.ReadResource(name), stage, defines, GpuProgram.EngineInclude, Gl)).Append('\0');
+        }
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(all.ToString())));
+
+        Assert.Equal(GlEngineShadersHash, hash);
+    }
+
+    private const string GlEngineShadersHash = "D682D7605FCDDFCA1500BE6C67988C8869A95C1845B284728E0E6161AB8771C6";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

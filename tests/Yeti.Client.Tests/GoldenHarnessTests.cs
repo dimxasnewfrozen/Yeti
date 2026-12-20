@@ -150,4 +150,35 @@ public class GoldenHarnessTests
 
         Assert.False(ShotComparer.Compare(a, Gradient(10, 9)).Passes(255, 1)); // size mismatch never passes
     }
+
+    [Fact]
+    public void The_cross_backend_rule_bounds_the_fraction_over_3_lsb_the_mean_and_every_8x8_block()
+    {
+        var rule = CrossBackendRule.Default;
+        var a = Gradient(40, 40); // 1,600 pixels, 25 blocks of 8x8
+        var b = new RgbaImage(40, 40, (byte[])a.Pixels.Clone());
+        for (var p = 0; p < 1600; p += 2) b.Pixels[p * 4] = (byte)(a.Pixels[p * 4] ^ 2); // half the pixels by 2 LSB: within 3
+        var d = ShotComparer.Compare(a, b, threshold: rule.Threshold);
+        Assert.Equal((0L, 0.0), (d.OverThreshold, d.WorstBlockFraction));
+        Assert.True(d.Passes(rule));
+
+        b.Pixels[(21 * 40 + 13) * 4 + 1] = (byte)(a.Pixels[(21 * 40 + 13) * 4 + 1] + 40); // one pixel by 40 LSB, in block (1, 2)
+        d = ShotComparer.Compare(a, b, threshold: rule.Threshold);
+        Assert.Equal(1, d.OverThreshold);
+        Assert.Equal(1.0 / 64, d.WorstBlockFraction, 9);
+        Assert.True(d.Passes(rule)); // 0.06 % of the pixels, mean well under 0.5
+
+        for (var y = 0; y < 5; y++) // 17 of block (0, 0)'s 64 pixels over 3 LSB: 26.6 %, though only 1.1 % of the image
+            for (var x = 0; x < (y < 4 ? 4 : 1); x++)
+                b.Pixels[(y * 40 + x) * 4 + 2] = (byte)(a.Pixels[(y * 40 + x) * 4 + 2] ^ 0x10);
+        d = ShotComparer.Compare(a, b, threshold: rule.Threshold);
+        Assert.Equal(17.0 / 64, d.WorstBlockFraction, 9);
+        Assert.False(d.Passes(rule));
+        Assert.False(d.Passes(rule with { MaxOverFraction = 0.001 })); // 18 pixels = 1.1 % fails the global fraction too
+
+        var shifted = new RgbaImage(40, 40, (byte[])a.Pixels.Clone());
+        for (var i = 0; i < shifted.Pixels.Length; i += 4) shifted.Pixels[i] = (byte)Math.Min(255, shifted.Pixels[i] + 3);
+        Assert.False(ShotComparer.Compare(a, shifted, threshold: 3).Passes(rule with { MaxMean = 0.5 })); // a uniform +3: mean 0.75
+        Assert.True(ShotComparer.Compare(a, shifted, threshold: 3).Passes(rule with { MaxMean = 1 }));
+    }
 }

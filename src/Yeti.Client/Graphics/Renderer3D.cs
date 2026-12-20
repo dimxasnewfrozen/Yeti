@@ -640,7 +640,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (Sky == null || Batch3D == null || !view.Entity.IsAlive || !view.Entity.TryGet<Graphics.Sky>(out var sky) || !sky.Enabled) return;
         var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
         Sky.Draw(sky, viewMatrix, projection, sun >= 0, sun >= 0 ? _dirDirection[sun] : default, sun >= 0 ? _dirColor[sun] : default,
-            Batch3D, shader.MeshDraw);
+            Batch3D, shader.MeshDraw, lighting.Fog);
     }
 
     /// <summary>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M20 (D-074): the SDL3 backend's tests: the shared shader contract for SDL3's conventions (no GPU), then the shader
+       toolchain, platform mapping and importers as their steps land. May reference the SDL3 backend's libraries. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- The fake SDL layer (G1) hands out real CPU memory as transfer buffers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <!-- The backend's native pruning (win-x64 and linux-x64 only), as a package reference would import it. -->
+  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- The engine's shaders, for the shader toolchain tests (S1). -->
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <PackageReference Include="xunit.v3" />
+    <!-- G1's device tests implement the SDL layer (ISdlGpu) with SDL's own structs; no native SDL call is made. -->
+    <PackageReference Include="SDL3-CS" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared SDK-boundary checker (public API must not expose third-party types). -->
+    <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />
+    <!-- M20 I1: raylib's imports (written by Yeti.Backend.Raylib.Tests with a window), compared here without a GPU. -->
+    <Compile Include="../Shared/ImportSnapshot.cs" Link="Shared/ImportSnapshot.cs" />
+    <!-- The engine program catalogue the seed tool compiles. -->
+    <Compile Include="../../tools/sdl3-shader-seed/EnginePrograms.cs" Link="Shared/EnginePrograms.cs" />
+  </ItemGroup>
+</Project>

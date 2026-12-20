@@ -119,6 +119,14 @@ public struct Sky : IComponent
     public bool FogFromSky;
 
     /// <summary>
+    /// With <see cref="Lighting.Fog"/> on, show the fog colour below the horizon instead of <see cref="Ground"/> (or the
+    /// panorama's or faces' lower half): it stands for ground infinitely far away, which the fog covers completely, so
+    /// a finite terrain seen from above meets it without a seam. On by default; turn it off to keep a visible ground
+    /// colour under the horizon.
+    /// </summary>
+    public bool FogBelowHorizon;
+
+    /// <summary>
     /// Set the hemispheric ambient light from the sky: <see cref="Lighting.Ambient"/> from a zenith and horizon mix,
     /// <see cref="Lighting.GroundAmbient"/> from <see cref="Ground"/>, at <see cref="AmbientIntensity"/>. Off by default
     /// (a <see cref="Yeti.Atmosphere.TimeOfDay"/> sets the ambient from its profile instead).
@@ -149,6 +157,7 @@ public struct Sky : IComponent
         Exposure = 1f;
         Tint = Color.White;
         FogFromSky = true;
+        FogBelowHorizon = true;
         AmbientIntensity = 0.4f;
         FollowTimeOfDay = true;
     }

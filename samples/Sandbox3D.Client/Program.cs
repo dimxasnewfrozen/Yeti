@@ -15,7 +15,7 @@ using Yeti.Transforms;
 if (args.Contains("--device-selftest")) Environment.SetEnvironmentVariable("YETI_DEBUG_DEVICE_SELFTEST", "1");
 
 var app = new App(new AppConfig { Name = "Sandbox3D" })
-    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels.
+    // --maximized (hidden, for checks): open the window maximized. --window WxH: that many pixels. --backend raylib|sdl3.
     .AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { Width = 1280, Height = 720, Maximized = args.Contains("--maximized") }, args)))
 #if DEBUG
     // F2: edit mode; --editor starts in it. F1: the stats overlay, shown from the start with --profiler (its summary is there).

@@ -38,6 +38,9 @@ internal sealed record NullPlatformOptions
     /// Default false: sounds and music load silent and play nothing.
     /// </summary>
     public bool SimulateAudioDevice { get; init; }
+
+    /// <summary>Whether creating the GPU device throws, as a platform without a usable GPU does (SDL3 without Vulkan).</summary>
+    public bool FailDevice { get; init; }
 }
 
 /// <summary>
@@ -48,6 +51,7 @@ internal sealed record NullPlatformOptions
 internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 {
     private readonly NullWindowSurface _window = new(options);
+    private readonly bool _failDevice = options.FailDevice;
     private readonly NullInputSource _input = new();
     private readonly SilentAudio _audio = new(options.SimulateAudioDevice);
     private string? _clipboard;
@@ -64,7 +68,8 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 
     /// <inheritdoc />
     /// <remarks>A <see cref="RecordingDevice"/>: resources and commands are recorded, nothing is drawn.</remarks>
-    public IGpuDevice? CreateDevice(in DeviceOptions options) => Device = new RecordingDevice(options);
+    public IGpuDevice? CreateDevice(in DeviceOptions options) =>
+        _failDevice ? throw new InvalidOperationException("The null platform was told to fail its device.") : Device = new RecordingDevice(options);
 
     /// <inheritdoc />
     public IWindowSurface Window => _window;
@@ -104,6 +109,15 @@ internal sealed class NullPlatform(NullPlatformOptions options) : IPlatform
 
     /// <inheritdoc />
     public void SetCursor(CursorShape shape) => Cursor = shape;
+
+    /// <inheritdoc />
+    public bool CursorVisible { get; set; } = true;
+
+    /// <summary>The last text input area set (null: none).</summary>
+    public RectI? TextInputArea { get; private set; }
+
+    /// <inheritdoc />
+    public void SetTextInputArea(RectI? area) => TextInputArea = area;
 
     /// <inheritdoc />
     public double Now => _pumps * options.FrameStep;

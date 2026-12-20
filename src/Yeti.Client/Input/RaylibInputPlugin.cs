@@ -73,7 +73,11 @@ public class InputBackendPlugin : IPlugin
 /// </para>
 /// <para>Since M19 the polling lives in the raylib backend and this plugin is an <see cref="InputBackendPlugin"/>; it
 /// reads the input of whichever backend the client runs on.</para>
+/// <para>Obsolete since M20 (D-073 4.3): use <see cref="InputBackendPlugin"/>, which works on every backend. On raylib
+/// <see cref="ClientPlugin"/> still adds this type, so <c>HasPlugin&lt;RaylibInputPlugin&gt;</c> keeps its answer until
+/// the type is removed.</para>
 /// </remarks>
+[Obsolete("Use InputBackendPlugin: it reads the input of whichever backend the client runs on (raylib or SDL3). ClientPlugin adds the input plugin itself.")]
 public sealed class RaylibInputPlugin : InputBackendPlugin
 {
 }

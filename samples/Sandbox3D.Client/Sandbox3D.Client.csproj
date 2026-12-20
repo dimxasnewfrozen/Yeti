@@ -5,6 +5,8 @@
   <ItemGroup>
     <ProjectReference Include="../Sandbox3D.Shared/Sandbox3D.Shared.csproj" />
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+    <!-- M20 (D-074): the SDL3 backend, picked with the backend flag (samples/Shared/WindowArgs.cs). -->
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <!-- M18 phase C: the ai-demo flag's guards (behaviour tree, perception, MoveTo on their NavAgents). -->
     <ProjectReference Include="../../src/Yeti.AI/Yeti.AI.csproj" />
     <ProjectReference Include="../../src/Yeti.AI.Navigation/Yeti.AI.Navigation.csproj" />
@@ -42,4 +44,7 @@
     <Compile Include="../Shared/WindowArgs.cs" Link="Shared/WindowArgs.cs" />
     <Compile Include="../Shared/SmokeFrames.cs" Link="Shared/SmokeFrames.cs" />
   </ItemGroup>
+  <!-- A Yeti.Backend.Sdl3 package brings this target through buildTransitive; a project reference has to import it:
+       it keeps only the win-x64 and linux-x64 natives in bin/ (docs/design/sdl3-backend.md 6.1). -->
+  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
 </Project>

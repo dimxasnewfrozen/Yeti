@@ -963,3 +963,87 @@ Groundwork for SDL3 GPU in M20. Full design: `docs/design/backend-abstraction.md
   - CPU importers (`IAssetImporters`, from `ClientBackend.CreateImporters`): images, fonts and the built-in font (copied when the window opens), glTF/OBJ models (meshes copied out and uploaded by the client; textures adopted by the GL device), animations, primitive meshes. Picking is a C# port of raylib's ray-mesh test.
   - A uniform push between frames is kept in the program's block and goes out with its next push in a frame.
   - The raylib parity self-tests (DrawMesh uniforms, UpdateModelAnimation, the 2D batch, raylib's location table) are retired: they proved the ports during the transition, and the goldens and command-stream snapshots (`tests/Yeti.Client.Tests/Snapshots`) guard them now.
+
+## D-074: SDL3 GPU backend (2026-12-19, M20)
+- **What:** `Yeti.Backend.Sdl3` implements the M19 contracts (`IPlatform`, `IGpuDevice`, importers) on SDL3's window, input and GPU API. The target is **Vulkan on Windows and Linux** only. D3D12 would need the closed-source `dxil.dll`, and Metal can wait until macOS is a target.
+- **Approved dependencies** (the human, 2026-12-19, AGENTS rule 8):
+  - SDL3 with C# bindings
+  - glslang (GLSL to SPIR-V)
+  - SPIRV-Cross (reflection)
+  - SharpGLTF (glTF import)
+
+  The design spike pins the exact NuGet packages and native-binary sourcing; any package that isn't covered by these four needs approval again.
+- **Selection:** opt in with `WindowConfig.Backend = Sdl3Backend.Create()` (a direct `Yeti.Backend.Sdl3` reference). Raylib stays the default until the SDL3 backend matches the raylib goldens within a documented tolerance.
+- **Carried from the D-073 addenda:**
+  - SDL3 Y and depth conventions, through `yeti_platform.glsl` and a vertex z fix-up
+  - atlases are never flipped, and `yetiNdcToUv` covers them
+  - `UByte4` bone indices need a uint input or widening on upload
+  - no timestamp queries ("GPU n/a")
+  - a C# glTF/OBJ importer, and the backend's own default font
+- **Addendum (M20 design spike; the human accepted every recommendation 2026-12-19: the package set, with `Vortice.SPIRV` counted under SPIRV-Cross and Mesa lavapipe and the validation layers counted as CI tools; raylib kept for audio and image/font decoding on SDL3; Q4–Q6 and Q8–Q10).**
+
+- **Packages:**
+  - `SDL3-CS` 3.4.20 + `SDL3-CS.Windows`/`.Linux` 3.4.20 (stable SDL 3.4.20)
+  - `Glslang.NET` 1.2.0
+  - `Vortice.SpirvCross` 1.7.0 (+ `Vortice.SPIRV` 1.0.7)
+  - `SharpGLTF.Core` 1.0.7
+  - A `buildTransitive` target prunes natives to win-x64 and linux-x64.
+- **Conventions (corrects the carried D-073 items):** SDL3 keeps GL's framebuffer layout.
+  - Vertex shaders negate clip Y and get the z fix-up.
+  - Pipelines invert the front face.
+  - The window renders to a back buffer that is blitted to the swapchain with a vertical flip.
+  - `GpuConventions` on SDL3 is `(OffscreenFlipY true, ClipDepthZeroToOne true, FragCoordOriginTopLeft false, FlipClipY true)`; `yeti_platform.glsl` is GL's; raw `gl_FragCoord` works.
+- **Shaders:**
+  - Both stages are linked in one glslang program (relaxed rules), giving one std140 block shared by both stages (vertex set 1 / fragment set 3, slot 0) and name-matched varyings.
+  - Samplers bind by logical unit, ascending per stage; units shared by several samplers alias one binding; sampler arrays are split.
+  - `UByte4`/`UShort4` inputs are `uvec4` with a widening macro.
+  - Uniform blocks are capped at 16 KB.
+  - Compiled at run time with a persistent cache, plus a checked-in, CI-verified seed of the engine's default programs.
+- **Device:**
+  - Commands are recorded and replayed at `EndFrame`: uploads and the transient ring in one leading copy pass; copies, mipmaps and readbacks in place.
+  - Load-time uploads are batched into their own command buffer.
+  - `ClearRect` is a clear-quad pipeline (colour in fragment slot 1), folded into the load op when it covers the target at the start of a pass.
+  - Per-instance streams are offset by `firstInstance`, and SDL gets `first_instance = 0`, so `gl_InstanceID` matches GL.
+  - No timestamps.
+- **Platform and importers:**
+  - SDL3 window and input.
+  - Audio, images and fonts stay on raylib's CPU code through `Yeti.Backend.Raylib`.
+  - glTF and animations through SharpGLTF, OBJ in C#.
+  - The default font and primitive meshes are C# ports, shared in `Yeti.Backend`.
+- **Proof:**
+  - goldens on the same machine within: ≤ 0.5 % of pixels over 3 LSB, mean ≤ 0.5 LSB, no 8×8 block over 25 %
+  - a Linux CI job on lavapipe with validation layers, compared run to run
+- **Addendum (M20 S1):**
+  - Varyings match by name only through Glslang.NET's GLSL I/O mapper (`MapIO(mapper, resolver)`); the plain `MapIO()` maps each stage on its own, in declaration order.
+  - Reflection counts only the samplers and uniform bytes each stage actually uses.
+  - Shaders come from the embedded seed (18 engine programs, `tools/sdl3-shader-seed --verify`) or the per-user disk cache, keyed by both sources, the options, the tool versions and `ShaderAbi`. Otherwise they compile at run time.
+  - Editor shaders are left out of the seed, so they compile on first use.
+- **Addendum (M20 I1):** the default font (`DefaultFont`) and primitive meshes (`MeshGen`, including par_shapes and the MSVC `qsort` it relies on) are byte-identical C# ports in `Yeti.Backend`, and both backends now use them, so neither reads back from GL. The SDL3 glTF importer ports raylib's `LoadGLTF`/`LoadModelAnimationsGLTF` and is bit-identical on every sample model. SharpGLTF is used only for the container (buffers, views, images), because its checks reject files cgltf accepts. OBJ is a C# port of tinyobj and raylib's `LoadOBJ`.
+- **Addendum (M20 G1):**
+  - `Sdl3GpuDevice` sits on `ISdlGpu`, a seam with one member per SDL call; the tests use a fake.
+  - Load-time uploads go in their own command buffer, at most `DeviceOptions.LoadBatchBytes` (64 MB) per batch.
+  - Pipelines are cached for each sample count.
+  - A stale handle binds white, and an unbound unit reads 1×1 (0,0,0,1).
+  - The vertex defaults stream has pitch 0, with white for `vertexColor`, as raylib's `DrawMesh` uses.
+  - The clear quad pushes its colour to fragment uniform slot **0**, not slot 1 as the design said, and the next draw re-pushes its program's block.
+  - The shader cache directory is public as `WindowConfig.ShaderCacheDirectory`: null means per-user, and "" turns it off.
+  - `MaxTextureSize` is assumed to be 8192, because SDL 3.4 can't query it.
+- **Addendum (M20 E1/Q1 and parity pass):**
+  - **Backend choice:** `--backend raylib|sdl3` in the samples and YetiEditor (`YETI_EDITOR_BACKEND` carries it to child processes).
+  - **New platform members:** `IPlatform.CursorVisible` and `SetTextInputArea`. `RaylibInputPlugin` is now `[Obsolete]`.
+  - **No uploads inside a pass:** `RecordingDevice` also flags a buffer created with data mid-pass.
+  - **MSAA resolve:** NVIDIA's OpenGL resolves the window's own multisample buffer in linear light, so the GL device renders into its own multisample back buffer and resolves it, giving the same plain average as Vulkan.
+  - **Shared rendering fixes:**
+    - Lines are drawn as one-pixel triangles on every backend.
+    - The LOD and occluder dither is integer.
+    - SSAO fades with fog visibility and where its radius is under a few pixels, and reads depth by whole texel. This fixed Forest's striped mountains.
+    - With fog on, the sky below the horizon uses the fog colour; the new public `Sky.FogBelowHorizon` (default true) turns this off. This fixed the "bowls".
+  - **Cross-backend result:** 12/14 goldens meet the tolerance rule, and 2D is identical. Forest's spawn and overview differ only by single-pixel ties on foliage and impostor edges, because of the flipped framebuffer layout. The human accepted this. The raylib reference is now `yeti-goldens/baseline-m20`.
+  - **Performance:** SDL3 runs Forest overview about 27 % slower than raylib; M21 profiles it.
+- **Addendum (M20 review):** SDL 3.4's Vulkan backend binds only `MAX_UBO_SECTION_SIZE` = 4096 bytes of uniforms per stage (`SDL_gpu_vulkan.c`, release-3.4.20, lines 71, 5310 and 5429). This replaces the 16 KB cap above: each stage may read at most 4,096 bytes of its program's uniform block, and lit fits at every accepted `Lighting` setting (`LightUniformBudget`). Other review fixes:
+  - **Shader disk cache:** entries carry a SHA-256 (format `YSC2`) and their contents are checked on read; an entry SDL rejects is recompiled once.
+  - **SSAO:** depth reads are clamped to the texture. This changes the raylib output slightly at the screen edges, and the six affected `baseline-m20` scenes are refreshed.
+  - **Native pruning:** it no longer touches raylib-cs, so macOS, win-x86 and browser keep their raylib natives.
+  - **Importers:** they reject counts, indices and joints outside the file's data, cap clips at 600 s, and contain OBJ side files to their folder.
+  - **Failed frames:** a failed SDL3 frame cancels or submits its command buffer and releases readbacks.
+

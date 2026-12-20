@@ -358,6 +358,27 @@ public class RenderFixesTests
     // ---------------------------------------------------------------- 10. dither
 
     [Fact]
+    public void The_dither_is_exact_fixed_point_matching_the_shaders()
+    {
+        // M20: integer arithmetic, so GL and SPIR-V compilers (and this mirror) agree bit for bit. Every value is a
+        // multiple of 2^-24 in (0, 1), the same for any point inside a pixel, and spread evenly like the float IGN.
+        var bins = new int[16];
+        for (var y = 0; y < 64; y++)
+            for (var x = 0; x < 64; x++)
+            {
+                var t = LodMath.Dither(x + 0.5f, y + 0.5f);
+                Assert.InRange(t, 1f / 16777216f, 1f - 1f / 16777216f);
+                Assert.Equal(t, MathF.Round(t * 16777216f) / 16777216f);
+                Assert.Equal(t, LodMath.Dither(x + 0.1f, y + 0.9f));
+                bins[(int)(t * 16)]++;
+            }
+        Assert.All(bins, n => Assert.InRange(n, 256 * 3 / 4, 256 * 5 / 4)); // 4,096 pixels, 256 per bin when even
+        Assert.Equal((((4398u * 7 + 383u * 15) & 131071u) * 13564u >> 1) & 16777215u, (uint)(LodMath.Dither(3.5f, 7.5f) * 16777216f));
+        foreach (var shader in new[] { "lit.frag", "impostor.frag" })
+            Assert.Contains("((inner * 13564u) >> 1) & 16777215u", LitShader.ReadResource(shader));
+    }
+
+    [Fact]
     public void The_dither_has_no_small_repeating_grid()
     {
         // A 4x4 ordered matrix repeats every 4 pixels; the interleaved gradient noise doesn't.

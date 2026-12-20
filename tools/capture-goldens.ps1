@@ -8,6 +8,10 @@
     window at --window 1280x720. Each screenshot is saved as <Out>/<scene>.png. Compare two folders with
     tools/compare-shots (dotnet run --project tools/compare-shots -- <expected> <actual>).
 
+    -Backend sdl3 runs every scene (and bench) on the SDL3 backend (--backend sdl3, M20). Compare an SDL3 capture with a
+    raylib one on the same machine with compare-shots --tolerance (the cross-backend rule, docs/design/sdl3-backend.md
+    7.2); raylib captures keep the exact rule.
+
     Needs a desktop session with a display and a GPU (Windows). Goldens depend on the GPU and driver, so they are kept
     outside git (docs/design/backend-abstraction.md, Q6).
     Runs on Windows PowerShell 5.1 and PowerShell 7.
@@ -18,6 +22,8 @@
     powershell -ExecutionPolicy Bypass -File tools/capture-goldens.ps1 -Out ..\goldens\run -SkipBuild -Scenes forest-overview,bounce
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools/capture-goldens.ps1 -Out ..\goldens\bench -Bench -SkipScenes
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File tools/capture-goldens.ps1 -Out C:\Rushdown\Kenny\yeti-goldens\m20-sdl3 -Backend sdl3
 #>
 [CmdletBinding()]
 param(
@@ -31,6 +37,10 @@ param(
     [switch]$Bench,
     # Run only the benches.
     [switch]$SkipScenes,
+    # The client backend every scene and bench runs on (the samples' --backend flag).
+    [ValidateSet('raylib', 'sdl3')][string]$Backend = 'raylib',
+    # The window's MSAA samples (--msaa); -1 (default) leaves each sample's own setting (4x).
+    [int]$Msaa = -1,
     # Seconds before a sample that hasn't exited is stopped.
     [int]$TimeoutSeconds = 120,
     # Repo root; defaults to the parent of this script's folder.
@@ -132,7 +142,8 @@ try {
             $exe = Join-Path $Root ($info.Exe -f $config)
             $shot = Join-Path $work $info.Shot
             if (Test-Path $shot) { Remove-Item $shot }
-            $arguments = @('--window', '1280x720', '--smoke-frames', "$frames") + $extra
+            $arguments = @('--window', '1280x720', '--backend', $Backend, '--smoke-frames', "$frames") + $extra
+            if ($Msaa -ge 0) { $arguments += @('--msaa', "$Msaa") }
             $r = Invoke-Sample $exe $arguments $work @{ 'YETI_DEBUG_FIXED_DELTA' = '0.016666666666666666' }
             if ($r.Code -ne 0 -or -not (Test-Path $shot)) {
                 Write-Host "FAIL $name (exit $($r.Code))" -ForegroundColor Red
@@ -153,7 +164,7 @@ try {
         foreach ($b in $benches) {
             $name, $sample, $arguments = $b
             $exe = Join-Path $Root ($projects[$sample].Exe -f 'Release')
-            $r = Invoke-Sample $exe (@('--window', '1280x720') + $arguments) $work @{}
+            $r = Invoke-Sample $exe (@('--window', '1280x720', '--backend', $Backend) + $arguments) $work @{}
             $hit = ($r.Out -split "`n") | Where-Object { $_ -match 'bench' } | Select-Object -Last 1
             if (-not $hit) { $hit = "(no bench line; exit $($r.Code))"; $failures++ }
             $lines.Add("${name}: $($hit.Trim())")
@@ -170,5 +181,5 @@ if ($failures -gt 0) {
     Write-Host "$failures capture(s) failed." -ForegroundColor Red
     exit 1
 }
-Write-Host "Captured into $Out" -ForegroundColor Green
+Write-Host "Captured into $Out ($Backend)" -ForegroundColor Green
 exit 0

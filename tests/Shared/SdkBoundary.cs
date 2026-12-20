@@ -15,28 +15,56 @@ internal static class SdkBoundary
 {
     /// <summary>Third-party namespaces games must never see in a Yeti signature.</summary>
     public static readonly string[] ForbiddenNamespaces =
-        ["Friflo", "Raylib_cs", "Box2D", "Box3D", "DotTiled", "ImGuiNET", "BepuPhysics", "BepuUtilities", "LiteNetLib", "DotRecast"];
+        ["Friflo", "Raylib_cs", "Box2D", "Box3D", "DotTiled", "ImGuiNET", "BepuPhysics", "BepuUtilities", "LiteNetLib", "DotRecast",
+         "SDL3", "Glslang", "Vortice", "SharpGLTF"];
 
     /// <summary>
     /// The only projects that may reference the Raylib-cs package (D-073, M19 S11): the raylib backend and its parity
-    /// tests. The same rule as <c>tools/check-sdk-boundary.ps1</c>.
+    /// tests. The SDL3 backend reaches raylib's audio and decoders only through its <c>Yeti.Backend.Raylib</c> project
+    /// reference (D-074). The same rule as <c>tools/check-sdk-boundary.ps1</c>.
     /// </summary>
     public static readonly string[] RaylibAllowed = ["Yeti.Backend.Raylib.csproj", "Yeti.Backend.Raylib.Tests.csproj"];
+
+    /// <summary>The SDL3 backend's libraries (D-074): SDL3, glslang, SPIRV-Cross and SharpGLTF, with their native packages.</summary>
+    public static readonly string[] Sdl3Packages =
+        ["SDL3-CS", "SDL3-CS.Windows", "SDL3-CS.Linux", "Glslang.NET", "Vortice.SpirvCross", "Vortice.SPIRV", "SharpGLTF.Core"];
+
+    /// <summary>The only projects that may reference <see cref="Sdl3Packages"/>: the SDL3 backend and its tests.</summary>
+    public static readonly string[] Sdl3Allowed = ["Yeti.Backend.Sdl3.csproj", "Yeti.Backend.Sdl3.Tests.csproj"];
 
     /// <summary>
     /// Every project under <paramref name="root"/> (bin/ and obj/ skipped) that references Raylib-cs but isn't in
     /// <see cref="RaylibAllowed"/>, as paths relative to the root.
     /// </summary>
-    public static List<string> FindRaylibReferences(string root)
+    public static List<string> FindRaylibReferences(string root) => FindPackageReferences(root, ["Raylib-cs"], RaylibAllowed);
+
+    /// <summary>
+    /// Every project under <paramref name="root"/> that references one of <see cref="Sdl3Packages"/> but isn't in
+    /// <see cref="Sdl3Allowed"/>, as "path: package".
+    /// </summary>
+    public static List<string> FindSdl3References(string root) => FindPackageReferences(root, Sdl3Packages, Sdl3Allowed);
+
+    /// <summary>
+    /// Every project under <paramref name="root"/> (bin/ and obj/ skipped) that isn't in <paramref name="allowed"/> and
+    /// has a package reference to one of <paramref name="packages"/>, as a path relative to the root (plus ": package"
+    /// when more than one package is checked).
+    /// </summary>
+    public static List<string> FindPackageReferences(string root, string[] packages, string[] allowed)
     {
-        var reference = new System.Text.RegularExpressions.Regex(@"<PackageReference\s+Include\s*=\s*""Raylib-cs""");
         var found = new List<string>();
         foreach (var project in Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, project);
             var parts = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (parts.Contains("bin") || parts.Contains("obj") || RaylibAllowed.Contains(Path.GetFileName(project))) continue;
-            if (reference.IsMatch(File.ReadAllText(project))) found.Add(relative);
+            if (parts.Contains("bin") || parts.Contains("obj") || allowed.Contains(Path.GetFileName(project))) continue;
+            var text = File.ReadAllText(project);
+            foreach (var package in packages)
+            {
+                var reference = new System.Text.RegularExpressions.Regex(
+                    @"<PackageReference\s+Include\s*=\s*""" + System.Text.RegularExpressions.Regex.Escape(package) + @"""",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (reference.IsMatch(text)) found.Add(packages.Length == 1 ? relative : relative + ": " + package);
+            }
         }
         return found;
     }

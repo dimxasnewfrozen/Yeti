@@ -9,8 +9,9 @@ namespace Yeti.Backend;
 /// </summary>
 /// <remarks>
 /// <see cref="TryDecodeImage"/> and <see cref="RasterizeFont"/> are CPU only and may run on asset workers. The rest run on
-/// the main thread with the window open: on the raylib backend, model import and mesh generation go through raylib's
-/// loaders, which need its GL context.
+/// the main thread with the window open: on the raylib backend, model import goes through raylib's loader, which needs its
+/// GL context. Mesh generation and the default font are C# ports shared by every backend (<see cref="MeshGen"/>,
+/// <see cref="Backend.DefaultFont"/>).
 /// </remarks>
 internal interface IAssetImporters
 {

@@ -23,6 +23,7 @@ internal static class GpuInterop
     private static IGpuDevice? _device;
     private static IAssetImporters? _importers;
     private static GpuTexture _defaultFont;
+    private static GpuBuffer _quadIndices;
 
     /// <summary>Whether a device is attached (a window is open on a GPU backend).</summary>
     public static bool HasDevice => _device != null;
@@ -50,6 +51,7 @@ internal static class GpuInterop
     {
         _device = device;
         _defaultFont = default;
+        _quadIndices = CreateQuadIndices(device); // at load time: SDL3 can't upload inside the pass that first draws with it
         if (Importers.DefaultFont is { } font)
             _defaultFont = CreateTexture(font.Font.Atlas, new SamplerDesc(Filter.Nearest, Filter.Nearest), "default font");
     }
@@ -59,8 +61,10 @@ internal static class GpuInterop
     {
         if (!ReferenceEquals(_device, device)) return;
         if (!_defaultFont.IsNull) device.Destroy(_defaultFont);
+        if (!_quadIndices.IsNull) device.Destroy(_quadIndices);
         _device = null;
         _defaultFont = default;
+        _quadIndices = default;
     }
 
     // ---------------------------------------------------------------- the default font and shapes (S6, S11)
@@ -78,6 +82,33 @@ internal static class GpuInterop
         if (!ReferenceEquals(device, _device) || _defaultFont.IsNull || Importers.DefaultFont is not { } font || font.ShapesRect.Width <= 0)
             return new ShapesTexture(device.White, 1, 1, new Rect(0, 0, 1, 1));
         return new ShapesTexture(_defaultFont, font.Font.Atlas.Width, font.Font.Atlas.Height, font.ShapesRect);
+    }
+
+    /// <summary>
+    /// The attached device's quad index buffer (<see cref="CreateQuadIndices"/>), created when it was attached; null
+    /// without a device.
+    /// </summary>
+    public static GpuBuffer QuadIndices => _quadIndices;
+
+    /// <summary>
+    /// Creates rlgl's quad index buffer on <paramref name="device"/>: <see cref="Batch2D.BufferElements"/> quads as two
+    /// triangles each (0 1 2, 0 2 3), 32-bit. Its data is uploaded with it, so call it outside render passes (load time,
+    /// or between passes).
+    /// </summary>
+    public static GpuBuffer CreateQuadIndices(IGpuDevice device)
+    {
+        var indices = new uint[Batch2D.BufferElements * 6];
+        for (uint i = 0, k = 0; i < indices.Length; i += 6, k++)
+        {
+            indices[i] = 4 * k;
+            indices[i + 1] = 4 * k + 1;
+            indices[i + 2] = 4 * k + 2;
+            indices[i + 3] = 4 * k;
+            indices[i + 4] = 4 * k + 2;
+            indices[i + 5] = 4 * k + 3;
+        }
+        return device.CreateBuffer(new BufferDesc(indices.Length * sizeof(uint), BufferUsage.Index, Name: "batch2d indices"),
+            MemoryMarshal.AsBytes(indices.AsSpan()));
     }
 
     // ---------------------------------------------------------------- uploads

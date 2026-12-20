@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20); these tests check that ClientPlugin still adds it on raylib
 using System.Numerics;
 using Yeti.Graphics;
 using Yeti.UI;

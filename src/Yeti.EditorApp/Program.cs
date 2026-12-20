@@ -4,6 +4,7 @@ using Yeti.EditorApp;
 
 // YetiEditor [path]                 the hub; with a project path (folder or yeti.project.json), build and open it
 // YetiEditor --open <path>          same
+// YetiEditor --backend raylib|sdl3  the editor's own window on that client backend (default raylib; M20, D-074)
 //
 // The process the user starts is a small supervisor. It runs the editor itself as a child process and starts a fresh
 // one whenever the editor asks: opening a project, and every Rebuild & Reload. Friflo (the ECS) registers component
@@ -60,6 +61,15 @@ namespace Yeti.EditorApp
         public string? SmokePublish;
         /// <summary>Hub smoke: create a project from this template (in the working folder) instead of opening one.</summary>
         public string? SmokeNew;
+        /// <summary>
+        /// The editor window's client backend, <c>raylib</c> or <c>sdl3</c> (<c>--backend</c>); null is raylib. The
+        /// supervisor passes it to every editor process it starts through <see cref="Supervisor.BackendVariable"/>, so it
+        /// survives relaunches.
+        /// </summary>
+        public string? Backend;
+
+        /// <summary>The window backend for <see cref="Backend"/>: null (raylib, the default) or SDL3's.</summary>
+        public Yeti.Backend.ClientBackend? CreateBackend() => Backend == "sdl3" ? Yeti.Backend.Sdl3.Sdl3Backend.Create() : null;
 
         public static EditorOptions Parse(string[] args)
         {
@@ -89,14 +99,22 @@ namespace Yeti.EditorApp
                     case "--smoke-new": o.SmokeNew = Next(); break;
                     case "--smoke-gameplay": o.SmokeGameplay = true; break;
                     case "--smoke-gameplay-check": o.SmokeGameplayCheck = true; break;
+                    case "--backend": o.Backend = BackendName(Next()); break;
                     default:
                         if (a.StartsWith('-')) throw new ArgumentException($"unknown option {a}. Usage: YetiEditor [project folder or yeti.project.json]");
                         o.Open = a;
                         break;
                 }
             }
+            if (o.IsChild && o.Backend == null && Environment.GetEnvironmentVariable(Supervisor.BackendVariable) is "raylib" or "sdl3")
+                o.Backend = Environment.GetEnvironmentVariable(Supervisor.BackendVariable);
             return o;
         }
+
+        /// <summary><c>--backend</c>'s value in lower case: <c>raylib</c> or <c>sdl3</c>.</summary>
+        private static string BackendName(string value) => value.ToLowerInvariant() is "raylib" or "sdl3"
+            ? value.ToLowerInvariant()
+            : throw new ArgumentException("--backend takes raylib or sdl3.");
 
         /// <summary>The smoke flags, passed on to the next editor process.</summary>
         public List<string> SmokeArgs()
@@ -123,6 +141,9 @@ namespace Yeti.EditorApp
         public const int RelaunchCode = 75;
         internal const string NextFileVariable = "YETI_EDITOR_NEXT";
 
+        /// <summary>The environment variable that carries <c>--backend</c> to every editor process the supervisor starts.</summary>
+        internal const string BackendVariable = "YETI_EDITOR_BACKEND";
+
         public static int Run(string[] args)
         {
             var next = Path.Combine(RunDirectory(), $"next-{Environment.ProcessId}.txt");
@@ -133,6 +154,7 @@ namespace Yeti.EditorApp
                 try { if (child is { HasExited: false }) child.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             };
             var childArgs = args;
+            var backend = EditorOptions.Parse(args).Backend;
             try
             {
                 while (true)
@@ -142,6 +164,7 @@ namespace Yeti.EditorApp
                     psi.ArgumentList.Add("--child");
                     foreach (var a in childArgs) psi.ArgumentList.Add(a);
                     psi.Environment[NextFileVariable] = next;
+                    if (backend != null) psi.Environment[BackendVariable] = backend;
                     psi.Environment[ChildProcesses.SupervisorPidVariable] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
                     var started = Stopwatch.StartNew();
                     // Windows: the editor process goes in a kill-on-close job (closed if this supervisor dies); the

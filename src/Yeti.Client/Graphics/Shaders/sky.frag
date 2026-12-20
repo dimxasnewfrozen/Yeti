@@ -16,6 +16,7 @@ uniform float sunCos;        // cos of the disk's angular radius; 2 for no disk
 uniform float sunGlow;
 uniform float rotation;      // radians around +Y (panorama and cube)
 uniform vec3 tint;           // tint times exposure
+uniform vec4 fog;            // rgb: the scene's fog colour (as the lit shaders mix it), a: 1 when the scene has fog
 uniform sampler2D panorama;  // unit 5
 uniform sampler2D faces[6];  // units 5..10: +X -X +Y -Y +Z -Z
 
@@ -98,5 +99,10 @@ void main()
     {
         color = procedural(d);
     }
-    finalColor = vec4(color * tint, 1.0);
+    color *= tint;
+    // Below the horizon the sky stands for ground infinitely far away, which fog covers completely: with fog on it is
+    // the fog colour, so it meets fogged terrain without a seam (M20: an elevated camera saw the darker ground colour
+    // as "bowls" between distant, fogged mountains). Blended over the first degree below the horizon.
+    if (fog.a > 0.5) color = mix(color, fog.rgb, smoothstep(0.0, 0.02, -d.y));
+    finalColor = vec4(color, 1.0);
 }

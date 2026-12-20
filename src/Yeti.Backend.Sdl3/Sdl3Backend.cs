@@ -1,0 +1,29 @@
+namespace Yeti.Backend.Sdl3;
+
+/// <summary>
+/// The SDL3 backend: an SDL3 window and input, and SDL's GPU API on Vulkan (Windows and Linux). Opt in with
+/// <c>WindowConfig.Backend = Sdl3Backend.Create()</c>; raylib stays the default (D-074).
+/// </summary>
+/// <remarks>
+/// Needs a Vulkan driver. Audio and image and font decoding stay on raylib's CPU code, so raylib's native library ships
+/// too (on Linux it needs <c>libX11.so.6</c>). Shaders are compiled to SPIR-V at run time and cached
+/// (<c>WindowConfig.ShaderCacheDirectory</c>). See the "Choosing a backend" guide.
+/// </remarks>
+public static class Sdl3Backend
+{
+    /// <summary>Creates an SDL3 backend for one app's <c>WindowConfig</c>.</summary>
+    public static ClientBackend Create() => new Sdl3ClientBackend();
+}
+
+/// <summary>The SDL3 <see cref="ClientBackend"/>.</summary>
+internal sealed class Sdl3ClientBackend : ClientBackend
+{
+    /// <inheritdoc />
+    public override string Name => "sdl3";
+
+    /// <summary>The platform (window, input, clipboard, cursor; audio through raylib) and, from it, the GPU device (M20 G1).</summary>
+    internal override IPlatform CreatePlatform() => new Sdl3Platform();
+
+    /// <summary>The CPU importers (M20 I1): raylib's image and font decoders, C# glTF/OBJ, default font and meshes.</summary>
+    internal override IAssetImporters? CreateImporters() => Sdl3Importers.Instance;
+}

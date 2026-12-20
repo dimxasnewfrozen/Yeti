@@ -15,29 +15,45 @@ internal sealed class ParticleRenderer
 
     public void Attach(App app) => _textures = app.Resources.Get<Textures>();
 
+    /// <summary>
+    /// Generates the built-in looks' textures (<see cref="ParticleLook.Circle"/> and <see cref="ParticleLook.Soft"/>) on
+    /// the window's device. Called at startup, outside any frame, so they go up as load-time uploads (M20 E1: SDL3
+    /// can't upload inside the render pass that first draws a particle). A no-op without a device or when done.
+    /// </summary>
+    public void CreateLooks(Textures textures)
+    {
+        _textures = textures;
+        if (!GpuInterop.HasDevice) return;
+        CreateLook(ParticleLook.Circle, ref _circle);
+        CreateLook(ParticleLook.Soft, ref _soft);
+    }
+
     private TextureView Look(ParticleLook look)
     {
         if (look == ParticleLook.Square)
             return GpuInterop.HasDevice ? new TextureView(GpuInterop.Device.White, 1, 1) : default; // raylib's default (white) texture
         ref var texture = ref look == ParticleLook.Circle ? ref _circle : ref _soft;
-        if (!texture.IsValid)
-        {
-            // Generated once, on first use (the window exists then); freed with the other created textures at shutdown.
-            const int size = 64;
-            var pixels = new Color[size * size];
-            for (var y = 0; y < size; y++)
-                for (var x = 0; x < size; x++)
-                {
-                    var d = new Vector2(x + 0.5f - size / 2f, y + 0.5f - size / 2f).Length() / (size / 2f);
-                    var a = look == ParticleLook.Circle
-                        ? Math.Clamp((1f - d) * size / 2f, 0f, 1f)          // one-pixel antialiased edge
-                        : MathF.Pow(Math.Clamp(1f - d, 0f, 1f), 1.6f);       // soft falloff
-                    pixels[y * size + x] = new Color(255, 255, 255, (byte)(a * 255f + 0.5f));
-                }
-            texture = _textures.Create(size, size, pixels);
-            _textures.SetFilter(texture, TextureFilter.Bilinear);
-        }
+        CreateLook(look, ref texture); // normally made at startup (CreateLooks); here only if the device came later
         return _textures.Resolve(texture.Id);
+    }
+
+    private void CreateLook(ParticleLook look, ref Texture texture)
+    {
+        if (texture.IsValid) return;
+        // Freed with the other created textures at shutdown.
+        const int size = 64;
+        var pixels = new Color[size * size];
+        for (var y = 0; y < size; y++)
+            for (var x = 0; x < size; x++)
+            {
+                var d = new Vector2(x + 0.5f - size / 2f, y + 0.5f - size / 2f).Length() / (size / 2f);
+                var a = look == ParticleLook.Circle
+                    ? Math.Clamp((1f - d) * size / 2f, 0f, 1f)          // one-pixel antialiased edge
+                    : MathF.Pow(Math.Clamp(1f - d, 0f, 1f), 1.6f);       // soft falloff
+                pixels[y * size + x] = new Color(255, 255, 255, (byte)(a * 255f + 0.5f));
+            }
+        texture = _textures.Create(size, size, pixels);
+        _textures.SetFilter(texture, TextureFilter.Bilinear);
     }
 
     /// <summary>The texture an emitter draws with; invalid while a loaded texture isn't ready.</summary>

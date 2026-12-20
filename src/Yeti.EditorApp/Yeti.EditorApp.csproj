@@ -15,6 +15,8 @@
     <!-- Every engine package, so a game's engine plugins (physics, net, maps) bind to the editor's own copies. -->
     <ProjectReference Include="../Yeti.Core/Yeti.Core.csproj" />
     <ProjectReference Include="../Yeti.Client/Yeti.Client.csproj" />
+    <!-- M20 (D-074): the backend flag runs the editor's window on the SDL3 backend. -->
+    <ProjectReference Include="../Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
     <ProjectReference Include="../Yeti.Editor/Yeti.Editor.csproj" />
     <ProjectReference Include="../Yeti.Physics2D/Yeti.Physics2D.csproj" />
     <ProjectReference Include="../Yeti.Physics3D/Yeti.Physics3D.csproj" />
@@ -39,4 +41,6 @@
     <AssemblyMetadata Include="YetiSource" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..'))" />
     <AssemblyMetadata Include="YetiVersion" Value="$(Version)" />
   </ItemGroup>
+  <!-- The SDL3 backend's native pruning (win-x64 and linux-x64 only), which a project reference must import. -->
+  <Import Project="../Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
 </Project>

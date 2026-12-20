@@ -1,0 +1,536 @@
+# raylib 6.0 (Raylib-cs 8.1.0) imports, written by RaylibImportSnapshotTests with YETI_GUI_TESTS=1 YETI_UPDATE_SNAPSHOTS=1.
+== font
+font base=10 padding=0 glyphs=224 atlas=128x128 Rgba8 748f4edfc1653de1/65536
+font metrics 7174d08c1c26af7d/19201
+font shapes Rect(41, 46, 2, 8)
+== genmesh Cube 1 1 1 0 0
+vertices=24 triangles=12 bones=0
+  positions cae7bed8d88636ae/288
+  texcoords 62d1323f4c37d7f5/192
+  texcoords2 -
+  normals f2b73ce89c7e2cd0/288
+  tangents -
+  colors -
+  indices 111344a69a3f4c9c/72
+  boneIndices -
+  boneWeights -
+== genmesh Cube 2.5 0.75 3.1 0 0
+vertices=24 triangles=12 bones=0
+  positions b5d7cec18c5e1aa4/288
+  texcoords 62d1323f4c37d7f5/192
+  texcoords2 -
+  normals f2b73ce89c7e2cd0/288
+  tangents -
+  colors -
+  indices 111344a69a3f4c9c/72
+  boneIndices -
+  boneWeights -
+== genmesh Plane 2 2 0 1 1
+vertices=4 triangles=2 bones=0
+  positions 60bff06a8588e9c6/48
+  texcoords 57a4ad6a5dda1d1c/32
+  texcoords2 -
+  normals e1812a32d71ab746/48
+  tangents -
+  colors -
+  indices 4e1b67367246d481/12
+  boneIndices -
+  boneWeights -
+== genmesh Plane 10 5.5 0 4 3
+vertices=20 triangles=24 bones=0
+  positions 05eae34f74d29ffe/240
+  texcoords 66ef23ef9d751ea5/160
+  texcoords2 -
+  normals 2a1d92a09be23149/240
+  tangents -
+  colors -
+  indices 982b44696c0ec5c6/144
+  boneIndices -
+  boneWeights -
+== genmesh Plane 1 1 0 0 0
+vertices=1 triangles=0 bones=0
+  positions 9aef753ca24447a8/12
+  texcoords 0a8254138458ba49/8
+  texcoords2 -
+  normals 3695fc5961dab4c8/12
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Sphere 1 0 0 16 16
+vertices=1536 triangles=512 bones=0
+  positions bb3d2573bac371f5/18432
+  texcoords 7bb9eb3223846b16/12288
+  texcoords2 -
+  normals 173b18f618d13034/18432
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Sphere 0.5 0 0 8 12
+vertices=576 triangles=192 bones=0
+  positions 30af01cf8ea32109/6912
+  texcoords eb6459b8ed8d113f/4608
+  texcoords2 -
+  normals 776a581e002df8d3/6912
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Sphere 2.25 0 0 32 32
+vertices=6144 triangles=2048 bones=0
+  positions 0ef0b156b9db95bc/73728
+  texcoords c8d5289579341107/49152
+  texcoords2 -
+  normals 3990254db32c7465/73728
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Sphere 1 0 0 3 3
+vertices=54 triangles=18 bones=0
+  positions 6c43ec42766387d0/648
+  texcoords eeeecfc7d901b6a3/432
+  texcoords2 -
+  normals 7f663366135221f3/648
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Sphere 1 0 0 2 8
+vertices=0 triangles=0 bones=0
+  positions -
+  texcoords -
+  texcoords2 -
+  normals -
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Cylinder 0.5 2 0 16 0
+vertices=864 triangles=288 bones=0
+  positions df63f254316ffb1f/10368
+  texcoords 90be21ace42d3e3e/6912
+  texcoords2 -
+  normals 94647ae81fe6a1e2/10368
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Cylinder 1 1 0 8 0
+vertices=432 triangles=144 bones=0
+  positions 537a4a088511e08b/5184
+  texcoords c68555014505d013/3456
+  texcoords2 -
+  normals ae6a0a26b2640700/5184
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Cylinder 0.25 3.5 0 24 0
+vertices=1296 triangles=432 bones=0
+  positions 0bf4f3bb007d1334/15552
+  texcoords 5f81fba32ef21c98/10368
+  texcoords2 -
+  normals fe44ff4330298203/15552
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Cylinder 1 1 0 3 0
+vertices=162 triangles=54 bones=0
+  positions 55b7a5ff3fe69708/1944
+  texcoords f4866ce7dc2df348/1296
+  texcoords2 -
+  normals ce1f3b4cb3731321/1944
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== genmesh Cylinder 1 1 0 2 0
+vertices=0 triangles=0 bones=0
+  positions -
+  texcoords -
+  texcoords2 -
+  normals -
+  tangents -
+  colors -
+  indices -
+  boneIndices -
+  boneWeights -
+== model samples/Forest/assets/robot.glb
+meshes=19 materials=4
+mesh 0: material=1 vertices=296 triangles=108 bones=43
+mesh 0: material=1   positions e3918b3295266de0/3552
+mesh 0: material=1   texcoords -
+mesh 0: material=1   texcoords2 -
+mesh 0: material=1   normals 623081726cbe0fd8/3552
+mesh 0: material=1   tangents -
+mesh 0: material=1   colors -
+mesh 0: material=1   indices fbd33f5a2243b5e5/648
+mesh 0: material=1   boneIndices d642ae2deab98925/1184
+mesh 0: material=1   boneWeights 2fc0ee7920b2b41e/4736
+mesh 1: material=1 vertices=284 triangles=106 bones=43
+mesh 1: material=1   positions a4e402eac35121aa/3408
+mesh 1: material=1   texcoords -
+mesh 1: material=1   texcoords2 -
+mesh 1: material=1   normals fd5c73c9f39a10e6/3408
+mesh 1: material=1   tangents -
+mesh 1: material=1   colors -
+mesh 1: material=1   indices c318df40de7c18f7/636
+mesh 1: material=1   boneIndices 6304f9031f5d7cff/1136
+mesh 1: material=1   boneWeights f0da1cba33cab4f0/4544
+mesh 2: material=2 vertices=66 triangles=34 bones=43
+mesh 2: material=2   positions 314833ac8b5759df/792
+mesh 2: material=2   texcoords -
+mesh 2: material=2   texcoords2 -
+mesh 2: material=2   normals 2e6a711fc5670032/792
+mesh 2: material=2   tangents -
+mesh 2: material=2   colors -
+mesh 2: material=2   indices 4fdb66f7bb47e7d1/204
+mesh 2: material=2   boneIndices c5e18241a2da24da/264
+mesh 2: material=2   boneWeights 0fb7850b2d5e658c/1056
+mesh 3: material=2 vertices=66 triangles=34 bones=43
+mesh 3: material=2   positions 0aa3651a899f737e/792
+mesh 3: material=2   texcoords -
+mesh 3: material=2   texcoords2 -
+mesh 3: material=2   normals b86dc7a4cef182ba/792
+mesh 3: material=2   tangents -
+mesh 3: material=2   colors -
+mesh 3: material=2   indices 5c7d08947bcbbde2/204
+mesh 3: material=2   boneIndices d96f6512500735a6/264
+mesh 3: material=2   boneWeights 0fb7850b2d5e658c/1056
+mesh 4: material=1 vertices=256 triangles=124 bones=43
+mesh 4: material=1   positions bebd603ce10771de/3072
+mesh 4: material=1   texcoords -
+mesh 4: material=1   texcoords2 -
+mesh 4: material=1   normals 73a449e9733c363a/3072
+mesh 4: material=1   tangents -
+mesh 4: material=1   colors -
+mesh 4: material=1   indices 304d05303f6e33a0/744
+mesh 4: material=1   boneIndices 3536261873f93a25/1024
+mesh 4: material=1   boneWeights 5c74162e02ac75c8/4096
+mesh 5: material=2 vertices=298 triangles=148 bones=43
+mesh 5: material=2   positions b064a42c6be58b76/3576
+mesh 5: material=2   texcoords -
+mesh 5: material=2   texcoords2 -
+mesh 5: material=2   normals 42b274896ffff35e/3576
+mesh 5: material=2   tangents -
+mesh 5: material=2   colors -
+mesh 5: material=2   indices 79ae40cbee214dfc/888
+mesh 5: material=2   boneIndices 876c1e3b16446042/1192
+mesh 5: material=2   boneWeights 6ce44a8a1eb85abf/4768
+mesh 6: material=1 vertices=256 triangles=124 bones=43
+mesh 6: material=1   positions 4045c70f360796f1/3072
+mesh 6: material=1   texcoords -
+mesh 6: material=1   texcoords2 -
+mesh 6: material=1   normals b4d1d2462a5ce9ab/3072
+mesh 6: material=1   tangents -
+mesh 6: material=1   colors -
+mesh 6: material=1   indices cacc933eed25ccb6/744
+mesh 6: material=1   boneIndices ca09f09e29aaf725/1024
+mesh 6: material=1   boneWeights b993e05e0522d070/4096
+mesh 7: material=2 vertices=298 triangles=148 bones=43
+mesh 7: material=2   positions 2479999a7c3e90a0/3576
+mesh 7: material=2   texcoords -
+mesh 7: material=2   texcoords2 -
+mesh 7: material=2   normals 2695a36bc009ebe8/3576
+mesh 7: material=2   tangents -
+mesh 7: material=2   colors -
+mesh 7: material=2   indices e55f61320859fa1f/888
+mesh 7: material=2   boneIndices 67012fb5d0a2c27f/1192
+mesh 7: material=2   boneWeights 0a0a896760f36279/4768
+mesh 8: material=1 vertices=876 triangles=460 bones=43
+mesh 8: material=1   positions 6d9ab651d4dc35b2/10512
+mesh 8: material=1   texcoords -
+mesh 8: material=1   texcoords2 -
+mesh 8: material=1   normals 8a4592bd04c40ac7/10512
+mesh 8: material=1   tangents -
+mesh 8: material=1   colors -
+mesh 8: material=1   indices 9359ee8baaedd07e/2760
+mesh 8: material=1   boneIndices 55e98e487e7e2325/3504
+mesh 8: material=1   boneWeights c76c0ed9bdc7ea12/14016
+mesh 9: material=2 vertices=302 triangles=154 bones=43
+mesh 9: material=2   positions aa9e4c55eb5a1538/3624
+mesh 9: material=2   texcoords -
+mesh 9: material=2   texcoords2 -
+mesh 9: material=2   normals 18aa19bd08c1ffb5/3624
+mesh 9: material=2   tangents -
+mesh 9: material=2   colors -
+mesh 9: material=2   indices 8e3f379b00099edb/924
+mesh 9: material=2   boneIndices 6f4b6bd2445ab0ff/1208
+mesh 9: material=2   boneWeights a59863b1319c588d/4832
+mesh 10: material=3 vertices=564 triangles=196 bones=43
+mesh 10: material=3   positions 58cec222e7832aa6/6768
+mesh 10: material=3   texcoords -
+mesh 10: material=3   texcoords2 -
+mesh 10: material=3   normals 81a17a7e3c14bd73/6768
+mesh 10: material=3   tangents -
+mesh 10: material=3   colors -
+mesh 10: material=3   indices eca236ad80ebf382/1176
+mesh 10: material=3   boneIndices 4026e72384dec9a3/2256
+mesh 10: material=3   boneWeights f7ada0886446a262/9024
+mesh 11: material=1 vertices=270 triangles=98 bones=43
+mesh 11: material=1   positions e19a53127cc2159a/3240
+mesh 11: material=1   texcoords -
+mesh 11: material=1   texcoords2 -
+mesh 11: material=1   normals ee7a64c5ac13876e/3240
+mesh 11: material=1   tangents -
+mesh 11: material=1   colors -
+mesh 11: material=1   indices affdbd01134000b9/588
+mesh 11: material=1   boneIndices 0e0f7037bccf455a/1080
+mesh 11: material=1   boneWeights 05e5af42ede076fb/4320
+mesh 12: material=1 vertices=270 triangles=98 bones=43
+mesh 12: material=1   positions 8dcd017075051ba2/3240
+mesh 12: material=1   texcoords -
+mesh 12: material=1   texcoords2 -
+mesh 12: material=1   normals c707bc8431dd5632/3240
+mesh 12: material=1   tangents -
+mesh 12: material=1   colors -
+mesh 12: material=1   indices 832961a4c66b6cfe/588
+mesh 12: material=1   boneIndices 2e843791d3520830/1080
+mesh 12: material=1   boneWeights 05e5af42ede076fb/4320
+mesh 13: material=1 vertices=370 triangles=146 bones=43
+mesh 13: material=1   positions 3d624a4c2ca8e7fc/4440
+mesh 13: material=1   texcoords -
+mesh 13: material=1   texcoords2 -
+mesh 13: material=1   normals 58ad6abf7c1211c8/4440
+mesh 13: material=1   tangents -
+mesh 13: material=1   colors -
+mesh 13: material=1   indices fdea00e7dff02337/876
+mesh 13: material=1   boneIndices a7c80159597166d7/1480
+mesh 13: material=1   boneWeights 482a415d71454d34/5920
+mesh 14: material=1 vertices=370 triangles=146 bones=43
+mesh 14: material=1   positions d0493e825a645194/4440
+mesh 14: material=1   texcoords -
+mesh 14: material=1   texcoords2 -
+mesh 14: material=1   normals dc03dbd10a5d7542/4440
+mesh 14: material=1   tangents -
+mesh 14: material=1   colors -
+mesh 14: material=1   indices d89cff4d97bb6e82/876
+mesh 14: material=1   boneIndices 1afdcad5285f4ecf/1480
+mesh 14: material=1   boneWeights 482a415d71454d34/5920
+mesh 15: material=1 vertices=232 triangles=122 bones=43
+mesh 15: material=1   positions 46e395f296cf39c6/2784
+mesh 15: material=1   texcoords -
+mesh 15: material=1   texcoords2 -
+mesh 15: material=1   normals 4632e66f35edffff/2784
+mesh 15: material=1   tangents -
+mesh 15: material=1   colors -
+mesh 15: material=1   indices 6e921c911616b04f/732
+mesh 15: material=1   boneIndices f06a35c49c2f8e7f/928
+mesh 15: material=1   boneWeights 28ceba10861ba3b5/3712
+mesh 16: material=1 vertices=232 triangles=122 bones=43
+mesh 16: material=1   positions bf238fedf1ed3aa4/2784
+mesh 16: material=1   texcoords -
+mesh 16: material=1   texcoords2 -
+mesh 16: material=1   normals 65b45b5992c6d1c5/2784
+mesh 16: material=1   tangents -
+mesh 16: material=1   colors -
+mesh 16: material=1   indices d4da992f7f9ba5ab/732
+mesh 16: material=1   boneIndices cb9dd7c3b2cf768f/928
+mesh 16: material=1   boneWeights 28ceba10861ba3b5/3712
+mesh 17: material=1 vertices=1344 triangles=570 bones=43
+mesh 17: material=1   positions 1b1b16e83b329bbd/16128
+mesh 17: material=1   texcoords -
+mesh 17: material=1   texcoords2 -
+mesh 17: material=1   normals a2f8accd66039edb/16128
+mesh 17: material=1   tangents -
+mesh 17: material=1   colors -
+mesh 17: material=1   indices efaae1fe8eafc743/3420
+mesh 17: material=1   boneIndices 773458e37ffb5ef6/5376
+mesh 17: material=1   boneWeights e1b864dc3b5a3c0c/21504
+mesh 18: material=2 vertices=568 triangles=300 bones=43
+mesh 18: material=2   positions 2add3d6a7e0fa228/6816
+mesh 18: material=2   texcoords -
+mesh 18: material=2   texcoords2 -
+mesh 18: material=2   normals e6b55b4dd3313721/6816
+mesh 18: material=2   tangents -
+mesh 18: material=2   colors -
+mesh 18: material=2   indices 167385d6a05bf9ef/1800
+mesh 18: material=2   boneIndices c9917e6eaf1311d5/2272
+mesh 18: material=2   boneWeights 7db926eee445bcc9/9088
+material 0 map 0: white color=255,255,255,255 value=00000000
+material 0 map 1: none color=255,255,255,255 value=00000000
+material 1 map 0: white color=188,92,12,255 value=00000000
+material 1 map 1: none color=255,255,255,255 value=00000000
+material 2 map 0: white color=119,118,106,255 value=00000000
+material 2 map 1: none color=255,255,255,255 value=00000000
+material 3 map 0: white color=14,14,14,255 value=00000000
+material 3 map 1: none color=255,255,255,255 value=00000000
+bones=43
+bone 0: 'Bone' parent=-1 pose=bb516af9,bbc0d86b,be47bab0 00000000,34800000,00000000,3f800000 3f800000,3f800000,3f800000
+bone 1: 'Foot.L' parent=0 pose=3f222ecc,3cca4b25,be0d58b6 3440d189,3f320f8a,3f37ee2e,b30294eb 3f800000,3f800000,3f7ffffd
+bone 2: 'Body' parent=0 pose=3b066303,3fb86498,3de6c068 00000000,34c00000,00000000,3f800000 3f800000,3f800000,3f800000
+bone 3: 'Hips' parent=2 pose=2f800000,3fac080a,00000000 bdf39eb5,33bfc438,b23a4813,3f7e2eac 3f800000,3f800000,3f800000
+bone 4: 'Abdomen' parent=3 pose=2f800000,3fd4ecfc,bd9f1026 bb7a1815,350dbac6,b10a7614,3f7fff86 3f800000,3f800001,3f800000
+bone 5: 'Torso' parent=4 pose=2f800000,400979b1,bda6a334 3d5f1677,b4a326bc,b28e632a,3f7f9eba 3f800000,3f800001,3f800002
+bone 6: 'Neck' parent=5 pose=2f800000,402ea2a0,bc921c90 3c3ca024,34c899a5,3193d0c4,3f7ffba8 3f800000,3f7fffff,3f7fffff
+bone 7: 'Head' parent=6 pose=30000000,40427620,bc2f5580 3c19b820,b82d7eeb,3ab7e9ab,3f7ffd0d 3f800000,3f800000,3f800000
+bone 8: 'Shoulder.L' parent=5 pose=3f152e4b,401c2081,bc89fac0 b535a8b3,b56979d9,3f3760a2,bf32a14c 3f800000,3f800002,3f800001
+bone 9: 'UpperArm.L' parent=8 pose=3f2aafcb,401bfc66,bc89faf0 3f0139ed,3f0732d1,3effa49e,beee7df0 3f7ffffb,3f800002,3f7fffff
+bone 10: 'LowerArm.L' parent=9 pose=3fa95629,401ba3bc,3ca98fd0 bf01b713,befc9e98,bef953c8,3f033488 3f7ffffc,3f800002,3f800000
+bone 11: 'Palm2.L' parent=10 pose=402c290d,401cb606,bd04f1fc 3ea27981,3f2076bc,3f21c44d,bea79037 3f7ffffa,3f800002,3f800001
+bone 12: 'Middle1.L' parent=11 pose=403f6fe7,401cb606,3e3ceb90 3e9cb5f1,3f22c4e3,3f232ea6,be9e6b7f 3f7ffffe,3f800001,3f800000
+bone 13: 'Middle2.L' parent=12 pose=4048ef51,401cb605,3e9aafa2 3e5445f1,3f303891,3f2d10d5,be259c39 3f7ffffd,3f800000,3f800001
+bone 14: 'Thumb.L' parent=10 pose=402523e3,4028c616,3d64e738 3e62ac75,3d4b11e8,3d11e0f4,3f7928d8 3f7ffffb,3f7fffff,3f7ffffd
+bone 15: 'Thumb2.L' parent=14 pose=4024b9ca,4030a435,3dec0cb0 3d508ef6,3f5222c0,3e9df522,bef4b72a 3f7ffffe,3f7ffffe,3f7ffffc
+bone 16: 'Palm1.L' parent=10 pose=402c290d,401cb606,bd04f1fc bd5c4730,bf0c8e90,bf07dd48,3f24b716 3f7ffffc,3f800001,3f800000
+bone 17: 'Index.L' parent=16 pose=40403881,40285c3a,3e3ceb9a 3e9a07e3,3f2583d4,3f206b58,bea0ef8c 3f7ffffc,3f800000,3f7ffffe
+bone 18: 'Index2.L' parent=17 pose=4049b5ae,4028c497,3e9aafb7 3e51e3c2,3f32211e,3f2b3059,be272fa3 3f7ffffa,3f7ffffe,3f800000
+bone 19: 'Palm3.L' parent=10 pose=402c290d,401cb606,bd04f1fc 3f2edd5f,3f0681ed,3f01cb06,bc8e7297 3f7ffffc,3f800002,3f800000
+bone 20: 'Ring1.L' parent=19 pose=4040387f,401082ce,3e3ceb84 3e9a07e3,3f2583d5,3f206b57,bea0ef8b 3f7ffffb,3f800001,3f7ffffd
+bone 21: 'Ring2.L' parent=20 pose=4049b5aa,4010eb2a,3e9aaf9d 3e51e3bf,3f32211e,3f2b3059,be272fa4 3f7ffff9,3f800001,3f7ffffb
+bone 22: 'Shoulder.R' parent=5 pose=bf23065d,401c20f2,bc89fad0 b5066df5,34acdaab,3f35e8cf,3f341ff8 3f7ffffd,3f800001,3f800001
+bone 23: 'UpperArm.R' parent=22 pose=bf3d2e5d,401c1070,bc89fad0 bf0d1c84,3f129e28,3ee612eb,3ed0bdeb 3f7ffffa,3f800001,3f800003
+bone 24: 'LowerArm.R' parent=23 pose=bfa80f21,401ba3bc,3ca98fd0 3f0c3ba0,bf097192,bee16f16,beeef473 3f7ffffb,3f800000,3f800001
+bone 25: 'Palm2.R' parent=24 pose=c02c4264,401cb60a,bd04f1fc bea79037,3f21c44e,3f2076bb,3ea2797e 3f7ffff8,3f800000,3f800002
+bone 26: 'Middle1.R' parent=25 pose=c03f893d,401cb60a,3e3ceba8 be9e6b80,3f232ea7,3f22c4e3,3e9cb5f1 3f7ffff8,3f7ffffe,3f800000
+bone 27: 'Middle2.R' parent=26 pose=c04908a9,401cb608,3e9aafb1 be259c3c,3f2d10d6,3f303890,3e5445f2 3f7ffffa,3f7ffffe,3f800003
+bone 28: 'Thumb.R' parent=24 pose=c0253d38,4028c61a,3d64e740 3e655624,3d764da2,bc2c2b36,3f7901d8 3f7ffff8,3f800001,3f800002
+bone 29: 'Thumb2.R' parent=28 pose=c024d322,4030a437,3dec0cb0 be8fb1dc,3f5db235,3e0d2ad1,bec7cae7 3f800000,3f800002,3f800005
+bone 30: 'Palm1.R' parent=24 pose=c02c4264,401cb60a,bd04f1fc bf0708e9,3f426cd1,3da2d3e7,bebea4ba 3f7ffff6,3f800001,3f800001
+bone 31: 'Index.R' parent=30 pose=c04051d5,40285c3a,3e3ceb96 bea9078c,3f292280,3f1c9920,3e911a58 3f7ffff7,3f7ffffd,3f800001
+bone 32: 'Index2.R' parent=31 pose=c049cf02,4028c498,3e9aafac be2c63fd,3f2f98b3,3f2dc936,3e4da2fa 3f7ffffc,3f7ffffe,3f800001
+bone 33: 'Palm3.R' parent=24 pose=c02c4264,401cb60a,bd04f1fc 3ee027ca,3d0b7eb8,3f3ab70c,3f064c67 3f7ffffa,3f800002,3f800003
+bone 34: 'Ring1.R' parent=33 pose=c04051d5,401082d0,3e3ceb9c bea90784,3f292280,3f1c9923,3e911a54 3f7ffff9,3f800002,3f800003
+bone 35: 'Ring2.R' parent=34 pose=c049cf04,4010eb2e,3e9aafa7 be2c63f0,3f2f98b3,3f2dc938,3e4da2f2 3f7ffffa,3f800001,3f800002
+bone 36: 'UpperLeg.L' parent=2 pose=3f215b1e,3fc4b5b6,bd8f2254 3f7efdbc,b216b737,b48c2121,3db5a39d 3f800000,3f7fffff,3f7fffdc
+bone 37: 'LowerLeg.L' parent=36 pose=3f215b1e,3f6f766c,3d1bea18 3f7ed5ad,325010aa,b407d331,bdc33045 3f800000,3f7fffff,3f7fffdc
+bone 38: 'UpperLeg.R' parent=2 pose=bf24afb6,3fc4b5b6,bd8f2262 3f7efdbc,3312d78e,346dd0b0,3db5a39d 3f800000,3f7fffff,3f7fffdc
+bone 39: 'LowerLeg.R' parent=38 pose=bf24afb6,3f6f766b,3d1bea04 3f7ed5ad,33327d78,b3d06a5f,bdc33044 3f800000,3f7fffff,3f7fffdb
+bone 40: 'PoleTarget.L' parent=0 pose=3f200b12,3f86ae72,3fc1d929 00000000,34c00001,00000000,3f800000 3f800000,3f800000,3f800000
+bone 41: 'Foot.R' parent=0 pose=bf23dc07,3cca4b25,be0d58bc 353a270a,3f320f8a,3f37ee2e,34fac4b2 3f800000,3f800001,3f800003
+bone 42: 'PoleTarget.R' parent=0 pose=bf25ffc2,3f86ae72,3fc1d929 00000000,34c00000,00000000,3f800000 3f800000,3f800000,3f800000
+bounds c053f7a5,bca65560,bfa778df 4053c54c,40914099,3fa778df
+== model tests/Yeti.Backend.Sdl3.Tests/Fixtures/fixture.gltf
+meshes=6 materials=4
+mesh 0: material=1 vertices=8 triangles=12 bones=3
+mesh 0: material=1   positions b5aedc9b1f823ad1/96
+mesh 0: material=1   texcoords d55bca525c591ec0/64
+mesh 0: material=1   texcoords2 f65002b4b5660e49/64
+mesh 0: material=1   normals e29b5862b6379565/96
+mesh 0: material=1   tangents cdcb9db58b9bb2b1/128
+mesh 0: material=1   colors 92da7c05f554c3e4/32
+mesh 0: material=1   indices fb13e320a7eb71a3/72
+mesh 0: material=1   boneIndices 717033f6150f0c39/32
+mesh 0: material=1   boneWeights 53908777bab2caae/128
+mesh 1: material=2 vertices=4 triangles=2 bones=3
+mesh 1: material=2   positions 610208b105f85100/48
+mesh 1: material=2   texcoords -
+mesh 1: material=2   texcoords2 -
+mesh 1: material=2   normals d0ff3883957bbbcd/48
+mesh 1: material=2   tangents -
+mesh 1: material=2   colors 8690310648f1958e/16
+mesh 1: material=2   indices 4a16b824acb5d55f/12
+mesh 1: material=2   boneIndices 7d419b13cfdb6b52/16
+mesh 1: material=2   boneWeights 6968949ac3fe10ea/64
+mesh 2: material=3 vertices=4 triangles=4 bones=3
+mesh 2: material=3   positions f849505eb8f86140/48
+mesh 2: material=3   texcoords -
+mesh 2: material=3   texcoords2 -
+mesh 2: material=3   normals 910f15fb852ca320/48
+mesh 2: material=3   tangents -
+mesh 2: material=3   colors a65e3eae2ebdb3b2/16
+mesh 2: material=3   indices c218b8a5088742bb/24
+mesh 2: material=3   boneIndices 141253dc2e6542a7/16
+mesh 2: material=3   boneWeights 145add6557f34985/64
+mesh 3: material=3 vertices=4 triangles=4 bones=3
+mesh 3: material=3   positions c292cdebe0737f09/48
+mesh 3: material=3   texcoords -
+mesh 3: material=3   texcoords2 -
+mesh 3: material=3   normals 90f2b577111bc565/48
+mesh 3: material=3   tangents -
+mesh 3: material=3   colors a65e3eae2ebdb3b2/16
+mesh 3: material=3   indices c218b8a5088742bb/24
+mesh 3: material=3   boneIndices 374708fff7719dd5/16
+mesh 3: material=3   boneWeights 145add6557f34985/64
+mesh 4: material=0 vertices=6 triangles=2 bones=3
+mesh 4: material=0   positions b630186bc3ecb2b8/72
+mesh 4: material=0   texcoords -
+mesh 4: material=0   texcoords2 -
+mesh 4: material=0   normals a81228cf9d12d77e/72
+mesh 4: material=0   tangents -
+mesh 4: material=0   colors -
+mesh 4: material=0   indices -
+mesh 4: material=0   boneIndices -
+mesh 4: material=0   boneWeights -
+mesh 5: material=3 vertices=4 triangles=4 bones=3
+mesh 5: material=3   positions 81cb224febe46f88/48
+mesh 5: material=3   texcoords -
+mesh 5: material=3   texcoords2 -
+mesh 5: material=3   normals b3ae83f6d5a92375/48
+mesh 5: material=3   tangents -
+mesh 5: material=3   colors a65e3eae2ebdb3b2/16
+mesh 5: material=3   indices c218b8a5088742bb/24
+mesh 5: material=3   boneIndices -
+mesh 5: material=3   boneWeights -
+material 0 map 0: white color=255,255,255,255 value=00000000
+material 0 map 1: none color=255,255,255,255 value=00000000
+material 1 map 0: 4x4:bd28950772f9871d/64 color=229,204,178,153 value=00000000
+material 1 map 1: 4x4:72b5f4153ed99dbe/64 color=255,255,255,255 value=3e800000
+material 1 map 2: 4x2:cbb825de0383e8ff/32 color=0,0,0,0 value=00000000
+material 1 map 3: 4x4:a0c1ad65f39d6008/64 color=0,0,0,0 value=3f400000
+material 1 map 4: 4x4:bd28950772f9871d/64 color=0,0,0,0 value=00000000
+material 1 map 5: 4x4:169f8ca4dd359dc2/64 color=255,127,63,255 value=00000000
+material 2 map 0: white color=51,102,153,204 value=00000000
+material 2 map 1: none color=255,255,255,255 value=00000000
+material 3 map 0: white color=255,255,255,255 value=00000000
+material 3 map 1: none color=255,255,255,255 value=00000000
+bones=3
+bone 0: 'Hips' parent=-1 pose=3ec3d09c,3f72260a,401c9957 3e71ba72,3ea83cef,3c7f59cf,3f6a13b5 40000001,40000000,40000000
+bone 1: 'HeadWithAVeryLongBoneNameThatIs' parent=2 pose=3f41c67a,403e9fd0,404eebf1 3e589dba,3ea12506,3e1f5132,3f69818c 3ff34f30,403cd3a3,400791f7
+bone 2: 'Spine' parent=0 pose=3f025369,3feabf12,4038e208 3e3a299d,3eaa6715,bd148c6b,3f6cb1e9 400146cc,40337e98,400790de
+bounds beed0ab4,c013e3fc,bff56cc6 40b57d85,4028868e,407d74c4
+== model tests/Yeti.Backend.Sdl3.Tests/Fixtures/fixture.obj
+meshes=3 materials=2
+mesh 0: material=0 vertices=9 triangles=3 bones=0
+mesh 0: material=0   positions 04b0e6782e204dd3/108
+mesh 0: material=0   texcoords e40e5850d2d91d0a/72
+mesh 0: material=0   texcoords2 -
+mesh 0: material=0   normals 6ae5715353a6168d/108
+mesh 0: material=0   tangents -
+mesh 0: material=0   colors c38236f1e6d5ba2e/36
+mesh 0: material=0   indices -
+mesh 0: material=0   boneIndices -
+mesh 0: material=0   boneWeights -
+mesh 1: material=1 vertices=9 triangles=3 bones=0
+mesh 1: material=1   positions 7e41fb838cf8808a/108
+mesh 1: material=1   texcoords 2941b1095e7e1237/72
+mesh 1: material=1   texcoords2 -
+mesh 1: material=1   normals bf6ab69c850386f9/108
+mesh 1: material=1   tangents -
+mesh 1: material=1   colors c38236f1e6d5ba2e/36
+mesh 1: material=1   indices -
+mesh 1: material=1   boneIndices -
+mesh 1: material=1   boneWeights -
+mesh 2: material=0 vertices=6 triangles=2 bones=0
+mesh 2: material=0   positions e197516a2d4da40c/72
+mesh 2: material=0   texcoords 8e86f551b6028a55/48
+mesh 2: material=0   texcoords2 -
+mesh 2: material=0   normals 810dde6c680ba5c0/72
+mesh 2: material=0   tangents -
+mesh 2: material=0   colors 44a5f7891570e563/24
+mesh 2: material=0   indices -
+mesh 2: material=0   boneIndices -
+mesh 2: material=0   boneWeights -
+material 0 map 0: white color=204,25,25,255 value=00000000
+material 0 map 1: none color=127,127,127,255 value=00000000
+material 0 map 2: none color=255,255,255,255 value=42000000
+material 0 map 5: none color=25,51,76,255 value=00000000
+material 1 map 0: 2x2:42dc8a1e5784c362/16 color=255,255,255,255 value=00000000
+material 1 map 1: none color=0,0,0,255 value=00000000
+material 1 map 2: 2x2:42dc8a1e5784c362/16 color=255,255,255,255 value=3f800000
+material 1 map 5: none color=0,0,0,255 value=00000000
+bones=0
+bounds bf800000,be000000,c0200000 3f800000,40500000,3f000000

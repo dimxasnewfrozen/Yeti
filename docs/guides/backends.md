@@ -1,0 +1,182 @@
+# Choosing a backend
+
+Yeti draws, reads input and opens its window through a **client backend**. Your game code is the same on each one: the
+renderers, UI, editor, audio and input actions all go through Yeti's own layer (D-073), so picking a backend is one
+setting, not a port. There are two:
+
+| | **raylib** (default) | **SDL3** (opt in, M20) |
+|---|---|---|
+| Window and input | raylib (GLFW) | SDL3 |
+| Graphics | OpenGL 3.3 | SDL's GPU API on **Vulkan** |
+| Platforms | Windows, Linux (also a browser and mobile path) | Windows and Linux, with a Vulkan driver |
+| Shaders | GLSL 330, compiled by the driver | the same GLSL 330, compiled to SPIR-V by Yeti (cached) |
+| Audio, image and font decoding | raylib | raylib (the same code, so it sounds and decodes the same) |
+| GPU timings in the profiler | yes | "GPU n/a" (SDL3 has no timestamp queries) |
+| Model formats | glTF/GLB, OBJ, IQM, VOX, M3D | glTF/GLB, OBJ |
+
+**Which one?** Stay on raylib unless you have a reason to move: it is the default, it runs anywhere OpenGL 3.3 does,
+and every Yeti feature is tested on it first. Try SDL3 if you want a modern Vulkan renderer, SDL's input and window
+handling (gamepads, IME placement, high-DPI rules), or to check that your game is backend-independent. Both draw the
+same picture to the eye; side by side, the differences are in anti-aliased edges, 1-pixel lines and small shading
+details (see [Known differences](#known-differences)).
+
+## Trying SDL3 on the samples
+
+Every sample client takes `--backend raylib|sdl3`:
+
+```sh
+cd samples/Sandbox3D.Client && dotnet run -- --backend sdl3
+cd samples/Forest/Forest.Client && dotnet run -- --backend sdl3 --editor   # the in-game editor on SDL3
+dotnet run --project src/Yeti.EditorApp -- --backend sdl3                 # YetiEditor's own window on SDL3
+```
+
+## Switching your game to SDL3
+
+1. Reference the backend package next to `Yeti.Client`. Naming the backend's type needs a **direct** reference:
+
+   ```xml
+   <PackageReference Include="Yeti.Backend.Sdl3" Version="..." />
+   ```
+
+   In a game made from the templates, add `<YetiReference Include="Yeti.Backend.Sdl3" />` to the client project
+   instead (the `yeti-3d` template has the line, commented out).
+
+2. Set `WindowConfig.Backend`:
+
+   ```csharp
+   using Yeti.Backend.Sdl3;
+
+   app.AddPlugin(new ClientPlugin(new WindowConfig
+   {
+       Width = 1280,
+       Height = 720,
+       Backend = Sdl3Backend.Create(), // leave it out (null) for raylib
+   }));
+   ```
+
+That's all: nothing else in the game changes. A game can also choose at startup, as the samples do with their flag:
+`Backend = useSdl3 ? Sdl3Backend.Create() : null`.
+
+**What the player's machine needs:**
+
+- **A Vulkan driver.** Every current GPU driver on Windows and Linux has one. Without it, the window can't get a GPU
+  device and the game stops with an error that says so; there is no automatic fallback to raylib, so offer the choice
+  in your launcher or settings if you ship SDL3 to machines you don't control.
+- **raylib's native library** still ships with the game, because audio and image and font decoding stay on raylib's
+  CPU code (D-074). It opens no raylib window. On **Linux**, `libraylib.so` needs `libX11.so.6`: every desktop
+  distribution has it, Wayland sessions included (through the XWayland libraries), but a Wayland-only system without
+  libX11 can't load it.
+
+**Validation layers (developers).** Debug builds ask SDL for Vulkan's validation layers, which report misuse of the
+GPU API in the log. They are used when installed: on Windows, install the LunarG Vulkan SDK; on Linux, the
+`vulkan-validationlayers` package. Without them the log says so once, and everything else works.
+
+## Shaders on SDL3
+
+Your GLSL 330 shaders (surface shaders, post effects, custom passes) work unchanged: Yeti compiles them to SPIR-V
+with glslang, using Vulkan's relaxed rules for GLSL, and keeps OpenGL's conventions, so `gl_FragCoord`,
+`gl_FrontFacing`, texture coordinates and depth values mean what they mean on raylib. A few rules are specific to
+SDL3:
+
+- **Each stage reads at most 4 KB of uniforms.** A program's loose uniforms (both stages share one block) can be
+  larger, but the vertex stage and the fragment stage may each read only the first 4,096 bytes of it: SDL 3.4 binds
+  that much of the uniform buffer per draw (`MAX_UBO_SECTION_SIZE`), and reading past it is undefined on Vulkan. A
+  shader that reads more fails to compile with a message that says so. The built-in lit shader fits at every
+  `Lighting` setting the engine accepts (its light arrays are capped at `Lighting.LightUniformBudget`, about 3.5 KB in
+  all); the limit matters for your own large uniform arrays, which can move into a texture instead.
+- **Sampler arrays are split.** `uniform sampler2D faces[6];` becomes six samplers on consecutive texture units, and
+  each use must have a **constant index** (`faces[3]`; a loop variable is not constant, so write the
+  index as a number). A variable index is a compile error with a clear message.
+- **At most 16 samplers per stage,** counting texture units: samplers that share a unit share a slot.
+- **`gl_InstanceID` and `gl_VertexID`** behave as on OpenGL: `gl_InstanceID` starts at 0 for each draw, even for
+  instanced draws that start at a later instance.
+- **Compile errors** point at your file and line, as on raylib (Yeti adds `#line` directives after the code it
+  injects).
+
+**The shader cache.** Compiling to SPIR-V takes a few milliseconds per program, so compiled shaders are cached:
+
+- The engine's own default programs ship precompiled inside `Yeti.Backend.Sdl3` (the **seed**), so a game's first
+  launch doesn't compile them. Programs the seed doesn't cover (your shaders, non-default light limits, the editor's
+  shaders) compile the first time they are used.
+- Everything compiled is kept in a per-user **disk cache**, so later runs start warm. It lives in
+  `<local app data>/Yeti/<app name>/shader-cache` by default. Set `WindowConfig.ShaderCacheDirectory` to move it, or to
+  `""` to turn it off (each run then compiles what the seed lacks). A stale or damaged entry is simply recompiled.
+
+```csharp
+new WindowConfig
+{
+    Backend = Sdl3Backend.Create(),
+    ShaderCacheDirectory = Path.Combine(AppContext.BaseDirectory, "shader-cache"), // next to the game instead
+}
+```
+
+Hot reload works as on raylib: save the file and it recompiles.
+
+## Packaging and RIDs
+
+`Yeti.Backend.Sdl3` brings SDL3, glslang and SPIRV-Cross as native libraries. Its packages ship natives for many
+platforms (Android, macOS, ARM), which an ordinary `dotnet build` or `dotnet run` would copy into `bin/` for every one
+of them: about 200 MB. So the package carries a build target (`buildTransitive`) that keeps only the **win-x64** and
+**linux-x64** natives, the platforms the backend supports, and the one `libSDL3.so` SDL3 loads. It prunes only the SDL3
+backend's own packages (SDL3, glslang, SPIRV-Cross): raylib's natives belong to the raylib backend, which the same game
+may run on, so they stay for every platform raylib supports (macOS and win-x86 included). Two properties override it
+in your project:
+
+| Property | Default | What |
+|---|---|---|
+| `YetiSdl3PruneNatives` | `true` | `false` keeps every native the packages ship |
+| `YetiSdl3NativeRids` | `win-x64;linux-x64` | the RIDs to keep, separated by `;` |
+
+A RID-specific publish (`publish.cmd`/`publish.sh`, `YetiPublish`, or `dotnet publish -r linux-x64`) copies only that
+RID's natives anyway. What SDL3 adds to a published game: about **14 MB on win-x64** (SDL3, glslang, SPIRV-Cross,
+SharpGLTF) and about **29 MB on linux-x64**, on top of raylib's library, which stays.
+
+**Referencing the backend's project instead of its package** (a game built against the engine's source, as the
+samples are): a project reference doesn't run the package's build target, so import it yourself, or `bin/` gets every
+RID's natives:
+
+```xml
+<ProjectReference Include="path/to/src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+<Import Project="path/to/src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+```
+
+Dedicated servers never reference a client backend; `tools/check-headless.ps1` checks that for the samples.
+
+## Known differences
+
+Yeti compares the samples' golden scenes on both backends on one machine with a cross-backend rule: at most 0.5 % of
+pixels differ by more than 3 in a channel, the mean difference is at most 0.5, and no 8×8 block has more than a
+quarter of its pixels over 3 (`tools/compare-shots --tolerance`). On the M20 reference machine (NVIDIA RTX 4060), 12 of
+the 14 scenes meet it; 2D and the menus are pixel-identical. To get there, M20 made both backends do the same work
+where they used to differ:
+
+- **MSAA resolve.** The GL backend draws a multisampled window into its own back buffer and averages the samples as
+  stored, as Vulkan does (NVIDIA's GL driver resolved the window's own buffer in linear light).
+- **Lines** are drawn as one-pixel-wide triangles on both, because the two APIs rasterize line primitives by
+  different rules.
+- **Dithered fades** (LOD crossfades, occluder fades) compute their pattern in integers, so both compilers dither the
+  same pixels.
+- **SSAO** reads depth by texel instead of at texel edges, where the choice of texel depended on the last bit of
+  rounding.
+
+What still differs, and why:
+
+- **Floating-point detail.** The SPIR-V compiler and the GL driver round and fuse operations differently, so shading
+  differs by up to 3 levels across lit, fogged and post-processed surfaces. SSAO amplifies this a little at middle
+  distances.
+- **Rasterization ties.** SDL3 draws into a vertically flipped framebuffer (GL's layout, D-074), so where an edge passes
+  exactly through a pixel centre the two APIs can break the tie differently, and thin foliage and impostor edges can
+  flip single pixels. With MSAA on, no sample sits at a pixel centre and the text ties disappear; dense distant trees
+  (Forest's overview) still exceed the rule's 8×8-block limit by a few blocks.
+- **Depth format.** GPUs without 24-bit depth (some AMD cards) get 32-bit float depth on SDL3, which can move
+  shadow-acne thresholds slightly.
+
+Other limits on SDL3 today:
+
+- The GPU profiler shows "GPU n/a": SDL's GPU API has no timestamp queries.
+- IQM, VOX and M3D models don't load (glTF/GLB and OBJ do); they raise a clear error.
+- The largest texture is assumed to be 8192×8192, because SDL can't report the real limit.
+- macOS (Metal) and Direct3D 12 aren't supported; SDL3 runs on Vulkan only.
+- Text input is always on (as raylib's character queue is), so on some platforms an input method's candidate window
+  or an on-screen keyboard can appear while no text field has focus. The editor places the candidate window next to
+  its focused field; turning text input off between fields is a later improvement.

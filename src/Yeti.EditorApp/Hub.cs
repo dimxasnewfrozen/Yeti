@@ -22,7 +22,7 @@ internal static class Hub
             Name = "Yeti Editor",
             ConfigureLogging = b => b.AddProvider(new OutputLoggerProvider(log)),
         })
-            .AddPlugin(new ClientPlugin(new WindowConfig { Title = "Yeti Editor", Width = 1100, Height = 720, Features = ClientFeatures.Input }))
+            .AddPlugin(new ClientPlugin(new WindowConfig { Title = "Yeti Editor", Width = 1100, Height = 720, Features = ClientFeatures.Input, Backend = options.CreateBackend() }))
             .AddPlugin(new DebugOverlayPlugin(new DebugOverlayConfig { ToggleKey = Key.None, StartVisible = false, LayoutFile = null }));
         var hub = new HubLayer(app, options, log);
         var layers = app.Resources.Get<ImGuiLayers>();

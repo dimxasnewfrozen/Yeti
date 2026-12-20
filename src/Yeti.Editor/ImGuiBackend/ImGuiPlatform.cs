@@ -35,20 +35,21 @@ internal interface IImGuiInputEvents
 /// Dear ImGui's platform side on Yeti's platform layer (docs/design/backend-abstraction.md 4.4, D-073; replaces
 /// rlImGui-cs's input code): keys, modifiers, mouse buttons, position and wheel from <see cref="InputDevices"/>; typed
 /// text (IME results included, as the platform delivers them) from <see cref="InputDevices.Text"/>; the display size,
-/// framebuffer scale and focus from <see cref="Window"/>; the clipboard and the cursor shape through
-/// <see cref="IPlatform"/>. Allocation-free per frame.
+/// framebuffer scale and focus from <see cref="Window"/>; the clipboard, the cursor shape and visibility, and the IME
+/// candidate window's position (<see cref="IPlatform.SetTextInputArea"/>, M20) through <see cref="IPlatform"/>.
+/// Allocation-free per frame.
 /// </summary>
 /// <remarks>
 /// Events are sent when a state changes from the previous frame, as rlImGui did with raylib's edges, so ImGui sees the
-/// same presses and releases. Not wired (as with rlImGui): the IME candidate window's position, setting the mouse
-/// position for keyboard navigation, gamepad navigation, and a horizontal wheel (the platform reports one wheel axis).
+/// same presses and releases. Not wired (as with rlImGui): setting the mouse position for keyboard navigation, gamepad
+/// navigation, and a horizontal wheel (the platform reports one wheel axis).
 /// </remarks>
 internal sealed class ImGuiPlatform(InputDevices devices, IPlatform? platform)
 {
     /// <summary>Yeti's keys and ImGui's, as rlImGui-cs 3.2.0 mapped raylib's (Yeti's key values are raylib's).</summary>
     private static readonly (Key Key, ImGuiKey ImGui)[] Keys = BuildKeyMap();
 
-    private static IPlatform? _clipboardPlatform;
+    private static IPlatform? _callbackPlatform;
     private static IntPtr _clipboardText;
 
     private readonly bool[] _keyDown = new bool[Keys.Length];
@@ -90,18 +91,20 @@ internal sealed class ImGuiPlatform(InputDevices devices, IPlatform? platform)
         var io = ImGui.GetIO();
         io.BackendFlags |= ImGuiBackendFlags.HasMouseCursors | ImGuiBackendFlags.RendererHasVtxOffset;
         io.MousePos = Vector2.Zero;
-        _clipboardPlatform = platform;
+        _callbackPlatform = platform;
         var platformIo = ImGui.GetPlatformIO();
         if (platform == null) return;
         platformIo.Platform_GetClipboardTextFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, byte*>)&GetClipboard;
         platformIo.Platform_SetClipboardTextFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, byte*, void>)&SetClipboard;
         platformIo.Platform_ClipboardUserData = IntPtr.Zero;
+        platformIo.Platform_SetImeDataFn = (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, IntPtr, ImGuiPlatformImeData*, void>)&SetImeData;
     }
 
     /// <summary>Frees the clipboard text handed to ImGui and forgets the platform. At shutdown, after the context is destroyed.</summary>
     public static void Shutdown()
     {
-        _clipboardPlatform = null;
+        _callbackPlatform?.SetTextInputArea(null);
+        _callbackPlatform = null;
         if (_clipboardText != IntPtr.Zero) Marshal.FreeCoTaskMem(_clipboardText);
         _clipboardText = IntPtr.Zero;
     }
@@ -117,11 +120,16 @@ internal sealed class ImGuiPlatform(InputDevices devices, IPlatform? platform)
         io.DeltaTime = delta > 0 ? delta : 1f / 60f;
         if ((io.ConfigFlags & ImGuiConfigFlags.NoMouseCursorChange) == 0)
         {
-            var cursor = ImGui.GetMouseCursor();
+            // ImGui asks for no cursor, or draws its own (MouseDrawCursor): hide the system one (imgui_impl_sdl3's rule).
+            var cursor = io.MouseDrawCursor ? ImGuiMouseCursor.None : ImGui.GetMouseCursor();
             if (cursor != _cursor)
             {
                 _cursor = cursor;
-                platform?.SetCursor(ToCursorShape(cursor));
+                if (platform != null)
+                {
+                    platform.CursorVisible = cursor != ImGuiMouseCursor.None;
+                    if (cursor != ImGuiMouseCursor.None) platform.SetCursor(ToCursorShape(cursor));
+                }
             }
         }
         Poll(events, window.IsFocused);
@@ -172,7 +180,7 @@ internal sealed class ImGuiPlatform(InputDevices devices, IPlatform? platform)
     {
         try
         {
-            var text = _clipboardPlatform?.GetClipboard();
+            var text = _callbackPlatform?.GetClipboard();
             if (text == null) return null;
             if (_clipboardText != IntPtr.Zero) Marshal.FreeCoTaskMem(_clipboardText); // ImGui copies it before asking again
             _clipboardText = Marshal.StringToCoTaskMemUTF8(text);
@@ -189,12 +197,33 @@ internal sealed class ImGuiPlatform(InputDevices devices, IPlatform? platform)
     {
         try
         {
-            if (text == null || _clipboardPlatform == null) return;
-            _clipboardPlatform.SetClipboard(Encoding.UTF8.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text)));
+            if (text == null || _callbackPlatform == null) return;
+            _callbackPlatform.SetClipboard(Encoding.UTF8.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text)));
         }
         catch (Exception)
         {
             // an exception must not cross into native code; the copy is lost
+        }
+    }
+
+    /// <summary>
+    /// The text input area for ImGui's IME data: a one-pixel-wide caret of the input's line height at its position
+    /// (display coordinates are window coordinates), or null when no text field wants the input method.
+    /// </summary>
+    internal static RectI? TextInputArea(bool wantVisible, Vector2 position, float lineHeight) =>
+        wantVisible ? new RectI((int)position.X, (int)position.Y, 1, Math.Max(1, (int)MathF.Ceiling(lineHeight))) : null;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe void SetImeData(IntPtr context, IntPtr viewport, ImGuiPlatformImeData* data)
+    {
+        try
+        {
+            if (data == null) return;
+            _callbackPlatform?.SetTextInputArea(TextInputArea(data->WantVisible != 0, data->InputPos, data->InputLineHeight));
+        }
+        catch (Exception)
+        {
+            // an exception must not cross into native code; the candidate window stays where it was
         }
     }
 

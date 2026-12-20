@@ -173,6 +173,40 @@ internal sealed class ShaderReflection
             offset += member.Size;
         }
 
+        return new ShaderReflection([.. members], UniformLayout.Align(offset, 16), AssignUnits(samplers), [.. inputs]);
+    }
+
+    /// <summary>
+    /// A reflection whose block layout a compiler already decided (SDL3: SPIRV-Cross over the linked SPIR-V, D-074):
+    /// <paramref name="members"/> keep their offsets and strides as given, and <paramref name="blockSize"/> is rounded up
+    /// to 16. Samplers get their units as in <see cref="Build"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">A member with a negative offset, a stride smaller than its type, an array
+    /// with no stride, two members with one name, or a member that ends past the block.</exception>
+    public static ShaderReflection FromLayout(
+        IEnumerable<UniformMember> members, int blockSize, IEnumerable<(string Name, int Count)> samplers, IEnumerable<VertexInput> inputs)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(blockSize);
+        var list = members.ToArray();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in list)
+        {
+            if (!names.Add(m.Name)) throw new ArgumentException($"Uniform '{m.Name}' appears twice.", nameof(members));
+            if (m.Offset < 0 || m.ArrayLength < 1) throw new ArgumentException($"Uniform '{m.Name}' has offset {m.Offset} and length {m.ArrayLength}.", nameof(members));
+            if (m.ArrayLength > 1 && m.Stride < UniformLayout.SizeOf(m.Type))
+                throw new ArgumentException($"Uniform '{m.Name}' has stride {m.Stride}, less than its {m.Type}.", nameof(members));
+            if (m.Offset + m.Size > blockSize)
+                throw new ArgumentException($"Uniform '{m.Name}' ends at byte {m.Offset + m.Size}, past the {blockSize}-byte block.", nameof(members));
+        }
+        return new ShaderReflection(list, UniformLayout.Align(blockSize, 16), AssignUnits(samplers), [.. inputs]);
+    }
+
+    /// <summary>
+    /// Gives each sampler (name, element count) its unit from <see cref="TextureUnits"/>, or else the lowest units no
+    /// other sampler of the program uses (an array takes consecutive ones).
+    /// </summary>
+    private static TextureSlot[] AssignUnits(IEnumerable<(string Name, int Count)> samplers)
+    {
         var list = samplers.ToList();
         var units = new int[list.Count];
         var used = new HashSet<int>();
@@ -193,7 +227,7 @@ internal sealed class ShaderReflection
         }
         var textures = new TextureSlot[list.Count];
         for (var i = 0; i < list.Count; i++) textures[i] = new TextureSlot(list[i].Name, units[i], Math.Max(1, list[i].Count));
-        return new ShaderReflection([.. members], UniformLayout.Align(offset, 16), textures, [.. inputs]);
+        return textures;
 
         bool Free(int first, int count)
         {

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    A dev tool, not shipped or packed (M20 S1, D-074; docs/design/sdl3-backend.md 3.3): compiles the engine's default
+    shader programs with the SDL3 backend's real toolchain and writes the seed embedded in Yeti.Backend.Sdl3.
+    CI runs it with -verify, like dotnet format -verify-no-changes. Usage at the top of Program.cs.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>Sdl3ShaderSeed</AssemblyName>
+    <RootNamespace>Yeti.Tools.Sdl3ShaderSeed</RootNamespace>
+  </PropertyGroup>
+  <!-- The backend's native pruning (win-x64 and linux-x64 only), as a package reference would import it. -->
+  <Import Project="../../src/Yeti.Backend.Sdl3/buildTransitive/Yeti.Backend.Sdl3.targets" />
+  <ItemGroup>
+    <ProjectReference Include="../../src/Yeti.Backend.Sdl3/Yeti.Backend.Sdl3.csproj" />
+    <!-- The engine's shaders (embedded resources) and light-limit defines. -->
+    <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
+  </ItemGroup>
+</Project>

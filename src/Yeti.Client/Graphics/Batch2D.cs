@@ -152,17 +152,24 @@ internal sealed class Batch2D
     // ---- device resources
     private GpuProgram? _default;
     private GpuBuffer _indices;
+    private GpuBuffer _ownIndices;
     private readonly Dictionary<GpuShader, ProgramSlots> _slots = [];
     private readonly GpuPipeline[] _pipelines = new GpuPipeline[3];
     private bool _pipelinesValid;
     private readonly TextureBinding[] _binding = new TextureBinding[1];
     private readonly TextureBinding[] _extraBindings = new TextureBinding[MaxEngineTextures];
     private readonly BufferSlice[] _vertexSlice = new BufferSlice[1];
+    private readonly BufferSlice[] _lineSlice = new BufferSlice[1];
+    private Vertex2D[] _lineQuads = new Vertex2D[64 * LineQuads.VerticesPerSegment];
 
-    /// <summary>Creates the batch. Without <paramref name="device"/>, it draws on the window's device (<see cref="GpuInterop.Device"/>).</summary>
+    /// <summary>
+    /// Creates the batch. Without <paramref name="device"/>, it draws on the window's device (<see cref="GpuInterop.Device"/>).
+    /// With one, its quad index buffer is created now, so create the batch outside render passes.
+    /// </summary>
     public Batch2D(IGpuDevice? device = null)
     {
         _fixedDevice = device;
+        if (device != null) _ownIndices = GpuInterop.CreateQuadIndices(device);
         ResetDraws();
     }
 
@@ -568,15 +575,21 @@ internal sealed class Batch2D
             ref readonly var d = ref _draws[i];
             if (d.VertexCount > 0)
             {
+                var lineQuads = d.Mode == Lines && ReferenceEquals(program, _default); // lines as triangles (M20)
                 var pipeline = _pipelines[d.Mode == Lines ? 0 : d.Mode == Triangles ? 1 : 2];
-                if (pipeline != bound)
+                if (pipeline != bound && !lineQuads)
                 {
                     cmd.BindPipeline(pipeline);
                     bound = pipeline;
                 }
                 _binding[0] = new TextureBinding(TextureUnits.Albedo, d.Texture.IsNull ? DefaultTexture : d.Texture);
                 cmd.BindTextures(_binding);
-                if (d.Mode is Lines or Triangles) cmd.Draw(d.VertexCount, 1, vertexOffset);
+                if (lineQuads)
+                {
+                    DrawLineQuads(cmd, program, vertexOffset, d.VertexCount);
+                    bound = default;
+                }
+                else if (d.Mode is Lines or Triangles) cmd.Draw(d.VertexCount, 1, vertexOffset);
                 else cmd.DrawIndexed(d.VertexCount / 4 * 6, 1, vertexOffset / 4 * 6);
                 DrawCalls++;
             }
@@ -586,8 +599,31 @@ internal sealed class Batch2D
         if (_target.CloseAfterFlush) ClosePass();
     }
 
+    /// <summary>
+    /// Draws a lines draw call as thin triangles (<see cref="LineQuads"/>, M20): GL and Vulkan rasterize line primitives
+    /// differently, triangles alike. They go up in NDC with an identity mvp; the batch's own vertices, matrices and
+    /// pipeline are restored after. Only with raylib's default shader, whose position is mvp × position; a custom shader
+    /// keeps the line primitive.
+    /// </summary>
+    private void DrawLineQuads(ICommandList cmd, GpuProgram program, int first, int count)
+    {
+        var needed = count / 2 * LineQuads.VerticesPerSegment;
+        if (_lineQuads.Length < needed) Array.Resize(ref _lineQuads, Math.Max(needed, _lineQuads.Length * 2));
+        var mvp = RlMath.Multiply(_modelview, _projection);
+        var vertices = LineQuads.Expand(_vertices.AsSpan(first, count), mvp, _target.Viewport.Width, _target.Viewport.Height, _target.Cull, _lineQuads);
+        if (vertices == 0) return;
+        _lineSlice[0] = cmd.Transient(vertices * Vertex2D.Size, BufferUsage.Vertex, out var data);
+        MemoryMarshal.AsBytes(_lineQuads.AsSpan(0, vertices)).CopyTo(data);
+        cmd.BindVertexBuffers(0, _lineSlice);
+        PushMatrices(cmd, program, RlMatrix.Identity);
+        cmd.BindPipeline(_pipelines[1]); // triangles
+        cmd.Draw(vertices, 1, 0);
+        cmd.BindVertexBuffers(0, _vertexSlice);
+        PushMatrices(cmd, program);
+    }
+
     /// <summary>The uniforms rlDrawRenderBatch sets: mvp, the matrices the shader declares, colDiffuse.</summary>
-    private void PushMatrices(ICommandList cmd, GpuProgram program)
+    private void PushMatrices(ICommandList cmd, GpuProgram program, RlMatrix? mvpOverride = null)
     {
         if (!_slots.TryGetValue(program.Handle, out var s))
         {
@@ -597,7 +633,7 @@ internal sealed class Batch2D
             _slots[program.Handle] = s;
         }
         var w = program.Begin();
-        var mvp = RlMath.Multiply(_modelview, _projection);
+        var mvp = mvpOverride ?? RlMath.Multiply(_modelview, _projection);
         w.Set(s.Mvp, mvp.ToNumerics());
         if (s.Projection >= 0) w.Set(s.Projection, _projection.ToNumerics());
         if (s.View >= 0) w.Set(s.View, _modelview.ToNumerics());
@@ -690,18 +726,11 @@ internal sealed class Batch2D
         _pipelinesValid = false;
         _default = GpuProgram.Compile(device, DefaultVertex, DefaultFragment, "", "batch2d", out var log)
             ?? throw new InvalidOperationException("raylib's default shader failed to compile: " + log);
-        var indices = new uint[BufferElements * 6];
-        for (uint i = 0, k = 0; i < BufferElements * 6; i += 6, k++)
-        {
-            indices[i] = 4 * k;
-            indices[i + 1] = 4 * k + 1;
-            indices[i + 2] = 4 * k + 2;
-            indices[i + 3] = 4 * k;
-            indices[i + 4] = 4 * k + 2;
-            indices[i + 5] = 4 * k + 3;
-        }
-        _indices = device.CreateBuffer(new BufferDesc(indices.Length * sizeof(uint), BufferUsage.Index, Name: "batch2d indices"),
-            MemoryMarshal.AsBytes(indices.AsSpan()));
+        // The quad indices exist before any pass (M20 E1: SDL3 can't upload inside one): this batch's own for a fixed
+        // device, made in the constructor; the window's, made when the device was attached.
+        _indices = ReferenceEquals(device, _fixedDevice) ? _ownIndices
+            : !GpuInterop.QuadIndices.IsNull ? GpuInterop.QuadIndices
+            : _ownIndices = GpuInterop.CreateQuadIndices(device);
         DefaultTexture = device.White;
         Shapes = GpuInterop.ShapesTexture(device);
         _currentTexture = DefaultTexture;

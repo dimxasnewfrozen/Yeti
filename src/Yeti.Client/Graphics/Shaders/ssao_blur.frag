@@ -10,12 +10,18 @@ uniform vec2 direction;       // one occlusion texel along the blur axis, in uv
 uniform mat4 invProjection;
 uniform vec4 viewRect;
 uniform float sharpness;      // how strongly depth differences cut the blur
+uniform vec2 depthTexel;      // 1 / depth size
 
 out vec4 finalColor;
 
+// The depth of the texel under uv, at its centre: a quarter-texel shift keeps half-resolution pixel centres, which fall
+// exactly on texel edges, from picking either neighbour by rounding (M20; as ssao.frag).
 float viewZ(vec2 uv)
 {
-    float d = texture(depthTex, uv).r;
+    // Clamped: texelFetch outside the texture is undefined.
+    ivec2 t = clamp(ivec2(floor(uv / depthTexel + 0.25)), ivec2(0), textureSize(depthTex, 0) - 1);
+    float d = texelFetch(depthTex, t, 0).r;
+    uv = (vec2(t) + 0.5) * depthTexel;
     vec2 ndc = (uv - viewRect.xy) / viewRect.zw * 2.0 - 1.0;
     vec4 p = invProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
     return p.z / p.w;

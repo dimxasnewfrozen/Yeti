@@ -72,14 +72,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
         pass.SetBatch3D(batch3D);
-        var post = new PostProcessor(shaders, textures, app.Time, batch2D);
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting); // the fog fades SSAO (M20)
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = program => lit.Forget(program);
         app.Runner = new ClientRunner(config, win, draw, platform);
         if (sceneSettings != null)
             app.AddSystem(Phase.First, new SceneSettingsClientSystem(sceneSettings, win, lighting, config.ClearColor), SystemOrder.Engine + 200);
+#pragma warning disable CS0618 // RaylibInputPlugin is obsolete (M20), but on raylib games may still look for it by type until it is removed
         if ((features & ClientFeatures.Input) != 0) app.AddPlugin(backend.IsRaylib ? new RaylibInputPlugin() : new InputBackendPlugin());
+#pragma warning restore CS0618
         if ((features & ClientFeatures.Audio) != 0) app.AddPlugin(new Yeti.Audio.AudioPlugin()); // Audio, Sounds, Musics (D-027)
 
         // Registration order is the draw order between kinds at equal layer and order: tile layers lowest, text on top.
@@ -109,6 +111,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         {
             particles = app.Resources.Insert(new Particles());
             var particleRenderer = new ParticleRenderer();
+            app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame (M20 E1)
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
             kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced
