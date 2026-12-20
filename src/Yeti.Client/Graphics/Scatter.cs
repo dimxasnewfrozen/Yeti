@@ -28,6 +28,14 @@ public struct ScatterPrototype
     /// <summary>Beyond this distance from the camera (meters) instances aren't drawn, at any level, nor cast shadows. 0 (the default) for no limit.</summary>
     public float DrawDistance;
 
+    /// <summary>
+    /// The band (meters) before <see cref="DrawDistance"/> over which instances dither out instead of popping, with the
+    /// same screen-door dither as the LOD crossfade (D-054) and the occluder fade, which it combines with. 0 (the default)
+    /// cuts off at once; ignored without a draw distance, and capped to it. Only the built-in shaders fade (custom surface
+    /// shaders cut off at the draw distance). Shadows aren't faded: they stay until the draw distance.
+    /// </summary>
+    public float FadeDistance;
+
     /// <summary>Whether the instances cast shadows. On by default.</summary>
     public bool CastShadows;
 
@@ -120,6 +128,12 @@ internal struct ScatterBounds
     /// <summary>The draw distance squared (meters²), or +∞.</summary>
     public float DrawDistanceSquared;
 
+    /// <summary>The draw distance (meters), or +∞.</summary>
+    public float DrawDistance;
+
+    /// <summary>Where the distance fade starts (meters): the draw distance minus the fade band, or +∞ without a fade.</summary>
+    public float FadeStart;
+
     public bool CastShadows;
 }
 
@@ -157,6 +171,29 @@ internal static class ScatterCulling
         }
         return n;
     }
+}
+
+/// <summary>Pure scatter distance fade. No allocation.</summary>
+internal static class ScatterFade
+{
+    /// <summary>
+    /// The fade (0 none, 255 gone) of an instance at <paramref name="distance"/> from the camera: 0 before
+    /// <see cref="ScatterBounds.FadeStart"/>, rising linearly to 255 at <see cref="ScatterBounds.DrawDistance"/>.
+    /// </summary>
+    public static byte ForDistance(in ScatterBounds bounds, float distance)
+    {
+        if (!(distance > bounds.FadeStart)) return 0;
+        var band = bounds.DrawDistance - bounds.FadeStart;
+        if (!(band > 0f)) return 255;
+        return (byte)Math.Clamp((int)MathF.Round((distance - bounds.FadeStart) / band * 255f), 0, 255);
+    }
+
+    /// <summary>Two fades (0 none, 255 gone) applied together: the kept fractions multiply.</summary>
+    public static byte Combine(byte a, byte b) => a == 0 ? b : b == 0 ? a : (byte)(255 - (255 - a) * (255 - b) / 255);
+
+    /// <summary>The fade start for a prototype: <c>DrawDistance − FadeDistance</c> (≥ 0), or +∞ without a draw distance or fade.</summary>
+    public static float Start(float drawDistance, float fadeDistance) =>
+        drawDistance > 0f && fadeDistance > 0f ? MathF.Max(drawDistance - fadeDistance, 0f) : float.PositiveInfinity;
 }
 
 /// <summary>Pure scatter occluder test: an instance's fade target against the segments a camera sees. No allocation.</summary>
@@ -301,6 +338,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
             bounds.Radius = sphere.Radius;
             bounds.CastShadows = proto.CastShadows;
             bounds.DrawDistanceSquared = proto.DrawDistance > 0 ? proto.DrawDistance * proto.DrawDistance : float.PositiveInfinity;
+            bounds.DrawDistance = proto.DrawDistance > 0 ? proto.DrawDistance : float.PositiveInfinity;
+            bounds.FadeStart = ScatterFade.Start(proto.DrawDistance, proto.FadeDistance);
             field.MeshLevels[p] = proto.Lod.LevelCount;
             if (proto.Lod.Impostor && _lods.ImpostorsEnabled)
                 field.Atlases[p] = level0.Model.IsValid ? _impostors.Request(ImpostorSource.Of(level0.Model))
@@ -380,6 +419,8 @@ internal sealed class ScatterKind : RenderableKind3D<ScatterKind.Item>
                     f = (byte)(f < target ? Math.Min(target, f + fadeStep) : Math.Max(target, f - fadeStep));
                     fade = f;
                 }
+                if (bounds.FadeStart < bounds.DrawDistance)
+                    fade = ScatterFade.Combine(fade, ScatterFade.ForDistance(bounds, Vector3.Distance(center, _view.Position)));
                 AddSlot(owner, prototype, levels, atlas, choice.Slot, world, LodMath.WithOccluderFade(choice.PrimaryCode, fade));
                 if (choice.Fade > 0 && choice.Next >= 0) AddSlot(owner, prototype, levels, atlas, choice.Next, world, LodMath.WithOccluderFade(choice.NextCode, fade));
             }
