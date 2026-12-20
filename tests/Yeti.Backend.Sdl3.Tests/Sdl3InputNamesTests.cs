@@ -4,6 +4,7 @@ using Yeti.Input;
 namespace Yeti.Backend.Sdl3.Tests;
 
 /// <summary>M21 SR4: SDL's gamepad types become Yeti's button layouts; key names need an initialized SDL.</summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public class Sdl3InputNamesTests
 {
     [Fact]

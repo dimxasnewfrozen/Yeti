@@ -40,6 +40,21 @@ internal readonly record struct GpuPipeline(uint Value)
     public bool IsNull => Value == 0;
 }
 
+/// <summary>
+/// A compute pipeline (M22, D-076), cached by <see cref="ComputePipelineDesc"/> value (default = invalid). Destroying its
+/// shader destroys it.
+/// </summary>
+/// <param name="Value">The packed slot index and generation (<see cref="GpuHandle"/>).</param>
+internal readonly record struct GpuComputePipeline(uint Value)
+{
+    /// <summary>Whether this is a handle at all.</summary>
+    public bool IsNull => Value == 0;
+}
+
+/// <summary>A compute pipeline description, cached by value by <see cref="IGpuDevice.GetComputePipeline"/>.</summary>
+/// <param name="Shader">A compute shader (<see cref="IGpuDevice.CreateComputeShader"/>).</param>
+internal readonly record struct ComputePipelineDesc(GpuShader Shader);
+
 /// <summary>A byte range of a buffer, as bound for a draw.</summary>
 /// <param name="Buffer">The buffer.</param>
 /// <param name="Offset">First byte.</param>

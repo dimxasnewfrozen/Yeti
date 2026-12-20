@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- M22 S9: the Showcase sample's pure logic (the guided tour's path, the golden presets), linked from the sample's
+       sources: the sample is a windowed client, so these tests take its data and math only, with no window or GPU. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../samples/Showcase/Presets.cs" Link="Showcase/Presets.cs" />
+  </ItemGroup>
+</Project>

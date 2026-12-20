@@ -21,6 +21,7 @@ internal sealed partial class Sdl3GpuDevice
     {
         if (!_inFrame || !ReferenceEquals(commands, this)) throw new InvalidOperationException("EndFrame without a matching BeginFrame.");
         if (_inPass) throw new InvalidOperationException("EndFrame inside a render pass.");
+        if (_inCompute) throw new InvalidOperationException("EndFrame inside a compute pass.");
         nint cmd = 0;
         var submitted = false;
         _swapchainAcquired = false;
@@ -79,6 +80,7 @@ internal sealed partial class Sdl3GpuDevice
             _textures.Collect(Frame);
             _shaders.Collect(Frame);
             _pipelines.Collect(Frame);
+            _computePipelines.Collect(Frame);
             _inFrame = false;
             Frame++;
         }
@@ -201,7 +203,10 @@ internal sealed partial class Sdl3GpuDevice
             // row length that is a multiple of the block width, which an edge mip such as 2×2 isn't).
             var (pitch, rows) = c.Blocks ? ((c.I2 + 3) & ~3, (c.I3 + 3) & ~3) : (c.I2, c.I3);
             var source = new SDL.GPUTextureTransferInfo { TransferBuffer = staging, Offset = (uint)(stagingBase + c.Data), PixelsPerRow = (uint)pitch, RowsPerLayer = (uint)rows };
-            var region = new SDL.GPUTextureRegion { Texture = c.Target, MipLevel = (uint)c.I4, X = (uint)c.I0, Y = (uint)c.I1, W = (uint)c.I2, H = (uint)c.I3, D = 1 };
+            var region = new SDL.GPUTextureRegion
+            {
+                Texture = c.Target, MipLevel = (uint)c.I4, X = (uint)c.I0, Y = (uint)c.I1, Z = (uint)c.Z, W = (uint)c.I2, H = (uint)c.I3, D = (uint)Math.Max(1, c.Depth),
+            };
             _api.UploadToTexture(copy, source, region, c.Cycle);
         }
     }
@@ -213,10 +218,11 @@ internal sealed partial class Sdl3GpuDevice
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // a loop over every command: skip the slow first tier
     private void Replay(Sdl3Recording recording, nint cmd, bool hoisted, nint staging, int stagingBase)
     {
-        nint copy = 0, pass = 0;
+        nint copy = 0, pass = 0, compute = 0;
         bool passGroup = false, skipped = false;
         Span<SDL.GPUBufferBinding> one = stackalloc SDL.GPUBufferBinding[1];
         var samplers = CollectionsMarshal.AsSpan(recording.Samplers);
+        var natives = CollectionsMarshal.AsSpan(recording.Natives);
         foreach (var c in recording.Commands)
         {
             switch (c.Op)
@@ -321,6 +327,55 @@ internal sealed partial class Sdl3GpuDevice
                     break;
                 case Sdl3Op.PopGroup:
                     _api.PopDebugGroup(cmd);
+                    break;
+                case Sdl3Op.DrawIndirect:
+                    _api.DrawIndirect(pass, c.Target, (uint)c.I0, (uint)c.I1);
+                    break;
+                case Sdl3Op.DrawIndexedIndirect:
+                    _api.DrawIndexedIndirect(pass, c.Target, (uint)c.I0, (uint)c.I1);
+                    break;
+                case Sdl3Op.VertexStorageTextures:
+                    _api.BindVertexStorageTextures(pass, natives.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.VertexStorageBuffers:
+                    _api.BindVertexStorageBuffers(pass, natives.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.FragmentStorageTextures:
+                    _api.BindFragmentStorageTextures(pass, natives.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.FragmentStorageBuffers:
+                    _api.BindFragmentStorageBuffers(pass, natives.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.BeginCompute:
+                    EndCopy(ref copy);
+                    compute = _api.BeginComputePass(cmd, CollectionsMarshal.AsSpan(recording.TextureWrites).Slice(c.Data, c.Length),
+                        CollectionsMarshal.AsSpan(recording.BufferWrites).Slice(c.I0, c.I1));
+                    if (compute == 0) throw new InvalidOperationException("SDL3 could not begin a compute pass: " + _api.LastError);
+                    break;
+                case Sdl3Op.EndCompute:
+                    _api.EndComputePass(compute);
+                    compute = 0;
+                    break;
+                case Sdl3Op.BindComputePipeline:
+                    _api.BindComputePipeline(compute, c.Target);
+                    break;
+                case Sdl3Op.ComputeSamplers:
+                    _api.BindComputeSamplers(compute, samplers.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.ComputeStorageTextures:
+                    _api.BindComputeStorageTextures(compute, natives.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.ComputeStorageBuffers:
+                    _api.BindComputeStorageBuffers(compute, natives.Slice(c.Data, c.Length));
+                    break;
+                case Sdl3Op.PushComputeUniforms:
+                    _api.PushComputeUniforms(cmd, 0, recording.Uniforms.Slice(c.Data, c.I0));
+                    break;
+                case Sdl3Op.Dispatch:
+                    _api.Dispatch(compute, (uint)c.I0, (uint)c.I1, (uint)c.I2);
+                    break;
+                case Sdl3Op.DispatchIndirect:
+                    _api.DispatchIndirect(compute, c.Target, (uint)c.I0);
                     break;
             }
         }

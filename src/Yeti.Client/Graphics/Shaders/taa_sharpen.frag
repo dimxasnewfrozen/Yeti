@@ -1,0 +1,55 @@
+#version 330
+#include "yeti_brdf.glsl"
+
+// Yeti temporal anti-aliasing, the sharpening (M22 S4, D-076; SDL3): contrast-adaptive sharpening after AMD's CAS on
+// the resolved history, which the blend of jittered frames softens a little. CAS works on 0..1 values, so the HDR
+// colour goes through a reversible Reinhard (c / (1 + max(c))) first and back after. Then the result is encoded for the
+// rest of the post stack (yetiToDisplay when encode is on, as the scene buffer holds it), so the passes after TAA read
+// it exactly as they read the scene.
+in vec2 fragTexCoord;
+
+uniform sampler2D texture0;   // the resolved history (linear)
+uniform vec4 viewRect;        // the viewport in the buffer: uv min, size
+uniform vec2 texel;           // 1 / buffer size
+uniform float sharpness;      // 0 none .. 1 most
+uniform int encode;
+
+out vec4 finalColor;
+
+vec3 squash(vec3 c)
+{
+    return c / (1.0 + max(max(c.r, c.g), c.b));
+}
+
+vec3 unsquash(vec3 c)
+{
+    return c / max(1.0 - max(max(c.r, c.g), c.b), 1e-4);
+}
+
+vec3 tap(vec2 uv)
+{
+    vec2 lo = viewRect.xy + 0.5 * texel, hi = viewRect.xy + viewRect.zw - 0.5 * texel;
+    return squash(max(textureLod(texture0, clamp(uv, lo, hi), 0.0).rgb, vec3(0.0)));
+}
+
+void main()
+{
+    vec2 uv = fragTexCoord;
+    vec3 e = tap(uv);
+    vec3 result = e;
+    if (sharpness > 0.0)
+    {
+        vec3 b = tap(uv + vec2(0.0, -texel.y));
+        vec3 d = tap(uv + vec2(-texel.x, 0.0));
+        vec3 f = tap(uv + vec2(texel.x, 0.0));
+        vec3 h = tap(uv + vec2(0.0, texel.y));
+        vec3 lo = min(e, min(min(b, d), min(f, h)));
+        vec3 hi = max(e, max(max(b, d), max(f, h)));
+        // The amount per channel: strong where the neighbourhood has headroom, none at full contrast.
+        vec3 amount = sqrt(clamp(min(lo, 2.0 - hi) / max(hi, vec3(1e-5)), 0.0, 1.0));
+        vec3 w = -amount / mix(8.0, 5.0, clamp(sharpness, 0.0, 1.0));
+        result = clamp(((b + d + f + h) * w + e) / (1.0 + 4.0 * w), vec3(0.0), vec3(0.999));
+    }
+    vec3 c = unsquash(result);
+    finalColor = vec4(encode != 0 ? yetiToDisplay(c) : c, 1.0);
+}

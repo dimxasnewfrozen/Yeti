@@ -117,6 +117,13 @@ internal sealed class GltfExtras
     /// </summary>
     public int[] MeshLod = [];
 
+    /// <summary>
+    /// Per glTF material: its <c>pbrMetallicRoughness.baseColorFactor</c> (linear light, as glTF defines it), or null
+    /// when it gives none. The importers keep raylib's bytes (the linear factor times 255); <see cref="Models"/> turns
+    /// them into the display colour every Yeti tint is, so the lit shader's decode gets the factor back.
+    /// </summary>
+    public Vector4?[] BaseColor = [];
+
     public static GltfExtras Parse(byte[] json)
     {
         using var doc = JsonDocument.Parse(json);
@@ -127,11 +134,13 @@ internal sealed class GltfExtras
             var n = materials.GetArrayLength();
             extras.Cutoff = new float[n];
             extras.DoubleSided = new bool[n];
+            extras.BaseColor = new Vector4?[n];
             var i = 0;
             foreach (var m in materials.EnumerateArray())
             {
                 if (m.ValueKind == JsonValueKind.Object)
                 {
+                    extras.BaseColor[i] = BaseColorFactor(m);
                     if (m.TryGetProperty("alphaMode", out var mode) && mode.ValueKind == JsonValueKind.String && mode.GetString() == "MASK")
                         extras.Cutoff[i] = m.TryGetProperty("alphaCutoff", out var c) && c.ValueKind == JsonValueKind.Number ? MathF.Max(c.GetSingle(), 1e-3f) : 0.5f;
                     extras.DoubleSided[i] = m.TryGetProperty("doubleSided", out var d) && d.ValueKind == JsonValueKind.True;
@@ -165,6 +174,54 @@ internal sealed class GltfExtras
             if (any) extras.MeshLod = tags.ToArray();
         }
         return extras;
+    }
+
+    private static Vector4? BaseColorFactor(JsonElement material)
+    {
+        if (!material.TryGetProperty("pbrMetallicRoughness", out var pbr) || pbr.ValueKind != JsonValueKind.Object
+            || !pbr.TryGetProperty("baseColorFactor", out var f) || f.ValueKind != JsonValueKind.Array || f.GetArrayLength() < 4)
+            return null;
+        Span<float> v = stackalloc float[4];
+        for (var k = 0; k < 4; k++)
+        {
+            if (f[k].ValueKind != JsonValueKind.Number || !f[k].TryGetSingle(out v[k]) || !float.IsFinite(v[k])) return null;
+            v[k] = Math.Clamp(v[k], 0f, 1f);
+        }
+        return new Vector4(v[0], v[1], v[2], v[3]);
+    }
+
+    /// <summary>
+    /// A glTF linear colour (a <c>baseColorFactor</c>) as the display colour Yeti's tints are: RGB encoded with the lit
+    /// shader's 2.2 curve (<c>yetiToDisplay</c>, so its <c>yetiToLinear</c> gives the factor back), alpha (coverage) as is.
+    /// </summary>
+    public static Color ToDisplay(Vector4 linear) => new(Encode(linear.X), Encode(linear.Y), Encode(linear.Z),
+        (byte)MathF.Round(Math.Clamp(linear.W, 0f, 1f) * 255f));
+
+    private static byte Encode(float linear) => (byte)MathF.Round(MathF.Pow(Math.Clamp(linear, 0f, 1f), 1f / 2.2f) * 255f);
+
+    /// <summary>The display byte of each linear byte (glTF <c>COLOR_0</c> as the importers keep it: linear times 255).</summary>
+    private static readonly byte[] LinearToDisplayByte = BuildDisplayTable();
+
+    private static byte[] BuildDisplayTable()
+    {
+        var table = new byte[256];
+        for (var i = 0; i < 256; i++) table[i] = Encode(i / 255f);
+        return table;
+    }
+
+    /// <summary>
+    /// Re-encodes a glTF mesh's vertex colours (RGBA8, <c>COLOR_0</c>: linear in glTF) as display colours, in place;
+    /// alpha stays. Vertex colours multiply the albedo before the lit shader decodes it, so they must be display values too.
+    /// </summary>
+    public static void VertexColorsToDisplay(byte[]? colors)
+    {
+        if (colors == null) return;
+        for (var i = 0; i + 3 < colors.Length; i += 4)
+        {
+            colors[i] = LinearToDisplayByte[colors[i]];
+            colors[i + 1] = LinearToDisplayByte[colors[i + 1]];
+            colors[i + 2] = LinearToDisplayByte[colors[i + 2]];
+        }
     }
 
     /// <summary>The LOD level a name's <c>_LOD&lt;n&gt;</c> (or <c>LOD&lt;n&gt;</c>, any case) suffix gives, or -1.</summary>
@@ -292,6 +349,9 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         {
             Unstage(asset);
         }
+        // glTF's vertex colours are linear light; Yeti's are display colours, like its tints (the lit shader decodes them).
+        if (asset.Gltf != null)
+            foreach (var mesh in native.Meshes) GltfExtras.VertexColorsToDisplay(mesh.Colors);
         foreach (var mesh in native.Meshes)
             if (mesh.VertexCount > 0 && mesh.Vertices != null) GpuInterop.UploadMesh(mesh, dynamic: false);
         asset.Native = native;
@@ -302,12 +362,15 @@ internal sealed class ModelLoader(Window window) : IAssetLoader<ModelAsset>
         return true;
     }
 
-    /// <summary>Maps the glTF extras onto raylib's materials (glTF material i is raylib's i + 1) and meshes.</summary>
+    /// <summary>Maps the glTF extras onto raylib's materials (glTF material i is raylib's i + 1) and meshes: base colours, cutout, double-sidedness, LOD tags.</summary>
     internal static void ApplyGltf(ModelAsset asset)
     {
         var gltf = asset.Gltf;
         if (gltf == null) return;
         var materials = asset.Native.MaterialCount;
+        // The base colour factors are linear light; the material's albedo colour (colDiffuse) is a display colour.
+        for (var i = 0; i < gltf.BaseColor.Length && i + 1 < materials; i++)
+            if (gltf.BaseColor[i] is { } factor) asset.Native.Materials[i + 1].Maps[DrawMaterial.Albedo].Color = GltfExtras.ToDisplay(factor);
         var any = false;
         foreach (var c in gltf.Cutoff) any |= c > 0;
         if (any && materials > 0)

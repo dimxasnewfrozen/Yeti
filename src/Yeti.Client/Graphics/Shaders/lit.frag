@@ -1,10 +1,16 @@
 #version 330
 
-// Yeti built-in lit shader (fragment): Lambert diffuse plus a little Blinn-Phong specular, directional, point and spot
-// lights, ambient, emissive, unlit, linear distance fog, cascaded directional shadows and spot/point light shadows, all
-// from yeti_lighting.glsl. The engine injects the light limits (MAX_DIRECTIONAL, MAX_POINT, MAX_SPOT,
+// Yeti built-in lit shader (fragment): metallic-roughness PBR (GGX) with normal, metalness, roughness, occlusion and
+// emission maps and image-based lighting (M22 S2), or Classic (Lambert diffuse plus a little Blinn-Phong specular,
+// Lighting.Model); directional, point and spot lights, ambient, emissive, unlit, linear distance fog, cascaded
+// directional shadows and spot/point light shadows, all from yeti_lighting.glsl. The engine injects the light limits (MAX_DIRECTIONAL, MAX_POINT, MAX_SPOT,
 // MAX_SHADOW_SPOT, MAX_SHADOW_POINT, MAX_CASCADES) after the #version line. Also: alpha cutout (alphaCutoff > 0) and
 // the LOD dither crossfade (fragFade >= 0), and the camera-occluder dither (occluderFade > 0, M18 phase B).
+#ifdef YETI_GBUFFER
+// M22 S4 (SDL3): the screen-space reflections hook (defined below) that yeti_lighting.glsl calls on the indirect specular.
+vec3 yetiScreenReflection(vec3 prefiltered, float roughness);
+#define YETI_SPECULAR_HOOK yetiScreenReflection
+#endif
 #include "yeti_lighting.glsl"
 
 in vec3 fragPosition;
@@ -12,6 +18,7 @@ in vec2 fragTexCoord;
 in vec4 fragColor;
 in vec3 fragNormal;
 in float fragFade;
+in vec4 fragTangent;
 
 uniform sampler2D texture0;
 uniform vec4 colDiffuse;
@@ -20,7 +27,50 @@ uniform int unlit;
 uniform float alphaCutoff;   // > 0: alpha test at this threshold, and the surface is opaque
 uniform float occluderFade;  // > 0: drop this fraction of the pixels (an object between the camera and its target)
 
+// PBR inputs (M22 S2). The maps sit on raylib's material map units, as model files bring them.
+uniform sampler2D yetiMetalnessMap;   // unit 1: metalness in blue (a glTF metallic-roughness texture)
+uniform sampler2D yetiNormalMap;      // unit 2: tangent-space normal, OpenGL convention
+uniform sampler2D yetiRoughnessMap;   // unit 3: roughness in green
+uniform sampler2D yetiOcclusionMap;   // unit 4: occlusion in red
+uniform sampler2D yetiEmissionMap;    // unit 5: emitted colour
+uniform vec4 yetiPbr;                 // metallic, roughness, normal scale, occlusion strength
+uniform vec4 yetiEmission;            // rgb: emitted colour (linear, times intensity)
+uniform int yetiPbrMaps;              // bit 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission
+
+#ifdef YETI_GBUFFER
+// M22 S4 (D-076, SDL3): the G-buffer-lite outputs a camera with temporal anti-aliasing or screen-space reflections
+// attaches (other passes drop them). Location 1: the motion vector, as the screen-space (uv) offset of this surface
+// point's last position from where the camera's own motion alone would put it (so static surfaces write zero), alpha 1.
+// Location 2: the surface for the reflections, the octahedral world normal (xy), the roughness (z) and 1 in alpha
+// (zero alpha: not reflective). Alpha 1 makes the blended 3D pipelines overwrite, so transparent surfaces count too.
+// The view's inputs come through the vertex stage (yeti_vertex.glsl's yetiWriteMotion), so they take none of this stage's
+// uniform space.
+in vec3 yetiPrevObjectClip;     // last frame's clip position of this surface point (x, y, w)
+in vec3 yetiPrevCameraClip;     // where the camera's motion alone puts it
+flat in vec4 yetiSsrView;       // the camera's viewport in the reflection texture: uv min, size
+flat in vec2 yetiSsrMode;       // x: 1 when last frame's reflections are bound, y: their intensity
+uniform sampler2D yetiSsr;      // unit 11: last frame's reflections (rgb premultiplied linear radiance, a confidence)
+layout(location = 0) out vec4 finalColor;
+layout(location = 1) out vec4 yetiOutVelocity;
+layout(location = 2) out vec4 yetiOutSurface;
+
+// A clip position (x, y, w) as the camera's 0..1 viewport uv (z < 0: behind the camera).
+vec3 yetiPreviousUv(vec3 clip)
+{
+    return clip.z > 1e-5 ? vec3(yetiNdcToUv(clip.xy / clip.z), 1.0) : vec3(0.0, 0.0, -1.0);
+}
+
+vec3 yetiScreenReflection(vec3 prefiltered, float roughness)
+{
+    if (yetiSsrMode.x < 0.5) return prefiltered;
+    vec3 last = yetiPreviousUv(yetiPrevObjectClip);
+    if (last.z < 0.0 || any(lessThan(last.xy, vec2(0.0))) || any(greaterThan(last.xy, vec2(1.0)))) return prefiltered;
+    vec4 s = textureLod(yetiSsr, yetiSsrView.xy + last.xy * yetiSsrView.zw, 0.0);
+    return prefiltered * (1.0 - clamp(s.a, 0.0, 1.0)) + s.rgb * yetiSsrMode.y;
+}
+#else
 out vec4 finalColor;
+#endif
 
 // Dither threshold in [0, 1) for this pixel: interleaved gradient noise (Jimenez 2014), mirrored by LodMath.Dither.
 // Unlike a small ordered matrix it has no visible repeating grid, so a screen-door fade close to the camera reads as
@@ -48,8 +98,51 @@ bool yetiFadeDiscard(float code)
     return (mirror ? 1.0 - t : t) > keep;
 }
 
+// The shading normal: the interpolated normal facing the viewer, bent by the normal map when there is one (the mesh's
+// tangents, or a tangent frame from the screen-space derivatives of the position and UVs when it has none).
+vec3 yetiSurfaceNormal()
+{
+    vec3 n = yetiFacingNormal(fragNormal);
+    if ((yetiPbrMaps & 4) == 0) return n;
+    // Z is rebuilt from X and Y: two-channel formats (BC5, RG8) don't store it, and for full maps it's the same value.
+    vec2 mxy = texture(yetiNormalMap, fragTexCoord).xy * 2.0 - 1.0;
+    vec3 m = vec3(mxy, sqrt(max(0.0, 1.0 - dot(mxy, mxy))));
+    m.xy *= yetiPbr.z;
+    vec3 t, b;
+    if (dot(fragTangent.xyz, fragTangent.xyz) > 0.25)
+    {
+        t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
+        b = cross(n, t) * fragTangent.w;
+    }
+    else
+    {
+        // Schüler's cotangent frame, signed by the screen axes' orientation (off-screen passes flip Y). The bitangent
+        // points up the image (against increasing v: UVs start at the image's top-left), as glTF's tangents do.
+        vec3 dp1 = dFdx(fragPosition);
+        vec3 dp2 = dFdy(fragPosition);
+        vec2 duv1 = dFdx(fragTexCoord);
+        vec2 duv2 = dFdy(fragTexCoord);
+        vec3 dp2perp = cross(dp2, n);
+        vec3 dp1perp = cross(n, dp1);
+        float s = dot(dp1, dp2perp) < 0.0 ? -1.0 : 1.0;
+        t = (dp2perp * duv1.x + dp1perp * duv2.x) * s;
+        b = (dp2perp * duv1.y + dp1perp * duv2.y) * -s;
+        float scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+        t *= scale;
+        b *= scale;
+    }
+    vec3 bent = t * m.x + b * m.y + n * max(m.z, 1e-3);
+    return dot(bent, bent) > 1e-12 ? normalize(bent) : n;
+}
+
 void main()
 {
+#ifdef YETI_GBUFFER
+    vec3 objectUv = yetiPreviousUv(yetiPrevObjectClip);
+    vec3 cameraUv = yetiPreviousUv(yetiPrevCameraClip);
+    yetiOutVelocity = vec4(objectUv.z > 0.0 && cameraUv.z > 0.0 ? objectUv.xy - cameraUv.xy : vec2(0.0), 0.0, 1.0);
+    yetiOutSurface = vec4(0.5, 0.5, 1.0, 1.0); // not reflective (roughness 1) until the PBR branch says otherwise
+#endif
     if (fragFade >= 0.0 && yetiFadeDiscard(fragFade)) discard;
     // The occluder fade samples the noise transposed and offset, so it doesn't correlate with a LOD crossfade's pattern.
     if (occluderFade > 0.0 && yetiDither(gl_FragCoord.yx + vec2(37.0, 17.0)) > 1.0 - occluderFade) discard;
@@ -63,7 +156,26 @@ void main()
 
     if (unlit == 0)
     {
-        color = yetiLight(albedo.rgb, fragPosition, yetiFacingNormal(fragNormal));
+        if (yetiLightModel == 0)
+        {
+            color = yetiLightClassic(albedo.rgb, fragPosition, yetiFacingNormal(fragNormal));
+        }
+        else
+        {
+            vec3 n = yetiSurfaceNormal();
+            float metallic = yetiPbr.x;
+            float roughness = yetiPbr.y;
+            if ((yetiPbrMaps & 2) != 0) metallic *= texture(yetiMetalnessMap, fragTexCoord).b;
+            if ((yetiPbrMaps & 8) != 0) roughness *= texture(yetiRoughnessMap, fragTexCoord).g;
+            float occlusion = (yetiPbrMaps & 16) != 0 ? mix(1.0, texture(yetiOcclusionMap, fragTexCoord).r, yetiPbr.w) : 1.0;
+            vec3 linear = yetiShadePbr(albedo.rgb, metallic, roughness, occlusion, fragPosition, n);
+            vec3 emission = yetiEmission.rgb;
+            if ((yetiPbrMaps & 32) != 0) emission *= yetiToLinear(texture(yetiEmissionMap, fragTexCoord).rgb);
+            color = yetiCascadeDebug(yetiToDisplay(linear + emission), fragPosition);
+#ifdef YETI_GBUFFER
+            yetiOutSurface = vec4(yetiOctEncode(n), clamp(roughness, 0.0, 1.0), 1.0);
+#endif
+        }
         color = mix(color, albedo.rgb, clamp(emissive, 0.0, 1.0));
     }
 

@@ -86,6 +86,30 @@ internal enum RecordedKind
 
     /// <summary><see cref="IGpuDevice.UploadCopy"/> (load time, outside frames).</summary>
     UploadCopy,
+
+    /// <summary><see cref="ICommandList.BeginComputePass"/>; <see cref="RecordedCommand.Storage"/> holds the writes.</summary>
+    BeginComputePass,
+
+    /// <summary><see cref="ICommandList.EndComputePass"/>.</summary>
+    EndComputePass,
+
+    /// <summary><see cref="ICommandList.BindComputePipeline"/>.</summary>
+    BindComputePipeline,
+
+    /// <summary><see cref="ICommandList.BindStorage"/>.</summary>
+    BindStorage,
+
+    /// <summary><see cref="ICommandList.Dispatch"/>; the group counts are <see cref="RecordedCommand.Counts"/>' first three.</summary>
+    Dispatch,
+
+    /// <summary><see cref="ICommandList.DispatchIndirect"/>; the arguments are <see cref="RecordedCommand.Slices"/>[0].</summary>
+    DispatchIndirect,
+
+    /// <summary><see cref="ICommandList.DrawIndirect"/>; arguments in <see cref="RecordedCommand.Slices"/>[0], the count in <see cref="RecordedCommand.Size"/>.</summary>
+    DrawIndirect,
+
+    /// <summary><see cref="ICommandList.DrawIndexedIndirect"/>.</summary>
+    DrawIndexedIndirect,
 }
 
 /// <summary>One recorded call. Which fields mean something depends on <see cref="Kind"/>.</summary>
@@ -120,6 +144,9 @@ internal sealed record RecordedCommand(RecordedKind Kind, long Frame)
 
     /// <summary>The bindings of <see cref="RecordedKind.BindTextures"/>.</summary>
     public TextureBinding[] Textures { get; init; } = [];
+
+    /// <summary>The bindings of <see cref="RecordedKind.BindStorage"/>, or a compute pass's writes.</summary>
+    public StorageBinding[] Storage { get; init; } = [];
 
     /// <summary>The index format of an index binding.</summary>
     public IndexFormat IndexFormat { get; init; }
@@ -186,6 +213,32 @@ internal enum GpuRule
 
     /// <summary>A texture created in a format the device doesn't support (<see cref="IGpuDevice.SupportsFormat"/>; checked as it is recorded).</summary>
     UnsupportedFormat,
+
+    /// <summary>
+    /// M22: a dispatch, or a compute pipeline bound, outside a compute pass; or a compute pass begun inside a render pass
+    /// (or the other way round: those are <see cref="UnbalancedPass"/> too).
+    /// </summary>
+    OutsideComputePass,
+
+    /// <summary>
+    /// M22: a resource used in a way its usage doesn't allow: a compute pass writing, or <see cref="ICommandList.BindStorage"/>
+    /// binding, a buffer without <see cref="BufferUsage.Storage"/> or a texture without <see cref="TextureUsage.Storage"/>;
+    /// indirect arguments in a buffer without <see cref="BufferUsage.Indirect"/>; a storage texture that is also
+    /// <see cref="TextureUsage.Sampled"/> bound as storage in a render pass (SDL_gpu forbids both uses in graphics).
+    /// </summary>
+    MissingUsage,
+
+    /// <summary>
+    /// M22: a compute shader writes a storage slot the compute pass didn't declare; or a resource the pass writes is also
+    /// bound read-only or sampled in it; or two writes of one kind share a slot.
+    /// </summary>
+    StorageConflict,
+
+    /// <summary>
+    /// M22: compute, storage, indirect draws or 3D textures used on a device whose <see cref="GpuCaps"/> says it has none
+    /// (checked as it is recorded): features ask the caps first and fall back.
+    /// </summary>
+    UnsupportedFeature,
 }
 
 /// <summary>One broken rule.</summary>
@@ -209,6 +262,8 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     private readonly HandlePool<ShaderReflection> _shaders = new();
     private readonly Dictionary<SamplerDesc, GpuSampler> _samplers = [];
     private readonly PipelineCache<PipelineDesc> _pipelines = new(d => d);
+    private readonly HandlePool<ComputePipelineDesc> _computePipelines = new();
+    private readonly Dictionary<ComputePipelineDesc, GpuComputePipeline> _computeByDesc = [];
     private readonly HashSet<uint> _ringBuffers = [];
     private readonly List<GpuBuffer> _ringChunks = [];
     private readonly TransientRing _ring;
@@ -220,6 +275,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     private (int Width, int Height) _frameSize;
     private bool _inFrame;
     private string? _openPass; // the open pass's name ("" unnamed), for record-time checks; null outside passes
+    private bool _inCompute; // a compute pass is open (record-time checks)
 
     /// <summary>Creates a recording device.</summary>
     public RecordingDevice(DeviceOptions options = default)
@@ -273,7 +329,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     public int LiveTextures => _textures.LiveCount;
 
     /// <summary>Objects destroyed but not yet freed.</summary>
-    public int PendingDestroys => _buffers.PendingCount + _textures.PendingCount + _shaders.PendingCount;
+    public int PendingDestroys => _buffers.PendingCount + _textures.PendingCount + _shaders.PendingCount + _computePipelines.PendingCount;
 
     /// <summary>Distinct pipelines created.</summary>
     public int PipelineCount => _pipelines.Count;
@@ -295,7 +351,9 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         // Initial data is an upload: SDL3 can't copy inside a render pass (M20 E1: create such buffers before the pass).
         if (!initial.IsEmpty && _openPass != null)
             _recordErrors.Add(new(GpuRule.UploadInsidePass, Frame, _commands.Count,
-                $"CreateBuffer '{desc.Name}' with initial data inside render pass '{_openPass}'."));
+                $"CreateBuffer '{desc.Name}' with initial data inside {(_inCompute ? "compute" : "render")} pass '{_openPass}'."));
+        if ((desc.Usage & BufferUsage.Storage) != 0) Feature(Caps.StorageBuffers, $"CreateBuffer '{desc.Name}' with Storage usage", "StorageBuffers");
+        if ((desc.Usage & BufferUsage.Indirect) != 0) Feature(Caps.IndirectDraws, $"CreateBuffer '{desc.Name}' with Indirect usage", "IndirectDraws");
         return new GpuBuffer(_buffers.Add(desc));
     }
 
@@ -306,6 +364,13 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
             _recordErrors.Add(new(GpuRule.UnsupportedFormat, Frame, _commands.Count, $"CreateTexture '{desc.Name}': this device doesn't support {desc.Format}."));
         if (TextureFormats.CompressedDescError(desc) is { } error)
             _recordErrors.Add(new(GpuRule.CompressedTexture, Frame, _commands.Count, $"CreateTexture '{desc.Name}': {error}."));
+        if ((desc.Usage & TextureUsage.Storage) != 0) Feature(Caps.Compute, $"CreateTexture '{desc.Name}' with Storage usage", "Compute");
+        if (desc.Is3D)
+        {
+            Feature(Caps.Textures3D, $"CreateTexture '{desc.Name}' with {desc.Depth} slices", "Textures3D");
+            if ((desc.Usage & TextureUsage.RenderTarget) != 0 || desc.SampleCount > 1)
+                _recordErrors.Add(new(GpuRule.UnsupportedFeature, Frame, _commands.Count, $"CreateTexture '{desc.Name}': a 3D texture can't be a render target or multisampled."));
+        }
         return new(_textures.Add(desc));
     }
 
@@ -328,9 +393,44 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     /// <inheritdoc />
     public GpuPipeline GetPipeline(in PipelineDesc desc)
     {
-        Check(_shaders.IsValid(desc.Shader.Value), "GetPipeline: the shader");
+        if (Check(_shaders.IsValid(desc.Shader.Value), "GetPipeline: the shader") && _shaders.Get(desc.Shader.Value).IsCompute)
+            _recordErrors.Add(new(GpuRule.InvalidHandle, Frame, _commands.Count, "GetPipeline with a compute shader (use GetComputePipeline)."));
         return _pipelines.Get(desc);
     }
+
+    /// <inheritdoc />
+    /// <remarks>"Compiled" by reading its declarations (<see cref="GlslDeclarations.ReflectCompute"/>).</remarks>
+    public ShaderResult CreateComputeShader(in ComputeShaderDesc desc)
+    {
+        Feature(Caps.Compute, $"CreateComputeShader '{desc.Name}'", "Compute");
+        if (string.IsNullOrWhiteSpace(desc.Source)) return new ShaderResult(default, null, $"{desc.Name ?? "compute shader"}: no source.");
+        var reflection = GlslDeclarations.ReflectCompute(desc.Source);
+        return new ShaderResult(new GpuShader(_shaders.Add(reflection)), reflection, "");
+    }
+
+    /// <inheritdoc />
+    public GpuComputePipeline GetComputePipeline(in ComputePipelineDesc desc)
+    {
+        if (Check(_shaders.IsValid(desc.Shader.Value), "GetComputePipeline: the shader") && !_shaders.Get(desc.Shader.Value).IsCompute)
+            _recordErrors.Add(new(GpuRule.InvalidHandle, Frame, _commands.Count, "GetComputePipeline with a graphics shader."));
+        if (_computeByDesc.TryGetValue(desc, out var existing)) return existing;
+        var handle = new GpuComputePipeline(_computePipelines.Add(desc));
+        _computeByDesc.Add(desc, handle);
+        return handle;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Zeros, as readbacks are.</remarks>
+    public byte[] ReadBufferForTests(GpuBuffer buffer, int offset, int size)
+    {
+        if (_inFrame) throw new InvalidOperationException("ReadBufferForTests inside a frame.");
+        var desc = _buffers.Get(buffer.Value);
+        if (offset < 0 || size < 0 || offset + size > desc.Size) throw new ArgumentOutOfRangeException(nameof(size), $"Bytes {offset}..{offset + size} of a {desc.Size}-byte buffer.");
+        return new byte[size];
+    }
+
+    /// <summary>Whether a compute pipeline handle is live.</summary>
+    public bool IsValid(GpuComputePipeline pipeline) => _computePipelines.IsValid(pipeline.Value);
 
     /// <inheritdoc />
     public TextureDesc Describe(GpuTexture texture) => _textures.Get(texture.Value);
@@ -428,6 +528,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     {
         Check(_shaders.Destroy(shader.Value, Frame), "Destroy: the shader");
         _pipelines.RemoveShader(shader, Frame);
+        if (_computeByDesc.Remove(new ComputePipelineDesc(shader), out var compute)) _computePipelines.Destroy(compute.Value, Frame);
         Add(new(RecordedKind.Destroy, Frame) { Handle = shader.Value, Text = "shader" });
     }
 
@@ -470,8 +571,10 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
+        _computePipelines.Collect(Frame);
         _inFrame = false;
         _openPass = null;
+        _inCompute = false;
         Frame++;
     }
 
@@ -483,6 +586,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         _textures.Collect(Frame);
         _shaders.Collect(Frame);
         _pipelines.Collect(Frame);
+        _computePipelines.Collect(Frame);
     }
 
     /// <inheritdoc />
@@ -493,6 +597,8 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         _textureSamplers.Clear();
         _shaders.Clear();
         _pipelines.Clear();
+        _computePipelines.Clear();
+        _computeByDesc.Clear();
     }
 
     // ---------------------------------------------------------------- ICommandList
@@ -629,6 +735,81 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         Add(new(RecordedKind.DrawIndexed, Frame) { Counts = (indexCount, instanceCount, firstIndex, baseVertex, firstInstance) });
 
     /// <inheritdoc />
+    public void DrawIndirect(BufferSlice args, int drawCount = 1)
+    {
+        Feature(Caps.IndirectDraws, "DrawIndirect", "IndirectDraws");
+        Check(_buffers.IsValid(args.Buffer.Value), "DrawIndirect: the argument buffer");
+        Add(new(RecordedKind.DrawIndirect, Frame) { Slices = [args], Size = drawCount });
+    }
+
+    /// <inheritdoc />
+    public void DrawIndexedIndirect(BufferSlice args, int drawCount = 1)
+    {
+        Feature(Caps.IndirectDraws, "DrawIndexedIndirect", "IndirectDraws");
+        Check(_buffers.IsValid(args.Buffer.Value), "DrawIndexedIndirect: the argument buffer");
+        Add(new(RecordedKind.DrawIndexedIndirect, Frame) { Slices = [args], Size = drawCount });
+    }
+
+    /// <inheritdoc />
+    public void BindStorage(ReadOnlySpan<StorageBinding> storage)
+    {
+        foreach (var b in storage) CheckStorageBinding(b, "BindStorage");
+        Add(new(RecordedKind.BindStorage, Frame) { Storage = storage.ToArray() });
+    }
+
+    /// <inheritdoc />
+    public void BeginComputePass(ReadOnlySpan<StorageBinding> writes, string? name = null)
+    {
+        Feature(Caps.Compute, "BeginComputePass", "Compute");
+        foreach (var b in writes) CheckStorageBinding(b, "BeginComputePass");
+        _openPass = name ?? "";
+        _inCompute = true;
+        Add(new(RecordedKind.BeginComputePass, Frame) { Storage = writes.ToArray(), Text = name });
+    }
+
+    /// <inheritdoc />
+    public void EndComputePass()
+    {
+        _openPass = null;
+        _inCompute = false;
+        Add(new(RecordedKind.EndComputePass, Frame));
+    }
+
+    /// <inheritdoc />
+    public void BindComputePipeline(GpuComputePipeline pipeline)
+    {
+        Check(_computePipelines.IsValid(pipeline.Value), "BindComputePipeline: the pipeline");
+        Add(new(RecordedKind.BindComputePipeline, Frame) { Handle = pipeline.Value });
+    }
+
+    /// <inheritdoc />
+    public void Dispatch(int groupsX, int groupsY = 1, int groupsZ = 1) =>
+        Add(new(RecordedKind.Dispatch, Frame) { Counts = (groupsX, groupsY, groupsZ, 0, 0) });
+
+    /// <inheritdoc />
+    public void DispatchIndirect(BufferSlice args)
+    {
+        Feature(Caps.IndirectDraws, "DispatchIndirect", "IndirectDraws");
+        Check(_buffers.IsValid(args.Buffer.Value), "DispatchIndirect: the argument buffer");
+        Add(new(RecordedKind.DispatchIndirect, Frame) { Slices = [args] });
+    }
+
+    /// <summary>Record-time checks of a storage binding: exactly one resource, a slot in range, a live handle.</summary>
+    private void CheckStorageBinding(in StorageBinding b, string what)
+    {
+        if (b.IsTexture == !b.Buffer.IsNull || (uint)b.Slot >= StorageSlots.Count)
+            _recordErrors.Add(new(GpuRule.InvalidHandle, Frame, _commands.Count, $"{what}: slot {b.Slot} needs exactly one of a buffer and a texture, and a slot 0..{StorageSlots.Count - 1}."));
+        else if (b.IsTexture) Check(_textures.IsValid(b.Texture.Value), $"{what}: storage texture slot {b.Slot}");
+        else Check(_buffers.IsValid(b.Buffer.Value), $"{what}: storage buffer slot {b.Slot}");
+    }
+
+    /// <summary>Records <see cref="GpuRule.UnsupportedFeature"/> when the caps say the device lacks <paramref name="cap"/>.</summary>
+    private void Feature(bool supported, string what, string cap)
+    {
+        if (!supported) _recordErrors.Add(new(GpuRule.UnsupportedFeature, Frame, _commands.Count, $"{what}, but this device has no GpuCaps.{cap}: ask the caps first and fall back."));
+    }
+
+    /// <inheritdoc />
     public void Readback(GpuTexture source, Action<ImageData> done)
     {
         if (!source.IsNull) Check(_textures.IsValid(source.Value), "Readback: the texture");
@@ -667,7 +848,14 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
     ///   frames (<see cref="GpuRule.LoadUploadInsideFrame"/>);</item>
     ///   <item>block-compressed textures are sampled only and written in whole 4×4 blocks
     ///   (<see cref="GpuRule.CompressedTexture"/>), in a format the device supports (<see cref="GpuRule.UnsupportedFormat"/>;
-    ///   both checked as calls are recorded).</item>
+    ///   both checked as calls are recorded);</item>
+    ///   <item>M22: dispatches only inside compute passes, which never nest with render passes
+    ///   (<see cref="GpuRule.OutsideComputePass"/>, <see cref="GpuRule.UnbalancedPass"/>); written and storage-bound
+    ///   resources have the Storage usage and indirect arguments the Indirect usage (<see cref="GpuRule.MissingUsage"/>);
+    ///   every slot a compute shader writes is declared by its pass, and nothing the pass writes is also read in it
+    ///   (<see cref="GpuRule.StorageConflict"/>); a compute write counts as a write for <see cref="GpuRule.WriteAfterAccess"/>
+    ///   (a later upload of the region would be hoisted before it); features the caps lack
+    ///   (<see cref="GpuRule.UnsupportedFeature"/>).</item>
     /// </list>
     /// Returns every broken rule; empty when the stream is legal.
     /// </summary>
@@ -675,16 +863,20 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
 
     private sealed class Validator(RecordingDevice device)
     {
-        private enum Access { Write, Read, Attachment }
+        private enum Access { Write, Read, Attachment, Computed }
 
         private readonly List<GpuValidationError> _errors = [.. device._recordErrors];
         private readonly Dictionary<uint, List<(int Start, int End, Access Access)>> _bufferAccess = [];
         private readonly Dictionary<uint, List<(int Mip, RectI Rect, Access Access)>> _textureAccess = [];
         private readonly Dictionary<int, BufferSlice> _vertex = [];
         private readonly Dictionary<int, GpuTexture> _bound = [];
+        private readonly Dictionary<(bool Texture, int Slot), StorageBinding> _storage = [];
+        private readonly Dictionary<(bool Texture, int Slot), StorageBinding> _writes = [];
         private BufferSlice? _index;
         private GpuPipeline _pipeline;
+        private GpuComputePipeline _computePipeline;
         private RenderPassDesc? _pass;
+        private bool _compute;
         private bool _inFrame;
         private int _at;
         private long _frame;
@@ -707,7 +899,9 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
                         break;
                     case RecordedKind.EndFrame:
                         if (_pass != null) Error(GpuRule.UnbalancedPass, "The frame ended inside a render pass.");
+                        if (_compute) Error(GpuRule.UnbalancedPass, "The frame ended inside a compute pass.");
                         _pass = null;
+                        _compute = false;
                         _inFrame = false;
                         break;
                     case RecordedKind.UploadBuffer or RecordedKind.UploadTexture or RecordedKind.UploadMipmaps or RecordedKind.UploadCopy:
@@ -737,6 +931,11 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
                         break;
                     case RecordedKind.BeginPass:
                         if (_pass != null) Error(GpuRule.UnbalancedPass, "BeginRenderPass inside a render pass.");
+                        if (_compute)
+                        {
+                            Error(GpuRule.UnbalancedPass, "BeginRenderPass inside a compute pass.");
+                            _compute = false;
+                        }
                         _pass = c.Pass;
                         ResetBindings(); // SDL3 binds per pass: nothing carries over
                         for (var i = 0; i < c.Pass.ColorCount; i++)
@@ -762,13 +961,49 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
                         if (InPass("BindIndexBuffer")) _index = c.Slices[0];
                         break;
                     case RecordedKind.BindTextures:
-                        if (InPass("BindTextures"))
-                            foreach (var t in c.Textures) _bound[t.Unit] = t.Texture;
+                        if (InAnyPass("BindTextures"))
+                            foreach (var t in c.Textures)
+                            {
+                                _bound[t.Unit] = t.Texture;
+                                if (_compute && IsWritten(t.Texture))
+                                    Error(GpuRule.StorageConflict, $"The texture on unit {t.Unit} is written by the current compute pass.");
+                            }
                         break;
                     case RecordedKind.PushUniforms:
+                        InAnyPass("PushUniforms");
                         break;
                     case RecordedKind.Draw or RecordedKind.DrawIndexed:
                         Draw(c.Kind == RecordedKind.DrawIndexed);
+                        break;
+                    case RecordedKind.DrawIndirect or RecordedKind.DrawIndexedIndirect:
+                        if (Draw(c.Kind == RecordedKind.DrawIndexedIndirect)) IndirectArgs(c.Slices[0], c.Kind.ToString());
+                        break;
+                    case RecordedKind.BindStorage:
+                        if (InAnyPass("BindStorage"))
+                            foreach (var b in c.Storage)
+                            {
+                                if (!HasStorageUsage(b)) Error(GpuRule.MissingUsage, $"BindStorage slot {b.Slot}: the {(b.IsTexture ? "texture" : "buffer")} has no Storage usage.");
+                                else if (_pass != null && b.IsTexture && device._textures.TryGet(b.Texture.Value, out var sampled) && (sampled.Usage & TextureUsage.Sampled) != 0)
+                                    Error(GpuRule.MissingUsage, $"BindStorage slot {b.Slot} in a render pass: the storage texture also has Sampled usage; SDL3 graphics stages sample such a texture instead.");
+                                if (_compute && (b.IsTexture ? IsWritten(b.Texture) : IsWritten(b.Buffer)))
+                                    Error(GpuRule.StorageConflict, $"BindStorage slot {b.Slot}: the current compute pass writes this {(b.IsTexture ? "texture" : "buffer")}; it can't also be read-only in it.");
+                                _storage[(b.IsTexture, b.Slot)] = b;
+                            }
+                        break;
+                    case RecordedKind.BeginComputePass:
+                        BeginCompute(c);
+                        break;
+                    case RecordedKind.EndComputePass:
+                        if (!_compute) Error(GpuRule.UnbalancedPass, "EndComputePass outside a compute pass.");
+                        _compute = false;
+                        _writes.Clear();
+                        ResetBindings();
+                        break;
+                    case RecordedKind.BindComputePipeline:
+                        if (InCompute("BindComputePipeline")) _computePipeline = new GpuComputePipeline(c.Handle);
+                        break;
+                    case RecordedKind.Dispatch or RecordedKind.DispatchIndirect:
+                        if (Dispatch(c.Kind.ToString()) && c.Kind == RecordedKind.DispatchIndirect) IndirectArgs(c.Slices[0], "DispatchIndirect");
                         break;
                 }
             }
@@ -779,17 +1014,118 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         {
             _vertex.Clear();
             _bound.Clear();
+            _storage.Clear();
             _index = null;
             _pipeline = default;
+            _computePipeline = default;
         }
 
-        private void Draw(bool indexed)
+        private void BeginCompute(RecordedCommand c)
         {
-            if (!InPass(indexed ? "DrawIndexed" : "Draw")) return;
+            if (_pass != null)
+            {
+                Error(GpuRule.UnbalancedPass, "BeginComputePass inside a render pass.");
+                _pass = null;
+            }
+            if (_compute) Error(GpuRule.UnbalancedPass, "BeginComputePass inside a compute pass.");
+            _compute = true;
+            _writes.Clear();
+            ResetBindings();
+            foreach (var w in c.Storage)
+            {
+                if (!HasStorageUsage(w)) Error(GpuRule.MissingUsage, $"BeginComputePass writes slot {w.Slot}: the {(w.IsTexture ? "texture" : "buffer")} has no Storage usage.");
+                if (!_writes.TryAdd((w.IsTexture, w.Slot), w)) Error(GpuRule.StorageConflict, $"BeginComputePass declares two {(w.IsTexture ? "texture" : "buffer")} writes on slot {w.Slot}.");
+                // In order on the GPU, but an upload of the region later in the frame would be hoisted before it.
+                if (w.IsTexture) Touch(w.Texture.Value, Access.Computed);
+                else BufferAccesses(w.Buffer.Value).Add((0, int.MaxValue, Access.Computed));
+            }
+        }
+
+        private bool Dispatch(string what)
+        {
+            if (!InCompute(what)) return false;
+            if (!device._computePipelines.TryGet(_computePipeline.Value, out var desc) || !device._shaders.TryGet(desc.Shader.Value, out var reflection))
+            {
+                Error(GpuRule.InvalidHandle, $"{what} with no compute pipeline bound in this pass.");
+                return false;
+            }
+            foreach (var s in reflection.Storage)
+            {
+                var kind = s.Texture ? "texture" : "buffer";
+                if (s.Writable)
+                {
+                    if (!_writes.ContainsKey((s.Texture, s.Slot)))
+                        Error(GpuRule.StorageConflict, $"{what}: the shader writes storage {kind} slot {s.Slot} ('{s.Name}'), which the compute pass didn't declare.");
+                    continue;
+                }
+                ReadStorage(s, what);
+            }
+            ReadSampled(null);
+            return true;
+        }
+
+        /// <summary>A read-only storage slot the bound program uses: it must be bound, and is read.</summary>
+        private void ReadStorage(in StorageSlot s, string what)
+        {
+            if (!_storage.TryGetValue((s.Texture, s.Slot), out var b))
+            {
+                Error(GpuRule.InvalidHandle, $"{what}: nothing bound at storage {(s.Texture ? "texture" : "buffer")} slot {s.Slot} ('{s.Name}').");
+                return;
+            }
+            if (b.IsTexture)
+            {
+                if (_pass is { } pass && IsAttachment(pass, b.Texture))
+                    Error(GpuRule.SampledWhileAttachment, $"The storage texture at slot {s.Slot} is an attachment of the current pass.");
+                ReadTexture(b.Texture.Value);
+            }
+            else ReadBuffer(new BufferSlice(b.Buffer, 0, device._buffers.TryGet(b.Buffer.Value, out var d) ? d.Size : 0));
+        }
+
+        private void IndirectArgs(BufferSlice args, string what)
+        {
+            if (device._ringBuffers.Contains(args.Buffer.Value))
+                Error(GpuRule.MissingUsage, $"{what}: the arguments are a transient slice; SDL3 needs them in a buffer with Indirect usage.");
+            else if (device._buffers.TryGet(args.Buffer.Value, out var d) && (d.Usage & BufferUsage.Indirect) == 0)
+                Error(GpuRule.MissingUsage, $"{what}: the argument buffer '{d.Name}' has no Indirect usage.");
+            ReadBuffer(args);
+        }
+
+        private bool HasStorageUsage(in StorageBinding b) => b.IsTexture
+            ? device._textures.TryGet(b.Texture.Value, out var t) && (t.Usage & TextureUsage.Storage) != 0
+            : device._buffers.TryGet(b.Buffer.Value, out var d) && (d.Usage & BufferUsage.Storage) != 0;
+
+        private bool IsWritten(GpuTexture texture)
+        {
+            foreach (var w in _writes.Values)
+                if (w.IsTexture && w.Texture == texture) return true;
+            return false;
+        }
+
+        private bool IsWritten(GpuBuffer buffer)
+        {
+            foreach (var w in _writes.Values)
+                if (!w.IsTexture && w.Buffer == buffer) return true;
+            return false;
+        }
+
+        /// <summary>Reads every bound texture unit (inside a render pass: none may be an attachment).</summary>
+        private void ReadSampled(RenderPassDesc? pass)
+        {
+            foreach (var (unit, texture) in _bound)
+            {
+                if (pass is { } p && IsAttachment(p, texture))
+                    Error(GpuRule.SampledWhileAttachment, $"The texture on unit {unit} is an attachment of the current pass.");
+                ReadTexture(texture.Value);
+            }
+        }
+
+        private bool Draw(bool indexed)
+        {
+            if (!InPass(indexed ? "DrawIndexed" : "Draw")) return false;
             if (!device._pipelines.IsValid(_pipeline))
             {
                 Error(GpuRule.InvalidHandle, "A draw with no pipeline bound in this pass.");
-                return;
+                return false;
             }
             var desc = device._pipelines.Get(_pipeline).Desc;
             var pass = _pass!.Value;
@@ -811,12 +1147,10 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
                 if (_index is { } index) ReadBuffer(index);
                 else Error(GpuRule.InvalidHandle, "DrawIndexed with no index buffer bound in this pass.");
             }
-            foreach (var (unit, texture) in _bound)
-            {
-                if (IsAttachment(pass, texture))
-                    Error(GpuRule.SampledWhileAttachment, $"The texture on unit {unit} is an attachment of the current pass.");
-                ReadTexture(texture.Value);
-            }
+            ReadSampled(pass);
+            if (device._shaders.TryGet(desc.Shader.Value, out var reflection))
+                foreach (var s in reflection.Storage) ReadStorage(s, indexed ? "DrawIndexed" : "Draw");
+            return true;
         }
 
         private TargetFormats PassFormats(in RenderPassDesc pass, out int samples)
@@ -853,13 +1187,28 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         private bool InPass(string what)
         {
             if (_pass != null) return true;
-            Error(GpuRule.OutsidePass, $"{what} outside a render pass.");
+            Error(GpuRule.OutsidePass, $"{what} outside a render pass{(_compute ? " (inside a compute pass)" : "")}.");
+            return false;
+        }
+
+        private bool InAnyPass(string what)
+        {
+            if (_pass != null || _compute) return true;
+            Error(GpuRule.OutsidePass, $"{what} outside a render or compute pass.");
+            return false;
+        }
+
+        private bool InCompute(string what)
+        {
+            if (_compute) return true;
+            Error(GpuRule.OutsideComputePass, $"{what} outside a compute pass.");
             return false;
         }
 
         private void Upload(string what)
         {
             if (_pass != null) Error(GpuRule.UploadInsidePass, $"{what} inside render pass '{_pass.Value.Name}'.");
+            else if (_compute) Error(GpuRule.UploadInsidePass, $"{what} inside a compute pass.");
         }
 
         private void WriteBuffer(uint buffer, int start, int end)
@@ -914,6 +1263,7 @@ internal sealed class RecordingDevice : IGpuDevice, ICommandList
         {
             Access.Write => "written",
             Access.Read => "read",
+            Access.Computed => "written by a compute pass",
             _ => "rendered to",
         };
 

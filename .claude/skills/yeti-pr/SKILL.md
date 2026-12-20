@@ -55,6 +55,11 @@ gh_api POST /pulls pr.json | python -c "import json,sys; d=json.load(sys.stdin);
 ```
 Link the PR in the session (`link_pull_request`, when T3 tools are available) and give the human its URL.
 
+- **A deliberate look change** (new lighting, a re-baselined golden set) fails the `sdl3-lavapipe` comparison with the previous green capture on main.
+  - Declare it before the next push: add the `look-change` label (`POST /issues/<number>/labels` with `{"labels":["look-change"]}`).
+  - Put `[look-change]` in the merge commit title, so main's run skips the comparison too and becomes the new reference.
+  - Only do this after the human approved the new look.
+
 ## 3. Watch CI
 CI is `.github/workflows/ci.yml`: build and test on Windows and Ubuntu, editor tests under xvfb, package-e2e, publish-windows, docker, docs and format. Get the head SHA, then the check runs:
 ```bash
@@ -75,7 +80,7 @@ Inline review comments are only for findings tied to a specific line, and only i
 ## 5. Merge (only after the human's OK and green CI)
 Write `m.json`:
 ```json
-{ "merge_method": "merge", "commit_title": "Merge <title> (#<number>)" }
+{ "merge_method": "merge", "commit_title": "Merge <title> (#<number>)" }  // add " [look-change]" when the PR declared one
 ```
 Then merge, and update local `main`:
 ```bash

@@ -179,6 +179,12 @@ internal abstract class RenderableKind3D
     public virtual void BeginView(in CameraView view) { }
 
     /// <summary>
+    /// Called once per 3D camera before any of its passes (shadow atlases included), outside render passes: for compute
+    /// work that depends on the camera (M22 S6: sorting GPU particles). The default does nothing.
+    /// </summary>
+    public virtual void PrepareView(in CameraView view) { }
+
+    /// <summary>
     /// Draws a run of items in the camera's pass on the device (<see cref="MeshDraw"/>, <see cref="Batch3D"/>), with the
     /// lit shader's view uniforms set.
     /// </summary>
@@ -278,6 +284,121 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// <summary>Draws decals between the opaque geometry that receives them and the rest; null for none.</summary>
     internal DecalRenderer? Decals { get; set; }
 
+    // M22 S2: image-based lighting and reflection probes.
+    /// <summary>The image-based lighting bakes and atlas; null for none (the hemispheric ambient only).</summary>
+    internal IblRenderer? Ibl { get; set; }
+
+    /// <summary>The reflection probes to bake and use; null for none.</summary>
+    internal ReflectionProbes? Probes { get; set; }
+
+    // M22 S5: clustered lighting.
+    /// <summary>The light clusters (SDL3); null for none (the uniform light arrays only).</summary>
+    internal ClusteredLights? Clusters { get; set; }
+
+    /// <summary>Where the one "clustered lighting isn't supported here" warning goes; null drops it.</summary>
+    internal Action<string>? ClusterWarning { get; set; }
+
+    private bool _clusteredFrame, _clustersUploaded, _viewClustered, _clusterWarned;
+    private ClusterView _clusterView;
+    private readonly int[] _spotShadowLights = new int[16], _pointShadowLights = new int[8];
+
+    /// <summary>Whether the view being drawn lights from its light clusters (tests).</summary>
+    internal bool ViewClustered => _viewClustered;
+
+    /// <summary>
+    /// Whether this frame lights from clusters: <see cref="Lighting.Clustered"/> asks for it (On, or Auto with the quality
+    /// tier's <see cref="RenderQuality.ClusteredLighting"/>) and the device can build them. On, on a device that can't,
+    /// warns once.
+    /// </summary>
+    private bool ClustersWanted() =>
+        DecideClusters(lighting.Clustered.Mode, Quality?.ClusteredLighting ?? true, Clusters is { Available: true }, Clusters?.Failed ?? false, ref _clusterWarned,
+            ClusterWarning);
+
+    /// <summary>
+    /// The clustered-lighting decision: <paramref name="mode"/> asks for it (On; Auto when <paramref name="tierAllows"/>)
+    /// and the device can (<paramref name="available"/>). On where it can't warns once through <paramref name="warning"/>
+    /// (not when the kernel failed to compile: that was logged already).
+    /// </summary>
+    internal static bool DecideClusters(ClusteredLightingMode mode, bool tierAllows, bool available, bool failed, ref bool warned, Action<string>? warning)
+    {
+        var wanted = mode switch
+        {
+            ClusteredLightingMode.On => true,
+            ClusteredLightingMode.Auto => tierAllows,
+            _ => false,
+        };
+        if (!wanted) return false;
+        if (available) return true;
+        if (mode == ClusteredLightingMode.On && !warned && !failed)
+        {
+            warned = true;
+            warning?.Invoke("Lighting.Clustered is On, but this device has no compute or storage buffers (D-076: clustered lighting is SDL3 only); "
+                + "lit surfaces keep the uniform light arrays (Lighting.MaxPointLights, MaxSpotLights).");
+        }
+        return false;
+    }
+
+    // M22 S8: volumetric fog.
+    /// <summary>The volumetric fog (SDL3 with 3D storage textures); null for none (the distance fog only).</summary>
+    internal FroxelFog? Fog { get; set; }
+
+    /// <summary>Where the one "volumetric fog isn't supported here" warning goes; null drops it.</summary>
+    internal Action<string>? FogWarning { get; set; }
+
+    private bool _fogFrame, _fogUploaded, _viewFog, _fogWarned;
+    private Query<RenderMatrix, FogVolume> _fogVolumes = null!;
+    private FogVolumeSource[] _fogSources = new FogVolumeSource[8];
+
+    /// <summary>Whether the view being drawn has volumetric fog (its surfaces read the volume instead of the distance fog).</summary>
+    internal bool ViewFogged => _viewFog;
+
+    /// <summary>
+    /// The volumetric fog decision: <paramref name="mode"/> asks for it (On; Auto when <paramref name="tierAllows"/>) and
+    /// the device can (<paramref name="available"/>). On where it can't warns once through <paramref name="warning"/>
+    /// (not when a kernel failed to compile: that was logged already).
+    /// </summary>
+    internal static bool DecideFog(VolumetricFogMode mode, bool tierAllows, bool available, bool failed, ref bool warned, Action<string>? warning)
+    {
+        var wanted = mode switch
+        {
+            VolumetricFogMode.On => true,
+            VolumetricFogMode.Auto => tierAllows,
+            _ => false,
+        };
+        if (!wanted) return false;
+        if (available) return true;
+        if (mode == VolumetricFogMode.On && !warned && !failed)
+        {
+            warned = true;
+            warning?.Invoke("Lighting.VolumetricFog is On, but this device has no compute or 3D storage textures (D-076: volumetric fog is SDL3 only); "
+                + "surfaces keep the distance fog (Lighting.Fog).");
+        }
+        return false;
+    }
+
+    private bool FogWanted() =>
+        DecideFog(lighting.VolumetricFog.Mode, Quality?.VolumetricFog ?? true, Fog is { Available: true }, Fog?.Failed ?? false, ref _fogWarned, FogWarning);
+
+    /// <summary>Whether the fog builds at full resolution: <see cref="VolumetricFog.Resolution"/>, Auto by the quality tier.</summary>
+    internal static bool FogFullResolution(VolumetricFogResolution resolution, RenderQuality? quality) => resolution switch
+    {
+        VolumetricFogResolution.Full => true,
+        VolumetricFogResolution.Half => false,
+        _ => quality?.VolumetricFogFullResolution ?? false,
+    };
+
+    private Query<RenderMatrix, ReflectionProbe> _probeQuery = null!;
+    private long _frame;
+    private bool _bakingProbe;
+    private Vector4 _iblParams;
+    private readonly Vector4[] _probeMin = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly Vector4[] _probeMax = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly Vector4[] _probeCenter = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly float[] _probeScore = new float[ReflectionProbes.MaxPerView];
+    private readonly HashSet<int> _liveProbes = [];
+    private readonly List<int> _staleProbes = [];
+    private int _probeCount;
+
     /// <summary>The layers whose renderables receive decals (<see cref="Graphics.Decals.ReceiverLayers"/>).</summary>
     internal Func<uint> DecalReceivers { get; set; } = static () => uint.MaxValue;
 
@@ -285,7 +406,10 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// Whether a window 3D camera without post-processing must draw into a framebuffer whose depth is a texture this
     /// frame: decals exist and <see cref="Graphics.Decals.WindowCamerasUsePostBuffer"/> is on (the default).
     /// </summary>
-    internal bool NeedsSceneDepth => Decals is { WantsWindowDepth: true };
+    internal bool NeedsSceneDepth => Decals is { WantsWindowDepth: true } || (ParticlesWantDepth?.Invoke() ?? false);
+
+    /// <summary>M22 S6: whether a GPU particle emitter collides with the scene depth (<see cref="GpuParticleSettings.WindowCamerasUsePostBuffer"/>).</summary>
+    internal Func<bool>? ParticlesWantDepth { get; set; }
 
     // M16 (client, lit particles): read-only views of the lights gathered this frame, valid after Gather. Additive only.
     /// <summary>The directional lights used this frame (direction of travel), including the default light.</summary>
@@ -326,6 +450,8 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         _directional = app.World.Query<RenderMatrix, DirectionalLight>();
         _points = app.World.Query<RenderMatrix, PointLight>();
         _spots = app.World.Query<RenderMatrix, SpotLight>();
+        _probeQuery = app.World.Query<RenderMatrix, ReflectionProbe>();
+        _fogVolumes = app.World.Query<RenderMatrix, FogVolume>();
         _kinds = [];
         foreach (var kind in kinds) AddKind(kind);
         SyncCustomKinds();
@@ -351,6 +477,9 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
     public void Unload()
     {
+        Ibl?.Unload();
+        Clusters?.Unload();
+        Fog?.Unload();
         Sky?.Unload();
         Decals?.Unload();
         _shadows.Unload();
@@ -384,8 +513,12 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             }
         }
 
+        _clusteredFrame = ClustersWanted();
+        _clustersUploaded = false;
+        _fogFrame = FogWanted();
+        _fogUploaded = false;
         _allPointCount = 0;
-        if (_maxPoint > 0)
+        if (_maxPoint > 0 || _clusteredFrame)
             foreach (var chunk in _points.Chunks)
             {
                 var ms = chunk.Span1; var ls = chunk.Span2;
@@ -406,7 +539,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             }
 
         _allSpotCount = 0;
-        if (_maxSpot > 0)
+        if (_maxSpot > 0 || _clusteredFrame)
             foreach (var chunk in _spots.Chunks)
             {
                 var ms = chunk.Span1; var ls = chunk.Span2;
@@ -427,6 +560,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
                         Intensity = light.Intensity,
                         Cone = LightSelection.SpotCone(light.InnerAngle, light.OuterAngle),
                         CastShadows = light.CastShadows,
+                        Spot = true,
                     };
                 }
             }
@@ -447,10 +581,18 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// </summary>
     public void RenderShadows(in CameraView view)
     {
+        RenderShadowMaps(view);
+        PrepareFog(view); // M22 S8: after the cascades, which shadow the fog; outside any pass
+    }
+
+    private void RenderShadowMaps(in CameraView view)
+    {
         _shadows.Active = false;
         _local.SpotCount = _local.PointCount = 0;
         _occluders?.BeginView(view.Entity, view.IgnoreOccluderFades); // M18: this camera's occluder fades
+        foreach (var kind in _kinds) kind.PrepareView(view); // M22: outside any pass
         foreach (var kind in _kinds) kind.BeginView(view);
+        PrepareClusters(view); // M22 S5: outside any pass
         var settings = Quality != null ? Quality.Cap(lighting.Shadows) : lighting.Shadows; // M21: the quality tier's caps
         if (!view.Shadows || !settings.Enabled || !(settings.Strength > 0) || !shader.Depth.Ok) return;
 
@@ -471,6 +613,99 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             SelectLights(view, Frustum.From(view.ViewProjection));
             if (_shadowedSpots + _shadowedPoints > 0 && _local.Ensure(settings)) RenderLocal(view, settings);
         }
+    }
+
+    /// <summary>
+    /// Builds <paramref name="view"/>'s light clusters when this frame lights from them (outside any pass): the frame's
+    /// lights go up at the first camera, then this camera's compute pass. Reflection probe bakes keep the uniform path.
+    /// </summary>
+    private void PrepareClusters(in CameraView view)
+    {
+        _viewClustered = false;
+        var clusters = Clusters;
+        if (!_clusteredFrame || _bakingProbe || clusters == null || !view.Is3D || clusters.DeviceSource()?.FrameCommands is not { } cmd) return;
+        var settings = lighting.Clustered;
+        if (!_clustersUploaded)
+        {
+            _clustersUploaded = true;
+            clusters.Upload(cmd, settings, _allPoints.AsSpan(0, _allPointCount), _allSpots.AsSpan(0, _allSpotCount), view.Position);
+            shader.Stats.ClusteredLights = clusters.LightCount;
+        }
+        _clusterView = ClusteredLights.ViewOf(clusters.Settings, view);
+        // The shadowed lights as the lit pass will pick them (deterministic), as light records for the header.
+        SelectLights(view, Frustum.From(view.ViewProjection));
+        var spots = Math.Min(_shadowedSpots, _spotShadowLights.Length);
+        for (var i = 0; i < spots; i++) _spotShadowLights[i] = clusters.SpotSlot(_spotPicked[i]);
+        var points = Math.Min(_shadowedPoints, _pointShadowLights.Length);
+        for (var i = 0; i < points; i++) _pointShadowLights[i] = clusters.PointSlot(_pointPicked[i]);
+        var heat = settings.DebugHeatmap ? 1f / clusters.Settings.HeatmapMaxLights : 0f;
+        _viewClustered = clusters.Build(cmd, _clusterView, _spotShadowLights.AsSpan(0, spots), _pointShadowLights.AsSpan(0, points), heat);
+        if (_viewClustered) shader.Stats.ClusteredViews++;
+    }
+
+    /// <summary>
+    /// Builds <paramref name="view"/>'s volumetric fog when this frame has it (outside any pass, after its shadow maps):
+    /// the frame's fog volumes on the first camera, then the camera's three passes. Creates the placeholders every
+    /// camera section binds otherwise.
+    /// </summary>
+    private void PrepareFog(in CameraView view)
+    {
+        _viewFog = false;
+        var fog = Fog;
+        if (fog == null) return;
+        fog.Bindings(active: false); // the placeholders, created outside any pass
+        if (!_fogFrame || _bakingProbe || !view.Is3D || fog.DeviceSource()?.FrameCommands is not { } cmd) return;
+        var settings = lighting.VolumetricFog;
+        if (!_fogUploaded)
+        {
+            _fogUploaded = true;
+            var n = 0;
+            foreach (var chunk in _fogVolumes.Chunks)
+            {
+                var ms = chunk.Span1; var vs = chunk.Span2;
+                for (var i = 0; i < ms.Length; i++)
+                {
+                    if (n == _fogSources.Length) Array.Resize(ref _fogSources, n * 2);
+                    _fogSources[n++] = new FogVolumeSource(ms[i].Value, vs[i]);
+                }
+            }
+            if (!fog.Upload(cmd, settings, _fogSources.AsSpan(0, n), view.Position)) return;
+        }
+        var temporal = default(TemporalAntiAliasing);
+        var taa = false;
+        if (view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var post) && post.Enabled && post.TemporalAntiAliasing.Enabled && (Quality?.Taa ?? true))
+        {
+            taa = true;
+            temporal = post.TemporalAntiAliasing;
+        }
+        var ambient = lighting.Ambient;
+        var ground = lighting.GroundAmbient ?? ambient;
+        var iblMode = IblActive ? (lighting.Ibl.MatchAmbient ? 2 : 1) : 0;
+        var clusters = Clusters?.Bindings(_viewClustered) ?? default;
+        var inputs = new FogLightInputs
+        {
+            DirDirection = _dirDirection.AsSpan(0, _dirCount),
+            DirColor = _dirColor.AsSpan(0, _dirCount),
+            ShadowLight = _shadowLight,
+            Shadows = _shadows.Active ? _shadows : null,
+            AmbientUp = LitShader.ToVector(ambient.Color, ambient.Intensity),
+            AmbientDown = LitShader.ToVector(ground.Color, ground.Intensity),
+            IblMode = iblMode,
+            IblDiffuse = iblMode > 0 ? Positive(lighting.Ibl.Intensity) : 0f,
+            IblRows = iblMode > 0 ? Ibl!.Rows : 1,
+            IblAtlas = iblMode > 0 ? shader.MeshDraw.Ibl : default,
+            Clustered = _viewClustered,
+            ClusterLights = clusters.Lights,
+            ClusterCells = clusters.Cells,
+            ClusterIndices = clusters.Indices,
+            Temporal = taa,
+            CutDistance = temporal.CutDistance,
+            CutAngle = temporal.CutAngle,
+            FullResolution = FogFullResolution(settings.Resolution, Quality),
+            CameraKey = view.Entity.IsAlive ? view.Entity.Id : -1,
+        };
+        _viewFog = fog.Build(cmd, view, inputs);
+        if (_viewFog) shader.Stats.FogViews++;
     }
 
     private void RenderCascades(in CameraView view)
@@ -579,7 +814,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
     }
 
-    public void DrawView(in CameraView view, in RenderSurface surface, Draw draw)
+    /// <remarks>
+    /// M22 S4: with <paramref name="temporal"/> active, the camera's G-buffer-lite targets attach to its passes and the
+    /// lit programs get last frame's view and reflections.
+    /// </remarks>
+    public void DrawView(in CameraView view, in RenderSurface surface, Draw draw, in TemporalFrame temporal = default)
     {
         if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
 
@@ -590,7 +829,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (!DeviceTarget(surface, out var color, out var depth)) return;
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
-        if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, out var viewState)) return;
+        if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, temporal.GBuffer, out var viewState)) return;
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;
@@ -598,6 +837,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
         BeginLights(view, frustum, viewState.FlipY);
+        if (temporal.Active) meshes.SetReflections(temporal.Reflections); // M22 S4: last frame's reflections
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
@@ -623,14 +863,24 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// target, keeping the first section open for the sky and the scene. False when there is no GPU device frame.
     /// </summary>
     private bool BeginDevicePass(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth,
-        bool shadowed, bool localShadowed, out ViewState state)
+        bool shadowed, bool localShadowed, in GBufferTargets gbuffer, out ViewState state)
     {
         var device = GpuInterop.Device;
         state = ViewState.Create(view.View, view.Projection, surface.Offscreen, device.Conventions, pixels, view.FullWindow ? null : pixels);
         var meshes = shader.MeshDraw;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
-            surface.Clear);
+            surface.Clear, color.IsNull ? default : gbuffer);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
+        if (ok && Clusters != null)
+        {
+            var (lights, cells, indices) = Clusters.Bindings(_viewClustered); // M22 S5: placeholders when not clustered
+            meshes.SetClusters(lights, cells, indices);
+        }
+        if (ok && Fog != null)
+        {
+            var (header, volume) = Fog.Bindings(_viewFog); // M22 S8: placeholders when the view has no fog
+            meshes.SetFog(header, volume);
+        }
         return ok;
     }
 
@@ -645,6 +895,265 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (!GpuInterop.HasDevice) return false;
         return !surface.Offscreen || !color.IsNull;
     }
+
+    /// <summary>Whether PBR surfaces take their indirect light from the baked sky this frame (the model, the settings and the quality tier allow it).</summary>
+    private bool IblActive => Ibl is { Ok: true, SkyReady: true } && lighting.Model == LightingModel.Pbr && lighting.Ibl.Enabled && (Quality?.Ibl ?? true);
+
+    /// <summary>
+    /// Once per frame, after <see cref="Gather"/> and before any camera (M22 S2): steps the image-based lighting bake of
+    /// the first camera in <paramref name="views"/> that has a <see cref="Graphics.Sky"/> (the global sky, as for
+    /// <see cref="Sky.FogFromSky"/>), and the reflection probe bakes, whose six views draw the scene like a camera
+    /// (through <paramref name="draw"/>'s 3D commands too). Everything here records outside render passes.
+    /// </summary>
+    public void PrepareEnvironment(ReadOnlySpan<CameraView> views, Draw draw)
+    {
+        _frame++;
+        var ibl = Ibl;
+        if (ibl == null || !ibl.Ok || Sky == null || !GpuInterop.HasDevice || GpuInterop.Device.FrameCommands is not { } cmd)
+        {
+            shader.MeshDraw.SetIbl(default);
+            return;
+        }
+        var device = GpuInterop.Device;
+        var settings = lighting.Ibl;
+        var wanted = lighting.Model == LightingModel.Pbr && settings.Enabled && (Quality?.Ibl ?? true);
+        CameraView skyView = default;
+        Graphics.Sky sky = default;
+        var hasSky = false;
+        foreach (ref readonly var v in views)
+        {
+            if (!v.Is3D || !v.Entity.IsAlive || !v.Entity.TryGet(out sky) || !sky.Enabled) continue;
+            skyView = v;
+            hasSky = true;
+            break;
+        }
+        if (!wanted || !hasSky)
+        {
+            if (!hasSky) ibl.DropSky();
+            shader.MeshDraw.SetIbl(default);
+            return;
+        }
+        var probes = Probes;
+        ibl.Ensure(device, probes?.MaxProbes ?? 0);
+        var sun = _shadowLight >= 0 ? _shadowLight : _dirCount > 0 ? 0 : -1;
+        var hasSun = sun >= 0;
+        var sunTravel = hasSun ? _dirDirection[sun] : default;
+        var sunColor = hasSun ? _dirColor[sun] : default;
+        var fog = lighting.Fog;
+        var hash = Sky.CaptureHash(sky, hasSun, sunTravel, sunColor, fog);
+        ibl.StepSky(cmd, device, _frame, hash, settings.MinFramesBetweenBakes, out var captureInto);
+        if (!captureInto.IsNull && Sky.Capture(cmd, device, captureInto, IblAtlas.EnvironmentSize, sky, hasSun, sunTravel, sunColor, fog))
+            ibl.SkyCaptured(hash, _frame);
+        if (probes != null) StepProbes(cmd, device, ibl, probes, skyView, draw);
+        shader.MeshDraw.SetIbl(ibl.SkyReady ? ibl.Atlas : default);
+    }
+
+    /// <summary>One frame of the probe bakes: finish last frame's capture, or capture the next queued probe.</summary>
+    private void StepProbes(ICommandList cmd, IGpuDevice device, IblRenderer ibl, ReflectionProbes probes, in CameraView skyView, Draw draw)
+    {
+        if (probes.ClearRequested)
+        {
+            probes.ClearRequested = false;
+            probes.Baked.Clear();
+        }
+        // Forget probes whose entity is gone (their rows become free).
+        _liveProbes.Clear();
+        var all = probes.TakeAll();
+        foreach (var chunk in _probeQuery.Chunks)
+        {
+            var ps = chunk.Span2;
+            var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ps.Length; i++)
+            {
+                _liveProbes.Add(ids[i]);
+                if (all && ps[i].Enabled) probes.Enqueue(ids[i]);
+            }
+        }
+        _staleProbes.Clear();
+        foreach (var id in probes.Baked.Keys)
+            if (!_liveProbes.Contains(id)) _staleProbes.Add(id);
+        foreach (var id in _staleProbes) probes.Baked.Remove(id);
+
+        if (ibl.PendingProbeRow > 0)
+        {
+            var row = ibl.StepProbe(cmd, device);
+            if (row > 0 && probes.Running >= 0) probes.Baked[probes.Running] = row;
+            probes.Running = -1;
+            return;
+        }
+        probes.Running = -1;
+        if (!ibl.SkyReady) return; // the probe's views light their surfaces with the sky's IBL: wait for its first bake
+        for (var id = probes.Dequeue(); id >= 0; id = probes.Dequeue())
+        {
+            if (!FindProbe(id, out var position, out var probe) || !probe.Enabled) continue;
+            var row = probes.Baked.TryGetValue(id, out var existing) ? existing : FreeRow(probes);
+            if (row <= 0) continue; // every row is taken: bake again after removing a probe (or raise MaxProbes)
+            RenderProbeFaces(device, ibl, probes, skyView, position + probe.CaptureOffset, draw);
+            ibl.CaptureProbe(cmd, device, row);
+            probes.Running = id;
+            return;
+        }
+    }
+
+    private bool FindProbe(int id, out Vector3 position, out ReflectionProbe probe)
+    {
+        foreach (var chunk in _probeQuery.Chunks)
+        {
+            var ms = chunk.Span1;
+            var ps = chunk.Span2;
+            var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ps.Length; i++)
+            {
+                if (ids[i] != id) continue;
+                position = ms[i].Value.Translation;
+                probe = ps[i];
+                return true;
+            }
+        }
+        position = default;
+        probe = default;
+        return false;
+    }
+
+    private static int FreeRow(ReflectionProbes probes)
+    {
+        for (var row = 1; row <= probes.MaxProbes; row++)
+            if (!probes.Baked.ContainsValue(row)) return row;
+        return -1;
+    }
+
+    /// <summary>
+    /// Draws the six 90° views around <paramref name="position"/> into the probe faces target (a 3 × 2 grid, the faces of
+    /// <see cref="ShadowMath.FaceDirection"/>), each like a camera: shadows, sky, every renderable, without reflection
+    /// probes (no feedback).
+    /// </summary>
+    private void RenderProbeFaces(IGpuDevice device, IblRenderer ibl, ReflectionProbes probes, in CameraView skyView, Vector3 position, Draw draw)
+    {
+        var size = probes.CaptureResolution;
+        var (color, depth) = ibl.Faces(device, size);
+        var surface = RenderSurface.Target(color, depth, 3 * size, 2 * size, 3 * size, 2 * size);
+        var near = probes.CaptureNear > 0 ? probes.CaptureNear : 0.1f;
+        var far = probes.CaptureFar > near ? probes.CaptureFar : near + 500f;
+        var projection = CameraView.GlPerspective(MathF.PI * 0.5f, 1f, near, far);
+        _bakingProbe = true;
+        try
+        {
+            for (var face = 0; face < 6; face++)
+            {
+                var forward = ShadowMath.FaceDirection(face);
+                var up = ShadowMath.FaceUp(face);
+                var view = Matrix4x4.CreateLookAt(position, position + forward, up);
+                var v = new CameraView
+                {
+                    Entity = skyView.Entity, // the sky it shows
+                    LayerMask = probes.LayerMask,
+                    ClearColor = new Color(0, 0, 0, 255),
+                    ViewportX = face % 3 * size,
+                    ViewportY = face / 3 * size,
+                    ViewportWidth = size,
+                    ViewportHeight = size,
+                    Zoom = 1f,
+                    Is3D = true,
+                    Shadows = true,
+                    Near = near,
+                    Far = far,
+                    IgnoreOccluderFades = true,
+                    Position = position,
+                    Forward = forward,
+                    Up = up,
+                    View = view,
+                    Projection = projection,
+                    ViewProjection = view * projection,
+                };
+                RenderShadows(v);
+                DrawView(v, face == 0 ? surface.WithClear(new Color(0, 0, 0, 255)) : surface, draw);
+            }
+        }
+        finally
+        {
+            _bakingProbe = false;
+        }
+    }
+
+    /// <summary>
+    /// The view's image-based lighting uniforms: <c>yetiIblParams</c>, and the baked probes nearest to the camera
+    /// (smallest box first), none while a probe bakes.
+    /// </summary>
+    private void PrepareViewEnvironment(in CameraView view)
+    {
+        _probeCount = 0;
+        if (!IblActive)
+        {
+            _iblParams = Vector4.Zero;
+            return;
+        }
+        var settings = lighting.Ibl;
+        var specular = settings.Specular && (Quality?.IblSpecular ?? true) ? Positive(settings.SpecularIntensity) : 0f;
+        _iblParams = new Vector4(settings.MatchAmbient ? 2f : 1f, specular, Positive(settings.Intensity), Ibl!.Rows);
+        var probes = Probes;
+        if (probes == null || !probes.Enabled || _bakingProbe || probes.Baked.Count == 0 || !(Quality?.ReflectionProbes ?? true)) return;
+        foreach (var chunk in _probeQuery.Chunks)
+        {
+            var ms = chunk.Span1;
+            var ps = chunk.Span2;
+            var ids = chunk.Entities.Ids;
+            for (var i = 0; i < ps.Length; i++)
+            {
+                ref readonly var p = ref ps[i];
+                if (!p.Enabled || !probes.Baked.TryGetValue(ids[i], out var row)) continue;
+                var center = ms[i].Value.Translation;
+                var half = Vector3.Abs(p.Size) * 0.5f;
+                var min = center - half;
+                var max = center + half;
+                // Nearest to the camera first: the distance to the box (0 inside), then the smaller box.
+                var distance = Vector3.Distance(Vector3.Clamp(view.Position, min, max), view.Position);
+                var score = distance * 1e4f + half.X * half.Y * half.Z;
+                var slot = _probeCount;
+                if (slot == _probeMin.Length)
+                {
+                    if (score >= _probeScore[slot - 1]) continue;
+                    slot--;
+                }
+                else _probeCount++;
+                while (slot > 0 && _probeScore[slot - 1] > score)
+                {
+                    _probeScore[slot] = _probeScore[slot - 1];
+                    _probeMin[slot] = _probeMin[slot - 1];
+                    _probeMax[slot] = _probeMax[slot - 1];
+                    _probeCenter[slot] = _probeCenter[slot - 1];
+                    slot--;
+                }
+                _probeScore[slot] = score;
+                _probeMin[slot] = new Vector4(min, row);
+                _probeMax[slot] = new Vector4(max, MathF.Max(0f, p.BlendDistance));
+                _probeCenter[slot] = new Vector4(center + p.CaptureOffset, Positive(p.Intensity));
+            }
+        }
+        // Where boxes overlap the shader blends in order, so the smaller (more local) box goes first.
+        SortBySize(_probeCount);
+    }
+
+    private void SortBySize(int count)
+    {
+        for (var i = 1; i < count; i++)
+            for (var j = i; j > 0 && Volume(j) < Volume(j - 1); j--)
+            {
+                (_probeMin[j], _probeMin[j - 1]) = (_probeMin[j - 1], _probeMin[j]);
+                (_probeMax[j], _probeMax[j - 1]) = (_probeMax[j - 1], _probeMax[j]);
+                (_probeCenter[j], _probeCenter[j - 1]) = (_probeCenter[j - 1], _probeCenter[j]);
+            }
+
+        float Volume(int k)
+        {
+            var d = new Vector3(_probeMax[k].X - _probeMin[k].X, _probeMax[k].Y - _probeMin[k].Y, _probeMax[k].Z - _probeMin[k].Z);
+            return d.X * d.Y * d.Z;
+        }
+    }
+
+    private static float Positive(float v) => float.IsFinite(v) && v > 0f ? v : 0f;
+
+    /// <summary>The view's probes as the lit shaders get them (for tests): box min with row, box max with blend, centre with intensity.</summary>
+    internal (Vector4 Params, int Count) ViewEnvironment => (_iblParams, _probeCount);
 
     /// <summary>Draws the camera entity's <see cref="Graphics.Sky"/>, its sun from the shadow-casting (else first) directional light.</summary>
     private void DrawSky(in CameraView view, in Matrix4x4 viewMatrix, in Matrix4x4 projection)
@@ -697,7 +1206,15 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
             _pointPosition, _pointColor, _pointRange, _selectedPoints,
             _spotPosition, _spotDirection, _spotColor, _spotRange, _spotCone, _selectedSpots,
             lighting.Fog, _shadowLight, _shadows.Active ? _shadows : null, localShadowed ? _local : null, offscreen);
+        PrepareViewEnvironment(view); // M22 S2
+        shader.SetEnvironment(lighting.Model, _iblParams, _probeMin.AsSpan(0, _probeCount), _probeMax.AsSpan(0, _probeCount), _probeCenter.AsSpan(0, _probeCount));
+        SetViewClusters();
     }
+
+    /// <summary>Whether the view's programs light from its clusters (M22 S5; the rest of the view is in the cells' header).</summary>
+    private void SetViewClusters() => shader.SetClusters(_viewClustered);
+
+
 
     private void DrawItems(in CameraView view, in Frustum frustum, in RenderSurface surface, in Matrix4x4 viewProjection)
     {

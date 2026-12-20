@@ -11,12 +11,14 @@ setting, not a port. There are two:
 | Platforms | Windows, Linux (also a browser and mobile path) | Windows and Linux, with a Vulkan driver; macOS 12+, experimental |
 | Shaders | GLSL 330, compiled by the driver | the same GLSL 330, compiled to SPIR-V by Yeti (and translated to MSL on macOS; cached) |
 | Audio, image and font decoding | raylib | raylib (the same code, so it sounds and decodes the same) |
-| GPU timings in the profiler | yes | "GPU n/a" (SDL3 has no timestamp queries) |
+| GPU timings in the profiler | yes | "GPU n/a" (SDL3 has no timestamp queries; use the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs)) |
 | Model formats | glTF/GLB, OBJ, IQM, VOX, M3D | glTF/GLB, OBJ |
+| Compute, storage buffers, indirect draws (M22) | no | yes: clustered lighting, TAA, SSR, volumetric fog, GPU particles and foliage |
 
-**Which one?** Stay on raylib unless you have a reason to move: it is the default, it runs anywhere OpenGL 3.3 does,
-and every Yeti feature is tested on it first. Try SDL3 if you want a modern Vulkan renderer, SDL's input and window
-handling (gamepads, IME placement, high-DPI rules), or to check that your game is backend-independent. Both draw the
+**Which one?** raylib is the default and runs anywhere OpenGL 3.3 does. Move to SDL3 for the
+[advanced visuals](#advanced-visuals-need-sdl3) (clustered lighting, TAA and SSR, volumetric fog, GPU particles and
+foliage), for SDL's input and window handling (gamepads, IME placement, high-DPI rules), or to check that your game is
+backend-independent. Both draw the
 same picture to the eye; side by side, the differences are in anti-aliased edges, 1-pixel lines and small shading
 details (see [Known differences](#known-differences)).
 
@@ -28,7 +30,29 @@ Every sample client takes `--backend raylib|sdl3`:
 cd samples/Sandbox3D.Client && dotnet run -- --backend sdl3
 cd samples/Forest/Forest.Client && dotnet run -- --backend sdl3 --editor   # the in-game editor on SDL3
 dotnet run --project src/Yeti.EditorApp -- --backend sdl3                 # YetiEditor's own window on SDL3
+dotnet run --project samples/Showcase                                     # the M22 showcase: SDL3 by default
 ```
+
+## Advanced visuals need SDL3
+
+M22 added features that need compute shaders, storage buffers and indirect draws. SDL's GPU API has them; OpenGL 3.3
+doesn't (and macOS caps OpenGL at 4.1, which doesn't either). So the work is split by what each feature needs (D-076):
+
+| Runs on both backends | SDL3 only (Vulkan; Metal experimental) | On raylib instead |
+|---|---|---|
+| PBR materials, image-based lighting, reflection probes | Clustered lighting (about a thousand lights) | the per-camera light limits |
+| GTAO and SSAO | Temporal anti-aliasing | no anti-aliasing on post-processed cameras |
+| Auto-exposure (on SDL3 with a compute histogram from the High tier) | Screen-space reflections | the probes' and the sky's reflections |
+| AgX and fitted ACES tone mapping, energy-conserving bloom, lens dirt | Volumetric fog and god rays | distance fog |
+| Depth of field | GPU particles | the CPU simulation |
+| The frame-time probe | GPU foliage with Hi-Z culling | CPU placement and culling |
+
+A game doesn't branch on the backend: each SDL3-only feature has an `Auto` mode that uses the GPU where it can and
+**quietly** keeps the older path elsewhere, and an `On`/`Gpu` mode that logs **one warning** where it can't. Nothing
+throws. On Metal, volumetric fog also needs 3D storage writes, which some older Mac GPUs lack; it falls back to distance
+fog there. The full table, with the caps each feature checks, is in
+[GPU particles and foliage](gpu-effects.md#what-runs-where). The Showcase sample shows all of it, and takes
+`--backend raylib` to compare.
 
 ## Switching your game to SDL3
 

@@ -1,15 +1,24 @@
 // Yeti lighting, shared by the built-in lit.frag and any surface shader that wants the engine's lights and shadows:
 //     #include "yeti_lighting.glsl"
-// after the #version line (the engine expands the include). It declares the camera, light, fog and shadow uniforms
-// listed in Lighting's docs, and provides:
+// after the #version line (the engine expands the include). It declares the camera, light, fog, shadow and image-based
+// lighting uniforms listed in Lighting's docs, and provides:
 //     vec3 yetiFacingNormal(vec3 n)                       flips n on back faces (handles off-screen passes)
-//     vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)  ambient + every light (with shadows) + specular
+//     vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)  ambient + every light (with shadows) + specular, in the
+//                                                         current Lighting.Model (PBR: a dielectric of roughness 0.8)
+//     vec3 yetiLightPbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+//                                                         the same with the PBR inputs (Classic ignores them)
 //     vec3 yetiFog(vec3 color, vec3 position)
-// It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv).
-// Don't redeclare these uniforms in a shader that includes it.
+// It includes yeti_platform.glsl (flipFacing, yetiFragCoord, yetiFrontFacing, yetiNdcToUv) and yeti_brdf.glsl (the
+// GGX terms, yetiToLinear, yetiToDisplay). Don't redeclare these uniforms in a shader that includes it.
+// M22 S5: on devices with storage buffers (SDL3) it also includes yeti_clusters.glsl, and the point and spot lights come
+// from the view's light clusters while Lighting.Clustered is active (yetiClustered); directional lights, shadows and
+// the uniform arrays are unchanged.
+// M22 S8: on devices with 3D storage textures (SDL3) it also includes yeti_fog.glsl, and yetiFog applies the camera's
+// volumetric fog while it has one (Lighting.VolumetricFog), else the distance fog below.
 #ifndef YETI_LIGHTING_GLSL
 #define YETI_LIGHTING_GLSL
 #include "yeti_platform.glsl"
+#include "yeti_brdf.glsl"
 
 #ifndef MAX_DIRECTIONAL
 #define MAX_DIRECTIONAL 4
@@ -29,6 +38,11 @@
 #ifndef MAX_CASCADES
 #define MAX_CASCADES 4
 #endif
+#ifndef MAX_PROBES
+#define MAX_PROBES 4
+#endif
+#include "yeti_clusters.glsl"
+#include "yeti_fog.glsl"
 
 uniform vec3 viewPos;
 uniform vec3 viewDir;               // the camera's forward axis, normalized
@@ -90,6 +104,18 @@ uniform vec4 spotShadowParams[MAX_SHADOW_SPOT];   // near, far (m), texel size a
 uniform int pointShadowCount;
 uniform vec4 pointShadowParams[MAX_SHADOW_POINT]; // near, far (m), texel size at 1 m, first of 6 tiles (+X -X +Y -Y +Z -Z)
 uniform float pointShadowScale;  // the cube faces' projection scale (a little under 1: each face has a border)
+
+// ---- the lighting model and image-based lighting (M22 S2, D-076 D2) ----
+uniform int yetiLightModel;      // 1 PBR (metallic-roughness GGX), 0 Classic (the pre-M22 Blinn-Phong)
+uniform sampler2D yetiIbl;       // unit 12: the IBL atlas (linear radiance, octahedral tiles; row 0 the sky)
+uniform vec4 yetiIblParams;      // x: 0 no sky IBL, 1 the sky's own brightness, 2 matched to the ambient; y: specular intensity (0 off), z: diffuse intensity, w: atlas rows
+uniform int yetiProbeCount;      // reflection probes affecting this view, smallest first
+uniform vec4 yetiProbeMin[MAX_PROBES];    // box min (world), w: the probe's atlas row
+uniform vec4 yetiProbeMax[MAX_PROBES];    // box max (world), w: blend distance (m)
+uniform vec4 yetiProbeCenter[MAX_PROBES]; // capture position, w: intensity
+
+// The roughness a surface without PBR inputs gets in yetiLight (terrain, impostors, decals, custom shaders).
+const float YETI_DEFAULT_ROUGHNESS = 0.8;
 
 const float YETI_SPECULAR_STRENGTH = 0.25;
 const float YETI_SHININESS = 32.0;
@@ -248,8 +274,65 @@ float yetiPointShadow(int i, vec3 position, vec3 n, vec3 l, vec3 lightPosition)
     return yetiLocalPcf(clamp(yetiNdcToUv(ndc), 0.0, 1.0), int(prm.w + 0.5) + face, current, prm.x, prm.y);
 }
 
-// Ambient + every light (directional, point, spot, with their shadows) on a surface of the given albedo.
-vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)
+#ifdef YETI_CLUSTERS
+// Clustered light li at position: the direction to it and its radiance (display values, with the falloff, the cone and
+// its shadow, exactly as the uniform loops compute them). False when it doesn't reach the position.
+bool yetiClusterLight(int li, vec3 position, vec3 n, bool shadowed, out vec3 l, out vec3 radiance)
+{
+    YetiLight light = yetiLights[li];
+    l = vec3(0.0);
+    radiance = vec3(0.0);
+    vec3 d = light.posRange.xyz - position;
+    float dist = length(d);
+    float x = clamp(dist / max(light.posRange.w, 0.0001), 0.0, 1.0);
+    float falloff = (1.0 - x * x) * (1.0 - x * x);
+    if (falloff <= 0.0 || dist <= 0.0) return false;
+    l = d / dist;
+    if (light.colorType.w > 0.5)
+    {
+        float cone = smoothstep(light.extra.x, light.dirInner.w, dot(-l, light.dirInner.xyz));
+        if (cone <= 0.0) return false;
+        if (shadowed)
+            for (int s = 0; s < MAX_SHADOW_SPOT; s++)
+                if (s < spotShadowCount && yetiClusterShadow(s, li))
+                {
+                    cone *= yetiSpotShadow(s, position, n, l);
+                    break;
+                }
+        falloff *= cone;
+    }
+    else if (shadowed)
+    {
+        for (int s = 0; s < MAX_SHADOW_POINT; s++)
+            if (s < pointShadowCount && yetiClusterShadow(16 + s, li))
+            {
+                falloff *= yetiPointShadow(s, position, n, l, light.posRange.xyz);
+                break;
+            }
+    }
+    radiance = light.colorType.rgb * falloff;
+    return true;
+}
+#endif
+
+// The debug overlays: the shadow cascades' tints (ShadowSettings.Debug) and the light clusters' heat map
+// (ClusteredLighting.DebugHeatmap), in either model.
+vec3 yetiDebugOverlays(vec3 color, vec3 position)
+{
+    if (shadowDebug != 0 && shadowLight >= 0)
+    {
+        const vec3 tints[4] = vec3[4](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.4, 0.5, 1.0), vec3(1.0, 1.0, 0.3));
+        if (dot(position - viewPos, viewDir) < shadowDistance) color *= tints[yetiCascadeIndex(position)];
+    }
+#ifdef YETI_CLUSTERS
+    if (yetiClustered != 0 && yetiClusterView.depth.z > 0.0) color = mix(color, yetiClusterHeat(yetiClusterAt(position, viewPos, viewDir).y), 0.75);
+#endif
+    return color;
+}
+
+// Classic (pre-M22): ambient + every light (directional, point, spot, with their shadows), Lambert diffuse plus a little
+// Blinn-Phong specular, all in display values.
+vec3 yetiLightClassic(vec3 albedo, vec3 position, vec3 n)
 {
     vec3 v = normalize(viewPos - position);
     vec3 diffuse = vec3(0.0);
@@ -263,44 +346,305 @@ vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)
         if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, n, -dirDirection[i]);
         yetiAddLight(n, v, -dirDirection[i], radiance, diffuse, specular);
     }
-    for (int i = 0; i < MAX_POINT; i++)
+#ifdef YETI_CLUSTERS
+    if (yetiClustered != 0)
     {
-        if (i >= pointCount) break;
-        vec3 d = pointPosition[i] - position;
-        float dist = length(d);
-        float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
-        float falloff = (1.0 - x * x) * (1.0 - x * x); // smooth, reaches 0 at the range
-        if (falloff <= 0.0 || dist <= 0.0) continue;
-        vec3 l = d / dist;
-        if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
-        yetiAddLight(n, v, l, pointColor[i] * falloff, diffuse, specular);
+        uvec2 cell = yetiClusterAt(position, viewPos, viewDir);
+        for (uint k = 0u; k < cell.y; k++)
+        {
+            vec3 l, radiance;
+            if (yetiClusterLight(int(yetiClusterIndices[cell.x + k]), position, n, shadowed, l, radiance))
+                yetiAddLight(n, v, l, radiance, diffuse, specular);
+        }
     }
-    for (int i = 0; i < MAX_SPOT; i++)
+    else
+#endif
     {
-        if (i >= spotCount) break;
-        vec3 d = spotPosition[i] - position;
-        float dist = length(d);
-        float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
-        float falloff = (1.0 - x * x) * (1.0 - x * x);
-        if (falloff <= 0.0 || dist <= 0.0) continue;
-        vec3 l = d / dist;
-        float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
-        if (cone <= 0.0) continue;
-        if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
-        yetiAddLight(n, v, l, spotColor[i] * (falloff * cone), diffuse, specular);
+        for (int i = 0; i < MAX_POINT; i++)
+        {
+            if (i >= pointCount) break;
+            vec3 d = pointPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x); // smooth, reaches 0 at the range
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
+            yetiAddLight(n, v, l, pointColor[i] * falloff, diffuse, specular);
+        }
+        for (int i = 0; i < MAX_SPOT; i++)
+        {
+            if (i >= spotCount) break;
+            vec3 d = spotPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
+            if (cone <= 0.0) continue;
+            if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
+            yetiAddLight(n, v, l, spotColor[i] * (falloff * cone), diffuse, specular);
+        }
     }
 
     vec3 color = albedo * (mix(ambientGround, ambient, n.y * 0.5 + 0.5) + diffuse) + specular;
-    if (shadowDebug != 0 && shadowLight >= 0)
-    {
-        const vec3 tints[4] = vec3[4](vec3(1.0, 0.35, 0.35), vec3(0.35, 1.0, 0.35), vec3(0.4, 0.5, 1.0), vec3(1.0, 1.0, 0.3));
-        if (dot(position - viewPos, viewDir) < shadowDistance) color *= tints[yetiCascadeIndex(position)];
-    }
-    return color;
+    return yetiDebugOverlays(color, position);
 }
 
+// ---- PBR ----
+
+// The atlas tile of roughness level `level` (0..YETI_IBL_LEVELS-1) in IBL row `row`: x, y, size in pixels. Mirrors
+// IblAtlas in C#: a 256 x 128 row, level 0 128 px at the left, then 64, 32, 16, 8 along the top; the irradiance 32 px
+// under level 1; the BRDF lookup table (row 0 only) 64 px at the lower right.
+vec3 yetiIblTile(int row, int level)
+{
+    float y = float(row) * 128.0;
+    if (level <= 0) return vec3(0.0, y, 128.0);
+    if (level == 1) return vec3(128.0, y, 64.0);
+    if (level == 2) return vec3(192.0, y, 32.0);
+    if (level == 3) return vec3(224.0, y, 16.0);
+    return vec3(240.0, y, 8.0);
+}
+
+vec3 yetiIblFetch(vec3 tile, vec3 dir)
+{
+    vec2 px = tile.xy + clamp(yetiOctEncode(dir) * tile.z, vec2(0.5), vec2(tile.z - 0.5));
+    return textureLod(yetiIbl, px / vec2(256.0, 128.0 * yetiIblParams.w), 0.0).rgb;
+}
+
+// Prefiltered radiance along dir at a perceptual roughness, from one atlas row (levels blended).
+vec3 yetiIblSpecularRow(int row, vec3 dir, float roughness)
+{
+    float level = clamp(roughness, 0.0, 1.0) * float(YETI_IBL_LEVELS - 1);
+    int l0 = int(floor(level));
+    int l1 = min(l0 + 1, YETI_IBL_LEVELS - 1);
+    return mix(yetiIblFetch(yetiIblTile(row, l0), dir), yetiIblFetch(yetiIblTile(row, l1), dir), level - float(l0));
+}
+
+// Cosine-weighted irradiance / pi (the radiance a white Lambert surface reflects) facing n, from one atlas row.
+vec3 yetiIblIrradianceRow(int row, vec3 n)
+{
+    return yetiIblFetch(vec3(128.0, float(row) * 128.0 + 64.0, 32.0), n);
+}
+
+// The split-sum scale and bias for f0 (Karis 2013), from the baked lookup table.
+vec2 yetiEnvBrdf(float nv, float roughness)
+{
+    vec2 uv = vec2(clamp(nv, 0.0, 1.0), clamp(roughness, 0.0, 1.0)) * (63.0 / 64.0) + 0.5 / 64.0;
+    vec2 px = vec2(192.0, 64.0) + uv * 64.0;
+    return textureLod(yetiIbl, px / vec2(256.0, 128.0 * yetiIblParams.w), 0.0).rg;
+}
+
+// The same, analytic (Karis' mobile fit), for when no atlas is baked.
+vec2 yetiEnvBrdfApprox(float nv, float roughness)
+{
+    const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+    const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+    vec4 r = roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    return vec2(-1.04, 1.04) * a004 + r.zw;
+}
+
+// The weight of probe i at position (1 deep inside its box, falling to 0 at the box over its blend distance).
+float yetiProbeWeight(int i, vec3 position)
+{
+    vec3 inside = min(position - yetiProbeMin[i].xyz, yetiProbeMax[i].xyz - position);
+    float d = min(inside.x, min(inside.y, inside.z));
+    if (d <= 0.0) return 0.0;
+    float blend = yetiProbeMax[i].w;
+    return blend > 0.0 ? clamp(d / blend, 0.0, 1.0) : 1.0;
+}
+
+// Parallax correction: the direction from probe i's capture point to where the ray position + t*dir leaves its box.
+vec3 yetiProbeDirection(int i, vec3 position, vec3 dir)
+{
+    vec3 safe = vec3(abs(dir.x) > 1e-5 ? dir.x : 1e-5, abs(dir.y) > 1e-5 ? dir.y : 1e-5, abs(dir.z) > 1e-5 ? dir.z : 1e-5);
+    vec3 t1 = (yetiProbeMax[i].xyz - position) / safe;
+    vec3 t2 = (yetiProbeMin[i].xyz - position) / safe;
+    vec3 far = max(t1, t2);
+    float t = max(min(far.x, min(far.y, far.z)), 0.0);
+    return position + dir * t - yetiProbeCenter[i].xyz;
+}
+
+// Indirect specular radiance (linear) along r: the probes around position, blended in order, then the sky's.
+vec3 yetiEnvSpecular(vec3 position, vec3 r, float roughness)
+{
+    vec3 sum = vec3(0.0);
+    float covered = 0.0;
+    for (int i = 0; i < MAX_PROBES; i++)
+    {
+        if (i >= yetiProbeCount || covered >= 0.999) break;
+        float w = yetiProbeWeight(i, position) * (1.0 - covered);
+        if (w <= 0.0) continue;
+        int row = int(yetiProbeMin[i].w + 0.5);
+        sum += yetiIblSpecularRow(row, yetiProbeDirection(i, position, r), roughness) * (yetiProbeCenter[i].w * w);
+        covered += w;
+    }
+    return sum + yetiIblSpecularRow(0, r, roughness) * (1.0 - covered);
+}
+
+// Indirect diffuse (irradiance / pi, linear) facing n: the probes around position, then the sky's.
+vec3 yetiEnvDiffuse(vec3 position, vec3 n)
+{
+    vec3 sum = vec3(0.0);
+    float covered = 0.0;
+    for (int i = 0; i < MAX_PROBES; i++)
+    {
+        if (i >= yetiProbeCount || covered >= 0.999) break;
+        float w = yetiProbeWeight(i, position) * (1.0 - covered);
+        if (w <= 0.0) continue;
+        sum += yetiIblIrradianceRow(int(yetiProbeMin[i].w + 0.5), n) * (yetiProbeCenter[i].w * w);
+        covered += w;
+    }
+    return sum + yetiIblIrradianceRow(0, n) * (1.0 - covered);
+}
+
+// One light's Cook-Torrance contribution (linear): GGX, height-correlated Smith visibility, Schlick Fresnel, and a
+// Lambert diffuse scaled by (1 - F), with pi folded into the light (a white surface facing a light of colour c shows c).
+void yetiAddLightPbr(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 diffuseColor, vec3 f0, float a, inout vec3 total)
+{
+    float nl = dot(n, l);
+    if (nl <= 0.0) return;
+    vec3 h = normalize(l + v);
+    float nv = max(dot(n, v), 1e-4);
+    float nh = max(dot(n, h), 0.0);
+    vec3 f = yetiF_Schlick(f0, dot(v, h));
+    vec3 specular = f * (yetiD_GGX(nh, a) * yetiV_SmithGGXCorrelated(nv, nl, a));
+    total += (diffuseColor * (vec3(1.0) - f) + YETI_PI * specular) * radiance * nl;
+}
+
+// PBR: every light, then the indirect light (image-based from the sky and the probes, or the hemispheric ambient), in
+// linear light. albedo is a display colour; occlusion darkens the indirect light only.
+vec3 yetiShadePbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+{
+    vec3 c = yetiToLinear(albedo);
+    metallic = clamp(metallic, 0.0, 1.0);
+    float r = clamp(roughness, YETI_MIN_ROUGHNESS, 1.0);
+    float a = r * r;
+    vec3 f0 = mix(vec3(0.04), c, metallic);
+    vec3 diffuseColor = c * (1.0 - metallic);
+    vec3 v = normalize(viewPos - position);
+    float nv = max(dot(n, v), 1e-4);
+    vec3 total = vec3(0.0);
+    bool shadowed = receiveShadows != 0;
+
+    for (int i = 0; i < MAX_DIRECTIONAL; i++)
+    {
+        if (i >= dirCount) break;
+        vec3 radiance = dirColor[i];
+        if (i == shadowLight && shadowed) radiance *= yetiDirectionalShadow(position, n, -dirDirection[i]);
+        yetiAddLightPbr(n, v, -dirDirection[i], yetiToLinear(radiance), diffuseColor, f0, a, total);
+    }
+#ifdef YETI_CLUSTERS
+    if (yetiClustered != 0)
+    {
+        uvec2 cell = yetiClusterAt(position, viewPos, viewDir);
+        for (uint k = 0u; k < cell.y; k++)
+        {
+            vec3 l, radiance;
+            if (yetiClusterLight(int(yetiClusterIndices[cell.x + k]), position, n, shadowed, l, radiance))
+                yetiAddLightPbr(n, v, l, yetiToLinear(radiance), diffuseColor, f0, a, total);
+        }
+    }
+    else
+#endif
+    {
+        for (int i = 0; i < MAX_POINT; i++)
+        {
+            if (i >= pointCount) break;
+            vec3 d = pointPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(pointRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            if (i < pointShadowCount && i < MAX_SHADOW_POINT && shadowed) falloff *= yetiPointShadow(i, position, n, l, pointPosition[i]);
+            yetiAddLightPbr(n, v, l, yetiToLinear(pointColor[i] * falloff), diffuseColor, f0, a, total);
+        }
+        for (int i = 0; i < MAX_SPOT; i++)
+        {
+            if (i >= spotCount) break;
+            vec3 d = spotPosition[i] - position;
+            float dist = length(d);
+            float x = clamp(dist / max(spotRange[i], 0.0001), 0.0, 1.0);
+            float falloff = (1.0 - x * x) * (1.0 - x * x);
+            if (falloff <= 0.0 || dist <= 0.0) continue;
+            vec3 l = d / dist;
+            float cone = smoothstep(spotCone[i].y, spotCone[i].x, dot(-l, spotDirection[i]));
+            if (cone <= 0.0) continue;
+            if (i < spotShadowCount && i < MAX_SHADOW_SPOT && shadowed) cone *= yetiSpotShadow(i, position, n, l);
+            yetiAddLightPbr(n, v, l, yetiToLinear(spotColor[i] * (falloff * cone)), diffuseColor, f0, a, total);
+        }
+    }
+
+    // Indirect light: split-sum image-based lighting, or the hemispheric ambient (diffuse, and reflected for specular).
+    vec3 rdir = reflect(-v, n);
+    vec3 irradiance, prefiltered;
+    vec2 brdf;
+    if (yetiIblParams.x > 0.5)
+    {
+        // Matched (the default): the diffuse light is scaled per channel so the sky's light from straight above has
+        // Lighting.Ambient's colour and brightness (a game keeps its ambient and gains the sky's directions), the
+        // reflections by brightness only. Mirror-like reflections keep the sky's own brightness (a lake shows the
+        // sky); the scale takes over as the surface gets rougher.
+        vec3 diffuseScale = vec3(1.0);
+        float specularScale = 1.0;
+        if (yetiIblParams.x > 1.5)
+        {
+            const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+            vec3 up = yetiIblIrradianceRow(0, vec3(0.0, 1.0, 0.0));
+            vec3 target = yetiToLinear(ambient);
+            float scale = dot(target, luma) / max(dot(up, luma), 1e-4);
+            diffuseScale = min(target / max(up, vec3(1e-4)), vec3(scale * 4.0));
+            float glossy = (1.0 - r) * (1.0 - r);
+            specularScale = mix(scale, 1.0, glossy * glossy);
+        }
+        irradiance = yetiEnvDiffuse(position, n) * (diffuseScale * yetiIblParams.z);
+        prefiltered = yetiIblParams.y > 0.0 ? yetiEnvSpecular(position, rdir, r) * (yetiIblParams.y * specularScale) : yetiToLinear(mix(ambientGround, ambient, rdir.y * 0.5 + 0.5));
+        brdf = yetiEnvBrdf(nv, r);
+    }
+    else
+    {
+        irradiance = yetiToLinear(mix(ambientGround, ambient, n.y * 0.5 + 0.5));
+        prefiltered = yetiToLinear(mix(ambientGround, ambient, rdir.y * 0.5 + 0.5));
+        brdf = yetiEnvBrdfApprox(nv, r);
+    }
+#ifdef YETI_SPECULAR_HOOK
+    prefiltered = YETI_SPECULAR_HOOK(prefiltered, r); // M22 S4: lit.frag blends in last frame's screen-space reflections
+#endif
+    total += (diffuseColor * irradiance + prefiltered * (f0 * brdf.x + brdf.y)) * occlusion;
+    return total;
+}
+
+// The debug overlays (the shadow cascades' tints, the clusters' heat map), in either model; the PBR path's name for them.
+vec3 yetiCascadeDebug(vec3 color, vec3 position)
+{
+    return yetiDebugOverlays(color, position);
+}
+
+// Every light and the indirect light on a surface with PBR inputs, as a display colour (fog not applied). Classic
+// ignores metallic, roughness and occlusion.
+vec3 yetiLightPbr(vec3 albedo, float metallic, float roughness, float occlusion, vec3 position, vec3 n)
+{
+    if (yetiLightModel == 0) return yetiLightClassic(albedo, position, n);
+    return yetiCascadeDebug(yetiToDisplay(yetiShadePbr(albedo, metallic, roughness, occlusion, position, n)), position);
+}
+
+// Every light on a surface of the given albedo, as a display colour, in the current Lighting.Model (PBR: a dielectric of
+// roughness YETI_DEFAULT_ROUGHNESS).
+vec3 yetiLight(vec3 albedo, vec3 position, vec3 n)
+{
+    return yetiLightPbr(albedo, 0.0, YETI_DEFAULT_ROUGHNESS, 1.0, position, n);
+}
+
+// The fog between the camera and position over a display colour: the volumetric fog while the camera has one (M22 S8),
+// else the distance fog (Lighting.Fog), else the colour unchanged.
 vec3 yetiFog(vec3 color, vec3 position)
 {
+#ifdef YETI_FOG_VOLUME
+    if (yetiFogVolumeActive()) return yetiFogVolumeApply(color, position);
+#endif
     if (fogEnabled == 0) return color;
     float dist = length(viewPos - position);
     float f = clamp((fogEnd - dist) / max(fogEnd - fogStart, 0.0001), 0.0, 1.0);

@@ -1127,3 +1127,54 @@ Design in `docs/design/shipping-essentials.md`.
     - osx publishes produce `.app` bundles.
     - Signing is ad-hoc by default. Developer ID signing and notarization run with a hardened runtime, using the `allow-jit` and `allow-unsigned-executable-memory` entitlements.
     - Assets resolve to `Contents/Resources`, and the data folder is `~/Library/Application Support/<Name>`.
+
+## D-076: M22 advanced visuals (2026-12-20)
+Design in `docs/design/advanced-visuals.md`.
+- **Human's answers (2026-12-20):**
+  - **GL backend (D1):** features are split by what they need. Fragment-only features also run on raylib/GL 3.3: PBR, IBL, exposure, the filmic tone map, GTAO, bloom and depth of field. Features that need compute or storage buffers are SDL3 only: clustered lighting, GPU particles and foliage, volumetric fog, TAA and SSR. On GL those keep today's behaviour, and turning one on there logs one warning.
+  - **Lighting (D2):** PBR (metallic-roughness, GGX) becomes the default 3D lighting. `Lighting.Model = Classic` keeps the pre-M22 look. The 3D goldens are re-captured once, after the human looks at them.
+  - **Showcase assets (D5):** CC0 only (Poly Haven, ambientCG), credited in `samples/Showcase/CREDITS.md`, at most 60 MB in the repo. Terrain, grass and particles are procedural.
+- **Device contract (D3):** storage and indirect buffers, storage and 3D textures, compute shaders and pipelines (GLSL 450, ShaderAbi 4), compute passes that declare their writes, dispatch and dispatch-indirect, a loop of indirect draws, storage bindings in graphics stages, and the `GpuCaps` flags `Compute`, `StorageBuffers`, `IndirectDraws` and `Textures3D`. GL 3.3 reports none of these flags.
+- **GPU cost without timestamps (D4):** SDL_gpu has no timestamp queries, so the showcase measures each feature with an A/B frame-time probe and labels it "frame time delta".
+- **Out of scope:** ray tracing, mesh shaders, bindless resources and variable-rate shading belong to M23, a native Vulkan backend.
+- **S1 addendum: SDL_gpu limits that later steps design around (commit 913ffde)**
+  - **No texture is both sampled and storage-read in graphics stages.** `imageLoad` outside compute needs a Storage-only texture.
+  - **A written buffer is ordered before one later use only.** SDL orders a compute write or upload before the buffer's first use, in this order: vertex, index, indirect, then graphics storage read. So:
+    - indirect arguments live in their own `Indirect` buffer, never a transient slice;
+    - a buffer has one consuming use in graphics, e.g. `Storage | Vertex` particle data read as instances.
+  - **Storage buffers bind whole, with no offsets,** so there are no transient storage slices.
+  - **Storage is read-only in graphics stages,** so there are no fragment atomics or per-pixel lists.
+  - **Per-stage limits:** 8 storage buffers, 8 storage textures and 4 KB of uniforms.
+  - **Indirect draws:** `firstInstance` is 0 and the draw count comes from the CPU.
+  - **3D textures** can't be render targets, read back or copied.
+  - The lavapipe job's `--device-selftest` runs the compute cases under validation layers.
+- **S2/S6 addendum (merged e7b5a0b):**
+  - **IBL:** octahedral 2D maps (the device has no cubemaps) in one Rgba16F atlas on texture unit 12, so custom renderables now have units 5–11.
+  - **PBR defaults:** roughness 0.8, and `Ibl.MatchAmbient` on, which scales the sky's diffuse light to `Lighting.Ambient` so existing scenes keep their brightness. Lighting is done in linear space inside the lit shader.
+  - **Probes:** each camera uses its 4 nearest probes.
+  - **GPU particles:** opt-in per emitter (`ParticleSimulation.Cpu` by default, so existing scenes don't change). Each dependent dispatch runs in its own compute pass, because SDL doesn't order dispatches within a pass. Live counts are estimates, with no readback.
+- **S3/S7 addendum:**
+  - **Post stack:** for PBR 3D cameras, the post stack decodes the scene to linear light wherever it reads it (bloom, the exposure meter, DoF, the composite); the lit shader's encode stays. No-post, Classic and 2D cameras keep the pre-M22 path.
+  - **Exposure:** metered in EV100, exposure = 0.18 / L · 2^compensation. A compute histogram on SDL3 from the High tier up; a fragment average on GL and lower tiers.
+  - **Tone mapping:** `ToneMapper` gains AgX and an ACES fit. The default stays `None`.
+  - **AO and DoF:** GTAO is `AmbientOcclusion`'s default method. DoF is capped to the Ultra tier.
+  - **Post uniforms** are staged into the pass, because S1's recording device requires uniforms to be pushed inside a pass.
+  - **Foliage:** `FoliageLayer` is a new procedural ring placement that reuses the scatter prototypes and brush rules. Painted `.scatter` data stays CPU-only. `FoliagePlacement` defaults to `Cpu`. Hi-Z culling uses last frame's depth, skips objects under 1 m, and is conservative at the screen edges.
+- **S4/S5 addendum:**
+  - **G-buffer-lite (SDL3, only when TAA or SSR is on):** two extra targets, motion (RG16F) and surface normal plus roughness (RGBA16F). Single-output shaders get zero writes to those targets injected, and `ClearRect` clears them to zero.
+  - **Uniform budget:** per-frame motion data lives in a texture on unit 9, with last frame's bones on unit 10, because both stages share the 4 KB uniform block.
+  - **SSR** feeds the lit specular one frame late through unit 11, rather than being composited in post.
+  - **AA:** MSAA never applies to post-processed cameras, so TAA is compared against no anti-aliasing.
+  - **Clustered lighting:** `ClusteredLightingMode` Off/Auto/On, Auto by default (on from the High tier). The cluster view lives in the storage header, not uniforms. The lit shaders read storage slots 13–15 on SDL3, so placeholders are always bound. Each cluster has fixed slots (128 by default).
+- **S8/S9 addendum:**
+  - **Volumetric fog:** off by default (`VolumetricFogMode.Off`, because fog is the game's look to choose). The volume reaches surfaces through storage buffer 12 (view header) and storage texture 12 (the integrated volume), filtered by hand, because every texture unit is already taken. `GpuCaps.StorageTextures3D` gates it, for Metal.
+  - **Frame-time probe:** `FrameTimeProbe` is the public A/B probe (D4). It settles for 120 frames, then runs 6 alternating pairs of 60-frame windows, dropping 8 frames after each switch, and reports the median "frame time delta".
+  - **Normal maps** rebuild Z from X and Y in the lit, terrain and decal shaders, so two-channel BC5 maps work.
+  - **Showcase assets:** 20.1 MB of CC0 assets from ambientCG and Poly Haven. Textures are PNG because raylib rejects JPEG; publish compresses them to BC7 KTX2, 15.7 MB published. The `--golden night|dawn|rain` presets render at frame 120.
+  - **SDL3 tests:** every SDL3 device test class runs in one non-parallel collection (`Sdl3DeviceCollection`).
+- **S10 addendum (2026-12-20):**
+  - **glTF colours:** `baseColorFactor` and vertex colours are linear in glTF. They are converted to display values once, at model load, because PBR decodes every tint, and the double decode turned amber robots orange.
+  - **Goldens:** the human approved the M22 re-baseline. The references are `m22-raylib`, `m22-sdl3` and `m22-showcase` in yeti-goldens. Cross-backend matches 13 of 14 scenes; `forest-overview` foliage shimmer is known noise.
+  - **Look:** Forest and Sandbox3D switched from ACES to AgX, the human's choice (ACES on linear light over-saturated browns). The engine default stays `ToneMapper.None`.
+- **CI addendum (PR #11):** SDL_gpu's Vulkan backend binds read-only storage textures as sampled images. Lavapipe's validation layers caught VUID-07990, which NVIDIA's driver tolerates. The SDL3 toolchain now rewrites `readonly image*` declarations into `texture*` + `texelFetch`/`textureSize` (ShaderAbi 5), so shader sources keep the `imageLoad` convention. The device self-test now checks this path.
+- **glTF colours under Classic (the human's choice, 2026-12-20):** the glTF colour fix applies everywhere, PBR and `Classic`. glTF colours are now correct per the specification in both models. This is the one way `Classic` differs from the pre-M22 look: glTF models are lighter there. Documented in the rendering guide.

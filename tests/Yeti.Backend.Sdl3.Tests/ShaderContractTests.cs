@@ -107,7 +107,8 @@ public class ShaderContractTests
         var fs = ShaderPreprocessor.Prepare(User, ShaderStage.Fragment, "#define A 1\n#define B 2", Resolve, Sdl3);
         var n = Numbering(fs);
 
-        Assert.StartsWith("#version 330\n#define YETI_FRAGMENT 1\n#define A 1\n#define B 2\n#line 2 0\nfloat userTwo;\n", fs, StringComparison.Ordinal);
+        // M22 S4: every backend but GL also defines YETI_GBUFFER (the G-buffer outputs), after the stage.
+        Assert.StartsWith("#version 330\n#define YETI_FRAGMENT 1\n#define YETI_GBUFFER 1\n#define A 1\n#define B 2\n#line 2 0\nfloat userTwo;\n", fs, StringComparison.Ordinal);
         // The user's source is string 0, at its own line numbers, after the defines and every include.
         Assert.Equal((0, 2), n["float userTwo;"]);
         Assert.Equal((0, 4), n["float userFour;"]);
@@ -136,8 +137,31 @@ public class ShaderContractTests
         Assert.Equal((0, 42), n["float fortyTwo;"]);
 
         var noVersion = ShaderPreprocessor.Prepare("float one;\nvoid main() {}\n", ShaderStage.Fragment, "", Resolve, Sdl3);
-        Assert.StartsWith("#define YETI_FRAGMENT 1\n#line 1 0\nfloat one;\n", noVersion, StringComparison.Ordinal);
+        Assert.StartsWith("#define YETI_FRAGMENT 1\n#define YETI_GBUFFER 1\n#line 1 0\nfloat one;\n", noVersion, StringComparison.Ordinal);
         Assert.Equal((0, 1), Numbering(noVersion)["float one;"]);
+    }
+
+    [Fact]
+    public void On_sdl3_a_fragment_shader_with_one_output_writes_zero_to_the_gbuffer_targets_and_gl_is_untouched()
+    {
+        const string fragment = "#version 330\nout vec4 finalColor;\nvoid main() { finalColor = vec4(1.0); }\n";
+        var sdl = ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, "", Resolve, Sdl3);
+        // The one output gets location 0; the defaults at 1 and 2 are written after the shader's own main (zero: no
+        // motion of its own, not reflective; zero alpha leaves a blended target as it was).
+        Assert.Contains("layout(location = 0) out vec4 finalColor;", sdl, StringComparison.Ordinal);
+        Assert.Contains("layout(location = 1) out vec4 yetiGBufferVelocity;", sdl, StringComparison.Ordinal);
+        Assert.Contains("layout(location = 2) out vec4 yetiGBufferSurface;", sdl, StringComparison.Ordinal);
+        Assert.EndsWith("    yetiGBufferVelocity = vec4(0.0);\n    yetiGBufferSurface = vec4(0.0);\n}\n", sdl, StringComparison.Ordinal);
+        Assert.True(Sdl3ShaderCompiler.CompileUncached(new ShaderDesc(
+            ShaderPreprocessor.Prepare("#version 330\nvoid main() { gl_Position = vec4(0.0); }\n", ShaderStage.Vertex, "", Resolve, Sdl3), sdl, "defaults")).Ok);
+        // A shader that places its outputs itself (lit.frag, the clear program) or has several is left alone, and so is GL.
+        var own = ShaderPreprocessor.Prepare("#version 330\nlayout(location = 0) out vec4 c;\nvoid main() { c = vec4(1.0); }\n", ShaderStage.Fragment, "", Resolve, Sdl3);
+        Assert.DoesNotContain("yetiGBuffer", own, StringComparison.Ordinal);
+        var two = ShaderPreprocessor.Prepare("#version 330\nout vec4 a;\nout vec4 b;\nvoid main() { a = b = vec4(1.0); }\n", ShaderStage.Fragment, "", Resolve, Sdl3);
+        Assert.DoesNotContain("yetiGBuffer", two, StringComparison.Ordinal);
+        var gl = ShaderPreprocessor.Prepare(fragment, ShaderStage.Fragment, "", Resolve, GpuConventions.OpenGl);
+        Assert.DoesNotContain("YETI_GBUFFER", gl, StringComparison.Ordinal);
+        Assert.DoesNotContain("location", gl, StringComparison.Ordinal);
     }
 
     [Fact]

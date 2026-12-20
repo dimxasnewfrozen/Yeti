@@ -16,6 +16,12 @@ namespace Yeti.Backend.Sdl3;
 ///   non-constant index is an error.</item>
 ///   <item><b><c>gl_PointSize</c></b> (vertex): the wrapper <c>main</c> writes 1.0 before the user's <c>main</c> runs,
 ///   so a point-list pipeline has a defined size (GL's default) unless the shader sets its own.</item>
+///   <item><b>Read-only storage images</b> (every stage, compute too): <c>layout(r32f, binding = N) readonly uniform
+///   image2D name;</c> becomes <c>layout(binding = N) uniform texture2D name;</c>, <c>imageLoad(name, p)</c>
+///   <c>texelFetch(name, p, 0)</c> and <c>imageSize(name)</c> <c>textureSize(name, 0)</c>
+///   (GL_EXT_samplerless_texture_functions). SDL_gpu binds a read-only storage texture as a sampled image
+///   (<c>VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE</c>, HLSL's <c>Texture2D</c>), so the SPIR-V must declare one; a storage image
+///   there is a descriptor type mismatch (VUID-...-layout-07990).</item>
 /// </list>
 /// Each rewrite keeps every user line at its own number: a line it adds is followed by a <c>#line</c> back.
 /// </summary>
@@ -38,6 +44,20 @@ internal static partial class Sdl3ShaderRewrites
     [GeneratedRegex(@"^\s*#\s*define\s+(\w+)\s+(\d+)\s*$", RegexOptions.Multiline)]
     private static partial Regex DefineRegex();
 
+    // A storage image declaration: qualifiers (layouts, memory, uniform, precision) in any order, then the type and name.
+    [GeneratedRegex(@"^(?<indent>[ \t]*)(?<quals>(?:layout\s*\([^)]*\)\s*|(?:readonly|writeonly|coherent|volatile|restrict|uniform|lowp|mediump|highp)\s+)+)"
+        + @"(?<prefix>[iu]?)image(?<dim>1D|2D|3D|1DArray|2DArray)\s+(?<name>\w+)\s*;", RegexOptions.Multiline)]
+    private static partial Regex StorageImageRegex();
+
+    [GeneratedRegex(@"layout\s*\((?<args>[^)]*)\)")]
+    private static partial Regex LayoutRegex();
+
+    [GeneratedRegex(@"\b(?:readonly|writeonly|coherent|volatile|restrict|uniform|lowp|mediump|highp)\b")]
+    private static partial Regex QualifierRegex();
+
+    /// <summary>The extension that lets <c>texelFetch</c> and <c>textureSize</c> take a texture without a sampler.</summary>
+    public const string SamplerlessExtension = "#extension GL_EXT_samplerless_texture_functions : require";
+
     /// <summary>
     /// The input name a reflected vertex input stands for: <c>yeti_vertexBoneIndices_u</c> is
     /// <c>vertexBoneIndices</c>; any other name is itself.
@@ -57,6 +77,8 @@ internal static partial class Sdl3ShaderRewrites
     {
         error = "";
         var text = SplitSamplerArrays(source, samplerArrays, out error);
+        if (text == null) return null;
+        text = ReadOnlyImagesAsTextures(text, out error);
         if (text == null) return null;
         if (stage == ShaderStage.Vertex)
         {
@@ -164,6 +186,109 @@ internal static partial class Sdl3ShaderRewrites
             }
             arrays.Add((name, count));
         }
+        return result;
+    }
+
+    /// <summary>
+    /// Declares each <c>readonly</c> storage image as a sampled image without a sampler, as SDL_gpu binds it (see the
+    /// class summary): the declaration keeps its line, its <c>binding</c> and <c>set</c> (the format goes: a sampled image
+    /// has none) and is preceded by the samplerless-functions extension and a <c>#line</c> back; <c>imageLoad(name, p)</c>
+    /// becomes <c>texelFetch(name, p, 0)</c> and <c>imageSize(name)</c> <c>textureSize(name, 0)</c>. Null with
+    /// <paramref name="error"/> when such an image is used any other way (passed to a function, say).
+    /// </summary>
+    public static string? ReadOnlyImagesAsTextures(string source, out string error)
+    {
+        error = "";
+        if (!source.Contains("readonly", StringComparison.Ordinal) || !source.Contains("image", StringComparison.Ordinal)) return source;
+        var code = BlankComments(source);
+        var names = new Dictionary<string, int>(StringComparer.Ordinal); // name -> declarations
+        var text = new StringBuilder(source.Length + 128);
+        var pos = 0;
+        foreach (Match m in StorageImageRegex().Matches(code))
+        {
+            var quals = m.Groups["quals"].Value;
+            var words = new HashSet<string>(StringComparer.Ordinal);
+            foreach (Match q in QualifierRegex().Matches(LayoutRegex().Replace(quals, " "))) words.Add(q.Value);
+            if (!words.Contains("readonly") || words.Contains("writeonly") || !words.Contains("uniform")) continue;
+
+            var keep = new List<string>();
+            foreach (Match l in LayoutRegex().Matches(quals))
+                foreach (var arg in l.Groups["args"].Value.Split(','))
+                {
+                    var a = arg.Trim();
+                    if (a.StartsWith("binding", StringComparison.Ordinal) || a.StartsWith("set", StringComparison.Ordinal)) keep.Add(a);
+                }
+            var precision = words.Contains("highp") ? "highp " : words.Contains("mediump") ? "mediump " : words.Contains("lowp") ? "lowp " : "";
+            var name = m.Groups["name"].Value;
+            var (line, sourceString) = LogicalLine(source, m.Index);
+            text.Append(source, pos, m.Index - pos);
+            text.Append(SamplerlessExtension).Append('\n').Append(LineDirective(line, sourceString)).Append('\n');
+            text.Append(m.Groups["indent"].Value);
+            if (keep.Count > 0) text.Append("layout(").Append(string.Join(", ", keep)).Append(") ");
+            text.Append("uniform ").Append(precision).Append(m.Groups["prefix"].Value).Append("texture").Append(m.Groups["dim"].Value).Append(' ').Append(name).Append(';');
+            pos = m.Index + m.Length;
+            names[name] = names.GetValueOrDefault(name) + 1;
+        }
+        if (names.Count == 0) return source;
+        text.Append(source, pos, source.Length - pos);
+        var result = text.ToString();
+
+        foreach (var (name, declarations) in names)
+        {
+            var calls = 0;
+            result = RewriteCalls(result, name, ref calls);
+            var uses = 0;
+            var resultCode = BlankComments(result);
+            foreach (Match u in new Regex(@"(?<!\.)\b" + Regex.Escape(name) + @"\b", RegexOptions.CultureInvariant).Matches(resultCode)) uses++;
+            if (uses != declarations + calls)
+            {
+                error = $"The read-only storage image '{name}' is used other than as imageLoad({name}, p) or imageSize({name}). The SDL3 backend reads "
+                    + "read-only storage images as sampled images (SDL_gpu's layout), so read it only with those two calls, directly (not through a "
+                    + "function parameter or a macro).";
+                return null;
+            }
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Rewrites <c>imageLoad(name, args)</c> to <c>texelFetch(name, args, 0)</c> and <c>imageSize(name)</c> to
+    /// <c>textureSize(name, 0)</c> outside comments, counting them in <paramref name="calls"/>.
+    /// </summary>
+    private static string RewriteCalls(string source, string name, ref int calls)
+    {
+        var escaped = Regex.Escape(name);
+        var code = BlankComments(source);
+        var text = new StringBuilder(source.Length + 64);
+        var pos = 0;
+        foreach (Match m in new Regex(@"\bimageLoad\s*\(\s*" + escaped + @"\s*,", RegexOptions.CultureInvariant).Matches(code))
+        {
+            // The call's closing parenthesis: the first one at depth 0 after the opening one.
+            var open = code.IndexOf('(', m.Index);
+            var depth = 0;
+            var close = -1;
+            for (var i = open; i < code.Length && close < 0; i++)
+            {
+                if (code[i] == '(') depth++;
+                else if (code[i] == ')' && --depth == 0) close = i;
+            }
+            if (close < 0) continue; // unbalanced: glslang reports it
+            text.Append(source, pos, m.Index - pos).Append("texelFetch(").Append(name).Append(',');
+            text.Append(source, m.Index + m.Length, close - (m.Index + m.Length)).Append(", 0)");
+            pos = close + 1;
+            calls++;
+        }
+        text.Append(source, pos, source.Length - pos);
+        var result = text.ToString();
+        var sizes = 0;
+        var resultCode = BlankComments(result);
+        result = new Regex(@"\bimageSize\s*\(\s*" + escaped + @"\s*\)", RegexOptions.CultureInvariant).Replace(result, im =>
+        {
+            if (resultCode[im.Index] == ' ' && !char.IsWhiteSpace(result[im.Index])) return im.Value; // inside a comment
+            sizes++;
+            return "textureSize(" + name + ", 0)";
+        });
+        calls += sizes;
         return result;
     }
 

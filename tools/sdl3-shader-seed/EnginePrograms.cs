@@ -30,8 +30,40 @@ internal static class EnginePrograms
         return reader.ReadToEnd();
     }
 
-    /// <summary>The engine's includes (<c>GpuProgram.EngineInclude</c>); null for other names.</summary>
-    public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" ? Read(name) : null;
+    /// <summary>
+    /// The engine's includes as an SDL3 device with 3D storage textures resolves them
+    /// (<c>GpuProgram.EngineInclude(name, storageBuffers: true, fogVolume: true)</c>: M22 S5, <c>yeti_clusters.glsl</c> with
+    /// the light clusters' storage buffers; M22 S8, <c>yeti_fog.glsl</c> with the volumetric fog's header and volume, and
+    /// the fog kernels' <c>fog_common.glsl</c>); null for other names.
+    /// </summary>
+    public static string? Include(string name) =>
+        name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" or "yeti_clusters.glsl" or "yeti_fog.glsl"
+            or "fog_common.glsl" ? Read(name) : null;
+
+    /// <summary>
+    /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>,
+    /// <c>ClusteredLights.KernelFile</c>, <c>PostProcessor.TemporalKernelFiles</c>, <c>FroxelFog.KernelFiles</c>), named after their files,
+    /// as raw sources
+    /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Source)> Kernels() =>
+    [
+        .. new[]
+        {
+            "particles_emit.comp", "particles_args.comp", "particles_simulate.comp", "particles_prefix.comp", "particles_scatter.comp",
+            "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
+            // PostProcessor.KernelFiles (M22 S3)
+            "exposure_histogram.comp", "exposure_adapt.comp",
+            // GpuFoliage (M22 S7)
+            "foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "foliage_reset.comp", "foliage_place.comp", "foliage_args.comp",
+            // ClusteredLights (M22 S5)
+            "clusters_build.comp",
+            // PostProcessor.TemporalKernelFiles (M22 S4: the Hi-Z kernels above, shared, and the reflection trace)
+            "ssr_trace.comp",
+            // FroxelFog.KernelFiles (M22 S8)
+            "fog_inject.comp", "fog_scatter.comp", "fog_integrate.comp",
+        }.Select(f => (f, Read(f))),
+    ];
 
     /// <summary>The light-limit defines of a <see cref="Lighting"/> (default limits when null).</summary>
     public static string LightDefines(Lighting? lighting = null)
@@ -66,12 +98,31 @@ internal static class EnginePrograms
             new("impostor bake", Read("impostor_bake.vert"), Read("impostor_bake.frag"), ""),
             // SkyRenderer
             new("sky", Read("sky.vert"), Read("sky.frag"), ""),
+            new("sky capture", Read("sky.vert"), Read("sky.frag"), Const("Yeti.Graphics.SkyRenderer", "CaptureDefine")),
+            // IblRenderer (M22 S2)
+            new("ibl filter", Read("sky.vert"), Read("ibl_filter.frag"), ""),
             // PostProcessing (named after the fragment file, as the client does)
             new("post_final.frag", Read("post.vert"), Read("post_final.frag"), ""),
             new("bloom_down.frag", Read("post.vert"), Read("bloom_down.frag"), ""),
             new("bloom_up.frag", Read("post.vert"), Read("bloom_up.frag"), ""),
             new("ssao.frag", Read("post.vert"), Read("ssao.frag"), ""),
             new("ssao_blur.frag", Read("post.vert"), Read("ssao_blur.frag"), ""),
+            // M22 S3: GTAO, the auto-exposure meter (fragment path) and depth of field
+            new("gtao.frag", Read("post.vert"), Read("gtao.frag"), ""),
+            new("exposure_lum.frag", Read("post.vert"), Read("exposure_lum.frag"), ""),
+            new("exposure_reduce.frag", Read("post.vert"), Read("exposure_reduce.frag"), ""),
+            new("exposure_adapt.frag", Read("post.vert"), Read("exposure_adapt.frag"), ""),
+            new("dof_prepare.frag", Read("post.vert"), Read("dof_prepare.frag"), ""),
+            new("dof_bokeh.frag", Read("post.vert"), Read("dof_bokeh.frag"), ""),
+            // M22 S4: temporal anti-aliasing (SDL3 only)
+            new("taa_resolve.frag", Read("post.vert"), Read("taa_resolve.frag"), ""),
+            new("taa_sharpen.frag", Read("post.vert"), Read("taa_sharpen.frag"), ""),
+            // GpuParticles (M22 S6)
+            new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
+            // FoliagePrograms (M22 S7)
+            new("foliage", Read("foliage.vert"), Read("lit.frag"), d),
+            new("foliage depth", Read("foliage.vert"), Read("shadow.frag"), d, ShadowPass),
+            new("foliage depth cutout", Read("foliage.vert"), Read("shadow_cutout.frag"), d, ShadowPass),
             // Batch2D
             new("batch2d", Const("Yeti.Graphics.Batch2D", "DefaultVertex"), Const("Yeti.Graphics.Batch2D", "DefaultFragment"), ""),
         ];

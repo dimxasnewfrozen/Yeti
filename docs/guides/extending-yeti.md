@@ -199,7 +199,7 @@ app.Resources.Get<RenderPipeline>().Add(new OrbitRing(new Vector3(4, 1, 5), 2f))
 
 Sandbox3D's `CustomRendering.cs` is this example in full. For thousands of copies of one mesh, draw them with `pass.MeshInstanced(mesh, material, worlds)` instead of one `Mesh` call each, or use the ready-made `MeshInstances` renderable ([Rendering and shadows](rendering-and-shadows.md#instancing)).
 
-**Texture units.** OpenGL 3.3 guarantees 16 texture units, and the engine reserves some: 0 for a material's texture, 1..4 for `MaterialUniforms` textures, **13** for the GPU skinning bone texture, **14** for the directional shadow atlas and **15** for the spot/point shadow atlas. A renderable that binds its own textures should use units **5..12**.
+**Texture units.** OpenGL 3.3 guarantees 16 texture units, and the engine reserves some: 0 for a material's texture, 1..4 for `MaterialUniforms` textures, **9..12** for the M22 lighting inputs (motion data, last frame's bones, the screen-space reflections and the image-based lighting atlas), **13** for the GPU skinning bone texture, **14** for the directional shadow atlas and **15** for the spot/point shadow atlas. A renderable that binds its own textures should use units **5..8** (before M22 it was 5..12). On SDL3 the lit shaders also take storage buffers 12..15 and storage texture 12. [The table](rendering-and-shadows.md#texture-units) has the details.
 
 ### Shaders: includes and hooks
 

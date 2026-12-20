@@ -54,7 +54,7 @@ app.OnStartup(a =>
     var post = new PostProcess
     {
         Bloom = new Bloom { Enabled = true, Threshold = 0.9f, Intensity = 0.5f, Radius = 1.2f },
-        ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.1f },
+        ToneMapping = new ToneMapping { Mode = ToneMapper.AgX, Exposure = 1.1f },
         ColorGrading = new ColorGrading { Enabled = true, Saturation = 1.1f, Vignette = 0.25f },
     };
     // The game's own cameras and lights are Persistent: the editor keeps them when it opens another scene.
@@ -113,6 +113,7 @@ UiDemo.Add(app, args); // M18: --ui-demo, nameplates, floating damage numbers, a
 AiDemo.Add(app, args); // M18 phase C: --ai-demo, guards with a behaviour tree, perception and MoveTo (AiDemo.cs)
 DialogueDemo.Add(app, args); // M18 phase C: --dialogue-demo, talk to a robot (E) for a short quest conversation (DialogueDemo.cs)
 CamFx.Add(app, args); // M18 phase B: --cam-rig (B: top-down), --trails, --ambience, --profiler (CamFx.cs)
+GpuParticlesDemo.Add(app, args); // M22: --gpu-particles [N], an ember fountain simulated on the GPU (SDL3); P: GPU/CPU (GpuParticlesDemo.cs)
 app.AddSystem(Phase.Update, new AttachVisualsSystem(app.Resources.Get<Meshes>(), hideGround: args.Contains("--terrain") || args.Contains("--hero-terrain")));
 app.AddSystem(Phase.Update, new OrbitCameraSystem(devices, pan, app.Resources.Get<CharacterView>()), SystemOrder.Late);
 // Shots: aimed in Update (the cursor is a raw device), fired in the fixed step, so the ball enters the simulation on a tick.

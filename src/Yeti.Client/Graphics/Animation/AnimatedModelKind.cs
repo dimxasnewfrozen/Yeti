@@ -34,6 +34,13 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
 
         /// <summary>The CPU-skinned copy to draw, if any.</summary>
         public SkinInstance? Cpu;
+
+        /// <summary>
+        /// M22 S4: last frame's transform in this frame's motion data (-1: it didn't move) and first bone in last frame's
+        /// bone texture (-1: none), for motion vectors; <see cref="Moving"/> when either applies.
+        /// </summary>
+        public int PreviousSlot, PreviousBoneOffset;
+        public bool Moving;
     }
 
     private Models _models = null!;
@@ -78,11 +85,18 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         var bounds = model.Bounds;
         var instance = _animators.Find(entity, model);
         var offset = instance != null ? _animators.GpuOffset(instance) : -1;
+        var world = model.Transform * m;
+        var motion = _shader?.Motion; // null when gathered without a renderer (tests)
+        var slot = -1;
+        var previousOffset = -1;
+        if (motion is { Active: true }) slot = motion.Track(entity.Id, world, offset, out previousOffset); // M22 S4: last frame's transform and bones
         var payload = AddPayload(new Item
         {
-            Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
+            Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
             Shader = r.Shader, Uniforms = r.Uniforms, BoneOffset = offset,
             Cpu = instance is { Mode: SkinningMode.Cpu } ? instance : null,
+            PreviousSlot = slot, PreviousBoneOffset = offset >= 0 ? previousOffset : -1,
+            Moving = slot >= 0 || (offset >= 0 && previousOffset >= 0),
         });
         // GPU-skinned entities of one model and shader sort next to each other, so they batch.
         var batch = ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((offset >= 0 ? 0UL : 1UL) << 55)
@@ -91,7 +105,11 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             Vector3.Transform(bounds.Center, m), bounds.Radius * BoundsSlack * RenderQueue3D.MaxScale(m), r.CastShadows);
     }
 
-    public override void Draw(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, false);
+    public override void Draw(ReadOnlySpan<RenderItem3D> run)
+    {
+        _shader.MeshDraw.PreviousBones = _gpu?.PreviousHandle ?? default; // M22 S4: last frame's palette for the motion vectors
+        DrawRun(run, false);
+    }
 
     /// <summary>The shadow passes: GPU-skinned entities with the skinned depth variants, CPU-skinned ones with their posed meshes.</summary>
     public override void DrawDepth(ReadOnlySpan<RenderItem3D> run) => DrawRun(run, true);
@@ -114,7 +132,12 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
             {
                 var meshes = p.Cpu is { IsValid: true } cpu && ReferenceEquals(cpu.Source, asset) ? cpu.Meshes : asset.Native.Meshes;
                 if (depth) ModelRendererKind.DrawModelDepth(_shader, asset.Native, meshes, p.Transform, p.Shader, p.Uniforms);
-                else ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
+                else
+                {
+                    if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot); // M22 S4
+                    ModelRendererKind.DrawModel(_shader, asset.Native, meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms);
+                    if (p.Moving) _shader.MeshDraw.EndMotion();
+                }
                 i++;
                 continue;
             }
@@ -127,8 +150,13 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                     if (depth)
                         ModelRendererKind.DrawModelDepth(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset,
                             bones: bones);
-                    else ModelRendererKind.DrawModel(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Tint, q.ReceiveShadows, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset,
-                        bones: bones);
+                    else
+                    {
+                        if (q.Moving) _shader.MeshDraw.BeginMotion(q.PreviousSlot, q.PreviousBoneOffset); // M22 S4
+                        ModelRendererKind.DrawModel(_shader, asset.Native, asset.Native.Meshes, q.Transform, q.Tint, q.ReceiveShadows, q.Shader, q.Uniforms, asset.Bones, q.BoneOffset,
+                            bones: bones);
+                        if (q.Moving) _shader.MeshDraw.EndMotion();
+                    }
                 }
             i = end;
         }
@@ -179,7 +207,7 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
                 var material = ModelRendererKind.MeshMaterial(model, m);
                 var program = ModelRendererKind.LitProgramFor(_shader, first.Shader, skinned);
                 var canInstance = skinned ? program.CanInstanceSkinned : program.CanInstance;
-                program.SetSurface(0f, false, first.ReceiveShadows);
+                program.SetSurface(0f, false, first.ReceiveShadows, PbrSurface.Of(material, ModelRendererKind.White)); // M22 S2
                 if (!first.Uniforms.IsEmpty) _shader.ApplyUniforms(program, first.Uniforms, ref material);
                 var count = MeshDraw.MaterialBindings(material, canInstance ? MeshDraw.InstancedMaps : MeshDraw.MaterialMaps, textures);
                 if (skinned) textures[count++] = new TextureBinding(GpuSkinning.BoneSlot, bones);
@@ -237,7 +265,9 @@ internal sealed class AnimatedModelKind : RenderableKind3D<AnimatedModelKind.Ite
         {
             ref readonly var q = ref payloads[item.Payload];
             program.SetBoneOffset(q.BoneOffset);
+            if (q.Moving) draws.BeginMotion(q.PreviousSlot, q.PreviousBoneOffset); // M22 S4
             draws.Draw(mesh, program.Program, q.Transform, ModelRendererKind.Multiply(albedo, q.Tint), textures, false, skinned);
+            if (q.Moving) draws.EndMotion();
         }
         stats.MeshDraws += batch.Length;
     }

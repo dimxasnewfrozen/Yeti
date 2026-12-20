@@ -178,6 +178,33 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
     /// <summary>Forgets the default font (the window closed).</summary>
     internal static void ForgetDefaultFont() => _defaultFont = null;
 
+    /// <summary>
+    /// M22 S2: raylib's glTF loader keeps the metallic, roughness and emissive factors only when the material has the
+    /// matching texture, and drops the normal scale and occlusion strength; read them all from the file (its material
+    /// <c>i</c> is raylib's <c>i + 1</c>, after the default material).
+    /// </summary>
+    private static void ApplyGltfFactors(ModelData model, AssetLoadContext context, string? stagedPath)
+    {
+        if (!GltfMaterials.IsGltf(context.Path)) return;
+        byte[] file;
+        try
+        {
+            file = stagedPath != null ? File.ReadAllBytes(stagedPath) : context.ReadAllBytes();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        {
+            return; // raylib read it a moment ago; without the bytes the materials keep the defaults
+        }
+        ApplyGltfFactors(model, file);
+    }
+
+    /// <summary>Sets the PBR factors of <paramref name="model"/>'s materials from a .gltf or .glb file's bytes (material i of the file is i + 1).</summary>
+    internal static void ApplyGltfFactors(ModelData model, ReadOnlySpan<byte> file)
+    {
+        var factors = GltfMaterials.Read(file);
+        for (var i = 0; i < factors.Length && i + 1 < model.Materials.Length; i++) model.Materials[i + 1].Pbr = factors[i];
+    }
+
     /// <inheritdoc />
     public ModelData ImportModel(AssetLoadContext context, string? stagedPath, IGpuDevice device)
     {
@@ -228,6 +255,8 @@ internal sealed unsafe class RaylibImporters : IAssetImporters
                     else if (gl != null) adopted[id] = map.Texture = Adopt(gl, maps[i].Texture);
                 }
             }
+            ApplyGltfFactors(model, context, stagedPath);
+            MeshTangents.Ensure(model, device.White); // M22 S2: normal-mapped meshes without tangents get generated ones
             var skeleton = native.Skeleton;
             if (skeleton.BoneCount > 0 && skeleton.Bones != null && skeleton.BindPose != null)
             {

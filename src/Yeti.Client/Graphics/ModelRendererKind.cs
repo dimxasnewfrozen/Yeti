@@ -23,6 +23,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         public byte Fade;
         public ushort FadeViewers;
         public bool HideShadow;
+        /// <summary>M22 S4: last frame's transform in this frame's motion data (<see cref="MotionVectors.Track"/>) when <see cref="Moving"/>.</summary>
+        public int PreviousSlot;
+        public bool Moving;
     }
 
     private Models _models = null!;
@@ -71,11 +74,14 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         var castShadows = true;
         ushort viewers = 0;
         var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
+        var world = model.Transform * m;
+        var motion = _shader?.Motion; // null when gathered without a renderer (tests)
+        var slot = motion is { Active: true } ? motion.Track(entity, world, -1, out _) : -1; // M22 S4
         var payload = AddPayload(new Item
         {
-            Transform = Matrix4x4.Transpose(model.Transform * m), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
+            Transform = Matrix4x4.Transpose(world), Model = id, Tint = r.Tint, ReceiveShadows = r.ReceiveShadows,
             Shader = r.Shader, Uniforms = r.Uniforms, Cutoff = r.AlphaCutoff, TwoSided = r.TwoSided, Fade = fade,
-            FadeViewers = viewers, HideShadow = !castShadows,
+            FadeViewers = viewers, HideShadow = !castShadows, PreviousSlot = slot, Moving = slot >= 0,
         });
         queue.Add(Id, payload, layer, ((r.ReceiveShadows ? 0UL : 1UL) << 56) | ((ulong)((uint)r.Shader.Id & 0xFF) << 48)
             | ((ulong)((uint)id & 0xFFFFF) << 16), r.IsTransparent,
@@ -91,8 +97,10 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
         {
             ref readonly var p = ref Payload(item.Payload);
             if (!_models.TryGet(p.Model, out var asset)) continue;
+            if (p.Moving) _shader.MeshDraw.BeginMotion(p.PreviousSlot); // M22 S4
             DrawModel(_shader, asset.Native, asset.Native.Meshes, p.Transform, p.Tint, p.ReceiveShadows, p.Shader, p.Uniforms,
                 info: asset, cutoff: p.Cutoff, twoSided: p.TwoSided, occluderFade: ViewFade(p) / 255f);
+            if (p.Moving) _shader.MeshDraw.EndMotion();
         }
     }
 
@@ -126,7 +134,7 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             var index = MaterialIndex(model, i);
             var meshCutoff = cutoff > 0 ? cutoff : info?.Cutoff(index) ?? 0f;
             var meshTwoSided = twoSided || (info?.TwoSided(index) ?? false);
-            program.SetSurface(0f, false, receiveShadows, meshCutoff);
+            program.SetSurface(0f, false, receiveShadows, PbrSurface.Of(material, White), meshCutoff); // M22 S2: the file's PBR inputs
             ref var map = ref material.Maps[DrawMaterial.Albedo];
             map.Color = Multiply(map.Color, tint);
             // Uniform textures go in maps 1..4 of the draw's copy of the material.
@@ -139,6 +147,9 @@ internal sealed class ModelRendererKind : RenderableKind3D<ModelRendererKind.Ite
             shader.Stats.MeshDraws++;
         }
     }
+
+    /// <summary>The device's white texture (a model map that holds it has no texture of its own), or null without a device.</summary>
+    internal static GpuTexture White => GpuInterop.HasDevice ? GpuInterop.Device.White : default;
 
     /// <summary>The material of mesh <paramref name="mesh"/>, as a draw's copy.</summary>
     internal static DrawMaterial MeshMaterial(ModelData model, int mesh) =>

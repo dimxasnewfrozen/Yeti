@@ -21,7 +21,9 @@ internal sealed class LitProgram
         ShadowDepthBias, ShadowNormalBias, ShadowStrength, ShadowDistance, ShadowKernel,
         ViewDir, ShadowCascades, CascadeVP, CascadeSplits, CascadeRect, CascadeBias, ShadowAtlasTexel, ShadowBlend, ShadowDebug,
         LocalShadowGrid, LocalShadowTexel, LocalShadowBias, SpotShadowCount, SpotShadowVP, SpotShadowParams,
-        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade;
+        PointShadowCount, PointShadowParams, PointShadowScale, Instancing, BoneOffset, AlphaCutoff, LodFade, OccluderFade,
+        LightModel, IblParams, ProbeCount, ProbeMin, ProbeMax, ProbeCenter, Pbr, Emission, PbrMaps,
+        Clustered;
 
     /// <summary>Whether the program's vertex shader takes the instancing attributes (yeti_vertex.glsl).</summary>
     public readonly bool CanInstance;
@@ -89,6 +91,18 @@ internal sealed class LitProgram
         AlphaCutoff = program.Find("alphaCutoff", UniformType.Float);
         LodFade = program.Find("lodFade", UniformType.Int);
         OccluderFade = program.Find("occluderFade", UniformType.Float); // M18 phase B: camera occluder dither (lit.frag)
+        // M22 S2: the lighting model, image-based lighting and the PBR surface inputs (yeti_lighting.glsl, lit.frag).
+        LightModel = program.Find("yetiLightModel", UniformType.Int);
+        IblParams = program.Find("yetiIblParams", UniformType.Vec4);
+        ProbeCount = program.Find("yetiProbeCount", UniformType.Int);
+        ProbeMin = program.Find("yetiProbeMin", UniformType.Vec4);
+        ProbeMax = program.Find("yetiProbeMax", UniformType.Vec4);
+        ProbeCenter = program.Find("yetiProbeCenter", UniformType.Vec4);
+        Pbr = program.Find("yetiPbr", UniformType.Vec4);
+        Emission = program.Find("yetiEmission", UniformType.Vec4);
+        PbrMaps = program.Find("yetiPbrMaps", UniformType.Int);
+        // M22 S5: clustered lighting (yeti_clusters.glsl; only programs compiled with storage buffers have them).
+        Clustered = program.Find("yetiClustered", UniformType.Int);
         CanInstance = InstancedDrawer.Supports(program);
         BoneOffset = program.Find("yetiBoneOffset", UniformType.Int);
         CanInstanceSkinned = CanInstance && InstancedDrawer.SupportsSkinned(program);
@@ -147,10 +161,35 @@ internal sealed class LitProgram
         if (any) Program.Push(w);
     }
 
-    /// <summary>Sets the per-surface uniforms, skipping unchanged values.</summary>
+    private PbrSurface _pbr = new(Vector4.NaN, Vector4.Zero, -1);
+
+    /// <summary>
+    /// Sets the PBR surface inputs (lit.frag's <c>yetiPbr</c>, <c>yetiEmission</c>, <c>yetiPbrMaps</c>), skipping
+    /// unchanged values. Programs without them ignore it.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
-    public void SetSurface(float emissive, bool unlit, bool receiveShadows, float cutoff = 0f, bool fade = false)
+    public void SetPbr(in PbrSurface pbr)
     {
+        if (Pbr < 0 && PbrMaps < 0) return;
+        if (pbr.Factors == _pbr.Factors && pbr.Emission == _pbr.Emission && pbr.Maps == _pbr.Maps) return;
+        _pbr = pbr;
+        var w = Program.Begin();
+        w.Set(Pbr, pbr.Factors);
+        w.Set(Emission, pbr.Emission);
+        w.Set(PbrMaps, pbr.Maps);
+        Program.Push(w);
+    }
+
+    /// <summary>Sets the per-surface uniforms, skipping unchanged values; the PBR inputs become <see cref="PbrSurface.Default"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    public void SetSurface(float emissive, bool unlit, bool receiveShadows, float cutoff = 0f, bool fade = false) =>
+        SetSurface(emissive, unlit, receiveShadows, PbrSurface.Default, cutoff, fade);
+
+    /// <summary>Sets the per-surface uniforms with the PBR inputs <paramref name="pbr"/>, skipping unchanged values.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    public void SetSurface(float emissive, bool unlit, bool receiveShadows, in PbrSurface pbr, float cutoff = 0f, bool fade = false)
+    {
+        SetPbr(pbr);
         SetCutout(cutoff, fade);
         var w = Program.Begin();
         var any = false;
@@ -200,7 +239,7 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     internal const int FirstUniformTextureMap = TextureUnits.FirstMaterial, LastUniformTextureMap = TextureUnits.LastMaterial;
 
     /// <summary>The engine's GLSL includes (embedded next to the shaders).</summary>
-    private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl"];
+    private static readonly string[] Includes = ["yeti_vertex.glsl", "yeti_lighting.glsl", "yeti_brdf.glsl", ClusteredLights.IncludeFile];
 
     private readonly Dictionary<GpuProgram, LitProgram> _programs = [];
     private LitProgram? _builtIn, _builtInSkinned;
@@ -223,8 +262,19 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     private int _spotCount;
     private Fog? _fog;
     private int _shadowLight = -1, _flip;
+
+    // M22 S2: the view's lighting model, image-based lighting and reflection probes.
+    private int _lightModel = 1;
+    private Vector4 _iblParams;
+    private readonly Vector4[] _probeMin = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly Vector4[] _probeMax = new Vector4[ReflectionProbes.MaxPerView];
+    private readonly Vector4[] _probeCenter = new Vector4[ReflectionProbes.MaxPerView];
+    private int _probeCount;
     private ShadowMap? _shadowMap;
     private LocalShadows? _local;
+
+    // M22 S5: whether the view lights from its light clusters (yeti_clusters.glsl; the view itself is in the cells' header).
+    private bool _clustered;
 
     // Shadow uniforms prepared once per view (raylib-order matrices).
     private readonly Matrix4x4[] _cascadeVP = new Matrix4x4[ShadowSettings.MaxCascades];
@@ -248,6 +298,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
 
     /// <summary>Mesh drawing on the device inside a camera's pass (M19 S7a): what lit mesh, model and instanced draws go through.</summary>
     public MeshDraw MeshDraw { get; } = new();
+
+    /// <summary>The entities' last transforms, for motion vectors (M22 S4; the client plugin shares its resource).</summary>
+    public MotionVectors Motion { get; set; } = new();
 
     public Instancing Instancing => instancing;
 
@@ -406,6 +459,48 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     }
 
     /// <summary>
+    /// The material of a <see cref="Graphics.Material"/> draw (M22 S2): <see cref="Material(LitProgram, Color, TextureView)"/>
+    /// plus its PBR maps on raylib's map numbers (the metallic-roughness texture on both 1 and 3) and factors, and the
+    /// matching <see cref="PbrSurface"/> in <paramref name="pbr"/>.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)] // hot per draw: skip the slow first tier
+    public DrawMaterial Material(LitProgram program, in Material m, Color albedo, TextureView texture, out PbrSurface pbr)
+    {
+        var material = Material(program, albedo, texture);
+        var maps = 0;
+        if (m.MetallicRoughnessMap.IsValid && ResolveMap(m.MetallicRoughnessMap, out var mr))
+        {
+            material.Maps[1].Texture = mr;
+            material.Maps[3].Texture = mr;
+            maps |= (1 << 1) | (1 << 3);
+        }
+        if (m.NormalMap.IsValid && ResolveMap(m.NormalMap, out var normal))
+        {
+            material.Maps[2].Texture = normal;
+            maps |= 1 << 2;
+        }
+        if (m.OcclusionMap.IsValid && ResolveMap(m.OcclusionMap, out var occlusion))
+        {
+            material.Maps[4].Texture = occlusion;
+            maps |= 1 << 4;
+        }
+        if (m.EmissiveMap.IsValid && ResolveMap(m.EmissiveMap, out var emission))
+        {
+            material.Maps[5].Texture = emission;
+            maps |= 1 << 5;
+        }
+        pbr = PbrSurface.Of(m, maps);
+        return material;
+    }
+
+    private bool ResolveMap(Texture texture, out GpuTexture handle)
+    {
+        var view = textures.Resolve(texture.Id);
+        handle = view.IsValid ? view.Handle : default;
+        return !handle.IsNull;
+    }
+
+    /// <summary>
     /// Uploads a material's named uniforms to <paramref name="program"/> and puts its textures in
     /// <paramref name="material"/>'s maps at the units their samplers read (<see cref="TextureUnits"/>: the
     /// program's table puts material samplers on units 1..4; raylib binds map i to unit i). Returns the maps it filled
@@ -485,6 +580,38 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         }
     }
 
+    /// <summary>
+    /// Sets the current view's lighting model, image-based lighting (<paramref name="iblParams"/>: yeti_lighting.glsl's
+    /// <c>yetiIblParams</c>) and reflection probes (box min with the atlas row, box max with the blend distance, capture
+    /// point with the intensity). Call after <see cref="BeginView"/>; programs pick it up with the view's other uniforms.
+    /// </summary>
+    public void SetEnvironment(LightingModel model, Vector4 iblParams, ReadOnlySpan<Vector4> probeMin, ReadOnlySpan<Vector4> probeMax,
+        ReadOnlySpan<Vector4> probeCenter)
+    {
+        _lightModel = model == LightingModel.Classic ? 0 : 1;
+        _iblParams = _lightModel == 0 ? Vector4.Zero : iblParams;
+        _probeCount = _lightModel == 0 || iblParams.X < 0.5f ? 0 : Math.Min(Math.Min(probeMin.Length, probeMax.Length), Math.Min(probeCenter.Length, _probeMin.Length));
+        for (var i = 0; i < _probeCount; i++)
+        {
+            _probeMin[i] = probeMin[i];
+            _probeMax[i] = probeMax[i];
+            _probeCenter[i] = probeCenter[i];
+        }
+    }
+
+    /// <summary>
+    /// Sets whether the current view lights from its light clusters (M22 S5, yeti_clusters.glsl's <c>yetiClustered</c>;
+    /// the grid, the depth slicing and the shadowed lights are in the cells buffer's header). Call after
+    /// <see cref="BeginView"/>; false keeps the uniform light arrays.
+    /// </summary>
+    public void SetClusters(bool active) => _clustered = active;
+
+    /// <summary>Whether the current view lights from its light clusters (<see cref="SetClusters"/>).</summary>
+    internal bool ViewClustered => _clustered;
+
+    /// <summary>The lighting model the current view's programs get: 1 PBR, 0 Classic (yeti_lighting.glsl's <c>yetiLightModel</c>).</summary>
+    internal int ViewLightModel => _lightModel;
+
     private void PrepareCascades(ShadowMap map)
     {
         for (var k = 0; k < map.CascadeCount; k++)
@@ -542,7 +669,17 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
         }
 
         w.Set(p.FlipFacing, _flip);
+        w.Set(p.LightModel, _lightModel);
+        w.Set(p.IblParams, _iblParams);
+        w.Set(p.ProbeCount, _probeCount);
+        if (_probeCount > 0)
+        {
+            w.SetArray(p.ProbeMin, _probeMin.AsSpan(0, _probeCount));
+            w.SetArray(p.ProbeMax, _probeMax.AsSpan(0, _probeCount));
+            w.SetArray(p.ProbeCenter, _probeCenter.AsSpan(0, _probeCount));
+        }
         UploadLocalShadows(p, ref w);
+        w.Set(p.Clustered, _clustered ? 1 : 0);
         var light = _shadowLight;
         w.Set(p.ShadowLight, light);
         if (light >= 0 && _shadowMap != null)

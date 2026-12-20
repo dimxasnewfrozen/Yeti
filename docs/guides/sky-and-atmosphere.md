@@ -1,8 +1,8 @@
 # Sky and atmosphere
 
-This guide covers what surrounds a 3D scene and settles it into place: the sky behind it, fog and ambient light that match the sky, a time of day that moves the sun, screen-space ambient occlusion, and decals projected onto surfaces. Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`), except `TimeOfDay` and its profile, which are headless (`Yeti.Core`, namespace `Yeti.Atmosphere`) so servers and gameplay code can use them.
+This guide covers what surrounds a 3D scene and settles it into place: the sky behind it, fog and ambient light that match the sky, a time of day that moves the sun, volumetric fog with light shafts, ambient occlusion, and decals projected onto surfaces. With PBR lighting (the default since M22), the sky also lights the scene: see [image-based lighting](rendering-and-shadows.md#image-based-lighting). Everything here is client-side (`Yeti.Client`, namespace `Yeti.Graphics`), except `TimeOfDay` and its profile, which are headless (`Yeti.Core`, namespace `Yeti.Atmosphere`) so servers and gameplay code can use them.
 
-The Sandbox3D sample shows each feature behind a flag: `--sky` (a procedural sky and a day cycle; hold T to speed time up), `--ssao` and `--decals` (shots leave scorch marks).
+The Sandbox3D sample shows each feature behind a flag: `--sky` (a procedural sky and a day cycle; hold T to speed time up), `--ssao` and `--decals` (shots leave scorch marks). The Showcase sample (`samples/Showcase`, SDL3) adds volumetric valley mist, god rays at sunrise and lantern halos (its panel's Fog row, `--fog off` to compare).
 
 ## The sky
 
@@ -133,19 +133,74 @@ The maths is public, so shared code can use it without a client: `DayCycle.Evalu
 > [!NOTE]
 > With `Lighting.UseDefaultLight` on (the default), a scene with no light at all gets a default one. At night the sun's intensity reaches 0 and it stops counting as a light, so in a scene with no other light the default light comes on. Turn `UseDefaultLight` off in games with a day cycle.
 
-## Ambient occlusion (SSAO)
+## Volumetric fog
 
-Screen-space ambient occlusion darkens creases, corners and the ground where objects touch it. Turn it on in a camera's `PostProcess`:
+Distance fog (`Lighting.Fog`) tints surfaces by how far away they are. **Volumetric fog** fills the air itself: height fog that pools in valleys, wisps that drift with the wind, light shafts where the sun falls through trees and gaps (god rays), and glowing halos round lanterns. It runs on the **SDL3 backend** only, and it's **off by default**, because fog is your game's look to choose.
+
+```csharp
+using System.Numerics;
+using Yeti;
+using Yeti.Graphics;
+using Yeti.Transforms;
+
+static class Mist
+{
+    public static void Add(App app) => app.OnStartup(a =>
+    {
+        a.Resources.Get<Lighting>().VolumetricFog = new VolumetricFog
+        {
+            Mode = VolumetricFogMode.Auto,   // SDL3, High and Ultra tiers
+            Density = 0.03f,                 // per meter at and below BaseHeight
+            HeightFalloff = 0.15f,           // thins above it
+            BaseHeight = 0f,
+            Anisotropy = 0.7f,               // strong forward scattering: bright towards the sun
+        };
+
+        // A thicker, faintly glowing patch over a swamp: a 30 x 4 x 30 m box.
+        a.World.CreateEntity(
+            new Transform3D(new Vector3(40, 1, -20), Quaternion.Identity, new Vector3(30, 4, 30)),
+            new FogVolume { Density = 0.25f, Albedo = new Color(200, 220, 190), Emission = new Color(40, 60, 30) });
+    });
+}
+```
+
+**When it runs.** `VolumetricFog.Mode`:
+
+| Mode | What |
+|---|---|
+| `Off` (default) | Never: surfaces keep the distance fog of `Lighting.Fog`, if any. |
+| `Auto` | Where the device can (SDL3 on Vulkan, and on Metal GPUs with 3D storage writes) and the quality tier allows it (High and Ultra). Elsewhere, quietly the distance fog. |
+| `On` | Wherever the device can, whatever the tier. On OpenGL 3.3, or a Metal GPU without 3D storage writes, it logs one warning and uses the distance fog. |
+
+While it runs it replaces the distance fog for every lit surface, the sky and GPU particles; elsewhere `Lighting.Fog` stays the fallback, so set both if your game also ships on raylib or lower tiers. CPU particles, trails and the 2D world keep the distance fog. Probe and impostor bakes see no fog.
+
+**How it works.** The camera's view, out to `Distance` (120 m), is cut into a grid of froxels: `TilesX` × `TilesY` screen tiles (160 × 90) by `Slices` (64) logarithmic depth slices from `FirstSliceDepth` (1 m). Three compute passes fill each froxel with fog, light it and integrate it front to back:
+
+- **Density** (extinction per meter) at height y is `Density × exp(-HeightFalloff × max(y - BaseHeight, 0))`, times animated noise (`NoiseScale` 0.08 cells per meter, `NoiseStrength` 0.6, drifting with `Wind`, (0.6, 0, 0.25) m/s), plus every `FogVolume`. 0.02 removes about half the light over 35 m.
+- **Light**: the directional lights through their cascaded shadows (the god rays; `Shadows` turns the shadowing off), the sky's ambient (its image-based light, or `Lighting.Ambient`), and, with [clustered lighting](rendering-and-shadows.md#clustered-lighting) active, the point and spot lights of each froxel's light cluster (the lantern halos). `DirectIntensity`, `LocalLightIntensity` and `AmbientIntensity` (1 each) scale them. A froxel scatters `Albedo` (white) of what it removes, with a Henyey-Greenstein phase of `Anisotropy` (0.6): positive scatters forward, so the fog glows when you look towards the sun.
+- **Temporal**: on a camera with [temporal anti-aliasing](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections), each frame samples a jittered point in every froxel and blends it with last frame's volume (`TemporalBlend`, 0.9), which smooths noise, shadow edges and banding. Without TAA every frame stands alone.
+
+**`FogVolume`** is a local patch on an entity with a `Transform3D`: the unit box (`Shape = FogVolumeShape.Box`, the default) or sphere (`Sphere`, diameter 1), scaled and turned by the transform. It adds `Density` (0.1) inside, softening towards its surface over `EdgeFalloff` (0.3 of its half-size), scatters with its own `Albedo`, and can glow by itself (`Emission` × `EmissionIntensity`). At most `VolumetricFog.MaxVolumes` (64) are used per frame, the nearest to the first camera; every froxel tests every volume, so keep them few. `default(FogVolume)` is disabled; use the constructor.
+
+**Resolution and tiers.** `Resolution = Auto` (the default) builds the full grid on Ultra and half the tiles across and up on High (`QualityTier.VolumetricFogFullResolution`); `Half` and `Full` choose for themselves. The grid can go up to 256 per side and 4,194,304 froxels.
+
+**Cost.** Three compute passes per 3D camera over every froxel (921,600 at the default full grid, 230,400 at half), and eight texel reads in every lit pixel. Memory: five RGBA16F volumes of the grid (7.4 MB each at the full default, a quarter at half), and 112 bytes per fog volume. Only the shadow-casting directional light's cascades shadow the fog; spot and point light shadows don't reach it. `RenderStats.FogViews` counts the cameras that drew it last frame (0 means the distance fog was used).
+
+**macOS.** Some older Mac GPUs can't write 3D storage textures from compute. There `Auto` quietly falls back to the distance fog and `On` logs one warning, as on OpenGL.
+
+## Ambient occlusion
+
+Ambient occlusion darkens creases, corners and the ground where objects touch it. Turn it on in a camera's `PostProcess` with `AmbientOcclusion`, which is GTAO by default and runs on both backends:
 
 ```csharp
 using Yeti.Graphics;
 
 static class Occlusion
 {
-    public static PostProcess WithSsao() => new()
+    public static PostProcess WithOcclusion() => new()
     {
-        Ssao = new Ssao { Enabled = true, Radius = 0.8f, Intensity = 1.2f },
-        ToneMapping = new ToneMapping { Mode = ToneMapper.Aces },
+        AmbientOcclusion = new AmbientOcclusion { Enabled = true, Radius = 0.8f, Intensity = 1.2f },
+        ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
     };
 }
 ```
@@ -153,19 +208,26 @@ static class Occlusion
 | Setting | Default | What |
 |---|---|---|
 | `Enabled` | false | Runs for 3D cameras; 2D cameras ignore it. |
-| `Radius` | 0.5 | How far occluders count, in meters. |
+| `Method` | `Gtao` | `Gtao` (ground-truth ambient occlusion) or `Ssao` (the older hemisphere kernel). |
+| `Radius` | 0.6 | How far occluders count, in meters. |
 | `Intensity` | 1 | How dark full occlusion gets (0..1; above 1 exaggerates). |
-| `Samples` | 16 | Kernel samples per pixel, 4..64. |
-| `Bias` | 0.025 | A depth offset, in meters, against self-occlusion on flat surfaces. |
 | `HalfResolution` | true | Computes at half width and height, a quarter of the pixels. |
 | `Blur` | true | A depth-aware (bilateral) blur that removes the noise pattern without bleeding across silhouettes. |
 | `BlurSharpness` | 40 | How strongly a depth difference stops the blur: higher keeps silhouettes crisper, lower smooths more. |
+| `Slices`, `Steps` | 2, 4 | GTAO: search directions per pixel (1..4, each searching both ways) and depth samples per direction and side (1..16). |
+| `FalloffStart` | 0.4 | GTAO: where an occluder's weight starts to fade, as a fraction of `Radius`. |
+| `MaxScreenRadius` | 0.1 | GTAO: the largest search radius, as a fraction of the viewport height, so close-ups stay cheap. |
+| `Samples`, `Bias` | 16, 0.025 | SSAO: kernel samples per pixel (4..64), and a depth offset in meters against self-occlusion on flat surfaces. |
 
-**How it works.** After the scene is drawn, a full-screen pass rebuilds each pixel's position from the depth buffer and its normal from the depth's slope, then tests a hemisphere of samples (turned by a 4×4 noise tile) against the depth. A horizontal and a vertical blur follow. The result multiplies the image before bloom and tone mapping.
+**How it works.** After the scene is drawn, a full-screen pass rebuilds each pixel's position from the depth buffer and its normal from the depth's slope. **GTAO** searches the depth in a few directions around the pixel for the horizon and integrates the open sky between the horizons analytically: fewer samples than SSAO, steadier, and closer to the true occlusion. **SSAO** tests a hemisphere of samples (turned by a 4×4 noise tile) against the depth. Either way a horizontal and a vertical blur follow, and the result multiplies the image before bloom and tone mapping. Neither keeps history between frames.
 
-**One limit to know.** Yeti's renderer is forward, with no depth pre-pass, so the occlusion darkens the finished image, direct sunlight included, rather than only the ambient light. Keep `Intensity` moderate on sunlit scenes.
+**The older `Ssao` field.** `PostProcess.Ssao` (an `Ssao` struct: radius 0.5 by default, the same SSAO) still works, so existing scenes and code don't change. It runs only while `AmbientOcclusion` is off; new code should use `AmbientOcclusion`.
 
-**Cost.** Measured in Sandbox3D on the development machine as the difference in average frame time (Release, `--bench`): at 1600×900 the default (half resolution, 16 samples) cost under 0.3 ms, within the run-to-run noise, and full resolution about 0.1–0.5 ms; a Debug build at 1920×1080 showed about 0.5 ms at half resolution and 1 ms at full. There are no GPU timers, so these are rough. The cost scales with pixels × samples.
+**Quality tiers.** `QualityTier.Gtao` and `QualityTier.Ssao` cap each method: the default Low tier turns both off, and Medium allows GTAO but not SSAO.
+
+**One limit to know.** Yeti's renderer is forward, with no depth pre-pass, so the occlusion darkens the finished image, direct sunlight included, rather than only the ambient light. Keep `Intensity` moderate on sunlit scenes. It fades out under fog and where the depth buffer can no longer resolve `Radius`.
+
+**Cost.** The cost scales with pixels × samples. Measured in Sandbox3D on the development machine as the difference in average frame time (Release, `--bench`): at 1600×900 the default SSAO (half resolution, 16 samples) cost under 0.3 ms, within the run-to-run noise, and full resolution about 0.1–0.5 ms. To measure GTAO in your own scene, use the [frame-time probe](rendering-and-shadows.md#measuring-what-a-feature-costs); the Showcase's Measure row has it as `ao`.
 
 Debug lines drawn with `Draw` (such as `Draw.Grid`) write depth too, so they pick up a little occlusion where they lie on a surface.
 
@@ -228,8 +290,9 @@ static class Impacts
 
 ## See also
 
-- [Rendering and shadows](rendering-and-shadows.md): lights, shadows, post-processing and the texture units.
+- [Rendering and shadows](rendering-and-shadows.md): lights, PBR and image-based lighting, shadows, post-processing and the texture units.
+- [GPU particles and foliage](gpu-effects.md#what-runs-where): which backend runs volumetric fog and the other M22 features.
 - [World streaming and scale](world-streaming.md): fog and culling for large worlds.
 - [Terrain](terrain.md) and [Large scenes](large-scenes.md): the ground and the forests these effects settle into place. Sandbox3D's `--terrain --forest --sky --ssao --decals` shows them together.
 - [Scripts and data assets](scripts-and-data-assets.md): data asset files.
-- API: [Sky](xref:Yeti.Graphics.Sky), [TimeOfDay](xref:Yeti.Atmosphere.TimeOfDay), [DayCycleProfile](xref:Yeti.Atmosphere.DayCycleProfile), [Ssao](xref:Yeti.Graphics.Ssao), [Decals](xref:Yeti.Graphics.Decals), [Decal](xref:Yeti.Graphics.Decal).
+- API: [Sky](xref:Yeti.Graphics.Sky), [TimeOfDay](xref:Yeti.Atmosphere.TimeOfDay), [DayCycleProfile](xref:Yeti.Atmosphere.DayCycleProfile), [VolumetricFog](xref:Yeti.Graphics.VolumetricFog), [FogVolume](xref:Yeti.Graphics.FogVolume), [AmbientOcclusion](xref:Yeti.Graphics.AmbientOcclusion), [Ssao](xref:Yeti.Graphics.Ssao), [Decals](xref:Yeti.Graphics.Decals), [Decal](xref:Yeti.Graphics.Decal).

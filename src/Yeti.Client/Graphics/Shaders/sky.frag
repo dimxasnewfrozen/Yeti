@@ -2,6 +2,13 @@
 
 // Yeti sky (fragment): procedural (gradient, sun disk, a scattering glow), an equirectangular panorama, or six cube
 // faces as 2D textures. Output is linear colour; with post-processing it is HDR, so the sun disk can bloom.
+// With YETI_SKY_CAPTURE defined (M22 S2, the image-based lighting bake) it draws the whole sphere of directions into an
+// octahedral map instead (fragNdc spans the target), in linear light (yetiToLinear of what the camera would show).
+#include "yeti_brdf.glsl"
+#ifndef YETI_SKY_CAPTURE
+// M22 S8: the camera's volumetric fog over the sky at the volume's far end (yeti_fog.glsl; empty without 3D storage).
+#include "yeti_fog.glsl"
+#endif
 in vec2 fragNdc;
 
 uniform mat4 invViewProj;    // inverse of the camera's view-projection (as drawn: Y flipped off-screen)
@@ -26,6 +33,9 @@ const float PI = 3.14159265;
 
 vec3 worldDir()
 {
+#ifdef YETI_SKY_CAPTURE
+    return yetiOctDecode(fragNdc * 0.5 + 0.5);
+#endif
     vec4 nearPoint = invViewProj * vec4(fragNdc, -1.0, 1.0);
     vec4 farPoint = invViewProj * vec4(fragNdc, 1.0, 1.0);
     return normalize(farPoint.xyz / farPoint.w - nearPoint.xyz / nearPoint.w);
@@ -104,5 +114,10 @@ void main()
     // the fog colour, so it meets fogged terrain without a seam (M20: an elevated camera saw the darker ground colour
     // as "bowls" between distant, fogged mountains). Blended over the first degree below the horizon.
     if (fog.a > 0.5) color = mix(color, fog.rgb, smoothstep(0.0, 0.02, -d.y));
+#ifdef YETI_SKY_CAPTURE
+    color = yetiToLinear(color);
+#elif defined(YETI_FOG_VOLUME)
+    if (yetiFogVolumeActive()) color = yetiFogVolumeApply(color, yetiFogView.eye.xyz + d * (yetiFogView.forward.w / max(dot(d, yetiFogView.forward.xyz), 1e-3)));
+#endif
     finalColor = vec4(color, 1.0);
 }

@@ -183,18 +183,76 @@ public struct Material
     /// </summary>
     public bool TwoSided;
 
+    /// <summary>
+    /// How metallic the surface is under <see cref="LightingModel.Pbr"/>: 0 (the default) a dielectric (plastic, wood,
+    /// stone), 1 a metal, whose <see cref="Albedo"/> tints its reflections. Multiplies <see cref="MetallicRoughnessMap"/>'s
+    /// blue channel. <see cref="LightingModel.Classic"/> ignores it.
+    /// </summary>
+    public float Metallic;
+
+    /// <summary>
+    /// Perceptual roughness under <see cref="LightingModel.Pbr"/>, 0 (a mirror) .. 1 (fully matte). The constructors set
+    /// <see cref="DefaultRoughness"/>. Multiplies <see cref="MetallicRoughnessMap"/>'s green channel.
+    /// </summary>
+    public float Roughness;
+
+    /// <summary>
+    /// Optional tangent-space normal map (OpenGL convention, +Y up, as glTF), UV-mapped like <see cref="Texture"/>.
+    /// Meshes with tangents use them; others get a per-pixel tangent frame from the UV derivatives.
+    /// </summary>
+    public Texture NormalMap;
+
+    /// <summary>Scales the normal map's XY (glTF's <c>normalTexture.scale</c>). The constructors set 1.</summary>
+    public float NormalScale;
+
+    /// <summary>Optional metallic-roughness map in glTF's packing: roughness in green, metalness in blue.</summary>
+    public Texture MetallicRoughnessMap;
+
+    /// <summary>Optional ambient occlusion map (red channel): darkens the indirect (ambient and image-based) light.</summary>
+    public Texture OcclusionMap;
+
+    /// <summary>How strongly <see cref="OcclusionMap"/> applies, 0..1. The constructors set 1.</summary>
+    public float OcclusionStrength;
+
+    /// <summary>Optional emission map, multiplied by <see cref="EmissiveColor"/> (set a colour, or nothing glows).</summary>
+    public Texture EmissiveMap;
+
+    /// <summary>
+    /// Light the surface emits, added on top of its lighting (with <see cref="EmissiveMap"/> if set): black (the default)
+    /// for none. Unlike <see cref="Emissive"/>, which blends towards the albedo, this adds, and it blooms when
+    /// <see cref="EmissiveIntensity"/> is above 1.
+    /// </summary>
+    public Color EmissiveColor;
+
+    /// <summary>Multiplies <see cref="EmissiveColor"/> (HDR). The constructors set 1.</summary>
+    public float EmissiveIntensity;
+
+    /// <summary>The roughness the constructors give a material: 0.8, a matte finish (the closest to the Classic look; set less for satin or gloss).</summary>
+    public const float DefaultRoughness = 0.8f;
+
     /// <summary>Whether the surface draws in the transparent pass: albedo alpha below 255 and no <see cref="AlphaCutoff"/>.</summary>
     public readonly bool IsTransparent => Albedo.A < 255 && !(AlphaCutoff > 0);
 
     /// <summary>Creates an opaque white material.</summary>
     public Material() : this(Color.White) { }
 
-    /// <summary>Creates a lit material with a color and an optional texture.</summary>
+    /// <summary>Creates a lit material with a color and an optional texture: a dielectric of <see cref="DefaultRoughness"/>.</summary>
     public Material(Color albedo, Texture texture = default)
     {
         Albedo = albedo;
         Texture = texture;
+        Roughness = DefaultRoughness;
+        NormalScale = 1f;
+        OcclusionStrength = 1f;
+        EmissiveIntensity = 1f;
     }
+
+    /// <summary>Whether the PBR inputs (everything <see cref="LightingModel.Pbr"/> adds) of two materials are equal.</summary>
+    internal readonly bool SamePbr(in Material other) =>
+        Metallic.Equals(other.Metallic) && Roughness.Equals(other.Roughness) && NormalMap.Id == other.NormalMap.Id
+        && NormalScale.Equals(other.NormalScale) && MetallicRoughnessMap.Id == other.MetallicRoughnessMap.Id
+        && OcclusionMap.Id == other.OcclusionMap.Id && OcclusionStrength.Equals(other.OcclusionStrength)
+        && EmissiveMap.Id == other.EmissiveMap.Id && EmissiveColor == other.EmissiveColor && EmissiveIntensity.Equals(other.EmissiveIntensity);
 }
 
 /// <summary>The type of a <see cref="MaterialUniform"/>, which decides the GLSL type it is uploaded as.</summary>
@@ -599,10 +657,19 @@ public struct Fog
 /// shadowed spots, 1 shadowed point) take 63. Each limit also has its own range; raising one past the budget throws, so
 /// lower the others first.</para>
 /// <para><b>Texture units.</b> OpenGL 3.3 guarantees 16 fragment texture units. Materials use 0 (the albedo
-/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures). The directional shadow atlas is on unit 14 and the
-/// spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every shadow-casting light is a tile in one
-/// of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while animated models draw). Units 5..12
-/// are free for a custom renderable's own textures.</para>
+/// texture) and 1..4 (<see cref="MaterialUniforms"/> textures; the built-in lit shader reads its PBR maps there and on
+/// 5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission, raylib's material map numbers). The directional
+/// shadow atlas is on unit 14 and the spot/point shadow atlas on unit 15, whatever the number of shadowed lights: every
+/// shadow-casting light is a tile in one of the two atlases. GPU skinning's bone texture is on unit 13 (bound only while
+/// animated models draw). The image-based lighting atlas (<c>yetiIbl</c>) is on unit 12. Units 5..8 are free for a
+/// custom renderable's own textures (9..11 carry the motion data, last frame's bones and the reflections while TAA or SSR is on). On SDL3, <c>yeti_lighting.glsl</c> also reads storage buffers 13..15 (the light
+/// clusters, M22 S5) and, with 3D storage textures, storage buffer 12 and storage texture 12 (the volumetric fog's header
+/// and volume, M22 S8: no texture unit is used).</para>
+/// <para><b>Lighting model and image-based lighting (M22).</b> <c>int yetiLightModel</c> (1 PBR, 0 Classic: <see cref="Model"/>),
+/// <c>sampler2D yetiIbl</c>, <c>vec4 yetiIblParams</c>, <c>int yetiProbeCount</c>, <c>vec4 yetiProbeMin[MAX_PROBES]</c>,
+/// <c>vec4 yetiProbeMax[]</c>, <c>vec4 yetiProbeCenter[]</c>. <c>yeti_lighting.glsl</c>'s <c>yetiLightPbr(albedo, metallic,
+/// roughness, occlusion, position, normal)</c> lights a surface with PBR inputs in the current model; <c>yetiLight</c> is
+/// it for a dielectric of roughness 0.8. The PBR uniforms take about 15 <c>vec4</c> slots more than Classic's.</para>
 /// <para><b>Custom lit shaders.</b> <see cref="Shader"/> replaces the built-in lit shader for every surface without its
 /// own (<see cref="Material.Shader"/>, <see cref="ModelRenderer.Shader"/>). Load it with <see cref="Shaders.LoadSurface"/>:
 /// a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in <c>.vert</c> (otherwise the
@@ -695,6 +762,35 @@ public sealed class Lighting
     public Shader Shader { get; set; }
 
     /// <summary>
+    /// How the built-in 3D shaders light surfaces: <see cref="LightingModel.Pbr"/> (the default since M22: metallic-
+    /// roughness materials and image-based lighting) or <see cref="LightingModel.Classic"/> (the pre-M22 look). Can change
+    /// at any time; every built-in and <c>yeti_lighting.glsl</c> surface follows it.
+    /// </summary>
+    public LightingModel Model { get; set; } = LightingModel.Pbr;
+
+    /// <summary>
+    /// Image-based lighting from the sky for <see cref="LightingModel.Pbr"/> (see <see cref="ImageBasedLighting"/>).
+    /// On by default. Can change at any time.
+    /// </summary>
+    public ImageBasedLighting Ibl { get; set; } = new();
+
+    /// <summary>
+    /// Clustered forward lighting (M22 S5, see <see cref="ClusteredLighting"/>): on the SDL3 backend, from the High
+    /// quality tier up, every lit surface takes the point and spot lights of its own cluster of the view, up to about a
+    /// thousand lights in all, instead of the camera's strongest <see cref="MaxPointLights"/> and <see cref="MaxSpotLights"/>.
+    /// <see cref="ClusteredLightingMode.Auto"/> by default. Can change at any time.
+    /// </summary>
+    public ClusteredLighting Clustered { get; set; } = new();
+
+    /// <summary>
+    /// Volumetric fog and light shafts (M22 S8, see <see cref="Graphics.VolumetricFog"/>): on the SDL3 backend, a froxel
+    /// volume of height fog and <see cref="FogVolume"/>s lit by the sun through its shadows, the sky and the clustered
+    /// lights, which every lit surface and the sky see through. <see cref="VolumetricFogMode.Off"/> by default; while it
+    /// runs it replaces <see cref="Fog"/>, which stays the fallback elsewhere. Can change at any time.
+    /// </summary>
+    public VolumetricFog VolumetricFog { get; set; } = new();
+
+    /// <summary>
     /// The <c>vec4</c> uniform slots the light arrays may take together: 2 per directional light, 3 per point light, 5
     /// per spot light, 5 per shadowed spot light and 1 per shadowed point light (see the remarks). 160, which keeps a
     /// whole lit shader within about 215 of the 256 slots OpenGL 3.3 guarantees.
@@ -778,7 +874,8 @@ public sealed class Lighting
     {
         LimitsFrozen = true;
         return $"#define YETI_SURFACE 1\n#define MAX_DIRECTIONAL {Math.Max(1, _maxDirectional)}\n#define MAX_POINT {Math.Max(1, _maxPoint)}\n#define MAX_SPOT {Math.Max(1, _maxSpot)}\n"
-               + $"#define MAX_SHADOW_SPOT {Math.Max(1, _maxShadowedSpot)}\n#define MAX_SHADOW_POINT {Math.Max(1, _maxShadowedPoint)}\n#define MAX_CASCADES {ShadowSettings.MaxCascades}\n";
+               + $"#define MAX_SHADOW_SPOT {Math.Max(1, _maxShadowedSpot)}\n#define MAX_SHADOW_POINT {Math.Max(1, _maxShadowedPoint)}\n#define MAX_CASCADES {ShadowSettings.MaxCascades}\n"
+               + $"#define MAX_PROBES {ReflectionProbes.MaxPerView}\n";
     }
 
     private int CheckLimit(int value, int min, string name, int max, int slots)

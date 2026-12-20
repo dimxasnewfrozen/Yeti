@@ -8,8 +8,11 @@ namespace Yeti.Backend;
 /// A smoke test for a real device (the debug switch <c>YETI_DEBUG_DEVICE_SELFTEST=1</c>, or Sandbox3D's hidden
 /// <c>--device-selftest</c> flag): renders into a 64×64 off-screen target and reads it back. It covers buffer creation
 /// and upload, a shader with uniforms pushed per draw, a pipeline, a cleared pass, a scissored <c>ClearRect</c>, an
-/// indexed draw from the transient ring, readback, and deferred destruction. Needs a GPU: on the
-/// <see cref="RecordingDevice"/> the pixels are zeros and it fails.
+/// indexed draw from the transient ring, readback, and deferred destruction. M22: with <see cref="GpuCaps.Compute"/>,
+/// compute passes that fill a storage buffer and indirect arguments, then a storage texture and a 3D texture from it
+/// (read back as read-only storage textures by a third),
+/// read by an indirect draw (storage buffer and both textures in its fragment shader); without, they are reported
+/// skipped. Needs a GPU: on the <see cref="RecordingDevice"/> the pixels are zeros and it fails.
 /// </summary>
 internal static class DeviceSelfTest
 {
@@ -43,6 +46,18 @@ internal static class DeviceSelfTest
         void main() { finalColor = texture(texture0, vec2(0.5)); }
         """;
 
+    // M22 S4: two colour outputs at explicit locations (the G-buffer passes' MRT).
+    private const string TwoTargetsSource = """
+        #version 330
+        layout(location = 0) out vec4 first;
+        layout(location = 1) out vec4 second;
+        void main()
+        {
+            first = vec4(1.0, 0.0, 0.0, 1.0);
+            second = vec4(0.0, 1.0, 0.0, 1.0);
+        }
+        """;
+
     // Reads the inputs a layout may leave unfed: vertexColor (location 3) and vertexTangent (location 4).
     private const string InputsVertexSource = """
         #version 330
@@ -65,6 +80,88 @@ internal static class DeviceSelfTest
         out vec4 finalColor;
         void main() { finalColor = input0; }
         """;
+
+    // M22 (D-076): compute. Pass 1 fills values[i] = i * scale + bias and the indirect draw's arguments.
+    internal const string ComputeFillSource = """
+        #version 450
+        layout(local_size_x = 64) in;
+        layout(std430, binding = 0) buffer Values { uint values[]; };
+        layout(std430, binding = 1) buffer Args { uint args[]; };
+        uniform int scale;
+        uniform int bias;
+        void main()
+        {
+            uint i = gl_GlobalInvocationID.x;
+            values[i] = i * uint(scale) + uint(bias);
+            if (i == 0u) { args[0] = 3u; args[1] = 1u; args[2] = 0u; args[3] = 0u; }
+        }
+        """;
+
+    // Pass 2 reads values read-only and writes a 2D storage image (green from values[1]) and a 2×2×2 volume (blue by slice).
+    internal const string ComputeImageSource = """
+        #version 450
+        layout(local_size_x = 4, local_size_y = 4, local_size_z = 1) in;
+        layout(std430, binding = 0) readonly buffer Values { uint values[]; };
+        layout(rgba8, binding = 0) writeonly uniform image2D image;
+        layout(rgba8, binding = 1) writeonly uniform image3D volume;
+        void main()
+        {
+            ivec3 id = ivec3(gl_GlobalInvocationID);
+            if (id.z == 0) imageStore(image, id.xy, vec4(0.0, float(values[1]) * 20.0 / 255.0, 0.0, 1.0));
+            if (id.x < 2 && id.y < 2) imageStore(volume, id, vec4(0.0, 0.0, id.z == 1 ? 0.6 : 0.2, 1.0));
+        }
+        """;
+
+    // Pass 3 reads both back as read-only storage textures (imageSize, imageLoad) into a buffer: what SDL_gpu binds as
+    // sampled images (VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE), so the validation layers in CI check the descriptor types.
+    internal const string ComputeProbeSource = """
+        #version 450
+        layout(local_size_x = 1) in;
+        layout(rgba8, binding = 0) readonly uniform image2D image;
+        layout(rgba8, binding = 1) readonly uniform image3D volume;
+        layout(std430, binding = 0) buffer Probe { uint probe[]; };
+        void main()
+        {
+            ivec2 s = imageSize(image);
+            ivec3 v = imageSize(volume);
+            probe[0] = uint(s.x * 10 + s.y);
+            probe[1] = uint(v.x * 100 + v.y * 10 + v.z);
+            probe[2] = uint(imageLoad(image, ivec2(3, 3)).g * 255.0 + 0.5);
+            probe[3] = uint(imageLoad(volume, ivec3(1, 1, 1)).b * 255.0 + 0.5);
+        }
+        """;
+
+    internal const string StorageVertexSource = """
+        #version 450
+        in vec2 vertexPosition;
+        void main() { gl_Position = vec4(vertexPosition, 0.0, 1.0); }
+        """;
+
+    // Reads the storage buffer, the storage image (sampled) and the volume's second slice.
+    internal const string StorageFragmentSource = """
+        #version 450
+        layout(std430, binding = 0) readonly buffer Values { uint values[]; };
+        uniform sampler2D texture0;
+        uniform sampler3D volume;
+        out vec4 finalColor;
+        void main()
+        {
+            finalColor = vec4(float(values[5]) * 10.0 / 255.0, texture(texture0, vec2(0.5)).g, texture(volume, vec3(0.5, 0.5, 0.75)).b, 1.0);
+        }
+        """;
+
+    /// <summary>The storage-reading program of the compute case, prepared for <paramref name="conventions"/>.</summary>
+    internal static ShaderDesc StorageProgram(in GpuConventions conventions) => new(
+        ShaderPreprocessor.Prepare(StorageVertexSource, ShaderStage.Vertex, "", _ => null, conventions),
+        ShaderPreprocessor.Prepare(StorageFragmentSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test storage");
+
+    /// <summary>The compute shaders of the compute case, prepared for <paramref name="conventions"/>.</summary>
+    internal static ComputeShaderDesc[] ComputePrograms(in GpuConventions conventions) =>
+    [
+        new(ShaderPreprocessor.PrepareCompute(ComputeFillSource, "", _ => null, conventions), "device self-test fill"),
+        new(ShaderPreprocessor.PrepareCompute(ComputeImageSource, "", _ => null, conventions), "device self-test image"),
+        new(ShaderPreprocessor.PrepareCompute(ComputeProbeSource, "", _ => null, conventions), "device self-test probe"),
+    ];
 
     /// <summary>The outcome.</summary>
     /// <param name="Passed">Whether every check passed.</param>
@@ -158,6 +255,8 @@ internal static class DeviceSelfTest
 
         Compressed(device, layout, vertices, width, height, Check, Expect);
         UnfedInputs(device, width, height, Check, Expect);
+        Compute(device, layout, vertices, width, height, Check, Expect);
+        TwoTargets(device, layout, vertices, width, height, Check, Expect);
 
         if (behindDevice != null) Transition(device, behindDevice, shader.Shader, reflection, pipeline, vertices, target, width, height, colorMember, modeMember, Check, Expect);
 
@@ -174,6 +273,58 @@ internal static class DeviceSelfTest
             var got = img.GetRgba8(x, y);
             Check(got == want, $"pixel ({x},{y}) {what}: {got}");
         }
+    }
+
+    /// <summary>
+    /// M22 S4: a pass with two colour targets (the G-buffer passes' MRT): <c>ClearRect</c> clears the first to its colour
+    /// and the second to transparent black (both as the pass's load operation and as a scissored clear quad), and one
+    /// draw writes both outputs.
+    /// </summary>
+    private static void TwoTargets(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,
+        Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
+    {
+        var conventions = device.Conventions;
+        var shader = device.CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
+            ShaderPreprocessor.Prepare(TwoTargetsSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test (two targets)"));
+        check(shader.Ok, "a program with two colour outputs compiles" + (shader.Ok ? "" : ": " + shader.Log));
+        if (!shader.Ok) return;
+        var first = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test first"));
+        var second = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test second"));
+        var pipeline = device.GetPipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+            CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8, TextureFormat.Rgba8)));
+        ImageData? a = null, b = null;
+        var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
+        if (cmd != null)
+        {
+            cmd.BeginRenderPass(new RenderPassDesc(2, new ColorAttachment(first), default, new ColorAttachment(second), Name: "self-test two targets"));
+            cmd.ClearRect(new RectI(0, 0, Size, Size), new Color(0, 0, 255, 255), null); // whole: the load operation
+            cmd.BindPipeline(pipeline);
+            cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
+            Span<byte> block = stackalloc byte[Math.Max(16, shader.Reflection!.BlockSize)];
+            var uniforms = new UniformWriter(shader.Shader, shader.Reflection, block);
+            uniforms.Set(shader.Reflection.Find("offset"), Vector2.Zero);
+            cmd.PushUniforms(uniforms.Done());
+            cmd.Draw(3);
+            cmd.ClearRect(new RectI(8, 8, 8, 8), new Color(0, 0, 255, 255), null); // scissored: the clear quad
+            cmd.EndRenderPass();
+            cmd.Readback(first, i => a = i);
+            cmd.Readback(second, i => b = i);
+            device.EndFrame(cmd);
+        }
+        check(a != null && b != null, "the two targets read back");
+        if (a != null && b != null)
+        {
+            expect(a, 4, 4, new Color(255, 0, 0, 255), "first target: output 0 (red)");
+            expect(b, 4, 4, new Color(0, 255, 0, 255), "second target: output 1 (green)");
+            expect(a, 60, 60, new Color(0, 0, 255, 255), "first target: ClearRect's colour");
+            expect(b, 60, 60, new Color(0, 0, 0, 0), "second target: ClearRect clears it to zero");
+            expect(a, 12, 12, new Color(0, 0, 255, 255), "first target: the scissored clear's colour");
+            expect(b, 12, 12, new Color(0, 0, 0, 0), "second target: the scissored clear's zero");
+        }
+        device.Destroy(first);
+        device.Destroy(second);
+        device.Destroy(shader.Shader);
     }
 
     /// <summary>
@@ -360,6 +511,114 @@ internal static class DeviceSelfTest
         device.Destroy(positions);
         device.Destroy(target);
         device.Destroy(shader.Shader);
+    }
+
+    /// <summary>
+    /// M22: two compute passes and an indirect draw (see the class remarks), checked by the drawn pixels and by reading
+    /// the storage buffer back. Reported skipped without <see cref="GpuCaps.Compute"/>.
+    /// </summary>
+    private static void Compute(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,
+        Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
+    {
+        var caps = device.Caps;
+        if (!caps.Compute || !caps.StorageBuffers || !caps.IndirectDraws || !caps.Textures3D)
+        {
+            check(true, "compute: skipped (no GpuCaps.Compute, StorageBuffers, IndirectDraws or Textures3D on this device)");
+            return;
+        }
+        var conventions = device.Conventions;
+        var programs = ComputePrograms(conventions);
+        var fill = device.CreateComputeShader(programs[0]);
+        var image = device.CreateComputeShader(programs[1]);
+        var probe = device.CreateComputeShader(programs[2]);
+        var draw = device.CreateShader(StorageProgram(conventions));
+        check(fill.Ok && image.Ok && probe.Ok && draw.Ok, "compute: the compute shaders and the storage-reading program compile"
+            + (fill.Ok ? "" : ": " + fill.Log) + (image.Ok ? "" : ": " + image.Log) + (probe.Ok ? "" : ": " + probe.Log) + (draw.Ok ? "" : ": " + draw.Log));
+        if (!fill.Ok || !image.Ok || !probe.Ok || !draw.Ok) return;
+        var fillReflection = fill.Reflection!;
+        check(fillReflection.WorkgroupSize == (64, 1, 1) && image.Reflection!.WorkgroupSize == (4, 4, 1),
+            $"compute: workgroup sizes reflect ({fillReflection.WorkgroupSize}, {image.Reflection!.WorkgroupSize})");
+
+        const int count = 64;
+        var values = device.CreateBuffer(new BufferDesc(count * 4, BufferUsage.Storage, Name: "self-test values"));
+        var args = device.CreateBuffer(new BufferDesc(IndirectArgs.DrawBytes, BufferUsage.Storage | BufferUsage.Indirect, Name: "self-test args"));
+        var storageImage = device.CreateTexture(new TextureDesc(4, 4, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.Storage, Name: "self-test image"));
+        var volume = device.CreateTexture(new TextureDesc(2, 2, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.Storage, Name: "self-test volume", Depth: 2));
+        var probed = device.CreateBuffer(new BufferDesc(16, BufferUsage.Storage, Name: "self-test probe"));
+        var target = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test compute"));
+        var fillPipeline = device.GetComputePipeline(new ComputePipelineDesc(fill.Shader));
+        var imagePipeline = device.GetComputePipeline(new ComputePipelineDesc(image.Shader));
+        var probePipeline = device.GetComputePipeline(new ComputePipelineDesc(probe.Shader));
+        var pipeline = device.GetPipeline(new PipelineDesc(draw.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+            CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8)));
+
+        var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
+        if (cmd == null)
+        {
+            check(false, "BeginFrame returned a command list (compute frame)");
+            return;
+        }
+        cmd.BeginComputePass([StorageBinding.Of(0, values), StorageBinding.Of(1, args)], "self-test fill");
+        cmd.BindComputePipeline(fillPipeline);
+        Span<byte> block = stackalloc byte[Math.Max(16, fillReflection.BlockSize)];
+        var uniforms = new UniformWriter(fill.Shader, fillReflection, block);
+        uniforms.Set(fillReflection.Find("scale"), 3);
+        uniforms.Set(fillReflection.Find("bias"), 7);
+        cmd.PushUniforms(uniforms.Done());
+        cmd.Dispatch(1);
+        cmd.EndComputePass();
+        cmd.BeginComputePass([StorageBinding.Of(0, storageImage), StorageBinding.Of(1, volume)], "self-test image");
+        cmd.BindComputePipeline(imagePipeline);
+        cmd.BindStorage([StorageBinding.Of(0, values)]);
+        cmd.Dispatch(1, 1, 2);
+        cmd.EndComputePass();
+        cmd.BeginComputePass([StorageBinding.Of(0, probed)], "self-test probe");
+        cmd.BindComputePipeline(probePipeline);
+        cmd.BindStorage([StorageBinding.Of(0, storageImage), StorageBinding.Of(1, volume)]);
+        cmd.Dispatch(1);
+        cmd.EndComputePass();
+        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(target, LoadOp.Clear, StoreOp.Store, new Color(0, 0, 0, 255)), Name: "self-test indirect"));
+        cmd.BindPipeline(pipeline);
+        cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
+        cmd.BindTextures([new TextureBinding(0, storageImage), new TextureBinding(draw.Reflection!.FindTexture("volume"), volume)]);
+        cmd.BindStorage([StorageBinding.Of(0, values)]);
+        cmd.DrawIndirect(new BufferSlice(args, 0, IndirectArgs.DrawBytes));
+        cmd.EndRenderPass();
+        ImageData? pixels = null;
+        cmd.Readback(target, i => pixels = i);
+        device.EndFrame(cmd);
+
+        if (pixels == null) check(false, "compute: the readback completed");
+        else
+        {
+            expect(pixels, 4, 4, new Color(220, 200, 153, 255),
+                "compute: an indirect draw (arguments from compute) reads the storage buffer, the storage image and the 3D texture");
+            expect(pixels, 60, 60, new Color(0, 0, 0, 255), "compute: outside the indirect triangle stays clear");
+        }
+        var read = device.ReadBufferForTests(values, 0, count * 4);
+        var wrong = -1;
+        for (var i = 0; i < count && wrong < 0; i++)
+            if (MemoryMarshal.Read<uint>(read.AsSpan(i * 4)) != (uint)(i * 3 + 7)) wrong = i;
+        check(wrong < 0, wrong < 0 ? "compute: the storage buffer reads back as values[i] = 3i + 7"
+            : $"compute: values[{wrong}] read back as {MemoryMarshal.Read<uint>(read.AsSpan(wrong * 4))}, not {wrong * 3 + 7}");
+
+        // 4×4 and 2×2×2 (imageSize), green 200 from values[1] = 10, blue 0.6 in slice 1 (imageLoad).
+        var probes = device.ReadBufferForTests(probed, 0, 16);
+        var got = new uint[4];
+        for (var i = 0; i < 4; i++) got[i] = MemoryMarshal.Read<uint>(probes.AsSpan(i * 4));
+        check(got is [44, 222, 200, 153], "compute: read-only storage textures read back their sizes and texels (44, 222, 200, 153): "
+            + string.Join(", ", got));
+
+        device.Destroy(values);
+        device.Destroy(args);
+        device.Destroy(probed);
+        device.Destroy(storageImage);
+        device.Destroy(volume);
+        device.Destroy(target);
+        device.Destroy(fill.Shader);
+        device.Destroy(image.Shader);
+        device.Destroy(probe.Shader);
+        device.Destroy(draw.Shader);
     }
 
     private static void Transition(IGpuDevice device, Action<GpuShader, string, Vector4> behindDevice, GpuShader shader, ShaderReflection reflection,

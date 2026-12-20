@@ -27,7 +27,10 @@ public class MetalPathTests
     public void Every_engine_program_and_clear_program_translates_to_msl_with_sdls_metal_indices()
     {
         var all = Msl.Value;
-        Assert.Equal(18 + 5, all.Count); // the seeded engine programs and the device's clear programs (0..4 colour targets)
+        // The seeded engine programs (M22: + sky capture and IBL filter, + particles gpu; S3: + GTAO, the 3 exposure meter
+        // passes, the 2 depth-of-field passes; S7: + foliage, foliage depth and foliage depth cutout; S4: + the TAA resolve
+        // and sharpening) and the device's clear programs (0..4 colour targets; S4: targets after the first clear to zero).
+        Assert.Equal(32 + 5, all.Count);
         foreach (var (name, program, log) in all)
         {
             Assert.True(program != null, $"{name}: {log}");
@@ -39,8 +42,9 @@ public class MetalPathTests
                 var text = Text(stage);
                 Assert.Contains("#include <metal_stdlib>", text, StringComparison.Ordinal);
                 Assert.Contains($"{kind} ", text, StringComparison.Ordinal);
-                // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]].
-                Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
+                // Vertex buffers are SDL's, at [[buffer(14 + slot)]]: shaders never name them, they read [[stage_in]]. Storage
+                // buffers (M22 S6: particles gpu) take SDL's lower indices, which CheckIndices verified above.
+                if (program.Reflection.Storage.Count == 0) Assert.DoesNotMatch(@"\[\[buffer\(([1-9]|1\d)\)\]\]", text);
             }
         }
     }
@@ -55,6 +59,8 @@ public class MetalPathTests
                 var text = Text(stage);
                 foreach (Match m in TextureArg.Matches(text))
                 {
+                    // M22 S8: storage images (the fog's volume) are [[texture]] arguments too, after the samplers' slots.
+                    if (program.Reflection.Storage.Any(s => s.Texture && s.Name == m.Groups[1].Value)) continue;
                     var unit = Unit(program.Reflection, m.Groups[1].Value);
                     Assert.True(unit >= 0, $"{name}: no unit for '{m.Groups[1].Value}'");
                     // SDL binds slot i (texture i, sampler i) to unit SamplerUnits[i] (Sdl3GpuDevice.RecordSamplers).
@@ -78,12 +84,13 @@ public class MetalPathTests
     [Fact]
     public void Terrains_aliasing_samplers_fold_onto_one_metal_argument_per_slot()
     {
-        // Layer normals 0..3 share units with layer albedos 4..7 (TextureUnits): 17 samplers on 13 slots. Metal arguments
+        // Layer normals 0..3 share units with layer albedos 4..7 (TextureUnits): 18 samplers on 14 slots (M22 S2: + the IBL atlas). Metal arguments
         // need distinct indices, so the aliases read their slot's first variable.
         var terrain = Msl.Value.Single(p => p.Name == "terrain").Program!;
-        Assert.Equal(13, terrain.Fragment.NumSamplers);
-        var indices = TextureArg.Matches(Text(terrain.Fragment)).Select(m => m.Groups[2].Value).ToList();
-        Assert.Equal(13, indices.Count);
+        Assert.Equal(14, terrain.Fragment.NumSamplers);
+        // M22 S8: without the fog's storage image, which follows the sampled textures.
+        var indices = TextureArg.Matches(Text(terrain.Fragment)).Where(m => m.Groups[1].Value != "yetiFogVolume").Select(m => m.Groups[2].Value).ToList();
+        Assert.Equal(14, indices.Count);
         Assert.Equal(indices.Count, indices.Distinct().Count());
         Assert.DoesNotContain("layerNormal0 [[texture(", Text(terrain.Fragment), StringComparison.Ordinal);
     }

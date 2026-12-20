@@ -1,10 +1,12 @@
 # Rendering and shadows
 
-This guide covers Yeti's 3D renderer: lights and the four kinds of shadow, cascades, the limits you can tune, instancing, custom surface shaders, render targets, post-processing and lit particles. [Your first 3D scene](first-3d-scene.md) is the gentler introduction; read it first if you haven't.
+This guide covers Yeti's 3D renderer: lights, physically based materials, image-based lighting and reflection probes, clustered lighting for scenes with hundreds of lights, the four kinds of shadow, cascades, the limits you can tune, instancing, custom surface shaders, render targets, the post-processing stack (ambient occlusion, auto-exposure, filmic tone mapping, bloom, depth of field, temporal anti-aliasing and screen-space reflections) and lit particles. [Your first 3D scene](first-3d-scene.md) is the gentler introduction; read it first if you haven't.
 
 Everything here lives in `Yeti.Client`, so the code goes in your **client** project (a server never draws). The components still go in scene files: a server skips the ones it doesn't know.
 
-The Sandbox3D sample (`samples/Sandbox3D.*`) uses every feature on this page. Its README lists the keys: F3 shows a field of 5,000 instanced blocks, F4 turns instancing off, F7 turns shadows off, F10 tints the shadow cascades, and G spawns a crowd of animated robots.
+The Sandbox3D sample (`samples/Sandbox3D.*`) uses the classic features on this page. Its README lists the keys: F3 shows a field of 5,000 instanced blocks, F4 turns instancing off, F7 turns shadows off, F10 tints the shadow cascades, and G spawns a crowd of animated robots. The Showcase sample (`samples/Showcase`, M22) shows the advanced ones in a valley at night, each with a toggle in its panel ([GPU particles and foliage](gpu-effects.md#the-showcase-sample)).
+
+**Two backends, two feature sets.** PBR, image-based lighting, probes, ambient occlusion, auto-exposure, the tone mappers, bloom and depth of field run on both backends. Clustered lighting, temporal anti-aliasing, screen-space reflections, volumetric fog, GPU particles and GPU foliage need compute shaders and storage buffers, so they run on the **SDL3 backend** only; on raylib (OpenGL 3.3) they fall back quietly to the older path. [What runs where](gpu-effects.md#what-runs-where) has the full table.
 
 ## Lights
 
@@ -51,6 +53,118 @@ app.OnStartup(a =>
 The limits are compiled into the shaders, so set them **while building the app**, before it starts. Setting one later throws. **Window > Lighting** in the editor shows them, how much of the uniform budget they use, the ambient light and the default light.
 
 Ambient light and fog are on `Lighting` too (`Ambient`, `Fog`), and a scene can override them through its `SceneSettings` ([Scenes and prefabs](scenes-and-prefabs.md#scene-settings)). `Lighting.GroundAmbient` makes the ambient light hemispheric: `Ambient` from above, `GroundAmbient` from below. A `Sky` can set both, and a time of day drives them ([Sky and atmosphere](sky-and-atmosphere.md)). With no light entities at all, `Lighting.UseDefaultLight` lights the scene from `DefaultLightDirection`, so meshes are never black by accident.
+
+With **clustered lighting** (below, SDL3), the point and spot limits no longer apply: every surface takes the lights of its own part of the view, up to about a thousand in the scene.
+
+## Materials and the lighting model
+
+Since M22 the built-in 3D shaders are **physically based** (PBR): metallic-roughness materials, GGX specular and an energy-conserving diffuse, lit in linear light. That is `Lighting.Model = LightingModel.Pbr`, the default. `LightingModel.Classic` keeps the pre-M22 look (Lambert plus a little Blinn-Phong, in display values) and ignores the PBR inputs; set it when you want the old look back, and you can switch at any time:
+
+```csharp
+app.Resources.Get<Lighting>().Model = LightingModel.Classic;
+```
+
+A surface facing a light keeps the brightness Classic gave it, so existing scenes don't get darker or brighter. `Material` gained the PBR inputs:
+
+| Field | Default | What |
+|---|---|---|
+| `Metallic` | 0 | 0 a dielectric (plastic, wood, stone), 1 a metal, whose `Albedo` tints its reflections. Multiplies the map's blue channel. |
+| `Roughness` | 0.8 (`Material.DefaultRoughness`) | 0 a mirror, 1 fully matte. 0.8 is the closest to the Classic look; lower it for satin or gloss. Multiplies the map's green channel. |
+| `MetallicRoughnessMap` | none | glTF's packing: roughness in green, metalness in blue. |
+| `NormalMap`, `NormalScale` | none, 1 | A tangent-space normal map, OpenGL convention (+Y up, as glTF). |
+| `OcclusionMap`, `OcclusionStrength` | none, 1 | Red channel; darkens the indirect (ambient and image-based) light only. |
+| `EmissiveMap`, `EmissiveColor`, `EmissiveIntensity` | none, black, 1 | Light the surface adds on top of its lighting. Above 1 it blooms. Unlike the older `Emissive`, which blends towards the albedo, this adds. |
+
+```csharp
+var brass = new Material(new Color(225, 190, 120)) { Metallic = 1f, Roughness = 0.35f };
+var tiles = new Material(Color.White, tileAlbedo)
+{
+    NormalMap = tileNormals,
+    MetallicRoughnessMap = tileMetalRough,
+    OcclusionMap = tileOcclusion,
+};
+var lantern = new Material(new Color(40, 30, 20)) { EmissiveColor = new Color(255, 180, 90), EmissiveIntensity = 4f };
+```
+
+Use the constructors (`new Material(...)`): they set the roughness, normal scale, occlusion strength and emissive intensity defaults. `default(Material)` has roughness 0, a mirror.
+
+**Models.** glTF materials bring all of it: the metallic and roughness factors, the normal, occlusion and emissive maps (with `KHR_materials_emissive_strength`), on both backends.
+
+- **glTF colours are linear.** glTF stores `baseColorFactor` and vertex colours as linear light, and Yeti converts them to display colours once, when the model loads. They then match other tools under both PBR and `Classic`. Before M22, Yeti drew these linear values as display colours, so glTF models looked darker and more saturated than intended; under `Classic` they now look lighter.
+- **A glTF material without `pbrMetallicRoughness`** gets glTF's own defaults, metallic 1 and roughness 1: a rough metal, as the specification says (and, as raylib does, its texture maps aren't read). If a model comes out dark and metallic, its exporter left the block out; fix the file or override the material.
+- OBJ and the other formats carry no PBR data, so their materials are matte dielectrics (metallic 0, roughness 0.8).
+- **Tangents** are read from the file when it has them. A mesh with a normal map and no tangents gets them generated at import (UV-derived, weighted as MikkTSpace does). A mesh without tangents drawn with a normal map you set yourself gets a per-pixel tangent frame from the UV derivatives.
+- **Two-channel normal maps work**: the lit, terrain and decal shaders rebuild Z from X and Y, so BC5 normal maps (as [the import pipeline](textures-and-import.md) writes them) look right.
+
+### Image-based lighting
+
+With PBR, surfaces take their indirect light from the **sky** rather than the flat or hemispheric ambient: the sky of the first 3D camera that has a `Sky` is captured into an environment map and prefiltered (diffuse irradiance, and a reflection map per roughness level). Shiny surfaces reflect the sky, and rough ones pick up its colours by direction (darker below, the horizon's tint at the sides). Without a sky, or with it off, the hemispheric ambient stays.
+
+It's on by default, and lives in `Lighting.Ibl`, a struct; change a copy and assign it back:
+
+```csharp
+var lighting = app.Resources.Get<Lighting>();
+var ibl = lighting.Ibl;
+ibl.SpecularIntensity = 0.8f;   // dim the sky's reflections a little
+ibl.MatchAmbient = false;       // light at the sky's own brightness
+lighting.Ibl = ibl;
+```
+
+| Field | Default | What |
+|---|---|---|
+| `Enabled` | true | The sky lights PBR surfaces. `default(ImageBasedLighting)` turns it off. |
+| `Specular` | true | The sky's and the probes' reflections. Off, reflections come from the hemispheric ambient (the Low tier turns them off). |
+| `Intensity`, `SpecularIntensity` | 1, 1 | Multiply the diffuse light and the reflections. |
+| `MatchAmbient` | true | Scales the sky's diffuse light so that its light from straight above equals `Lighting.Ambient`: your ambient colour and level stay (and a time of day keeps its night), and you gain the sky's directions. Off, a bright sky lights at its own brightness, which is two or three times the default ambient. |
+| `MinFramesBetweenBakes` | 2 | The bake reruns only when the sky changes (colours, sun, images, exposure, fog), at most every this many frames. |
+
+The bake runs on the GPU in two small fragment passes spread over two frames, on both backends, and never waits for the GPU, so a running time of day is cheap.
+
+### Reflection probes
+
+The sky's reflection doesn't know about the room a surface is in. A `ReflectionProbe` does: it captures the scene around it into its own environment map, and PBR surfaces inside its box take their reflections and indirect light from it, parallax-corrected to the box, fading over `BlendDistance` at its faces into the sky's light.
+
+```csharp
+app.OnStartup(a =>
+{
+    var hall = a.World.CreateEntity(new Transform3D(new Vector3(0, 2.5f, 0)),
+        new ReflectionProbe { Size = new Vector3(12, 5, 20), BlendDistance = 1.5f });
+    a.Resources.Get<ReflectionProbes>().BakeAll();   // after the scene is built
+});
+```
+
+- **Baking** is on demand: `ReflectionProbes.Bake(entity)` or `BakeAll()`. It runs on the GPU over the next frames, one probe every two frames (six views, then the filtering). A probe captures what's static, so bake again after the scene around it changes; moving a probe moves its box, not its capture.
+- **Fields:** `Size` (10 × 5 × 10 m, world axes, centred on the entity), `BlendDistance` (1 m), `Intensity` (1), `CaptureOffset` (the capture point inside the box), `Enabled`. `default(ReflectionProbe)` is disabled; use the constructor.
+- **Limits:** each camera uses its 4 nearest baked probes (`ReflectionProbes.MaxPerView`), the smallest box first where they overlap. At most `MaxProbes` (8, up to 32) are baked at once; each holds a 256 × 128 RGBA16F row of the lighting atlas. `CaptureResolution` (128), `CaptureNear`, `CaptureFar` and `LayerMask` shape the capture.
+- Probes light PBR surfaces only, and only while IBL and the quality tier allow them (`QualityTier.ReflectionProbes`; off at Low).
+
+## Clustered lighting
+
+The uniform light arrays above hold a few lights per camera. A night scene with lanterns, embers and fireflies needs hundreds. **Clustered lighting** (SDL3) cuts each camera's view into a grid of clusters (16 × 9 screen tiles × 24 logarithmic depth slices), a compute pass lists the point and spot lights that reach each cluster, and every lit surface loops over its own cluster's list. A scene can then have about a thousand small lights at once.
+
+It's **on by default where it can run**: `Lighting.Clustered.Mode` is `Auto`, which uses clusters on the SDL3 backend from the High quality tier up and quietly keeps the uniform path elsewhere. `On` uses them whatever the tier (on OpenGL it logs one warning and keeps the uniform path); `Off` never does.
+
+```csharp
+var lighting = app.Resources.Get<Lighting>();
+lighting.Clustered = new ClusteredLighting
+{
+    Mode = ClusteredLightingMode.On,
+    MaxLightsPerCluster = 64,
+    DebugHeatmap = true,       // tint surfaces by their cluster's light count
+};
+```
+
+| Field | Default | What |
+|---|---|---|
+| `Mode` | `Auto` | `Off`, `Auto` (SDL3, High and Ultra) or `On` (SDL3, every tier). |
+| `TilesX`, `TilesY`, `Slices` | 16, 9, 24 | The grid; each side 1..64, at most 32,768 clusters. |
+| `MaxLights` | 1,024 | Point and spot lights sent to the GPU per frame, the strongest first (up to 65,536). |
+| `MaxLightsPerCluster` | 128 | The most one cluster lists, keeping the strongest (up to 1,024): a pixel loops over at most this many. |
+| `DebugHeatmap`, `HeatmapMaxLights` | false, 32 | Tints each clustered surface from blue (no lights) through green and yellow to red at `HeatmapMaxLights`, white beyond. |
+
+**What stays the same.** Directional lights, the ambient and every shadow work as before: the shadow-casting spot and point lights are still the best `MaxShadowedSpotLights` and `MaxShadowedPointLights` of the camera, and keep their shadows in the clusters. Everything lit through `yeti_lighting.glsl` uses the clusters (the built-in lit shader, terrain, GPU foliage, impostors, decals, your surface shaders that include it) and lit GPU particles do too. Reflection probe bakes and CPU particles keep the uniform path.
+
+**Cost.** One compute pass per 3D camera, and per pixel a loop over its cluster's lights. Memory: 64 bytes per light and 4 bytes per light slot of every cluster (64 KB and 1.7 MB at the defaults). `RenderStats.ClusteredViews` and `ClusteredLights` say what ran last frame; `ClusteredViews` is 0 on the uniform path.
 
 ## Shadows
 
@@ -112,7 +226,7 @@ Shadows cost GPU time and a few fixed resources. The numbers, so you can plan:
 - **Depth passes.** Each cascade, each shadowed spot light and each point-light face is one pass over the casters it can see. A shadowed point light is six passes. `RenderStats.ShadowPasses` counts them, and the F1 overlay shows them as "shadow tiles".
 - **Atlases.** The directional cascades share one atlas (texture unit 14). All spot and point shadows share a second atlas (unit 15) of `LocalResolution` tiles: `MaxShadowedSpotLights + 6 × MaxShadowedPointLights` of them. An atlas that would pass 8192 pixels a side shrinks its tiles, and the renderer clamps to what the GPU supports.
 - **Uniform slots.** OpenGL 3.3 guarantees 256 `vec4` uniform slots per shader. The light arrays may take 160 (`Lighting.LightUniformBudget`): 2 per directional light, 3 per point, 5 per spot, 5 more per shadowed spot and 1 more per shadowed point light. The cascades take a fixed 25 on top. The defaults take 63. Raising a limit past the budget throws, so lower another one first.
-- **Texture units.** OpenGL 3.3 guarantees 16, and they are the contract on every backend (see [the table below](#texture-units)): 0 is the material's texture, 1..4 the `MaterialUniforms` textures, **13** the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..12** are free for your own renderables.
+- **Texture units.** OpenGL 3.3 guarantees 16, and they are the contract on every backend (see [the table below](#texture-units)): 0 is the material's texture, 1..4 the `MaterialUniforms` textures, **9..12** the M22 lighting inputs, **13** the GPU skinning bone texture, **14** the directional shadow atlas, **15** the spot/point shadow atlas. Units **5..8** are free for your own renderables.
 
 ## Instancing
 
@@ -160,7 +274,7 @@ material.Uniforms.Set("height", 0.2f);                                  // your 
 
 It's a GLSL 330 fragment shader, with an optional vertex shader of the same name ending in `.vert`. The engine fills in the camera, lights, shadows and fog. Rather than declaring all of those, **include the engine's helpers** right after the `#version` line:
 
-- **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiFog(color, position)` and `yetiFacingNormal(normal)`.
+- **`yeti_lighting.glsl`** (for the `.frag`) declares every light, shadow and fog uniform, and gives you `yetiLight(albedo, position, normal)` (ambient plus every light, with shadows), `yetiLightPbr(albedo, metallic, roughness, occlusion, position, normal)` (the same with PBR inputs; `yetiLight` is it for a dielectric of roughness 0.8), `yetiFog(color, position)` and `yetiFacingNormal(normal)`. Both lighting functions follow `Lighting.Model`, image-based lighting, the probes, the light clusters and the volumetric fog, so a surface shader written before M22 gets all of it.
 - **`yeti_vertex.glsl`** (for the `.vert`) declares the matrices and the instancing attributes, and gives you `yetiDeform`, `yetiModelMatrix()`, `yetiNormalMatrix()`, `yetiInstanceColor()` and `yetiClipPosition(position, world)`.
 - **`yeti_platform.glsl`** (any shader; `yeti_lighting.glsl` already includes it) holds the coordinate conventions of the GPU backend: `yetiFragCoord()` (the fragment's window position with the origin at the lower left, like GL's `gl_FragCoord`), `yetiFrontFacing()` (`gl_FrontFacing`, corrected for off-screen passes, where Y is flipped), `yetiNdcToUv(ndc)` and the `flipFacing` uniform. The helpers are the portable spelling, but raw `gl_FragCoord` and `gl_FrontFacing` work too: the SDL3 (Vulkan) backend keeps OpenGL's conventions, so both mean the same on every backend. SDL3 has a few rules of its own (each stage reads at most 4 KB of uniforms, sampler arrays take constant indices): see [Choosing a backend](backends.md#shaders-on-sdl3).
 
@@ -171,11 +285,19 @@ A sampler reads the unit the engine binds for its name, the same on every backen
 | Unit | Sampler | What |
 |---:|---|---|
 | 0 | `texture0` | the material's texture (`Material.Texture`; white when none) |
-| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them |
-| 5..12 | | free for your own renderables (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
+| 1..4 | your own `sampler2D`s | `MaterialUniforms` textures, in the order your shader declares them (the built-in lit shader reads its PBR maps on 1..5: 1 metalness, 2 normal, 3 roughness, 4 occlusion, 5 emission) |
+| 5..8 | | free for your own renderables (the sky borrows 5..10 while it draws, before the scene; decals bind 0..2 for their own draws) |
+| 9 | `yetiMotionData` | M22, SDL3: last frame's matrices for motion vectors, bound while a camera uses TAA or SSR (`yeti_vertex.glsl`) |
+| 10 | `yetiPrevBones` | M22, SDL3: last frame's bones, for skinned motion vectors (`yeti_vertex.glsl`) |
+| 11 | `yetiSsr` | M22, SDL3: last frame's screen-space reflections (the built-in `lit.frag`) |
+| 12 | `yetiIbl` | M22: the image-based lighting atlas, the sky's and the probes' light (`yeti_lighting.glsl`) |
 | 13 | `yetiBones` | the GPU skinning bone texture (`yeti_vertex.glsl`) |
 | 14 | `shadowMap` | the directional shadow atlas (`yeti_lighting.glsl`) |
 | 15 | `localShadowMap` | the spot and point shadow atlas (`yeti_lighting.glsl`) |
+
+Units 9..12 were free before M22. A renderable or shader that used them should move its textures to 5..8; units 9..11 are only bound while a camera uses temporal anti-aliasing or reflections, but the lit shaders read them then.
+
+**Storage slots (SDL3).** On the SDL3 backend `yeti_lighting.glsl` also reads storage buffers **12..15** (12 the volumetric fog's view header, 13..15 the light clusters) and storage texture **12** (the fog volume). The engine binds placeholders when the features are off, so those slots are always taken. Your GLSL 330 shaders can't declare storage buffers, so this only matters if an engine extension of yours adds some: keep them below 12.
 
 Vertex inputs have fixed locations too: `vertexPosition` 0, `vertexTexCoord` 1, `vertexNormal` 2, `vertexColor` 3, `vertexTangent` 4, `vertexTexCoord2` 5, `vertexBoneIndices` 6, `vertexBoneWeights` 7, `instanceTransform` 10..13, `instanceColor` 14, `instanceBoneOffset` 15.
 
@@ -289,15 +411,89 @@ Cameras with a target render before window cameras. Remember that they skip shad
 
 ## Post-processing
 
-Add a `PostProcess` component to a camera entity (2D or 3D). The camera then renders into an HDR buffer, and these run as full-screen passes:
+Add a `PostProcess` component to a camera entity (2D or 3D). The camera then renders into an HDR buffer, and these run as full-screen passes, roughly in this order:
 
-- `Bloom`: glow around bright pixels (`Threshold`, `Intensity`, `Radius`, `SoftKnee`).
-- `ToneMapping`: `None`, `Reinhard` or `Aces`, with an `Exposure`.
-- `ColorGrading`: contrast, saturation, brightness, tint and vignette.
-- `Ssao`: screen-space ambient occlusion for 3D cameras ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
-- `Effects`: your own screen shaders, in order, after the built-in ones.
+| Part | Cameras | Backends | What |
+|---|---|---|---|
+| `TemporalAntiAliasing` | 3D | SDL3 | Anti-aliasing from jittered frames blended over time ([below](#temporal-anti-aliasing-and-screen-space-reflections)). |
+| `ScreenSpaceReflections` | 3D, PBR | SDL3 | Mirror reflections traced through the depth buffer. |
+| `AmbientOcclusion` | 3D | both | GTAO (the default) or SSAO: darkens creases and contact points ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion)). |
+| `DepthOfField` | 3D | both | Bokeh blur away from a focus distance. |
+| `Bloom` | any | both | Glow around bright pixels (`Threshold`, `Intensity`, `Radius`, `SoftKnee`; since M22 `EnergyConserving` and `LensDirt`). |
+| `AutoExposure` | any | both | Eye adaptation towards middle grey. |
+| `ToneMapping` | any | both | `None`, `Reinhard`, `Aces`, and since M22 `AcesFitted` and `AgX`, with an `Exposure`. |
+| `ColorGrading` | any | both | Contrast, saturation, brightness, tint and vignette. |
+| `Effects` | any | both | Your own screen shaders, in order, after the built-in ones. |
 
-Each part has an `Enabled` flag, and with nothing enabled it costs nothing. Everything, effects included, is saved in scenes and edited in the Inspector.
+Each part has an `Enabled` flag (the tone mapper's is its `Mode`), and with nothing enabled it costs nothing. The M22 parts all start disabled, so an existing `PostProcess` runs the same effects as before. Everything, effects included, is saved in scenes and edited in the Inspector.
+
+**Linear light.** For 3D cameras with PBR lighting, the post stack works on linear HDR light: the scene is decoded at the start and encoded for the display after the tone curve. Classic lighting and 2D cameras keep the pre-M22 path, the curve applied to display values.
+
+A typical modern setup for an outdoor 3D camera:
+
+```csharp
+a.World.CreateEntity(new Transform3D(new Vector3(0, 3, 8)), new Camera3D(), new Sky(), new PostProcess
+{
+    AmbientOcclusion = new AmbientOcclusion { Enabled = true },                          // GTAO
+    AutoExposure = new AutoExposure { Enabled = true, Metering = MeteringMode.CentreWeighted },
+    Bloom = new Bloom { Enabled = true, EnergyConserving = true, Threshold = 0f, Intensity = 0.04f },
+    ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },
+    TemporalAntiAliasing = new TemporalAntiAliasing { Enabled = true },                  // SDL3
+});
+```
+
+### Ambient occlusion
+
+`AmbientOcclusion` is GTAO by default (ground-truth ambient occlusion: a few horizon searches around each pixel, steadier and more accurate than SSAO); `Method = AmbientOcclusionMethod.Ssao` gives the older hemisphere kernel. Both run at half resolution with a depth-aware blur by default. [Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion) has the settings. The older `PostProcess.Ssao` field still works for existing scenes and code; it runs only while `AmbientOcclusion` is off.
+
+### Auto-exposure
+
+`AutoExposure` meters the scene's brightness each frame and moves the exposure towards one that brings it to middle grey, over time, like an eye. Readings are in EV100; the exposure is `0.18 / L × 2^Compensation`, and `ToneMapping.Exposure` still multiplies it as a manual trim.
+
+| Field | Default | What |
+|---|---|---|
+| `Enabled` | false | |
+| `MinEv`, `MaxEv` | -2, 6 | The readings the exposure follows: a night darker than `MinEv` stays dark. |
+| `SpeedUp`, `SpeedDown` | 3, 1 | Adaptation rates per second, towards brighter and towards darker (eyes adapt to the dark slowly). |
+| `Compensation` | 0 | EV added after metering: +1 doubles the exposure. |
+| `Metering` | `Average` | Or `CentreWeighted`, so a bright sky at the top doesn't swing it. |
+| `MeterMinEv`, `MeterMaxEv` | -10, 14 | The meter's range. |
+| `LowPercent`, `HighPercent` | 0.4, 0.95 | The histogram meter leaves out the darkest 40 % and the brightest 5 % of pixels. |
+
+On SDL3 from the High tier up (`QualityTier.ExposureHistogram`), a compute pass builds a 256-bin histogram and applies the percentages, so a lamp or a black corner doesn't move the exposure. On OpenGL and lower tiers, fragment passes average the log luminance of every pixel. The two agree on even scenes. The adapted value stays on the GPU, one per camera; the first metered frame snaps to the scene.
+
+### Tone mapping and bloom
+
+- **`ToneMapper.AgX`** rolls very bright, saturated light smoothly to white without hue shifts: the best match for HDR scenes with auto-exposure. **`AcesFitted`** is Stephen Hill's fit of the ACES reference transforms, with truer hues than the older one-curve `Aces`. The default stays `None`, and `Reinhard` and `Aces` are unchanged.
+- **`Bloom.EnergyConserving`**: off (the default) adds the glow on top, scaled by `Intensity`, as before. On, the image blends towards its blurred copy by `Intensity` (a fraction, typically 0.02..0.1), so no light is created; pair it with `Threshold = 0` and auto-exposure.
+- **`Bloom.LensDirt`** is an optional texture (smudges, black where clean) stretched over the viewport that lights up where the glow is bright, scaled by `LensDirtIntensity` (1).
+
+### Depth of field
+
+`DepthOfField` blurs what is away from the focus distance into round bokeh, gathered at half resolution. A thin lens of diameter `Aperture` (0.1 m; a real 50 mm f/2 lens is 0.025) focused at `FocusDistance` (10 m) blurs a point at distance z by `Aperture × |1/focus - 1/z|`; points within `FocusRange` (1 m) of the focus stay sharp, and the radius is capped at `MaxBlur` (0.012 of the viewport height; the cost grows with its square). `AutoFocus` focuses on whatever is at the centre of the view. It's an artistic choice, and only the Ultra quality tier allows it among the default tiers (`QualityTier.DepthOfField`).
+
+### Temporal anti-aliasing and screen-space reflections
+
+Both are **SDL3 only** and per camera. On OpenGL a camera that enables one logs one warning and keeps going without it.
+
+**`TemporalAntiAliasing`** shifts the projection by a sub-pixel offset each frame (a Halton sequence) and blends the frame with the history of the frames before it, reprojected with the camera's motion and the motion vectors the surfaces write. Edges, thin grass and specular sparkle settle into a stable image, and a sharpening pass restores the detail the blend softens. It runs first in the post stack, in linear light. The defaults are tuned (`JitterSamples` 8, `FeedbackMin`/`FeedbackMax` 0.88/0.97, `VarianceClip` 1, `MotionRejection` 24 px, `Sharpness` 0.25); the quality tier allows it from Medium up.
+
+**MSAA doesn't apply to post-processed cameras.** A camera with a `PostProcess` draws into a single-sampled HDR buffer, so the window's MSAA never reached it, before or after M22. With TAA on, the camera's anti-aliasing is TAA alone; without it, none.
+
+**Motion and teleports.** The camera's motion comes from the depth buffer. Meshes, models and skinned models drawn one by one also write their own motion (last frame's transform and bones); instanced batches, GPU particles, decals, terrain and the sky move with the camera only, and GPU foliage adds last frame's wind. A jump isn't motion, so tell the `MotionVectors` resource about one, or the surface smears for a frame:
+
+```csharp
+var motion = a.Resources.Get<MotionVectors>();
+player.Teleport(new Transform3D(spawnPoint));
+motion.Teleported(player);          // its next frame draws without motion of its own
+motion.ResetHistory(camera);        // a camera cut the camera's own motion doesn't show
+```
+
+Any move longer than `MotionVectors.TeleportDistance` (4 m) in one frame counts as a jump anyway, and a camera that moves further than `TemporalAntiAliasing.CutDistance` (10 m) or turns more than `CutAngle` (45°) in one frame starts its history again by itself. Transparent surfaces write no motion of their own, so some ghosting behind fast ones is accepted.
+
+**`ScreenSpaceReflections`** traces each reflective pixel's mirror ray through a depth pyramid (Hi-Z) of the frame and takes the colour where it hits. Where the ray finds nothing on screen, leaves near an edge, or the surface is rough, the reflection fades to the reflection probes and the sky's light. The reflections reach the lit shader one frame late (so they follow motion and reflect each other over frames), and with TAA on they smooth into a glossy blur on rougher surfaces. Only the built-in lit shader writes the surface data it needs (meshes, models, GPU foliage); terrain, custom surface shaders, particles and the sky get none. Settings: `Resolution` (`Auto`: half, full on Ultra), `MaxDistance` 60 m, `MaxSteps` 64, `Thickness` 0.5 m, `MaxRoughness` 0.6, `EdgeFade` 0.1, `Intensity` 1, `Scatter` 0.35, `MaxBrightness` 4. The tier allows it from High up.
+
+While a camera uses TAA or SSR, it renders two extra small targets (motion, and normal plus roughness). Cameras without them pay nothing.
 
 A **screen shader** is a GLSL 330 fragment shader that reads the image so far (`texture0`) and writes `finalColor`. It may declare `uniform vec2 resolution` and `uniform float time`, and `#include "yeti_platform.glsl"` for `yetiFragCoord()` (the pixel position, lower-left origin, on every backend). Load it with `Shaders.Load` (not `LoadSurface`), wrap it in a `PostEffect` and give it up to 4 uniforms:
 
@@ -311,7 +507,7 @@ app.OnStartup(a =>
     a.World.CreateEntity(new Transform3D(new Vector3(0, 3, 8)), new Camera3D(), new PostProcess
     {
         Bloom = new Bloom { Enabled = true },
-        ToneMapping = new ToneMapping { Mode = ToneMapper.Aces },
+        ToneMapping = new ToneMapping { Mode = ToneMapper.AgX },   // ToneMapper.Aces still works
         Effects = [scanlines],
     });
 });
@@ -353,6 +549,8 @@ new ParticleEmitter
 - `Fog`: particles fade into the fog with distance, like surfaces.
 
 The lighting is computed on the CPU and baked into the particle colour. So lit particles have no shadows, are clamped to full brightness, and don't trigger bloom. 2D particles ignore the setting.
+
+On the SDL3 backend an emitter can also be **simulated on the GPU** (`ParticleEmitter.Simulation`), for hundreds of thousands of particles with turbulence and depth-buffer collisions; lit GPU particles take the lights of their light cluster. See [GPU particles and foliage](gpu-effects.md#gpu-particles).
 
 ## Mesh particles
 
@@ -424,18 +622,43 @@ Objects with a `CameraOccluder` dither out when they come between a camera rig a
 - Model renderers (not skinned) set the uniform per mesh. Fades show only in the cameras whose focus caused them (see [Cameras](cameras.md#occluders-fade-and-cutaway)). Scatter instances fade with `ScatterPrototype.FadeAsOccluder`, through the crossfade code. Skinned models, terrains and custom surface shaders that don't declare `occluderFade` draw unfaded.
 - Shadow passes ignore the fade (unless `CastShadowsWhenHidden` is off and the object is fully hidden).
 
+## Measuring what a feature costs
+
+On OpenGL the profiler times every render pass on the GPU. SDL's GPU API has **no timestamp queries**, so on SDL3 the profiler shows "GPU n/a", and a pass can't be timed by itself. What you can measure there is the whole frame: `FrameTimeProbe` switches one feature off and on over alternating windows of frames and reports the median difference, the **frame time delta**. It's the feature's cost to the frame, CPU and GPU together, not a GPU time, and it works on every backend.
+
+```csharp
+app.AddPlugin(new FrameTimeProbePlugin());   // after ClientPlugin: it steps the probe each frame
+
+// Later, with the camera held still (from a debug key, say):
+var probe = new FrameTimeProbe("ssr",
+    isOn: () => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled,
+    setOn: on => camera.Get<PostProcess>().ScreenSpaceReflections.Enabled = on);
+app.Resources.Get<FrameTimeProbes>().Start(probe);
+
+// When probe.Stage is FrameTimeProbeStage.Done:
+// probe.Result → "ssr: frame time delta +0.84 ms (+/-0.05; on 6.10 ms, off 5.26 ms; 6 pairs x 60 frames)"
+```
+
+A run settles for 120 frames with the feature unchanged, then measures 6 pairs of 60-frame windows (off then on, then on then off, so a slow drift cancels out), dropping 8 frames after each switch. `FrameTimeProbeSettings` changes those numbers. While it runs, `FrameTimeProbes` turns v-sync and the frame cap off and restores them afterwards (`DisableVSync`), and at the end, or on `Cancel()`, the feature goes back to how it was. `Result.SpreadMilliseconds` says how far one pair typically strays: a delta smaller than about twice the spread is noise. The probe reads no clock itself (the plugin passes it `Time.RealDelta`), so it also runs in tests with made-up frame times.
+
+The Showcase sample's panel has a Measure row built on it, and `--measure <feature>` logs one result and exits.
+
 ## What's not there yet
 
-- No lightmaps, global illumination, reflection probes or screen-space reflections. SSAO is there ([Sky and atmosphere](sky-and-atmosphere.md#ambient-occlusion-ssao)).
-- No occlusion culling: frustum culling and per-layer draw distances only ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).
+- No lightmaps or global illumination: indirect light comes from the sky, reflection probes and the ambient. Probes are baked on demand, not updated live.
+- Occlusion culling only for GPU foliage (Hi-Z, [GPU particles and foliage](gpu-effects.md#gpu-foliage)); everything else uses frustum culling and per-layer draw distances ([World streaming and scale](world-streaming.md#distance-culling-per-layer)).
 - Terrains have their own level of detail ([Terrain](terrain.md)). Mesh LOD, impostors, alpha cutout and scatter sets are in [Large scenes](large-scenes.md).
 - No shader graph: surface shaders are GLSL.
 - Only one directional light casts shadows. Shadows are filtered with PCF; there are no contact or soft area shadows.
-- Billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
-- The renderer draws through Yeti's GPU device layer; today's only GPU backend is OpenGL 3.3 (on raylib's window and context). A Vulkan backend (SDL3 GPU) is the next milestone; Direct3D and Metal aren't planned yet. See [Extending Yeti](extending-yeti.md#backends).
+- CPU billboard particles and trails don't cast or receive shadows, and lit ones can't bloom. Mesh particles are lit and can cast shadows.
+- Clustered lighting, TAA, SSR, volumetric fog, GPU particles and GPU foliage need the SDL3 backend; on raylib (OpenGL 3.3) they keep the older behaviour. There is no reactive mask for TAA, so fast transparent effects can ghost a little.
+- No ray tracing, mesh shaders, bindless resources or variable-rate shading (planned with a native Vulkan backend, M23). No Direct3D backend. See [Choosing a backend](backends.md).
 
 ## See also
 
 - [Your first 3D scene](first-3d-scene.md), [Animation](animation.md) and [Cameras](cameras.md).
+- [Sky and atmosphere](sky-and-atmosphere.md): the sky that lights PBR surfaces, ambient occlusion and volumetric fog.
+- [GPU particles and foliage](gpu-effects.md): the compute-driven effects and the table of what runs on which backend.
+- [Settings and rebinding](settings-and-rebinding.md#quality-tiers): the quality tiers that cap these features.
 - [Extending Yeti](extending-yeti.md#custom-rendering): your own renderables and render passes.
-- API: [Lighting](xref:Yeti.Graphics.Lighting), [ShadowSettings](xref:Yeti.Graphics.ShadowSettings), [Instancing](xref:Yeti.Graphics.Instancing), [MeshInstances](xref:Yeti.Graphics.MeshInstances), [RenderStats](xref:Yeti.Graphics.RenderStats), [Shaders](xref:Yeti.Graphics.Shaders), [RenderTargets](xref:Yeti.Graphics.RenderTargets), [PostEffect](xref:Yeti.Graphics.PostEffect).
+- API: [Lighting](xref:Yeti.Graphics.Lighting), [Material](xref:Yeti.Graphics.Material), [ImageBasedLighting](xref:Yeti.Graphics.ImageBasedLighting), [ReflectionProbe](xref:Yeti.Graphics.ReflectionProbe), [ReflectionProbes](xref:Yeti.Graphics.ReflectionProbes), [ClusteredLighting](xref:Yeti.Graphics.ClusteredLighting), [ShadowSettings](xref:Yeti.Graphics.ShadowSettings), [Instancing](xref:Yeti.Graphics.Instancing), [MeshInstances](xref:Yeti.Graphics.MeshInstances), [RenderStats](xref:Yeti.Graphics.RenderStats), [Shaders](xref:Yeti.Graphics.Shaders), [RenderTargets](xref:Yeti.Graphics.RenderTargets), [PostProcess](xref:Yeti.Graphics.PostProcess), [AmbientOcclusion](xref:Yeti.Graphics.AmbientOcclusion), [AutoExposure](xref:Yeti.Graphics.AutoExposure), [DepthOfField](xref:Yeti.Graphics.DepthOfField), [TemporalAntiAliasing](xref:Yeti.Graphics.TemporalAntiAliasing), [ScreenSpaceReflections](xref:Yeti.Graphics.ScreenSpaceReflections), [MotionVectors](xref:Yeti.Graphics.MotionVectors), [FrameTimeProbe](xref:Yeti.Graphics.FrameTimeProbe), [PostEffect](xref:Yeti.Graphics.PostEffect).

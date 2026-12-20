@@ -331,6 +331,13 @@ public class ShaderPipelineTests
             ("post.vert", "bloom_up.frag", ""),
             ("post.vert", "ssao.frag", ""),
             ("post.vert", "ssao_blur.frag", ""),
+            // M22 S3: GTAO, the fragment auto-exposure meter and depth of field
+            ("post.vert", "gtao.frag", ""),
+            ("post.vert", "exposure_lum.frag", ""),
+            ("post.vert", "exposure_reduce.frag", ""),
+            ("post.vert", "exposure_adapt.frag", ""),
+            ("post.vert", "dof_prepare.frag", ""),
+            ("post.vert", "dof_bokeh.frag", ""),
         ];
         var programs = new Dictionary<string, GpuProgram>();
         foreach (var (vertex, fragment, d) in pairs)
@@ -359,14 +366,28 @@ public class ShaderPipelineTests
         Assert.True(programs["sky.frag"].Find("fog", UniformType.Vec4) >= 0);
         Assert.True(programs["ssao.frag"].Find("fog", UniformType.Vec3) >= 0 && programs["ssao.frag"].Find("depthStep", UniformType.Float) >= 0);
         Assert.True(programs["ssao_blur.frag"].Find("depthTexel", UniformType.Vec2) >= 0);
+        // M22 S3: the composite's new inputs, with the types PostProcessor writes.
+        Assert.True(post.Find("dofLens", UniformType.Vec4) >= 0 && post.Find("autoExposure", UniformType.Int) >= 0
+            && post.Find("bloomScale", UniformType.Float) >= 0 && post.Find("invProjection", UniformType.Mat4) >= 0);
+        Assert.True(post.Reflection.FindTexture("exposureTex") >= 0 && post.Reflection.FindTexture("dirtTex") >= 0);
+        Assert.True(programs["exposure_adapt.frag"].Find("speed", UniformType.Vec3) >= 0);
     }
 
     /// <summary>
     /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
     /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
     /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither, the fogged sky
-    /// below the horizon, the SSAO texel clamp), which
-    /// change the sources, not the preprocessing.
+    /// below the horizon, the SSAO texel clamp), M22 S2 (PBR, image-based lighting, the sky capture) and M22 S3 (the
+    /// post stack: the composite's linear decode, exposure, AgX and ACES fitted, depth of field and lens dirt; bloom's
+    /// decode; and the new GTAO, exposure and depth-of-field shaders, added to the list) and M22 S5 (clustered lighting:
+    /// yeti_lighting.glsl's cluster loop and debug overlay behind <c>#ifdef YETI_CLUSTERS</c>, which GL never defines, and
+    /// the <c>yeti_clusters.glsl</c> include, empty on GL), and M22 S4 (the motion vectors' and reflections' blocks in
+    /// yeti_vertex.glsl, lit.vert, lit.frag and foliage.vert, the specular hook in yeti_lighting.glsl: all inside
+    /// <c>#ifdef YETI_GBUFFER</c>, which GL never defines), and M22 S8 (volumetric fog: the <c>yeti_fog.glsl</c> include,
+    /// empty on GL, in yeti_lighting.glsl and sky.frag, yetiFog's and the sky's volume lookups behind <c>#ifdef
+    /// YETI_FOG_VOLUME</c>, which GL never defines, and sky.frag including yeti_brdf.glsl in both variants), and M22 S9 (normal maps
+    /// rebuild Z from X and Y in lit.frag, terrain.frag and decal.frag, for two-channel BC5 maps), which change the sources,
+    /// not the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -377,7 +398,8 @@ public class ShaderPipelineTests
             "lit.vert", "lit.frag", "shadow.vert", "shadow.frag", "shadow_cutout.frag", "terrain.vert", "terrain.frag",
             "decal.vert", "decal.frag", "impostor.vert", "impostor.frag", "impostor_depth.frag", "impostor_bake.vert",
             "impostor_bake.frag", "sky.vert", "sky.frag", "post.vert", "post_final.frag", "bloom_down.frag", "bloom_up.frag",
-            "ssao.frag", "ssao_blur.frag",
+            "ssao.frag", "ssao_blur.frag", "ibl_filter.frag",
+            "gtao.frag", "exposure_lum.frag", "exposure_reduce.frag", "exposure_adapt.frag", "dof_prepare.frag", "dof_bokeh.frag",
         ];
         var all = new System.Text.StringBuilder();
         foreach (var name in sources)
@@ -390,7 +412,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "D682D7605FCDDFCA1500BE6C67988C8869A95C1845B284728E0E6161AB8771C6";
+    private const string GlEngineShadersHash = "191F7DFFFC6FE3425064E60927046214CB8D8E1AB0FEB503A1FFE02865CF8636";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
@@ -404,6 +426,18 @@ public class ShaderPipelineTests
         var decal = LitShader.ReadResource("decal.frag");
         Assert.Equal(2, Count(decal, "yetiFragCoord()"));
         Assert.DoesNotContain("gl_FragCoord", decal, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("lit.frag")]
+    [InlineData("terrain.frag")]
+    [InlineData("decal.frag")]
+    public void Normal_maps_rebuild_z_so_two_channel_bc5_maps_work(string name)
+    {
+        // BC5 (and RG8) store only X and Y; reading Z from the blue channel gave blotchy surfaces (M22 S9).
+        var source = LitShader.ReadResource(name);
+        Assert.Contains("sqrt(max(0.0, 1.0 - dot(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain(".xyz * 2.0 - 1.0", source, StringComparison.Ordinal);
     }
 
     private static int Count(string text, string what)

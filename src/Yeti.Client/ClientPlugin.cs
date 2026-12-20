@@ -83,7 +83,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         pass.SetLit(lit);
         pass.SetBatch(batch2D);
         pass.SetBatch3D(batch3D);
-        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality }; // the fog fades SSAO (M20)
+        var motion = app.Resources.Insert(new MotionVectors()); // M22 S4: the motion vectors of TAA and SSR
+        lit.Motion = motion;
+        var post = new PostProcessor(shaders, textures, app.Time, batch2D, lighting) { Quality = quality, Motion = motion }; // the fog fades SSAO (M20)
         var shaderLog = app.CreateLogger<Shaders>();
         shaders.Warning = message => shaderLog.LogWarning("{Message}", message);
         shaders.Unloaded = program => lit.Forget(program);
@@ -106,6 +108,16 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         kinds3D.Add(terrains);
         kinds3D.Add(new LodRendererKind()); // M18
         kinds3D.Add(new ScatterKind()); // M18
+        // M22 S7 (D-076): procedural foliage layers, placed on the CPU or, where they opt in and the device has compute, the GPU.
+        var foliageSettings = app.Resources.Insert(new FoliageSettings());
+        var foliageLog = app.CreateLogger<FoliageSettings>();
+        Action<string> foliageWarning = message => foliageLog.LogWarning("{Message}", message);
+        var foliage = new FoliageKind3D(foliageSettings)
+        {
+            Quality = quality, Warning = foliageWarning,
+            Gpu = new GpuFoliage(foliageSettings) { Quality = quality, Warning = foliageWarning },
+        };
+        kinds3D.Add(foliage);
         // M18 phase B: camera rigs, shake and occluder fades (PostUpdate, right after propagation), and trails.
         var rigs = app.Resources.Insert(new CameraRigs());
         var occluders = app.Resources.Insert(new CameraOccluders());
@@ -118,13 +130,22 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         app.AddSystem(Phase.PostUpdate, new TrailSystem(trails), SystemOrder.Late + 10); // after animation posing and IK (Late)
         Particles? particles = null;
         ParticleKind3D? particles3D = null;
+        GpuParticleKind3D? gpuParticles3D = null;
+        GpuParticles? gpuParticles = null;
         if ((features & ClientFeatures.Particles) != 0)
         {
             particles = app.Resources.Insert(new Particles { Quality = quality });
+            // M22 S6 (D-076): GPU simulation for emitters that opt in, on devices with compute (SDL3).
+            var particleLog = app.CreateLogger<Particles>();
+            Action<string> particleWarning = message => particleLog.LogWarning("{Message}", message);
+            gpuParticles = new GpuParticles(particles.Gpu) { Quality = quality, Warning = particleWarning };
+            particles.GpuSim = gpuParticles;
+            particles.Warning = particleWarning;
             var particleRenderer = new ParticleRenderer();
             app.OnStartup(_ => particleRenderer.CreateLooks(textures)); // load time, before the first frame (M20 E1)
             kinds.Add(new ParticleKind2D(particleRenderer));
             kinds3D.Add(particles3D = new ParticleKind3D(particleRenderer));
+            kinds3D.Add(gpuParticles3D = new GpuParticleKind3D(particleRenderer));
             kinds3D.Add(new MeshParticleKind3D()); // M18 phase B: ParticleEmitter.Mesh, instanced
             // M9 (D-031): particles simulate after transforms propagate.
             app.AddSystem(Phase.PostUpdate, new ParticleSystem(particles), SystemOrder.Late);
@@ -155,7 +176,18 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             app.AddSystem(Phase.Update, new AnimationHitboxSystem(animators, app.Resources), SystemOrder.Late + 5);
         }
         var renderer3D = new Renderer3D(lighting, lit, pipeline, kinds3D) { Quality = quality, Streaming = streaming };
+        // M22 S5 (D-076): clustered lighting on devices with compute and storage buffers (SDL3); the uniform arrays elsewhere.
+        var lightingLog = app.CreateLogger<Lighting>();
+        Action<string> lightingWarning = message => lightingLog.LogWarning("{Message}", message);
+        renderer3D.Clusters = new ClusteredLights { Warning = lightingWarning };
+        renderer3D.ClusterWarning = lightingWarning;
+        // M22 S8: volumetric fog on devices with compute and 3D storage textures (SDL3); the distance fog elsewhere.
+        var clock = app.Time;
+        renderer3D.Fog = new FroxelFog { Warning = lightingWarning, Clock = () => clock.Elapsed };
+        renderer3D.FogWarning = lightingWarning;
         if (particles3D != null) particles3D.Lights = renderer3D; // lit particles read the gathered lights
+        if (gpuParticles3D != null) gpuParticles3D.Lights = renderer3D;
+        renderer3D.ParticlesWantDepth = () => (gpuParticles?.WantsDepth ?? false) || foliage.WantsDepth; // M22 S7: foliage Hi-Z too
         trailKind.Lights = renderer3D;
         var renderProfiler = new RenderProfiler(app.Profiler);
         // M18: the sky behind each camera, decals between the opaque passes, and the time of day that drives them.
@@ -163,6 +195,9 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
         var sky = new SkyRenderer(textures);
         var decalRenderer = new DecalRenderer(decals, lighting, lit);
         renderer3D.Sky = sky;
+        var ibl = new IblRenderer(); // M22 S2: image-based lighting and reflection probes
+        renderer3D.Ibl = ibl;
+        renderer3D.Probes = app.Resources.Insert(new ReflectionProbes());
         renderer3D.Batch3D = batch3D;
         impostors.Renderer.Draws = lit.MeshDraw; // M19 S7d: bakes through device passes
         renderer3D.Decals = decalRenderer;
@@ -181,6 +216,7 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             {
                 post.Load(a.Log);
                 sky.Load(a.Log);
+                ibl.Load(a.Log);
                 decalRenderer.Attach(a, a.Log);
                 a.AddSystem(Phase.Render, new RenderSystem(cameras, draw, kinds, renderer3D, win, config, targets, post, pipeline, renderProfiler, batch2D), SystemOrder.Final);
             }
@@ -197,6 +233,8 @@ public sealed class ClientPlugin(WindowConfig? window = null) : IPlugin
             terrains.Shutdown();
             renderProfiler.Unload(); // M18 phase B: GPU timer queries
             renderer3D.Unload();
+            gpuParticles?.Unload(); // M22 S6
+            foliage.Unload(); // M22 S7
             impostors.Renderer?.Unload(); // M18
             animators?.UnloadAll(); // before models: instances share their data
             post.Unload();

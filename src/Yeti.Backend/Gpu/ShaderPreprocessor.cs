@@ -29,6 +29,11 @@ internal enum ShaderStage
 ///   fix-ups (SDL3: clip Y negated and clip depth mapped to 0..1), empty on GL;</item>
 ///   <item>on every backend but GL, a <c>#line</c> directive follows each piece of injected text (the defines, each
 ///   include), so compiler errors name the user's own line (see <see cref="LineDirectives"/>).</item>
+///   <item>M22 S4 (D-076): on every backend but GL, <see cref="GBufferDefine"/> is defined in both stages, and a fragment
+///   shader with one colour output and no output locations of its own writes zero to the G-buffer-lite targets at
+///   locations 1 and 2 (<see cref="GBufferLocations"/>) after its own <c>main</c>, so it draws correctly into a camera
+///   pass with motion-vector and surface targets (zero velocity is "camera motion only", zero surface is "no screen-space
+///   reflection"). Blended pipelines leave those targets as they are: a zero output has zero alpha.</item>
 /// </list>
 /// Comments are respected: a directive inside a <c>/* */</c> block is left as written.
 /// </summary>
@@ -39,6 +44,21 @@ internal static partial class ShaderPreprocessor
 
     /// <summary>What a shader's own <c>main</c> is renamed to.</summary>
     public const string UserMain = "yeti_user_main";
+
+    /// <summary>
+    /// The define every backend but GL sets in both stages (M22 S4): shaders may write the G-buffer-lite outputs, the
+    /// motion vector at location 1 and the surface (normal and roughness) at location 2.
+    /// </summary>
+    public const string GBufferDefine = "YETI_GBUFFER";
+
+    /// <summary>The colour outputs a G-buffer pass has: the scene colour (0), the motion vector (1) and the surface (2).</summary>
+    public const int GBufferLocations = 3;
+
+    [GeneratedRegex(@"layout\s*\(\s*location\s*=\s*\d+\s*\)\s*out\b")]
+    private static partial Regex LocatedOutputRegex();
+
+    [GeneratedRegex(@"^(?<indent>[ \t]*)out[ \t]+vec4[ \t]+(?<name>\w+)[ \t]*;", RegexOptions.Multiline)]
+    private static partial Regex ColourOutputRegex();
 
     [GeneratedRegex(@"^(?<indent>[ \t]*)in[ \t]+(?<rest>(?:(?:lowp|mediump|highp|flat|smooth|noperspective)[ \t]+)*\w+[ \t]+(?<name>\w+)[ \t]*(?:\[[^\]]*\])?[ \t]*;)",
         RegexOptions.Multiline)]
@@ -57,10 +77,26 @@ internal static partial class ShaderPreprocessor
         var platform = PlatformSource(conventions);
         var lines = LineDirectives(conventions);
         var stageDefine = stage == ShaderStage.Vertex ? "#define YETI_VERTEX 1\n" : "#define YETI_FRAGMENT 1\n";
+        var gbuffer = conventions != GpuConventions.OpenGl;
+        if (gbuffer) stageDefine += "#define " + GBufferDefine + " 1\n";
         var text = InjectDefines(source, stageDefine + defines, lines);
         text = ExpandIncludes(text, name => name == PlatformInclude ? platform : resolve(name), lines);
         if (stage == ShaderStage.Vertex) text = AssignLocations(text);
-        return WrapMain(text, conventions);
+        return WrapMain(text, conventions, gbuffer && stage == ShaderStage.Fragment);
+    }
+
+    /// <summary>
+    /// Prepares a compute shader (M22, D-076; GLSL <c>#version 450</c>): <c>YETI_COMPUTE</c> and the caller's defines
+    /// after the <c>#version</c> line, then the includes, as <see cref="Prepare"/> does. No input locations and no
+    /// <c>main</c> wrapper: compute has no clip space to fix up.
+    /// </summary>
+    public static string PrepareCompute(string source, string defines, Func<string, string?> resolve, in GpuConventions conventions)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var platform = PlatformSource(conventions);
+        var lines = LineDirectives(conventions);
+        var text = InjectDefines(source, "#define YETI_COMPUTE 1\n" + defines, lines);
+        return ExpandIncludes(text, name => name == PlatformInclude ? platform : resolve(name), lines);
     }
 
     /// <summary>
@@ -220,14 +256,36 @@ internal static partial class ShaderPreprocessor
     /// <see cref="GpuConventions.FlipClipY"/>, then GL's -1..1 depth mapped onto 0..1 with
     /// <see cref="GpuConventions.ClipDepthZeroToOne"/>. A source without <c>void main()</c> is returned unchanged.
     /// </summary>
-    public static string WrapMain(string source, in GpuConventions conventions)
+    public static string WrapMain(string source, in GpuConventions conventions, bool gbufferDefaults = false)
     {
         var renamed = MainRegex().Replace(source, "void " + UserMain + "()");
         if (ReferenceEquals(renamed, source) || renamed == source) return source;
         var fixup = (conventions.FlipClipY ? "\n    gl_Position.y = -gl_Position.y;" : "")
             + (conventions.ClipDepthZeroToOne ? "\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;" : "");
         if (fixup.Length > 0) fixup = "\n#ifdef YETI_VERTEX" + fixup + "\n#endif";
-        return renamed + (renamed.EndsWith('\n') ? "" : "\n") + "void main()\n{\n    " + UserMain + "();" + fixup + "\n}\n";
+        var outputs = "";
+        if (gbufferDefaults && GBufferDefaults(ref renamed))
+        {
+            outputs = "layout(location = 1) out vec4 yetiGBufferVelocity;\nlayout(location = 2) out vec4 yetiGBufferSurface;\n";
+            fixup += "\n    yetiGBufferVelocity = vec4(0.0);\n    yetiGBufferSurface = vec4(0.0);";
+        }
+        return renamed + (renamed.EndsWith('\n') ? "" : "\n") + outputs + "void main()\n{\n    " + UserMain + "();" + fixup + "\n}\n";
+    }
+
+    /// <summary>
+    /// M22 S4: whether a fragment shader gets the G-buffer defaults (see the class remarks): it declares no output
+    /// location itself and has exactly one <c>out vec4</c>, which this gives location 0 (so the defaults at 1 and 2
+    /// can't take it).
+    /// </summary>
+    private static bool GBufferDefaults(ref string fragment)
+    {
+        if (LocatedOutputRegex().IsMatch(fragment)) return false;
+        var outputs = ColourOutputRegex().Matches(fragment);
+        if (outputs.Count != 1) return false;
+        var m = outputs[0];
+        var indent = m.Groups["indent"].Value;
+        fragment = string.Concat(fragment.AsSpan(0, m.Index), indent, "layout(location = 0) ", fragment.AsSpan(m.Index + indent.Length));
+        return true;
     }
 
     /// <summary>

@@ -22,8 +22,8 @@ internal interface ISdlGpu : IDisposable
     /// <summary>SDL's last error message (<c>SDL_GetError</c>), for a creation that returned 0.</summary>
     string LastError { get; }
 
-    /// <summary><c>SDL_GPUTextureSupportsFormat</c> for a 2D texture.</summary>
-    bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage);
+    /// <summary><c>SDL_GPUTextureSupportsFormat</c> for a texture of <paramref name="type"/> (2D unless given).</summary>
+    bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage, SDL.GPUTextureType type = SDL.GPUTextureType.TextureType2D);
 
     /// <summary><c>SDL_GPUTextureSupportsSampleCount</c>.</summary>
     bool SupportsSampleCount(SDL.GPUTextureFormat format, SDL.GPUSampleCount count);
@@ -44,6 +44,9 @@ internal interface ISdlGpu : IDisposable
     nint CreatePipeline(in SDL.GPUGraphicsPipelineCreateInfo info, ReadOnlySpan<SDL.GPUVertexBufferDescription> buffers,
         ReadOnlySpan<SDL.GPUVertexAttribute> attributes, ReadOnlySpan<SDL.GPUColorTargetDescription> targets);
 
+    /// <summary><c>SDL_CreateGPUComputePipeline</c> (M22) from SPIR-V or MSL code with <paramref name="entryPoint"/>; the info's code and entry point pointers are filled from them.</summary>
+    nint CreateComputePipeline(in SDL.GPUComputePipelineCreateInfo info, ReadOnlySpan<byte> code, string entryPoint);
+
     /// <summary><c>SDL_CreateGPUTransferBuffer</c>.</summary>
     nint CreateTransferBuffer(SDL.GPUTransferBufferUsage usage, uint size);
 
@@ -61,6 +64,9 @@ internal interface ISdlGpu : IDisposable
 
     /// <summary><c>SDL_ReleaseGPUGraphicsPipeline</c>.</summary>
     void ReleasePipeline(nint pipeline);
+
+    /// <summary><c>SDL_ReleaseGPUComputePipeline</c>.</summary>
+    void ReleaseComputePipeline(nint pipeline);
 
     /// <summary><c>SDL_ReleaseGPUTransferBuffer</c>.</summary>
     void ReleaseTransferBuffer(nint transfer);
@@ -119,6 +125,9 @@ internal interface ISdlGpu : IDisposable
     /// <summary><c>SDL_DownloadFromGPUTexture</c>.</summary>
     void DownloadFromTexture(nint copyPass, in SDL.GPUTextureRegion source, in SDL.GPUTextureTransferInfo destination);
 
+    /// <summary><c>SDL_DownloadFromGPUBuffer</c> (M22, tests' buffer readback).</summary>
+    void DownloadFromBuffer(nint copyPass, in SDL.GPUBufferRegion source, in SDL.GPUTransferBufferLocation destination);
+
     /// <summary><c>SDL_CopyGPUTextureToTexture</c> (no cycling).</summary>
     void CopyTexture(nint copyPass, in SDL.GPUTextureLocation source, in SDL.GPUTextureLocation destination, uint width, uint height);
 
@@ -166,6 +175,51 @@ internal interface ISdlGpu : IDisposable
 
     /// <summary><c>SDL_DrawGPUIndexedPrimitives</c> (first instance 0).</summary>
     void DrawIndexed(nint renderPass, uint indices, uint instances, uint firstIndex, int vertexOffset);
+
+    /// <summary><c>SDL_DrawGPUPrimitivesIndirect</c> (M22).</summary>
+    void DrawIndirect(nint renderPass, nint buffer, uint offset, uint drawCount);
+
+    /// <summary><c>SDL_DrawGPUIndexedPrimitivesIndirect</c> (M22).</summary>
+    void DrawIndexedIndirect(nint renderPass, nint buffer, uint offset, uint drawCount);
+
+    /// <summary><c>SDL_BindGPUVertexStorageTextures</c> from slot 0 (M22).</summary>
+    void BindVertexStorageTextures(nint renderPass, ReadOnlySpan<nint> textures);
+
+    /// <summary><c>SDL_BindGPUVertexStorageBuffers</c> from slot 0 (M22).</summary>
+    void BindVertexStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers);
+
+    /// <summary><c>SDL_BindGPUFragmentStorageTextures</c> from slot 0 (M22).</summary>
+    void BindFragmentStorageTextures(nint renderPass, ReadOnlySpan<nint> textures);
+
+    /// <summary><c>SDL_BindGPUFragmentStorageBuffers</c> from slot 0 (M22).</summary>
+    void BindFragmentStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers);
+
+    /// <summary><c>SDL_BeginGPUComputePass</c> with the pass's read-write storage (M22).</summary>
+    nint BeginComputePass(nint commandBuffer, ReadOnlySpan<SDL.GPUStorageTextureReadWriteBinding> textures, ReadOnlySpan<SDL.GPUStorageBufferReadWriteBinding> buffers);
+
+    /// <summary><c>SDL_EndGPUComputePass</c>.</summary>
+    void EndComputePass(nint computePass);
+
+    /// <summary><c>SDL_BindGPUComputePipeline</c>.</summary>
+    void BindComputePipeline(nint computePass, nint pipeline);
+
+    /// <summary><c>SDL_BindGPUComputeSamplers</c> from slot 0.</summary>
+    void BindComputeSamplers(nint computePass, ReadOnlySpan<SDL.GPUTextureSamplerBinding> bindings);
+
+    /// <summary><c>SDL_BindGPUComputeStorageTextures</c> (read-only) from slot 0.</summary>
+    void BindComputeStorageTextures(nint computePass, ReadOnlySpan<nint> textures);
+
+    /// <summary><c>SDL_BindGPUComputeStorageBuffers</c> (read-only) from slot 0.</summary>
+    void BindComputeStorageBuffers(nint computePass, ReadOnlySpan<nint> buffers);
+
+    /// <summary><c>SDL_PushGPUComputeUniformData</c>.</summary>
+    void PushComputeUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data);
+
+    /// <summary><c>SDL_DispatchGPUCompute</c>.</summary>
+    void Dispatch(nint computePass, uint groupsX, uint groupsY, uint groupsZ);
+
+    /// <summary><c>SDL_DispatchGPUComputeIndirect</c>.</summary>
+    void DispatchIndirect(nint computePass, nint buffer, uint offset);
 
     /// <summary><c>SDL_PushGPUDebugGroup</c>.</summary>
     void PushDebugGroup(nint commandBuffer, string name);
@@ -238,8 +292,8 @@ internal sealed unsafe class SdlGpu : ISdlGpu
     public string LastError => SDL.GetError();
 
     /// <inheritdoc />
-    public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage) =>
-        SDL.GPUTextureSupportsFormat(_device, format, SDL.GPUTextureType.TextureType2D, usage);
+    public bool SupportsFormat(SDL.GPUTextureFormat format, SDL.GPUTextureUsageFlags usage, SDL.GPUTextureType type = SDL.GPUTextureType.TextureType2D) =>
+        SDL.GPUTextureSupportsFormat(_device, format, type, usage);
 
     /// <inheritdoc />
     public bool SupportsSampleCount(SDL.GPUTextureFormat format, SDL.GPUSampleCount count) => SDL.GPUTextureSupportsSampleCount(_device, format, count);
@@ -277,6 +331,21 @@ internal sealed unsafe class SdlGpu : ISdlGpu
     }
 
     /// <inheritdoc />
+    public nint CreateComputePipeline(in SDL.GPUComputePipelineCreateInfo info, ReadOnlySpan<byte> code, string entryPoint)
+    {
+        var entry = System.Text.Encoding.UTF8.GetBytes(entryPoint + "\0");
+        fixed (byte* c = code)
+        fixed (byte* e = entry)
+        {
+            var filled = info;
+            filled.Code = (nint)c;
+            filled.CodeSize = (nuint)code.Length;
+            filled.Entrypoint = (nint)e;
+            return SDL.CreateGPUComputePipeline(_device, in filled);
+        }
+    }
+
+    /// <inheritdoc />
     public nint CreateTransferBuffer(SDL.GPUTransferBufferUsage usage, uint size)
     {
         var info = new SDL.GPUTransferBufferCreateInfo { Usage = usage, Size = size };
@@ -297,6 +366,9 @@ internal sealed unsafe class SdlGpu : ISdlGpu
 
     /// <inheritdoc />
     public void ReleasePipeline(nint pipeline) => SDL.ReleaseGPUGraphicsPipeline(_device, pipeline);
+
+    /// <inheritdoc />
+    public void ReleaseComputePipeline(nint pipeline) => SDL.ReleaseGPUComputePipeline(_device, pipeline);
 
     /// <inheritdoc />
     public void ReleaseTransferBuffer(nint transfer) => SDL.ReleaseGPUTransferBuffer(_device, transfer);
@@ -388,6 +460,10 @@ internal sealed unsafe class SdlGpu : ISdlGpu
         SDL.DownloadFromGPUTexture(copyPass, in source, in destination);
 
     /// <inheritdoc />
+    public void DownloadFromBuffer(nint copyPass, in SDL.GPUBufferRegion source, in SDL.GPUTransferBufferLocation destination) =>
+        SDL.DownloadFromGPUBuffer(copyPass, in source, in destination);
+
+    /// <inheritdoc />
     public void CopyTexture(nint copyPass, in SDL.GPUTextureLocation source, in SDL.GPUTextureLocation destination, uint width, uint height) =>
         SDL.CopyGPUTextureToTexture(copyPass, in source, in destination, width, height, 1, false);
 
@@ -447,6 +523,61 @@ internal sealed unsafe class SdlGpu : ISdlGpu
     /// <inheritdoc />
     public void DrawIndexed(nint renderPass, uint indices, uint instances, uint firstIndex, int vertexOffset) =>
         SDL.DrawGPUIndexedPrimitives(renderPass, indices, instances, firstIndex, vertexOffset, 0);
+
+    /// <inheritdoc />
+    public void DrawIndirect(nint renderPass, nint buffer, uint offset, uint drawCount) => SDL.DrawGPUPrimitivesIndirect(renderPass, buffer, offset, drawCount);
+
+    /// <inheritdoc />
+    public void DrawIndexedIndirect(nint renderPass, nint buffer, uint offset, uint drawCount) =>
+        SDL.DrawGPUIndexedPrimitivesIndirect(renderPass, buffer, offset, drawCount);
+
+    /// <inheritdoc />
+    public void BindVertexStorageTextures(nint renderPass, ReadOnlySpan<nint> textures) =>
+        SDL.BindGPUVertexStorageTextures(renderPass, 0, textures, (uint)textures.Length);
+
+    /// <inheritdoc />
+    public void BindVertexStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers) =>
+        SDL.BindGPUVertexStorageBuffers(renderPass, 0, buffers, (uint)buffers.Length);
+
+    /// <inheritdoc />
+    public void BindFragmentStorageTextures(nint renderPass, ReadOnlySpan<nint> textures) =>
+        SDL.BindGPUFragmentStorageTextures(renderPass, 0, textures, (uint)textures.Length);
+
+    /// <inheritdoc />
+    public void BindFragmentStorageBuffers(nint renderPass, ReadOnlySpan<nint> buffers) =>
+        SDL.BindGPUFragmentStorageBuffers(renderPass, 0, buffers, (uint)buffers.Length);
+
+    /// <inheritdoc />
+    public nint BeginComputePass(nint commandBuffer, ReadOnlySpan<SDL.GPUStorageTextureReadWriteBinding> textures, ReadOnlySpan<SDL.GPUStorageBufferReadWriteBinding> buffers) =>
+        SDL.BeginGPUComputePass(commandBuffer, textures, (uint)textures.Length, buffers, (uint)buffers.Length);
+
+    /// <inheritdoc />
+    public void EndComputePass(nint computePass) => SDL.EndGPUComputePass(computePass);
+
+    /// <inheritdoc />
+    public void BindComputePipeline(nint computePass, nint pipeline) => SDL.BindGPUComputePipeline(computePass, pipeline);
+
+    /// <inheritdoc />
+    public void BindComputeSamplers(nint computePass, ReadOnlySpan<SDL.GPUTextureSamplerBinding> bindings) =>
+        SDL.BindGPUComputeSamplers(computePass, 0, bindings, (uint)bindings.Length);
+
+    /// <inheritdoc />
+    public void BindComputeStorageTextures(nint computePass, ReadOnlySpan<nint> textures) =>
+        SDL.BindGPUComputeStorageTextures(computePass, 0, textures, (uint)textures.Length);
+
+    /// <inheritdoc />
+    public void BindComputeStorageBuffers(nint computePass, ReadOnlySpan<nint> buffers) =>
+        SDL.BindGPUComputeStorageBuffers(computePass, 0, buffers, (uint)buffers.Length);
+
+    /// <inheritdoc />
+    public void PushComputeUniforms(nint commandBuffer, uint slot, ReadOnlySpan<byte> data) =>
+        SDL.PushGPUComputeUniformData(commandBuffer, slot, data, (uint)data.Length);
+
+    /// <inheritdoc />
+    public void Dispatch(nint computePass, uint groupsX, uint groupsY, uint groupsZ) => SDL.DispatchGPUCompute(computePass, groupsX, groupsY, groupsZ);
+
+    /// <inheritdoc />
+    public void DispatchIndirect(nint computePass, nint buffer, uint offset) => SDL.DispatchGPUComputeIndirect(computePass, buffer, offset);
 
     /// <inheritdoc />
     public void PushDebugGroup(nint commandBuffer, string name) => SDL.PushGPUDebugGroup(commandBuffer, name);

@@ -34,7 +34,7 @@ internal static unsafe class GlApi
     public const int TextureBaseLevel = 0x813C, TextureMaxLevel = 0x813D, TextureCompareMode = 0x884C, TextureCompareFunc = 0x884D, CompareRefToTexture = 0x884E;
     public const int Nearest = 0x2600, Linear = 0x2601, NearestMipmapNearest = 0x2700, LinearMipmapNearest = 0x2701, NearestMipmapLinear = 0x2702, LinearMipmapLinear = 0x2703;
     public const int Repeat = 0x2901, ClampToEdge = 0x812F, MirroredRepeat = 0x8370;
-    public const int Red = 0x1903, Rgba = 0x1908, DepthComponent = 0x1902;
+    public const int Red = 0x1903, Rgba = 0x1908, DepthComponent = 0x1902, Rg = 0x8227, Rg16F = 0x822F;
     public const int Rgba8 = 0x8058, Rgba16F = 0x881A, Rgba32F = 0x8814, R32F = 0x822E, R8 = 0x8229, DepthComponent24 = 0x81A6, DepthComponent32F = 0x8CAC;
     public const int Framebuffer = 0x8D40, ReadFramebuffer = 0x8CA8, DrawFramebuffer = 0x8CA9, ColorAttachment0 = 0x8CE0, DepthAttachment = 0x8D00;
     public const int FramebufferComplete = 0x8CD5, ColorAttachmentNone = 0, BackBuffer = 0x0405;

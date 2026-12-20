@@ -64,6 +64,54 @@ internal enum Sdl3Op : byte
 
     /// <summary>Pop the last debug group.</summary>
     PopGroup,
+
+    /// <summary>
+    /// M22: begin an SDL compute pass with <c>Length</c> read-write textures from <c>Data</c> in
+    /// <see cref="Sdl3Recording.TextureWrites"/> and <c>I1</c> read-write buffers from <c>I0</c> in <see cref="Sdl3Recording.BufferWrites"/>.
+    /// </summary>
+    BeginCompute,
+
+    /// <summary>End the open compute pass.</summary>
+    EndCompute,
+
+    /// <summary>Bind compute pipeline <c>Target</c>.</summary>
+    BindComputePipeline,
+
+    /// <summary>Bind <c>Length</c> compute samplers from <c>Data</c> in <see cref="Sdl3Recording.Samplers"/>.</summary>
+    ComputeSamplers,
+
+    /// <summary>Bind <c>Length</c> read-only compute storage textures from <c>Data</c> in <see cref="Sdl3Recording.Natives"/>.</summary>
+    ComputeStorageTextures,
+
+    /// <summary>Bind <c>Length</c> read-only compute storage buffers from <c>Data</c> in <see cref="Sdl3Recording.Natives"/>.</summary>
+    ComputeStorageBuffers,
+
+    /// <summary>Bind <c>Length</c> vertex-stage storage textures from <c>Data</c> in <see cref="Sdl3Recording.Natives"/>.</summary>
+    VertexStorageTextures,
+
+    /// <summary>Bind <c>Length</c> vertex-stage storage buffers from <c>Data</c> in <see cref="Sdl3Recording.Natives"/>.</summary>
+    VertexStorageBuffers,
+
+    /// <summary>Bind <c>Length</c> fragment-stage storage textures from <c>Data</c> in <see cref="Sdl3Recording.Natives"/>.</summary>
+    FragmentStorageTextures,
+
+    /// <summary>Bind <c>Length</c> fragment-stage storage buffers from <c>Data</c> in <see cref="Sdl3Recording.Natives"/>.</summary>
+    FragmentStorageBuffers,
+
+    /// <summary>Push <c>I0</c> compute uniform bytes from <c>Data</c> in the uniform arena to slot 0.</summary>
+    PushComputeUniforms,
+
+    /// <summary>Dispatch <c>I0</c>×<c>I1</c>×<c>I2</c> workgroups.</summary>
+    Dispatch,
+
+    /// <summary>Dispatch with the arguments in buffer <c>Target</c> at offset <c>I0</c>.</summary>
+    DispatchIndirect,
+
+    /// <summary><c>I1</c> indirect draws from buffer <c>Target</c> at offset <c>I0</c>.</summary>
+    DrawIndirect,
+
+    /// <summary><c>I1</c> indexed indirect draws from buffer <c>Target</c> at offset <c>I0</c>.</summary>
+    DrawIndexedIndirect,
 }
 
 /// <summary>One recorded command: native handles resolved when it was recorded, plus a few numbers (see <see cref="Sdl3Op"/>).</summary>
@@ -80,6 +128,9 @@ internal struct Sdl3Command
 
     /// <summary>Numbers whose meaning depends on <see cref="Op"/>.</summary>
     public int I0, I1, I2, I3, I4;
+
+    /// <summary>A 3D texture upload's first slice and slice count (0 = 1) (M22).</summary>
+    public int Z, Depth;
 
     /// <summary>Floats (a viewport's depth range).</summary>
     public float F0, F1;
@@ -161,6 +212,15 @@ internal sealed class Sdl3Recording
     /// <summary>Sampler bindings referenced by the sampler commands.</summary>
     public readonly List<SDL.GPUTextureSamplerBinding> Samplers = [];
 
+    /// <summary>Storage textures and buffers referenced by the storage binding commands (M22).</summary>
+    public readonly List<nint> Natives = [];
+
+    /// <summary>Read-write storage textures of the compute passes (M22).</summary>
+    public readonly List<SDL.GPUStorageTextureReadWriteBinding> TextureWrites = [];
+
+    /// <summary>Read-write storage buffers of the compute passes (M22).</summary>
+    public readonly List<SDL.GPUStorageBufferReadWriteBinding> BufferWrites = [];
+
     private readonly List<Sdl3PassRecord> _spare = [];
 
     /// <summary>Bytes in the upload arena.</summary>
@@ -236,6 +296,9 @@ internal sealed class Sdl3Recording
         Readbacks.Clear();
         Strings.Clear();
         Samplers.Clear();
+        Natives.Clear();
+        TextureWrites.Clear();
+        BufferWrites.Clear();
         UploadBytes = 0;
         UniformBytes = 0;
     }

@@ -25,9 +25,10 @@ These guides walk you through making games with Yeti. Start at the top if you're
 
 | Guide | What you'll learn |
 |---|---|
-| [Rendering and shadows](rendering-and-shadows.md) | Lights, the four kinds of shadow, cascades and their debug view, budgets and limits, instancing, custom surface shaders and the includes, render targets, post-processing, lit particles, mesh particles, trails, the camera-occluder fade |
+| [Rendering and shadows](rendering-and-shadows.md) | Lights, PBR materials (and the Classic model), image-based lighting, reflection probes, clustered lighting, the four kinds of shadow, cascades and their debug view, budgets and limits, texture units, instancing, custom surface shaders and the includes, render targets, the post stack (GTAO, auto-exposure, AgX, bloom, depth of field, TAA, SSR), the frame-time probe, lit particles, mesh particles, trails, the camera-occluder fade |
 | [Tile maps](tile-maps.md) | `TileMap2D` and tilesets, the Tile Map panel (palette, paint, erase, rectangle, fill, pick), layers, per-tile solidity, class and animation, merged and chunked collision, Tiled import, the scene format, painting from code |
 | [Large scenes](large-scenes.md) | Level of detail with crossfades, billboard impostors, alpha-cutout materials, scatter sets of thousands of instances, the scatter brush, streamed scatter colliders and navigation |
+| [GPU particles and foliage](gpu-effects.md) | What runs on which backend (the M22 capability table), GPU-simulated particles with turbulence and depth collisions, procedural foliage layers placed and culled on the GPU, wind and interaction, the Showcase sample |
 | [Animation](animation.md) | Models and clips, crossfades, GPU and CPU skinning, bone attachments, animation events, animation graphs (state machines, blend trees, layers), parameters from shared code, IK and foot placement, sprite animation and frame events |
 | [Cameras](cameras.md) | Camera rigs (third person and top-down presets, springs, look-ahead, dead zone), collision through a physics sphere cast, occluders that fade or get cut away, trauma camera shake |
 | [Audio](audio.md) | Ambience zones with priorities, crossfades and seeded one-shot sprinkles, reverb areas, surface materials on colliders and terrain layers for footsteps |
@@ -35,7 +36,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Navigation](navigation.md) | Navmeshes baked at runtime or saved as assets, path queries, area costs, off-mesh links, obstacles, the 2D grid, agents driven through character controllers, the physics bridge, servers |
 | [AI](ai.md) | Behaviour trees and utility brains as hot-reloaded data assets, typed blackboards, perception (sight, hearing, memory), MoveTo through navigation, writing your own actions, the Behaviour Tree editor and live debugging |
 | [Terrain](terrain.md) | Heightfield terrains: the data asset, height and raycast queries, splat layers, chunked LOD rendering with shadows, collision, navmesh bakes, brushes in code and the editor's sculpt and paint tools |
-| [Sky and atmosphere](sky-and-atmosphere.md) | Procedural, panorama and cubemap skies, fog and hemispheric ambient from the sky, time of day driven by a data asset, SSAO, projected decals |
+| [Sky and atmosphere](sky-and-atmosphere.md) | Procedural, panorama and cubemap skies, fog and hemispheric ambient from the sky, time of day driven by a data asset, volumetric fog and god rays, ambient occlusion (GTAO, SSAO), projected decals |
 | [World streaming and scale](world-streaming.md) | Streaming grid cells of scenes around the player (budgets, events, servers), per-layer cull distances, float precision and why there's no origin shift |
 | [Game UI](ui.md) | Canvases, layout and widgets; world-space nameplates and health bars, floating damage numbers, rich text with icons and links, inventory slot grids with mouse and gamepad drag and drop, tooltips |
 | [Localization](localization.md) | String tables per locale, fallbacks, placeholders and plurals, hot reload, UI text that follows the locale, fonts with exactly the glyphs a language needs, what's out of scope (right-to-left) |
@@ -48,6 +49,7 @@ These guides walk you through making games with Yeti. Start at the top if you're
 | [Multiplayer](multiplayer.md) | Server/client/shared projects, replication, prediction (predicted character controllers too), animation parameters, host mode, connect tokens and session salts, timeouts, Run Server + Clients |
 | [Extending Yeti](extending-yeti.md) | Replacing built-in plugins, file providers, asset loaders and their containment, scene value converters, custom rendering, shader includes and texture units |
 | [Testing your game](testing.md) | Headless gameplay tests with `Yeti.Testing`: stepping time, simulated input, in-memory scenes and saves, networked tests over a loopback network |
+| [Choosing a backend](backends.md) | raylib (OpenGL 3.3) or SDL3 (Vulkan, Metal): switching, shaders on SDL3, the shader cache, packaging, macOS, which advanced visuals need SDL3 |
 
 ## Reference
 

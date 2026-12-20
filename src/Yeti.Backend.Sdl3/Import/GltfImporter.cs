@@ -636,6 +636,7 @@ internal static class GltfImporter
         var j = i + 1;
         ref var maps = ref cpu.Model.Materials[j].Maps;
         var json = doc.Array("materials")[i];
+        cpu.Model.Materials[j].Pbr = GltfMaterials.Factors(json); // M22 S2: every factor, with or without a texture
         if (!json.TryGetProperty("pbrMetallicRoughness", out var pbr)) return; // raylib reads no maps without it
 
         if (doc.TextureImage(pbr, "baseColorTexture", decode) is { } albedo) cpu.SetTexture(j, MapAlbedo, albedo);

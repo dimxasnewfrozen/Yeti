@@ -357,7 +357,7 @@ Groundwork for a modern GPU backend (SDL3 GPU over Vulkan, D3D12 and Metal) with
   - [x] docs and guides updated ([Choosing a backend](guides/backends.md))
   - [x] review and a PR merged on green CI
 
-## M21: Hardening, polish and shipping essentials (in progress; D-075)
+## M21: Hardening, polish and shipping essentials ✅ (D-075; PR #10, merged 2026-12-20)
 The human set this scope on 2026-12-19: finish hardening M20, fix the known rough edges, and add what any released game needs. Steps needing a new library start with a design spike that names the options for approval (AGENTS rule 8).
 
 **M20 hardening**
@@ -384,20 +384,20 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 - [x] **FBX import:** library choice (e.g. ufbx, Assimp) needs approval.
 - [x] **Steamworks:** an optional `Yeti.Steam` package (achievements, cloud saves, overlay, rich presence). Valve's SDK is proprietary, so it needs an explicit exception to rule 8.
 - [x] **macOS (experimental):** Metal through SDL3, MSL from SPIRV-Cross, `.app` bundles and signing, and a CI build. A human check on a real Mac is still to do.
-- [ ] Review, then a PR merged on green CI.
+- [x] Review, then a PR merged on green CI (PR #10). The first macOS run needed fixes: ad-hoc signing strips existing signatures first, Arm64 maths tolerances, and the import tool restored at publish.
 
-## M22: Advanced visuals (planned)
+## M22: Advanced visuals (in progress)
 This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a dense outdoor forest. A design spike first decides what the raylib/GL 3.3 backend gets: fallbacks, or basic visuals only.
 
-1. [ ] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept.
-2. [ ] **PBR materials:** metallic-roughness and normal maps, image-based lighting from the sky (irradiance and prefiltered specular), and reflection probes.
-3. [ ] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer.
-4. [ ] **Volumetric fog and god rays**, using froxels in compute.
-5. [ ] **GPU grass and foliage:** compute culling, indirect draws, wind, and interaction such as grass bending around the player.
-6. [ ] **Clustered lighting:** hundreds of lights.
-7. [ ] **GPU particles:** compute simulation, depth collision, and large counts.
-8. [ ] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom.
-9. [ ] **Showcase sample** (approved 2026-12-20), built alongside items 1–8 so each feature lands with a scene that uses it:
+1. [x] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept. Done in S1 (913ffde); GL reports no compute caps (D-076).
+2. [x] **PBR materials:** metallic-roughness and normal maps, image-based lighting from the sky (irradiance and prefiltered specular), and reflection probes. Done in S2: PBR on both backends, octahedral IBL atlas, box probes, Showcase skeleton.
+3. [x] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer. Done in S4, with motion vectors (SDL3 only).
+4. [x] **Volumetric fog and god rays**, using froxels in compute. Done in S8: `Lighting.VolumetricFog` (off by default), `FogVolume`, clustered lights scatter (SDL3).
+5. [x] **GPU grass and foliage:** compute culling, indirect draws, wind, and interaction such as grass bending around the player. Done in S7: `FoliageLayer` (procedural ring placement), Hi-Z culling, wind, `FoliageInteractor`; CPU on GL.
+6. [x] **Clustered lighting:** hundreds of lights. Done in S5: `Lighting.Clustered`, 16×9×24, 1,024 lights (SDL3; GL keeps 8 point lights).
+7. [x] **GPU particles:** compute simulation, depth collision, and large counts. Done in S6: opt-in per emitter (`ParticleEmitter.Simulation`), CPU on GL.
+8. [x] **Post-processing:** auto-exposure, a filmic tone map, GTAO, depth of field, screen-space reflections and better bloom. Done in S3 (exposure, AgX/ACES, GTAO, bloom, DoF) and S4 (SSR, SDL3 only).
+9. [x] **Showcase sample** (approved 2026-12-20), built alongside items 1–8 so each feature lands with a scene that uses it:
    - a night-to-dawn valley whose time-of-day slider drives the PBR/IBL lighting and the sky
    - volumetric fog with light shafts through the trees
    - hundreds of thousands of grass blades and trees, placed and culled on the GPU

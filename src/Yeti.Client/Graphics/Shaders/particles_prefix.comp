@@ -1,0 +1,42 @@
+#version 450
+// GPU particles, pass 4 (one group): where each emitter's particles start in the draw list (a prefix sum of the live
+// counts), its indirect draw (an indexed quad, one instance per particle), the scatter pass's dispatch arguments, and
+// the next list becomes the current one.
+#include "particles_common.glsl"
+layout(local_size_x = 256) in;
+
+layout(std430, binding = 4) buffer Counters { int deadCount; int aliveCount; int nextCount; int spare; };
+layout(std430, binding = 5) buffer Ranges { uint rangeStart[256]; uint rangeCount[256]; };
+layout(std430, binding = 8) buffer DispatchArgs { uint dispatchArgs[]; };
+layout(std430, binding = 9) buffer DrawArgs { uint drawArgs[]; };
+
+shared uint sums[256];
+
+void main()
+{
+    uint t = gl_LocalInvocationID.x;
+    uint count = rangeCount[t];
+    sums[t] = count;
+    barrier();
+    for (uint offset = 1u; offset < 256u; offset <<= 1)
+    {
+        uint add = t >= offset ? sums[t - offset] : 0u;
+        barrier();
+        sums[t] += add;
+        barrier();
+    }
+    rangeStart[t] = sums[t] - count;
+    uint a = t * 5u;
+    drawArgs[a] = 6u;
+    drawArgs[a + 1u] = count;
+    drawArgs[a + 2u] = 0u;
+    drawArgs[a + 3u] = 0u;
+    drawArgs[a + 4u] = 0u;
+    if (t == 0u)
+    {
+        aliveCount = nextCount;
+        dispatchArgs[3] = uint(nextCount + 255) / 256u;
+        dispatchArgs[4] = 1u;
+        dispatchArgs[5] = 1u;
+    }
+}

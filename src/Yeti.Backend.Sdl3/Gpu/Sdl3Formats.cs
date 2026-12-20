@@ -12,6 +12,7 @@ internal static class Sdl3Formats
         TextureFormat.Rgba16F => SDL.GPUTextureFormat.R16G16B16A16Float,
         TextureFormat.Rgba32F => SDL.GPUTextureFormat.R32G32B32A32Float,
         TextureFormat.R32F => SDL.GPUTextureFormat.R32Float,
+        TextureFormat.Rg16F => SDL.GPUTextureFormat.R16G16Float,
         TextureFormat.R8 => SDL.GPUTextureFormat.R8Unorm,
         TextureFormat.Depth24 => depth24,
         TextureFormat.Depth32F => SDL.GPUTextureFormat.D32Float,

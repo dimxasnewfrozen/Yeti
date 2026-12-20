@@ -1,3 +1,4 @@
+using System.Numerics;
 using Yeti.Backend;
 
 namespace Yeti.Graphics;
@@ -16,8 +17,15 @@ internal struct DrawMaterial
     /// <summary>The maps.</summary>
     public MaterialMaps Maps;
 
+    /// <summary>The PBR factors (M22 S2): a model material's, or <see cref="PbrFactors.Default"/>.</summary>
+    public PbrFactors Pbr;
+
     /// <summary>A model's material.</summary>
-    public DrawMaterial(in MaterialData material) => Maps = material.Maps;
+    public DrawMaterial(in MaterialData material)
+    {
+        Maps = material.Maps;
+        Pbr = material.Pbr.OrDefault;
+    }
 
     /// <summary>
     /// raylib's <c>LoadMaterialDefault</c>: the albedo map is <paramref name="white"/> (the device's white texture),
@@ -29,6 +37,7 @@ internal struct DrawMaterial
         material.Maps[Albedo].Texture = white;
         material.Maps[Albedo].Color = Color.White;
         material.Maps[Specular].Color = Color.White;
+        material.Pbr = PbrFactors.Default;
         return material;
     }
 
@@ -37,4 +46,51 @@ internal struct DrawMaterial
 
     /// <summary>Whether map <paramref name="map"/> is one of raylib's cubemap maps (never bound as a 2D texture).</summary>
     public static bool IsCubemap(int map) => map is Cubemap or Irradiance or Prefilter;
+}
+
+/// <summary>
+/// The PBR inputs of one lit draw (M22 S2): lit.frag's <c>yetiPbr</c> (metallic, roughness, normal scale, occlusion
+/// strength), <c>yetiEmission</c> (linear emitted colour) and <c>yetiPbrMaps</c> (bit <c>i</c> set when material map
+/// <c>i</c>, 1..5, holds a texture to use).
+/// </summary>
+/// <param name="Factors">Metallic, roughness, normal scale, occlusion strength.</param>
+/// <param name="Emission">The emitted colour, linear (w unused).</param>
+/// <param name="Maps">The map bits.</param>
+internal readonly record struct PbrSurface(Vector4 Factors, Vector4 Emission, int Maps)
+{
+    /// <summary>The map bits lit.frag reads: metalness 1, normal 2, roughness 3, occlusion 4, emission 5.</summary>
+    public const int MetalnessBit = 1 << 1, NormalBit = 1 << 2, RoughnessBit = 1 << 3, OcclusionBit = 1 << 4, EmissionBit = 1 << 5;
+
+    /// <summary>A surface without PBR inputs: <see cref="PbrFactors.Default"/>, no maps.</summary>
+    public static PbrSurface Default { get; } = Of(PbrFactors.Default, 0);
+
+    /// <summary>The inputs of <paramref name="factors"/> with the map bits <paramref name="maps"/>.</summary>
+    public static PbrSurface Of(in PbrFactors factors, int maps) => new(
+        new Vector4(factors.Metallic, factors.Roughness, factors.NormalScale, factors.OcclusionStrength),
+        new Vector4(factors.Emissive, 0f), maps);
+
+    /// <summary>A <see cref="Material"/>'s inputs, with the map bits of the textures its draw bound.</summary>
+    public static PbrSurface Of(in Material m, int maps)
+    {
+        var emissive = m.EmissiveColor.R + m.EmissiveColor.G + m.EmissiveColor.B == 0 ? Vector3.Zero
+            : ToLinear(m.EmissiveColor) * (float.IsFinite(m.EmissiveIntensity) ? MathF.Max(0f, m.EmissiveIntensity) : 1f);
+        if (emissive == Vector3.Zero) maps &= ~EmissionBit;
+        return new(new Vector4(m.Metallic, m.Roughness, m.NormalScale, m.OcclusionStrength), new Vector4(emissive, 0f), maps);
+    }
+
+    /// <summary>A model material's inputs: its factors, and the bits of maps 1..5 that hold a texture other than <paramref name="white"/>.</summary>
+    public static PbrSurface Of(in DrawMaterial material, GpuTexture white)
+    {
+        var maps = 0;
+        for (var i = 1; i <= 5; i++)
+        {
+            var t = material.Maps[i].Texture;
+            if (!t.IsNull && t != white) maps |= 1 << i;
+        }
+        return Of(material.Pbr, maps);
+    }
+
+    /// <summary>An 8-bit display colour in linear light (yeti_brdf.glsl's <c>yetiToLinear</c>).</summary>
+    public static Vector3 ToLinear(Color c) =>
+        new(MathF.Pow(c.R / 255f, 2.2f), MathF.Pow(c.G / 255f, 2.2f), MathF.Pow(c.B / 255f, 2.2f));
 }

@@ -82,14 +82,37 @@ A tier is data you own. The defaults are `Low`, `Medium`, `High` (the default ti
 ```csharp
 var tiers = new QualityTiers(
 [
-    new QualityTier("Potato") { ShadowResolution = 512, ShadowCascades = 1, Ssao = false, Bloom = false, ScatterDensity = 0.3f },
+    new QualityTier("Potato") { ShadowResolution = 512, ShadowCascades = 1, Ssao = false, Gtao = false, Bloom = false, ScatterDensity = 0.3f },
     new QualityTier("Pretty") { Apply = a => a.Resources.Get<Lods>().ImpostorsEnabled = false },
 ])
 { DefaultTier = "Pretty" };
 app.AddPlugin(new GraphicsSettingsPlugin { Tiers = tiers });
 ```
 
-The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` (256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra) is the budget [texture streaming](textures-and-import.md#streaming) follows unless the game sets `TextureStreaming.BudgetBytes`.
+The current tier writes `RenderQuality`, which the renderers read: shadow resolution, cascades and distance, SSAO, bloom, LOD bias, scatter density, cull distances and the particle limit, and since M22 the advanced visuals below. Caps never raise your own settings (a 4096 cap leaves a 2048 shadow map alone), and scene data is never rewritten. `QualityTier.Apply` runs your own knobs, and `TextureBudgetBytes` (256 MiB Low, 512 MiB Medium, 1 GiB High, 2 GiB Ultra) is the budget [texture streaming](textures-and-import.md#streaming) follows unless the game sets `TextureStreaming.BudgetBytes`.
+
+The M22 flags of the default tiers. A flag only **allows** a feature: it still runs only where your camera or `Lighting` turns it on and, for the SDL3-only ones, where the backend can ([What runs where](gpu-effects.md#what-runs-where)). A `QualityTier` you create yourself starts with every flag allowed (the High column, with `DepthOfField` allowed too).
+
+| `QualityTier` field | Low | Medium | High | Ultra | Gates |
+|---|---|---|---|---|---|
+| `Ibl` | on | on | on | on | [image-based lighting](rendering-and-shadows.md#image-based-lighting) |
+| `IblSpecular` | off | on | on | on | the sky's and the probes' reflections |
+| `ReflectionProbes` | off | on | on | on | [reflection probes](rendering-and-shadows.md#reflection-probes) |
+| `Gtao` | off | on | on | on | GTAO ([ambient occlusion](sky-and-atmosphere.md#ambient-occlusion)); `Ssao` is off on Low and Medium |
+| `ExposureHistogram` | off | off | on | on | the compute histogram meter (lower tiers average with fragment passes) |
+| `DepthOfField` | off | off | off | on | [depth of field](rendering-and-shadows.md#depth-of-field) |
+| `Taa` | off | on | on | on | [temporal anti-aliasing](rendering-and-shadows.md#temporal-anti-aliasing-and-screen-space-reflections) |
+| `Ssr` | off | off | on | on | screen-space reflections |
+| `SsrFullResolution` | off | off | off | on | reflections in `SsrResolution.Auto` trace at full resolution, else half |
+| `ClusteredLighting` | off | off | on | on | [clustered lighting](rendering-and-shadows.md#clustered-lighting) in `ClusteredLightingMode.Auto` |
+| `VolumetricFog` | off | off | on | on | [volumetric fog](sky-and-atmosphere.md#volumetric-fog) in `VolumetricFogMode.Auto` |
+| `VolumetricFogFullResolution` | off | off | off | on | the fog's full froxel grid in `VolumetricFogResolution.Auto`, else half |
+| `GpuParticleCapacity` | 0 | 0 | 1,000,000 | 2,000,000 | [GPU particles](gpu-effects.md#gpu-particles); 0 runs GPU emitters on the CPU |
+| `GpuFoliageInstances` | 0 | 0 | 524,288 | 1,048,576 | [GPU foliage](gpu-effects.md#gpu-foliage); 0 places every layer on the CPU |
+| `FoliageDensity` | 0.4 | 0.7 | 1 | 1.25 | multiplies every foliage layer's density |
+| `FoliageDistance` | 0.6 | 0.8 | 1 | 1.25 | multiplies foliage rings and draw distances |
+
+PBR lighting itself is on at every tier; `Lighting.Model` is your choice, not the tier's. `ClusteredLightingMode.On` and `VolumetricFogMode.On` ignore their tier flags, so a game that wants a feature at every tier can say so.
 
 ## Audio settings
 

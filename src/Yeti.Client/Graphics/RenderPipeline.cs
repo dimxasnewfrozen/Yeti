@@ -214,6 +214,7 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         post.BeginFrame();
 
         var viewCount = cameras.Collect(ref _views);
+        BeginMotion(viewCount); // M22 S4: before the 3D kinds gather, so they remember last frame's transforms only when needed
         var gathered3D = false;
         var cleared = 0;
         var background = window.SceneClearColor ?? config.ClearColor;
@@ -228,6 +229,8 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 {
                     renderer3D.Gather();
                     gathered3D = true;
+                    UploadMotion();
+                    renderer3D.PrepareEnvironment(_views.AsSpan(0, viewCount), draw); // M22 S2: the IBL and probe bakes, before any camera
                 }
                 profiling?.Begin(RenderPassTiming.Shadows);
                 renderer3D.RenderShadows(view); // its own atlas passes: before the camera's
@@ -263,12 +266,13 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
                 settings = new PostProcess();
                 processed = true;
             }
-            if (processed && post.Begin(output, view.ClearColor ?? background, out var scene))
+            var drawn = view; // M22 S4: jittered by temporal anti-aliasing (the shadows above and the screen stages keep the camera's own)
+            if (processed && post.Begin(output, view.ClearColor ?? background, settings, ref drawn, out var scene, out var temporal))
             {
-                DrawAny(view, scene); // its first pass clears the scene buffer
+                DrawAny(drawn, scene, temporal); // its first pass clears the scene buffer
                 ScreenStage(RenderStage.BeforePostProcess, view, scene.WithClear(null));
                 profiling?.Begin(RenderPassTiming.Post);
-                post.End(settings, output.WithClear(firstClear), view);
+                post.End(settings, output.WithClear(firstClear), drawn);
                 profiling?.End(RenderPassTiming.Post);
                 if (pipeline.HasPasses(RenderStage.AfterPostProcess)) ScreenStage(RenderStage.AfterPostProcess, view, output);
                 continue;
@@ -279,12 +283,42 @@ internal sealed class RenderSystem(Cameras cameras, Draw draw, IReadOnlyList<Ren
         }
     }
 
-    private void DrawAny(in CameraView view, in RenderSurface surface)
+    private void DrawAny(in CameraView view, in RenderSurface surface, in TemporalFrame temporal = default)
     {
         profiling?.Begin(RenderPassTiming.Scene);
-        if (view.Is3D) renderer3D!.DrawView(view, surface, draw);
+        if (view.Is3D) renderer3D!.DrawView(view, surface, draw, temporal);
         else DrawView(view, surface);
         profiling?.End(RenderPassTiming.Scene);
+    }
+
+    /// <summary>
+    /// M22 S4: starts the motion vectors' frame, active when some 3D camera runs temporal anti-aliasing or screen-space
+    /// reflections (otherwise the kinds skip their per-entity history: no cost while both are off).
+    /// </summary>
+    private void BeginMotion(int viewCount)
+    {
+        if (post.Motion is not { } motion) return;
+        var active = false;
+        for (var v = 0; v < viewCount && !active; v++)
+        {
+            ref readonly var view = ref _views[v];
+            if (view.Is3D && view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var p)) active = post.WantsMotion(p);
+        }
+        motion.BeginFrame(active);
+        if (!active) return;
+        // Each such camera's view goes into the motion data first (its last view-projection, its reflections).
+        for (var v = 0; v < viewCount; v++)
+        {
+            ref readonly var view = ref _views[v];
+            if (view.Is3D && view.Entity.IsAlive && view.Entity.TryGet<PostProcess>(out var p) && post.WantsMotion(p)) post.PrepareTemporal(p, view);
+        }
+    }
+
+    /// <summary>M22 S4: after the 3D gather (which adds the moved draws' last matrices), uploads the frame's motion data, outside any pass.</summary>
+    private void UploadMotion()
+    {
+        if (post.Motion is { Active: true } motion && GpuInterop.HasDevice && GpuInterop.Device.FrameCommands is { } cmd)
+            motion.Upload(cmd, GpuInterop.Device);
     }
 
     /// <summary>Runs the game's hooks for a screen-space stage, clipped to the camera's viewport.</summary>
