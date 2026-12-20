@@ -48,17 +48,45 @@
     "settings": {
       "title": "Einstellungen",
       "label": {
-        "resolution": "Auflösung", "display": "Anzeige", "quality": "Qualität", "msaa": "Kantenglättung", "vsync": "VSync",
+        "resolution": "Auflösung", "display": "Anzeige", "quality": "Qualität", "msaa": "Kantenglättung", "vsync": "VSync", "backend": "Grafik-API",
         "volume": { "master": "Gesamtlautstärke", "music": "Musik", "sfx": "Effekte" }
       },
       "mode": { "windowed": "Fenster", "borderless": "Randlos", "exclusive": "Vollbild" },
       "quality": { "low": "Niedrig", "medium": "Mittel", "high": "Hoch", "ultra": "Ultra" },
       "msaa": { "off": "Aus" },
-      "part": { "left": "links", "right": "rechts", "up": "hoch", "down": "runter", "negative": "-", "positive": "+" },
+      "part": { "left": "nach links", "right": "nach rechts", "up": "vorwärts", "down": "rückwärts", "negative": "-", "positive": "+" },
       "apply": "Übernehmen", "revert": "Zurücksetzen", "defaults": "Standard", "back": "Zurück",
-      "listening": "Taste drücken...", "unbound": "-",
+      "listening": "Taste drücken...", "unbound": "Nicht belegt",
       "restart": "Einige Änderungen gelten nach einem Neustart.",
       "fallback": "Der Renderer {0} ist nicht gestartet; der Standard wird verwendet."
+    },
+    "action": {
+      "camera": "Kamera", "move": "Laufen", "jump": "Springen", "walk": "Gehen", "attack": "Schlagen", "interact": "Interagieren",
+      "fast-time": "Zeitraffer", "inventory": "Inventar", "menu": "Menü", "language": "Sprache"
+    },
+    "input": {
+      "key": {
+        "left": "Pfeil links", "right": "Pfeil rechts", "up": "Pfeil hoch", "down": "Pfeil runter", "space": "Leertaste",
+        "enter": "Eingabe", "backspace": "Rücktaste", "delete": "Entf", "insert": "Einfg", "home": "Pos1", "end": "Ende",
+        "pageup": "Bild hoch", "pagedown": "Bild runter", "capslock": "Feststell", "tab": "Tab", "escape": "Esc",
+        "leftshift": "Umschalt links", "rightshift": "Umschalt rechts", "leftcontrol": "Strg links", "rightcontrol": "Strg rechts",
+        "leftalt": "Alt links", "rightalt": "Alt Gr"
+      },
+      "mouse": { "left": "Linke Maustaste", "right": "Rechte Maustaste", "middle": "Mittlere Maustaste" },
+      "pad": {
+        "dpad": { "up": "Steuerkreuz hoch", "down": "Steuerkreuz runter", "left": "Steuerkreuz links", "right": "Steuerkreuz rechts" },
+        "ls": "Linker Stick", "rs": "Rechter Stick",
+        "ls.left": "Linker Stick links", "ls.right": "Linker Stick rechts", "ls.up": "Linker Stick hoch", "ls.down": "Linker Stick runter",
+        "ls.x": "Linker Stick X", "ls.y": "Linker Stick Y", "ls.press": "Linker Stick drücken",
+        "rs.left": "Rechter Stick links", "rs.right": "Rechter Stick rechts", "rs.up": "Rechter Stick hoch", "rs.down": "Rechter Stick runter",
+        "rs.x": "Rechter Stick X", "rs.y": "Rechter Stick Y", "rs.press": "Rechter Stick drücken",
+        "generic": {
+          "south": "Taste unten", "east": "Taste rechts", "west": "Taste links", "north": "Taste oben",
+          "lb": "Linke Schultertaste", "rb": "Rechte Schultertaste", "lt": "Linker Trigger", "rt": "Rechter Trigger",
+          "select": "Select", "start": "Start", "guide": "Guide"
+        },
+        "ps": { "cross": "Kreuz", "circle": "Kreis", "square": "Quadrat", "triangle": "Dreieck" }
+      }
     },
     "toast": { "picked": "Das <color=gold>goldene Zahnrad</color> aufgehoben", "defeated": "Gegner besiegt" }
   }

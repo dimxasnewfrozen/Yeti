@@ -126,7 +126,8 @@ internal static class Controls
     {
         var actions = app.Resources.Get<InputActions>();
         var controls = new PlayerControls(
-            actions.Vector2("forest.move").BindKeys(Key.A, Key.D, Key.W, Key.S).BindKeys(Key.Left, Key.Right, Key.Up, Key.Down).BindStick(GamepadStick.Left),
+            // The stick is the second binding, so the settings screen's second column is the gamepad's for every action.
+            actions.Vector2("forest.move").BindKeys(Key.A, Key.D, Key.W, Key.S).BindStick(GamepadStick.Left).BindKeys(Key.Left, Key.Right, Key.Up, Key.Down),
             actions.Button("forest.jump").Bind(Key.Space).Bind(GamepadButton.RightFaceDown),
             actions.Button("forest.walk").Bind(Key.LeftShift),
             actions.Button("forest.attack").Bind(MouseButton.Left).Bind(GamepadButton.RightFaceLeft),
