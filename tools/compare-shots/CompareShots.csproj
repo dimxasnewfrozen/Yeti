@@ -11,5 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Yeti.Client.Tests" />
+    <InternalsVisibleTo Include="Yeti.Editor.Tests" />
   </ItemGroup>
 </Project>
