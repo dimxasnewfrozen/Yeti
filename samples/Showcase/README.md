@@ -1,0 +1,28 @@
+# Showcase
+
+The M22 advanced-visuals showcase (working title "Valley", `docs/design/advanced-visuals.md` D5): a procedural valley
+with huts, lanterns, a campfire, a stream, trees and a row of material spheres, from night to morning. It grows with
+each M22 step; every feature it shows has a toggle in the panel. It runs on the SDL3 backend by default.
+
+```sh
+dotnet run --project samples/Showcase                         # SDL3 (Vulkan; Metal on macOS)
+dotnet run --project samples/Showcase -- --backend raylib     # OpenGL 3.3
+```
+
+| Input | What |
+|---|---|
+| Right mouse button (hold) | Look around |
+| W A S D, Q / E, Shift | Move, down / up, faster |
+| Tab | Walk on the ground / fly |
+| F1 | Hide or show the panel |
+
+The panel: the time of day (21:00 at the left, through the night and dawn, to 9:00), PBR lighting (off: Classic),
+image-based lighting, its reflections, the reflection probe around the spheres (baked at start and again when the time
+moves by more than a quarter of an hour), and the quality tier (the M21 settings menu's `graphics.quality` row, saved
+with the graphics settings).
+
+Flags: `--hour H` (default 7.5), `--view huts|valley`, `--classic`, `--smoke N` (saves `showcase-smoke.png` after N
+seconds), `--smoke-frames N` (at frame N with a fixed frame time, for goldens), `--backend raylib|sdl3`, `--window WxH`,
+`--msaa N`.
+
+Assets: none downloaded yet, see [CREDITS.md](CREDITS.md).

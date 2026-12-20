@@ -40,6 +40,7 @@
     <Project Path="samples/Forest/Forest.Client/Forest.Client.csproj" />
     <Project Path="samples/Forest/Forest.Server/Forest.Server.csproj" />
     <Project Path="samples/LoginService/LoginService.csproj" />
+    <Project Path="samples/Showcase/Showcase.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Yeti.Benchmarks/Yeti.Benchmarks.csproj" />
