@@ -8,6 +8,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// tests run on the fake SDL layer with no GPU (what is recorded and replayed); one dispatches on a real SDL_gpu device
 /// and reads the buffer back, and is skipped where SDL can't create one (no Vulkan driver or display).
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public class Sdl3ComputeDeviceTests
 {
     // Writes buffer slot 2 and texture slot 0, reads buffer slot 1; one uniform.

@@ -12,6 +12,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// (<see cref="ClusterMath.Assign"/>). The device test skips where SDL can't create a GPU device, as
 /// <see cref="GpuParticleDeviceTests"/>'s do.
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public sealed class ClusteredLightingDeviceTests
 {
     private static readonly string[] LitPrograms = ["lit", "lit (skinned)", "terrain", "decal", "impostor", "foliage", "particles gpu"];

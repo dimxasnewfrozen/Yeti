@@ -14,6 +14,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// the indirect arguments. The device tests skip where SDL can't create a GPU device, as
 /// <see cref="GpuParticleDeviceTests"/>'s do.
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public sealed class FoliageDeviceTests
 {
     [Fact]

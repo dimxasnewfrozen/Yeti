@@ -9,6 +9,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// M20 P1 (D-074, design 4): the SDL3 platform's input tables match the raylib backend's semantics. SDL values are
 /// compared as their ABI numbers (SDL_scancode.h, SDL_gamepad.h, SDL_mouse.h), so no SDL types are needed here.
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public class Sdl3PlatformTests
 {
     [Fact]

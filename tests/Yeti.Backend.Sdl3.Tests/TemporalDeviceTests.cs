@@ -11,6 +11,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// as <see cref="TemporalMath.Velocity"/> computes it. The device tests skip where SDL can't create a GPU device, as
 /// <see cref="FoliageDeviceTests"/>'s do.
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public sealed class TemporalDeviceTests
 {
     private const int Size = 64;
