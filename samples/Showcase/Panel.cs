@@ -26,14 +26,18 @@ internal sealed class PanelState
     public int ShownMinute = -1, ShownProbes = -1;
     public bool ShownGpu = true;
     public FoliageStats ShownFoliage = new(false, -1, 0, 0, 0, 0, 0, 0);
+    // M22 S9: rain, the tour, the A/B measure row, and the panel's hide button and its tab.
+    public Entity Rain, TourButton, MeasureFeature, MeasureFeatureLabel, MeasureButton, MeasureResult, HideButton, Tab;
+    public bool UserHidden;
 }
 
 /// <summary>
 /// The settings panel (top left; F1 hides it), in two columns: the time of day (21:00 at the left, through the night and
 /// dawn, to 9:00), a toggle for every M22 feature that exists so far (PBR or Classic lighting, image-based lighting, its
 /// reflections, the reflection probe; the post stack: auto-exposure, the tone mapper, GTAO or SSAO, bloom, depth of field;
-/// temporal anti-aliasing and screen-space reflections; GPU foliage, its Hi-Z culling and the foliage density), and the
-/// quality tier through the M21 settings menu's binder (<c>graphics.quality</c>).
+/// temporal anti-aliasing and screen-space reflections; GPU foliage, its Hi-Z culling and the foliage density), the
+/// quality tier through the M21 settings menu's binder (<c>graphics.quality</c>), and (M22 S9) rain, the guided tour and
+/// the A/B "frame time delta" measure row (<see cref="Measure"/>). The Hide button or F1 folds it away to a small tab.
 /// </summary>
 internal static class Panel
 {
@@ -50,13 +54,24 @@ internal static class Panel
             var lighting = a.Resources.Get<Lighting>();
             var canvas = world.CreateEntity(new UiCanvas { SortOrder = 10 });
             // Two columns side by side (the panel outgrew one column with the quality row, M22 S4).
-            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(2 * ColumnWidth + 42, 620)), new UiPanel(new Color(14, 16, 22, 215)),
+            state.Root = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(2 * ColumnWidth + 42, 740)), new UiPanel(new Color(14, 16, 22, 215)),
                 new UiStack(UiAxis.Horizontal, 14, controlChildSize: true) { Padding = new Vector4(14) }, new Name("panel"));
             canvas.AddChild(state.Root);
             if (options.NoPanel) state.Root.AddTag<UiHidden>();
             var left = Column(world, state.Root);
             var right = Column(world, state.Root);
-            Add(world, left, Text(world, "Yeti showcase", 24));
+            var title = world.CreateEntity(UiRect.Sized(new Vector2(0, 32)), new UiStack(UiAxis.Horizontal, 8, controlChildSize: true),
+                new UiLayoutElement { PreferredSize = new Vector2(0, 32) });
+            title.AddChild(world.CreateEntity(UiRect.Sized(new Vector2(250, 32)), new UiText("Yeti showcase", 24, TextAlign.Left),
+                new UiLayoutElement { PreferredSize = new Vector2(250, 32) }));
+            state.HideButton = Button(world, "hide", "Hide (F1)", 100);
+            title.AddChild(state.HideButton);
+            left.AddChild(title);
+            // Shown while the player has hidden the panel: one click (or F1) brings it back.
+            state.Tab = world.CreateEntity(UiRect.TopLeft(new Vector2(16, 16), new Vector2(130, 30)), new UiButton(), new UiText("Panel (F1)", 16),
+                new Name("panel-tab"));
+            canvas.AddChild(state.Tab);
+            state.Tab.AddTag<UiHidden>();
             Add(world, left, Text(world, "RMB look, WASD, Q/E, Shift; Tab walk; F1 panel", 15, new Color(170, 180, 195)));
             state.TimeLabel = Text(world, "", 18);
             Add(world, left, state.TimeLabel);
@@ -79,6 +94,21 @@ internal static class Panel
             state.FogDensity = world.CreateEntity(UiRect.Sized(new Vector2(80, 22)), new UiSlider(0f, 0.1f, mist.Density, 0.002f),
                 new UiLayoutElement { PreferredSize = new Vector2(80, 22) });
             Line(world, left, "Fog density").AddChild(state.FogDensity);
+            // M22 S9: rain (GPU particles), the guided tour, and the A/B frame-time probe on one feature.
+            Add(world, left, Text(world, "Weather, tour, cost", 18));
+            state.Rain = Toggle(world, left, "Rain", options.Rain);
+            var tour = Line(world, left, "Guided tour, night to dawn");
+            state.TourButton = Button(world, "tour", "Play", 104);
+            tour.AddChild(state.TourButton);
+            var measure = Line(world, left, "Measure", 110);
+            (state.MeasureFeature, state.MeasureFeatureLabel) = (world.CreateEntity(UiRect.Sized(new Vector2(150, 28)), new UiButton(), new Name("measure-feature"),
+                new UiLayoutElement { PreferredSize = new Vector2(150, 28) }), world.CreateEntity(UiRect.Sized(new Vector2(150, 28)), new UiText("", 16)));
+            state.MeasureFeature.AddChild(state.MeasureFeatureLabel);
+            measure.AddChild(state.MeasureFeature);
+            state.MeasureButton = Button(world, "measure", "Measure", 96);
+            measure.AddChild(state.MeasureButton);
+            state.MeasureResult = Text(world, "", 15, new Color(170, 180, 195));
+            Add(world, left, state.MeasureResult);
             // M22 S4: temporal anti-aliasing (off: no anti-aliasing; MSAA never applies to the HDR post buffer) and
             // screen-space reflections.
             Add(world, right, Text(world, "Temporal (SDL3)", 18));
@@ -249,11 +279,22 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
     protected override void OnUpdate()
     {
         if (!state.Root.IsAlive) return;
-        if (hide.WasPressed)
+        var events = App.Resources.Get<UiEvents>();
+        if (hide.WasPressed || events.WasClicked(state.HideButton) || events.WasClicked(state.Tab))
         {
-            if (state.Root.HasTag<UiHidden>()) state.Root.RemoveTag<UiHidden>();
-            else state.Root.AddTag<UiHidden>();
+            state.UserHidden = !state.Root.HasTag<UiHidden>();
+            if (state.UserHidden) state.Root.AddTag<UiHidden>();
+            else state.Root.RemoveTag<UiHidden>();
         }
+        // The tab shows only while the player hid the panel (not for --no-panel, goldens or the tour's recording).
+        var tab = state.UserHidden && state.Root.HasTag<UiHidden>();
+        if (tab == state.Tab.HasTag<UiHidden>())
+        {
+            if (tab) state.Tab.RemoveTag<UiHidden>();
+            else state.Tab.AddTag<UiHidden>();
+        }
+        if (events.WasClicked(state.TourButton)) App.Resources.Get<TourState>().Start();
+        App.Resources.Get<Weather>().Rain = state.Rain.Get<UiToggle>().Value;
         var lighting = App.Resources.Get<Lighting>();
         var probes = App.Resources.Get<ReflectionProbes>();
         lighting.Model = state.Pbr.Get<UiToggle>().Value ? LightingModel.Pbr : LightingModel.Classic;

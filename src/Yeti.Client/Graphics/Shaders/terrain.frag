@@ -57,7 +57,9 @@ vec3 sampleLayer(sampler2D tex, int i, vec3 p, vec3 n)
 vec3 sampleNormal(sampler2D tex, int i, vec3 p)
 {
     if (layerParams[i].z < 0.5) return vec3(0.0, 0.0, 1.0);
-    return texture(tex, p.xz * layerParams[i].x).xyz * 2.0 - 1.0;
+    // Z rebuilt from X and Y, as in lit.frag (two-channel formats such as BC5 don't store it).
+    vec2 xy = texture(tex, p.xz * layerParams[i].x).xy * 2.0 - 1.0;
+    return vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
 }
 
 void main()

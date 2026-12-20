@@ -104,7 +104,9 @@ vec3 yetiSurfaceNormal()
 {
     vec3 n = yetiFacingNormal(fragNormal);
     if ((yetiPbrMaps & 4) == 0) return n;
-    vec3 m = texture(yetiNormalMap, fragTexCoord).xyz * 2.0 - 1.0;
+    // Z is rebuilt from X and Y: two-channel formats (BC5, RG8) don't store it, and for full maps it's the same value.
+    vec2 mxy = texture(yetiNormalMap, fragTexCoord).xy * 2.0 - 1.0;
+    vec3 m = vec3(mxy, sqrt(max(0.0, 1.0 - dot(mxy, mxy))));
     m.xy *= yetiPbr.z;
     vec3 t, b;
     if (dot(fragTangent.xyz, fragTangent.xyz) > 0.25)

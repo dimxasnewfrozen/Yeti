@@ -42,7 +42,8 @@ void main()
 
     if (hasNormalMap != 0)
     {
-        vec3 t = texture(normalMap, uv).xyz * 2.0 - 1.0;
+        vec2 txy = texture(normalMap, uv).xy * 2.0 - 1.0; // Z rebuilt: BC5 and RG8 maps don't store it
+        vec3 t = vec3(txy, sqrt(max(0.0, 1.0 - dot(txy, txy))));
         vec3 tangent = normalize(decalX - n * dot(decalX, n));
         vec3 bitangent = cross(n, tangent);
         n = normalize(tangent * t.x + bitangent * t.y + n * t.z);

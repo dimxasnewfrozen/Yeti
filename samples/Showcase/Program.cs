@@ -27,11 +27,25 @@ using Yeti.Graphics;
 //   --pan R                  turn the camera at R radians per second (a moving capture, to check for ghosting)
 //   --no-panel               start with the panel hidden (F1 shows it)
 //   --frame-times N          v-sync off; logs the median frame time of N frames (after 120 to settle) and exits
+//   --rain                   start with rain (GPU particles)
+//   --tour                   play the guided tour (night to dawn, about 70 s; the panel's Play button does the same)
+//   --measure F              v-sync off; measure feature F's frame time delta (the A/B probe, D-076 D4), log it and exit:
+//                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr
+//   --golden night|dawn|rain a fixed golden shot: sets the hour, view, weather and fireflies, hides the panel, and saves
+//                            showcase-<name>.png at a fixed frame with a fixed frame time, then exits
 //   --smoke N                save showcase-smoke.png after N seconds and exit
 //   --smoke-frames N         save showcase-smoke.png at frame N with a fixed frame time (golden screenshots) and exit
 //   --backend raylib|sdl3    the client backend; the showcase defaults to sdl3 (Vulkan, or Metal on macOS)
 //   --window WxH, --msaa N   the window's size and multisampling (samples/Shared/WindowArgs.cs)
 var options = ShowcaseOptions.Parse(args);
+var screenshot = "showcase-smoke.png";
+if (options.Golden is { } preset)
+{
+    // A golden shot: the preset's scene, no panel, and --smoke-frames at the preset's frame.
+    (options.Hour, options.View, options.Rain, options.Fireflies, options.NoPanel) = (preset.Hour, preset.View, preset.Rain, preset.Fireflies, true);
+    if (!args.Contains(Yeti.Samples.SmokeFrames.Flag)) args = [.. args, Yeti.Samples.SmokeFrames.Flag, preset.Frames.ToString(CultureInfo.InvariantCulture)];
+    screenshot = preset.Screenshot;
+}
 var app = new App(new AppConfig { Name = "Showcase" });
 var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
 
@@ -39,7 +53,7 @@ var golden = args.Contains(Yeti.Samples.SmokeFrames.Flag);
 if (!golden)
     app.AddPlugin(new GraphicsSettingsPlugin { Backends = { ["sdl3"] = Yeti.Backend.Sdl3.Sdl3Backend.Create } });
 var config = new WindowConfig { Width = 1280, Height = 720, Title = "Yeti: Showcase" };
-if (options.FrameTimes > 0) config = config with { VSync = false, TargetFps = 0 };
+if (options.FrameTimes > 0 || options.Measure != null) config = config with { VSync = false, TargetFps = 0 };
 if (Yeti.Samples.WindowArgs.ParseBackend(args) == null) config = config with { Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create() }; // sdl3 by default
 if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
@@ -49,7 +63,13 @@ Valley.Add(app, options);
 FlyCamera.Add(app, options);
 Lights.Add(app, options); // M22 S5: lanterns, embers and fireflies
 Mist.Add(app, options); // M22 S8: volumetric fog
+Effects.Add(app, options); // M22 S9: the campfire's GPU particles and rain
 Panel.Add(app, options, settingsMenu: !golden);
+Measure.Add(app, options); // M22 S9: the A/B frame-time probe (the panel's Measure row, --measure)
+var tour = app.Resources.Insert(new TourState());
+if (options.Tour) tour.Start();
+app.AddSystem(Phase.Update, new TourSystem(tour, app.Resources.Get<CameraState>(), app.Resources.Get<PanelState>(),
+    app.Resources.Get<Yeti.Terrains.TerrainQueries>()), SystemOrder.Late + 1);
 
 if (options.FrameTimes > 0)
 {
@@ -64,7 +84,7 @@ if (options.FrameTimes > 0)
         app.RequestExit();
     }));
 }
-else if (!Yeti.Samples.SmokeFrames.Add(app, args, "showcase-smoke.png") && options.Smoke > 0)
+else if (!Yeti.Samples.SmokeFrames.Add(app, args, screenshot) && options.Smoke > 0)
 {
     var window = app.Resources.Get<Window>();
     app.AddSystem(Phase.Update, new Yeti.Systems.ActionSystem(() =>
@@ -112,6 +132,9 @@ namespace Showcase
         public int FrameTimes;
         public bool Fog = true;
         public float FogDensity = 0.03f;
+        public bool Rain, Tour;
+        public string? Measure;
+        public GoldenPreset? Golden;
 
         public static ShowcaseOptions Parse(string[] args)
         {
@@ -136,6 +159,10 @@ namespace Showcase
                 FrameTimes = After("--frame-times") is { } n ? int.Parse(n, CultureInfo.InvariantCulture) : 0,
                 Fog = After("--fog") != "off",
                 FogDensity = After("--fog-density") is { } d ? float.Parse(d, CultureInfo.InvariantCulture) : 0.03f,
+                Rain = args.Contains("--rain"),
+                Tour = args.Contains("--tour"),
+                Measure = After("--measure"),
+                Golden = After("--golden") is { } g ? GoldenPreset.Parse(g) : null,
             };
         }
     }

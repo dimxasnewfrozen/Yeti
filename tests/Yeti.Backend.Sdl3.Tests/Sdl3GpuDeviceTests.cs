@@ -9,6 +9,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// layer, with no GPU: uploads hoisted into the leading copy pass, copies and readbacks in place, readbacks delivered at
 /// EndFrame, clear folding, the stale-handle policy, the defaults stream, load batches and deferred destruction.
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public class Sdl3GpuDeviceTests
 {
     private const string Vertex = """

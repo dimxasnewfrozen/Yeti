@@ -385,8 +385,9 @@ public class ShaderPipelineTests
     /// yeti_vertex.glsl, lit.vert, lit.frag and foliage.vert, the specular hook in yeti_lighting.glsl: all inside
     /// <c>#ifdef YETI_GBUFFER</c>, which GL never defines), and M22 S8 (volumetric fog: the <c>yeti_fog.glsl</c> include,
     /// empty on GL, in yeti_lighting.glsl and sky.frag, yetiFog's and the sky's volume lookups behind <c>#ifdef
-    /// YETI_FOG_VOLUME</c>, which GL never defines, and sky.frag including yeti_brdf.glsl in both variants), which change
-    /// the sources, not the preprocessing.
+    /// YETI_FOG_VOLUME</c>, which GL never defines, and sky.frag including yeti_brdf.glsl in both variants), and M22 S9 (normal maps
+    /// rebuild Z from X and Y in lit.frag, terrain.frag and decal.frag, for two-channel BC5 maps), which change the sources,
+    /// not the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -411,7 +412,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "357E2703EF4F15D7572C0ED29302EDBBEFBF796804F395A7DCB3A767F72919E5";
+    private const string GlEngineShadersHash = "191F7DFFFC6FE3425064E60927046214CB8D8E1AB0FEB503A1FFE02865CF8636";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()
@@ -425,6 +426,18 @@ public class ShaderPipelineTests
         var decal = LitShader.ReadResource("decal.frag");
         Assert.Equal(2, Count(decal, "yetiFragCoord()"));
         Assert.DoesNotContain("gl_FragCoord", decal, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("lit.frag")]
+    [InlineData("terrain.frag")]
+    [InlineData("decal.frag")]
+    public void Normal_maps_rebuild_z_so_two_channel_bc5_maps_work(string name)
+    {
+        // BC5 (and RG8) store only X and Y; reading Z from the blue channel gave blotchy surfaces (M22 S9).
+        var source = LitShader.ReadResource(name);
+        Assert.Contains("sqrt(max(0.0, 1.0 - dot(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain(".xyz * 2.0 - 1.0", source, StringComparison.Ordinal);
     }
 
     private static int Count(string text, string what)

@@ -14,7 +14,7 @@ dotnet run --project samples/Showcase -- --backend raylib     # OpenGL 3.3
 | Right mouse button (hold) | Look around |
 | W A S D, Q / E, Shift | Move, down / up, faster |
 | Tab | Walk on the ground / fly |
-| F1 | Hide or show the panel |
+| F1 (or the panel's Hide button, then its tab) | Hide or show the panel |
 
 The panel, in two columns: the time of day (21:00 at the left, through the night and dawn, to 9:00), PBR lighting (off:
 Classic), image-based lighting, its reflections, the reflection probe around the spheres (baked at start and again when
@@ -31,7 +31,27 @@ Flags: `--hour H` (default 7.5), `--view huts|valley|meadow|spheres`, `--classic
 `--taa on|off`, `--ssr on|off`, `--pan R` (turn the camera at R radians per second, to look for ghosting), `--no-panel`,
 `--smoke N` (saves `showcase-smoke.png` after N seconds), `--smoke-frames N` (at frame N with a fixed frame time, for
 goldens), `--fireflies N` (default 600), `--no-clustered`, `--heatmap`, `--bench S` (v-sync off, logs the mean frame
-time over S seconds after 3 s, then exits), `--frame-times N`, `--backend raylib|sdl3`, `--window WxH`, `--msaa N`.
+time over S seconds after 3 s, then exits), `--frame-times N`, `--rain`, `--tour`, `--measure F`, `--golden night|dawn|rain`, `--backend raylib|sdl3`,
+`--window WxH`, `--msaa N`.
+
+## Tour, goldens and the cost probe (M22 S9)
+
+- **Guided tour** (`--tour`, or the panel's Play button): a fixed 70-second camera path from 22:00 to 7:30 for the
+  pitch video: high over the stream and its lanterns, down to the village and the campfire (GPU flames, embers and
+  smoke), through the fireflies, a walk through the meadow (the grass bends away), the spheres and the stream
+  (screen-space reflections) at first light, and up over the valley at dawn. It hides the panel while it plays and runs
+  on the game clock, so `--tour --smoke-frames N` captures the frame at N/60 s every time.
+- **Golden shots** (`--golden night|dawn|rain`, D-076 D5): each sets the hour, the view, the rain and the fireflies,
+  hides the panel, and saves `showcase-<name>.png` at frame 120 with a fixed frame time. Night is the village at 23:00
+  with 600 fireflies, dawn the valley from above at 6:45, rain the spheres and the stream at 8:00 in the rain.
+- **Rain** (`--rain`, the panel's Rain row): GPU particle streaks in a box over the camera that die on the depth buffer,
+  with thicker distance fog.
+- **Frame time delta** (`--measure F`, or the panel's Measure row: pick the feature, press Measure, hold still): the A/B
+  frame-time probe (`FrameTimeProbe` in Yeti.Client, D-076 D4). It turns v-sync off, lets 120 frames settle, then
+  switches the feature off and on over six pairs of 60-frame windows (alternating which comes first, dropping 8 frames
+  after each switch), and reports the median difference of the windows' median frame times with its spread. SDL_gpu has
+  no GPU timestamps, so this is the whole frame's cost, not a GPU time. Features: `taa`, `ssr`, `ao`, `bloom`, `dof`,
+  `exposure`, `ibl`, `probe`, `clustered`, `gpu-foliage`, `hiz`, `rain`, `pbr`. `--measure` logs the result and exits.
 
 The night lights (M22 S5, `Lights.cs`): 60 lanterns on posts along both banks of the stream, 40 embers rising from the
 campfire and up to 1,000 fireflies over the valley floor, each a real point light, about 700 in all by default. On SDL3
@@ -44,4 +64,8 @@ energy-conserving bloom with no threshold, and AgX. Depth of field is off
 until the panel (or `--dof`) turns it on; the default quality tier, High, doesn't allow it (D-076 D6), so set the
 quality row to Ultra to see it.
 
-Assets: none downloaded yet, see [CREDITS.md](CREDITS.md).
+Assets (M22 S9): CC0 only, 20 MB in the repo: ambientCG textures for the terrain (grass, rock, dirt), the huts (bricks,
+roof tiles, planks) and the tree bark, and Poly Haven models for the fire pit, the lanterns, the boulders by the stream
+and the barrels. See [CREDITS.md](CREDITS.md). The terrain's shape, the grass, the trees' shapes and every particle
+effect stay procedural. A published build (`dotnet publish samples/Showcase -c Release -r win-x64`) compresses the textures to BC7 KTX2 (15.7 MB of assets published)
+through the M21 import pipeline.

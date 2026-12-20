@@ -12,6 +12,7 @@ namespace Yeti.Backend.Sdl3.Tests;
 /// and a draw read back as pixels. The device tests skip where SDL can't create a GPU device, as
 /// <see cref="Sdl3ComputeDeviceTests"/>'s do.
 /// </summary>
+[Collection(Sdl3DeviceCollection.Name)]
 public sealed class GpuParticleDeviceTests
 {
     private const float Dt = 0.05f;

@@ -43,7 +43,7 @@ internal static class Lights
 
             var meshes = a.Resources.Get<Meshes>();
             var world = a.World;
-            Lanterns(world, meshes);
+            Lanterns(world, meshes, a.Resources.Get<ShowcaseAssets>().Lantern);
 
             // Fireflies: a deterministic scatter over the valley floor around the village, 0.6..2.6 m above the ground.
             var glow = new Material(new Color(214, 255, 120)) { EmissiveColor = new Color(190, 255, 90), EmissiveIntensity = 6f };
@@ -71,12 +71,12 @@ internal static class Lights
         app.AddSystem(Phase.Update, new LightShowSystem(show));
     }
 
-    /// <summary>Lanterns on posts along both banks of the stream, every 8 m.</summary>
-    private static void Lanterns(World world, Meshes meshes)
+    /// <summary>Lanterns (Poly Haven's wooden lantern, with a glowing wick) on posts along both banks of the stream, every 8 m.</summary>
+    private static void Lanterns(World world, Meshes meshes, Model lantern)
     {
         var post = new Material(new Color(70, 54, 40)) { Roughness = 0.8f };
-        var lamp = new Material(new Color(255, 220, 160)) { EmissiveColor = new Color(255, 180, 90), EmissiveIntensity = 4f, Roughness = 0.2f };
-        var ball = meshes.Sphere(0.12f, 6, 8);
+        var lamp = new Material(new Color(255, 220, 160)) { EmissiveColor = new Color(255, 180, 90), EmissiveIntensity = 6f, Roughness = 0.2f };
+        var ball = meshes.Sphere(0.05f, 6, 8);
         for (var i = 0; i < LanternsPerBank; i++)
         {
             var z = -110f + i * 8f;
@@ -86,8 +86,10 @@ internal static class Lights
                 var ground = Valley.Height(x, z);
                 world.CreateEntity(new Transform3D(new Vector3(x, ground + 0.8f, z), null, new Vector3(0.1f, 1.6f, 0.1f)),
                     new MeshRenderer(meshes.Cube(), post), new Name("Lantern post"));
-                world.CreateEntity(new Transform3D(new Vector3(x, ground + 1.75f, z)), new MeshRenderer(ball, lamp) { CastShadows = false }, new Name("Lantern"));
-                world.CreateEntity(new Transform3D(new Vector3(x, ground + 1.75f, z)), new PointLight(new Color(255, 176, 96), 1.3f, 7f), new Name("Lantern light"));
+                world.CreateEntity(new Transform3D(new Vector3(x, ground + 1.6f, z), null, new Vector3(1.3f)), new ModelRenderer(lantern) { CastShadows = false },
+                    new Name("Lantern"));
+                world.CreateEntity(new Transform3D(new Vector3(x, ground + 1.83f, z)), new MeshRenderer(ball, lamp) { CastShadows = false }, new Name("Lantern wick"));
+                world.CreateEntity(new Transform3D(new Vector3(x, ground + 1.83f, z)), new PointLight(new Color(255, 176, 96), 1.3f, 7f), new Name("Lantern light"));
             }
         }
     }
