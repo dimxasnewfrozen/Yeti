@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);YETI_LINKED_TESTKIT</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Client/Yeti.Client.csproj" />
@@ -33,6 +34,12 @@
     <None Include="../Yeti.Tiled.Tests/fixtures/**" LinkBase="tiled-fixtures" CopyToOutputDirectory="PreserveNewest" />
     <!-- M18: the CC0 robot and its event sidecar, for server timing against the client's clip loader. -->
     <None Include="../../samples/Sandbox3D.Client/assets/robot.glb;../../samples/Sandbox3D.Client/assets/robot.anim.data.json" LinkBase="m18-fixtures" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- M21 CT3/ST2: the template publish tests run dotnet new and dotnet publish (the editor tests' process kit). -->
+    <Compile Include="../Yeti.Editor.Tests/TestKit.cs" Link="Shared/TestKit.cs" />
+    <AssemblyMetadata Include="RepoRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../..'))" />
+    <AssemblyMetadata Include="Configuration" Value="$(Configuration)" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shared "cleanest of N windows" allocation check. -->

@@ -297,12 +297,68 @@
     <Delete Files="$(_YetiPackPath)" Condition="Exists('$(_YetiPackPath)')" />
   </Target>
 
+  <!--
+    Steam (M21 ST2, D-075's exception): Valve's steam_api library is proprietary, so Yeti never ships it. A Steam game
+    names its own Steamworks SDK (-p:YetiSteamSdk=C:/sdks/steamworks, or a property in the project), and each publish
+    copies the library for its RID from <sdk>/redistributable_bin into the publish output only: never into bin/, the
+    repo, a package or a CI artifact. YetiSteamSdk may name the SDK folder, its sdk/ subfolder or redistributable_bin.
+    steam_appid.txt is for development (running outside Steam) and is left out of every publish unless
+    YetiSteamAppIdFile=true, as Valve advises.
+  -->
+  <PropertyGroup>
+    <YetiSteamAppIdFile Condition="'$(YetiSteamAppIdFile)' == ''">false</YetiSteamAppIdFile>
+    <!-- A headless server that really uses Steam (game-server APIs, later work) opts in; otherwise steam_api in a server's
+         output fails the headless check. -->
+    <YetiSteamServer Condition="'$(YetiSteamServer)' == ''">false</YetiSteamServer>
+  </PropertyGroup>
+
+  <Target Name="_YetiExcludeSteamAppId" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(YetiSteamAppIdFile)' != 'true'">
+    <ItemGroup>
+      <_YetiSteamAppId Include="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'steam_appid.txt'" />
+      <ResolvedFileToPublish Remove="@(_YetiSteamAppId)" />
+    </ItemGroup>
+    <Message Importance="high" Condition="'@(_YetiSteamAppId)' != ''" Text="$(MSBuildProjectName): steam_appid.txt left out of the publish (development only; -p:YetiSteamAppIdFile=true keeps it)." />
+  </Target>
+
+  <Target Name="YetiCopySteamLibrary" AfterTargets="Publish" BeforeTargets="YetiCheckHeadless" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiSteamSdk)' != ''">
+    <PropertyGroup>
+      <_YetiSteamRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(YetiSteamSdk)'))</_YetiSteamRoot>
+      <_YetiSteamBin Condition="Exists('$(_YetiSteamRoot)redistributable_bin')">$(_YetiSteamRoot)redistributable_bin/</_YetiSteamBin>
+      <_YetiSteamBin Condition="'$(_YetiSteamBin)' == '' and Exists('$(_YetiSteamRoot)sdk/redistributable_bin')">$(_YetiSteamRoot)sdk/redistributable_bin/</_YetiSteamBin>
+      <_YetiSteamBin Condition="'$(_YetiSteamBin)' == '' and (Exists('$(_YetiSteamRoot)win64') or Exists('$(_YetiSteamRoot)linux64') or Exists('$(_YetiSteamRoot)osx'))">$(_YetiSteamRoot)</_YetiSteamBin>
+      <!-- The RID published for; a RID-less publish runs on this machine's OS. -->
+      <_YetiSteamRid>$(RuntimeIdentifier)</_YetiSteamRid>
+      <_YetiSteamRid Condition="'$(_YetiSteamRid)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</_YetiSteamRid>
+      <_YetiSteamRid Condition="'$(_YetiSteamRid)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx-arm64</_YetiSteamRid>
+      <_YetiSteamRid Condition="'$(_YetiSteamRid)' == ''">linux-x64</_YetiSteamRid>
+      <_YetiSteamLib Condition="'$(_YetiSteamRid)' == 'win-x64'">win64/steam_api64.dll</_YetiSteamLib>
+      <_YetiSteamLib Condition="'$(_YetiSteamRid)' == 'win-x86'">steam_api.dll</_YetiSteamLib>
+      <_YetiSteamLib Condition="'$(_YetiSteamRid)' == 'linux-x64'">linux64/libsteam_api.so</_YetiSteamLib>
+      <_YetiSteamLib Condition="$(_YetiSteamRid.StartsWith('osx'))">osx/libsteam_api.dylib</_YetiSteamLib>
+    </PropertyGroup>
+    <Error Condition="'$(_YetiSteamBin)' == ''"
+           Text="$(MSBuildProjectName): YetiSteamSdk is '$(YetiSteamSdk)', but there is no Steamworks redistributable_bin folder there ($(_YetiSteamRoot)). Point YetiSteamSdk at the folder you unzipped Valve's Steamworks SDK into (it holds sdk/redistributable_bin), or leave it empty to publish without Steam's library." />
+    <Error Condition="'$(_YetiSteamBin)' != '' and '$(_YetiSteamLib)' == ''"
+           Text="$(MSBuildProjectName): Valve's Steamworks SDK has no steam_api library for $(_YetiSteamRid) (it ships win-x64, win-x86, linux-x64 and macOS). Publish for one of those, or leave YetiSteamSdk empty for this RID." />
+    <Error Condition="'$(_YetiSteamLib)' != '' and !Exists('$(_YetiSteamBin)$(_YetiSteamLib)')"
+           Text="$(MSBuildProjectName): Valve's library for $(_YetiSteamRid) is missing from the Steamworks SDK: $(_YetiSteamBin)$(_YetiSteamLib) doesn't exist. Re-download the SDK from partner.steamgames.com, or fix YetiSteamSdk." />
+    <Copy SourceFiles="$(_YetiSteamBin)$(_YetiSteamLib)" DestinationFolder="$(_YetiPublishDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="$(MSBuildProjectName): copied Valve's $([System.IO.Path]::GetFileName('$(_YetiSteamLib)')) for $(_YetiSteamRid) from the Steamworks SDK into the publish output." />
+  </Target>
+
+  <!-- Publishing to a folder that holds an older steam_appid.txt (a dev copy, an earlier publish): it goes too. -->
+  <Target Name="_YetiRemoveSteamAppId" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiSteamAppIdFile)' != 'true'">
+    <Delete Files="$(_YetiPublishDir)steam_appid.txt" Condition="Exists('$(_YetiPublishDir)steam_appid.txt')" />
+  </Target>
+
   <!-- Servers stay headless (AGENTS.md rule 1): no raylib, ImGui, GLFW or Yeti client/editor in the output. -->
   <Target Name="YetiCheckHeadless" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiHeadless)' == 'true'">
     <ItemGroup>
       <_YetiGraphicsFile Include="$(_YetiPublishDir)**/*aylib*;$(_YetiPublishDir)**/*mgui*;$(_YetiPublishDir)**/*mGui*;$(_YetiPublishDir)**/*glfw*;$(_YetiPublishDir)**/Yeti.Client.dll;$(_YetiPublishDir)**/Yeti.Editor.dll;$(_YetiPublishDir)**/Yeti.Backend*.dll" />
+      <!-- Valve's library only when the server opts in (YetiSteamServer=true). -->
+      <_YetiGraphicsFile Include="$(_YetiPublishDir)**/steam_api*;$(_YetiPublishDir)**/libsteam_api*" Condition="'$(YetiSteamServer)' != 'true'" />
     </ItemGroup>
-    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor, a Yeti.Backend package or raylib." />
+    <Error Condition="'@(_YetiGraphicsFile)' != ''" Text="$(MSBuildProjectName) is a headless server (YetiHeadless=true), but its publish output contains graphics libraries: @(_YetiGraphicsFile->'%(Filename)%(Extension)', ', '). A server project must not reference Yeti.Client, Yeti.Editor, a Yeti.Backend package or raylib, and has Valve's steam_api only with YetiSteamServer=true." />
     <Message Importance="high" Condition="'@(_YetiGraphicsFile)' == ''" Text="$(MSBuildProjectName): headless check passed (no graphics libraries in the output)." />
   </Target>
 

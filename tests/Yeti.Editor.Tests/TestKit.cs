@@ -161,6 +161,7 @@ internal static class Run
     }
 }
 
+#if !YETI_LINKED_TESTKIT // Yeti.Client.Tests links this file for Run, Repo and TempDir only
 /// <summary>
 /// Tests that change process-wide state (environment variables, <see cref="Environment.ExitCode"/>, the editor's
 /// user-folder override) run one at a time.
@@ -170,3 +171,4 @@ public sealed class ProcessStateCollection
 {
     public const string Name = "process state";
 }
+#endif

@@ -44,6 +44,7 @@ app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(new WindowConfig { 
     .AddPlugin<PlatformerPlugin>()
     .AddSettings<GameSettings>(); // <DataDirectory>/settings.json, loaded now
 if (import) app.AddPlugin(new Yeti.Tiled.TiledPlugin());
+SteamHooks.Add(app, args); // --steam: achievements and rich presence on Steam (app 480); see SteamHooks.cs
 
 #if DEBUG
 // --open <scene>: with --editor, open a scene to edit (e.g. level1.scene.json) instead of starting at the main menu.
@@ -86,6 +87,7 @@ app.OnStartup(a =>
     }
 #endif
 
+    SteamHooks.Connect(a);
     var audio = new GameAudio(a);
     GameSettings.Bind(a.Resources.Get<Settings<GameSettings>>(), audio.Player, window);
 

@@ -29,3 +29,9 @@ docs/api/*.yml
 docs/api/.manifest
 # Yeti.Import.Fbx natives: built from native/ufbx (build.ps1 / build.sh, CI build-natives.yml), not committed yet
 src/Yeti.Import.Fbx/runtimes/
+# Valve's Steamworks redistributable is never committed (D-075): Yeti.Build copies it from the developer's own SDK
+steam_api*.dll
+steam_api*.lib
+libsteam_api.so
+libsteam_api.dylib
+redistributable_bin/

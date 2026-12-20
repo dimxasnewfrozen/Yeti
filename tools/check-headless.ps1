@@ -7,7 +7,9 @@
       1. its resolved NuGet packages, transitive included (dotnet list package --include-transitive),
          for any forbidden graphics package, and
       2. its transitive project references (from obj/project.assets.json) for Yeti.Client, Yeti.Editor or a client
-         backend (Yeti.Backend, Yeti.Backend.Raylib, Yeti.Backend.Sdl3, and any later Yeti.Backend.*).
+         backend (Yeti.Backend, Yeti.Backend.Raylib, Yeti.Backend.Sdl3, and any later Yeti.Backend.*), and
+      3. that it doesn't copy Valve's steam_api library (YetiSteamSdk, M21 ST2) unless it opts in with
+         YetiSteamServer=true. Yeti.Steam itself is headless and allowed; Valve's native library is not, by default.
     Exits 0 when every project is clean and 1 otherwise. Runs on Windows PowerShell 5.1 and PowerShell 7
     (Windows and Linux). The projects are restored first; in CI it runs after the build, so that is a no-op.
 
@@ -93,6 +95,15 @@ foreach ($rel in $headless) {
                     }
                 }
             }
+        }
+    }
+
+    # 3. Valve's steam_api: Yeti.Build copies it into a publish when YetiSteamSdk is set, which a server must opt into.
+    $props = (& dotnet msbuild $proj -nologo -getProperty:YetiSteamSdk -getProperty:YetiSteamServer) -join "`n"
+    if ($LASTEXITCODE -eq 0 -and $props.TrimStart().StartsWith('{')) {
+        $values = ($props | ConvertFrom-Json).Properties
+        if ($values.YetiSteamSdk -and $values.YetiSteamServer -ne 'true') {
+            $failures.Add("${rel}: sets YetiSteamSdk, which copies Valve's steam_api into its publish, without YetiSteamServer=true")
         }
     }
 
