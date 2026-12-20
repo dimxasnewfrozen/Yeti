@@ -34,7 +34,7 @@ internal static class EnginePrograms
     public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" ? Read(name) : null;
 
     /// <summary>
-    /// M22 S6: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>), named after their files, as raw sources
+    /// M22 S6/S7: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>), named after their files, as raw sources
     /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
     public static IReadOnlyList<(string Name, string Source)> Kernels() =>
@@ -43,6 +43,8 @@ internal static class EnginePrograms
         {
             "particles_emit.comp", "particles_args.comp", "particles_simulate.comp", "particles_prefix.comp", "particles_scatter.comp",
             "particles_keys.comp", "particles_sort.comp", "particles_sort_local.comp", "particles_unpack.comp",
+            // GpuFoliage (M22 S7)
+            "foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "foliage_reset.comp", "foliage_place.comp", "foliage_args.comp",
         }.Select(f => (f, Read(f))),
     ];
 
@@ -90,6 +92,10 @@ internal static class EnginePrograms
             new("ssao_blur.frag", Read("post.vert"), Read("ssao_blur.frag"), ""),
             // GpuParticles (M22 S6)
             new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
+            // FoliagePrograms (M22 S7)
+            new("foliage", Read("foliage.vert"), Read("lit.frag"), d),
+            new("foliage depth", Read("foliage.vert"), Read("shadow.frag"), d, ShadowPass),
+            new("foliage depth cutout", Read("foliage.vert"), Read("shadow_cutout.frag"), d, ShadowPass),
             // Batch2D
             new("batch2d", Const("Yeti.Graphics.Batch2D", "DefaultVertex"), Const("Yeti.Graphics.Batch2D", "DefaultFragment"), ""),
         ];

@@ -520,6 +520,40 @@ internal sealed class MeshDraw
     }
 
     /// <summary>
+    /// Draws <paramref name="mesh"/> instanced with the instance count, and the instances, written on the GPU (M22 S7,
+    /// GPU foliage): <paramref name="instances"/> is the per-instance stream (<see cref="InstanceData"/>, a buffer with
+    /// <see cref="BufferUsage.Vertex"/>), <paramref name="args"/> one draw's indirect arguments (indexed when the mesh
+    /// has indices; <see cref="IndirectArgs"/>, firstInstance 0). Otherwise as <see cref="DrawInstanced"/>. Returns the
+    /// draw calls made (1). Needs <see cref="Active"/>.
+    /// </summary>
+    public int DrawInstancedIndirect(MeshGpu mesh, GpuProgram program, Color albedo, ReadOnlySpan<TextureBinding> textures, bool twoSided,
+        BufferSlice instances, BufferSlice args)
+    {
+        var cmd = Begin(Pipeline(program.Handle, mesh.LayoutFor(true, false), twoSided), mesh, textures, false, out var streams);
+        _slices[0] = instances;
+        cmd.BindVertexBuffers(streams, _slices.AsSpan(0, 1));
+
+        var u = program.MeshUniforms;
+        var w = program.Begin();
+        w.Set(u.ColDiffuse, albedo);
+        w.Set(u.View, _view.View);
+        w.Set(u.Projection, _view.Projection);
+        w.Set(u.Mvp, RaylibMath.Multiply(_view.View, _view.Projection));
+        w.Set(u.Model, Matrix4x4.Identity);
+        w.Set(u.Normal, Matrix4x4.Identity);
+        w.Set(u.Instancing, 1);
+        cmd.PushUniforms(w.Done());
+        if (mesh.IndexCount > 0) cmd.DrawIndexedIndirect(args);
+        else cmd.DrawIndirect(args);
+        DeviceDraws++;
+
+        var off = program.Begin();
+        off.Set(u.Instancing, 0);
+        cmd.PushUniforms(off.Done());
+        return 1;
+    }
+
+    /// <summary>
     /// For geometry that isn't a <see cref="MeshGpu"/> (terrain chunks, M19 S7d): opens a section if needed, binds
     /// <paramref name="pipeline"/> (see <see cref="Pipeline"/>), <paramref name="streams"/> from slot 0, the indices and
     /// the textures (with the camera's shadow atlases), and returns the command list for the caller's uniform pushes and

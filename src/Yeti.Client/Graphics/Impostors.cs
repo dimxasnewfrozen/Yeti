@@ -212,6 +212,9 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         }
     }
 
+    /// <summary>The quad impostors draw (M22 S7: GPU foliage's draw table needs its index count); null until <see cref="Ready"/>.</summary>
+    internal MeshGpu? QuadGpu => Ready ? _quad?.Gpu : null;
+
     /// <summary>Whether the impostor shaders compiled (compiling them on first call).</summary>
     public bool Ready
     {
@@ -471,12 +474,30 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
     public void Draw(LitShader lit, ImpostorAtlas atlas, ReadOnlySpan<InstanceData> instances, bool depth, bool receiveShadows)
     {
         if (instances.IsEmpty || !Ready) return;
+        var material = Setup(lit, atlas, depth, receiveShadows, out var program);
+        // M19 S7d: inside a camera or shadow atlas on the device, both faces (the pipeline's culling).
+        LodDraw.Instanced(lit, _quad!, material, program, true, instances, twoSided: true);
+    }
+
+    /// <summary>
+    /// <see cref="Draw"/> with the instances and their count written on the GPU (M22 S7, GPU foliage): one indirect draw
+    /// of <paramref name="source"/>'s first entry.
+    /// </summary>
+    public void DrawIndirect(LitShader lit, ImpostorAtlas atlas, in IndirectInstances source, bool depth, bool receiveShadows)
+    {
+        if (!Ready) return;
+        var material = Setup(lit, atlas, depth, receiveShadows, out var program);
+        LodDrawIndirect.Instanced(lit, _quad!, material, program, true, source, twoSided: true);
+    }
+
+    /// <summary>The program (with the atlas's uniforms pushed) and material of an impostor draw.</summary>
+    private DrawMaterial Setup(LitShader lit, ImpostorAtlas atlas, bool depth, bool receiveShadows, out GpuProgram program)
+    {
         var grid = new Vector4(atlas.Columns, atlas.Rows, atlas.Inset, 0f);
         var center = atlas.Center;
         var radius = atlas.Radius;
         var views = atlas.Views;
         var cutoff = atlas.Cutoff;
-        GpuProgram program;
         if (depth)
         {
             program = _depth!;
@@ -504,8 +525,7 @@ internal sealed class ImpostorRenderer(Impostors settings, Lighting lighting, Mo
         material.Maps[0].Texture = atlas.Albedo.Color;
         material.Maps[0].Color = Color.White;
         material.Maps[1].Texture = depth ? default : atlas.Normal.Color;
-        // M19 S7d: inside a camera or shadow atlas on the device, both faces (the pipeline's culling).
-        LodDraw.Instanced(lit, _quad!, material, program, true, instances, twoSided: true);
+        return material;
     }
 
     public void Clear()

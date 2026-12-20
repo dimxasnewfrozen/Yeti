@@ -1,0 +1,391 @@
+#version 450
+// GPU foliage (M22 S7), pass "place": one thread per candidate of one tile of one foliage layer. Places the candidate by
+// the layer's rules exactly as FoliageMath.Place does on the CPU (stratified seeded jitter in the tile, density map and
+// terrain layer weight, height and slope limits, exclusion circles, yaw, scale, lean and offset), then culls it
+// (ring, draw distance, frustum, Hi-Z occlusion against last frame's depth), picks its level of detail with the
+// crossfade band (FoliageMath.ChooseLevel) and appends it to the instance list of each draw slot it lands in: the
+// camera's levels and, for shadow casters, the shadow level. Lists hold InstanceData (72 bytes: the model matrix, the
+// tint with the crossfade code in alpha, a zero bone offset), read by the lit and depth programs as instance streams.
+layout(local_size_x = 64) in;
+
+layout(std430, binding = 0) readonly buffer Heights { float heights[]; };
+layout(std430, binding = 1) readonly buffer Splat { float splat[]; };
+layout(std430, binding = 2) readonly buffer DensityMap { float densityMap[]; };
+struct Slot
+{
+    mat4 pre;   // applied before the instance matrix (a model level's root transform)
+    uvec4 info; // x: first instance, y: capacity, z: tint (RGBA8, the alpha replaced by the code), w: unused
+};
+layout(std430, binding = 3) readonly buffer Slots { Slot slots[]; };
+layout(std430, binding = 4) buffer Counters { uint counters[]; };
+layout(std430, binding = 5) buffer Instances { uint words[]; };
+
+layout(r32f, binding = 0) readonly uniform image2D hiz0;
+layout(r32f, binding = 1) readonly uniform image2D hiz1;
+layout(r32f, binding = 2) readonly uniform image2D hiz2;
+layout(r32f, binding = 3) readonly uniform image2D hiz3;
+layout(r32f, binding = 4) readonly uniform image2D hiz4;
+layout(r32f, binding = 5) readonly uniform image2D hiz5;
+
+// The camera.
+uniform vec4 frustum[6];        // inward planes: xyz normal, w distance
+uniform vec4 eye;               // xyz position, w: the projection scale (|P22|) for the screen-size metric
+uniform ivec4 lod;              // x: orthographic, y: LOD on, z: forced slot (-1 none), w: impostors on (unused here)
+uniform float lodBias;
+
+// The tile grid and the rules.
+uniform ivec4 grid;             // xy: first tile, z: tiles along X, w: candidates per side of a tile (n)
+uniform vec4 tiling;            // x: tile size (m), y: ring radius (m), z: acceptance, w: unused
+uniform int seed;
+uniform vec4 terrainOrigin;     // xyz: the terrain's corner (world), w: unused
+uniform vec4 terrainSize;       // xy: size (m), zw: cell size (m)
+uniform ivec4 terrainSamples;   // xy: samples along X and Z, zw: splat texels along X and Z
+uniform int splatOn;
+uniform int densityOn;
+uniform vec4 densityRect;       // xy: the map's world XZ corner, zw: its size (m)
+uniform ivec2 densitySize;
+uniform vec4 heightLimits;      // x: lowest, y: highest, z: cos(steepest), w: cos(flattest)
+uniform vec4 shape;             // x: yaw range (rad), y: smallest scale, z: largest scale, w: align to normal
+uniform float offsetUp;         // the offset along the instance's up axis (m, times its scale)
+uniform int exclusionCount;
+uniform vec4 exclusions[64];    // xyz center, w radius (XZ circles)
+
+// The prototypes (at most 8).
+uniform int protoCount;
+uniform vec4 protoPick[2];      // the cumulative weights, normalized: 8 values
+uniform vec4 protoBounds[8];    // xyz bounds center (instance space), w radius
+uniform vec4 protoDistance[8];  // x: draw distance (m, +inf none), y: fade start (m), z: metric (0 screen size, 1 distance), w: crossfade band
+uniform vec4 protoThresholdsA[8]; // slot thresholds 0..3 ("bigger is more detail")
+uniform vec4 protoThresholdsB[8]; // x: threshold 4, y: slot count, z: mesh levels, w: unused
+uniform vec4 protoSlots[8];     // (whole numbers) x: first camera slot, y: first shadow slot (-1: casts none), z: shadow mode (0 same, 1 one coarser, 2 coarsest), w: 1 when the impostor casts none
+
+// Hi-Z occlusion (last frame's depth of this camera).
+uniform int hizOn;
+uniform int hizLevels;
+uniform float hizMinRadius;     // smaller instances skip the test (it costs more than drawing them)
+uniform mat4 hizViewProjection; // world to clip, as last frame drew (raylib order, flipped as drawn)
+uniform mat4 hizView;
+uniform vec4 hizUvRect;         // the camera's viewport in the depth texture: uv offset xy, scale zw
+uniform vec4 hizTexels;         // xy: the depth texture's size, zw: the viewport's first texel
+uniform ivec2 hizSize0;         // level 0's size (texels; each covers 4×4 depth texels)
+
+uint lowbias(uint x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352du;
+    x ^= x >> 15;
+    x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float rand(uint h, uint k)
+{
+    return float(lowbias(h + k * 0x9E3779B9u) >> 8) * (1.0 / 16777216.0);
+}
+
+float heightAt(int x, int z)
+{
+    return heights[z * terrainSamples.x + x];
+}
+
+void locate(vec2 local, out int ix, out int iz, out float fx, out float fz)
+{
+    float gx = clamp(local.x / terrainSize.z, 0.0, float(terrainSamples.x - 1));
+    float gz = clamp(local.y / terrainSize.w, 0.0, float(terrainSamples.y - 1));
+    ix = min(int(gx), terrainSamples.x - 2);
+    iz = min(int(gz), terrainSamples.y - 2);
+    fx = gx - float(ix);
+    fz = gz - float(iz);
+}
+
+float sampleHeight(vec2 local)
+{
+    int ix, iz;
+    float fx, fz;
+    locate(local, ix, iz, fx, fz);
+    float h00 = heightAt(ix, iz), h10 = heightAt(ix + 1, iz), h01 = heightAt(ix, iz + 1), h11 = heightAt(ix + 1, iz + 1);
+    return fz >= fx ? h00 + fz * (h01 - h00) + fx * (h11 - h01) : h00 + fx * (h10 - h00) + fz * (h11 - h10);
+}
+
+vec3 gridNormal(int x, int z)
+{
+    int x0 = max(x - 1, 0), x1 = min(x + 1, terrainSamples.x - 1);
+    int z0 = max(z - 1, 0), z1 = min(z + 1, terrainSamples.y - 1);
+    float dx = (heightAt(x1, z) - heightAt(x0, z)) / (float(x1 - x0) * terrainSize.z);
+    float dz = (heightAt(x, z1) - heightAt(x, z0)) / (float(z1 - z0) * terrainSize.w);
+    return normalize(vec3(-dx, 1.0, -dz));
+}
+
+vec3 sampleNormal(vec2 local)
+{
+    int ix, iz;
+    float fx, fz;
+    locate(local, ix, iz, fx, fz);
+    vec3 n = mix(mix(gridNormal(ix, iz), gridNormal(ix + 1, iz), fx), mix(gridNormal(ix, iz + 1), gridNormal(ix + 1, iz + 1), fx), fz);
+    return normalize(n);
+}
+
+float splatAt(int x, int z)
+{
+    return splat[z * terrainSamples.z + x];
+}
+
+// TerrainData.SampleWeights for one layer, over 255.
+float sampleSplat(vec2 local)
+{
+    float gx = clamp(local.x / terrainSize.x * float(terrainSamples.z - 1), 0.0, float(terrainSamples.z - 1));
+    float gz = clamp(local.y / terrainSize.y * float(terrainSamples.w - 1), 0.0, float(terrainSamples.w - 1));
+    int ix = min(int(gx), terrainSamples.z - 2);
+    int iz = min(int(gz), terrainSamples.w - 2);
+    float fx = gx - float(ix), fz = gz - float(iz);
+    float w = (splatAt(ix, iz) * (1.0 - fx) + splatAt(ix + 1, iz) * fx) * (1.0 - fz) + (splatAt(ix, iz + 1) * (1.0 - fx) + splatAt(ix + 1, iz + 1) * fx) * fz;
+    return w / 255.0;
+}
+
+// FoliageDensityMap.Sample: bilinear over texel centers, clamped at the edges; 0 outside the map.
+float sampleDensity(vec2 xz)
+{
+    vec2 uv = (xz - densityRect.xy) / densityRect.zw;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+    vec2 g = clamp(uv * vec2(densitySize) - 0.5, vec2(0.0), vec2(densitySize - 1));
+    ivec2 i = min(ivec2(g), densitySize - 2);
+    i = max(i, ivec2(0));
+    vec2 f = g - vec2(i);
+    ivec2 j = min(i + 1, densitySize - 1);
+    float a = densityMap[i.y * densitySize.x + i.x], b = densityMap[i.y * densitySize.x + j.x];
+    float c = densityMap[j.y * densitySize.x + i.x], d = densityMap[j.y * densitySize.x + j.x];
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+vec4 qmul(vec4 a, vec4 b)
+{
+    return vec4(a.w * b.xyz + b.w * a.xyz + cross(a.xyz, b.xyz), a.w * b.w - dot(a.xyz, b.xyz));
+}
+
+vec4 axisAngle(vec3 axis, float angle)
+{
+    return vec4(axis * sin(angle * 0.5), cos(angle * 0.5));
+}
+
+// ScatterPlacement.Orientation.
+vec4 orientation(float yaw, vec3 normal, float align)
+{
+    vec4 turn = axisAngle(vec3(0.0, 1.0, 0.0), yaw);
+    align = clamp(align, 0.0, 1.0);
+    if (align <= 0.0 || !(dot(normal, normal) > 1e-12)) return turn;
+    vec3 n = normalize(normal);
+    vec3 target = normalize(mix(vec3(0.0, 1.0, 0.0), n, align));
+    vec3 axis = cross(vec3(0.0, 1.0, 0.0), target);
+    float s = length(axis);
+    if (s < 1e-6) return target.y >= 0.0 ? turn : qmul(axisAngle(vec3(1.0, 0.0, 0.0), 3.14159265), turn);
+    vec4 lean = axisAngle(axis / s, atan(s, target.y));
+    return normalize(qmul(lean, turn));
+}
+
+vec3 rotate(vec4 q, vec3 v)
+{
+    vec3 t = 2.0 * cross(q.xyz, v);
+    return v + q.w * t + cross(q.xyz, t);
+}
+
+// ScatterInstance.ToMatrix, as a column-vector matrix (GLSL's view of the System.Numerics matrix).
+mat4 instanceMatrix(vec4 q, float s, vec3 p)
+{
+    float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    float xy = q.x * q.y, wz = q.z * q.w, xz = q.z * q.x, wy = q.y * q.w, yz = q.y * q.z, wx = q.x * q.w;
+    return mat4(
+        vec4((1.0 - 2.0 * (yy + zz)) * s, 2.0 * (xy + wz) * s, 2.0 * (xz - wy) * s, 0.0),
+        vec4(2.0 * (xy - wz) * s, (1.0 - 2.0 * (zz + xx)) * s, 2.0 * (yz + wx) * s, 0.0),
+        vec4(2.0 * (xz + wy) * s, 2.0 * (yz - wx) * s, (1.0 - 2.0 * (yy + xx)) * s, 0.0),
+        vec4(p, 1.0));
+}
+
+float pickValue(int i)
+{
+    return protoPick[i >> 2][i & 3];
+}
+
+void append(int slot, mat4 world, uint code)
+{
+    uint index = atomicAdd(counters[slot], 1u);
+    uvec4 info = slots[slot].info;
+    if (index >= info.y) return;
+    mat4 m = world * slots[slot].pre;
+    uint o = (info.x + index) * 18u;
+    for (int c = 0; c < 4; c++)
+        for (int r = 0; r < 4; r++) words[o + uint(c * 4 + r)] = floatBitsToUint(m[c][r]);
+    words[o + 16u] = (info.z & 0x00FFFFFFu) | (code << 24);
+    words[o + 17u] = 0u;
+}
+
+float hizAt(int level, ivec2 p)
+{
+    switch (level)
+    {
+        case 0: return imageLoad(hiz0, p).r;
+        case 1: return imageLoad(hiz1, p).r;
+        case 2: return imageLoad(hiz2, p).r;
+        case 3: return imageLoad(hiz3, p).r;
+        case 4: return imageLoad(hiz4, p).r;
+        default: return imageLoad(hiz5, p).r;
+    }
+}
+
+// Whether a sphere is hidden behind last frame's depth: its nearest view depth is beyond the farthest depth in the
+// Hi-Z texels its screen rectangle covers (at the level where that is at most 2×2 texels). Conservative: anything
+// near the camera, off last frame's screen or larger than the coarsest level counts as visible.
+bool occluded(vec3 center, float radius)
+{
+    float viewDepth = -(hizView * vec4(center, 1.0)).z;
+    float nearest = viewDepth - radius;
+    if (nearest <= 0.05) return false;
+    vec4 clip = hizViewProjection * vec4(center, 1.0);
+    if (clip.w <= 1e-4) return false;
+    vec2 ndc = clip.xy / clip.w;
+    // The rectangle's half size at the sphere's nearest w (a perspective projection grows it there).
+    float wNear = clip.w - radius * length(vec3(hizViewProjection[0][3], hizViewProjection[1][3], hizViewProjection[2][3]));
+    if (wNear <= 1e-4) return false;
+    vec2 extent = radius * vec2(abs(hizViewProjection[0][0]) + abs(hizViewProjection[1][0]) + abs(hizViewProjection[2][0]),
+        abs(hizViewProjection[0][1]) + abs(hizViewProjection[1][1]) + abs(hizViewProjection[2][1])) / wNear;
+    vec2 lo = ndc - extent, hi = ndc + extent;
+    if (any(lessThan(lo, vec2(-1.0))) || any(greaterThan(hi, vec2(1.0)))) return false;
+    // To depth texels, then to level-0 texels (4×4 each).
+    vec2 t0 = ((hizUvRect.xy + (lo * 0.5 + 0.5) * hizUvRect.zw) * hizTexels.xy - hizTexels.zw) * 0.25;
+    vec2 t1 = ((hizUvRect.xy + (hi * 0.5 + 0.5) * hizUvRect.zw) * hizTexels.xy - hizTexels.zw) * 0.25;
+    vec2 a = min(t0, t1), b = max(t0, t1);
+    int level = 0;
+    ivec2 i0 = ivec2(floor(a)), i1 = ivec2(floor(b));
+    while ((i1.x - i0.x > 1 || i1.y - i0.y > 1) && level < hizLevels - 1)
+    {
+        level++;
+        i0 >>= 1;
+        i1 >>= 1;
+    }
+    if (i1.x - i0.x > 1 || i1.y - i0.y > 1) return false;
+    ivec2 size = max(hizSize0 >> level, ivec2(1));
+    i0 = clamp(i0, ivec2(0), size - 1);
+    i1 = clamp(i1, ivec2(0), size - 1);
+    float farthest = 0.0;
+    for (int y = i0.y; y <= i1.y; y++)
+        for (int x = i0.x; x <= i1.x; x++) farthest = max(farthest, hizAt(level, ivec2(x, y)));
+    return nearest > farthest;
+}
+
+float threshold(int p, int k)
+{
+    return k < 4 ? protoThresholdsA[p][k] : protoThresholdsB[p].x;
+}
+
+uint fadeCode(float keep, bool mirror)
+{
+    uint k = uint(clamp(int(round(keep * 127.0)), 0, 127));
+    return mirror ? 128u + k : k;
+}
+
+uint withFade(uint code, float fade)
+{
+    if (fade <= 0.0) return code;
+    bool mirror = code >= 128u;
+    float keep = float(mirror ? code - 128u : code) / 127.0 * (1.0 - fade);
+    return fadeCode(keep, mirror);
+}
+
+void main()
+{
+    uint n = uint(grid.w);
+    uint cell = gl_GlobalInvocationID.x;
+    if (cell >= n * n) return;
+    uint tileIndex = gl_WorkGroupID.y;
+    int tx = grid.x + int(tileIndex % uint(grid.z));
+    int tz = grid.y + int(tileIndex / uint(grid.z));
+    float tileSize = tiling.x;
+    float ring = tiling.y;
+    vec2 tileMin = vec2(float(tx), float(tz)) * tileSize;
+    vec2 nearestPoint = clamp(eye.xz, tileMin, tileMin + tileSize);
+    if (distance(nearestPoint, eye.xz) > ring) return;
+
+    // Placement (FoliageMath.Place).
+    uint h = lowbias(uint(seed) ^ lowbias(uint(tx) ^ lowbias(uint(tz) ^ lowbias(cell))));
+    float u = rand(h, 0u), v = rand(h, 1u), keep = rand(h, 2u), pick = rand(h, 3u), yawRandom = rand(h, 4u), scaleRandom = rand(h, 5u);
+    float cx = float(cell % n), cz = float(cell / n);
+    vec2 xz = tileMin + vec2(cx + u, cz + v) * (tileSize / float(n));
+    if (distance(xz, eye.xz) > ring) return;
+    float accept = tiling.z;
+    if (densityOn != 0) accept *= sampleDensity(xz);
+    vec2 local = xz - terrainOrigin.xz;
+    if (local.x < 0.0 || local.y < 0.0 || local.x > terrainSize.x || local.y > terrainSize.y) return;
+    if (splatOn != 0) accept *= sampleSplat(local);
+    if (!(keep < accept)) return;
+    vec3 point = vec3(xz.x, sampleHeight(local) + terrainOrigin.y, xz.y);
+    vec3 normal = sampleNormal(local);
+    if (!(point.y >= heightLimits.x) || !(point.y <= heightLimits.y)) return;
+    if (normal.y < heightLimits.z - 1e-5 || normal.y > heightLimits.w + 1e-5) return;
+    for (int e = 0; e < exclusionCount; e++)
+    {
+        vec2 d = xz - exclusions[e].xz;
+        if (dot(d, d) < exclusions[e].w * exclusions[e].w) return;
+    }
+    float yaw = (yawRandom - 0.5) * shape.x;
+    float scale = shape.y + (shape.z - shape.y) * scaleRandom;
+    if (!(scale > 0.0)) scale = 1.0;
+    int p = protoCount - 1;
+    for (int i = 0; i < protoCount; i++)
+        if (pick < pickValue(i)) { p = i; break; }
+    vec4 q = orientation(yaw, normal, shape.w);
+    if (offsetUp != 0.0) point += rotate(q, vec3(0.0, 1.0, 0.0)) * (offsetUp * scale);
+    mat4 world = instanceMatrix(q, scale, point);
+
+    // Culling and level of detail.
+    vec4 bounds = protoBounds[p];
+    vec3 center = (world * vec4(bounds.xyz, 1.0)).xyz;
+    float radius = bounds.w * scale;
+    float dist = distance(center, eye.xyz);
+    vec4 pd = protoDistance[p];
+    if (dist > pd.x) return;
+    int slotCount = int(protoThresholdsB[p].y + 0.5);
+    int meshLevels = int(protoThresholdsB[p].z + 0.5);
+    int slot = 0, next = -1;
+    float fade = 0.0;
+    if (lod.z >= 0) slot = min(lod.z, slotCount - 1);
+    else if (lod.y != 0)
+    {
+        float s = (pd.z > 0.5 ? 1.0 / max(dist, 1e-4) : (lod.x != 0 ? radius * eye.w : radius * eye.w / max(dist, 1e-4))) * lodBias;
+        slot = slotCount;
+        for (int k = 0; k < slotCount; k++)
+            if (s >= threshold(p, k)) { slot = k; break; }
+        if (slot < slotCount && pd.w > 0.0)
+        {
+            float t = threshold(p, slot);
+            if (t > 0.0)
+            {
+                float top = t * (1.0 + pd.w);
+                fade = s >= top ? 0.0 : clamp((top - s) / (top - t), 0.0, 1.0);
+                if (fade > 0.0) next = slot + 1;
+            }
+        }
+    }
+
+    ivec4 ps = ivec4(floor(protoSlots[p] + 0.5));
+    if (ps.y >= 0)
+    {
+        int shadow = fade > 0.5 ? next : slot;
+        if (shadow >= 0 && shadow < meshLevels)
+            shadow = ps.z == 1 ? min(shadow + 1, meshLevels - 1) : ps.z == 2 ? meshLevels - 1 : shadow;
+        if (shadow >= 0 && shadow < slotCount && !(shadow == meshLevels && ps.w != 0)) append(ps.y + shadow, world, 127u);
+    }
+
+    if (slot >= slotCount) return;
+    for (int k = 0; k < 6; k++)
+        if (dot(frustum[k].xyz, center) + frustum[k].w < -radius) return;
+    if (hizOn != 0 && radius >= hizMinRadius && occluded(center, radius)) return;
+    float distanceFade = 0.0;
+    if (dist > pd.y)
+    {
+        float band = pd.x - pd.y;
+        distanceFade = band > 0.0 ? clamp(round((dist - pd.y) / band * 255.0), 0.0, 255.0) / 255.0 : 1.0;
+    }
+    uint primary = fade > 0.0 ? fadeCode(1.0 - fade, false) : 127u;
+    append(ps.x + slot, world, withFade(primary, distanceFade));
+    if (fade > 0.0 && next >= 0 && next < slotCount) append(ps.x + next, world, withFade(128u + 127u - primary, distanceFade));
+}
