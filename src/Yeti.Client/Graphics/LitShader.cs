@@ -293,6 +293,9 @@ internal sealed unsafe class LitShader(Lighting lighting, Shaders shaders, Textu
     /// <summary>Mesh drawing on the device inside a camera's pass (M19 S7a): what lit mesh, model and instanced draws go through.</summary>
     public MeshDraw MeshDraw { get; } = new();
 
+    /// <summary>The entities' last transforms, for motion vectors (M22 S4; the client plugin shares its resource).</summary>
+    public MotionVectors Motion { get; set; } = new();
+
     public Instancing Instancing => instancing;
 
     public RenderStats Stats => stats;

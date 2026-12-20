@@ -298,6 +298,12 @@ public struct PostProcess : IComponent
     /// <summary>M22: depth of field (3D cameras). Off by default.</summary>
     public DepthOfField DepthOfField;
 
+    /// <summary>M22 S4: temporal anti-aliasing (3D cameras, SDL3). Off by default; it runs first, in linear light.</summary>
+    public TemporalAntiAliasing TemporalAntiAliasing;
+
+    /// <summary>M22 S4: screen-space reflections (3D cameras with PBR lighting, SDL3). Off by default.</summary>
+    public ScreenSpaceReflections ScreenSpaceReflections;
+
     /// <summary>Exposure and tone-mapping curve.</summary>
     public ToneMapping ToneMapping;
 
@@ -322,6 +328,8 @@ public struct PostProcess : IComponent
         AmbientOcclusion = new AmbientOcclusion();
         AutoExposure = new AutoExposure();
         DepthOfField = new DepthOfField();
+        TemporalAntiAliasing = new TemporalAntiAliasing();
+        ScreenSpaceReflections = new ScreenSpaceReflections();
         ToneMapping = new ToneMapping();
         ColorGrading = new ColorGrading();
     }

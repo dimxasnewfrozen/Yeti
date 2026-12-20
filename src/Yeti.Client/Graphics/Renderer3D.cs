@@ -610,7 +610,11 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         }
     }
 
-    public void DrawView(in CameraView view, in RenderSurface surface, Draw draw)
+    /// <remarks>
+    /// M22 S4: with <paramref name="temporal"/> active, the camera's G-buffer-lite targets attach to its passes and the
+    /// lit programs get last frame's view and reflections.
+    /// </remarks>
+    public void DrawView(in CameraView view, in RenderSurface surface, Draw draw, in TemporalFrame temporal = default)
     {
         if (view.ViewportWidth <= 0 || view.ViewportHeight <= 0) return;
 
@@ -621,7 +625,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
         if (!DeviceTarget(surface, out var color, out var depth)) return;
         var shadowed = _shadows.Active;
         var localShadowed = _local.SpotCount + _local.PointCount > 0;
-        if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, out var viewState)) return;
+        if (!BeginDevicePass(view, surface, pixels, color, depth, shadowed, localShadowed, temporal.GBuffer, out var viewState)) return;
 
         var projection = surface.Projection(view.Projection);
         var viewMatrix = view.View;
@@ -629,6 +633,7 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
 
         var frustum = Frustum.From(view.ViewProjection); // once per camera: lights and items cull against it
         BeginLights(view, frustum, viewState.FlipY);
+        if (temporal.Active) meshes.SetReflections(temporal.Reflections); // M22 S4: last frame's reflections
         var pass = pipeline.Pass;
         pass.Begin3D(view, surface, RenderStage.BeforeScene);
         try
@@ -654,13 +659,13 @@ internal sealed class Renderer3D(Lighting lighting, LitShader shader, RenderPipe
     /// target, keeping the first section open for the sky and the scene. False when there is no GPU device frame.
     /// </summary>
     private bool BeginDevicePass(in CameraView view, in RenderSurface surface, RectI pixels, GpuTexture color, GpuTexture depth,
-        bool shadowed, bool localShadowed, out ViewState state)
+        bool shadowed, bool localShadowed, in GBufferTargets gbuffer, out ViewState state)
     {
         var device = GpuInterop.Device;
         state = ViewState.Create(view.View, view.Projection, surface.Offscreen, device.Conventions, pixels, view.FullWindow ? null : pixels);
         var meshes = shader.MeshDraw;
         var ok = meshes.BeginCamera(device, color, depth, new RectI(0, 0, surface.PixelWidth, surface.PixelHeight), state, view.FullWindow, view.ClearColor,
-            surface.Clear);
+            surface.Clear, color.IsNull ? default : gbuffer);
         if (ok) meshes.SetShadowMaps(shadowed ? _shadows.Atlas.Target.Depth : default, localShadowed ? _local.Atlas.Target.Depth : default);
         return ok;
     }

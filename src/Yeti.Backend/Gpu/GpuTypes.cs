@@ -82,6 +82,9 @@ internal enum TextureFormat
     /// <summary>32-bit float RGBA (the bone texture).</summary>
     Rgba32F,
 
+    /// <summary>16-bit float red-green (M22 S4: the motion-vector target).</summary>
+    Rg16F,
+
     /// <summary>32-bit float, one channel.</summary>
     R32F,
 
@@ -122,6 +125,7 @@ internal static class TextureFormats
         TextureFormat.Rgba8 => 4,
         TextureFormat.Rgba16F => 8,
         TextureFormat.Rgba32F => 16,
+        TextureFormat.Rg16F => 4,
         TextureFormat.R32F => 4,
         TextureFormat.R8 => 1,
         TextureFormat.Depth24 => 4,

@@ -34,7 +34,7 @@ internal static class EnginePrograms
     public static string? Include(string name) => name is "yeti_vertex.glsl" or "yeti_lighting.glsl" or "yeti_brdf.glsl" or "particles_common.glsl" ? Read(name) : null;
 
     /// <summary>
-    /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>), named after their files,
+    /// M22: the engine's compute kernels (<c>GpuParticles.KernelFiles</c>, <c>PostProcessor.KernelFiles</c>, <c>GpuFoliage.KernelFiles</c>, <c>PostProcessor.TemporalKernelFiles</c>), named after their files,
     /// as raw sources
     /// (they are compiled at run time, not seeded; <c>--msl</c> translates them).
     /// </summary>
@@ -48,6 +48,8 @@ internal static class EnginePrograms
             "exposure_histogram.comp", "exposure_adapt.comp",
             // GpuFoliage (M22 S7)
             "foliage_hiz_depth.comp", "foliage_hiz_reduce.comp", "foliage_reset.comp", "foliage_place.comp", "foliage_args.comp",
+            // PostProcessor.TemporalKernelFiles (M22 S4: the Hi-Z kernels above, shared, and the reflection trace)
+            "ssr_trace.comp",
         }.Select(f => (f, Read(f))),
     ];
 
@@ -100,6 +102,9 @@ internal static class EnginePrograms
             new("exposure_adapt.frag", Read("post.vert"), Read("exposure_adapt.frag"), ""),
             new("dof_prepare.frag", Read("post.vert"), Read("dof_prepare.frag"), ""),
             new("dof_bokeh.frag", Read("post.vert"), Read("dof_bokeh.frag"), ""),
+            // M22 S4: temporal anti-aliasing (SDL3 only)
+            new("taa_resolve.frag", Read("post.vert"), Read("taa_resolve.frag"), ""),
+            new("taa_sharpen.frag", Read("post.vert"), Read("taa_sharpen.frag"), ""),
             // GpuParticles (M22 S6)
             new("particles gpu", Read("particles_gpu.vert"), Read("particles_gpu.frag"), ""),
             // FoliagePrograms (M22 S7)

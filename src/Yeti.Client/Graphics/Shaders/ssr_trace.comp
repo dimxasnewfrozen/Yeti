@@ -1,0 +1,191 @@
+#version 450
+#include "yeti_brdf.glsl"
+
+// Yeti screen-space reflections (M22 S4, D-076; SDL3): for each texel of the reflection texture (half or full
+// resolution), the reflected ray of the surface under it, traced through a hierarchical nearest-depth pyramid (Hi-Z,
+// built from the scene depth by the shared foliage_hiz kernels): a cell whose nearest surface is behind the ray segment
+// across it is skipped whole and the next one is tested a level coarser; otherwise the trace drops a level, down to
+// single pixels, where a hit is the ray reaching the surface's depth within `thickness`. Writes the colour at the hit
+// (linear, premultiplied by the confidence) and the confidence: faded by roughness, towards the viewport's edges, for
+// rays that come back towards the camera and at the end of the ray. A miss writes zero, so the lit shader keeps the
+// reflection probes' and the sky's light there (it reads this texture the next frame, at where each surface was).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(rgba16f, binding = 0) writeonly uniform image2D result;
+layout(r32f, binding = 1) readonly uniform image2D hiz0;
+layout(r32f, binding = 2) readonly uniform image2D hiz1;
+layout(r32f, binding = 3) readonly uniform image2D hiz2;
+layout(r32f, binding = 4) readonly uniform image2D hiz3;
+layout(r32f, binding = 5) readonly uniform image2D hiz4;
+layout(r32f, binding = 6) readonly uniform image2D hiz5;
+layout(r32f, binding = 7) readonly uniform image2D hiz6;
+
+uniform sampler2D sceneDepth;   // the scene depth (buffer pixels)
+uniform sampler2D surfaceTex;   // the G-buffer surface: octahedral world normal (xy), roughness (z), 1 when reflective (w)
+uniform sampler2D sceneColor;   // the colour to reflect (this frame's, anti-aliased when TAA ran)
+
+uniform ivec4 source;           // the camera's viewport in the buffer: first pixel (xy), size (zw)
+uniform ivec4 target;           // the viewport in the result: first texel (xy), size (zw)
+uniform vec2 bufferSize;        // the buffer's size in pixels
+uniform int scale;              // buffer pixels per result texel (1 full, 2 half resolution)
+uniform mat4 projection;        // as drawn (System.Numerics order, uploaded transposed: column vectors)
+uniform mat4 inverseProjection;
+uniform mat4 view;              // world to view, for the normals
+uniform vec4 params;            // x: max distance (m), y: thickness (m), z: max roughness, w: edge fade (viewport fraction)
+uniform ivec2 steps;            // x: max steps, y: Hi-Z levels (1..7)
+uniform float jitter;           // 0..1, changes every frame with temporal anti-aliasing (0 without: no noise)
+uniform float near;             // the near plane (m)
+uniform vec2 shading;           // x: ray scatter on rough surfaces (times roughness squared), y: the brightest reflected luminance
+uniform int decode;
+
+float hizAt(int level, ivec2 p)
+{
+    switch (level)
+    {
+        case 0: return imageLoad(hiz0, p).r;
+        case 1: return imageLoad(hiz1, p).r;
+        case 2: return imageLoad(hiz2, p).r;
+        case 3: return imageLoad(hiz3, p).r;
+        case 4: return imageLoad(hiz4, p).r;
+        case 5: return imageLoad(hiz5, p).r;
+        default: return imageLoad(hiz6, p).r;
+    }
+}
+
+// A level's size: level 0 is the viewport (one texel per pixel), then halved, rounded down (imageSize is avoided:
+// not every SDL_gpu path reports read-only storage images' sizes).
+ivec2 hizSize(int level)
+{
+    return max(source.zw >> level, ivec2(1));
+}
+
+vec3 viewPosition(vec2 pixel, float d)
+{
+    vec2 ndc = (pixel - vec2(source.xy)) / vec2(source.zw) * 2.0 - 1.0;
+    vec4 p = inverseProjection * vec4(ndc, d * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+}
+
+// Interleaved gradient noise (Jimenez 2014), offset per frame by jitter.
+float noise(vec2 p)
+{
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))) + jitter * 7.0);
+}
+
+void main()
+{
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+    if (id.x >= target.z || id.y >= target.w) return;
+    ivec2 texel = target.xy + id;
+    // The buffer pixel under this texel (the first of its scale x scale block).
+    ivec2 pixel = source.xy + id * scale;
+    if (pixel.x >= source.x + source.z || pixel.y >= source.y + source.w)
+    {
+        imageStore(result, texel, vec4(0.0));
+        return;
+    }
+    vec4 surface = texelFetch(surfaceTex, pixel, 0);
+    float d = texelFetch(sceneDepth, pixel, 0).r;
+    float roughness = surface.z;
+    float maxRoughness = max(params.z, 1e-3);
+    if (surface.w < 0.5 || d >= 1.0 || roughness >= maxRoughness)
+    {
+        imageStore(result, texel, vec4(0.0));
+        return;
+    }
+
+    vec3 p0 = viewPosition(vec2(pixel) + 0.5, d);
+    vec3 n = normalize(mat3(view) * yetiOctDecode(surface.xy));
+    if (jitter > 0.0 && roughness > 0.0)
+    {
+        // Rougher surfaces scatter their rays a little (temporal anti-aliasing averages the frames into a blur).
+        float a = noise(vec2(pixel)) * 6.2831853, b = noise(vec2(pixel.yx) + 17.0) * 2.0 - 1.0;
+        vec3 random = vec3(sqrt(1.0 - b * b) * vec2(cos(a), sin(a)), b);
+        n = normalize(n + random * (roughness * roughness * shading.x));
+    }
+    vec3 v = normalize(p0);
+    if (dot(n, -v) <= 0.0) n = -n; // face the camera
+    vec3 r = reflect(v, n);
+
+    // The ray's end, kept in front of the near plane, and both ends on screen (homogeneous, for perspective-correct depth).
+    float length_ = params.x;
+    if (r.z > 0.0) length_ = min(length_, (-near * 1.001 - p0.z) / r.z);
+    if (length_ <= 0.0)
+    {
+        imageStore(result, texel, vec4(0.0));
+        return;
+    }
+    vec3 p1 = p0 + r * length_;
+    vec4 h0 = projection * vec4(p0, 1.0);
+    vec4 h1 = projection * vec4(p1, 1.0);
+    float k0 = 1.0 / h0.w, k1 = 1.0 / h1.w;
+    vec2 size = vec2(source.zw);
+    vec2 q0 = (h0.xy * k0 * 0.5 + 0.5) * size; // level-0 pixels from the viewport's corner
+    vec2 q1 = (h1.xy * k1 * 0.5 + 0.5) * size;
+    float z0 = -p0.z * k0, z1 = -p1.z * k1;     // depth(t) = mix(z0, z1, t) / mix(k0, k1, t)
+    vec2 dq = q1 - q0;
+    float pixels = max(length(dq), 1.0);
+
+    // The part of the segment inside the viewport.
+    float tEnd = 1.0;
+    if (dq.x > 1e-6) tEnd = min(tEnd, (size.x - 0.5 - q0.x) / dq.x);
+    else if (dq.x < -1e-6) tEnd = min(tEnd, (0.5 - q0.x) / dq.x);
+    if (dq.y > 1e-6) tEnd = min(tEnd, (size.y - 0.5 - q0.y) / dq.y);
+    else if (dq.y < -1e-6) tEnd = min(tEnd, (0.5 - q0.y) / dq.y);
+
+    int levels = clamp(steps.y, 1, 7);
+    float thickness = params.y;
+    float t = (1.0 + (jitter > 0.0 ? noise(vec2(pixel)) : 0.5)) / pixels; // start a pixel or two out
+    float hit = -1.0;
+    int level = 0;
+    for (int i = 0; i < steps.x && t < tEnd; i++)
+    {
+        vec2 q = q0 + dq * t;
+        float cellSize = float(1 << level);
+        vec2 cell = floor(q / cellSize);
+        vec2 boundary = vec2(dq.x >= 0.0 ? cell.x + 1.0 : cell.x, dq.y >= 0.0 ? cell.y + 1.0 : cell.y) * cellSize;
+        float tx = abs(dq.x) > 1e-6 ? (boundary.x - q0.x) / dq.x : 1e30;
+        float ty = abs(dq.y) > 1e-6 ? (boundary.y - q0.y) / dq.y : 1e30;
+        float tExit = min(min(tx, ty), tEnd);
+        float dA = mix(z0, z1, t) / mix(k0, k1, t);
+        float dB = mix(z0, z1, tExit) / mix(k0, k1, tExit);
+        ivec2 c = clamp(ivec2(cell), ivec2(0), hizSize(level) - 1);
+        float surfaceDepth = hizAt(level, c);
+        if (min(dA, dB) < surfaceDepth)
+        {
+            // In front of everything in this cell: skip it, and look further ahead a level coarser.
+            t = tExit + 0.01 / pixels;
+            level = min(level + 1, levels - 1);
+            continue;
+        }
+        if (level > 0)
+        {
+            level--;
+            continue;
+        }
+        if (min(dA, dB) - surfaceDepth <= thickness)
+        {
+            hit = t;
+            break;
+        }
+        t = tExit + 0.01 / pixels; // behind the surface: pass under it
+    }
+    if (hit < 0.0)
+    {
+        imageStore(result, texel, vec4(0.0));
+        return;
+    }
+
+    vec2 at = (vec2(source.xy) + q0 + dq * hit) / bufferSize;
+    vec3 colour = max(textureLod(sceneColor, at, 0.0).rgb, vec3(0.0));
+    if (decode != 0) colour = yetiToLinear(colour);
+    float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+    if (luminance > shading.y) colour *= shading.y / luminance; // a sun highlight hit by a scattered ray stays a highlight, not a firefly
+    vec2 inside = (q0 + dq * hit) / size;
+    vec2 edge = min(inside, 1.0 - inside) / max(params.w, 1e-3);
+    float confidence = clamp(min(edge.x, edge.y), 0.0, 1.0);
+    confidence *= 1.0 - smoothstep(0.6 * maxRoughness, maxRoughness, roughness);
+    confidence *= 1.0 - smoothstep(0.2, 0.6, r.z);           // rays coming back towards the camera
+    confidence *= 1.0 - smoothstep(0.75, 1.0, hit);          // the end of the ray
+    imageStore(result, texel, vec4(colour * confidence, confidence));
+}

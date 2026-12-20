@@ -61,6 +61,7 @@ internal sealed class FoliagePrograms
         var w = program.Begin();
         w.Set(program.Find("foliageWind"), frame.Wind);
         w.Set(program.Find("foliageWave"), frame.Wave);
+        w.Set(program.Find("foliageWindStep"), frame.Step); // M22 S4 (SDL3 programs only)
         w.Set(program.Find("foliageBend"), new Vector4(response, MathF.Max(bendHeight, 0.01f), frame.GustNumber, frame.MaxBend));
         var count = interaction.Count;
         w.Set(program.Find("foliageInteractorCount"), count);
@@ -96,6 +97,9 @@ internal struct FoliageFrame
 {
     public Vector4 Wind, Wave;
     public float GustNumber, MaxBend;
+
+    /// <summary>M22 S4: seconds since last frame's wind (its motion vectors); 0 on the first frame or after a jump in time.</summary>
+    public float Step;
 }
 
 /// <summary>
@@ -139,6 +143,7 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
     private readonly List<(int X, int Z)> _evict = [];
     private (float Distance, int X, int Z)[] _missing = new (float, int, int)[256];
     private FoliageFrame _frame;
+    private float _lastWindTime = float.NaN;
     private bool _gpuPrepared, _warnedGl;
     private int _cpuInstances;
 
@@ -245,7 +250,13 @@ internal sealed class FoliageKind3D : RenderableKind3D<FoliageKind3D.Item>
         EvictTiles(frame);
 
         var wind = FoliageWind.Uniforms(_settings, (float)(_time.Elapsed % 100_000.0));
-        _frame = new FoliageFrame { Wind = wind.Wind, Wave = wind.Wave, GustNumber = wind.GustNumber, MaxBend = MathF.Max(_settings.MaxBend, 0f) };
+        var step = wind.Wind.W - _lastWindTime;
+        _lastWindTime = wind.Wind.W;
+        _frame = new FoliageFrame
+        {
+            Wind = wind.Wind, Wave = wind.Wave, GustNumber = wind.GustNumber, MaxBend = MathF.Max(_settings.MaxBend, 0f),
+            Step = step > 0f && step < 0.25f ? step : 0f,
+        };
         _programs.Ensure(_lighting, Warning);
 
         var anyGpu = false;

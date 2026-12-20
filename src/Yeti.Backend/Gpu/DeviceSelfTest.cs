@@ -45,6 +45,18 @@ internal static class DeviceSelfTest
         void main() { finalColor = texture(texture0, vec2(0.5)); }
         """;
 
+    // M22 S4: two colour outputs at explicit locations (the G-buffer passes' MRT).
+    private const string TwoTargetsSource = """
+        #version 330
+        layout(location = 0) out vec4 first;
+        layout(location = 1) out vec4 second;
+        void main()
+        {
+            first = vec4(1.0, 0.0, 0.0, 1.0);
+            second = vec4(0.0, 1.0, 0.0, 1.0);
+        }
+        """;
+
     // Reads the inputs a layout may leave unfed: vertexColor (location 3) and vertexTangent (location 4).
     private const string InputsVertexSource = """
         #version 330
@@ -223,6 +235,7 @@ internal static class DeviceSelfTest
         Compressed(device, layout, vertices, width, height, Check, Expect);
         UnfedInputs(device, width, height, Check, Expect);
         Compute(device, layout, vertices, width, height, Check, Expect);
+        TwoTargets(device, layout, vertices, width, height, Check, Expect);
 
         if (behindDevice != null) Transition(device, behindDevice, shader.Shader, reflection, pipeline, vertices, target, width, height, colorMember, modeMember, Check, Expect);
 
@@ -239,6 +252,58 @@ internal static class DeviceSelfTest
             var got = img.GetRgba8(x, y);
             Check(got == want, $"pixel ({x},{y}) {what}: {got}");
         }
+    }
+
+    /// <summary>
+    /// M22 S4: a pass with two colour targets (the G-buffer passes' MRT): <c>ClearRect</c> clears the first to its colour
+    /// and the second to transparent black (both as the pass's load operation and as a scissored clear quad), and one
+    /// draw writes both outputs.
+    /// </summary>
+    private static void TwoTargets(IGpuDevice device, VertexLayout layout, GpuBuffer vertices, int width, int height,
+        Action<bool, string> check, Action<ImageData, int, int, Color, string> expect)
+    {
+        var conventions = device.Conventions;
+        var shader = device.CreateShader(new ShaderDesc(
+            ShaderPreprocessor.Prepare(VertexSource, ShaderStage.Vertex, "", _ => null, conventions),
+            ShaderPreprocessor.Prepare(TwoTargetsSource, ShaderStage.Fragment, "", _ => null, conventions), "device self-test (two targets)"));
+        check(shader.Ok, "a program with two colour outputs compiles" + (shader.Ok ? "" : ": " + shader.Log));
+        if (!shader.Ok) return;
+        var first = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test first"));
+        var second = device.CreateTexture(new TextureDesc(Size, Size, TextureFormat.Rgba8, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "self-test second"));
+        var pipeline = device.GetPipeline(new PipelineDesc(shader.Shader, layout, Primitive.Triangles, BlendState.None, DepthState.None,
+            CullMode.None, true, ColorMask.All, new TargetFormats(TextureFormat.Rgba8, TextureFormat.Rgba8)));
+        ImageData? a = null, b = null;
+        var cmd = device.BeginFrame(Math.Max(1, width), Math.Max(1, height));
+        if (cmd != null)
+        {
+            cmd.BeginRenderPass(new RenderPassDesc(2, new ColorAttachment(first), default, new ColorAttachment(second), Name: "self-test two targets"));
+            cmd.ClearRect(new RectI(0, 0, Size, Size), new Color(0, 0, 255, 255), null); // whole: the load operation
+            cmd.BindPipeline(pipeline);
+            cmd.BindVertexBuffers(0, [new BufferSlice(vertices, 0, 3 * 8)]);
+            Span<byte> block = stackalloc byte[Math.Max(16, shader.Reflection!.BlockSize)];
+            var uniforms = new UniformWriter(shader.Shader, shader.Reflection, block);
+            uniforms.Set(shader.Reflection.Find("offset"), Vector2.Zero);
+            cmd.PushUniforms(uniforms.Done());
+            cmd.Draw(3);
+            cmd.ClearRect(new RectI(8, 8, 8, 8), new Color(0, 0, 255, 255), null); // scissored: the clear quad
+            cmd.EndRenderPass();
+            cmd.Readback(first, i => a = i);
+            cmd.Readback(second, i => b = i);
+            device.EndFrame(cmd);
+        }
+        check(a != null && b != null, "the two targets read back");
+        if (a != null && b != null)
+        {
+            expect(a, 4, 4, new Color(255, 0, 0, 255), "first target: output 0 (red)");
+            expect(b, 4, 4, new Color(0, 255, 0, 255), "second target: output 1 (green)");
+            expect(a, 60, 60, new Color(0, 0, 255, 255), "first target: ClearRect's colour");
+            expect(b, 60, 60, new Color(0, 0, 0, 0), "second target: ClearRect clears it to zero");
+            expect(a, 12, 12, new Color(0, 0, 255, 255), "first target: the scissored clear's colour");
+            expect(b, 12, 12, new Color(0, 0, 0, 0), "second target: the scissored clear's zero");
+        }
+        device.Destroy(first);
+        device.Destroy(second);
+        device.Destroy(shader.Shader);
     }
 
     /// <summary>

@@ -6,6 +6,9 @@
 // length. Wind is a travelling wave along the wind direction plus gusts; interactors (FoliageInteractor) push the
 // instance away from them within their radius. FoliageWind.Offset is the same math in C#. Compiled a second time with
 // SHADOW_PASS defined for the shadow maps (with shadow.frag or shadow_cutout.frag), so shadows sway too.
+#ifndef SHADOW_PASS
+#define YETI_MOTION_OUTPUTS 1 // M22 S4 (with YETI_GBUFFER): the motion vector and reflection inputs of lit.frag
+#endif
 #include "yeti_vertex.glsl"
 
 in vec3 vertexPosition;
@@ -24,6 +27,9 @@ uniform vec4 foliageBend;      // x: wind response (1 / stiffness), y: bend heig
 uniform int foliageInteractorCount;
 uniform vec4 foliageInteractors[32];       // xyz position, w radius
 uniform vec4 foliageInteractorStrength[8]; // the 32 strengths (m), four per vec4
+#if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
+uniform float foliageWindStep;             // M22 S4: seconds since last frame's wind (0: no history, camera motion only)
+#endif
 
 #ifndef SHADOW_PASS
 out vec3 fragPosition;
@@ -34,12 +40,11 @@ out vec4 fragTangent;     // world tangent and the bitangent's sign; zero when t
 #endif
 out vec2 fragTexCoord;
 
-// The horizontal displacement (m) of an instance rooted at root at full bend; see FoliageWind.Offset.
-vec2 foliageOffset(vec3 root)
+// The horizontal displacement (m) of an instance rooted at root at full bend at a time (s); see FoliageWind.Offset.
+vec2 foliageOffset(vec3 root, float time)
 {
     vec2 direction = foliageWind.xy;
     float along = dot(root.xz, direction);
-    float time = foliageWind.w;
     float wave = sin(time * foliageWave.x - along * foliageWave.y);
     float gust = max(sin(time * foliageWave.w - along * foliageBend.z), 0.0);
     float amount = foliageWind.z * (0.65 + 0.35 * wave) + foliageWave.z * gust * gust;
@@ -78,14 +83,25 @@ void main()
     // Wind and interaction: bend the instance from its root, more towards its top.
     float h = clamp(position.y / foliageBend.y, 0.0, 1.0);
     float bend = h * h;
+#if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
+    vec4 before = world; // last frame: the same instance under last frame's wind (the interactors as they are now)
+#endif
     if (bend > 0.0)
     {
         vec3 root = model[3].xyz;
-        vec2 offset = foliageOffset(root) * bend;
+        vec2 offset = foliageOffset(root, foliageWind.w) * bend;
         float height = max(world.y - root.y, 0.05);
         world.xz += offset;
         world.y -= min(dot(offset, offset) / (2.0 * height), height * 0.9);
+#if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
+        vec2 last = foliageWindStep > 0.0 ? foliageOffset(root, foliageWind.w - foliageWindStep) * bend : offset;
+        before.xz += last;
+        before.y -= min(dot(last, last) / (2.0 * height), height * 0.9);
+#endif
     }
+#if defined(YETI_GBUFFER) && !defined(SHADOW_PASS)
+    yetiWriteMotion(world.xyz, before.xyz);
+#endif
 
 #ifndef SHADOW_PASS
     vec4 tint = yetiInstanceColor();

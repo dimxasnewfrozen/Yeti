@@ -21,6 +21,12 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         public ushort FadeViewers;
         /// <summary>Whether it casts no shadow in the cameras that see its fade (cut away, without <see cref="CameraOccluder.CastShadowsWhenHidden"/>).</summary>
         public bool HideShadow;
+        /// <summary>
+        /// M22 S4: last frame's model matrix in this frame's motion data (<see cref="MotionVectors.Track"/>), or -1 when it
+        /// didn't move (<see cref="Moving"/> false). A moving renderer draws alone, with its motion.
+        /// </summary>
+        public int PreviousSlot;
+        public bool Moving;
     }
 
     private Meshes _meshes = null!;
@@ -64,10 +70,13 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
         var castShadows = true;
         ushort viewers = 0;
         var fade = _occluders?.RawFadeOf(entity, out castShadows, out viewers) ?? 0;
+        var motion = _shader.Motion;
+        var slot = motion.Active ? motion.Track(entity, m, -1, out _) : -1; // M22 S4
         var payload = AddPayload(new Item
         {
             Transform = Matrix4x4.Transpose(m), Mesh = r.Mesh.Id, Material = r.Material, ReceiveShadows = r.ReceiveShadows,
             Fade = fade, FadeViewers = viewers, HideShadow = !castShadows,
+            PreviousSlot = slot, Moving = slot >= 0,
         });
         // M18 phase B: the occluder fade in the low bits, so faded renderers sort (and batch) apart from the rest.
         var batch = ((r.Material.Unlit ? 1UL : 0UL) << 57) | ((r.ReceiveShadows ? 0UL : 1UL) << 56)
@@ -123,7 +132,9 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
                     var material = _shader.Material(program, q.Material, q.Material.Albedo, texture, out _);
                     _shader.ApplyUniforms(program, q.Material.Uniforms, ref material);
                     var count = MeshDraw.MaterialBindings(material, MeshDraw.MaterialMaps, textures);
+                    if (q.Moving) _shader.MeshDraw.BeginMotion(q.PreviousSlot); // M22 S4
                     _shader.MeshDraw.Draw(gpu, program.Program, q.Transform, q.Material.Albedo, textures[..count], twoSided);
+                    if (q.Moving) _shader.MeshDraw.EndMotion();
                 }
                 stats.MeshDraws += end - i;
             }
@@ -235,6 +246,7 @@ internal sealed class MeshRendererKind : RenderableKind3D<MeshRendererKind.Item>
             return false; // the cutout depth pass reads the texture and the albedo alpha
         if (a.HideShadow != b.HideShadow || ((a.HideShadow || a.Fade != 0) && a.FadeViewers != b.FadeViewers))
             return false; // the occluder fade (and a hidden shadow) applies per camera, to the whole batch
+        if (!depth && (a.Moving || b.Moving)) return false; // M22 S4: a moving renderer draws alone, with its motion
         return depth || (a.Material.Texture.Id == b.Material.Texture.Id && a.Material.Emissive.Equals(b.Material.Emissive)
                          && a.Material.Unlit == b.Material.Unlit && a.ReceiveShadows == b.ReceiveShadows && a.Fade == b.Fade
                          && a.Material.SamePbr(b.Material));

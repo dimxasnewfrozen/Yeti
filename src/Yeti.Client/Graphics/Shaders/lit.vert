@@ -2,6 +2,7 @@
 
 // Yeti built-in lit shader (vertex). Attribute and matrix names are raylib's defaults, so DrawMesh binds them; the
 // instancing attributes, model/normal matrices and the skinning hook come from yeti_vertex.glsl.
+#define YETI_MOTION_OUTPUTS 1 // M22 S4 (with YETI_GBUFFER): the motion vector and reflection inputs of lit.frag
 #include "yeti_vertex.glsl"
 
 in vec3 vertexPosition;
@@ -41,4 +42,9 @@ void main()
     vec3 t = mat3(model) * tangent;
     fragTangent = dot(t, t) > 1e-12 ? vec4(normalize(t), vertexTangent.w < 0.0 ? -1.0 : 1.0) : vec4(0.0);
     gl_Position = yetiClipPosition(position, world.xyz);
+#ifdef YETI_GBUFFER
+    vec3 previous = vertexPosition;
+    yetiDeformPrevious(previous);
+    yetiWriteMotion(world.xyz, (yetiPrevModelMatrix() * vec4(previous, 1.0)).xyz); // M22 S4: last frame's position
+#endif
 }

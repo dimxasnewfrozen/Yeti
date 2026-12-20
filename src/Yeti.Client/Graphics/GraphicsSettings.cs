@@ -119,6 +119,24 @@ public sealed record QualityTier(string Name)
     /// </summary>
     public bool DepthOfField { get; init; } = true;
 
+    /// <summary>
+    /// Whether temporal anti-aliasing may run (a camera's <c>PostProcess.TemporalAntiAliasing</c> must also enable it;
+    /// M22 S4, D-076 D6: Medium and up). Default true.
+    /// </summary>
+    public bool Taa { get; init; } = true;
+
+    /// <summary>
+    /// Whether screen-space reflections may run (a camera's <c>PostProcess.ScreenSpaceReflections</c> must also enable
+    /// them; M22 S4, D-076 D6: High and up). Default true.
+    /// </summary>
+    public bool Ssr { get; init; } = true;
+
+    /// <summary>
+    /// Whether screen-space reflections set to <see cref="SsrResolution.Auto"/> trace at full resolution (M22 S4, D-076
+    /// D6: Ultra); else at half. Default false.
+    /// </summary>
+    public bool SsrFullResolution { get; init; }
+
     /// <summary>Whether image-based lighting from the sky may light PBR surfaces (<see cref="Lighting.Ibl"/> must also enable it). Default true.</summary>
     public bool Ibl { get; init; } = true;
 
@@ -184,6 +202,8 @@ public sealed record QualityTier(string Name)
 /// on Ultra. GPU foliage (M22 S7): none on Low and Medium (layers place on the CPU, at 0.4 and 0.7 density and 0.6 and 0.8
 /// distance), 524,288 instances on High, 1,048,576 on Ultra with 1.25 density and distance. The post stack (M22, D-076 D6): GTAO from Medium up, the auto-exposure histogram from High up (lower tiers
 /// meter with the fragment average), depth of field allowed on Ultra only (it still runs only where a camera enables it).
+/// Temporal effects (M22 S4): TAA from Medium up, screen-space reflections from High up, at half resolution, and at full
+/// resolution on Ultra (each still runs only where a camera enables it).
 /// </remarks>
 public sealed class QualityTiers
 {
@@ -203,7 +223,7 @@ public sealed class QualityTiers
         new("Low")
         {
             ShadowResolution = 1024, ShadowCascades = 2, ShadowDistance = 0.5f, Ssao = false, Gtao = false, Bloom = false, LodBias = 0.6f,
-            ExposureHistogram = false, DepthOfField = false,
+            ExposureHistogram = false, DepthOfField = false, Taa = false, Ssr = false,
             ScatterDensity = 0.5f, CullDistanceScale = 0.6f, ParticleLimit = 2_000, TextureBudgetBytes = 256L << 20,
             IblSpecular = false, ReflectionProbes = false, GpuParticleCapacity = 0,
             GpuFoliageInstances = 0, FoliageDensity = 0.4f, FoliageDistance = 0.6f,
@@ -212,14 +232,14 @@ public sealed class QualityTiers
         {
             ShadowResolution = 2048, ShadowCascades = 3, ShadowDistance = 0.75f, Ssao = false, LodBias = 0.8f,
             ScatterDensity = 0.75f, CullDistanceScale = 0.8f, ParticleLimit = 10_000, TextureBudgetBytes = 512L << 20,
-            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false,
+            GpuParticleCapacity = 0, ExposureHistogram = false, DepthOfField = false, Ssr = false,
             GpuFoliageInstances = 0, FoliageDensity = 0.7f, FoliageDistance = 0.8f,
         },
         new("High") { ShadowResolution = 2048, DepthOfField = false },
         new("Ultra")
         {
             ShadowDistance = 1.25f, LodBias = 1.25f, CullDistanceScale = 1.25f, TextureBudgetBytes = 2L << 30, GpuParticleCapacity = 2_000_000,
-            GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f,
+            GpuFoliageInstances = 1_048_576, FoliageDensity = 1.25f, FoliageDistance = 1.25f, SsrFullResolution = true,
         },
     ];
 
@@ -302,6 +322,15 @@ public sealed class RenderQuality
     /// <summary>Whether depth of field may run (M22). Default true.</summary>
     public bool DepthOfField { get; set; } = true;
 
+    /// <summary>Whether temporal anti-aliasing may run (M22 S4; off at the Low tier). Default true.</summary>
+    public bool Taa { get; set; } = true;
+
+    /// <summary>Whether screen-space reflections may run (M22 S4; off below the High tier). Default true.</summary>
+    public bool Ssr { get; set; } = true;
+
+    /// <summary>Whether screen-space reflections in <see cref="SsrResolution.Auto"/> trace at full resolution (M22 S4; the Ultra tier). Default false.</summary>
+    public bool SsrFullResolution { get; set; }
+
     /// <summary>Whether image-based lighting may run (M22). Default true.</summary>
     public bool Ibl { get; set; } = true;
 
@@ -350,6 +379,9 @@ public sealed class RenderQuality
         Gtao = tier.Gtao;
         ExposureHistogram = tier.ExposureHistogram;
         DepthOfField = tier.DepthOfField;
+        Taa = tier.Taa;
+        Ssr = tier.Ssr;
+        SsrFullResolution = tier.SsrFullResolution;
         Ibl = tier.Ibl;
         IblSpecular = tier.IblSpecular;
         ReflectionProbes = tier.ReflectionProbes;
@@ -370,7 +402,8 @@ public sealed class RenderQuality
         MaxShadowResolution = int.MaxValue;
         MaxShadowCascades = ShadowSettings.MaxCascades;
         ShadowDistanceScale = 1;
-        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = true;
+        Ssao = Bloom = Ibl = IblSpecular = ReflectionProbes = Gtao = ExposureHistogram = DepthOfField = Taa = Ssr = true;
+        SsrFullResolution = false;
         LodBias = ScatterDensity = CullDistanceScale = 1;
         MaxParticlesPerEmitter = int.MaxValue;
         MaxGpuParticles = int.MaxValue;
