@@ -155,7 +155,7 @@ Each section says which milestone built it; anything not marked built is still p
 
 ### Input (built in M1, `Yeti.Input`)
 - **Raw state:** `InputDevices` is a headless resource holding keyboard, mouse, gamepad (`GamepadCount`, 4 by default, up to 16) and touch-point state, with previous-frame edges. Its enums have raylib-equal values. `InputAction.Bind(IInputSource)` or `Bind(Func<float>)` binds game-supplied sources such as virtual controls (M11).
-  - Backends write it in `First`, after the built-in `BeginFrame`. `RaylibInputPlugin` is added automatically by `ClientPlugin`.
+  - Backends write it in `First`, after the built-in `BeginFrame`. `ClientPlugin` adds the input plugin automatically (`InputBackendPlugin`; on raylib its obsolete subclass `RaylibInputPlugin`, kept so existing checks for it still find it).
   - Triggers are 0..1 (0 at rest). Sticks and `Vector2` actions are y-down (up = -1).
 - **Actions:** `InputActions` defines named Button/Axis/Vector2 actions with bindings to keys, mouse buttons, pad buttons, axes and sticks (any pad or a specific one), with deadzones. They are evaluated in `PreUpdate`.
 - **Fixed-step edges:** `WasPressedFixed`/`WasReleasedFixed` hold an edge until the next fixed step consumes it, so a fixed system never misses a press or sees it twice. Edges that happen while paused are dropped, except on a `StepOnce` frame (D-010).
@@ -360,15 +360,19 @@ Each section says which milestone built it; anything not marked built is still p
 - **Settings:** `Settings<T>` (`app.AddSettings<T>()`) persists `settings.json` and falls back to defaults when the file is missing or corrupt.
 - **Storage (M11):** both go through an `ISaveStorage` (`AppConfig.SaveStorage`; atomic local files by default), so games can plug in cloud, encrypted or console storage.
 
-### Client architecture and backends (M19, D-073)
+### Client architecture and backends (M19, D-073; SDL3 in M20, D-074)
 - **Layers** (all internal; design in `docs/design/backend-abstraction.md`):
   - **GPU device** (`IGpuDevice`/`ICommandList`, shaped like SDL3 GPU): generational handles with deferred destruction, immutable pipelines cached by value, explicit render passes with load/store ops and a scissored `ClearRect`, one uniform block per program pushed per draw, a per-frame transient ring, uploads only outside passes, asynchronous readback and timestamps.
-  - **Platform** (`IPlatform`, `IWindowSurface`): window and surface (frame start and present), input, audio, clipboard, cursor, time.
+  - **Platform** (`IPlatform`, `IWindowSurface`): window and surface (frame start and present), input, audio, clipboard, cursor shape and visibility, the IME text input area, time.
   - **CPU importers** (`IAssetImporters`): images, fonts (and the built-in font), glTF/OBJ models, animations, primitive meshes. The client uploads what they return.
   - **Above the device**, in `Yeti.Client`: `Batch2D`/`TextRenderer` (raylib's rlgl batch and text, ported), `Batch3D` (rmodels shapes), `MeshDraw` (raylib's `DrawMesh` uniforms, bit for bit), the shadow atlases, post-processing and render targets as device passes. In `Yeti.Editor`: `ImGuiRenderer`/`ImGuiPlatform`.
-- **Backends:** `WindowConfig.Backend` picks one (`ClientBackend`, opaque); null is raylib (`RaylibBackend.Create()`): GLFW, an OpenGL 3.3 device on rlgl's context, raudio, raylib's decoders. The tests use a recording device (`RecordingDevice`, whose `Validate` enforces the replay rules) and a null platform. M20 adds SDL3 GPU (Vulkan).
+- **Backends:** `WindowConfig.Backend` picks one (`ClientBackend`, opaque); the samples take `--backend raylib|sdl3`. The tests use a recording device (`RecordingDevice`, whose `Validate` enforces the replay rules) and a null platform.
+  - **raylib** (the default, null; `RaylibBackend.Create()`): GLFW, an OpenGL 3.3 device on rlgl's context, raudio, raylib's decoders.
+  - **SDL3** (`Sdl3Backend.Create()`, `Yeti.Backend.Sdl3`, M20): SDL3 window and input; `Sdl3GpuDevice` on SDL_gpu over Vulkan (Windows, Linux), which records the frame and replays it at `EndFrame` (uploads and the transient ring hoisted into one leading copy pass; copies, mipmaps and readbacks in place) and keeps GL's framebuffer layout (clip Y negated, front face inverted, a flipped blit to the swapchain), so C# and `yeti_platform.glsl` are unchanged; shaders compiled by glslang to SPIR-V and reflected by SPIRV-Cross, from an embedded seed or a per-user cache (`WindowConfig.ShaderCacheDirectory`); glTF through SharpGLTF and OBJ in C#. Audio and image and font decoding stay on raylib's CPU code, so raylib's library ships with SDL3 games too (Linux: needs `libX11`). No timestamps ("GPU n/a").
+  - **Native libraries:** `Yeti.Backend.Sdl3`'s `buildTransitive` target keeps only win-x64 and linux-x64 natives in `bin/` (`YetiSdl3PruneNatives`, `YetiSdl3NativeRids`); in-repo project references import it by hand.
+  - **The upload rule in practice:** nothing uploads inside a render pass. Resources the first pass needs are made at load time (the 2D batch's quad indices when the device is attached, the particle looks at startup); `RecordingDevice` flags in-pass uploads, including a buffer created with data while a pass is open.
 - **Shaders** stay GLSL 330 with a preprocessor: explicit attribute locations, logical texture units (`TextureUnits`), `main` wrapping, `yeti_platform.glsl` for the Y and depth conventions (`yetiFragCoord()`, `yetiNdcToUv()`), variant keys.
-- **Proof:** golden screenshots compared exactly before and after every step, the Forest `--smoke-flow`, benches within 5 %, and command-stream snapshots in git (`tests/Yeti.Client.Tests/Snapshots`).
+- **Proof:** golden screenshots compared exactly before and after every step, the Forest `--smoke-flow`, benches within 5 %, and command-stream snapshots in git (`tests/Yeti.Client.Tests/Snapshots`). Across backends (M20): the same scenes on SDL3 against raylib on one machine with `compare-shots --tolerance` (at most 0.5 % of pixels over 3 LSB, mean at most 0.5 LSB, no 8×8 block over 25 %), and CI's `sdl3-lavapipe` job (software Vulkan with the validation layers, compared run to run).
 
 ### Audio (built in M7, `Yeti.Audio`, client)
 - **Assets and playback:** `Sound`/`Music` asset handles with hot reload. The **`AudioPlayer`** resource plays voices (pooled aliases, a voice limit with stealing), runs a bus tree (Master, Music, Sfx, UI, plus custom buses with volume and mute; Sfx pauses with the game) and plays music on two decks with fades and crossfades.

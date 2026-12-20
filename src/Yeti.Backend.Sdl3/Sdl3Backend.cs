@@ -5,8 +5,9 @@ namespace Yeti.Backend.Sdl3;
 /// <c>WindowConfig.Backend = Sdl3Backend.Create()</c>; raylib stays the default (D-074).
 /// </summary>
 /// <remarks>
-/// Work in progress during M20: the window and input (P1), the importers (I1) and the GPU device (G1) work; choosing the
-/// backend from the samples' command line lands in E1.
+/// Needs a Vulkan driver. Audio and image and font decoding stay on raylib's CPU code, so raylib's native library ships
+/// too (on Linux it needs <c>libX11.so.6</c>). Shaders are compiled to SPIR-V at run time and cached
+/// (<c>WindowConfig.ShaderCacheDirectory</c>). See the "Choosing a backend" guide.
 /// </remarks>
 public static class Sdl3Backend
 {
@@ -25,8 +26,4 @@ internal sealed class Sdl3ClientBackend : ClientBackend
 
     /// <summary>The CPU importers (M20 I1): raylib's image and font decoders, C# glTF/OBJ, default font and meshes.</summary>
     internal override IAssetImporters? CreateImporters() => Sdl3Importers.Instance;
-
-    /// <summary>The exception a part of the backend that a later M20 step adds throws until then.</summary>
-    internal static NotImplementedException NotYet(string step) =>
-        new($"M20 step {step} is not implemented yet: the SDL3 backend can't run a client. Leave WindowConfig.Backend null (raylib) for now.");
 }

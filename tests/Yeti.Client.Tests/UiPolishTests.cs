@@ -397,4 +397,24 @@ public class UiPolishTests
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend"]));
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend", "vulkan"]));
     }
+
+    [Fact]
+    public void The_backend_guide_examples_compile()
+    {
+        // docs/guides/backends.md: opting in, and moving the shader cache.
+        var useSdl3 = true;
+        var config = new WindowConfig
+        {
+            Width = 1280,
+            Height = 720,
+            Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create(), // leave it out (null) for raylib
+        };
+        var chosen = config with { Backend = useSdl3 ? Yeti.Backend.Sdl3.Sdl3Backend.Create() : null };
+        var cached = new WindowConfig
+        {
+            Backend = Yeti.Backend.Sdl3.Sdl3Backend.Create(),
+            ShaderCacheDirectory = Path.Combine(AppContext.BaseDirectory, "shader-cache"), // next to the game instead
+        };
+        Assert.Equal(("sdl3", "sdl3", "sdl3"), (config.Backend.Name, chosen.Backend?.Name, cached.Backend.Name));
+    }
 }

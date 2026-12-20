@@ -64,5 +64,7 @@
     href: extending-yeti.md
   - name: Testing your game
     href: testing.md
+  - name: Choosing a backend (raylib or SDL3)
+    href: backends.md
   - name: Publishing a game
     href: ../PUBLISHING.md
