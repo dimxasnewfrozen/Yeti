@@ -299,12 +299,15 @@ internal static class LodMath
 
     /// <summary>
     /// The dither threshold (0..1) of the pixel whose centre is (<paramref name="x"/>, <paramref name="y"/>), as lit.frag
-    /// and impostor.frag compute it: interleaved gradient noise, no repeating grid.
+    /// and impostor.frag compute it: interleaved gradient noise, no repeating grid. In fixed point, exactly as the
+    /// shaders do (M20), so the result is the same bits on every backend.
     /// </summary>
     public static float Dither(float x, float y)
     {
-        static float Fract(float v) => v - MathF.Floor(v);
-        return Fract(52.9829189f * Fract(0.06711056f * x + 0.00583715f * y));
+        var cx = (uint)MathF.Floor(x) * 2u + 1u; // twice the pixel centre
+        var cy = (uint)MathF.Floor(y) * 2u + 1u;
+        var inner = (cx * 4398u + cy * 383u) & 131071u;           // fract(0.06711056 x + 0.00583715 y), 17-bit
+        return (((inner * 13564u) >> 1) & 16777215u) / 16777216f; // fract(52.9829189 * inner), 24-bit
     }
 
     /// <summary>Whether a pixel with dither threshold <paramref name="t"/> (0..1) is kept by <paramref name="code"/>, as lit.frag decides.</summary>
