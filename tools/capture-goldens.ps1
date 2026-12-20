@@ -39,6 +39,8 @@ param(
     [switch]$SkipScenes,
     # The client backend every scene and bench runs on (the samples' --backend flag).
     [ValidateSet('raylib', 'sdl3')][string]$Backend = 'raylib',
+    # The window's MSAA samples (--msaa); -1 (default) leaves each sample's own setting (4x).
+    [int]$Msaa = -1,
     # Seconds before a sample that hasn't exited is stopped.
     [int]$TimeoutSeconds = 120,
     # Repo root; defaults to the parent of this script's folder.
@@ -141,6 +143,7 @@ try {
             $shot = Join-Path $work $info.Shot
             if (Test-Path $shot) { Remove-Item $shot }
             $arguments = @('--window', '1280x720', '--backend', $Backend, '--smoke-frames', "$frames") + $extra
+            if ($Msaa -ge 0) { $arguments += @('--msaa', "$Msaa") }
             $r = Invoke-Sample $exe $arguments $work @{ 'YETI_DEBUG_FIXED_DELTA' = '0.016666666666666666' }
             if ($r.Code -ne 0 -or -not (Test-Path $shot)) {
                 Write-Host "FAIL $name (exit $($r.Code))" -ForegroundColor Red

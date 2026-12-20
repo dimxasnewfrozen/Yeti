@@ -396,6 +396,9 @@ public class UiPolishTests
         Assert.Equal(("sdl3", 800, 600), (both.Backend?.Name, both.Width, both.Height));
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend"]));
         Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--backend", "vulkan"]));
+        Assert.Equal(0, WindowArgs.Apply(config, ["--msaa", "0"]).MsaaSamples);
+        Assert.Equal(4, WindowArgs.Apply(config, ["--smoke", "3"]).MsaaSamples);
+        Assert.Throws<ArgumentException>(() => WindowArgs.Apply(config, ["--msaa", "x"]));
     }
 
     [Fact]

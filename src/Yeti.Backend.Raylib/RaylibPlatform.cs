@@ -22,7 +22,13 @@ internal sealed class RaylibPlatform : IPlatform
     public bool HasGpu => true;
 
     /// <inheritdoc />
-    public IGpuDevice? CreateDevice(in DeviceOptions options) => GlDevice.Create(options);
+    /// <remarks>The device draws a multisampled window into its own back buffer (<see cref="GlDevice.WindowSamples"/>).</remarks>
+    public IGpuDevice? CreateDevice(in DeviceOptions options)
+    {
+        var device = GlDevice.Create(options);
+        if (device != null) device.WindowSamples = _window.MsaaSamples;
+        return device;
+    }
 
     /// <inheritdoc />
     public IWindowSurface Window => _window;
