@@ -18,7 +18,8 @@ internal sealed class CameraState
 
 /// <summary>
 /// The showcase camera: free flight (hold the right mouse button to look, WASD, Q/E down and up, Shift faster) or a walk
-/// on the ground (Tab), with the procedural sky, fog, SSAO, bloom and ACES tone mapping.
+/// on the ground (Tab; the walking camera is a foliage interactor), with the procedural sky, fog, SSAO, bloom and ACES
+/// tone mapping.
 /// </summary>
 internal static class FlyCamera
 {
@@ -29,9 +30,12 @@ internal static class FlyCamera
         var walk = actions.Button("showcase.walk").Bind(Key.Tab);
         app.OnStartup(a =>
         {
-            (state.Position, state.Yaw, state.Pitch) = options.View == "valley"
-                ? (new Vector3(-40f, 48f, 120f), -0.35f, -0.28f)
-                : (new Vector3(1f, 13.5f, 36f), -0.55f, -0.16f);
+            (state.Position, state.Yaw, state.Pitch) = options.View switch
+            {
+                "valley" => (new Vector3(-40f, 48f, 120f), -0.35f, -0.28f),
+                "meadow" => (new Vector3(44f, 30f, 46f), 0.58f, -0.12f), // walking in the grass east of the village
+                _ => (new Vector3(1f, 13.5f, 36f), -0.55f, -0.16f),
+            };
             state.Camera = a.World.CreateEntity(new Transform3D(state.Position), new Camera3D { Far = 1200f, FieldOfView = 60f },
                 new Sky { SunSize = 2.2f, SunGlow = 0.6f },
                 new PostProcess
@@ -41,6 +45,11 @@ internal static class FlyCamera
                     ToneMapping = new ToneMapping { Mode = ToneMapper.Aces, Exposure = 1.05f },
                 },
                 new Name("Camera"));
+            if (options.View == "meadow")
+            {
+                state.Walking = true;
+                state.Camera.Add(new FoliageInteractor { Radius = 1.1f, Strength = 0.45f });
+            }
         });
         app.AddSystem(Phase.Update, new FlyCameraSystem(state, walk, app.Resources.Get<InputDevices>(), app.Resources.Get<TerrainQueries>()), SystemOrder.Late);
     }
@@ -52,7 +61,13 @@ internal sealed class FlyCameraSystem(CameraState state, InputAction walk, Input
     protected override void OnUpdate()
     {
         if (!state.Camera.IsAlive) return;
-        if (walk.WasPressed) state.Walking = !state.Walking;
+        if (walk.WasPressed)
+        {
+            state.Walking = !state.Walking;
+            // Walking, the camera is the player: the grass bends away from it (M22 S7) and springs back behind it.
+            if (state.Walking) state.Camera.Add(new FoliageInteractor { Radius = 1.1f, Strength = 0.45f });
+            else state.Camera.Remove<FoliageInteractor>();
+        }
         var dt = (float)App.Time.RealDelta;
         if (devices.IsMouseDown(MouseButton.Right))
         {

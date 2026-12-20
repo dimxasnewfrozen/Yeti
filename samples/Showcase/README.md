@@ -18,10 +18,11 @@ dotnet run --project samples/Showcase -- --backend raylib     # OpenGL 3.3
 
 The panel: the time of day (21:00 at the left, through the night and dawn, to 9:00), PBR lighting (off: Classic),
 image-based lighting, its reflections, the reflection probe around the spheres (baked at start and again when the time
-moves by more than a quarter of an hour), and the quality tier (the M21 settings menu's `graphics.quality` row, saved
+moves by more than a quarter of an hour), GPU foliage (off: the same grass and trees placed and culled on the CPU),
+its Hi-Z occlusion culling, the foliage density, and the quality tier (the M21 settings menu's `graphics.quality` row, saved
 with the graphics settings).
 
-Flags: `--hour H` (default 7.5), `--view huts|valley`, `--classic`, `--smoke N` (saves `showcase-smoke.png` after N
+Flags: `--hour H` (default 7.5), `--view huts|valley|meadow`, `--classic`, `--cpu-foliage`, `--no-hiz`, `--smoke N` (saves `showcase-smoke.png` after N
 seconds), `--smoke-frames N` (at frame N with a fixed frame time, for goldens), `--backend raylib|sdl3`, `--window WxH`,
 `--msaa N`.
 
