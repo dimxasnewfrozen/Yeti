@@ -101,7 +101,7 @@ Update(dt):  First → PreUpdate → FixedUpdate ×N → Update → PostUpdate
 Render():    Render → RenderUI                       (only rendering runners call this)
 ```
 
-- **The fixed timestep** is `AppConfig.FixedHz` (60 by default). Frame time builds up in an accumulator, and `FixedUpdate` runs once for each whole step, at most `MaxFixedStepsPerFrame` times per frame. Leftover time is dropped with a warning so a slow frame can't snowball. `Time.FixedTick` counts the steps and is also the network tick.
+- **The fixed timestep** is `AppConfig.FixedHz` (60 by default). Frame time builds up in an accumulator, and `FixedUpdate` runs once for each whole step, at most `MaxFixedStepsPerFrame` times per frame. Leftover time is dropped with a warning so a slow frame can't snowball. Startup isn't a hitch: frames up to the first one that runs fixed steps, plus `AppConfig.StartupGraceFrames` (default 1) after it, drop their backlog silently. `Time.FixedTick` counts the steps and is also the network tick.
 - **Interpolation:** `Time.FixedAlpha` (0..1) says how far the frame is between two fixed steps. Renderers blend the previous and current simulation state with it, so motion stays smooth at any frame rate.
 - **Runners:**
   - `HeadlessRunner` is the default. It ticks at `HeadlessTickHz`, paced by deadlines because Windows sleeps in about 15 ms steps, and Ctrl+C exits cleanly.

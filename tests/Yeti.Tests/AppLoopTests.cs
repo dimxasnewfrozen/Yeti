@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Yeti.Systems;
 
 namespace Yeti.Tests;
@@ -35,6 +36,46 @@ public class AppLoopTests
         app.Update(1.0);
         Assert.Equal(4, app.Time.FixedStepsThisFrame);
         Assert.True(app.Time.FixedAlpha < 1);
+    }
+
+    [Fact]
+    public void Startup_catch_up_is_not_falling_behind()
+    {
+        var warnings = new FellBehindCounter();
+        var app = new App(new AppConfig { FixedHz = 50, ConfigureLogging = b => b.AddProvider(warnings) });
+        app.Startup();
+        app.Update(0);     // frame 1: a runner's first delta is 0, no fixed steps
+        app.Update(0.25);  // frame 2: covers startup and the first render; the first fixed steps run (capped)
+        app.Update(0.25);  // frame 3: covers the first fixed steps (physics build); still startup
+        Assert.Equal(0, warnings.Count);
+        app.Update(0.25);  // frame 4: a real hitch
+        Assert.Equal(1, warnings.Count);
+    }
+
+    [Fact]
+    public void Startup_grace_frames_is_a_setting()
+    {
+        var warnings = new FellBehindCounter();
+        var app = new App(new AppConfig { FixedHz = 50, StartupGraceFrames = 0, ConfigureLogging = b => b.AddProvider(warnings) });
+        app.Startup();
+        app.Update(0.25);  // frame 1 runs the first fixed steps: always exempt
+        Assert.Equal(0, warnings.Count);
+        app.Update(0.25);
+        Assert.Equal(1, warnings.Count);
+    }
+
+    private sealed class FellBehindCounter : ILoggerProvider, ILogger
+    {
+        public int Count;
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (formatter(state, exception).Contains("fell behind", StringComparison.Ordinal)) Count++;
+        }
     }
 
     [Fact]
