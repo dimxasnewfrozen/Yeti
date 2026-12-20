@@ -1233,3 +1233,18 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - The transitional v1 bindings stay on the encoder until A6 has moved the frame.
     - On the portable tier, push constants become members of the v1 uniform block (D4; ShaderAbi 6).
     - Acceleration-structure usages wait for B1.
+- **A5 addendum (bindless, shader interface v2):**
+  - **The heap:** one update-after-bind set 0 with sampled images, samplers, storage images and storage buffers; a texture uses the same slot in the sampled and storage arrays.
+    - Freed slots are reused only after the timeline passes the frame that freed them; slot 0 of each array is a placeholder.
+    - Defaults: 16,384 textures, 256 samplers, 4,096 buffers. When full, the device warns once and v2 shaders read slot 0.
+    - `HeapIndexOf` is a device lookup, and storage buffers get device addresses.
+  - **Shader interface v2:** a generated per-tier `yeti.glsl`.
+    - Full tier: GLSL 460, SPIR-V 1.6, one layout (heap at set 0, frame constants at set 1, 128 B of push constants as 32 words with accessors), compiled by `NativeShaderCompiler`.
+    - Portable tier: push and frame constants become uniform-block members, and heap reads map to units 0–7 and 4 storage slots per draw. ShaderAbi 6.
+  - **Conventions:** `UseHeap` names resources by handle. Samplers are explicit heap indices. v2 pipelines invert the front face in Y-down passes, so `FrontCcw` keeps meaning counter-clockwise on screen.
+  - **Native baseline** also requires `descriptorBindingUpdateUnusedWhilePending` and non-uniform storage indexing.
+  - **Answers for A6:**
+    1. **Reverse-Z for v1 programs in v2 passes:** the shim's upright variants use an inverted viewport depth range plus a flipped compare, so v1 depth becomes reverse-Z without shader changes, and v1 and v2 draws can share depth targets.
+    2. **Per-draw data:** in storage, through a heap buffer index, on the full tier. On the portable tier (GL has no storage), the adapter writes per-draw data into the uniform block.
+    3. **Depth textures sampled during a read-only depth pass** rest in `DEPTH_STENCIL_READ_ONLY_OPTIMAL`, which serves both sampling and a read-only attachment; one heap slot.
+    4. **Settings and seed:** heap sizes become `WindowConfig` settings (rule 10). A native seed for full-tier engine programs arrives with A6 as engine shaders move to v2.
