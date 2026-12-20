@@ -1137,3 +1137,14 @@ Design in `docs/design/advanced-visuals.md`.
 - **Device contract (D3):** storage and indirect buffers, storage and 3D textures, compute shaders and pipelines (GLSL 450, ShaderAbi 4), compute passes that declare their writes, dispatch and dispatch-indirect, a loop of indirect draws, storage bindings in graphics stages, and the `GpuCaps` flags `Compute`, `StorageBuffers`, `IndirectDraws` and `Textures3D`. GL 3.3 reports none of these flags.
 - **GPU cost without timestamps (D4):** SDL_gpu has no timestamp queries, so the showcase measures each feature with an A/B frame-time probe and labels it "frame time delta".
 - **Out of scope:** ray tracing, mesh shaders, bindless resources and variable-rate shading belong to M23, a native Vulkan backend.
+- **S1 addendum: SDL_gpu limits that later steps design around (commit 913ffde)**
+  - **No texture is both sampled and storage-read in graphics stages.** `imageLoad` outside compute needs a Storage-only texture.
+  - **A written buffer is ordered before one later use only.** SDL orders a compute write or upload before the buffer's first use, in this order: vertex, index, indirect, then graphics storage read. So:
+    - indirect arguments live in their own `Indirect` buffer, never a transient slice;
+    - a buffer has one consuming use in graphics, e.g. `Storage | Vertex` particle data read as instances.
+  - **Storage buffers bind whole, with no offsets,** so there are no transient storage slices.
+  - **Storage is read-only in graphics stages,** so there are no fragment atomics or per-pixel lists.
+  - **Per-stage limits:** 8 storage buffers, 8 storage textures and 4 KB of uniforms.
+  - **Indirect draws:** `firstInstance` is 0 and the draw count comes from the CPU.
+  - **3D textures** can't be render targets, read back or copied.
+  - The lavapipe job's `--device-selftest` runs the compute cases under validation layers.

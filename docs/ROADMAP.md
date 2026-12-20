@@ -389,7 +389,7 @@ The human set this scope on 2026-12-19: finish hardening M20, fix the known roug
 ## M22: Advanced visuals (in progress)
 This is the AAA lighting and effects pass on the SDL3 backend, prioritised for a dense outdoor forest. A design spike first decides what the raylib/GL 3.3 backend gets: fallbacks, or basic visuals only.
 
-1. [ ] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept.
+1. [x] **Compute in the device layer:** compute passes, storage buffers and textures, indirect draws, recording-device validation, and the GL path if kept. Done in S1 (913ffde); GL reports no compute caps (D-076).
 2. [ ] **PBR materials:** metallic-roughness and normal maps, image-based lighting from the sky (irradiance and prefiltered specular), and reflection probes.
 3. [ ] **TAA:** jitter, motion vectors and history, which fixes foliage shimmer.
 4. [ ] **Volumetric fog and god rays**, using froxels in compute.
