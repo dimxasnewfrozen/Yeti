@@ -1172,3 +1172,7 @@ Design in `docs/design/advanced-visuals.md`.
   - **Normal maps** rebuild Z from X and Y in the lit, terrain and decal shaders, so two-channel BC5 maps work.
   - **Showcase assets:** 20.1 MB of CC0 assets from ambientCG and Poly Haven. Textures are PNG because raylib rejects JPEG; publish compresses them to BC7 KTX2, 15.7 MB published. The `--golden night|dawn|rain` presets render at frame 120.
   - **SDL3 tests:** every SDL3 device test class runs in one non-parallel collection (`Sdl3DeviceCollection`).
+- **S10 addendum (2026-12-20):**
+  - **glTF colours:** `baseColorFactor` and vertex colours are linear in glTF. They are converted to display values once, at model load, because PBR decodes every tint, and the double decode turned amber robots orange.
+  - **Goldens:** the human approved the M22 re-baseline. The references are `m22-raylib`, `m22-sdl3` and `m22-showcase` in yeti-goldens. Cross-backend matches 13 of 14 scenes; `forest-overview` foliage shimmer is known noise.
+  - **Look:** Forest and Sandbox3D switched from ACES to AgX, the human's choice (ACES on linear light over-saturated browns). The engine default stays `ToneMapper.None`.
