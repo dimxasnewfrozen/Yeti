@@ -93,6 +93,13 @@ public sealed record WindowConfig
     public string? ShaderCacheDirectory { get; init; }
 
     /// <summary>
+    /// How many GPU timestamps one frame may record on a backend that has them (the native Vulkan backend): the render
+    /// graph times each pass with two, the frame profiler each timed section with two. The default, 256, times 128;
+    /// past the limit further timestamps are dropped (logged once). 0 or less means the default. Other backends ignore it.
+    /// </summary>
+    public int GpuTimestampsPerFrame { get; init; } = 256;
+
+    /// <summary>
     /// This config with the player's <paramref name="settings"/> laid over it: every field the settings set (size, mode,
     /// monitor, vsync, frame cap, MSAA) replaces the config's. A size from the settings is in physical pixels, so it also
     /// turns <see cref="ScaleWithDpi"/> off. The backend isn't applied here: it needs the game's

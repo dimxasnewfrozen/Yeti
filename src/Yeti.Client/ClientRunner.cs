@@ -56,7 +56,8 @@ internal sealed class ClientRunner : IAppRunner
         IGpuDevice? device;
         try
         {
-            device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild, AppName: app.Config.Name, ShaderCacheDirectory: _config.ShaderCacheDirectory));
+            device = platform.CreateDevice(new DeviceOptions(Debug: DebugBuild, AppName: app.Config.Name, ShaderCacheDirectory: _config.ShaderCacheDirectory,
+                TimestampsPerFrame: _config.GpuTimestampsPerFrame));
         }
         catch
         {
@@ -188,6 +189,12 @@ internal sealed class ClientRunner : IAppRunner
         app.Log.LogInformation("Device self-test on {Device} ({Caps}): {Verdict}\n{Report}",
             device.Name, device.Caps, result.Passed ? "PASS" : "FAIL", result.Report);
         if (!result.Passed) Environment.ExitCode = 1;
+        // M23 A4 (D-077): contract v2 and the render graph, natively at the full tier or through the portable adapter.
+        var v2 = GpuDevice2.For(device);
+        var graph = GraphSelfTest.Execute(v2, _window.Width, _window.Height);
+        app.Log.LogInformation("Render graph self-test on {Device} ({Tier} tier, {Features}): {Verdict}\n{Report}",
+            device.Name, v2.Caps2.Tier, v2.Caps2.Features, graph.Passed ? "PASS" : "FAIL", graph.Report);
+        if (!graph.Passed) Environment.ExitCode = 1;
     }
 
     /// <summary>

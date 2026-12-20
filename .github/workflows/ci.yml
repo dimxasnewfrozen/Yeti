@@ -235,6 +235,8 @@ jobs:
           cd artifacts/sdl3
           timeout 300 ../../samples/Sandbox3D.Client/bin/Debug/net10.0/Sandbox3D.Client --backend sdl3 --device-selftest 2>&1 | tee selftest.log
           grep -q "Device self-test .*PASS" selftest.log
+          # M23 A4: the render graph through the portable adapter (compute split per dependent dispatch, no barriers).
+          grep -q "Render graph self-test on SDL3 .*Portable tier.*PASS" selftest.log
       - name: Device self-test on native Vulkan (lavapipe, validation and synchronization validation)
         shell: bash
         env:
@@ -249,6 +251,8 @@ jobs:
           grep -q "Native Vulkan device self-test .*PASS" native-selftest.log
           # M23 A3: the v1 self-test (draws, compute, storage, MRT, 3D textures, readback) on the native device's v1 shim.
           grep -q "Device self-test on Vulkan .*PASS" native-selftest.log
+          # M23 A4: contract v2 and the render graph at the full tier (derived barriers under synchronization validation).
+          grep -q "Render graph self-test on Vulkan .*Full tier.*PASS" native-selftest.log
           if ! grep -q "synchronization validation on" native-selftest.log; then
             echo "::error::Synchronization validation was not on for the native device."; exit 1
           fi
