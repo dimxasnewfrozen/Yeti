@@ -1077,3 +1077,15 @@ Design in `docs/design/shipping-essentials.md`.
   - **Upload hook:** `Action<CrashReports, CrashReport>`.
 
   Dumps are made by dbghelp on Windows and `createdump` on Linux; macOS writes none.
+- **Addendum (M21 import, FBX and Steam):**
+  - **`Yeti.Import`:** sidecar files (`.import.json`) and a SHA-256 import cache (`.yeti/import-cache`). Textures are encoded to KTX2 with BCnEncoder.Net:
+    - BC7 for colour, BC5 for normals, BC4 for masks, BC1 where chosen
+    - `_SRGB` formats when `srgb: true`
+    - mips smallest first and aligned
+  - **FBX:** `Yeti.Import.Fbx` converts FBX to `.glb` through a hardened C wrapper over the vendored ufbx v0.23.2. It writes the GLB itself; SharpGLTF is used only in tests. CI builds the natives from source (`build-natives.yml`) and none are committed yet. Runtime FBX is opt-in (`FbxRuntimeFiles`).
+  - **Steam:**
+    - **Platform interfaces:** `IAchievements` and `IRichPresence` are Core platform interfaces with no-op defaults.
+    - **Binding:** `Yeti.Steam` is Yeti's own binding of 43 functions of Valve's flat C API. It is a graceful no-op without Steam unless `Required` is set.
+    - **Cloud saves:** through `SteamCloudStorage : ISaveStorage`.
+    - **Restart:** the restart path requests an exit at startup.
+    - **Untested:** never run against the real Steam client. That is a human check (AppId 480, `YETI_STEAM_SDK`).
