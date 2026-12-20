@@ -222,7 +222,14 @@ public sealed class App
         Log.LogInformation("Starting with {Runner}", Runner.GetType().Name);
         foreach (var action in _run)
             action(this);
-        Runner.Run(this);
+        try
+        {
+            Runner.Run(this);
+        }
+        catch (Exception exception) when (NoteRunException(exception))
+        {
+            throw; // never reached: the filter only records the exception, and returns false
+        }
     }
 
     /// <summary>Asks the runner to stop after the current frame.</summary>
@@ -407,6 +414,19 @@ public sealed class App
     /// system that threw; nothing is written while no system throws.
     /// </summary>
     internal SystemFault? LastSystemFault { get; private set; }
+
+    /// <summary>
+    /// An exception escaping <see cref="Run"/>, recorded by an exception filter in the first pass, so it is already set
+    /// while the runner's <c>finally</c> shuts the app down (crash reports write their report then, D-075). On .NET 10
+    /// those <c>finally</c> blocks run before <see cref="AppDomain.UnhandledException"/> is raised.
+    /// </summary>
+    internal Exception? RunException { get; private set; }
+
+    private bool NoteRunException(Exception exception)
+    {
+        RunException ??= exception;
+        return false;
+    }
 
     // An exception filter: it runs in the first pass, before inner finally blocks, so _runningIndex is the system that
     // threw. Nested phases see the same exception again on the way out; the innermost (first) record wins.

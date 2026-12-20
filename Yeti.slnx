@@ -66,6 +66,7 @@
     <Project Path="tests/Yeti.Stress.Host/Yeti.Stress.Host.csproj" />
     <Project Path="tests/Yeti.Stress.Tests/Yeti.Stress.Tests.csproj" />
     <Project Path="tests/Yeti.Tiled.Tests/Yeti.Tiled.Tests.csproj" />
+    <Project Path="tests/Yeti.Tests.CrashChild/Yeti.Tests.CrashChild.csproj" />
     <Project Path="tests/Yeti.Tests/Yeti.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">

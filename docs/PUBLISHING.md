@@ -137,6 +137,12 @@ and `YetiDockerfile=false` to skip the file.
   `DOCKER_BUILDKIT=1` on older versions).
 - **The user:** Microsoft's .NET images define `APP_UID` (1654). For another base image the Dockerfile falls back to
   `ARG APP_UID=1654` (`YetiDockerUid`), a numeric id that needs no account in the image. To build the image from source instead, see `deploy/README.md`.
+- **Crash reports** (`YetiServerCrashDumps`, default `true`): the Dockerfile makes `/data/crashes`, owned by that
+  user, and sets `YETI_CRASH_DIR=/data/crashes` (where Yeti writes its crash reports) and the runtime's
+  `DOTNET_DbgEnableMiniDump=1`, `DOTNET_DbgMiniDumpType=1`, `DOTNET_DbgMiniDumpName=/data/crashes/core.%e.%p.%t` and
+  `DOTNET_EnableCrashReport=1`, so native crashes leave a dump too. Mount it to keep them:
+  `docker run -v /srv/crashes:/data/crashes ...`. `-p:YetiServerCrashDumps=false` comments those lines out. See the
+  [Crash reports](guides/crash-reports.md) guide.
 
 ## Checked in CI
 

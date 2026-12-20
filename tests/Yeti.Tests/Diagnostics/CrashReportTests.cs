@@ -44,7 +44,7 @@ public sealed class CrashReportTests : IDisposable
         {
             Config = c => c with
             {
-                CrashReports = (configure ?? (x => x))(new CrashReportConfig { Folder = _folder.Path, Dump = CrashDumpKind.None }),
+                CrashReports = (configure ?? (x => x))(new CrashReportConfig { Folder = _folder.Path, Dump = CrashDumpKind.None, WriteToStdErr = false }),
             },
         }, setup);
 
@@ -334,7 +334,7 @@ public sealed class CrashReportTests : IDisposable
         }
 
         var uploaded = new List<CrashReport>();
-        using (var second = Create(c => c with { Upload = uploaded.Add }))
+        using (var second = Create(c => c with { Upload = (_, r) => uploaded.Add(r) }))
         {
             var crash = second.Resources.Get<CrashReports>();
             Assert.Empty(uploaded); // nothing until it arms
@@ -368,7 +368,7 @@ public sealed class CrashReportTests : IDisposable
     {
         using (var first = Create())
             first.Resources.Get<CrashReports>().WriteReport(new InvalidOperationException("x"), "x");
-        using var test = Create(c => c with { Upload = _ => throw new InvalidOperationException("offline") });
+        using var test = Create(c => c with { Upload = (_, _) => throw new InvalidOperationException("offline") });
         var crash = test.Resources.Get<CrashReports>();
         crash.Arm();
         Assert.Single(crash.Pending);

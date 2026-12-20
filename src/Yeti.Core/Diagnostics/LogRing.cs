@@ -37,11 +37,31 @@ internal sealed class LogRing
     /// <summary>Entries ever added (the ring holds the last <see cref="Capacity"/> of them).</summary>
     public long Written => Volatile.Read(ref _written);
 
+    private Action<long, LogLevel, string, string, Exception?>? _mirror;
+
     /// <summary>
-    /// Called with each formatted line as it is added (CR3's memory-mapped mirror), under the ring's lock. Set it before
-    /// logging starts.
+    /// Copies every entry to <paramref name="mirror"/> (the memory-mapped ring, CR3) from now on, under the ring's lock,
+    /// after replaying the entries already kept so the mirror starts with them.
     /// </summary>
-    public Action<long, LogLevel, string, string, Exception?>? Mirror { get; set; }
+    public void AttachMirror(Action<long, LogLevel, string, string, Exception?> mirror)
+    {
+        lock (_lock)
+        {
+            var count = (int)Math.Min(_written, Capacity);
+            for (var i = 0; i < count; i++)
+            {
+                var slot = (int)((_written - count + i) % Capacity);
+                mirror(_ticks[slot], _levels[slot], _categories[slot], _messages[slot], _exceptions[slot]);
+            }
+            _mirror = mirror;
+        }
+    }
+
+    /// <summary>Stops mirroring; once it returns, the old mirror is never called again.</summary>
+    public void DetachMirror()
+    {
+        lock (_lock) _mirror = null;
+    }
 
     public void Add(string category, LogLevel level, string message, Exception? exception)
     {
@@ -58,7 +78,7 @@ internal sealed class LogRing
                 _exceptions[slot] = exception;
             }
             _written++;
-            Mirror?.Invoke(ticks, level, category, message, exception);
+            _mirror?.Invoke(ticks, level, category, message, exception);
         }
     }
 

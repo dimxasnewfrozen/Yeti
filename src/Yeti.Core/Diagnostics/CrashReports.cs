@@ -21,6 +21,12 @@ namespace Yeti.Diagnostics;
 /// in-memory log ring. It disarms at <see cref="App.Shutdown"/>.
 /// </para>
 /// <para>
+/// Native crashes, kills and power loss reach no managed handler. While armed it holds a session marker in
+/// <see cref="Folder"/> and mirrors the log ring into a memory-mapped file next to it
+/// (<see cref="CrashReportConfig.PersistLogRing"/>); a clean exit deletes both. A marker that no running process holds at
+/// the next launch becomes a <see cref="CrashKind.AbnormalExit"/> report with the lines that survived.
+/// </para>
+/// <para>
 /// Exceptions the engine already contains stay contained and write no report: asset loads that fail (their
 /// <c>Failed</c> events) and scripts that throw (<c>DisableOnException</c>). An unobserved task exception is logged as a
 /// warning (so it is in the next report's log) and doesn't end the process.
@@ -40,9 +46,11 @@ public sealed class CrashReports
     private readonly long _started = Stopwatch.GetTimestamp();
     private readonly UnhandledExceptionEventHandler _onUnhandled;
     private readonly EventHandler<UnobservedTaskExceptionEventArgs> _onUnobserved;
+    private readonly EventHandler _onProcessExit;
     private int _mainThreadId = Environment.CurrentManagedThreadId;
     private int _crashing;
     private bool _armed;
+    private CrashSession? _session;
 
     internal CrashReports(App app, CrashReportConfig config, string folder, LogRing ring, TimeProvider? clock = null)
     {
@@ -57,6 +65,7 @@ public sealed class CrashReports
             if (e.ExceptionObject is Exception exception) ReportUnhandled(exception);
         };
         _onUnobserved = (_, e) => _log.LogWarning(e.Exception, "A task's exception was never observed");
+        _onProcessExit = (_, _) => Disarm(); // a normal process exit is a clean one
     }
 
     /// <summary>The settings it was created with (<see cref="AppConfig.CrashReports"/>).</summary>
@@ -110,18 +119,21 @@ public sealed class CrashReports
         {
             _log.LogWarning("Crash reports can't be written to {Folder}: {Error}", Privacy.Shorten(Folder), e.Message);
         }
+        ReportStaleSessions();
+        StartSession();
         LoadPending();
         Prune();
         AppDomain.CurrentDomain.UnhandledException += _onUnhandled;
         TaskScheduler.UnobservedTaskException += _onUnobserved;
-        _app.OnShutdown(_ => Disarm());
+        AppDomain.CurrentDomain.ProcessExit += _onProcessExit;
+        _app.OnShutdown(_ => OnAppShutdown());
 
         if (Config.Upload is not { } upload) return;
         foreach (var report in Pending)
         {
             try
             {
-                upload(report);
+                upload(this, report);
             }
             catch (Exception e)
             {
@@ -200,10 +212,129 @@ public sealed class CrashReports
     }
 
     /// <summary>The <see cref="AppDomain.UnhandledException"/> handler: the first unhandled exception writes a report.</summary>
-    internal CrashReport? ReportUnhandled(Exception exception)
+    internal CrashReport? ReportUnhandled(Exception exception, string reason = "unhandled exception")
     {
-        if (Interlocked.Exchange(ref _crashing, 1) != 0) return null; // a second thread failing meanwhile adds nothing
-        return Write(CrashKind.UnhandledException, "unhandled exception", exception);
+        // Only the first: a second thread failing meanwhile, or the same exception seen by both the unhandled-exception
+        // event and the shutdown in the runner's finally (their order differs between the main and other threads).
+        if (Interlocked.Exchange(ref _crashing, 1) != 0) return null;
+        var report = Write(CrashKind.UnhandledException, reason, exception);
+        // The report covers this exit, so the next launch mustn't add an abnormal-exit one. Without a report, the marker
+        // stays and the next launch reports what the mapped log kept.
+        if (report != null) EndSession();
+        return report;
+    }
+
+    /// <summary>Whether reports are summarised on stderr (<see cref="CrashReportConfig.WriteToStdErr"/>).</summary>
+    internal bool WritesToStdErr => Config.WriteToStdErr ?? _app.Runner is HeadlessRunner;
+
+    /// <summary>The live session marker's path, while armed (tests).</summary>
+    internal string? SessionMarker => _session?.LockPath;
+
+    private void StartSession()
+    {
+        try
+        {
+            var ringLines = Config.PersistLogRing ? _ring.Capacity : 0;
+            var session = CrashSession.Start(Folder, _app.Config.Name, SystemInfo.VersionOf(System.Reflection.Assembly.GetEntryAssembly()),
+                _clock.GetUtcNow(), ringLines, Config.PersistedLineBytes);
+            _session = session;
+            if (session.Ring is { } persisted) _ring.AttachMirror(persisted.Write);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _log.LogWarning("No session marker in {Folder}, so native crashes won't be reported: {Error}", Privacy.Shorten(Folder), e.Message);
+        }
+    }
+
+    /// <summary>Closes the session's files without deleting them and disarms, as a process that dies would (tests).</summary>
+    internal void AbandonSession()
+    {
+        var session = Interlocked.Exchange(ref _session, null);
+        _ring.DetachMirror();
+        session?.Dispose();
+        Disarm();
+    }
+
+    private void EndSession()
+    {
+        var session = Interlocked.Exchange(ref _session, null);
+        if (session == null) return;
+        _ring.DetachMirror();
+        session.End();
+    }
+
+    /// <summary>Turns markers left by sessions that died without a report into <see cref="CrashKind.AbnormalExit"/> reports.</summary>
+    private void ReportStaleSessions()
+    {
+        foreach (var stale in CrashSession.FindStale(Folder))
+        {
+            try
+            {
+                var now = _clock.GetUtcNow();
+                var folder = CreateReportFolder(now, stale.ProcessId);
+                var report = new CrashReport(folder)
+                {
+                    Kind = CrashKind.AbnormalExit,
+                    Reason = "the session that started at " + stale.Started + " ended without a clean exit or a report: "
+                        + "a native crash, the process was killed, or power was lost",
+                    Time = now,
+                    App = stale.App,
+                    AppVersion = stale.Version,
+                    Context = new Dictionary<string, string> { ["sessionStarted"] = stale.Started },
+                };
+                var info = SystemInfo.Machine with { ProcessId = stale.ProcessId };
+                WriteFiles(report, info, PersistedLogRing.Read(stale.RingPath), dumpKind: null);
+                if (WritesToStdErr) TryStdErr(FormatStdErrSummary(report));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                _log.LogWarning("Couldn't report the unclean exit of session {Marker}: {Error}", Path.GetFileName(stale.LockPath), e.Message);
+                continue;
+            }
+            CrashSession.TryDelete(stale.RingPath);
+            CrashSession.TryDelete(stale.LockPath);
+        }
+    }
+
+    /// <summary>
+    /// The stderr summary: one JSON line a log pipeline can match (<c>"event":"yeti-crash"</c>), then the exception text.
+    /// </summary>
+    internal static string FormatStdErrSummary(CrashReport report)
+    {
+        using var stream = new MemoryStream();
+        using (var json = new Utf8JsonWriter(stream))
+        {
+            json.WriteStartObject();
+            json.WriteString("event", "yeti-crash");
+            json.WriteString("kind", CrashReport.KindName(report.Kind));
+            json.WriteString("app", report.App);
+            json.WriteString("version", report.AppVersion);
+            if (report.ExceptionType != null) json.WriteString("type", report.ExceptionType);
+            if (report.Message != null) json.WriteString("message", report.Message);
+            if (report.FailedSystem != null) json.WriteString("system", report.FailedSystem);
+            if (report.Phase != null) json.WriteString("phase", report.Phase);
+            if (report.Thread != null) json.WriteString("thread", report.Thread);
+            json.WriteString("report", Privacy.Shorten(report.Folder));
+            json.WriteEndObject();
+        }
+        var line = Encoding.UTF8.GetString(stream.ToArray());
+        return report.ExceptionText != null ? line + Environment.NewLine + report.ExceptionText : line;
+    }
+
+    /// <summary>
+    /// A shutdown is a clean exit, unless an exception is escaping <see cref="App.Run"/>: the runner's <c>finally</c>
+    /// shuts the app down before the runtime raises <see cref="AppDomain.UnhandledException"/>, so the report is written
+    /// here, while the frame, the failing system and the log are still known. If the game catches that exception after
+    /// all, the process carries on armed and a normal exit disarms it.
+    /// </summary>
+    private void OnAppShutdown()
+    {
+        if (_app.RunException is { } exception)
+        {
+            ReportUnhandled(exception, "the game loop ended with an exception");
+            return;
+        }
+        Disarm();
     }
 
     internal void Disarm()
@@ -215,6 +346,8 @@ public sealed class CrashReports
         }
         AppDomain.CurrentDomain.UnhandledException -= _onUnhandled;
         TaskScheduler.UnobservedTaskException -= _onUnobserved;
+        AppDomain.CurrentDomain.ProcessExit -= _onProcessExit;
+        EndSession(); // a clean exit
     }
 
     private CrashReport? Write(CrashKind kind, string reason, Exception exception)
@@ -246,6 +379,7 @@ public sealed class CrashReports
             };
             WriteFiles(report, CurrentInfo(), _ring.FormatLines(), Config.Dump == CrashDumpKind.None ? null : Config.Dump.ToString());
             Prune();
+            if (WritesToStdErr) TryStdErr(FormatStdErrSummary(report));
             try
             {
                 _log.LogCritical("Crash report written to {Folder}", Privacy.Shorten(folder));

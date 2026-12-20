@@ -50,6 +50,8 @@
     <YetiDockerUid Condition="'$(YetiDockerUid)' == ''">1654</YetiDockerUid>
     <YetiDockerfileTemplate Condition="'$(YetiDockerfileTemplate)' == ''">$(MSBuildThisFileDirectory)Dockerfile.server</YetiDockerfileTemplate>
     <YetiDockerfile Condition="'$(YetiDockerfile)' == '' and '$(YetiHeadless)' == 'true' and $(RuntimeIdentifier.StartsWith('linux'))">true</YetiDockerfile>
+    <!-- Crash reports and runtime dumps in the generated Dockerfile: YETI_CRASH_DIR and the DOTNET_DbgMiniDump* variables, /data/crashes (D-075). -->
+    <YetiServerCrashDumps Condition="'$(YetiServerCrashDumps)' == ''">true</YetiServerCrashDumps>
   </PropertyGroup>
 
   <ItemGroup>
@@ -203,7 +205,8 @@
   <Target Name="YetiWriteDockerfile" AfterTargets="Publish" DependsOnTargets="_YetiPublishPaths" Condition="'$(YetiDockerfile)' == 'true'">
     <PropertyGroup>
       <_YetiDockerImage>$(AssemblyName.ToLowerInvariant()):$(Version.Replace('+', '-'))</_YetiDockerImage>
-      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)').Replace('@UID@', '$(YetiDockerUid)'))</_YetiDockerfileText>
+      <_YetiCrashPrefix Condition="'$(YetiServerCrashDumps)' == 'false'">#</_YetiCrashPrefix>
+      <_YetiDockerfileText>$([System.IO.File]::ReadAllText('$(YetiDockerfileTemplate)').Replace('&#13;', '').Replace('@NAME@', '$(AssemblyName)').Replace('@VERSION@', '$(Version)').Replace('@RID@', '$(RuntimeIdentifier)').Replace('@IMAGE@', '$(_YetiDockerImage)').Replace('@PORT@', '$(YetiServerPort)').Replace('@BASE@', '$(YetiDockerBaseImage)').Replace('@UID@', '$(YetiDockerUid)').Replace('@CRASH@', '$(_YetiCrashPrefix)'))</_YetiDockerfileText>
     </PropertyGroup>
     <WriteLinesToFile File="$(_YetiPublishDir)Dockerfile" Lines="$(_YetiDockerfileText)" Overwrite="true" />
     <!-- The build context is the published folder: keep the Dockerfile itself out of the image. -->
