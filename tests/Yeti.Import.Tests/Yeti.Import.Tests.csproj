@@ -4,10 +4,16 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Yeti.Import/Yeti.Import.csproj" />
+    <ProjectReference Include="../../src/Yeti.Import.Fbx/Yeti.Import.Fbx.csproj" />
     <PackageReference Include="xunit.v3" />
-    <!-- Independent check: BCnEncoder.Net's decoder reads the encoded blocks back. -->
+    <!-- Independent checks: BCnEncoder.Net's decoder reads the encoded blocks back, and SharpGLTF (D-074) validates and
+         reads the converted GLB and the equivalent glTF fixture. -->
     <PackageReference Include="BCnEncoder.Net" />
     <PackageReference Include="CommunityToolkit.HighPerformance" />
+    <PackageReference Include="SharpGLTF.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Shared/SdkBoundary.cs" Link="Shared/SdkBoundary.cs" />

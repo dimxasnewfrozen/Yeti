@@ -19,6 +19,7 @@
     <Project Path="src/Yeti.Dialogue.Client/Yeti.Dialogue.Client.csproj" />
     <Project Path="src/Yeti.Dialogue.Editor/Yeti.Dialogue.Editor.csproj" />
     <Project Path="src/Yeti.Import/Yeti.Import.csproj" />
+    <Project Path="src/Yeti.Import.Fbx/Yeti.Import.Fbx.csproj" />
     <Project Path="src/Yeti.Build/Yeti.Build.csproj" />
     <Project Path="src/Yeti.Testing/Yeti.Testing.csproj" />
     <Project Path="src/Yeti.EditorApp/Yeti.EditorApp.csproj" />

@@ -27,3 +27,5 @@ dist/
 # DocFX: generated API metadata (docs/api/index.md is hand-written)
 docs/api/*.yml
 docs/api/.manifest
+# Yeti.Import.Fbx natives: built from native/ufbx (build.ps1 / build.sh, CI build-natives.yml), not committed yet
+src/Yeti.Import.Fbx/runtimes/

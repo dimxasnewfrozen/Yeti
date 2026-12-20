@@ -162,5 +162,6 @@ public sealed class ImportCacheTests : IDisposable
     public void Import_assemblies_expose_no_third_party_types()
     {
         Assert.Empty(Yeti.Testing.SdkBoundary.FindViolations(typeof(ImportPipeline).Assembly, [.. Yeti.Testing.SdkBoundary.ForbiddenNamespaces, "BCnEncoder", "CommunityToolkit"]));
+        Assert.Empty(Yeti.Testing.SdkBoundary.FindViolations(typeof(Fbx.FbxConverter).Assembly, [.. Yeti.Testing.SdkBoundary.ForbiddenNamespaces, "BCnEncoder", "CommunityToolkit"]));
     }
 }

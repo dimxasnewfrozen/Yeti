@@ -47,6 +47,15 @@ jobs:
       - name: Format and analyzers (dotnet format --verify-no-changes)
         if: matrix.os == 'ubuntu-latest'
         run: dotnet format Yeti.slnx --verify-no-changes --verbosity minimal
+      # yeti_fbx (ufbx + Yeti's wrapper, D-075 A3) from source, so the FBX tests run on both OSes; build-natives.yml
+      # makes the release artifacts. The tests fail, rather than skip, when CI lacks the library.
+      - name: Build the FBX native library (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./native/ufbx/build.ps1
+      - name: Build the FBX native library (Linux, gcc)
+        if: runner.os == 'Linux'
+        run: bash native/ufbx/build.sh
       - run: dotnet build -c Release
       - name: Headless dependency check
         run: pwsh tools/check-headless.ps1
