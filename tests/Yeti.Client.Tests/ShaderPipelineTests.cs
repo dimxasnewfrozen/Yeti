@@ -358,7 +358,9 @@ public class ShaderPipelineTests
 
     /// <summary>
     /// M20 T0 (D-074): the SDL3 conventions (clip-Y negation, <c>#line</c> directives) must not touch GL. The hash is of
-    /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change.
+    /// the GL text of every engine program as M19 prepared it, measured before T0's preprocessor change, and updated
+    /// for the shader changes of the M20 parity pass (SSAO fades and texel fetches, the fixed-point dither), which
+    /// change the sources, not the preprocessing.
     /// </summary>
     [Fact]
     public void Gl_preprocessing_of_every_engine_shader_is_byte_identical_to_m19()
@@ -382,7 +384,7 @@ public class ShaderPipelineTests
         Assert.Equal(GlEngineShadersHash, hash);
     }
 
-    private const string GlEngineShadersHash = "479946CFE8EB65A6C4CB5B42C74395B6332D393ECA6E48FF3DED4531B80888E2";
+    private const string GlEngineShadersHash = "EB68960DD54BFBF581B0046A1A1169349765B311C1228CC47FEBF2B3545D1947";
 
     [Fact]
     public void The_convention_sensitive_sites_go_through_yeti_platform()

@@ -105,7 +105,10 @@ public class Batch2DTests
         Shapes2D.CircleLinesV(batch, new Vector2(30, 30), 5, Color.Green);                                            // lines (72 vertices)
         Finish(device, batch);
 
-        Assert.Single(Of(device, RecordedKind.Transient)); // one flush
+        // One flush: the batch's vertices, then the lines expanded to triangles (M20: 36 segments x 6 vertices).
+        var transients = Of(device, RecordedKind.Transient);
+        Assert.Equal(2, transients.Count);
+        Assert.Equal(36 * LineQuads.VerticesPerSegment * Vertex2D.Size, transients[1].Size);
         var draws = Of(device, RecordedKind.Draw, RecordedKind.DrawIndexed);
         Assert.Equal(5, draws.Count);
         // Offsets follow rlgl's alignment: after 6 triangle vertices, 2 padding vertices keep the next quads on a multiple of 4.
@@ -113,14 +116,14 @@ public class Batch2DTests
         Assert.Equal((RecordedKind.DrawIndexed, 6, 6), (draws[1].Kind, draws[1].Counts.Count, draws[1].Counts.First));
         Assert.Equal((RecordedKind.Draw, 6, 8), (draws[2].Kind, draws[2].Counts.Count, draws[2].Counts.First));
         Assert.Equal((RecordedKind.DrawIndexed, 6, 16 / 4 * 6), (draws[3].Kind, draws[3].Counts.Count, draws[3].Counts.First));
-        Assert.Equal((RecordedKind.Draw, 72, 20), (draws[4].Kind, draws[4].Counts.Count, draws[4].Counts.First));
+        Assert.Equal((RecordedKind.Draw, 36 * LineQuads.VerticesPerSegment, 0), (draws[4].Kind, draws[4].Counts.Count, draws[4].Counts.First));
 
         var textures = Of(device, RecordedKind.BindTextures).Select(c => c.Textures[0].Texture).ToList();
         Assert.Equal([device.White, a, device.White, b, device.White], textures);
-        // Quads and triangles share the triangle-list pipeline; lines need their own: bound again only when it changes.
-        var pipelines = Of(device, RecordedKind.BindPipeline).Select(c => c.Handle).ToList();
-        Assert.Equal(2, pipelines.Count);
-        Assert.NotEqual(pipelines[0], pipelines[1]);
+        // Quads, triangles and lines (as triangles, M20) share the triangle-list pipeline; the lines rebind it after
+        // their own vertex buffer and matrices, then the batch's are restored.
+        var pipelines = Of(device, RecordedKind.BindPipeline).Select(c => device.Describe(new GpuPipeline(c.Handle)).Primitive).ToList();
+        Assert.All(pipelines, p => Assert.Equal(Primitive.Triangles, p));
     }
 
     [Fact]

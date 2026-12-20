@@ -202,7 +202,9 @@ public class WorldEffectsDeviceTests
 
         var pipelines = s.Of(RecordedKind.BindPipeline).Select(s.Pipeline).ToList();
         Assert.Equal(DepthState.Default, pipelines[0].Depth);
-        Assert.Contains(pipelines, p => p.Depth == DepthState.ReadOnly && p.Blend == Batch2D.Blend.Additive && p.Primitive == Primitive.Lines);
+        // The line draws as triangles (M20), with the section's state.
+        Assert.Contains(pipelines, p => p.Depth == DepthState.ReadOnly && p.Blend == Batch2D.Blend.Additive && p.Primitive == Primitive.Triangles);
+        Assert.DoesNotContain(pipelines, p => p.Primitive == Primitive.Lines);
         Assert.Equal(CullMode.None, pipelines[^1].Cull);
         Assert.Equal(Batch2D.Blend.Additive, pipelines[^1].Blend);
         Assert.Single(s.Of(RecordedKind.BeginPass)); // every flush drew in the camera's one section
