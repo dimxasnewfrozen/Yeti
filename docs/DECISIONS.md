@@ -1216,3 +1216,20 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
   - **Pipeline cache:** persistent, at `<shader cache>/vulkan-pipelines.bin`.
   - **Parity:** 14 of 14 goldens are identical to SDL3 (max 0). The Showcase shots differ only by GPU-foliage run-to-run noise, which SDL3 also shows against itself. Forest `--smoke-flow` passes natively.
   - **Performance:** the native backend is about 11 % slower than SDL3 on Forest overview (barriers and per-draw descriptor writes), with native GPU timestamps working.
+- **A4 addendum (contract v2, render graph, adapter):**
+  - **v2 contract and graph:** `IGpuDevice2`/`ICommandEncoder` and `GpuCaps2` (full and portable tiers) live in `Yeti.Backend/Gpu2`, the render graph in `Yeti.Backend/Graph`.
+    - The graph folds a clear into the next pass's load op, culls passes nobody reads, and pools transients across frames, sharing one texture when lifetimes don't overlap (VMA memory aliasing is phase 2).
+    - It derives sync2 barriers on the full tier, splits dependent dispatches on the portable tier, and records per-pass timestamps.
+    - A steady frame's compile allocates nothing.
+  - **Adapters:** `PortableGpuDevice` runs the portable tier on the SDL3, GL and shim v1 devices. Natively, the window's resolve and present run through the graph; the rest of the frame moves in A6.
+  - **v1 islands:**
+    - The graph imports textures in the shim's resting layout and returns them to it at island boundaries. Islands own whole targets, and a v2 load of an island-written target on the full tier is reported (`MixedRowOrder`).
+    - v2 uploads reuse the shim's per-slot ring and pre buffer.
+    - Timestamp capacity is the public `WindowConfig.GpuTimestampsPerFrame` (default 256).
+  - **Interim:** v2 passes bind like v1 until A5. v1 programs keep standard depth until A6.
+  - **Answers for A5:**
+    - The bindless heap replaces per-draw sets in v2 passes; the shim keeps its sets for v1 islands until the shim is removed (B5).
+    - `HeapIndex` comes from a device lookup, not from the handle.
+    - The transitional v1 bindings stay on the encoder until A6 has moved the frame.
+    - On the portable tier, push constants become members of the v1 uniform block (D4; ShaderAbi 6).
+    - Acceleration-structure usages wait for B1.
