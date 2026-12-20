@@ -184,12 +184,18 @@ internal sealed class SideFiles
         }
     });
 
-    /// <summary>Side files from <paramref name="directory"/> on disk (a staged model's copies).</summary>
+    /// <summary>
+    /// Side files from <paramref name="directory"/> on disk (a staged model's copies). A name that resolves outside it
+    /// (<c>../</c>, an absolute path, another drive) isn't read, as <c>AssetLoadContext</c> keeps reads inside the asset
+    /// root: a model file is untrusted input.
+    /// </summary>
     public static SideFiles FromDisk(string directory) => new(name =>
     {
         try
         {
-            var path = Path.GetFullPath(name, directory);
+            var root = Path.GetFullPath(directory);
+            var path = Path.GetFullPath(name, root);
+            if (!IsInside(path, root)) return null;
             return File.Exists(path) ? File.ReadAllBytes(path) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -197,6 +203,20 @@ internal sealed class SideFiles
             return null;
         }
     });
+
+    /// <summary>
+    /// Whether <paramref name="fullPath"/> is <paramref name="folder"/> or inside it (both absolute): the rule
+    /// <c>AssetLoadContext.IsInside</c> applies (forward slashes, case-insensitive on Windows and macOS).
+    /// </summary>
+    internal static bool IsInside(string fullPath, string folder)
+    {
+        var comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var key = Key(fullPath);
+        var dir = Key(folder).TrimEnd('/');
+        return dir.Length > 0 && (key.Equals(dir, comparison) || key.StartsWith(dir + "/", comparison));
+
+        static string Key(string path) => Path.DirectorySeparatorChar == '\\' ? path.Replace('\\', '/') : path;
+    }
 
     /// <summary>A side file's bytes, or null (recorded in <see cref="Missing"/>).</summary>
     public byte[]? Read(string name)

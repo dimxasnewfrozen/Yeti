@@ -36,6 +36,18 @@ internal static class GltfImporter
     /// <exception cref="InvalidDataException">The file isn't valid glTF, a buffer is missing, or it has no triangles.</exception>
     public static CpuModel LoadModel(byte[] file, string name, SideFiles side, ImageDecoder decode)
     {
+        try
+        {
+            return LoadModelUnchecked(file, name, side, decode);
+        }
+        catch (Exception e) when (IsMalformed(e))
+        {
+            throw Malformed(name, e);
+        }
+    }
+
+    private static CpuModel LoadModelUnchecked(byte[] file, string name, SideFiles side, ImageDecoder decode)
+    {
         var doc = Document.Open(file, name, side);
         var nodes = doc.Nodes;
         var cpu = new CpuModel();
@@ -55,17 +67,23 @@ internal static class GltfImporter
                 if (Mode(primitive) != 4) continue;
                 var mesh = new MeshData();
                 LoadAttributes(doc, primitive, mesh, world, normalMatrix);
-                if (primitive.TryGetProperty("indices", out var ind) && doc.Accessor(ind.GetInt32()) is { HasData: true } indices)
+                FitStreams(mesh);
+                if (primitive.TryGetProperty("indices", out var ind) && doc.Accessor(Document.Int(ind, "primitive indices")) is { HasData: true } indices)
                 {
                     mesh.TriangleCount = indices.Count / 3;
                     if (indices.Component is Component.U16 or Component.U8 or Component.U32)
                     {
                         mesh.Indices = new ushort[indices.Count];
-                        for (var k = 0; k < indices.Count; k++) mesh.Indices[k] = (ushort)indices.ReadUInt(k, 0);
+                        for (var k = 0; k < indices.Count; k++)
+                        {
+                            var index = mesh.Indices[k] = (ushort)indices.ReadUInt(k, 0);
+                            if (index >= mesh.VertexCount) // the GPU would read past the vertex buffers
+                                throw new InvalidDataException($"'{name}': mesh {node.Mesh} has index {index}, but only {mesh.VertexCount} vertices.");
+                        }
                     }
                 }
                 else mesh.TriangleCount = mesh.VertexCount / 3;
-                var material = primitive.TryGetProperty("material", out var mat) ? mat.GetInt32() : -1;
+                var material = primitive.TryGetProperty("material", out var mat) ? Document.Int(mat, "primitive material") : -1;
                 meshMaterial.Add(material >= 0 && material < materialCount ? material + 1 : 0);
                 meshes.Add(mesh);
             }
@@ -111,6 +129,7 @@ internal static class GltfImporter
                     }
                 }
                 mesh.BoneCount = model.Bones.Length;
+                CheckBones(name, node.Mesh, mesh);
             }
         }
 
@@ -120,13 +139,57 @@ internal static class GltfImporter
         return cpu;
     }
 
+    /// <summary>
+    /// Bone indices must name a bone before they reach the GPU. Without a skin there's nothing to skin against, so the
+    /// joint streams are dropped; with one, an index past it rejects the file.
+    /// </summary>
+    private static void CheckBones(string name, int meshIndex, MeshData mesh)
+    {
+        if (mesh.BoneIndices == null) return;
+        if (mesh.BoneCount == 0)
+        {
+            mesh.BoneIndices = null;
+            mesh.BoneWeights = null;
+            return;
+        }
+        foreach (var bone in mesh.BoneIndices)
+            if (bone >= mesh.BoneCount) throw new InvalidDataException($"'{name}': mesh {meshIndex} uses joint {bone}, but skin 0 has {mesh.BoneCount}.");
+    }
+
     /// <summary>Imports a glTF/GLB file's skeletal animations (empty without a skin, as raylib).</summary>
     /// <exception cref="InvalidDataException">The file isn't valid glTF or a buffer is missing.</exception>
+    /// <exception cref="InvalidDataException">The file isn't valid glTF, a buffer is missing, or a clip is longer than
+    /// <see cref="MaxClipSeconds"/>.</exception>
     public static AnimationData[] LoadAnimations(byte[] file, string name, SideFiles side)
+    {
+        try
+        {
+            return LoadAnimationsUnchecked(file, name, side);
+        }
+        catch (Exception e) when (IsMalformed(e))
+        {
+            throw Malformed(name, e);
+        }
+    }
+
+    /// <summary>
+    /// The longest animation clip imported, in seconds: clips are sampled into 60 poses per second up front, so a file
+    /// claiming a huge last key time (1e6 s would be 60M keyframes) is rejected rather than allocated. Ten minutes.
+    /// </summary>
+    public const float MaxClipSeconds = 600;
+
+    /// <summary>JSON shape errors (a missing property, a string where a number belongs, an index out of range) from a malformed file.</summary>
+    private static bool IsMalformed(Exception e) =>
+        e is InvalidOperationException or FormatException or KeyNotFoundException or IndexOutOfRangeException or ArgumentOutOfRangeException or OverflowException;
+
+    private static InvalidDataException Malformed(string name, Exception e) => new($"'{name}' is malformed glTF: {e.Message}", e);
+
+    private static AnimationData[] LoadAnimationsUnchecked(byte[] file, string name, SideFiles side)
     {
         var doc = Document.Open(file, name, side);
         var skin = doc.FirstSkinJoints();
         if (skin == null) return [];
+        if (skin.Length == 0) throw new InvalidDataException($"'{name}': skin 0 has no joints, so its animations have no bones.");
         var animations = doc.Array("animations");
         var result = new AnimationData[animations.Count];
 
@@ -147,13 +210,19 @@ internal static class GltfImporter
                 foreach (var channel in chs.EnumerateArray())
                 {
                     if (!channel.TryGetProperty("target", out var target) || !target.TryGetProperty("node", out var tn)) continue;
-                    var bone = Array.IndexOf(skin, tn.GetInt32());
+                    var bone = Array.IndexOf(skin, Document.Int(tn, "animation channel's target node"));
                     if (bone < 0) continue; // not a bone of the skeleton
-                    var sampler = samplers[channel.GetProperty("sampler").GetInt32()];
+                    if (!channel.TryGetProperty("sampler", out var si)) throw new InvalidDataException($"'{name}': a channel of animation {a} has no sampler.");
+                    var samplerIndex = Document.Int(si, "animation channel's sampler");
+                    if (samplers.ValueKind != JsonValueKind.Array || (uint)samplerIndex >= (uint)samplers.GetArrayLength())
+                        throw new InvalidDataException($"'{name}': animation {a} has no sampler {samplerIndex}.");
+                    var sampler = samplers[samplerIndex];
+                    if (!sampler.TryGetProperty("input", out var inputIndex) || !sampler.TryGetProperty("output", out var outputIndex))
+                        throw new InvalidDataException($"'{name}': sampler {samplerIndex} of animation {a} has no input or output.");
                     var interpolation = Interpolation(sampler);
                     channels[bone].Interpolation = interpolation;
-                    var input = doc.Accessor(sampler.GetProperty("input").GetInt32());
-                    var output = doc.Accessor(sampler.GetProperty("output").GetInt32());
+                    var input = doc.Accessor(Document.Int(inputIndex, "sampler input"));
+                    var output = doc.Accessor(Document.Int(outputIndex, "sampler output"));
                     switch (target.TryGetProperty("path", out var p) ? p.GetString() : null)
                     {
                         case "translation": channels[bone].Translate = (input, output); break;
@@ -165,6 +234,8 @@ internal static class GltfImporter
                 }
             }
 
+            if (!(duration <= MaxClipSeconds))
+                throw new InvalidDataException($"'{name}': animation {a} lasts {duration} s; clips longer than {MaxClipSeconds} s aren't imported.");
             var keyframes = (int)(duration * FrameRate) + 1;
             var frames = new PoseData[keyframes][];
             for (var j = 0; j < keyframes; j++)
@@ -354,7 +425,28 @@ internal static class GltfImporter
         return Encoding.UTF8.GetString(bytes, 0, NameBytes);
     }
 
-    private static int Mode(JsonElement primitive) => primitive.TryGetProperty("mode", out var m) ? m.GetInt32() : 4;
+    /// <summary>
+    /// Sizes every vertex stream to the position count: attributes with fewer elements than POSITION (which raylib would
+    /// read past) are padded with zeros, longer ones cut. Well-formed files are unchanged.
+    /// </summary>
+    private static void FitStreams(MeshData mesh)
+    {
+        var n = mesh.VertexCount;
+        Fit(ref mesh.TexCoords, n * 2);
+        Fit(ref mesh.TexCoords2, n * 2);
+        Fit(ref mesh.Normals, n * 3);
+        Fit(ref mesh.Tangents, n * 4);
+        Fit(ref mesh.Colors, n * 4);
+
+        static void Fit<T>(ref T[]? stream, int length)
+        {
+            if (stream == null || stream.Length == length) return;
+            if (length == 0) stream = null;
+            else Array.Resize(ref stream, length);
+        }
+    }
+
+    private static int Mode(JsonElement primitive) => primitive.TryGetProperty("mode", out var m) ? Document.Int(m, "primitive mode") : 4;
 
     // ------------------------------------------------------------------ mesh attributes
 
@@ -364,7 +456,7 @@ internal static class GltfImporter
         foreach (var attribute in attributes.EnumerateObject())
         {
             var (kind, index) = AttributeKind(attribute.Name);
-            var a = doc.Accessor(attribute.Value.GetInt32());
+            var a = doc.Accessor(Document.Int(attribute.Value, $"attribute {attribute.Name}"));
             switch (kind)
             {
                 case "POSITION":
@@ -470,7 +562,7 @@ internal static class GltfImporter
             if (kind == "JOINTS")
             {
                 hasJoints = true;
-                var a = doc.Accessor(attribute.Value.GetInt32());
+                var a = doc.Accessor(Document.Int(attribute.Value, $"attribute {attribute.Name}"));
                 if (a.NumComponents != 4 || a.Component is not (Component.U8 or Component.U16)) continue;
                 mesh.BoneIndices = new byte[mesh.VertexCount * 4];
                 var n = Math.Min(a.Count * 4, mesh.BoneIndices.Length);
@@ -478,7 +570,7 @@ internal static class GltfImporter
             }
             else if (kind == "WEIGHTS")
             {
-                var a = doc.Accessor(attribute.Value.GetInt32());
+                var a = doc.Accessor(Document.Int(attribute.Value, $"attribute {attribute.Name}"));
                 if (a.NumComponents != 4) continue;
                 var scale = a.Component switch { Component.U8 => 255.0f, Component.U16 => 65535.0f, Component.F32 => 0f, _ => -1f };
                 if (scale < 0) continue;
@@ -684,6 +776,7 @@ internal static class GltfImporter
         private readonly JsonElement _root;
         private readonly ModelRoot _gltf;
         private readonly Accessor?[] _accessors;
+        private readonly Dictionary<string, List<JsonElement>> _arrays = new(StringComparer.Ordinal);
 
         public Node[] Nodes { get; }
 
@@ -698,7 +791,7 @@ internal static class GltfImporter
                 var json = nodes[i];
                 var node = Nodes[i] = new Node { Index = i };
                 if (json.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String) node.Name = n.GetString();
-                if (json.TryGetProperty("mesh", out var m)) node.Mesh = m.GetInt32();
+                if (json.TryGetProperty("mesh", out var m)) node.Mesh = Int(m, $"node {i}'s mesh");
                 if (json.TryGetProperty("translation", out _))
                 {
                     var t = Floats(json, "translation", 3, 0);
@@ -721,7 +814,7 @@ internal static class GltfImporter
                 if (!nodes[i].TryGetProperty("children", out var children)) continue;
                 foreach (var child in children.EnumerateArray())
                 {
-                    var c = child.GetInt32();
+                    var c = Int(child, $"node {i}'s child");
                     if ((uint)c < (uint)Nodes.Length) Nodes[c].Parent = i;
                 }
             }
@@ -789,8 +882,14 @@ internal static class GltfImporter
         private static bool IsImage(string asset) =>
             Path.GetExtension(asset).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".tga" or ".gif" or ".qoi" or ".hdr" or ".psd" or ".webp" or ".ktx2" or ".dds";
 
-        public List<JsonElement> Array(string name) =>
-            _root.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array ? [.. a.EnumerateArray()] : [];
+        /// <summary>A top-level array of the document (parsed once, then cached).</summary>
+        public List<JsonElement> Array(string name)
+        {
+            if (_arrays.TryGetValue(name, out var cached)) return cached;
+            List<JsonElement> list = _root.TryGetProperty(name, out var a) && a.ValueKind == JsonValueKind.Array ? [.. a.EnumerateArray()] : [];
+            _arrays[name] = list;
+            return list;
+        }
 
         public IEnumerable<JsonElement> Primitives(int mesh)
         {
@@ -804,7 +903,16 @@ internal static class GltfImporter
         {
             var skins = Array("skins");
             if (skins.Count == 0) return null;
-            return skins[0].TryGetProperty("joints", out var j) ? [.. j.EnumerateArray().Select(e => e.GetInt32())] : [];
+            if (!skins[0].TryGetProperty("joints", out var j)) return [];
+            var joints = new int[j.GetArrayLength()];
+            var i = 0;
+            foreach (var e in j.EnumerateArray())
+            {
+                var node = Int(e, "skin 0's joint");
+                if ((uint)node >= (uint)Nodes.Length) throw new InvalidDataException($"Skin 0's joint {i} is node {node}, which doesn't exist ({Nodes.Length} nodes).");
+                joints[i++] = node;
+            }
+            return joints;
         }
 
         public Accessor Accessor(int index)
@@ -812,11 +920,14 @@ internal static class GltfImporter
             if ((uint)index >= (uint)_accessors.Length) throw new InvalidDataException($"Accessor {index} doesn't exist.");
             if (_accessors[index] is { } known) return known;
             var json = Array("accessors")[index];
+            var count = json.TryGetProperty("count", out var c) ? Int(c, $"accessor {index}'s count") : 0;
+            var component = json.TryGetProperty("componentType", out var ct) ? (Component)Int(ct, $"accessor {index}'s componentType") : Component.None;
+            if (component is not (Component.I8 or Component.U8 or Component.I16 or Component.U16 or Component.U32 or Component.F32))
+                throw new InvalidDataException($"Accessor {index} has an unknown componentType {(int)component}.");
             var a = new Accessor
             {
-                Count = json.TryGetProperty("count", out var c) ? c.GetInt32() : 0,
-                Component = json.TryGetProperty("componentType", out var ct) ? (Component)ct.GetInt32() : Component.None,
-                NumComponents = json.TryGetProperty("type", out var t) ? t.GetString() switch
+                Component = component,
+                NumComponents = json.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() switch
                 {
                     "SCALAR" => 1,
                     "VEC2" => 2,
@@ -828,17 +939,26 @@ internal static class GltfImporter
                     _ => 0,
                 } : 0,
                 Normalized = json.TryGetProperty("normalized", out var n) && n.ValueKind == JsonValueKind.True,
-                Offset = json.TryGetProperty("byteOffset", out var o) ? o.GetInt32() : 0,
+                Offset = json.TryGetProperty("byteOffset", out var o) ? Int(o, $"accessor {index}'s byteOffset") : 0,
             };
+            if (a.NumComponents == 0) throw new InvalidDataException($"Accessor {index} has an unknown type.");
+            if (count < 0 || a.Offset < 0) throw new InvalidDataException($"Accessor {index} has a negative count or byteOffset.");
             var elementSize = a.NumComponents * a.Component switch { Component.I8 or Component.U8 => 1, Component.I16 or Component.U16 => 2, _ => 4 };
             a.Stride = elementSize;
-            if (json.TryGetProperty("bufferView", out var bv) && bv.GetInt32() is var view && (uint)view < (uint)_gltf.LogicalBufferViews.Count)
+            if (json.TryGetProperty("bufferView", out var bv) && Int(bv, $"accessor {index}'s bufferView") is var view && (uint)view < (uint)_gltf.LogicalBufferViews.Count)
             {
                 a.Data = _gltf.LogicalBufferViews[view].Content;
                 a.HasData = a.Data.Array != null;
-                var stride = Array("bufferViews")[view].TryGetProperty("byteStride", out var s) ? s.GetInt32() : 0;
+                var stride = Array("bufferViews")[view].TryGetProperty("byteStride", out var s) ? Int(s, $"buffer view {view}'s byteStride") : 0;
+                if (stride < 0) throw new InvalidDataException($"Buffer view {view} has a negative byteStride.");
                 if (stride != 0) a.Stride = stride;
             }
+            // The count comes from the file: it must fit the data, or it would size arrays from nothing (a 6 GB
+            // allocation for a 500M count). An accessor with no data (no buffer view) has no elements.
+            var available = !a.HasData || a.Offset > a.Data.Count - elementSize ? 0 : (a.Data.Count - a.Offset - elementSize) / a.Stride + 1;
+            if (a.HasData && count > available)
+                throw new InvalidDataException($"Accessor {index} claims {count} elements, but its buffer view holds {available}.");
+            a.Count = a.HasData ? count : 0;
             return _accessors[index] = a;
         }
 
@@ -894,9 +1014,9 @@ internal static class GltfImporter
         {
             if (!owner.TryGetProperty(property, out var info) || !info.TryGetProperty("index", out var ti)) return null;
             var textures = Array("textures");
-            var texture = ti.GetInt32();
+            var texture = Int(ti, "texture index");
             if ((uint)texture >= (uint)textures.Count || !textures[texture].TryGetProperty("source", out var src)) return null;
-            var source = src.GetInt32();
+            var source = Int(src, "texture source");
             var images = Array("images");
             if ((uint)source >= (uint)images.Count || (uint)source >= (uint)_gltf.LogicalImages.Count) return null;
             var json = images[source];
@@ -936,6 +1056,10 @@ internal static class GltfImporter
             }
             return result;
         }
+
+        /// <summary>A JSON integer, or an <see cref="InvalidDataException"/> naming <paramref name="what"/>.</summary>
+        public static int Int(JsonElement value, string what) =>
+            value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var i) ? i : throw new InvalidDataException($"glTF {what} is not an integer: {value}.");
 
         public static float Float(JsonElement owner, string property, float fallback) =>
             owner.TryGetProperty(property, out var v) && v.ValueKind == JsonValueKind.Number ? (float)v.GetDouble() : fallback;
