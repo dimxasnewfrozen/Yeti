@@ -116,7 +116,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         public AmbientOcclusionMethod Method;
         public float Radius, Intensity, Sharpness, FalloffStart, MaxScreenRadius, Bias;
         public bool Half, Blur;
-        public int Slices, Steps, Samples;
+        public int Slices, Steps, Samples, Frames;
     }
 
     private readonly List<Buffers> _pool = [];
@@ -452,10 +452,11 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         var projection = _sceneSurface.Projection(view.Projection); // as drawn: Y flipped
         Matrix4x4.Invert(projection, out var inverse);
         _sceneColor = b.SceneColor;
-        if (_temporalNow != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
+        var temporal = _temporalNow; // the camera's motion vectors and history this frame, or null (RunTemporal ends it)
+        if (temporal != null) RunTemporal(cmd, p, b, view, src, viewRect, projection, inverse, linear); // M22 S4: may replace _sceneColor
         var scene = new TextureView(_sceneColor, b.Width, b.Height);
 
-        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src) : default;
+        var ao = view.Is3D && ResolveAo(p, out var aoParams) ? RunAo(cmd, aoParams, b, inverse, projection, viewRect, view, src, temporal) : default;
         var exposure = ExposureActive(p.AutoExposure) ? RunExposure(cmd, p.AutoExposure, b, view, src, viewRect, linear) : default;
         var dofLens = Vector4.Zero;
         var dof = view.Is3D && DofActive(p.DepthOfField) && !b.SceneDepth.IsNull
@@ -648,7 +649,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
                 Method = gtao ? AmbientOcclusionMethod.Gtao : AmbientOcclusionMethod.Ssao,
                 Radius = a.Radius, Intensity = a.Intensity, Half = a.HalfResolution, Blur = a.Blur, Sharpness = a.BlurSharpness,
                 Slices = a.Slices, Steps = a.Steps, FalloffStart = a.FalloffStart, MaxScreenRadius = a.MaxScreenRadius,
-                Samples = a.Samples, Bias = a.Bias,
+                Samples = a.Samples, Bias = a.Bias, Frames = a.TemporalFrames,
             };
             return true;
         }
@@ -666,9 +667,12 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     /// <summary>
     /// Ambient occlusion for the camera drawn into <paramref name="b"/>: GTAO or SSAO from the scene depth (full or half
-    /// size), then the bilateral blur both ways. Returns the occlusion texture, or none if the buffers can't be made.
+    /// size), then the bilateral blur both ways, then, when the camera has motion vectors (<paramref name="temporal"/>),
+    /// the temporal accumulation with its history (<see cref="AccumulateAo"/>). Returns the occlusion texture, or none if
+    /// the buffers can't be made.
     /// </summary>
-    private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect, in CameraView view, Rect src)
+    private GpuTexture RunAo(ICommandList cmd, in AoParams ao, Buffers b, in Matrix4x4 inverse, in Matrix4x4 projection, Vector4 viewRect, in CameraView view, Rect src,
+        TemporalState? temporal)
     {
         // M23b B2: ray-traced occlusion in place of GTAO and SSAO, at its own resolution, then the same blur.
         var traced = RayTraced is { Occlusion: true } rt;
@@ -728,7 +732,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
             _ssao.Stage(w);
             Draw(cmd, _ssao, depth, b.AoA, _unitNoise, _noise, _pointClamp, AoPass); // the depth is the source (texture0)
         }
-        return BlurAo(cmd, ao, b, b.AoA.View, inverse, viewRect, texel, aoWidth, aoHeight);
+        var blurred = BlurAo(cmd, ao, b, b.AoA.View, inverse, viewRect, texel, aoWidth, aoHeight);
+        return temporal != null ? AccumulateAo(cmd, ao, b, temporal, blurred, inverse, viewRect, texel, aoWidth, aoHeight) : blurred;
     }
 
     /// <summary>The occlusion's bilateral blur both ways (when the camera asks for it): <paramref name="source"/> into AoB, then into AoA, which it returns.</summary>
@@ -754,7 +759,7 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     }
 
     /// <summary>The occlusion passes' names in the render graph (their GPU time, <c>YETI_DEBUG_GPU_PASSES</c>).</summary>
-    internal const string AoPass = "ambient occlusion", AoBlurPass = "ambient occlusion blur";
+    internal const string AoPass = "ambient occlusion", AoBlurPass = "ambient occlusion blur", AoHistoryPass = "ambient occlusion history";
 
     private static bool EnsureAo(Buffers b, bool half)
     {

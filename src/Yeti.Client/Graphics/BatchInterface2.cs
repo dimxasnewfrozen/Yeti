@@ -31,7 +31,7 @@ internal static class BatchInterface2
     public static readonly string[] PostFragments =
     [
         "bloom_down.frag", "bloom_up.frag", "post_final.frag", "gtao.frag", "ssao.frag", "ssao_blur.frag", "exposure_lum.frag", "exposure_reduce.frag",
-        "exposure_adapt.frag", "dof_prepare.frag", "dof_bokeh.frag", "taa_resolve.frag", "taa_sharpen.frag",
+        "exposure_adapt.frag", "dof_prepare.frag", "dof_bokeh.frag", "taa_resolve.frag", "taa_sharpen.frag", "ao_temporal.frag",
     ];
 
     /// <summary>The records a batch family's arena takes per ring slice (screen passes draw a few records per frame).</summary>

@@ -119,23 +119,32 @@ internal sealed partial class PostProcessor
         public Matrix4x4 PreviousViewProjection; // as drawn, unjittered
         public Vector3 PreviousPosition, PreviousForward;
         public Vector4 SsrRect;                  // the viewport's uv rect in the reflections written last
+        public Matrix4x4 PreviousView;           // last frame's view (the occlusion history's depth test)
+
+        // The screen-space occlusion's history (two, swapped every frame it runs; AccumulateAo).
+        public GpuTexture AoA, AoB;
+        public bool AoFlip, AoValid;
+        public int AoFrame = int.MinValue;       // the frame the history was last written: a gap starts it again
 
         // This frame (PrepareTemporal → BeginTemporal → RunTemporal).
         public bool Taa, Ssr, Reset, Reflections;
         public int Prepared = -1, MotionView = -1;
         public Matrix4x4 ViewProjection, JitteredViewProjection; // as drawn
         public Vector2 JitterUv;                                // the jitter as drawn, in viewport uv
+        public Matrix4x4 Reprojection, ToPreviousView;          // this frame's clip as drawn to last frame's clip, and to its view
 
         public GpuTexture HistoryPrevious => Flip ? HistoryB : HistoryA;
         public GpuTexture HistoryNext => Flip ? HistoryA : HistoryB;
         public GpuTexture SsrPrevious => Flip ? SsrB : SsrA;
         public GpuTexture SsrNext => Flip ? SsrA : SsrB;
+        public GpuTexture AoPrevious => AoFlip ? AoB : AoA;
+        public GpuTexture AoNext => AoFlip ? AoA : AoB;
     }
 
     private readonly Dictionary<int, TemporalState> _temporal = [];
     private TemporalState? _temporalNow;
-    private GpuProgram _taaResolve = null!, _taaSharpen = null!;
-    private bool _taaOk, _temporalLoaded, _warnedUnsupported;
+    private GpuProgram _taaResolve = null!, _taaSharpen = null!, _aoTemporal = null!;
+    private bool _taaOk, _aoTemporalOk, _temporalLoaded, _warnedUnsupported;
     private Kernel? _hizDepthKernel, _hizReduceKernel, _ssrKernel;
     private ILogger? _log;
     private readonly TextureBinding[] _ssrTextures = new TextureBinding[3];
@@ -156,6 +165,8 @@ internal sealed partial class PostProcessor
         _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk, log);
         _taaOk = resolveOk && sharpenOk;
         if (!_taaOk) log.LogWarning("The temporal anti-aliasing shaders failed to compile; TemporalAntiAliasing is ignored.");
+        _aoTemporal = Compile(vert, "ao_temporal.frag", out _aoTemporalOk, log);
+        if (!_aoTemporalOk) log.LogWarning("The ambient occlusion history shader failed to compile; ambient occlusion keeps no history.");
         var kernels = new Kernel[TemporalKernelFiles.Length];
         for (var i = 0; i < kernels.Length; i++)
         {
@@ -185,7 +196,8 @@ internal sealed partial class PostProcessor
             _taaResolve.Release();
             _taaSharpen.Release();
         }
-        _taaOk = false;
+        if (_aoTemporalOk) _aoTemporal.Release();
+        _taaOk = _aoTemporalOk = false;
         if (GpuInterop.HasDevice)
             foreach (var k in (ReadOnlySpan<Kernel?>)[_hizDepthKernel, _hizReduceKernel, _ssrKernel])
             {
@@ -310,6 +322,9 @@ internal sealed partial class PostProcessor
         if (jitter != Vector2.Zero) view.Projection = TemporalMath.Jittered(view.Projection, jitter, width, height);
         state.JitteredViewProjection = view.View * _sceneSurface.Projection(view.Projection);
         state.JitterUv = new Vector2(jitter.X / width, (_sceneSurface.FlipY ? -jitter.Y : jitter.Y) / height);
+        // Before RunTemporal moves "last frame" on: where this frame's pixels were (the occlusion history reads them).
+        state.Reprojection = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? state.ViewProjection : state.PreviousViewProjection);
+        state.ToPreviousView = TemporalMath.Reprojection(state.JitteredViewProjection, state.Reset ? view.View : state.PreviousView);
         state.Frame++;
         _temporalNow = state;
         temporal = new TemporalFrame(new GBufferTargets(b.Velocity, b.Surface, state.MotionView, motion.Texture),
@@ -325,6 +340,7 @@ internal sealed partial class PostProcessor
         if (state.Taa) RunTaa(cmd, p.TemporalAntiAliasing, b, state, src, viewRect, linear);
         if (state.Ssr) RunSsr(cmd, p.ScreenSpaceReflections, b, state, view, src, projection, inverse, linear);
         state.PreviousViewProjection = state.ViewProjection;
+        state.PreviousView = view.View;
         state.PreviousPosition = view.Position;
         state.PreviousForward = view.Forward;
         state.HasPrevious = true;
@@ -382,6 +398,67 @@ internal sealed partial class PostProcessor
         {
             if (unit >= 0 && !texture.IsNull) _extras[n++] = (unit, texture, sampler);
         }
+    }
+
+    /// <summary>
+    /// The frames the screen-space occlusion averages for <see cref="AmbientOcclusion.TemporalFrames"/>
+    /// <paramref name="frames"/>: ≤ 0 the default, at most <see cref="AmbientOcclusion.MaxTemporalFrames"/>; 1 keeps no history.
+    /// </summary>
+    internal static int AoTemporalFrames(int frames) =>
+        frames <= 0 ? AmbientOcclusion.DefaultTemporalFrames : Math.Min(frames, AmbientOcclusion.MaxTemporalFrames);
+
+    /// <summary>
+    /// The screen-space occlusion's temporal accumulation on a camera with motion vectors (the GTAO flicker fix):
+    /// <paramref name="occlusion"/> (this frame's, blurred) blended with the camera's history, reprojected along the motion
+    /// vectors and rejected on disocclusion (ao_temporal.frag), into the next history, which it returns for the composite.
+    /// Returns <paramref name="occlusion"/> as it is when the camera keeps no history (<see cref="AmbientOcclusion.TemporalFrames"/>
+    /// 1) or the history can't be made.
+    /// </summary>
+    private GpuTexture AccumulateAo(ICommandList cmd, in AoParams ao, Buffers b, TemporalState state, GpuTexture occlusion, in Matrix4x4 inverse,
+        Vector4 viewRect, Vector2 texel, int width, int height)
+    {
+        var frames = AoTemporalFrames(ao.Frames);
+        if (frames <= 1 || !_aoTemporalOk || occlusion.IsNull || !EnsureAoHistory(state, width, height))
+        {
+            state.AoValid = false;
+            return occlusion;
+        }
+        var valid = state.AoValid && state.AoFrame == _frame - 1 && !state.Reset;
+        var r = _aoTemporal;
+        var w = r.Begin();
+        w.Set(r.Find("reprojection"), Matrix4x4.Transpose(state.Reprojection));
+        w.Set(r.Find("toPreviousView"), Matrix4x4.Transpose(state.ToPreviousView));
+        w.Set(r.Find("invProjection"), Matrix4x4.Transpose(inverse));
+        w.Set(r.Find("viewRect"), viewRect);
+        w.Set(r.Find("depthTexel"), texel);
+        w.Set(r.Find("frames"), (float)frames);
+        w.Set(r.Find("historyValid"), valid ? 1 : 0);
+        r.Stage(w);
+        var next = new Buffer { Texture = state.AoNext, Width = width, Height = height };
+        var whole = new Rect(0, 0, width, height);
+        var extras = TaaExtras(r, valid ? state.AoPrevious : GpuInterop.Device.White, b.Velocity, b.SceneDepth);
+        Draw(cmd, r, new TextureView(occlusion, width, height), whole, next.Surface, whole, Batch2D.Blend.None, clear: false, default, extras, AoHistoryPass);
+        TemporalPasses++;
+        state.AoFlip = !state.AoFlip;
+        state.AoValid = true;
+        state.AoFrame = _frame;
+        return next.Texture;
+    }
+
+    /// <summary>The camera's two occlusion histories at the occlusion's size (a new size starts them again).</summary>
+    private static bool EnsureAoHistory(TemporalState state, int width, int height)
+    {
+        if (!state.AoA.IsNull && !state.AoB.IsNull)
+        {
+            var desc = GpuInterop.Device.Describe(state.AoA);
+            if (desc.Width == width && desc.Height == height) return true;
+        }
+        GpuInterop.Destroy(state.AoA);
+        GpuInterop.Destroy(state.AoB);
+        state.AoA = CreateBuffer(width, height, hdr: true, "ao history A").Texture;
+        state.AoB = CreateBuffer(width, height, hdr: true, "ao history B").Texture;
+        state.AoValid = false;
+        return !state.AoA.IsNull && !state.AoB.IsNull;
     }
 
     /// <summary>
@@ -620,11 +697,16 @@ internal sealed partial class PostProcessor
         GpuInterop.Destroy(state.SsrA);
         GpuInterop.Destroy(state.SsrB);
         GpuInterop.Destroy(state.RtRaw);
-        state.HistoryA = state.HistoryB = state.SsrA = state.SsrB = state.RtRaw = default;
+        GpuInterop.Destroy(state.AoA);
+        GpuInterop.Destroy(state.AoB);
+        state.HistoryA = state.HistoryB = state.SsrA = state.SsrB = state.RtRaw = state.AoA = state.AoB = default;
         FreeHiZ(state);
     }
 
     /// <summary>A camera's temporal state for tests: whether its history and reflections are valid, and its frame count.</summary>
     internal (bool History, bool Reflections, long Frame)? TemporalStateOf(int camera) =>
         _temporal.TryGetValue(camera, out var s) ? (s.HistoryValid, s.SsrValid, s.Frame) : null;
+
+    /// <summary>A camera's occlusion history for tests: whether it is valid and the frame it was last written.</summary>
+    internal (bool Valid, int Frame)? AoHistoryOf(int camera) => _temporal.TryGetValue(camera, out var s) ? (s.AoValid, s.AoFrame) : null;
 }
