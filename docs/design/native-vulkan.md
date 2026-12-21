@@ -24,7 +24,7 @@ This design was accepted as D-077. What M23a built, against the plan in section 
 - **Native is opt-in at M23a's merge,** not the default D7 and Q4 planned: the human's rule is to flip only at parity.
   The fragment-path redesign and the default flip landed in M23b B0a: `WindowConfig.Backend = null` is native Vulkan on Windows/Linux (SDL3 below the baseline and on macOS).
 - **Not yet built from this design:** D9's `FrameTimeProbe` GPU-time mode, the documented v2 user shader interface (D8),
-  D7's automatic selection (`Backend = null` picking native where the baseline is met), and VMA memory aliasing for transients (graph phase 2).
+  and VMA memory aliasing for transients (graph phase 2). D7's automatic selection landed in M23b B0a.
 
 **Direction (the human, through the orchestrator, 2026-12-20).** M23 is **renderer v2**, not a third backend bolted on
 beside the others:
