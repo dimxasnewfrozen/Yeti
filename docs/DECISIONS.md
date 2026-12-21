@@ -1340,3 +1340,16 @@ Design in `docs/design/native-vulkan.md`. The human chose renderer v2 inside Yet
     - Keep the classic path in shadow passes.
     - Measure the fallback on a GPU without mesh shaders.
     - An import-on-build target if Debug should use imported meshlets.
+- **B1 addendum (acceleration structures, 2026-12-21):**
+  - **Barriers:** structures are handles whose storage buffer is their graph identity, with global memory barriers. The device orders structure work the graph can't see (before a pass's first build, bottom level before top level, writes visible at the end of the pass).
+  - **Ray queries** reach the top level by device address in push words (`yetiPushTlas`), with no descriptor.
+  - **Compaction** never waits; a driver reporting no saving (lavapipe) counts as compacted.
+  - **Materials:** one bottom level serves every material through per-instance `ForceOpaque`/`ForceNoOpaque`. Instance masks: 1 opaque, 2 alpha-tested, 4 transparent, 8 terrain.
+  - **`RayTracing` defaults:** `Mode` Off, 250k triangles per frame build budget, compaction on, 65,536 max instances, a top-level rebuild every 30 refits, LOD 0, terrain step 1, foliage up to 0.05 per m² (trees, not grass).
+  - **Not included:** skinned meshes (vertex-shader skinning leaves no buffer to build from; needs compute skinning and per-instance refits) and per-camera occluder fades.
+  - **Measured** (RTX 4060):
+    - Forest: 7 bottom levels, 134k triangles, 1.24 ms, first frame only.
+    - Showcase: 22 bottom levels, 162k triangles, 1.58 ms.
+    - Memory after compaction: 9.0 → 3.7 MB and 10.9 → 4.4 MB.
+    - Top-level refit 0.02–0.05 ms per frame; rebuild 0.15–0.32 ms.
+  - **Known issue:** a 16-bit index fetch reads whole words, so an odd index count reads 2 bytes past the buffer. Index buffers get rounded up to 4 bytes in B2.
