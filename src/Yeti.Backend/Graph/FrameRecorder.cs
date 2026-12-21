@@ -75,6 +75,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         PushConstants,
         UseHeap,
         ViewConstants,
+        DrawRecord,
         DrawMeshTasks,
         DrawIndexedIndirectCount,
     }
@@ -664,6 +665,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
                 case Op.PushConstants: V2Of(list).PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
                 case Op.UseHeap: V2Of(list).UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
                 case Op.ViewConstants: V2Of(list).SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
+                case Op.DrawRecord: V2Of(list).SetDrawRecord(_slices[cmd.B]); break;
                 case Op.DrawMeshTasks: V2Of(list).DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
                 case Op.DrawIndexedIndirectCount: V2Of(list).DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
             }
@@ -699,6 +701,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             case Op.PushConstants: e.PushConstants(_bytes.AsSpan(cmd.B, cmd.C), cmd.A); break;
             case Op.UseHeap: e.UseHeap(_heapUses.AsSpan(cmd.A, cmd.B)); break;
             case Op.ViewConstants: e.SetViewConstants(_bytes.AsSpan(cmd.B, cmd.C)); break;
+            case Op.DrawRecord: e.SetDrawRecord(_slices[cmd.B]); break;
             case Op.DrawMeshTasks: e.DrawMeshTasks(cmd.A, cmd.B, cmd.C); break;
             case Op.DrawIndexedIndirectCount: e.DrawIndexedIndirectCount(_slices[cmd.B], _slices[cmd.B + 1], cmd.A); break;
             case Op.Timestamp: frame.Timestamp(cmd.A); break;
@@ -1087,6 +1090,15 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
         ref var cmd = ref Add(Op.ViewConstants);
         (cmd.B, cmd.C) = (_byteCount, data.Length);
         _byteCount += data.Length;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Replayed into the pass's encoder (M23b B0a).</remarks>
+    public void SetDrawRecord(BufferSlice record)
+    {
+        RequirePass("SetDrawRecord");
+        var start = AddSlices([record]);
+        Add(Op.DrawRecord).B = start;
     }
 
     /// <inheritdoc />

@@ -300,6 +300,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
     private void ReleaseTexture(ShimTexture t)
     {
         _heap.Textures.Free(t.Heap, _device.ReleaseValue); // reused once the GPU is past every frame that may read it
+        ReleaseCombined(t);
         if (!t.Owned) return; // a swapchain image: the swapchain owns it and its view
         if (t.Attachment != t.View) _device.Destroy(t.Attachment);
         if (t.MipViews != null)
@@ -341,6 +342,9 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         var t = _textures.Get(texture.Value);
         t.Sampler = sampler;
         t.SamplerHeap = HeapIndex.None; // M23 A6c: SamplerHeapIndexOf looks it up again
+        // M23b B0a: a new combined slot at its next use (frames in flight may still read the old one, freed when they are done).
+        _heap.Combined.Free(t.Combined, _device.ReleaseValue);
+        t.Combined = HeapIndex.None;
     }
 
     /// <inheritdoc />
@@ -543,6 +547,15 @@ internal sealed class ShimTexture
 
     /// <summary>The heap slot of <see cref="Sampler"/>'s sampler, looked up on first use (M23 A6c); None until then.</summary>
     public HeapIndex SamplerHeap = HeapIndex.None;
+
+    /// <summary>Its combined image-sampler slot with <see cref="Sampler"/>'s sampler, made on first use (M23b B0a); None until then.</summary>
+    public HeapIndex Combined = HeapIndex.None;
+
+    /// <summary>The sampler <see cref="Combined"/> was written with.</summary>
+    public uint CombinedSampler;
+
+    /// <summary>Its combined slots with other samplers (a draw's explicit sampler), by sampler, made on first use; null until then.</summary>
+    public (uint Sampler, HeapIndex Slot)[]? CombinedOthers;
 }
 
 /// <summary>A program on the native device: its compiled SPIR-V, modules, layouts and the CPU copy of its uniform block.</summary>

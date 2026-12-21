@@ -9,11 +9,13 @@ namespace Yeti.Graphics;
 /// M23 A6c (D-077 A6 answer 2): mesh draws on v2 programs on the full tier. A program with a v2 twin
 /// (<see cref="GpuProgram.V2"/>: the built-in lit and shadow shaders) drawn through a command list that can draw v2
 /// programs (<see cref="ICommandListV2"/>: the frame recorder on the native device) writes one draw record in a per-frame
-/// storage arena carved from the frame ring (<see cref="RecordArena"/>) and draws with two words of push constants naming
-/// it; lit programs read the view's lighting from set 1's uniform block, the view constants, set once per pass and view
-/// (design D4: set 1 holds the frame and view constants). Textures, samplers, the light
-/// clusters and the fog are heap indices in the draw record, so there are no per-draw texture bindings, uniform pushes or
-/// descriptor writes; the camera's resources other passes write are declared once per section (<see cref="ICommandListV2.UseHeap"/>).
+/// arena carved from the frame ring (<see cref="RecordArena"/>) and binds it as the draw's uniform record (M23b B0a: set 2
+/// at a dynamic offset, read by the vertex and fragment stages through the uniform path; the meshlet stages follow its
+/// address in push words 0–1); lit programs read the view's lighting from set 1's uniform block, the view constants, set
+/// once per pass and view (design D4: set 1 holds the frame and view constants). Textures (combined heap slots, each with
+/// its sampler), the light clusters and the fog are heap indices in the draw record, so there are no per-draw texture
+/// bindings, uniform pushes or descriptor writes; the camera's resources other passes write are declared once per section
+/// (<see cref="ICommandListV2.UseHeap"/>).
 /// Everything else (the portable tier, custom user shaders, terrain, foliage) keeps the v1 path.
 /// </summary>
 internal sealed partial class MeshDraw
@@ -21,13 +23,12 @@ internal sealed partial class MeshDraw
     private readonly RecordArena _drawArena = new(LitInterface2.DrawLayout.Size);
     private ICommandListV2? _v2;
     private bool _v2Declared, _v2CameraDirty = true;
-    private readonly int[] _cameraTextures = new int[LitInterface2.Units], _cameraSamplers = new int[LitInterface2.Units];
+    private readonly int[] _cameraTextures = new int[LitInterface2.Units];
     private readonly int[] _cameraBuffers = new int[LitInterface2.Buffers];
     private int _cameraFog, _cameraWins;
     private Vector4 _fragCoordFlip = new(1, 0, 0, 0);
     private readonly HeapUse[] _heapUses = new HeapUse[12];
     private int _heapUseCount;
-    private readonly byte[] _push = new byte[LitInterface2.PushBytes];
     private readonly byte[] _record = new byte[LitInterface2.DrawLayout.Size]; // built here, copied into the ring at once
     private V2Twin? _passView; // the twin whose view constants the open pass has, and their version
     private int _passViewVersion;
@@ -37,7 +38,7 @@ internal sealed partial class MeshDraw
         OffProjection = LitInterface2.DrawLayout.OffsetOf("matProjection"), OffColor = LitInterface2.DrawLayout.OffsetOf("colDiffuse"),
         OffFlip = LitInterface2.DrawLayout.OffsetOf("yetiFragCoordFlip"), OffMotion = LitInterface2.DrawLayout.OffsetOf("yetiMotion"),
         OffInstancing = LitInterface2.DrawLayout.OffsetOf("instancing"), OffFog = LitInterface2.DrawLayout.OffsetOf("yetiFogImage"),
-        OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"), OffSamplers = LitInterface2.DrawLayout.OffsetOf("yetiSamplers"),
+        OffTextures = LitInterface2.DrawLayout.OffsetOf("yetiTextures"),
         OffBuffers = LitInterface2.DrawLayout.OffsetOf("yetiBuffers");
 
     /// <summary>
@@ -103,10 +104,7 @@ internal sealed partial class MeshDraw
     {
         var device = _v2!.Device2;
         var black = V2Black.IsNull ? device.V1.White : V2Black;
-        var blackIndex = (int)device.HeapIndexOf(black).Value;
-        var blackSampler = (int)device.SamplerHeapIndexOf(black).Value;
-        Array.Fill(_cameraTextures, blackIndex);
-        Array.Fill(_cameraSamplers, blackSampler);
+        Array.Fill(_cameraTextures, (int)device.CombinedHeapIndexOf(black).Value);
         _heapUseCount = 0;
         _cameraWins = 0;
         if (!_depthOnly)
@@ -149,8 +147,7 @@ internal sealed partial class MeshDraw
     private void CameraTexture(IGpuDevice2 device, int unit, GpuTexture texture)
     {
         if (texture.IsNull) return;
-        _cameraTextures[unit] = (int)device.HeapIndexOf(texture).Value;
-        _cameraSamplers[unit] = (int)device.SamplerHeapIndexOf(texture).Value;
+        _cameraTextures[unit] = (int)device.CombinedHeapIndexOf(texture).Value;
         _heapUses[_heapUseCount++] = HeapUse.Sampled(texture);
     }
 
@@ -194,10 +191,7 @@ internal sealed partial class MeshDraw
         var draw = _drawArena.Write(cmd, device, _device!.Frame, data);
 
         if (twin.Kind == V2ProgramKind.Lit) ViewConstants(twin, program, list);
-        var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
-        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = draw.Index;
-        list.PushConstants(_push);
+        list.SetDrawRecord(draw.Slice); // M23b B0a: the vertex and fragment stages read it as a uniform; no push constants
         V2Draws++;
         return cmd;
     }
@@ -239,16 +233,13 @@ internal sealed partial class MeshDraw
         MemoryMarshal.Write(data[OffFog..], _cameraFog);
 
         var units = MemoryMarshal.Cast<byte, int>(data.Slice(OffTextures, LitInterface2.Units * 4));
-        var samplers = MemoryMarshal.Cast<byte, int>(data.Slice(OffSamplers, LitInterface2.Units * 4));
         _cameraTextures.CopyTo(units);
-        _cameraSamplers.CopyTo(samplers);
         foreach (var t in textures)
         {
             if ((uint)t.Unit >= LitInterface2.Units || t.Texture.IsNull) continue;
             // The atlases and the IBL are the camera's when it has them (bound after the draw's own textures on v1, so they win there too).
             if ((_cameraWins & (1 << t.Unit)) != 0) continue;
-            units[t.Unit] = (int)device.HeapIndexOf(t.Texture).Value;
-            samplers[t.Unit] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
+            units[t.Unit] = (int)device.CombinedHeapIndexOf(t.Texture, t.Sampler).Value;
         }
         _cameraBuffers.CopyTo(MemoryMarshal.Cast<byte, int>(data.Slice(OffBuffers, LitInterface2.Buffers * 4)));
     }
@@ -321,7 +312,7 @@ internal sealed partial class MeshDraw
     }
 
     /// <summary>
-    /// One indexed custom v2 draw with the current record (<see cref="CustomRecordV2"/>): push words 0–1 name the record,
+    /// One indexed custom v2 draw with the current record (<see cref="CustomRecordV2"/>): push words 0–1 hold the record's address (it is bound as the draw's uniform record too),
     /// words 2–3 carry <paramref name="word2"/> and <paramref name="word3"/> (a terrain chunk's corner). Count the draws with
     /// <see cref="CountDraws"/>.
     /// </summary>
@@ -344,11 +335,11 @@ internal sealed partial class MeshDraw
     {
         if (!_customRecord.IsValid) throw new InvalidOperationException("No custom v2 record is written (CustomRecordV2).");
         var push = MemoryMarshal.Cast<byte, uint>(_customPush.AsSpan());
-        push[LitInterface2.DrawBufferWord] = _customRecord.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = _customRecord.Index;
+        _customRecord.Push(push);
         push[LitInterface2.TerrainChunkWord] = word2;
         push[LitInterface2.TerrainChunkWord + 1] = word3;
         _v2!.PushConstants(_customPush);
+        _v2.SetDrawRecord(_customRecord.Slice);
     }
 
     /// <summary><see cref="DrawInstanced"/> with the program's v2 twin: one draw record for the batch, the instances in their stream.</summary>
@@ -472,8 +463,7 @@ internal sealed partial class MeshDraw
         if (settings.ConeCulling && perspective && v1.Cull == _view.Cull && v1.Cull != CullMode.None) flags |= MeshletCone;
         if (instanced) flags |= MeshletInstanced;
         var push = MemoryMarshal.Cast<byte, uint>(_meshletPush.AsSpan());
-        push[LitInterface2.DrawBufferWord] = draw.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = draw.Index;
+        draw.Push(push);
         push[2] = device.HeapIndexOf(meshlets.Buffer).Value;
         push[3] = (uint)meshlets.Count;
         push[4] = flags;
@@ -481,6 +471,7 @@ internal sealed partial class MeshDraw
         push[6] = instanced ? (uint)(instances.Offset / 4) : 0;
         push[7] = 0;
         list.PushConstants(_meshletPush);
+        list.SetDrawRecord(draw.Slice); // the fragment stage's
         var rows = Math.Max(1, instanceCount);
         list.DrawMeshTasks((meshlets.Count + 31) / 32, rows);
         V2Draws++;

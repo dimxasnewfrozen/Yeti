@@ -31,6 +31,7 @@ internal static class VulkanBaseline
             missing.Add("descriptor indexing (runtime arrays, partially bound, update-after-bind, non-uniform indexing)");
         if (!device.BufferDeviceAddress) missing.Add("bufferDeviceAddress");
         if (!device.DrawIndirectCount) missing.Add("drawIndirectCount");
+        if (!device.UniformBufferStandardLayout) missing.Add("uniformBufferStandardLayout");
         return missing;
     }
 

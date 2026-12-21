@@ -383,6 +383,8 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice2, ICommandList
 
         public void SetViewConstants(ReadOnlySpan<byte> data) => device.SetFrameData(data);
 
+        public void SetDrawRecord(BufferSlice record) => device.SetDrawRecord(record);
+
         public void UseHeap(ReadOnlySpan<HeapUse> uses) => device.CheckHeapUses(uses);
 
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) =>

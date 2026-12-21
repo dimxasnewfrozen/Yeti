@@ -103,6 +103,12 @@ internal sealed record VulkanFeatureSet
     /// <summary><c>scalarBlockLayout</c> (optional; enabled when present).</summary>
     public bool ScalarBlockLayout { get; init; }
 
+    /// <summary>
+    /// <c>uniformBufferStandardLayout</c> (baseline since M23b B0a; required by Vulkan 1.3): std430 uniform blocks, the
+    /// layout of the draw records the vertex and fragment stages read as uniforms.
+    /// </summary>
+    public bool UniformBufferStandardLayout { get; init; }
+
     // ---- Vulkan 1.3
 
     /// <summary><c>dynamicRendering</c>.</summary>

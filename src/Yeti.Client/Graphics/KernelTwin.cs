@@ -18,7 +18,7 @@ internal sealed class KernelTwin
     private readonly byte[] _record;
     private readonly byte[] _push = new byte[LitInterface2.PushBytes];
     private readonly HeapUse[] _uses = new HeapUse[LitInterface2.Units + BatchInterface2.KernelSlots];
-    private readonly int _offTextures, _offSamplers, _offBuffers, _offImages;
+    private readonly int _offTextures, _offBuffers, _offImages;
 
     private KernelTwin(GpuShader shader, GpuComputePipeline pipeline, V2DrawInterface family, ShaderReflection v1)
     {
@@ -30,7 +30,6 @@ internal sealed class KernelTwin
         _arena = new RecordArena(family.Layout.Size, BatchInterface2.RecordsPerSlice);
         _record = new byte[family.Layout.Size];
         _offTextures = family.Layout.OffsetOf("yetiTextures");
-        _offSamplers = family.Layout.OffsetOf("yetiSamplers");
         _offBuffers = family.Layout.OffsetOf("yetiBuffers");
         _offImages = family.Layout.OffsetOf("yetiImages");
     }
@@ -95,14 +94,12 @@ internal sealed class KernelTwin
         record.Clear();
         Copy.Copy(block, record);
         var slots = MemoryMarshal.Cast<byte, int>(record.Slice(_offTextures, LitInterface2.Units * 4));
-        var slotSamplers = MemoryMarshal.Cast<byte, int>(record.Slice(_offSamplers, LitInterface2.Units * 4));
         var uses = 0;
         for (var k = 0; k < SamplerUnits.Length; k++)
             foreach (var t in textures)
             {
                 if (t.Unit != SamplerUnits[k] || t.Texture.IsNull) continue;
-                slots[k] = (int)device.HeapIndexOf(t.Texture).Value;
-                slotSamplers[k] = (int)(t.Sampler.IsNull ? device.SamplerHeapIndexOf(t.Texture) : device.HeapIndexOf(t.Sampler)).Value;
+                slots[k] = (int)device.CombinedHeapIndexOf(t.Texture, t.Sampler).Value;
                 _uses[uses++] = HeapUse.Sampled(t.Texture);
             }
         var buffers = MemoryMarshal.Cast<byte, int>(record.Slice(_offBuffers, BatchInterface2.KernelSlots * 4));
@@ -126,8 +123,7 @@ internal sealed class KernelTwin
         if (uses > 0) list.UseHeap(_uses.AsSpan(0, uses));
         var r = _arena.Write(cmd, device, frame, record);
         var push = MemoryMarshal.Cast<byte, uint>(_push.AsSpan());
-        push[LitInterface2.DrawBufferWord] = r.Buffer.Value;
-        push[LitInterface2.DrawIndexWord] = r.Index;
+        r.Push(push); // a kernel follows the record's address
         cmd.BindComputePipeline(Pipeline);
         list.PushConstants(_push);
         cmd.Dispatch(x, y, z);

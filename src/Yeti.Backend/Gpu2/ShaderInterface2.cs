@@ -148,11 +148,28 @@ internal static partial class ShaderInterface2
     /// <summary>The sampler name of portable unit <paramref name="unit"/>.</summary>
     public static string PortableSampler(int unit) => "yetiHeapTexture" + unit.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The full tier's heap: set 0, binding 0 sampled images, 1 samplers, 2 storage images, 3 storage buffers.</summary>
-    public const int HeapSet = 0, TexturesBinding = 0, SamplersBinding = 1, ImagesBinding = 2, BuffersBinding = 3;
+    /// <summary>
+    /// The full tier's heap: set 0, binding 0 sampled images, 1 samplers, 2 storage images, 3 storage buffers, 4 combined
+    /// image samplers (M23b B0a: <c>yetiHeapCombined</c>, a 2D texture with a sampler, <see cref="IGpuDevice2.CombinedHeapIndexOf"/>).
+    /// </summary>
+    public const int HeapSet = 0, TexturesBinding = 0, SamplersBinding = 1, ImagesBinding = 2, BuffersBinding = 3, CombinedBinding = 4;
+
+    /// <summary>
+    /// The combined image-sampler slots of the full tier's heap (M23b B0a): a fixed size, because the prelude declares the
+    /// array sized (glslang's I/O mapping rejects an unsized array of combined samplers) and a layout binding must have at
+    /// least the slots a shader declares. Every descriptor-indexing GPU allows 500,000; when they run out, new pairs read
+    /// slot 0 (white).
+    /// </summary>
+    public const int CombinedSlots = 16384;
 
     /// <summary>The full tier's frame constants: set 1, binding 0.</summary>
     public const int FrameSet = 1;
+
+    /// <summary>
+    /// The full tier's draw record (M23b B0a): set 2, binding 0, a std430 uniform block at a dynamic offset into the frame
+    /// ring (<see cref="ICommandEncoder.SetDrawRecord"/>), declared by the engine's generated record includes.
+    /// </summary>
+    public const int RecordSet = 2;
 
     [GeneratedRegex(@"^[ \t]*#[ \t]*version\b[^\n]*", RegexOptions.Multiline)]
     private static partial Regex VersionRegex();
@@ -238,6 +255,7 @@ internal static partial class ShaderInterface2
         #extension GL_EXT_samplerless_texture_functions : require
         #extension GL_EXT_buffer_reference : require
         #extension GL_EXT_buffer_reference_uvec2 : require
+        #extension GL_EXT_scalar_block_layout : require
         #define YETI_V2 1
         #define YETI_FULL 1
         #define YETI_REVERSE_Z 1
@@ -313,6 +331,7 @@ internal static partial class ShaderInterface2
             layout(set = 0, binding = 0) uniform texture2D yetiHeapTextures[];
             layout(set = 0, binding = 0) uniform texture3D yetiHeapTextures3D[];
             layout(set = 0, binding = 1) uniform sampler yetiHeapSamplers[];
+            layout(set = 0, binding = 4) uniform sampler2D yetiHeapCombined[16384]; // CombinedSlots (sized: glslang's I/O mapper rejects an unsized one)
 
             """);
         b.Append("layout(set = 0, binding = 2, rgba8) uniform ").Append(access).Append("image2D yetiHeapImages[];\n");

@@ -131,6 +131,10 @@ internal sealed class RecordingDevice2 : IGpuDevice2
 
     public HeapIndex HeapIndexOf(GpuSampler sampler) => new(sampler.Value);
 
+    /// <summary>M23b B0a: a texture's own sampling is its texture slot; another sampler gives a distinct, predictable slot.</summary>
+    public HeapIndex CombinedHeapIndexOf(GpuTexture texture, GpuSampler sampler = default) =>
+        sampler.IsNull ? HeapIndexOf(texture) : new(HeapIndexOf(texture).Value | (sampler.Value + 1) << 20);
+
     public ulong DeviceAddressOf(GpuBuffer buffer) => 0;
 
     /// <summary>The v2 programs made (M23 A6c: the recording device compiles nothing; a v2 program is an empty v1 one).</summary>
@@ -166,6 +170,7 @@ internal sealed class RecordingDevice2 : IGpuDevice2
         public void PushConstants(ReadOnlySpan<byte> data, int offset = 0) => owner.Log.Add($"push {offset} {data.Length} {Convert.ToHexString(data)}");
         public void SetFrameConstants(in FrameConstants constants) => owner.Log.Add("frame constants");
         public void SetViewConstants(ReadOnlySpan<byte> data) => owner.Log.Add($"view {Convert.ToHexString(data)}");
+        public void SetDrawRecord(BufferSlice record) => owner.Log.Add($"record {record.Buffer.Value} {record.Offset} {record.Size}");
         public void UseHeap(ReadOnlySpan<HeapUse> uses) => owner.Log.Add($"heap {uses.Length}");
         public void Draw(int vertexCount, int instanceCount = 1, int firstVertex = 0, int firstInstance = 0) => owner.Log.Add("draw");
         public void DrawIndexed(int indexCount, int instanceCount = 1, int firstIndex = 0, int baseVertex = 0, int firstInstance = 0) => owner.Log.Add("draw indexed");

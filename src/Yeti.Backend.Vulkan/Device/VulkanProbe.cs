@@ -168,6 +168,7 @@ internal static unsafe class VulkanProbe
             DrawIndirectCount = is12 && f12.drawIndirectCount,
             TimelineSemaphore = is12 && f12.timelineSemaphore,
             ScalarBlockLayout = is12 && f12.scalarBlockLayout,
+            UniformBufferStandardLayout = is12 && f12.uniformBufferStandardLayout,
             DynamicRendering = is13 && f13.dynamicRendering,
             Synchronization2 = is13 && f13.synchronization2,
             Maintenance4 = is13 && f13.maintenance4,

@@ -223,7 +223,7 @@ public class VulkanBindlessDeviceTests
         AssertNoValidationErrors(device);
     }
 
-    /// <summary>M23 A6c: ring chunks are storage buffers with heap slots, and their slices' memory can be fetched again (record arenas).</summary>
+    /// <summary>M23 A6c: ring chunks are storage buffers with heap slots and (M23b B0a) device addresses, and their slices' memory can be fetched again (record arenas).</summary>
     [Fact]
     public void Transient_slices_are_heap_storage_buffers_whose_memory_the_arena_fetches_again()
     {
@@ -237,8 +237,12 @@ public class VulkanBindlessDeviceTests
         var a = arena.Allocate(cmd, device, device.Frame, out var first);
         var b = arena.Allocate(cmd, device, device.Frame, out _);
         first[0] = 1;
-        Assert.Equal(a.Buffer, b.Buffer);
-        Assert.Equal(a.Index + 1, b.Index);
+        Assert.Equal(a.Slice.Buffer, b.Slice.Buffer);
+        Assert.Equal(a.Slice.Offset + arena.Stride, b.Slice.Offset);
+        // M23b B0a: records sit at uniform offsets the device's draw-record binding takes, and have GPU addresses.
+        Assert.Equal(0, a.Slice.Offset % RecordArena.UniformAlignment);
+        Assert.Equal(device.DeviceAddressOf(a.Slice.Buffer) + (ulong)a.Slice.Offset, a.Address);
+        Assert.NotEqual(0UL, a.Address);
         device.EndFrame(cmd);
         AssertNoValidationErrors(device);
     }

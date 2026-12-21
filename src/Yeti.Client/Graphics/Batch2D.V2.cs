@@ -8,17 +8,17 @@ namespace Yeti.Graphics;
 /// M23 A6d: batch draws on v2 programs on the full tier. A screen or 2D program with a batch twin
 /// (<see cref="BatchInterface2"/>) flushed through a command list that draws v2 programs writes one draw record per draw
 /// call (the program's whole v1 block: the batch's matrices and the caller's staged values; the draw's texture and the
-/// engine textures as heap indices at their v1 units) in a per-frame arena of its family, and draws with two words of push
-/// constants naming it: no uniform pushes, texture units or per-draw descriptor writes. The textures are declared to the
+/// engine textures as combined heap slots at their v1 units) in a per-frame arena of its family, and binds it as the draw's
+/// uniform record (M23b B0a, <see cref="ICommandListV2.SetDrawRecord"/>): no uniform pushes, texture units or per-draw
+/// descriptor writes. The textures are declared to the
 /// graph, which orders them after the passes that wrote them (a post pass reads the scene, the bloom chain, the AO).
 /// </summary>
 internal sealed partial class Batch2D
 {
     private readonly List<(V2DrawInterface Family, RecordArena Arena)> _v2Arenas = [];
     private readonly GpuPipeline[] _pipelines2 = new GpuPipeline[3];
-    private readonly int[] _v2Textures = new int[LitInterface2.Units], _v2Samplers = new int[LitInterface2.Units];
+    private readonly int[] _v2Textures = new int[LitInterface2.Units];
     private readonly HeapUse[] _v2Uses = new HeapUse[MaxEngineTextures + 1];
-    private readonly byte[] _v2Push = new byte[LitInterface2.PushBytes];
     private byte[] _v2Record = [];
 
     /// <summary>The default shader on the current device (tests), or null before the first section.</summary>
@@ -80,15 +80,13 @@ internal sealed partial class Batch2D
         // Units the flush doesn't bind read the white texture (the screen passes gate every optional texture with a flag),
         // then the engine textures (constant over the flush).
         var white = device2.V1.White;
-        Array.Fill(_v2Textures, (int)device2.HeapIndexOf(white).Value);
-        Array.Fill(_v2Samplers, (int)device2.SamplerHeapIndexOf(white).Value);
+        Array.Fill(_v2Textures, (int)device2.CombinedHeapIndexOf(white).Value);
         var uses = 0;
         for (var i = 0; i < _extraCount; i++)
         {
             var (unit, texture, sampler) = _extra[i];
             if ((uint)unit >= LitInterface2.Units || texture.IsNull) continue;
-            _v2Textures[unit] = (int)device2.HeapIndexOf(texture).Value;
-            _v2Samplers[unit] = (int)(sampler.IsNull ? device2.SamplerHeapIndexOf(texture) : device2.HeapIndexOf(sampler)).Value;
+            _v2Textures[unit] = (int)device2.CombinedHeapIndexOf(texture, sampler).Value;
             _v2Uses[uses++] = HeapUse.Sampled(texture);
         }
 
@@ -96,7 +94,6 @@ internal sealed partial class Batch2D
         var layout = family.Layout;
         if (_v2Record.Length != layout.Size) _v2Record = new byte[layout.Size];
         var offTextures = layout.OffsetOf("yetiTextures");
-        var offSamplers = layout.OffsetOf("yetiSamplers");
         var flip = _target.Pass.IsSwapchain
             ? new Vector4(-1f, _target.Viewport.Y + _target.Viewport.Height, 0f, 0f) // yetiFragCoord counts the window's rows from its bottom
             : new Vector4(1f, 0f, 0f, 0f);
@@ -128,22 +125,16 @@ internal sealed partial class Batch2D
                 twin.Draw.Copy(program.Block, record);
                 MemoryMarshal.Write(record[layout.OffsetOf("yetiFragCoordFlip")..], in flip);
                 // The draw's texture on unit 0, the engine textures on theirs; each sampler slot takes its v1 unit's.
-                _v2Textures[TextureUnits.Albedo] = (int)device2.HeapIndexOf(texture).Value;
-                _v2Samplers[TextureUnits.Albedo] = (int)device2.SamplerHeapIndexOf(texture).Value;
+                _v2Textures[TextureUnits.Albedo] = (int)device2.CombinedHeapIndexOf(texture).Value;
                 var slots = MemoryMarshal.Cast<byte, int>(record.Slice(offTextures, LitInterface2.Units * 4));
-                var slotSamplers = MemoryMarshal.Cast<byte, int>(record.Slice(offSamplers, LitInterface2.Units * 4));
                 var slotUnits = twin.SamplerUnits!;
                 for (var k = 0; k < slotUnits.Length; k++)
                 {
                     var unit = (uint)slotUnits[k] < LitInterface2.Units ? slotUnits[k] : LitInterface2.Units - 1;
                     slots[k] = _v2Textures[unit];
-                    slotSamplers[k] = _v2Samplers[unit];
                 }
                 var r = arena.Write(cmd, device2, device.Frame, record);
-                var push = MemoryMarshal.Cast<byte, uint>(_v2Push.AsSpan());
-                push[LitInterface2.DrawBufferWord] = r.Buffer.Value;
-                push[LitInterface2.DrawIndexWord] = r.Index;
-                list.PushConstants(_v2Push);
+                list.SetDrawRecord(r.Slice); // M23b B0a: read as a uniform by both stages
 
                 var pipeline = _pipelines2[d.Mode == Lines && !lineQuads ? 0 : d.Mode == Triangles || lineQuads ? 1 : 2];
                 if (pipeline != bound)

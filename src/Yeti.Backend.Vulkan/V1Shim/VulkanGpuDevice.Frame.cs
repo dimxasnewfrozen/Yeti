@@ -244,7 +244,7 @@ internal sealed unsafe partial class VulkanGpuDevice
         var desc = new BufferDesc((int)size, BufferUsage.Vertex | BufferUsage.Index | BufferUsage.Uniform | BufferUsage.Storage, Dynamic: true, Name: "transient");
         var native = _device.CreateBuffer((ulong)size,
             VkBufferUsageFlags.VertexBuffer | VkBufferUsageFlags.IndexBuffer | VkBufferUsageFlags.UniformBuffer | VkBufferUsageFlags.StorageBuffer
-            | VkBufferUsageFlags.TransferSrc, BufferMemory.Upload);
+            | VkBufferUsageFlags.TransferSrc | VkBufferUsageFlags.ShaderDeviceAddress, BufferMemory.Upload); // M23b B0a: records by address
         var handle = new GpuBuffer(_buffers.Add(new ShimBuffer(native, desc, RegisterBuffer(native.Handle, desc))));
         // The chunk's uniform descriptor: a fixed range, offset per draw (dynamic); allocations leave the range inside the chunk.
         var set = AllocateUniformSet();

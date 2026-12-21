@@ -131,7 +131,10 @@ internal sealed unsafe partial class VulkanGpuDevice : ICommandList
     public BufferSlice Transient(int bytes, BufferUsage usage, out Span<byte> data)
     {
         if (!_inFrame) throw new InvalidOperationException("Transient outside a frame.");
-        var (chunk, offset) = RingAllocate(bytes, 16, 0, out data);
+        // A uniform slice (M23b B0a: draw records) starts on the uniform alignment, with the uniform set's range after it.
+        var (chunk, offset) = (usage & BufferUsage.Uniform) != 0
+            ? RingAllocate(bytes, _uniformAlignment, bytes + UniformRange, out data)
+            : RingAllocate(bytes, 16, 0, out data);
         return new BufferSlice(_slot.Chunks[chunk].Handle, (int)offset, bytes);
     }
 

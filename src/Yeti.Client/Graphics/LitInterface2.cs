@@ -333,8 +333,7 @@ internal sealed class V2DrawInterface
     public int[] FromBlock { get; }
 
     /// <summary>The generated <c>yeti_v2_draw.glsl</c> of this family.</summary>
-    public string Glsl => _glsl ??= LitInterface2.RecordGlsl(Layout, "YETI_V2_DRAW_GLSL", "yetiDrawRecords", "yetiDraw", LitInterface2.DrawBufferWord,
-        LitInterface2.DrawIndexWord, _extra, _skip);
+    public string Glsl => _glsl ??= LitInterface2.RecordGlsl(Layout, "YETI_V2_DRAW_GLSL", "yetiDraw", LitInterface2.DrawAddressWord, _extra, _skip);
 
     /// <summary>
     /// The include resolver of this family's programs: its own <c>yeti_v2_draw.glsl</c> (and a batch family's
@@ -347,11 +346,12 @@ internal sealed class V2DrawInterface
 
 /// <summary>
 /// Shader interface v2 for the engine's mesh programs (M23 A6c, D-077 A6 answer 2; docs/design/native-vulkan.md D4, D8):
-/// the lit and shadow shaders compiled for the full tier read their per-draw values from a draw record, a std430 struct in a
-/// per-frame storage buffer carved from the frame ring (<see cref="RecordArena"/>) named by its heap index and record
-/// index in push constants (words 0–1), and their per-view lighting from the view constants, set 1's uniform block (std140,
-/// in the frame ring with a dynamic offset: design D4's frame and view constants), which the uniform path reads fastest in
-/// every fragment. Textures, samplers, the light clusters and the fog come through the heap by indices in the draw record. The GLSL sources are the v1 ones: their uniform declarations sit under <c>#ifndef YETI_V2</c>, and the
+/// the lit and shadow shaders compiled for the full tier read their per-draw values from a draw record, a std430 struct in
+/// the frame ring (<see cref="RecordArena"/>) that the vertex and fragment stages read as a uniform block at set 2 with a
+/// dynamic offset (M23b B0a: the uniform path, where storage loads cost the fragment stage; the meshlet stages follow its
+/// address in push words 0–1), and their per-view lighting from the view constants, set 1's uniform block (std140, in the
+/// frame ring with a dynamic offset: design D4's frame and view constants). Textures come through the heap's combined
+/// image-sampler slots, the light clusters and the fog through its buffers and images, by indices in the draw record. The GLSL sources are the v1 ones: their uniform declarations sit under <c>#ifndef YETI_V2</c>, and the
 /// includes generated here (<c>yeti_v2_draw.glsl</c>, <c>yeti_v2_lit.glsl</c>, and a v2 <c>yeti_platform.glsl</c>)
 /// define each old name as a macro over the records. Custom user shaders (GLSL 330) keep the v1 path.
 /// </summary>
@@ -367,10 +367,13 @@ internal sealed class V2DrawInterface
 /// </remarks>
 internal static class LitInterface2
 {
-    /// <summary>The push-constant words of a v2 mesh draw: the draw record's heap buffer and index.</summary>
-    public const int DrawBufferWord = 0, DrawIndexWord = 1;
+    /// <summary>
+    /// The push-constant words of a v2 draw or dispatch: the draw record's address (words 0 and 1, low and high; M23b B0a),
+    /// which the stages that don't read it as a uniform (task, mesh, compute) follow.
+    /// </summary>
+    public const int DrawAddressWord = 0;
 
-    /// <summary>The bytes of push constants a mesh draw sets (words 0–1).</summary>
+    /// <summary>The bytes of push constants that name a record by its address (words 0–1): kernels, which read records through it.</summary>
     public const int PushBytes = 8;
 
     /// <summary>The generated include with the draw record.</summary>
@@ -379,7 +382,7 @@ internal static class LitInterface2
     /// <summary>The generated include with the view constants.</summary>
     public const string LitInclude = "yeti_v2_lit.glsl";
 
-    /// <summary>The v1 texture units a draw record names, in its <c>yetiTextures</c>/<c>yetiSamplers</c> arrays (unit = index).</summary>
+    /// <summary>The v1 texture units a draw record names, in its <c>yetiTextures</c> array of combined heap slots (unit = index).</summary>
     public const int Units = TextureUnits.Count;
 
     /// <summary>The heap buffers a draw record names: the clusters' lights, cells and indices, then the fog's header.</summary>
@@ -409,7 +412,6 @@ internal static class LitInterface2
         new("yetiBoneOffset", UniformType.Int),
         new("yetiFogImage", UniformType.Int),
         new("yetiTextures", UniformType.Int, Units),
-        new("yetiSamplers", UniformType.Int, Units),
         new("yetiBuffers", UniformType.Int, Buffers),
     ]);
 
@@ -472,7 +474,7 @@ internal static class LitInterface2
     public static string DrawGlsl => Mesh.Glsl;
 
     /// <summary>The members of the mesh record the generated include doesn't define a macro for (the heap's indices and the row flip).</summary>
-    private static readonly string[] DrawSkip = ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"];
+    private static readonly string[] DrawSkip = ["yetiTextures", "yetiBuffers", "yetiFogImage", "yetiFragCoordFlip"];
 
     /// <summary>The mesh programs' draw record (lit.vert/frag, the shadow shaders): <see cref="DrawLayout"/>.</summary>
     public static readonly V2DrawInterface Mesh = new("mesh", DrawLayout, SurfaceFromBlock, DrawTextures, DrawSkip);
@@ -586,8 +588,9 @@ internal static class LitInterface2
         TerrainTextures, DrawSkip);
 
     private const string DrawTextures = """
-        // The draw's textures, by the v1 unit each name read (TextureUnits), each with the sampler a v1 unit gave it.
-        #define yetiDrawTexture(unit) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[unit]], yetiHeapSamplers[yetiDraw.yetiSamplers[unit]])
+        // The draw's textures, by the v1 unit each name read (TextureUnits): combined heap slots, each with the sampler a v1
+        // unit gave it (M23b B0a: one descriptor fetch per sample).
+        #define yetiDrawTexture(unit) yetiHeapCombined[yetiDraw.yetiTextures[unit]]
         #define texture0 yetiDrawTexture(0)
         #define yetiMetalnessMap yetiDrawTexture(1)
         #define yetiNormalMap yetiDrawTexture(2)
@@ -681,18 +684,29 @@ internal static class LitInterface2
 
         """;
 
-    /// <summary>A record's include: the struct, a heap alias of record arrays, the accessor macro over push words, and a macro per member.</summary>
-    internal static string RecordGlsl(Std430Layout layout, string guard, string buffers, string accessor, int bufferWord, int indexWord, string extra,
-        string[] skip, string prefix = "")
+    /// <summary>
+    /// A record's include: the struct, how the stage reaches the draw's record, and a macro per member. The vertex and
+    /// fragment stages read it as a uniform block (M23b B0a: set <see cref="RecordSet"/>, binding 0, std430 under
+    /// <c>uniformBufferStandardLayout</c>, the record the draw binds with <see cref="ICommandListV2.SetDrawRecord"/>), which
+    /// the GPU serves from its constant path; the other stages (task, mesh, compute) through a buffer reference at the
+    /// address in push words <paramref name="addressWord"/> and the next.
+    /// </summary>
+    internal static string RecordGlsl(Std430Layout layout, string guard, string accessor, int addressWord, string extra, string[] skip, string prefix = "")
     {
         var b = new StringBuilder();
-        b.Append("// ").Append(accessor).Append(": generated by Yeti (M23 A6c), a record of shader interface v2's engine mesh programs.\n");
+        b.Append("// ").Append(accessor).Append(": generated by Yeti (M23 A6c, M23b B0a), a record of shader interface v2's engine programs.\n");
         b.Append("#ifndef ").Append(guard).Append("\n#define ").Append(guard).Append('\n').Append(prefix);
         b.Append(layout.Declaration());
-        b.Append("layout(set = 0, binding = 3, std430) readonly restrict buffer ").Append(layout.Name).Append("s { ").Append(layout.Name).Append(" records[]; } ")
-            .Append(buffers).Append("[];\n");
-        b.Append("#define ").Append(accessor).Append(" (").Append(buffers).Append("[yetiPushU32(").Append(bufferWord.ToString(CultureInfo.InvariantCulture))
-            .Append(")].records[yetiPushU32(").Append(indexWord.ToString(CultureInfo.InvariantCulture)).Append(")])\n");
+        b.Append("#if defined(YETI_VERTEX) || defined(YETI_FRAGMENT)\n");
+        b.Append("layout(set = ").Append(RecordSet.ToString(CultureInfo.InvariantCulture)).Append(", binding = 0, std430) uniform ").Append(layout.Name)
+            .Append("Block { ").Append(layout.Name).Append(' ').Append(accessor).Append("Uniform; };\n");
+        b.Append("#define ").Append(accessor).Append(' ').Append(accessor).Append("Uniform\n");
+        b.Append("#else\n");
+        b.Append("layout(buffer_reference, std430, buffer_reference_align = 16) readonly restrict buffer ").Append(layout.Name).Append("Ref { ")
+            .Append(layout.Name).Append(" record; };\n");
+        b.Append("#define ").Append(accessor).Append(" (").Append(layout.Name).Append("Ref(yetiPushAddress(").Append(addressWord.ToString(CultureInfo.InvariantCulture))
+            .Append(")).record)\n");
+        b.Append("#endif\n");
         foreach (var m in layout.Members)
         {
             if (Array.IndexOf(skip, m.Name) >= 0) continue;
@@ -701,6 +715,9 @@ internal static class LitInterface2
         b.Append(extra).Append("#endif\n");
         return b.ToString();
     }
+
+    /// <summary>The descriptor set of the draw record's uniform block (M23b B0a; set 0 the heap, set 1 the frame or view constants).</summary>
+    public const int RecordSet = ShaderInterface2.RecordSet;
 
     /// <summary>
     /// <c>YETI_DEBUG_NO_V2_MESH=1</c> keeps the engine's mesh programs on the v1 path on the native device too (no v2 twins):

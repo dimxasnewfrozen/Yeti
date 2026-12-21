@@ -118,12 +118,11 @@ internal static class BatchInterface2
         }
         members.Add(new RecordMember("yetiFragCoordFlip", UniformType.Vec4));
         members.Add(new RecordMember("yetiTextures", UniformType.Int, LitInterface2.Units));
-        members.Add(new RecordMember("yetiSamplers", UniformType.Int, LitInterface2.Units));
         // The samplers by slot, in declaration order: a draw puts the texture of the v1 unit each one reads (the device's
         // reflection says which, V2Twin.SamplerUnits) at its slot, so the text needs no unit numbers.
         var extra = new StringBuilder();
-        extra.Append("// The program's samplers by slot, each with the sampler its v1 unit gave it.\n");
-        extra.Append("#define yetiDrawTexture(slot) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[slot]], yetiHeapSamplers[yetiDraw.yetiSamplers[slot]])\n");
+        extra.Append("// The program's samplers by slot: combined heap slots, each with the sampler its v1 unit gave it (M23b B0a).\n");
+        extra.Append("#define yetiDrawTexture(slot) yetiHeapCombined[yetiDraw.yetiTextures[slot]]\n");
         var names = new List<string>();
         foreach (var t in reflection.Textures)
         {
@@ -133,7 +132,7 @@ internal static class BatchInterface2
             names.Add(t.Name);
         }
         var layout = new Std430Layout("YetiDrawRecord", members);
-        return new V2DrawInterface(fragmentFile, layout, fromBlock, extra.ToString(), ["yetiTextures", "yetiSamplers", "yetiFragCoordFlip"], Platform, [.. names]);
+        return new V2DrawInterface(fragmentFile, layout, fromBlock, extra.ToString(), ["yetiTextures", "yetiFragCoordFlip"], Platform, [.. names]);
     }
 
     /// <summary>
@@ -196,12 +195,11 @@ internal static class BatchInterface2
                 fromBlock.Add(u.Name);
             }
             members.Add(new RecordMember("yetiTextures", UniformType.Int, LitInterface2.Units));
-            members.Add(new RecordMember("yetiSamplers", UniformType.Int, LitInterface2.Units));
             members.Add(new RecordMember("yetiBuffers", UniformType.Int, KernelSlots));
             members.Add(new RecordMember("yetiImages", UniformType.Int, KernelSlots));
             var extra = new StringBuilder();
-            extra.Append("// The kernel's samplers by slot, each with the sampler its v1 unit gave it; its storage by v1 slot in yetiBuffers, yetiImages.\n");
-            extra.Append("#define yetiDrawTexture(slot) sampler2D(yetiHeapTextures[yetiDraw.yetiTextures[slot]], yetiHeapSamplers[yetiDraw.yetiSamplers[slot]])\n");
+            extra.Append("// The kernel's samplers by slot (combined heap slots, each with the sampler its v1 unit gave it); its storage by v1 slot in yetiBuffers, yetiImages.\n");
+            extra.Append("#define yetiDrawTexture(slot) yetiHeapCombined[yetiDraw.yetiTextures[slot]]\n");
             var names = new List<string>();
             foreach (var t in reflection.Textures)
             {
@@ -210,7 +208,7 @@ internal static class BatchInterface2
                 names.Add(t.Name);
             }
             family = new V2DrawInterface(file, new Std430Layout("YetiDrawRecord", members), fromBlock, extra.ToString(),
-                ["yetiTextures", "yetiSamplers", "yetiBuffers", "yetiImages"], Platform, [.. names]);
+                ["yetiTextures", "yetiBuffers", "yetiImages"], Platform, [.. names]);
             Families[key] = family;
             return family;
         }

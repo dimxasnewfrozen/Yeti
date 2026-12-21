@@ -64,9 +64,9 @@ public class MeshDrawV2Tests
         Assert.Equal(400, d.OffsetOf("emissive"));
         Assert.Equal(428, d.OffsetOf("instancing"));
         Assert.Equal(440, d.OffsetOf("yetiTextures")); // int[16]: stride 4 under std430 (16 under std140)
-        Assert.Equal(504, d.OffsetOf("yetiSamplers"));
-        Assert.Equal(568, d.OffsetOf("yetiBuffers"));
-        Assert.Equal(592, d.Size);
+        Assert.Equal(-1, d.IndexOf("yetiSamplers")); // M23b B0a: combined heap slots carry the sampler
+        Assert.Equal(504, d.OffsetOf("yetiBuffers"));
+        Assert.Equal(528, d.Size);
         Assert.Equal(4, d.Strides[d.IndexOf("yetiTextures")]);
     }
 
@@ -211,19 +211,19 @@ public class MeshDrawV2Tests
     // ------------------------------------------------------------------ the arena
 
     [Theory]
-    [InlineData(0, 592, 0u, 0)]
-    [InlineData(16, 592, 1u, 576)]
-    [InlineData(1184, 592, 2u, 0)]
-    [InlineData(1200, 592, 3u, 576)]
-    public void A_slice_starts_its_records_on_a_multiple_of_the_stride(int offset, int stride, uint index, int skip) =>
-        Assert.Equal((index, skip), RecordArena.Place(offset, stride));
+    [InlineData(0, 0)]
+    [InlineData(16, 240)]
+    [InlineData(256, 0)]
+    [InlineData(1200, 80)]
+    public void A_slice_starts_its_records_on_the_uniform_alignment(int offset, int skip) => Assert.Equal(skip, RecordArena.Skip(offset));
 
     [Fact]
-    public void The_arena_hands_out_consecutive_records_in_ring_slices_and_starts_over_each_frame()
+    public void The_arena_hands_out_aligned_records_in_ring_slices_and_starts_over_each_frame()
     {
         var device = new RecordingDevice { Caps = Sdl3Like };
         var v2 = new RecordingDevice2(device);
         var arena = new RecordArena(64, recordsPerSlice: 3);
+        Assert.Equal(RecordArena.UniformAlignment, arena.Stride); // M23b B0a: every record at a uniform buffer offset
         var cmd = device.BeginFrame(64, 64)!;
         var refs = new List<RecordRef>();
         for (var i = 0; i < 5; i++)
@@ -235,13 +235,15 @@ public class MeshDrawV2Tests
         refs.Add(arena.Write(cmd, v2, device.Frame, Enumerable.Repeat((byte)6, 64).ToArray()));
         Assert.Throws<ArgumentException>(() => arena.Write(cmd, v2, device.Frame, new byte[16]));
         Assert.Equal(2, arena.Slices);
-        Assert.Equal(refs[0].Index + 1, refs[1].Index);
-        Assert.Equal(refs[1].Index + 1, refs[2].Index);
-        // Each record is where its index says, in the chunk its heap index names.
+        Assert.Equal(refs[0].Slice.Offset + arena.Stride, refs[1].Slice.Offset);
+        Assert.Equal(refs[1].Slice.Offset + arena.Stride, refs[2].Slice.Offset);
+        // Each record is where its slice says, aligned, one record long.
         foreach (var (r, i) in refs.Select((r, i) => (r, i)))
         {
-            var chunk = device.RingBuffers.Select((b, k) => (b, k)).First(x => v2.HeapIndexOf(x.b) == r.Buffer).k;
-            Assert.Equal((byte)(i + 1), device.Ring.Chunk(chunk)[(int)r.Index * 64]);
+            Assert.Equal(0, r.Slice.Offset % RecordArena.UniformAlignment);
+            Assert.Equal(64, r.Slice.Size);
+            var chunk = device.RingBuffers.Select((b, k) => (b, k)).First(x => x.b == r.Slice.Buffer).k;
+            Assert.Equal((byte)(i + 1), device.Ring.Chunk(chunk)[r.Slice.Offset]);
         }
         device.EndFrame(cmd);
         cmd = device.BeginFrame(64, 64)!;
@@ -250,6 +252,14 @@ public class MeshDrawV2Tests
         Assert.Equal(1, arena.Slices);
         device.EndFrame(cmd);
         Assert.Throws<ArgumentOutOfRangeException>(() => new RecordArena(40));
+    }
+
+    [Fact]
+    public void A_record_pushes_its_address_as_two_words()
+    {
+        var words = new uint[2];
+        new RecordRef(default, 0x1234_5678_9ABC_DEF0UL).Push(words);
+        Assert.Equal([0x9ABC_DEF0u, 0x1234_5678u], words);
     }
 
     // ------------------------------------------------------------------ the frame recorder
@@ -351,8 +361,8 @@ public class MeshDrawV2Tests
         Matrix4x4.CreatePerspectiveFieldOfView(1f, 4f / 3f, 0.1f, 500f), offscreen: true, device.Conventions, Target, null);
 
     /// <summary>
-    /// The frame's v2 draws in order: each draw's record, read back from the ring through its push constants (before the
-    /// frame ends), and the view constants the pass held at that draw (null: none set in the pass yet).
+    /// The frame's v2 draws in order: each draw's record, read back from the ring through its uniform record binding (M23b
+    /// B0a, before the frame ends), and the view constants the pass held at that draw (null: none set in the pass yet).
     /// </summary>
     private static List<(byte[] Draw, byte[]? View)> Records(Scene s)
     {
@@ -362,19 +372,21 @@ public class MeshDrawV2Tests
         {
             if (line.StartsWith("render ", StringComparison.Ordinal)) view = null; // each pass starts without view constants
             else if (line.StartsWith("view ", StringComparison.Ordinal)) view = Convert.FromHexString(line["view ".Length..]);
-            else if (line.StartsWith("push 0 8 ", StringComparison.Ordinal))
-            {
-                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
-                records.Add((Read(s, words[0], words[1], LitInterface2.DrawLayout.Size), view));
-            }
+            else if (line.StartsWith("record ", StringComparison.Ordinal)) records.Add((Read(s, line, LitInterface2.DrawLayout.Size), view));
         }
         return records;
     }
 
-    private static byte[] Read(Scene s, uint heap, uint index, int stride)
+    /// <summary>The record a <c>record buffer offset size</c> line of the encoder's log names (M23b B0a), read from the ring.</summary>
+    private static byte[] Read(Scene s, string line, int size)
     {
-        var chunk = s.Device.RingBuffers.Select((b, k) => (b, k)).First(x => s.V2.HeapIndexOf(x.b).Value == heap).k;
-        return s.Device.Ring.Chunk(chunk).AsSpan((int)index * stride, stride).ToArray();
+        var parts = line.Split(' ');
+        var buffer = uint.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+        var offset = int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.Equal(size, int.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(0, offset % RecordArena.UniformAlignment);
+        var chunk = s.Device.RingBuffers.Select((b, k) => (b, k)).First(x => x.b.Value == buffer).k;
+        return s.Device.Ring.Chunk(chunk).AsSpan(offset, size).ToArray();
     }
 
     private static T At<T>(byte[] record, string member, int element = 0) where T : struct =>
@@ -418,7 +430,8 @@ public class MeshDrawV2Tests
 
         Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
         Assert.Equal(3, draws.V2Draws);
-        Assert.Equal(3, s.Recorder.LastPushConstants);
+        Assert.Equal(0, s.Recorder.LastPushConstants); // M23b B0a: the records are bound as uniforms, nothing pushed
+        Assert.Equal(3, s.V2.Log.Count(l => l.StartsWith("record ", StringComparison.Ordinal)));
         // No per-draw texture units or uniform blocks: the draws' values are in their records.
         Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
         // The camera's pass declares the atlas the shadow pass wrote, though no v1 binding names it.
@@ -535,12 +548,12 @@ public class MeshDrawV2Tests
         var mesh = LitInterface2.DrawLayout;
         var terrain = LitInterface2.TerrainDrawLayout;
         for (var i = 0; i < mesh.Members.Count; i++) Assert.Equal(mesh.Offsets[i], terrain.Offsets[i]);
-        Assert.Equal(592, terrain.OffsetOf("terrainOrigin"));
-        Assert.Equal(604, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
-        Assert.Equal(624, terrain.OffsetOf("terrainCell"));
-        Assert.Equal(672, terrain.OffsetOf("layerTint"));
-        Assert.Equal(800, terrain.OffsetOf("layerParams"));
-        Assert.Equal(928, terrain.Size);
+        Assert.Equal(528, terrain.OffsetOf("terrainOrigin"));
+        Assert.Equal(540, terrain.OffsetOf("terrainBlend")); // packs into the vec3's last word
+        Assert.Equal(560, terrain.OffsetOf("terrainCell"));
+        Assert.Equal(608, terrain.OffsetOf("layerTint"));
+        Assert.Equal(736, terrain.OffsetOf("layerParams"));
+        Assert.Equal(864, terrain.Size);
         var glsl = LitInterface2.Terrain.Glsl;
         Assert.Contains("#define terrainChunk vec2(yetiPushF32(2), yetiPushF32(3))", glsl, StringComparison.Ordinal);
         Assert.Contains("#define terrainCell (yetiDraw.terrainCell)", glsl, StringComparison.Ordinal);
@@ -612,15 +625,15 @@ public class MeshDrawV2Tests
             draws.EndCamera();
             s.Recorder.Execute();
             byte[]? view = null;
+            uint[] words = [];
             foreach (var line in s.V2.Log)
             {
                 if (line.StartsWith("render ", StringComparison.Ordinal)) view = null;
                 else if (line.StartsWith("view ", StringComparison.Ordinal)) view = Convert.FromHexString(line["view ".Length..]);
                 else if (line.StartsWith("push 0 16 ", StringComparison.Ordinal))
-                {
-                    var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 16 ".Length..])).ToArray();
-                    chunks.Add((Read(s, words[0], words[1], LitInterface2.TerrainDrawLayout.Size), view, words[2], words[3]));
-                }
+                    words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 16 ".Length..])).ToArray();
+                else if (line.StartsWith("record ", StringComparison.Ordinal))
+                    chunks.Add((Read(s, line, LitInterface2.TerrainDrawLayout.Size), view, words[2], words[3])); // each chunk: its corner, then its record
             }
             s.Device.EndFrame(frame);
         }
@@ -650,8 +663,7 @@ public class MeshDrawV2Tests
         Assert.Equal(1, At<int>(lit, "layerCount"));
         Assert.Equal(new Vector4(0.5f, 0.25f, 1f, 1f), At<Vector4>(lit, "layerTint"));
         Assert.Equal((int)s.V2.HeapIndexOf(heights).Value, At<int>(lit, "yetiTextures", TextureUnits.TerrainHeight));
-        Assert.Equal((int)s.V2.HeapIndexOf(albedo).Value, At<int>(lit, "yetiTextures", TextureUnits.TerrainAlbedo));
-        Assert.Equal((int)s.V2.HeapIndexOf(tiled).Value, At<int>(lit, "yetiSamplers", TextureUnits.TerrainAlbedo)); // the layer's repeat sampler
+        Assert.Equal((int)s.V2.CombinedHeapIndexOf(albedo, tiled).Value, At<int>(lit, "yetiTextures", TextureUnits.TerrainAlbedo)); // with the layer's repeat sampler
         Assert.Equal((int)s.V2.HeapIndexOf(s.Atlas).Value, At<int>(lit, "yetiTextures", TextureUnits.ShadowMap));
         var camera = CameraView(s.Device);
         Assert.Equal(Matrix4x4.Transpose(camera.View), At<Matrix4x4>(lit, "matView"));
@@ -679,11 +691,11 @@ public class MeshDrawV2Tests
     public void The_sky_and_ibl_records_are_the_mesh_record_then_their_uniforms()
     {
         var sky = LitInterface2.SkyDrawLayout;
-        Assert.Equal(592, sky.OffsetOf("invViewProj"));
-        Assert.Equal(668, sky.OffsetOf("mode"));
-        Assert.Equal(752, sky.OffsetOf("fog"));
-        Assert.Equal(768, sky.Size);
-        Assert.Equal(584, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (its size rounds to 592)
+        Assert.Equal(528, sky.OffsetOf("invViewProj"));
+        Assert.Equal(604, sky.OffsetOf("mode"));
+        Assert.Equal(688, sky.OffsetOf("fog"));
+        Assert.Equal(704, sky.Size);
+        Assert.Equal(520, LitInterface2.IblDrawLayout.OffsetOf("mode")); // right after the mesh record's last word (its size rounds to 528)
         Assert.Contains("#define panorama yetiDrawTexture(5)", LitInterface2.Sky.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define texture0 yetiDrawTexture(0)", LitInterface2.Ibl.Glsl, StringComparison.Ordinal);
         foreach (var file in new[] { "sky.vert", "sky.frag", "ibl_filter.frag" })
@@ -726,11 +738,7 @@ public class MeshDrawV2Tests
             }
             s.Recorder.EndRenderPass();
             s.Recorder.Execute();
-            foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 8 ", StringComparison.Ordinal)))
-            {
-                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
-                records.Add(Read(s, words[0], words[1], LitInterface2.IblDrawLayout.Size));
-            }
+            foreach (var line in s.V2.Log.Where(l => l.StartsWith("record ", StringComparison.Ordinal))) records.Add(Read(s, line, LitInterface2.IblDrawLayout.Size));
             s.Device.EndFrame(frame);
         }
         finally
@@ -747,8 +755,7 @@ public class MeshDrawV2Tests
         Assert.Equal(0.25f, MemoryMarshal.Read<float>(records[0].AsSpan(layout.OffsetOf("roughness"))));
         Assert.Equal(0.5f, MemoryMarshal.Read<float>(records[1].AsSpan(layout.OffsetOf("roughness"))));
         Assert.Equal(48, MemoryMarshal.Read<int>(records[1].AsSpan(layout.OffsetOf("samples"))));
-        Assert.Equal((int)s.V2.HeapIndexOf(env).Value, MemoryMarshal.Read<int>(records[0].AsSpan(layout.OffsetOf("yetiTextures"))));
-        Assert.Equal((int)s.V2.HeapIndexOf(linear).Value, MemoryMarshal.Read<int>(records[0].AsSpan(layout.OffsetOf("yetiSamplers"))));
+        Assert.Equal((int)s.V2.CombinedHeapIndexOf(env, linear).Value, MemoryMarshal.Read<int>(records[0].AsSpan(layout.OffsetOf("yetiTextures")))); // with its sampler
         Assert.Empty(s.Device.Validate());
         // Without a twin, or on a list that can't draw v2 programs, the v1 FullscreenPass draws.
         filter.V2 = null;
@@ -764,9 +771,11 @@ public class MeshDrawV2Tests
         Assert.Same(family, BatchInterface2.Family(BatchInterface2.PostVertex, "post_final.frag")); // cached: the engine and the seed tool agree
         Assert.False(family.MeshPrefix);
         var layout = family.Layout;
-        foreach (var name in new[] { "mvp", "exposure", "toneMapper", "viewRect", "invProjection", "tint", "yetiTextures", "yetiSamplers", "yetiFragCoordFlip" })
+        foreach (var name in new[] { "mvp", "exposure", "toneMapper", "viewRect", "invProjection", "tint", "yetiTextures", "yetiFragCoordFlip" })
             Assert.True(layout.IndexOf(name) >= 0, name);
         Assert.Equal(-1, layout.IndexOf("flipFacing")); // the platform's uniforms aren't copied
+        Assert.Equal(-1, layout.IndexOf("yetiSamplers")); // M23b B0a: combined heap slots carry the sampler
+        Assert.Contains("#define yetiDrawTexture(slot) yetiHeapCombined[yetiDraw.yetiTextures[slot]]", family.Glsl, StringComparison.Ordinal);
         Assert.Equal(["texture0", "bloomTex", "aoTex", "exposureTex", "dofTex", "depthTex", "dirtTex"], family.Samplers!);
         Assert.Contains("#define bloomTex yetiDrawTexture(1)", family.Glsl, StringComparison.Ordinal);
         Assert.Contains("#define toneMapper (yetiDraw.toneMapper)", family.Glsl, StringComparison.Ordinal);
@@ -812,11 +821,7 @@ public class MeshDrawV2Tests
             batch.End();
             s.Recorder.EndRenderPass();
             s.Recorder.Execute();
-            foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 8 ", StringComparison.Ordinal)))
-            {
-                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
-                records.Add(Read(s, words[0], words[1], family.Layout.Size));
-            }
+            foreach (var line in s.V2.Log.Where(l => l.StartsWith("record ", StringComparison.Ordinal))) records.Add(Read(s, line, family.Layout.Size));
             s.Device.EndFrame(frame);
         }
         finally
@@ -862,11 +867,7 @@ public class MeshDrawV2Tests
             Shapes2D.CircleLinesV(batch, new Vector2(40, 40), 8f, Color.White);
             batch.End();
             s.Recorder.Execute();
-            foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 8 ", StringComparison.Ordinal)))
-            {
-                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
-                records.Add(Read(s, words[0], words[1], family.Layout.Size));
-            }
+            foreach (var line in s.V2.Log.Where(l => l.StartsWith("record ", StringComparison.Ordinal))) records.Add(Read(s, line, family.Layout.Size));
             s.Device.EndFrame(frame);
         }
         finally

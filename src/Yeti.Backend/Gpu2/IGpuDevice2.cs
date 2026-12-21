@@ -53,6 +53,16 @@ internal interface IGpuDevice2
     HeapIndex SamplerHeapIndexOf(GpuTexture texture) => HeapIndexOf(V1.GetSampler(V1.TextureSampler(texture)));
 
     /// <summary>
+    /// The combined image-sampler heap slot of the 2D <paramref name="texture"/> with <paramref name="sampler"/> (null: its
+    /// own sampling, <see cref="IGpuDevice.TextureSampler"/>), made on first use (M23b B0a): what the engine's v2 programs
+    /// sample through (<c>yetiHeapCombined</c>, one descriptor fetch where a texture and a sampler slot take two). Slot 0
+    /// (white, nearest) for a texture that can't have one (not sampled, multisampled, 3D, destroyed). A texture's slots
+    /// are freed with it; a change of its own sampling gives it a new one. Devices without the heap's combined array
+    /// answer <see cref="HeapIndexOf(GpuTexture)"/>.
+    /// </summary>
+    HeapIndex CombinedHeapIndexOf(GpuTexture texture, GpuSampler sampler = default) => HeapIndexOf(texture);
+
+    /// <summary>
     /// The GPU address of a storage buffer (buffer device addresses, <see cref="GpuFeatures2.DeviceAddress"/>, full tier),
     /// for <c>buffer_reference</c> blocks through <c>yetiPushAddress</c>; 0 where the tier has none.
     /// </summary>
@@ -207,6 +217,14 @@ internal interface ICommandEncoder
 
     /// <summary>The bytes <see cref="SetViewConstants"/> takes at most (the frame ring's uniform range on the native device).</summary>
     const int ViewConstantsBytes = 16384;
+
+    /// <summary>
+    /// Binds <paramref name="record"/> (a <see cref="RecordArena"/> record in the frame ring, <see cref="RecordRef.Slice"/>)
+    /// as the next v2 draws' uniform draw record (M23b B0a): set 2, binding 0, a dynamic offset into the ring, which the
+    /// vertex and fragment stages of the engine's v2 programs read through the uniform path. At most
+    /// <see cref="ViewConstantsBytes"/>. Full tier only.
+    /// </summary>
+    void SetDrawRecord(BufferSlice record) => throw new NotSupportedException("Uniform draw records are the full tier's.");
 
     /// <summary>
     /// Names the heap resources the next v2 draw or dispatch reads or writes, each by its handle (the shader gets the
@@ -396,6 +414,12 @@ internal interface ICommandListV2
     /// block at set 1 that a program declares itself (M23 A6c: the lit shaders' per-view lighting). Each pass starts with zeros.
     /// </summary>
     void SetViewConstants(ReadOnlySpan<byte> data);
+
+    /// <summary>
+    /// Binds the open render pass's uniform draw record for its next v2 draws (<see cref="ICommandEncoder.SetDrawRecord"/>;
+    /// M23b B0a): a <see cref="RecordArena"/> record, read by the vertex and fragment stages at set 2.
+    /// </summary>
+    void SetDrawRecord(BufferSlice record);
 
     /// <summary>
     /// Draws the bound mesh-shader program in the open render pass (<see cref="ICommandEncoder.DrawMeshTasks"/>; M23 A7). Only

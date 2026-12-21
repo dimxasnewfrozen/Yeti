@@ -350,6 +350,7 @@ internal sealed unsafe class VulkanDevice : IDisposable
             drawIndirectCount = true,
             timelineSemaphore = true,
             scalarBlockLayout = f.ScalarBlockLayout,
+            uniformBufferStandardLayout = true, // M23b B0a: baseline (std430 draw records as uniforms)
         };
         var f13 = new VkPhysicalDeviceVulkan13Features { dynamicRendering = true, synchronization2 = true, maintenance4 = true };
         var mesh = new VkPhysicalDeviceMeshShaderFeaturesEXT { taskShader = true, meshShader = true };
