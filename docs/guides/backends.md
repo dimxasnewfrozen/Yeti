@@ -180,8 +180,9 @@ app.AddPlugin(new ClientPlugin(new WindowConfig
 ```
 
 The samples and `YetiEditor` take `--backend vulkan`. To let players choose it in the settings menu, register it with
-`GraphicsSettingsPlugin` like any backend (`Backends = { ["vulkan"] = VulkanBackend.Create }`), and give it a display
-name with the `settings.backend.vulkan` localization key ([Settings](settings-and-rebinding.md#choosing-the-backend)).
+`GraphicsSettingsPlugin` like any backend (`Backends = { ["vulkan"] = VulkanBackend.Create }`). The menu shows it as
+"Vulkan (native)" and the SDL3 backend as "Vulkan (SDL3)"; the `settings.backend.vulkan` localization key overrides
+the name ([Settings](settings-and-rebinding.md#choosing-the-backend)).
 
 ### Requirements and fallback
 

@@ -192,7 +192,7 @@ jump.DisplayName = "action.jump"; // "action": { "jump": "Jump" } in en.strings.
 
 | Name | Element | What it does |
 |---|---|---|
-| `graphics.resolution`, `graphics.mode`, `graphics.msaa`, `graphics.quality`, `graphics.backend` | any, with `prev`/`next` buttons and a `value` text inside | Steps through the values; the backend shows its graphics API (`settings.backend.<id>`, else `SettingsMenuOptions.BackendName`: OpenGL for raylib, Vulkan or Metal for sdl3) |
+| `graphics.resolution`, `graphics.mode`, `graphics.msaa`, `graphics.quality`, `graphics.backend` | any, with `prev`/`next` buttons and a `value` text inside | Steps through the values; the backend shows its graphics API (`settings.backend.<id>`, else `SettingsMenuOptions.BackendName`: OpenGL for raylib, Vulkan (SDL3) or Metal for sdl3, Vulkan (native) for vulkan) |
 | `graphics.vsync`, `audio.<bus>.mute` | `UiToggle` | On or off |
 | `audio.<bus>` | `UiSlider` (0..1) | The bus volume |
 | `bindings.list` and `bindings.row` | a container and a hidden row template with `label`, `binding0`, `binding1` | One row per rebindable action (one per part for WASD-style bindings, where a stick shows its direction); click a binding to rebind it. An empty cell reads "Unbound" in a muted colour and is clickable too: it adds a binding |
@@ -229,7 +229,7 @@ Its texts are localization keys with English fallbacks: `settings.title`, `setti
 | Conflicts: within a `ConflictGroup` (`""`; the UI's `"ui"`), the menu swaps | `InputAction.ConflictGroup`, `SettingsMenuOptions.ResolveConflict` |
 | Menu rows: rebindable actions outside `"ui"` | `InputAction.Rebindable`, `SettingsMenuOptions.ShowAction` |
 | MSAA choices 0/2/4/8; resolutions that fit the monitor | `SettingsMenuOptions.MsaaChoices`, `SettingsMenuOptions.Resolutions` |
-| Backend names: OpenGL (raylib), Vulkan or Metal (sdl3), else the id | `settings.backend.<id>` strings, `SettingsMenuOptions.BackendName` |
+| Backend names: OpenGL (raylib), Vulkan (SDL3) or Metal (sdl3), Vulkan (native) (vulkan), else the id | `settings.backend.<id>` strings, `SettingsMenuOptions.BackendName` |
 | Action names: the last segment of `Name`, readable | `InputAction.DisplayName` |
 | The default layout's Graphics API row: only with two or more backends | `SettingsMenuLayout.Create(world, ..., backendChoice)` |
 

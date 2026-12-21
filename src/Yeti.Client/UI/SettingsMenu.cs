@@ -40,13 +40,14 @@ public sealed record SettingsMenuOptions
     public Func<string, string> BackendName { get; init; } = DefaultBackendName;
 
     /// <summary>
-    /// The graphics API behind Yeti's own backends: <c>raylib</c> is "OpenGL", <c>sdl3</c> "Vulkan" ("Metal" on macOS); any
-    /// other id is shown as it is.
+    /// The graphics API behind Yeti's own backends: <c>raylib</c> is "OpenGL", <c>sdl3</c> "Vulkan (SDL3)" ("Metal" on macOS),
+    /// <c>vulkan</c> "Vulkan (native)"; any other id is shown as it is.
     /// </summary>
     public static string DefaultBackendName(string backend) => backend.ToLowerInvariant() switch
     {
         ClientBackends.Raylib => "OpenGL",
-        "sdl3" => OperatingSystem.IsMacOS() ? "Metal" : "Vulkan",
+        "sdl3" => OperatingSystem.IsMacOS() ? "Metal" : "Vulkan (SDL3)",
+        "vulkan" => "Vulkan (native)",
         _ => backend,
     };
 }
