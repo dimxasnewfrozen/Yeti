@@ -7,7 +7,8 @@ namespace Yeti.Backend;
 /// command list for a frame. Every render pass, compute pass, copy, mipmap generation and readback the renderer records
 /// is kept, and at the end of the frame (<see cref="Execute"/>) becomes one graph pass, its reads and writes derived from
 /// what it binds: attachments and resolves, sampled textures, storage, vertex, index and indirect buffers, copy sources
-/// and destinations. The graph then compiles once for the frame and runs on the v2 device.
+/// and destinations. Only the frame's dynamic resources (those some pass writes) are declared: what nothing writes
+/// during the frame needs no barrier. The graph then compiles once for the frame and runs on the v2 device.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -23,6 +24,8 @@ namespace Yeti.Backend;
 /// <item><b>Timestamps and debug groups</b> between passes run at the start of the next pass. On the full tier the graph's
 /// own per-pass labels replace the recorded debug groups, which could otherwise open in one graph pass and close in
 /// another.</item>
+/// <item><b>Destruction</b> of textures, buffers and shaders while a frame records is held back until it has run
+/// (<see cref="DeferredDestroys"/>), because the recorded commands still name them.</item>
 /// <item><b>Safety:</b> a frame whose derived graph doesn't compile is replayed straight to the v1 list, in order, and
 /// the reason is reported once through <see cref="IGpuDevice.Warning"/>.</item>
 /// </list>
@@ -132,6 +135,8 @@ internal sealed class FrameRecorder : ICommandList
     // Graph resources of this frame by handle, and per-pass declaration stamps (no duplicate declarations).
     private readonly Dictionary<uint, GraphTexture> _graphTextures = [];
     private readonly Dictionary<uint, GraphBuffer> _graphBuffers = [];
+    private readonly HashSet<uint> _writtenTextures = [];
+    private readonly HashSet<uint> _writtenBuffers = [];
     private int[] _declared = new int[256];
     private int[] _declaredUsage = new int[256];
     private int _stamp;
@@ -173,6 +178,8 @@ internal sealed class FrameRecorder : ICommandList
         _inPass = _inCompute = false;
         _cmdCount = _sliceCount = _textureCount = _storageCount = _byteCount = _passCount = _copyCount = 0;
         _objects.Clear();
+        DeferredDestroys.Flush(); // anything a failed frame left queued
+        DeferredDestroys.Begin(); // recorded commands name their handles until the graph has run
     }
 
     /// <summary>
@@ -185,7 +192,18 @@ internal sealed class FrameRecorder : ICommandList
     {
         if (!_recording) return;
         _recording = false;
-        var frame = _frame!;
+        try
+        {
+            Run(_frame!);
+        }
+        finally
+        {
+            DeferredDestroys.Flush(); // what the renderer destroyed while recording, now that nothing names it
+        }
+    }
+
+    private void Run(ICommandList frame)
+    {
         if (_inPass || _inCompute)
         {
             var what = _inPass ? "render" : "compute";
@@ -230,6 +248,33 @@ internal sealed class FrameRecorder : ICommandList
         _device.V1.Warning?.Invoke("Frame recorder: " + message);
     }
 
+    /// <summary>
+    /// The last frame's graph as text: one line per pass (<see cref="RenderGraph.DescribePass"/>) with its barrier count,
+    /// then the GPU time of each timed pass of the most recent completed frame and their sum (full tier, or GL's
+    /// timestamps). For the debug report <c>YETI_DEBUG_FRAME_GRAPH</c>; allocates.
+    /// </summary>
+    public string Report()
+    {
+        var text = new System.Text.StringBuilder();
+        text.Append(_segmentCount).Append(" passes, ").Append(LastFrameUsedGraph ? "through the graph" : "drawn straight").Append(", ")
+            .Append(_graph.AllBarriers.Length).Append(" barriers (").Append(_device.Caps2.Tier).AppendLine(" tier)");
+        if (LastFrameUsedGraph)
+            for (var i = 0; i < _graph.PassCount; i++)
+                text.Append("  ").Append(_graph.DescribePass(i)).Append(" (").Append(_graph.BarriersBefore(i).Length).AppendLine(" barriers before)");
+        var timings = new List<(string Pass, double Milliseconds)>();
+        if (_graph.ReadTimings(_device.CompletedTimestamps, timings))
+        {
+            var total = 0.0;
+            foreach (var (pass, ms) in timings)
+            {
+                text.Append("  GPU ").Append(pass).Append(": ").Append(ms.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)).AppendLine(" ms");
+                total += ms;
+            }
+            text.Append("  GPU total of the timed passes: ").Append(total.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)).AppendLine(" ms");
+        }
+        return text.ToString();
+    }
+
     // ------------------------------------------------------------------ building the graph
 
     /// <summary>Cuts the commands into segments, imports what they use and declares each segment as a pass; returns where the trailing commands start.</summary>
@@ -238,6 +283,7 @@ internal sealed class FrameRecorder : ICommandList
         _graph.Reset();
         _graphTextures.Clear();
         _graphBuffers.Clear();
+        FindWrites();
         var full = _device.Caps2.IsFull;
         var cmds = _cmds;
         var i = 0;
@@ -267,6 +313,53 @@ internal sealed class FrameRecorder : ICommandList
         AddSegment(SegmentKind.Commands, gapStart, _cmdCount, _cmdCount, _cmdCount, island: true);
         return _cmdCount;
     }
+
+    /// <summary>
+    /// The textures and buffers the frame's GPU work writes (attachments, resolves, storage writes, copies, mipmaps). Only
+    /// these need the graph: a resource nothing writes during the frame rests where its uploads left it (sampled, visible),
+    /// so reads of it are left undeclared, which keeps the graph to the frame's dynamic resources.
+    /// </summary>
+    private void FindWrites()
+    {
+        _writtenTextures.Clear();
+        _writtenBuffers.Clear();
+        for (var c = 0; c < _cmdCount; c++)
+        {
+            ref readonly var cmd = ref _cmds[c];
+            switch (cmd.Op)
+            {
+                case Op.BeginRender:
+                {
+                    var pass = _passes[cmd.A];
+                    for (var k = 0; k < pass.ColorCount; k++)
+                    {
+                        var color = pass.Color(k);
+                        if (!color.Texture.IsNull) _writtenTextures.Add(color.Texture.Value);
+                        if (!color.Resolve.IsNull) _writtenTextures.Add(color.Resolve.Value);
+                    }
+                    if (!pass.Depth.Texture.IsNull) _writtenTextures.Add(pass.Depth.Texture.Value);
+                    break;
+                }
+                case Op.BeginCompute:
+                    foreach (var w in _storage.AsSpan(cmd.B, cmd.C))
+                    {
+                        if (!w.Texture.IsNull) _writtenTextures.Add(w.Texture.Value);
+                        if (!w.Buffer.IsNull) _writtenBuffers.Add(w.Buffer.Value);
+                    }
+                    break;
+                case Op.GenerateMipmaps:
+                    _writtenTextures.Add(cmd.Handle);
+                    break;
+                case Op.CopyTexture:
+                    _writtenTextures.Add(_copies[cmd.A].Destination.Value);
+                    break;
+            }
+        }
+    }
+
+    private bool Dynamic(GpuTexture texture) => !texture.IsNull && _writtenTextures.Contains(texture.Value);
+
+    private bool Dynamic(GpuBuffer buffer) => !buffer.IsNull && _writtenBuffers.Contains(buffer.Value);
 
     private void AddSegment(SegmentKind kind, int start, int end, int prologueStart, int prologueEnd, bool island)
     {
@@ -341,24 +434,24 @@ internal sealed class FrameRecorder : ICommandList
         {
             case Op.BindTextures:
                 foreach (var t in _textures.AsSpan(c.A, c.B))
-                    if (!t.Texture.IsNull) Declare(b, Texture(t.Texture), read);
+                    if (Dynamic(t.Texture)) Declare(b, Texture(t.Texture), read);
                 break;
             case Op.BindStorage:
                 foreach (var s in _storage.AsSpan(c.A, c.B))
                 {
-                    if (!s.Texture.IsNull) Declare(b, Texture(s.Texture), island ? read : GraphUsage.StorageRead);
-                    else if (!s.Buffer.IsNull) Declare(b, Buffer(s.Buffer), island ? read : GraphUsage.StorageRead);
+                    if (Dynamic(s.Texture)) Declare(b, Texture(s.Texture), island ? read : GraphUsage.StorageRead);
+                    else if (Dynamic(s.Buffer)) Declare(b, Buffer(s.Buffer), island ? read : GraphUsage.StorageRead);
                 }
                 break;
             case Op.BindVertexBuffers:
                 foreach (var s in _slices.AsSpan(c.B, c.C))
-                    if (!s.Buffer.IsNull) Declare(b, Buffer(s.Buffer), island ? read : GraphUsage.Vertex);
+                    if (Dynamic(s.Buffer)) Declare(b, Buffer(s.Buffer), island ? read : GraphUsage.Vertex);
                 break;
             case Op.BindIndexBuffer:
-                if (!_slices[c.B].Buffer.IsNull) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Index);
+                if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Index);
                 break;
             case Op.DrawIndirect or Op.DrawIndexedIndirect or Op.DispatchIndirect:
-                if (!_slices[c.B].Buffer.IsNull) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
+                if (Dynamic(_slices[c.B].Buffer)) Declare(b, Buffer(_slices[c.B].Buffer), island ? read : GraphUsage.Indirect);
                 break;
             case Op.BeginCompute when island:
                 foreach (var w in _storage.AsSpan(c.B, c.C))
@@ -371,10 +464,10 @@ internal sealed class FrameRecorder : ICommandList
                 Declare(b, Texture(new GpuTexture(c.Handle)), GraphUsage.IslandWrite);
                 break;
             case Op.CopyTexture:
-                Declare(b, Texture(_copies[c.A].Source), GraphUsage.IslandRead);
+                if (Dynamic(_copies[c.A].Source)) Declare(b, Texture(_copies[c.A].Source), GraphUsage.IslandRead);
                 Declare(b, Texture(_copies[c.A].Destination), GraphUsage.IslandWrite);
                 break;
-            case Op.Readback when c.Handle != 0:
+            case Op.Readback when Dynamic(new GpuTexture(c.Handle)):
                 Declare(b, Texture(new GpuTexture(c.Handle)), GraphUsage.IslandRead);
                 break;
         }

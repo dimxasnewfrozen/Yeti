@@ -248,17 +248,18 @@ public class FrameRecorderTests
         Assert.True(recorder.LastFrameUsedGraph);
         Assert.Equal(direct, graphed);
         Assert.Empty(s.Device.Validate());
-        // Buffers have no names in the graph (#n); the window's passes are named after the swapchain.
+        // Only what the frame writes is declared (static meshes and textures need no barriers); buffers have no names in
+        // the graph (#n); the window's passes are named after the swapchain.
         Assert.Equal(
         [
             "Island window clear",
-            "Island simulate: IslandWrite:#1, IslandRead:#2",
-            "Island particles: IslandWrite:scene, IslandWrite:scene depth, IslandRead:#1, IslandRead:#5",
-            "Island shadow atlas: IslandWrite:atlas, IslandRead:#7, IslandRead:#8, IslandRead:#9, IslandRead:white",
-            "Island camera: IslandWrite:scene, IslandWrite:scene depth, IslandRead:#7, IslandRead:#8, IslandRead:#9, IslandRead:white, IslandRead:atlas",
+            "Island simulate: IslandWrite:#1",
+            "Island particles: IslandWrite:scene, IslandWrite:scene depth, IslandRead:#1",
+            "Island shadow atlas: IslandWrite:atlas",
+            "Island camera: IslandWrite:scene, IslandWrite:scene depth, IslandRead:atlas",
             "Island commands: IslandRead:scene depth, IslandWrite:depth copy",
-            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:scene",
-            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:white",
+            "Island swapchain: IslandRead:scene",
+            "Island swapchain",
         ], Passes(recorder.Graph));
     }
 
@@ -277,13 +278,13 @@ public class FrameRecorderTests
         Assert.Equal(
         [
             "Island window clear",
-            "Compute simulate: StorageWrite:#1, StorageRead:#2",
-            "Render particles [v1]: ColorAttachment:scene, DepthAttachment:scene depth, StorageRead:#1, Vertex:#5",
-            "Render shadow atlas [v1]: DepthAttachment:atlas, Vertex:#7, Vertex:#8, Index:#9, Sampled:white",
-            "Render camera [v1]: ColorAttachment:scene, DepthAttachment:scene depth, Vertex:#7, Vertex:#8, Index:#9, Sampled:white, Sampled:atlas",
+            "Compute simulate: StorageWrite:#1",
+            "Render particles [v1]: ColorAttachment:scene, DepthAttachment:scene depth, StorageRead:#1",
+            "Render shadow atlas [v1]: DepthAttachment:atlas",
+            "Render camera [v1]: ColorAttachment:scene, DepthAttachment:scene depth, Sampled:atlas",
             "Island commands: IslandRead:scene depth, IslandWrite:depth copy",
-            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:scene",
-            "Island swapchain: IslandRead:#5, IslandRead:#12, IslandRead:white",
+            "Island swapchain: IslandRead:scene",
+            "Island swapchain",
         ], passes);
 
         // The atlas leaves its depth-attachment layout for the camera that samples it; the compute pass's buffer is made
