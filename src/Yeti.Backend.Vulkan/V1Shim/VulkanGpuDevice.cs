@@ -99,7 +99,7 @@ internal sealed unsafe partial class VulkanGpuDevice : IGpuDevice
         var storage3D = Supports(VkFormat.R16G16B16A16Sfloat, VkFormatFeatureFlags.StorageImage | VkFormatFeatureFlags.SampledImage);
         Caps = new GpuCaps(MaxTextureSize: caps.MaxTextureSize, MaxMsaa: Math.Clamp(caps.MaxMsaa, 1, 8), TimestampQueries: caps.Has(NativeCaps.Timestamps),
             SamplerObjects: true, FramesInFlight: FramePacing.FramesInFlight, DebugGroups: _debugUtils,
-            Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true, StorageTextures3D: storage3D);
+            Compute: true, StorageBuffers: true, IndirectDraws: true, Textures3D: true, StorageTextures3D: storage3D, TimestampsPerFrame: device.TimestampsPerFrame);
         Name = $"Vulkan ({device.Name})";
         InitBindless(options); // M23 A5: the heap and the one pipeline layout, before any resource
         Caps2 = GraphVk.Caps(caps, Caps.MaxMsaa, device.TimestampsPerFrame, FramePacing.FramesInFlight, _heap.Capacity.Textures);

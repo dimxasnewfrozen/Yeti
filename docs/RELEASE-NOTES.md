@@ -41,7 +41,8 @@ Yeti is in preview (`0.1.0-preview`), so public API can still be removed. Each r
 
 - **None for games that don't opt in.** The default backend is unchanged (raylib when `WindowConfig.Backend` is left
   out), and SDL3 renders as before: on SDL3 and raylib the renderer now runs each frame through a render graph, but the
-  commands those devices receive are unchanged and the goldens are identical. Meshlets are off unless you turn them on.
+  commands those devices receive are unchanged (the graph adds no debug labels or timestamps there unless the
+  `YETI_DEBUG_FRAME_GRAPH` report is on) and the goldens are identical. Meshlets are off unless you turn them on.
 - Imported `.glb` models now carry a meshlet stream (a glTF extension other readers skip), so published `.glb` files
   are a little larger. `yeti-import --no-meshlets` leaves them as they are.
 - On raylib, the input plugin `ClientPlugin` adds is now `InputBackendPlugin` itself rather than its `RaylibInputPlugin` subclass. Input behaves the same.

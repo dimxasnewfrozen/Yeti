@@ -121,6 +121,24 @@ internal sealed partial class RenderGraph
     /// <summary>The query id of the first pass's begin timestamp; pass <c>k</c> (in execution order) uses <c>base + 2k</c> and <c>base + 2k + 1</c>.</summary>
     public int TimestampBase { get; }
 
+    /// <summary>
+    /// Whether <see cref="Execute"/> labels each pass (a debug group) and times it (two timestamps, assigned at
+    /// <see cref="Compile"/>). Default true. The <see cref="FrameRecorder"/> turns them off on the portable tier unless
+    /// asked (<see cref="FrameRecorder.PortableMarkers"/>), so GL and SDL3 receive the commands they did before M23.
+    /// </summary>
+    public bool PassMarkers
+    {
+        get => _passMarkers;
+        set
+        {
+            if (_passMarkers == value) return;
+            _passMarkers = value;
+            _compiled = false;
+        }
+    }
+
+    private bool _passMarkers = true;
+
     /// <summary>What the last <see cref="Compile"/> and <see cref="Execute"/> found (declaration, compile and runtime findings).</summary>
     public IReadOnlyList<GraphError> Errors => _errors;
 

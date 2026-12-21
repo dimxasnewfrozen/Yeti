@@ -85,9 +85,9 @@ public class FrameRecorderTests
         public required GpuBuffer Input { get; init; }
     }
 
-    private static Scene Make(GpuConventions? conventions = null)
+    private static Scene Make(GpuConventions? conventions = null, GpuCaps? caps = null)
     {
-        var device = new RecordingDevice { Caps = Sdl3Like, Conventions = conventions ?? GpuConventions.OpenGl };
+        var device = new RecordingDevice { Caps = caps ?? Sdl3Like, Conventions = conventions ?? GpuConventions.OpenGl };
         var program = GpuProgram.Compile(device, Vertex, Fragment, "", "lit", out var log) ?? throw new InvalidOperationException(log);
         var mesh = new MeshGpu { VertexCount = 24, IndexCount = 36 };
         mesh.Streams[0] = device.CreateBuffer(new BufferDesc(24 * 12, BufferUsage.Vertex, Name: "positions"));
@@ -175,7 +175,7 @@ public class FrameRecorderTests
     private static RenderSurface Window() => RenderSurface.Window(new Window("frame graph", Target.Width, Target.Height));
 
     /// <summary>Records one frame through <paramref name="recorder"/> (null: straight to the device) and returns its commands as text.</summary>
-    private static List<string> Frame(Scene s, FrameRecorder? recorder)
+    private static List<string> Frame(Scene s, FrameRecorder? recorder, bool markers = false)
     {
         var device = s.Device;
         var start = device.Commands.Count;
@@ -192,25 +192,26 @@ public class FrameRecorderTests
         {
             GpuInterop.Recorder = null;
         }
-        return Describe(device, start);
+        return Describe(device, start, markers);
     }
 
     /// <summary>
     /// The device's commands from <paramref name="start"/> as text: everything that reaches the GPU, the set uniform members'
     /// bytes included; debug groups, timestamps and transient allocations left out.
     /// </summary>
-    private static List<string> Describe(RecordingDevice device, int start)
+    private static List<string> Describe(RecordingDevice device, int start, bool markers = false)
     {
         var lines = new List<string>();
         var commands = device.Commands;
         for (var i = start; i < commands.Count; i++)
         {
             var c = commands[i];
-            // The graph's labels and pass timings aren't the renderer's; transient allocations happen as the frame records
-            // (CPU-side, before the passes replay).
-            if (c.Kind is RecordedKind.PushDebugGroup or RecordedKind.PopDebugGroup or RecordedKind.Timestamp or RecordedKind.Transient) continue;
+            // The full tier's graph labels and times its passes (not the renderer's marks); transient allocations happen as
+            // the frame records (CPU-side, before the passes replay). With markers, labels and timestamps are compared too.
+            if (c.Kind is RecordedKind.Transient) continue;
+            if (!markers && c.Kind is RecordedKind.PushDebugGroup or RecordedKind.PopDebugGroup or RecordedKind.Timestamp) continue;
             var line = new StringBuilder();
-            line.Append(c.Kind).Append(' ').Append(c.Handle).Append(' ').Append(c.Handle2).Append(' ').Append(c.Offset).Append(' ').Append(c.Size)
+            line.Append(c.Kind).Append(' ').Append(c.Text).Append(' ').Append(c.Handle).Append(' ').Append(c.Handle2).Append(' ').Append(c.Offset).Append(' ').Append(c.Size)
                 .Append(' ').Append(c.Rect).Append(' ').Append(c.Mip).Append(' ').Append(c.IndexFormat).Append(' ').Append(c.Counts).Append(' ')
                 .Append(c.ClearColor).Append(' ').Append(c.ClearDepth).Append(' ').Append(c.UniformMask);
             if (c.Kind == RecordedKind.BeginPass) line.Append(' ').Append(c.Pass);
@@ -240,12 +241,13 @@ public class FrameRecorderTests
     public void On_the_portable_tier_every_pass_is_an_island_and_the_device_gets_the_same_stream()
     {
         // Two fresh scenes, so handles match: one drawn straight to its device, one through the recorder's graph.
-        var direct = Frame(Make(), null);
+        // The renderer's own debug groups and timestamps included: by default the graph adds none (M23a review).
+        var direct = Frame(Make(), null, markers: true);
         var s = Make();
         var recorder = new FrameRecorder(GpuDevice2.For(s.Device));
         Assert.Equal(GpuTier.Portable, recorder.Device.Caps2.Tier);
 
-        var graphed = Frame(s, recorder);
+        var graphed = Frame(s, recorder, markers: true);
 
         Assert.True(recorder.LastFrameUsedGraph);
         Assert.Equal(direct, graphed);
@@ -263,6 +265,79 @@ public class FrameRecorderTests
             "Island swapchain: IslandRead:scene",
             "Island swapchain",
         ], Passes(recorder.Graph));
+    }
+
+    /// <summary>
+    /// A small steady frame recorded straight on <paramref name="cmd"/>: the profiler's marks and a debug group around a
+    /// compute pass, then a draw reading its buffer (no renderer objects, so the frame itself allocates nothing).
+    /// </summary>
+    private static void SteadyFrame(Scene s, ICommandList cmd)
+    {
+        cmd.Timestamp(0);
+        cmd.PushDebugGroup("simulate group");
+        cmd.BeginComputePass([StorageBinding.Of(0, s.Values)], "simulate");
+        cmd.BindComputePipeline(s.Compute);
+        cmd.BindStorage([StorageBinding.Of(3, s.Input)]);
+        cmd.Dispatch(1);
+        cmd.EndComputePass();
+        cmd.PopDebugGroup();
+        cmd.Timestamp(1);
+        cmd.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(s.Color), new DepthAttachment(s.Depth), Name: "particles"));
+        cmd.BindPipeline(s.Lights);
+        cmd.BindStorage([StorageBinding.Of(2, s.Values)]);
+        var slice = cmd.Transient(24, BufferUsage.Vertex, out _);
+        cmd.BindVertexBuffers(0, [slice]);
+        cmd.Draw(3);
+        cmd.EndRenderPass();
+    }
+
+    private static void RunSteady(Scene s, FrameRecorder? recorder)
+    {
+        s.Device.Clear(); // the device's command list keeps its capacity
+        var cmd = s.Device.BeginFrame(Target.Width, Target.Height)!;
+        recorder?.Begin(cmd);
+        SteadyFrame(s, recorder ?? cmd);
+        recorder?.Execute();
+        s.Device.EndFrame(cmd);
+    }
+
+    [Fact]
+    public void A_steady_portable_frame_adds_no_labels_timestamps_or_allocations_by_default()
+    {
+        var timed = Sdl3Like with { TimestampQueries = true, TimestampsPerFrame = 64 }; // GL's capacity, with compute
+        var direct = Make(caps: timed);
+        var s = Make(caps: timed);
+        var recorder = new FrameRecorder(GpuDevice2.For(s.Device));
+        Assert.Equal(GpuTier.Portable, recorder.Device.Caps2.Tier);
+        Assert.True(recorder.Device.Caps2.Has(GpuFeatures2.Timestamps)); // GL-like: it could time its passes, and doesn't
+        for (var i = 0; i < 4; i++)
+        {
+            RunSteady(direct, null);
+            RunSteady(s, recorder);
+        }
+
+        // Exactly the renderer's stream: its own two timestamps and one group, nothing of the graph's.
+        Assert.True(recorder.LastFrameUsedGraph);
+        Assert.Equal(Describe(direct.Device, 0, markers: true), Describe(s.Device, 0, markers: true));
+        Assert.Equal(2, s.Device.Commands.Count(c => c.Kind == RecordedKind.Timestamp));
+        Assert.Equal(1, s.Device.Commands.Count(c => c.Kind == RecordedKind.PushDebugGroup));
+        // The recorder, the graph and the adapter allocate nothing on top of what the recording device itself does.
+        Assert.Equal(Yeti.Testing.Allocations.Fewest(() => RunSteady(direct, null)), Yeti.Testing.Allocations.Fewest(() => RunSteady(s, recorder)));
+
+        // The debug report's switch turns the graph's labels and timings on: two passes, a label and two marks each.
+        recorder.PortableMarkers = true;
+        RunSteady(s, recorder);
+        Assert.Equal(2 + 4, s.Device.Commands.Count(c => c.Kind == RecordedKind.Timestamp));
+        Assert.Equal(1 + 2, s.Device.Commands.Count(c => c.Kind == RecordedKind.PushDebugGroup));
+    }
+
+    [Fact]
+    public void The_portable_tier_times_passes_within_the_v1_devices_real_capacity()
+    {
+        var gl = new GpuCaps(8192, 8, TimestampQueries: true, SamplerObjects: true, FramesInFlight: 1, DebugGroups: true, TimestampsPerFrame: 64);
+        Assert.Equal(64 - GpuCaps2.ReservedTimestamps, GpuCaps2.Portable(gl).TimestampsPerFrame);
+        Assert.Equal(0, GpuCaps2.Portable(gl with { TimestampQueries = false }).TimestampsPerFrame);
+        Assert.Equal(DeviceOptions.DefaultTimestampsPerFrame - GpuCaps2.ReservedTimestamps, GpuCaps2.Portable(gl with { TimestampsPerFrame = 0 }).TimestampsPerFrame);
     }
 
     [Fact]

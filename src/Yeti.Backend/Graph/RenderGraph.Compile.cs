@@ -113,12 +113,11 @@ internal sealed partial class RenderGraph
             {
                 var use = _uses[u];
                 var r = _resources[use.Resource];
-                var name = r.Name ?? $"#{use.Resource + 1}";
                 if (r.IsBuffer != IsBufferUsage(use.Usage) && use.Usage is not (GraphUsage.StorageRead or GraphUsage.StorageWrite or GraphUsage.IslandRead or GraphUsage.IslandWrite))
-                    Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of {(r.IsBuffer ? "buffer" : "texture")} '{name}'.");
-                if (!KindAllows(p.Kind, use.Usage)) Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{name}' in a {p.Kind} pass.");
+                    Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of {(r.IsBuffer ? "buffer" : "texture")} '{NameOf(use.Resource)}'.");
+                if (!KindAllows(p.Kind, use.Usage)) Error(GraphRule.InvalidDeclaration, p.Name, $"{use.Usage} of '{NameOf(use.Resource)}' in a {p.Kind} pass.");
                 if (GraphLayouts.Writes(use.Usage) && r.Imported && (r.Flags & ImportFlags.ReadOnly) != 0)
-                    Error(GraphRule.WriteToReadOnly, p.Name, $"'{name}' is imported read-only.");
+                    Error(GraphRule.WriteToReadOnly, p.Name, $"'{NameOf(use.Resource)}' is imported read-only.");
                 if (use.Usage is GraphUsage.DepthAttachment or GraphUsage.DepthRead && ++depthUses > 1)
                     Error(GraphRule.InvalidDeclaration, p.Name, "more than one depth attachment.");
                 if (use.Usage is GraphUsage.ColorAttachment or GraphUsage.DepthAttachment or GraphUsage.DepthRead)
@@ -127,12 +126,12 @@ internal sealed partial class RenderGraph
                     if (use.Usage == GraphUsage.ColorAttachment && use.Slot > 3) Error(GraphRule.InvalidDeclaration, p.Name, "more than four colour attachments.");
                     if (width < 0) (width, height, samples) = (d.Width, d.Height, Math.Max(1, d.SampleCount));
                     else if (d.Width != width || d.Height != height || Math.Max(1, d.SampleCount) != samples)
-                        Error(GraphRule.AttachmentMismatch, p.Name, $"'{name}' is {d.Width}×{d.Height}×{Math.Max(1, d.SampleCount)}, another attachment {width}×{height}×{samples}.");
+                        Error(GraphRule.AttachmentMismatch, p.Name, $"'{NameOf(use.Resource)}' is {d.Width}×{d.Height}×{Math.Max(1, d.SampleCount)}, another attachment {width}×{height}×{samples}.");
                 }
                 if (use.Usage == GraphUsage.Resolve)
                 {
                     var d = r.TextureDesc;
-                    if (Math.Max(1, d.SampleCount) != 1) Error(GraphRule.AttachmentMismatch, p.Name, $"the resolve target '{name}' is multisampled.");
+                    if (Math.Max(1, d.SampleCount) != 1) Error(GraphRule.AttachmentMismatch, p.Name, $"the resolve target '{NameOf(use.Resource)}' is multisampled.");
                 }
                 // Feedback loops: one texture both read and written in the pass.
                 for (var v = u + 1; v < p.UseStart + p.UseCount; v++)
@@ -140,13 +139,16 @@ internal sealed partial class RenderGraph
                     var other = _uses[v];
                     if (other.Resource != use.Resource) continue;
                     if (Conflicts(use.Usage, other.Usage, out var depthSampled))
-                        Error(GraphRule.ReadWriteConflict, p.Name, $"'{name}' is both {use.Usage} and {other.Usage}.");
+                        Error(GraphRule.ReadWriteConflict, p.Name, $"'{NameOf(use.Resource)}' is both {use.Usage} and {other.Usage}.");
                     else if (depthSampled && !_caps.Has(GpuFeatures2.DepthReadOnlySampling))
-                        Error(GraphRule.UnsupportedOnTier, p.Name, $"'{name}' is sampled while it is the read-only depth attachment; the {_caps.Tier} tier can't (SDL_gpu forbids it).");
+                        Error(GraphRule.UnsupportedOnTier, p.Name, $"'{NameOf(use.Resource)}' is sampled while it is the read-only depth attachment; the {_caps.Tier} tier can't (SDL_gpu forbids it).");
                 }
             }
         }
     }
+
+    /// <summary>A resource's name for findings: its own, or <c>#n</c> (made only when a finding needs it, so a clean compile allocates nothing).</summary>
+    private string NameOf(int resource) => _resources[resource].Name ?? $"#{resource + 1}";
 
     private static bool IsBufferUsage(GraphUsage usage) => usage is GraphUsage.Vertex or GraphUsage.Index or GraphUsage.Indirect or GraphUsage.Uniform;
 
@@ -648,7 +650,7 @@ internal sealed partial class RenderGraph
 
     private void AssignTimestamps()
     {
-        if (!_caps.Has(GpuFeatures2.Timestamps)) return;
+        if (!_passMarkers || !_caps.Has(GpuFeatures2.Timestamps)) return;
         var capacity = _caps.TimestampsPerFrame / 2;
         var passes = CollectionsMarshal.AsSpan(_passes);
         foreach (ref var p in passes)

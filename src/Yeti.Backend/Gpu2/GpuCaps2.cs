@@ -100,8 +100,15 @@ internal readonly record struct GpuCaps2(
     public bool IsFull => Tier == GpuTier.Full;
 
     /// <summary>
+    /// Timestamp marks the portable tier leaves to the renderer's own (the profiler's six), out of the v1 device's
+    /// <see cref="GpuCaps.TimestampCapacity"/>: GL holds 64 a frame and drops the rest.
+    /// </summary>
+    public const int ReservedTimestamps = 8;
+
+    /// <summary>
     /// The portable tier on a v1 device with <paramref name="caps"/>: its compute, storage, indirect and 3D flags carry
-    /// over, timestamps where the v1 device has them (GL; not SDL3), and nothing of the full tier.
+    /// over, timestamps where the v1 device has them (GL; not SDL3) up to its real capacity less
+    /// <see cref="ReservedTimestamps"/>, and nothing of the full tier.
     /// </summary>
     public static GpuCaps2 Portable(in GpuCaps caps)
     {
@@ -110,9 +117,11 @@ internal readonly record struct GpuCaps2(
         if (caps.StorageBuffers) features |= GpuFeatures2.StorageBuffers;
         if (caps.IndirectDraws) features |= GpuFeatures2.IndirectDraws;
         if (caps.Textures3D) features |= GpuFeatures2.Textures3D;
-        if (caps.TimestampQueries) features |= GpuFeatures2.Timestamps;
+        var timestamps = Math.Max(0, caps.TimestampCapacity - ReservedTimestamps);
+        if (timestamps >= 2) features |= GpuFeatures2.Timestamps;
+        else timestamps = 0;
         return new GpuCaps2(GpuTier.Portable, features, caps.MaxTextureSize, caps.MaxMsaa,
-            caps.TimestampQueries ? DeviceOptions.DefaultTimestampsPerFrame : 0, Math.Max(1, caps.FramesInFlight), PushConstants.Bytes, ShaderInterface2.PortableTextures);
+            timestamps, Math.Max(1, caps.FramesInFlight), PushConstants.Bytes, ShaderInterface2.PortableTextures);
     }
 }
 

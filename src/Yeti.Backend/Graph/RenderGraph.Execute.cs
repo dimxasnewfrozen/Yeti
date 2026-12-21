@@ -18,7 +18,7 @@ internal sealed partial class RenderGraph
 
     /// <summary>
     /// Runs the compiled graph on <paramref name="device"/>, inside its open v1 frame: for each live pass, its barriers
-    /// (full tier), a timestamp and label, the pass begun with its declarations, the body, the pass ended; then the final
+    /// (full tier), a timestamp and label (with <see cref="PassMarkers"/>), the pass begun with its declarations, the body, the pass ended; then the final
     /// barriers. Transients get their pooled resources first (created on first use; pool entries unused for a few frames
     /// are destroyed).
     /// </summary>
@@ -49,9 +49,9 @@ internal sealed partial class RenderGraph
                     device.Timestamp(p.TimestampBegin);
                     Remember(timings, p.TimestampBegin - TimestampBase, p.Name);
                 }
-                device.PushLabel(p.Name);
+                if (_passMarkers) device.PushLabel(p.Name);
                 Run(device, ref p);
-                device.PopLabel();
+                if (_passMarkers) device.PopLabel();
                 if (p.TimestampBegin >= 0) device.Timestamp(p.TimestampBegin + 1);
                 AfterPass(device, p);
             }

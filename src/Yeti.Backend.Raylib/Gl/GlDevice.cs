@@ -108,7 +108,7 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         _ring = new TransientRing(Math.Max(1 << 16, options.TransientRingBytes));
         Caps = new GpuCaps(
             GlApi.GetInt(GlApi.MaxTextureSize), Math.Max(1, GlApi.GetInt(GlApi.MaxSamples)), GlApi.HasTimerQueries, GlApi.HasSamplers,
-            FramesInFlight: 1, DebugGroups: GlApi.PushDebugGroup != null && GlApi.PopDebugGroup != null);
+            FramesInFlight: 1, DebugGroups: GlApi.PushDebugGroup != null && GlApi.PopDebugGroup != null, TimestampsPerFrame: MaxTimestamps);
         FormatSupport = GlFormatSupport.Decide(GlApi.GetInt(MajorVersion), GlApi.GetInt(MinorVersion), GlApi.ExtensionNames(), GlApi.HasCompressedUploads);
         // Read once now: a crash handler must never call into the driver.
         Description = Describe(GlApi.Text(GlApi.Renderer), GlApi.Text(GlApi.Version), GlApi.Text(GlApi.Vendor));
@@ -977,7 +977,10 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
     public void PushDebugGroup(string name)
     {
         if (!Caps.DebugGroups) return;
-        WithUtf8(name, p => GlApi.PushDebugGroup(GlApi.DebugSourceApplication, 0, -1, (byte*)p));
+        // UTF-8 on the stack with an explicit length: no allocation per group (rule 7); KHR_debug caps names anyway.
+        Span<byte> utf8 = stackalloc byte[256];
+        var length = Utf8Prefix(name, utf8);
+        fixed (byte* p = utf8) GlApi.PushDebugGroup(GlApi.DebugSourceApplication, 0, length, p);
     }
 
     /// <inheritdoc />
@@ -1399,6 +1402,19 @@ internal sealed unsafe class GlDevice : IGpuDevice, ICommandList
         GlApi.FloatMat4 => UniformType.Mat4,
         _ => null,
     };
+
+    /// <summary>The longest prefix of <paramref name="text"/> whose UTF-8 fits <paramref name="into"/>, cut between characters; returns its byte length.</summary>
+    internal static int Utf8Prefix(string text, Span<byte> into)
+    {
+        var chars = text.Length;
+        while (chars > 0)
+        {
+            if (Encoding.UTF8.TryGetBytes(text.AsSpan(0, chars), into, out var written)) return written;
+            chars = Math.Min(chars - 1, into.Length);
+            if (chars > 0 && char.IsLowSurrogate(text[chars])) chars--; // never split a surrogate pair
+        }
+        return 0;
+    }
 
     private static T WithUtf8<T>(string text, Func<nint, T> use) where T : unmanaged
     {

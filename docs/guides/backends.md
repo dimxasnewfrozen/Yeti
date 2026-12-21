@@ -295,7 +295,7 @@ Environment variables for checking and comparing; none is a game setting.
 |---|---|
 | `YETI_GPU=<index or name>` | picks the GPU: an index into Vulkan's device list, or part of a device's name (it must meet the baseline). By default a discrete GPU is chosen first |
 | `YETI_VK_SYNC_VALIDATION=1` | adds synchronization validation to the validation layers (slow; CI turns it on) |
-| `YETI_DEBUG_FRAME_GRAPH=N` | at the N-th frame, logs the frame's render graph (passes, barriers) and the GPU time of each pass |
+| `YETI_DEBUG_FRAME_GRAPH=N` | at the N-th frame, logs the frame's render graph (passes, barriers) and the GPU time of each pass (on OpenGL and SDL3 the graph labels and times its passes only while this is set) |
 | `YETI_DEBUG_NO_FRAME_GRAPH=1` | records the frame straight to the device, without the render graph (A/B comparisons) |
 | `YETI_DEBUG_NO_V2=1` | keeps every engine shader on the older path; `YETI_DEBUG_NO_V2_MESH`, `_TERRAIN`, `_SKY`, `_POST` and `_2D` do it for one family |
 | `YETI_DEBUG_NO_MESHLETS=1` | draws every mesh through the classic path |

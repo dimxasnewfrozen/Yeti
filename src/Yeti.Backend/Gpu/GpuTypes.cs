@@ -419,9 +419,18 @@ internal sealed record ImageData(int Width, int Height, TextureFormat Format, by
 /// sampled ones compute passes write: what volumetric fog's froxel volumes need. SDL3 asks
 /// <c>SDL_GPUTextureSupportsFormat</c> (true on Vulkan; Metal lacks 3D storage writes on some older GPUs); GL 3.3: false.
 /// </param>
+/// <param name="TimestampsPerFrame">
+/// How many <see cref="ICommandList.Timestamp"/> marks one frame holds; later ones are dropped. GL: 64. 0 (the default)
+/// with <see cref="TimestampQueries"/> is <see cref="DeviceOptions.DefaultTimestampsPerFrame"/>.
+/// </param>
 internal readonly record struct GpuCaps(
     int MaxTextureSize, int MaxMsaa, bool TimestampQueries, bool SamplerObjects, int FramesInFlight, bool DebugGroups,
-    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false, bool StorageTextures3D = false);
+    bool Compute = false, bool StorageBuffers = false, bool IndirectDraws = false, bool Textures3D = false, bool StorageTextures3D = false,
+    int TimestampsPerFrame = 0)
+{
+    /// <summary>The timestamp marks a frame holds: 0 without <see cref="TimestampQueries"/>, else <see cref="TimestampsPerFrame"/> or the default.</summary>
+    public int TimestampCapacity => !TimestampQueries ? 0 : TimestampsPerFrame > 0 ? TimestampsPerFrame : DeviceOptions.DefaultTimestampsPerFrame;
+}
 
 /// <summary>
 /// The backend's coordinate conventions (docs/design/backend-abstraction.md 2.5). C# always works in OpenGL clip

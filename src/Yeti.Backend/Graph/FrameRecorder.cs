@@ -20,7 +20,8 @@ namespace Yeti.Backend;
 /// camera image there (<see cref="GpuConventions.Native"/>). The work outside passes (mipmaps, copies, readbacks) stays
 /// v1 islands with derived declarations.</item>
 /// <item><b>Portable tier (SDL3, GL, the recording device):</b> every recorded pass is a v1 island, so the v1 device
-/// receives exactly the stream it received before; the graph orders, labels and times them.</item>
+/// receives exactly the stream it received before. The graph labels and times them only with
+/// <see cref="PortableMarkers"/> (the debug report); by default it adds no command.</item>
 /// <item><b>Uploads</b> (<see cref="UpdateBuffer"/>, <see cref="UpdateTexture"/>) and transient allocations go straight
 /// to the device's list: they are hoisted before the frame's passes on every device anyway (D-073's write-once rule).</item>
 /// <item><b>Timestamps and debug groups</b> between passes run at the start of the next pass. On the full tier the graph's
@@ -175,6 +176,13 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// </summary>
     public bool Direct { get; set; }
 
+    /// <summary>
+    /// Whether the graph labels and times its passes on the portable tier too (default false: GL and SDL3 receive exactly
+    /// the commands the renderer recorded, as before M23). The client turns it on for the debug report
+    /// <c>YETI_DEBUG_FRAME_GRAPH</c>. The full tier always labels and times its passes.
+    /// </summary>
+    public bool PortableMarkers { get; set; }
+
     /// <summary>The last frame's graph (tests read its passes, declarations and barriers).</summary>
     public RenderGraph Graph => _graph;
 
@@ -240,6 +248,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
             return;
         }
         var trailing = Build();
+        _graph.PassMarkers = _device.Caps2.IsFull || PortableMarkers;
         if (!_graph.Compile(_device.Caps2))
         {
             Warn("the frame's render graph doesn't compile, so the frame was drawn without it: " + FirstError());
@@ -271,7 +280,7 @@ internal sealed class FrameRecorder : ICommandList, ICommandListV2, ITransientMe
     /// <summary>
     /// The last frame's graph as text: one line per pass (<see cref="RenderGraph.DescribePass"/>) with its barrier count,
     /// then the GPU time of each timed pass of the most recent completed frame and their sum (full tier, or GL's
-    /// timestamps). For the debug report <c>YETI_DEBUG_FRAME_GRAPH</c>; allocates.
+    /// timestamps with <see cref="PortableMarkers"/>). For the debug report <c>YETI_DEBUG_FRAME_GRAPH</c>; allocates.
     /// </summary>
     public string Report()
     {

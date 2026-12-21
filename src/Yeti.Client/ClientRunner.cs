@@ -71,13 +71,15 @@ internal sealed class ClientRunner : IAppRunner
         }
         // S4: GPU resources (textures, targets, meshes, buffers) live on the device, and everything draws on it (S11).
         FrameRecorder? recorder = null;
+        var reportFrame = int.TryParse(Environment.GetEnvironmentVariable(FrameGraphReportVariable), out var n) ? n : -1;
         if (device != null && platform.HasGpu)
         {
             GpuInterop.Attach(device);
             // M23 A6 (D-077): each frame's device work is recorded and runs as one render graph.
             if (Environment.GetEnvironmentVariable(NoFrameGraphVariable) != "1")
             {
-                recorder = new FrameRecorder(GpuDevice2.For(device));
+                // Pass labels and timings on GL/SDL3 only for the report: the default frame issues the renderer's commands alone.
+                recorder = new FrameRecorder(GpuDevice2.For(device)) { PortableMarkers = reportFrame >= 0 };
                 GpuInterop.Recorder = recorder;
             }
         }
@@ -104,7 +106,6 @@ internal sealed class ClientRunner : IAppRunner
             }
             var last = double.NaN; // the first frame's delta is 0, as raylib's GetFrameTime was before its first frame
             var recordedFrames = 0;
-            var reportFrame = int.TryParse(Environment.GetEnvironmentVariable(FrameGraphReportVariable), out var n) ? n : -1;
             while (app.IsRunning)
             {
                 platform.PumpEvents();
@@ -194,7 +195,9 @@ internal sealed class ClientRunner : IAppRunner
 
     /// <summary>
     /// The debug switch <c>YETI_DEBUG_FRAME_GRAPH=N</c>: at the N-th rendered frame, log the frame's render graph (passes,
-    /// declarations, barriers) and the GPU time of each pass of the latest completed frame (M23 A6). Not a game setting.
+    /// declarations, barriers) and the GPU time of each pass of the latest completed frame (M23 A6). On GL and SDL3 it
+    /// also turns on the graph's pass labels and timestamps (<see cref="FrameRecorder.PortableMarkers"/>), which the
+    /// default frame doesn't issue. Not a game setting.
     /// </summary>
     internal const string FrameGraphReportVariable = "YETI_DEBUG_FRAME_GRAPH";
 
