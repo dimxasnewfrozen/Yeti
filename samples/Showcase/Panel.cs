@@ -32,7 +32,7 @@ internal sealed class PanelState
     // M22 S9: rain, the tour, the A/B measure row, and the panel's hide button and its tab.
     public Entity Rain, TourButton, MeasureFeature, MeasureFeatureLabel, MeasureButton, MeasureResult, HideButton, Tab;
     // M23b B2: ray-traced shadows, ambient occlusion and reflections (native Vulkan with ray queries; null entities elsewhere).
-    public Entity RtShadows, RtAo, RtReflections;
+    public Entity RtShadows, RtAo, RtReflections, RtGi; // M23b B3a: global illumination
     public bool UserHidden;
 }
 
@@ -142,6 +142,8 @@ internal static class Panel
                     rayTracing.Mode != RayTracingMode.Off && rayTracing.AmbientOcclusion.Mode != RayTracedEffectMode.Off);
                 state.RtReflections = Toggle(world, right, "RT reflections (off: SSR)",
                     rayTracing.Mode != RayTracingMode.Off && rayTracing.Reflections.Mode != RayTracedEffectMode.Off);
+                state.RtGi = Toggle(world, right, "RT global illumination (off: IBL ambient)",
+                    rayTracing.Mode != RayTracingMode.Off && rayTracing.GlobalIllumination.Mode != RayTracedEffectMode.Off);
             }
             // M23 A7: static meshes as GPU-culled meshlets (native Vulkan with mesh shaders; elsewhere the classic path).
             state.Meshlets = Toggle(world, right, "GPU meshlets (native Vulkan)", a.Resources.Get<MeshletRendering>().Mode != MeshletRenderingMode.Off);
@@ -196,9 +198,10 @@ internal static class Panel
     /// M23b B2: the ray-tracing scene on while any effect is, and each effect On (whatever the quality tier) or Off, so a
     /// toggle compares it with its raster fallback.
     /// </summary>
-    public static void ApplyRayTracing(RayTracing rayTracing, bool shadows, bool ao, bool reflections)
+    public static void ApplyRayTracing(RayTracing rayTracing, bool shadows, bool ao, bool reflections, bool gi)
     {
-        rayTracing.Mode = shadows || ao || reflections ? RayTracingMode.Auto : RayTracingMode.Off;
+        rayTracing.Mode = shadows || ao || reflections || gi ? RayTracingMode.Auto : RayTracingMode.Off;
+        rayTracing.GlobalIllumination.Mode = gi ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
         rayTracing.Shadows.Mode = shadows ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
         rayTracing.AmbientOcclusion.Mode = ao ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
         rayTracing.Reflections.Mode = reflections ? RayTracedEffectMode.On : RayTracedEffectMode.Off;
@@ -349,7 +352,7 @@ internal sealed class PanelSystem(PanelState state, InputAction hide) : GameSyst
         App.Resources.Get<MeshletRendering>().Mode = state.Meshlets.Get<UiToggle>().Value ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off;
         if (state.RtShadows.IsAlive)
             Panel.ApplyRayTracing(App.Resources.Get<RayTracing>(), state.RtShadows.Get<UiToggle>().Value, state.RtAo.Get<UiToggle>().Value,
-                state.RtReflections.Get<UiToggle>().Value);
+                state.RtReflections.Get<UiToggle>().Value, state.RtGi.Get<UiToggle>().Value);
         foliage.Density = state.Density.Get<UiSlider>().Value;
         var stats = foliage.LastFrame;
         if (stats != state.ShownFoliage && App.Time.Frame % 15 == 0)

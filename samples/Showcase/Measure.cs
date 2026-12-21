@@ -30,6 +30,7 @@ internal static class Measure
         ("ibl", "IBL"), ("probe", "Refl. probe"), ("clustered", "Clustered lights"), ("gpu-foliage", "GPU foliage"), ("hiz", "Hi-Z culling"),
         ("rain", "Rain"), ("pbr", "PBR"), ("fog", "Volumetric fog"), ("meshlets", "GPU meshlets"),
         ("rt-shadows", "RT shadows"), ("rt-ao", "RT occlusion"), ("rt-reflections", "RT reflections"), // M23b B2: vs their fallbacks
+        ("rt-gi", "RT GI"), // M23b B3a: vs the image-based ambient
     ];
 
     /// <summary>The index of a feature by its <c>--measure</c> name.</summary>
@@ -74,6 +75,7 @@ internal static class Measure
                 "rt-shadows" => panel.RtShadows,
                 "rt-ao" => panel.RtAo,
                 "rt-reflections" => panel.RtReflections,
+                "rt-gi" => panel.RtGi,
                 _ => panel.Pbr,
             }),
         };

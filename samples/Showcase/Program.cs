@@ -20,7 +20,8 @@ using Yeti.Graphics;
 //   --meshlets on|off        GPU meshlets on native Vulkan (default off, the engine's default; on: built at load, so the
 //                            panel's toggle can compare them)
 //   --rt on|off|LIST         ray tracing on native Vulkan with ray queries (M23b B2; default off, the engine's default):
-//                            on traces shadows, ambient occlusion and reflections; LIST picks some (shadows,ao,reflections);
+//                            on traces shadows, ambient occlusion, reflections and global illumination; LIST picks some
+//                            (shadows,ao,reflections,gi; gi: M23b B3a's probe volume);
 //                            each falls back to its raster feature elsewhere. The panel toggles them (where supported)
 //   --fireflies N            light N fireflies (0..1000, default 600)
 //   --no-clustered           start with clustered lighting off (the uniform path: 8 point lights per camera)
@@ -36,7 +37,7 @@ using Yeti.Graphics;
 //   --tour                   play the guided tour (night to dawn, about 70 s; the panel's Play button does the same)
 //   --measure F              v-sync off; measure feature F's frame time delta (the A/B probe, D-076 D4), log it and exit:
 //                            taa, ssr, ao, bloom, dof, exposure, ibl, probe, clustered, gpu-foliage, hiz, rain, pbr,
-//                            rt-shadows, rt-ao, rt-reflections (M23b B2: against their raster fallbacks)
+//                            rt-shadows, rt-ao, rt-reflections, rt-gi (M23b B2, B3a: against their raster fallbacks)
 //   --golden night|dawn|rain a fixed golden shot: sets the hour, view, weather and fireflies, hides the panel, and saves
 //                            showcase-<name>.png at a fixed frame with a fixed frame time, then exits
 //   --record DIR             play the tour and save every frame as DIR/frame_00000.png.., then exit (for a video; set
@@ -68,7 +69,7 @@ if (options.Bench > 0) config = config with { VSync = false, TargetFps = 0 };
 app.Resources.Insert(new MeshletRendering { Mode = options.Meshlets ? MeshletRenderingMode.Auto : MeshletRenderingMode.Off });
 // M23b B2: ray-traced shadows, occlusion and reflections (off unless --rt; the panel's toggles switch them live).
 var rayTracing = app.Resources.Insert(new RayTracing());
-Showcase.Panel.ApplyRayTracing(rayTracing, options.RtShadows, options.RtAo, options.RtReflections);
+Showcase.Panel.ApplyRayTracing(rayTracing, options.RtShadows, options.RtAo, options.RtReflections, options.RtGi);
 app.AddPlugin(new ClientPlugin(Yeti.Samples.WindowArgs.Apply(config, args)))
     .AddPlugin(new Yeti.UI.Settings.SettingsMenuPlugin());
 
@@ -150,7 +151,7 @@ namespace Showcase
         public bool CpuFoliage;
         public bool NoHiZ;
         public bool Meshlets;
-        public bool RtShadows, RtAo, RtReflections;
+        public bool RtShadows, RtAo, RtReflections, RtGi;
         public int Fireflies = 600;
         public bool NoClustered;
         public bool Heatmap;
@@ -181,6 +182,7 @@ namespace Showcase
                 RtShadows = Rt(After("--rt"), "shadow"),
                 RtAo = Rt(After("--rt"), "ao"),
                 RtReflections = Rt(After("--rt"), "reflection"),
+                RtGi = RtWord(After("--rt"), "gi"),
                 Fireflies = After("--fireflies") is { } f ? int.Parse(f, CultureInfo.InvariantCulture) : 600,
                 NoClustered = args.Contains("--no-clustered"),
                 Heatmap = args.Contains("--heatmap"),
@@ -203,5 +205,9 @@ namespace Showcase
         /// <summary>Whether --rt's value turns on the effect named <paramref name="name"/> (on: all; off or none: none).</summary>
         private static bool Rt(string? value, string name) =>
             value != null && value != "off" && (value == "on" || value.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>Whether --rt's value turns on the effect named exactly <paramref name="name"/> in its list (on: all).</summary>
+        private static bool RtWord(string? value, string name) =>
+            value != null && (value == "on" || value.Split(',').Any(part => part.Trim().Equals(name, StringComparison.OrdinalIgnoreCase)));
     }
 }
