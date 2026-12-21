@@ -221,19 +221,21 @@ machine below the baseline (not yet tried on a Mac).
 ### Status and performance
 
 Native Vulkan is the **default on Windows and Linux** since M23b (D-077): leaving `WindowConfig.Backend` out gives it,
-and SDL3 on macOS. It became the default once it measured at least on par with SDL3 (interleaved runs, 1280×720 with
-the window's DPI scale, v-sync off, medians with the range):
+and SDL3 on macOS. It became the default once it measured at least on par with SDL3 (interleaved runs on an RTX 4060
+laptop, the samples' 1280×720 window at the display's scale, v-sync off; medians with the range):
 
-| Scene | Native Vulkan | SDL3 |
-|---|---|---|
-| Forest overview | **1.55 ms** (1.55–1.67) | 1.61 ms (1.52–1.65) |
-| Showcase meadow (meshlets off, the default) | **11.84 ms** (11.55–12.99) | 12.25 ms (11.21–12.81) |
+| Scene | Drawn at | Native Vulkan | SDL3 |
+|---|---|---|---|
+| Forest overview | 1600×900 | **1.55 ms** (1.55–1.67, 5 runs) | 1.61 ms (1.52–1.65, 5 runs) |
+| Forest overview | 1920×1080 | **2.52 ms** (2.48–2.77, 4 runs) | 2.73 ms (2.68–2.80, 4 runs) |
+| Showcase meadow (meshlets off, the default) | 1600×900 | **11.84 ms** (11.55–12.99, 11 runs) | 12.25 ms (11.21–12.81, 11 runs) |
+| Showcase meadow | 1920×1080 | **15.85 ms** (14.49–15.86, 3 runs) | 16.16 ms (14.48–16.47, 3 runs) |
 
 The laptop GPU these ran on throttles, so single runs vary by several percent; the medians are what count. At M23a the
 native backend was about 16 % slower on Forest: the engine shaders on the bindless heap read their per-draw values from
 storage buffers in the fragment stage. M23b reads them as uniform data, samples through combined image-sampler slots
-and fetches shadow-map taps directly, which took the frame's GPU time on Forest from 1.62 to 1.30 ms
-(`YETI_DEBUG_GPU_PASSES`). With the Showcase's GPU meshlets turned on (`--meshlets on`) the meadow is still slower
+and fetches shadow-map taps directly, which took the sum of Forest's GPU pass times from about 1.63 to about 1.3 ms at
+1600×900, and from 1.95 to 1.66 ms at 1920×1080 (`YETI_DEBUG_GPU_PASSES`). With the Showcase's GPU meshlets turned on (`--meshlets on`) the meadow is still slower
 natively, as at M23a; meshlets stay opt-in until Hi-Z occlusion lands (M23b B0).
 
 ### Capabilities
