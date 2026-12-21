@@ -211,7 +211,15 @@ internal sealed class V2Twin
             View = new BlockTranscoder(ViewLayout, program.Reflection, LitInterface2.AllMembers(ViewLayout));
         }
         Draw = new BlockTranscoder(DrawInterface.Layout, program.Reflection, DrawInterface.FromBlock);
+        if (DrawInterface.Samplers is { } samplers)
+            SamplerUnits = [.. samplers.Select(program.Reflection.FindTexture)];
     }
+
+    /// <summary>
+    /// A batch twin's v1 unit of each sampler slot (<see cref="V2DrawInterface.Samplers"/>), from the v1 program's own
+    /// reflection (-1: the program doesn't read it); null for a mesh twin.
+    /// </summary>
+    public int[]? SamplerUnits { get; }
 
     /// <summary>The draw records the twin reads (their layout, the members copied from the v1 block, their GLSL).</summary>
     public V2DrawInterface DrawInterface { get; }
@@ -246,20 +254,27 @@ internal sealed class V2Twin
 /// v1 program's block (<see cref="BlockTranscoder"/>), and the generated <c>yeti_v2_draw.glsl</c> its programs include
 /// (the struct, the accessor over push words 0–1 and a macro per v1 name). Every family's layout starts with
 /// <see cref="LitInterface2.DrawLayout"/>'s members at the same offsets, so the engine's includes (yeti_vertex.glsl,
-/// yeti_lighting.glsl) and <see cref="MeshDraw"/>'s record writer serve them all; a family appends its own members.
+/// yeti_lighting.glsl) and <see cref="MeshDraw"/>'s record writer serve them all; a family appends its own members. A
+/// batch family (<see cref="BatchInterface2"/>: the screen passes and 2D programs <see cref="Batch2D"/> draws) has no mesh
+/// prefix and its own <c>yeti_platform.glsl</c>.
 /// </summary>
 internal sealed class V2DrawInterface
 {
     private readonly string _extra;
     private readonly string[] _skip;
+    private readonly string? _platform;
     private string? _glsl;
 
-    /// <summary>A family with <paramref name="layout"/>, copying <paramref name="fromBlock"/> (member names) from the v1 block.</summary>
-    /// <exception cref="ArgumentException"><paramref name="layout"/> doesn't start with the mesh record's members at their offsets.</exception>
-    public V2DrawInterface(string name, Std430Layout layout, IReadOnlyList<string> fromBlock, string extraGlsl, string[] skip)
+    /// <summary>
+    /// A family with <paramref name="layout"/>, copying <paramref name="fromBlock"/> (member names) from the v1 block; with
+    /// <paramref name="platform"/>, a batch family (no mesh prefix) whose programs include that <c>yeti_platform.glsl</c>.
+    /// </summary>
+    /// <exception cref="ArgumentException">A mesh family's <paramref name="layout"/> doesn't start with the mesh record's members at their offsets.</exception>
+    public V2DrawInterface(string name, Std430Layout layout, IReadOnlyList<string> fromBlock, string extraGlsl, string[] skip, string? platform = null,
+        string[]? samplers = null)
     {
         var mesh = LitInterface2.DrawLayout;
-        for (var i = 0; mesh != null && i < mesh.Members.Count; i++)
+        for (var i = 0; platform == null && mesh != null && i < mesh.Members.Count; i++)
             if (i >= layout.Members.Count || layout.Members[i] != mesh.Members[i] || layout.Offsets[i] != mesh.Offsets[i])
                 throw new ArgumentException($"The {name} draw record must start with the mesh record's members.", nameof(layout));
         Name = name;
@@ -267,7 +282,18 @@ internal sealed class V2DrawInterface
         FromBlock = [.. fromBlock.Select(layout.IndexOf)];
         _extra = extraGlsl;
         _skip = skip;
+        _platform = platform;
+        Samplers = samplers;
     }
+
+    /// <summary>
+    /// A batch family's samplers by slot (declaration order): slot <c>k</c> of the record's texture arrays holds the texture
+    /// the v1 program reads <c>Samplers[k]</c> from. Null for a mesh family, whose arrays are indexed by v1 unit.
+    /// </summary>
+    public string[]? Samplers { get; }
+
+    /// <summary>Whether its records start with the mesh record (<see cref="MeshDraw"/> writes them); false for a batch family.</summary>
+    public bool MeshPrefix => _platform == null;
 
     /// <summary>A label (logs, tests).</summary>
     public string Name { get; }
@@ -282,8 +308,13 @@ internal sealed class V2DrawInterface
     public string Glsl => _glsl ??= LitInterface2.RecordGlsl(Layout, "YETI_V2_DRAW_GLSL", "yetiDrawRecords", "yetiDraw", LitInterface2.DrawBufferWord,
         LitInterface2.DrawIndexWord, _extra, _skip);
 
-    /// <summary>The include resolver of this family's programs: its own <c>yeti_v2_draw.glsl</c>, the rest as <see cref="LitInterface2.Include"/>.</summary>
-    public string? Include(string name) => name == LitInterface2.DrawInclude ? Glsl : LitInterface2.Include(name);
+    /// <summary>
+    /// The include resolver of this family's programs: its own <c>yeti_v2_draw.glsl</c> (and a batch family's
+    /// <c>yeti_platform.glsl</c>), the rest as <see cref="LitInterface2.Include"/>.
+    /// </summary>
+    public string? Include(string name) => name == LitInterface2.DrawInclude ? Glsl
+        : name == ShaderPreprocessor.PlatformInclude && _platform != null ? _platform
+        : LitInterface2.Include(name);
 }
 
 /// <summary>
@@ -703,6 +734,7 @@ internal static class LitInterface2
         list.Add(("sky (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false), Sky.Include));
         list.Add(("sky capture (v2)", Read("sky.vert"), Read("sky.frag"), Defines("", false) + SkyRenderer.CaptureDefine, Sky.Include));
         list.Add(("ibl filter (v2)", Read("sky.vert"), Read("ibl_filter.frag"), Defines("", false), Ibl.Include));
+        list.AddRange(BatchInterface2.PostPrograms());
         return list;
     }
 

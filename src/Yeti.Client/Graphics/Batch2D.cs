@@ -65,7 +65,7 @@ internal readonly record struct Batch2DTarget(
 /// viewport, matrices) and <see cref="End"/>. The device pass is opened at the first flush and stays open until
 /// <see cref="End"/>, so a section is one pass however often it flushes.</para>
 /// </remarks>
-internal sealed class Batch2D
+internal sealed partial class Batch2D
 {
     /// <summary>rlgl's primitive modes.</summary>
     public const int Lines = 0x0001, Triangles = 0x0004, Quads = 0x0007;
@@ -566,6 +566,13 @@ internal sealed class Batch2D
         MemoryMarshal.AsBytes(_vertices.AsSpan(0, _vertexCounter)).CopyTo(data);
         cmd.BindVertexBuffers(0, _vertexSlice);
         cmd.BindIndexBuffer(new BufferSlice(_indices, 0, BufferElements * 6 * sizeof(uint)), IndexFormat.UInt32);
+        if (UsesV2(program, cmd, out var twin, out var list))
+        {
+            SubmitV2(device, cmd, list, program, twin); // M23 A6d: the program's v2 twin, one draw record per draw call
+            Flushes++;
+            if (_target.CloseAfterFlush) ClosePass();
+            return;
+        }
 
         PushMatrices(cmd, program);
         if (_extraCount > 0)
@@ -629,7 +636,10 @@ internal sealed class Batch2D
     }
 
     /// <summary>The uniforms rlDrawRenderBatch sets: mvp, the matrices the shader declares, colDiffuse.</summary>
-    private void PushMatrices(ICommandList cmd, GpuProgram program, RlMatrix? mvpOverride = null)
+    private void PushMatrices(ICommandList cmd, GpuProgram program, RlMatrix? mvpOverride = null) => cmd.PushUniforms(WriteMatrices(program, mvpOverride).Done());
+
+    /// <summary>Writes the uniforms rlDrawRenderBatch sets into <paramref name="program"/>'s block and returns the writer (M23 A6d: a v2 record copies them from there).</summary>
+    private UniformWriter WriteMatrices(GpuProgram program, RlMatrix? mvpOverride = null)
     {
         if (!_slots.TryGetValue(program.Handle, out var s))
         {
@@ -646,7 +656,7 @@ internal sealed class Batch2D
         if (s.Model >= 0) w.Set(s.Model, _transform.ToNumerics());
         if (s.Normal >= 0) w.Set(s.Normal, RlMath.Transpose(RlMath.Invert(_transform)).ToNumerics());
         w.Set(s.ColDiffuse, new Vector4(1.0f, 1.0f, 1.0f, 1.0f));
-        cmd.PushUniforms(w.Done());
+        return w;
     }
 
     private void BuildPipelines(IGpuDevice device, GpuProgram program)

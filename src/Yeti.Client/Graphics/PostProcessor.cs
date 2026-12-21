@@ -147,9 +147,9 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
     public void Load(ILogger log)
     {
         var vert = LitShader.ReadResource("post.vert");
-        _down = Compile(vert, "bloom_down.frag", out var downOk);
-        _up = Compile(vert, "bloom_up.frag", out var upOk);
-        _final = Compile(vert, "post_final.frag", out var finalOk);
+        _down = Compile(vert, "bloom_down.frag", out var downOk, log);
+        _up = Compile(vert, "bloom_up.frag", out var upOk, log);
+        _final = Compile(vert, "post_final.frag", out var finalOk, log);
         if (!downOk || !upOk || !finalOk)
         {
             log.LogWarning("The built-in post-processing shaders failed to compile; PostProcess is ignored.");
@@ -185,16 +185,16 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _linearClamp = device.GetSampler(new SamplerDesc(Filter.Linear, Filter.Linear, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
         _pointClamp = device.GetSampler(new SamplerDesc(Filter.Nearest, Filter.Nearest, MipFilter.None, WrapMode.Clamp, WrapMode.Clamp));
         LoadSsao(vert, log);
-        _gtao = Compile(vert, "gtao.frag", out _gtaoOk);
+        _gtao = Compile(vert, "gtao.frag", out _gtaoOk, log);
         _unitGtaoNoise = _gtao.FindTexture("noiseTex");
         if (!_gtaoOk) log.LogWarning("The built-in GTAO shader failed to compile; AmbientOcclusion with GTAO is ignored.");
-        _meterLum = Compile(vert, "exposure_lum.frag", out var lumOk);
-        _meterReduce = Compile(vert, "exposure_reduce.frag", out var reduceOk);
-        _meterAdapt = Compile(vert, "exposure_adapt.frag", out var adaptOk);
+        _meterLum = Compile(vert, "exposure_lum.frag", out var lumOk, log);
+        _meterReduce = Compile(vert, "exposure_reduce.frag", out var reduceOk, log);
+        _meterAdapt = Compile(vert, "exposure_adapt.frag", out var adaptOk, log);
         _meterOk = lumOk && reduceOk && adaptOk;
         if (!_meterOk) log.LogWarning("The built-in auto-exposure shaders failed to compile; AutoExposure is ignored.");
-        _dofPrepare = Compile(vert, "dof_prepare.frag", out var prepareOk);
-        _dofBokeh = Compile(vert, "dof_bokeh.frag", out var bokehOk);
+        _dofPrepare = Compile(vert, "dof_prepare.frag", out var prepareOk, log);
+        _dofBokeh = Compile(vert, "dof_bokeh.frag", out var bokehOk, log);
         _dofOk = prepareOk && bokehOk;
         if (!_dofOk) log.LogWarning("The built-in depth-of-field shaders failed to compile; DepthOfField is ignored.");
         LoadHistogram(device, log);
@@ -203,11 +203,16 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
         _loaded = true;
     }
 
-    /// <summary>A built-in screen shader over <paramref name="vert"/>; a fallback (and <paramref name="ok"/> false) if it fails.</summary>
-    private static GpuProgram Compile(string vert, string fragment, out bool ok)
+    /// <summary>
+    /// A built-in screen shader over <paramref name="vert"/> (post.vert); a fallback (and <paramref name="ok"/> false) if it
+    /// fails. M23 A6d: on the native device's full tier it also gets its v2 twin (<see cref="BatchInterface2"/>), which
+    /// <see cref="Batch2D"/> draws instead.
+    /// </summary>
+    private static GpuProgram Compile(string vert, string fragment, out bool ok, ILogger log)
     {
         var program = GpuProgram.Compile(vert, LitShader.ReadResource(fragment), "", fragment, out _);
         ok = program != null;
+        if (program != null) BatchInterface2.AttachTwin(program, BatchInterface2.PostVertex, fragment, fragment + " (v2)", log);
         return program ?? GpuProgram.Fallback(fragment);
     }
 
@@ -240,8 +245,8 @@ internal sealed partial class PostProcessor(Shaders shaders, Textures textures, 
 
     private void LoadSsao(string vert, ILogger log)
     {
-        _ssao = Compile(vert, "ssao.frag", out var ssaoOk);
-        _ssaoBlur = Compile(vert, "ssao_blur.frag", out var blurOk);
+        _ssao = Compile(vert, "ssao.frag", out var ssaoOk, log);
+        _ssaoBlur = Compile(vert, "ssao_blur.frag", out var blurOk, log);
         _ssaoOk = ssaoOk && blurOk;
         if (!_ssaoOk)
         {

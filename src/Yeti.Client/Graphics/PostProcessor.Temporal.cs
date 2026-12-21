@@ -151,8 +151,8 @@ internal sealed partial class PostProcessor
         _temporalLoaded = true;
         if (!device.Caps.Compute || !device.Caps.StorageBuffers) return; // D-076 D1: SDL3 only
         var vert = LitShader.ReadResource("post.vert");
-        _taaResolve = Compile(vert, "taa_resolve.frag", out var resolveOk);
-        _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk);
+        _taaResolve = Compile(vert, "taa_resolve.frag", out var resolveOk, log);
+        _taaSharpen = Compile(vert, "taa_sharpen.frag", out var sharpenOk, log);
         _taaOk = resolveOk && sharpenOk;
         if (!_taaOk) log.LogWarning("The temporal anti-aliasing shaders failed to compile; TemporalAntiAliasing is ignored.");
         var kernels = new Kernel[TemporalKernelFiles.Length];

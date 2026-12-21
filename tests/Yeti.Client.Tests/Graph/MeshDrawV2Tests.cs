@@ -727,6 +727,88 @@ public class MeshDrawV2Tests
         Assert.Null(FullscreenPassV2.For(s.Recorder, filter));
     }
 
+    // ------------------------------------------------------------------ batch programs: the post stack (M23 A6d)
+
+    [Fact]
+    public void A_batch_family_is_generated_from_the_programs_v1_declarations()
+    {
+        var family = BatchInterface2.Family(BatchInterface2.PostVertex, "post_final.frag");
+        Assert.Same(family, BatchInterface2.Family(BatchInterface2.PostVertex, "post_final.frag")); // cached: the engine and the seed tool agree
+        Assert.False(family.MeshPrefix);
+        var layout = family.Layout;
+        foreach (var name in new[] { "mvp", "exposure", "toneMapper", "viewRect", "invProjection", "tint", "yetiTextures", "yetiSamplers", "yetiFragCoordFlip" })
+            Assert.True(layout.IndexOf(name) >= 0, name);
+        Assert.Equal(-1, layout.IndexOf("flipFacing")); // the platform's uniforms aren't copied
+        Assert.Equal(["texture0", "bloomTex", "aoTex", "exposureTex", "dofTex", "depthTex", "dirtTex"], family.Samplers!);
+        Assert.Contains("#define bloomTex yetiDrawTexture(1)", family.Glsl, StringComparison.Ordinal);
+        Assert.Contains("#define toneMapper (yetiDraw.toneMapper)", family.Glsl, StringComparison.Ordinal);
+        Assert.Contains("#define YETI_V2_TARGET 1", family.Include(ShaderPreprocessor.PlatformInclude), StringComparison.Ordinal);
+        Assert.Equal(BatchInterface2.PostFragments.Length, BatchInterface2.PostPrograms().Count());
+        foreach (var file in BatchInterface2.PostFragments.Append(BatchInterface2.PostVertex))
+        {
+            Assert.DoesNotContain("YETI_V2", LitShader.ReadResource(file), StringComparison.Ordinal);
+            Assert.Contains("YETI_V2", LitShader.ReadResourceRaw(file), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Batch_draws_with_a_v2_twin_write_a_record_per_draw_call_and_declare_their_textures()
+    {
+        var s = Make();
+        var family = BatchInterface2.Family(BatchInterface2.PostVertex, "bloom_up.frag");
+        var program = GpuProgram.Compile(s.Device, LitShader.ReadResource(BatchInterface2.PostVertex), LitShader.ReadResource("bloom_up.frag"), "", "bloom up",
+            out var log) ?? throw new InvalidOperationException(log);
+        program.V2 = new V2Twin(s.V2.CreateShader2(new ShaderDesc2("", "", "bloom up (v2)")).Shader, V2ProgramKind.Plain, false, program, "", family);
+        Assert.Equal([program.FindTexture("texture0")], program.V2.SamplerUnits!);
+        var mip = s.Device.CreateTexture(new TextureDesc(64, 32, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "bloom mip"));
+        var larger = s.Device.CreateTexture(new TextureDesc(128, 64, TextureFormat.Rgba16F, TextureUsage.Sampled | TextureUsage.RenderTarget, Name: "larger mip"));
+        var batch = new Batch2D(s.Device);
+        GpuInterop.Recorder = s.Recorder;
+        var records = new List<byte[]>();
+        try
+        {
+            var frame = s.Device.BeginFrame(Target.Width, Target.Height)!;
+            s.Recorder.Begin(frame);
+            s.Recorder.BeginRenderPass(new RenderPassDesc(1, new ColorAttachment(mip, LoadOp.Clear), default, Name: "bloom down"));
+            s.Recorder.EndRenderPass();
+            var surface = RenderSurface.Target(larger, default, 128, 64, 128, 64);
+            var section = Batch2D.ForSurface(surface.WithClear(null)) with { ExternalPass = true };
+            s.Recorder.BeginRenderPass(section.Pass);
+            batch.Begin(section);
+            batch.SetShader(program);
+            var w = program.Begin();
+            w.Set(program.Find("radius"), 1.5f);
+            w.Set(program.Find("texelSize"), new Vector2(1f / 64, 1f / 32));
+            program.Stage(w);
+            Shapes2D.TexturePro(batch, new TextureView(mip, 64, 32), new Rect(0, 0, 64, 32), new Rect(0, 0, 128, 64), Vector2.Zero, 0f, Color.White);
+            batch.End();
+            s.Recorder.EndRenderPass();
+            s.Recorder.Execute();
+            foreach (var line in s.V2.Log.Where(l => l.StartsWith("push 0 8 ", StringComparison.Ordinal)))
+            {
+                var words = MemoryMarshal.Cast<byte, uint>(Convert.FromHexString(line["push 0 8 ".Length..])).ToArray();
+                records.Add(Read(s, words[0], words[1], family.Layout.Size));
+            }
+            s.Device.EndFrame(frame);
+        }
+        finally
+        {
+            GpuInterop.Recorder = null;
+        }
+        Assert.True(s.Recorder.LastFrameUsedGraph, string.Join("; ", s.Recorder.Graph.Errors));
+        Assert.Equal(1, batch.V2DrawCalls);
+        Assert.DoesNotContain(s.V2.Log, l => l.StartsWith("textures", StringComparison.Ordinal) || l == "uniforms");
+        // The pass reads the mip an earlier pass wrote, through the heap: declared to the graph.
+        Assert.Contains(Enumerable.Range(0, s.Recorder.Graph.PassCount).Select(s.Recorder.Graph.DescribePass), p => p.Contains("Sampled:bloom mip", StringComparison.Ordinal));
+        var record = Assert.Single(records);
+        var layout = family.Layout;
+        Assert.Equal(1.5f, MemoryMarshal.Read<float>(record.AsSpan(layout.OffsetOf("radius"))));
+        Assert.Equal(new Vector2(1f / 64, 1f / 32), MemoryMarshal.Read<Vector2>(record.AsSpan(layout.OffsetOf("texelSize"))));
+        Assert.NotEqual(Matrix4x4.Identity, MemoryMarshal.Read<Matrix4x4>(record.AsSpan(layout.OffsetOf("mvp")))); // the batch's ortho, from the block
+        Assert.Equal((int)s.V2.HeapIndexOf(mip).Value, MemoryMarshal.Read<int>(record.AsSpan(layout.OffsetOf("yetiTextures")))); // texture0's slot
+        Assert.Empty(s.Device.Validate());
+    }
+
     /// <summary>A value written as TerrainKind writes it in a v2 camera: into the block only (<see cref="GpuProgram.Stage"/>).</summary>
     private static void Stage(GpuProgram program, string member, Vector3 value)
     {
